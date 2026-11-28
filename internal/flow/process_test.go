@@ -41,6 +41,8 @@ func TestHelperProcess(t *testing.T) {
 	require.Len(t, args, 3, "helper arguments: mode, state folder, index")
 
 	mode, stateDir, index := args[0], args[1], args[2]
+	// The parent counts its deadline from the moment every helper wrote this file.
+	require.NoError(t, os.WriteFile(filepath.Join(stateDir, "helper-started-"+index), nil, 0o600))
 	require.Contains(t, []string{"client", "engine", "hang", "stall", swarmFirst, swarmSecond}, mode, "unknown helper mode")
 
 	opts := Options{StateDir: stateDir, Version: testVersion, MaxConcurrent: 2, MaxReviewConcurrent: 2, Env: map[string]string{}, Modules: []step.Module{StepModule()}}
@@ -224,15 +226,48 @@ func (r *helperRun) firstFailure() error {
 	return nil
 }
 
+// filesWritten counts the files of one kind that the helpers wrote in the state folder: "helper-started-" or "helper-ready-".
+func filesWritten(stateDir, kind string) int {
+	files, err := filepath.Glob(filepath.Join(stateDir, kind+"*"))
+	if err != nil {
+		return 0
+	}
+
+	return len(files)
+}
+
+// startedDeadline cancels a run when the deadline has passed since every helper wrote its started file.
+type startedDeadline struct {
+	timer *time.Timer
+}
+
+// poll starts the timer once all helpers wrote their started file.
+func (d *startedDeadline) poll(stateDir string, helpers int, deadline time.Duration, cancel func()) {
+	if d.timer == nil && filesWritten(stateDir, "helper-started-") == helpers {
+		d.timer = time.AfterFunc(deadline, cancel)
+	}
+}
+
+func (d *startedDeadline) stop() {
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+}
+
 // runHelpers starts one helper per mode on one state folder, releases them together, and returns the first failure with
 // the output of the helper that failed. A helper that exits before the go file fails the run at once.
+// The deadline counts from the moment every helper wrote its started file; helperDeadline bounds the start itself.
 func runHelpers(stateDir string, modes []string, deadline time.Duration) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	ctx, cancel := context.WithTimeout(context.Background(), helperDeadline)
 	defer cancel()
+
+	var limit startedDeadline
+
+	defer limit.stop()
 
 	run := &helperRun{modes: modes, results: make([]helperResult, len(modes))}
 	exited := make(chan int, len(modes))
@@ -268,8 +303,9 @@ func runHelpers(stateDir string, modes []string, deadline time.Duration) error {
 
 			return run.notReady(stateDir)
 		case <-time.After(10 * time.Millisecond):
-			files, err := filepath.Glob(filepath.Join(stateDir, "helper-ready-*"))
-			ready = err == nil && len(files) == len(modes)
+			limit.poll(stateDir, len(modes), deadline, cancel)
+
+			ready = filesWritten(stateDir, "helper-ready-") == len(modes)
 		}
 	}
 
@@ -310,10 +346,10 @@ func TestRunHelpers_HelpersThatAreNotReadyAtTheDeadlineReportTheOutputOfThoseTha
 	require.NotContains(t, err.Error(), "the helper hangs now")
 }
 
-func TestRunHelpers_ADeadlineThatPassedBeforeTheHelpersStartedIsReportedAsNotReady(t *testing.T) {
+func TestRunHelpers_ADeadlineThatPassedAtOnceAfterTheHelpersStartedIsReportedAsNotReady(t *testing.T) {
 	t.Parallel()
 
-	// A deadline that has already passed makes every helper fail to start and the deadline fire at the same moment, so the run must not depend on which one it sees first.
+	// A deadline of 1 ns after the helpers started kills them as they stall, and the deadline and an exit happen together, so the run must not depend on which one it sees first.
 	modes := []string{"stall", "stall", "stall", "stall", "stall", "stall", "stall", "stall"}
 
 	for range 200 {
