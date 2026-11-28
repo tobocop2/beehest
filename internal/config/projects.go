@@ -14,7 +14,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
-	"github.com/tobocop2/beehave/internal/model"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // Project is one project profile and the path of its file.
@@ -193,7 +193,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: slices.Clone(raw.GateProgram), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -236,11 +236,11 @@ func notifyCommand(raw rawProject) error {
 	}
 
 	if len(raw.Notify.Words) == 0 {
-		return refuseAt(raw.At, "`notify` is an empty list. Name the program, such as [\"ntfy\", \"publish\", \"beehave\"], or leave `notify` out.")
+		return refuseAt(raw.At, "`notify` is an empty list. Name the program, such as [\"ntfy\", \"publish\", \"beehest\"], or leave `notify` out.")
 	}
 
 	if strings.TrimSpace(raw.Notify.Words[0]) == "" {
-		return refuseAt(raw.At, "`notify` names an empty program. Put the program first in the list, such as [\"ntfy\", \"publish\", \"beehave\"].")
+		return refuseAt(raw.At, "`notify` names an empty program. Put the program first in the list, such as [\"ntfy\", \"publish\", \"beehest\"].")
 	}
 
 	return nil
@@ -352,7 +352,7 @@ func sandboxKeys(raw rawProject) error {
 }
 
 // DefaultPRLabel is the label of a pull request that the engine opens, for a project that sets no pr_label.
-const DefaultPRLabel = "made-by-beehave"
+const DefaultPRLabel = "made-by-beehest"
 
 // prLabel refuses a pr_label that is set and empty. An unset key is allowed and gives DefaultPRLabel.
 func prLabel(raw rawProject) error {
@@ -393,7 +393,7 @@ func pinFile(raw rawProject) error {
 const gateProgramGlobMeta = `*?[]{}\`
 
 // gateProgram refuses a gate_program with an entry that is not a plain repository path, a duplicate, an entry inside another, or an overlap with test_paths.
-// An empty list is the default. A path that the base branch lacks is legal: it means the path must stay absent.
+// It refuses a name that the gate tools add by the same rules. An empty list is the default. A path that the base branch lacks is legal: it means the path must stay absent.
 func gateProgram(raw rawProject) error {
 	for _, entry := range raw.GateProgram {
 		if err := gateProgramEntry(raw.At, entry); err != nil {
@@ -407,7 +407,7 @@ func gateProgram(raw rawProject) error {
 		}
 	}
 
-	return nil
+	return defaultNamesAgainst(raw, effectiveGateProgram(raw))
 }
 
 // gateProgramAgainst refuses an entry that repeats or contains one of the later entries, or that a test_paths glob can match.

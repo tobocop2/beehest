@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/model"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // fakeQueue is the open work of a project: the items of the tracker and the open pull requests of the forge.
@@ -126,7 +126,7 @@ func (q *fakeQueue) hold(id string, on bool) {
 }
 
 func queueItem(id string, severity model.Severity) model.Item {
-	return model.Item{ID: id, Severity: severity}
+	return model.Item{ID: id, Severity: severity, Association: model.AssociationOwner}
 }
 
 // queuePull is an open pull request on a branch, with the named labels.
@@ -138,7 +138,7 @@ func queuePull(t *testing.T, number int, branch string, labels ...string) model.
 		named[i] = map[string]string{"name": name}
 	}
 
-	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "labels": named})
+	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "labels": named, "authorAssociation": "OWNER"})
 	require.NoError(t, err)
 
 	var pull model.PullRequest
@@ -152,7 +152,7 @@ const seenLine = `    command(name = "seen", run = ["seen"] + [r.item + ":" + r.
 `
 
 // queueLoad loads the queue function of the library, as the workflow files of the examples do.
-const queueLoad = "load(\"@beehave//queue.star\", \"queue\")\n\n"
+const queueLoad = "load(\"@beehest//queue.star\", \"queue\")\n\n"
 
 func queueFlow(arguments string) string {
 	return queueLoad + "def main(item):\n    q = queue(" + arguments + ")\n" + seenLine

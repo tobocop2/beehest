@@ -11,8 +11,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/tobocop2/beehave/internal/model"
-	"github.com/tobocop2/beehave/internal/store"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 // The names the local adapter is chosen by: the tracker and the claim store that need no other tool.
@@ -135,7 +135,7 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 
 	err := s.db.QueryRowContext(ctx, `SELECT title, body FROM items WHERE project = ? AND id = ?`, s.project, id).Scan(&title, &body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, store.Refuse("no item %s in project %s. Add it: beehave item add", id, s.project)
+		return nil, store.Refuse("no item %s in project %s. Add it: beehest item add", id, s.project)
 	}
 
 	if err != nil {
@@ -154,7 +154,7 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 	}
 
 	return list(ctx, s.db, "the open items", func(rows *sql.Rows) (model.Item, error) {
-		item := model.Item{Severity: model.SeverityUnknown}
+		item := model.Item{Severity: model.SeverityUnknown, Association: model.AssociationOwner}
 		var state string
 		err := rows.Scan(&item.ID, &item.Title, &state, &item.Parent)
 		item.Hold = state == string(store.StatusHold)

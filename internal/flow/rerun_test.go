@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	trackerstore "github.com/tobocop2/beehave/internal/store"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 // crashOnce stops the run of the test item the first time after is called. An effect calls it right after it applied itself and before its step is recorded,
@@ -140,8 +140,8 @@ type crashForge struct {
 	on    string
 }
 
-func (f *crashForge) Comment(ctx context.Context, project, item, key, text string) (int, error) {
-	number, err := f.forge.Comment(ctx, project, item, key, text)
+func (f *crashForge) Comment(ctx context.Context, project, item string, pr int, key, text string) (int, error) {
+	number, err := f.forge.Comment(ctx, project, item, pr, key, text)
 	f.stop("comment")
 
 	return number, err

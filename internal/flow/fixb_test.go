@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent"
 )
 
 // hangingBeats is a tracker that never answers: each renewal ends only when its context ends.
@@ -48,8 +49,19 @@ func cancelledRunWaitingForTheOwner(t *testing.T) (*harness, *Engine, *Client) {
 
 	require.Error(t, receive(t, done).err)
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
+	waitOn(t, waiting[struct{}]{what: "the give-back of the canceled claim to end", read: func() (struct{}, bool, error) {
+		pending, err := pendingCancels(engine.dir, engine.logger)
+		_, marked := pending[testRun]
+
+		return struct{}{}, err == nil && !marked, err
+	}})
 
 	return harness, engine, client
+}
+
+// lifecycleTrail names the claims released so far and the lifecycle steps the fake ran, for the message of a failed wait or assertion.
+func lifecycleTrail(h *harness) string {
+	return fmt.Sprintf("releases %v, lifecycle steps %v", h.life.releasedBy(), h.life.seen())
 }
 
 func TestResume_TakesAFreshClaimAndTheRunUsesItsTokenForBeatAndRelease(t *testing.T) {
@@ -61,11 +73,11 @@ func TestResume_TakesAFreshClaimAndTheRunUsesItsTokenForBeatAndRelease(t *testin
 	require.NoError(t, client.Resume(testItem))
 	assert.Equal(t, 2, countOf(harness.life.seen(), "claim"), "the resume takes a new claim")
 
-	waitOn(t, condition(func() bool {
+	waitOn(t, waiting[struct{}]{what: "the run to beat with the fresh token", last: func() string { return lifecycleTrail(harness) }, read: func() (struct{}, bool, error) {
 		harness.tick(t)
 
-		return slices.Contains(harness.beats.seen(), testProject+"/owner-12#2")
-	}))
+		return struct{}{}, slices.Contains(harness.beats.seen(), testProject+"/owner-12#2"), nil
+	}})
 
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 	waitOn(t, waiting[struct{}]{what: "the run to be done", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
@@ -74,7 +86,7 @@ func TestResume_TakesAFreshClaimAndTheRunUsesItsTokenForBeatAndRelease(t *testin
 		return struct{}{}, err == nil && rows[0].State == runDone, nil
 	}})
 
-	assert.Equal(t, []string{"owner-12", "owner-12#2"}, harness.life.releasedBy(), "the release uses the fresh token")
+	assert.Equal(t, []string{"owner-12", "owner-12#2"}, harness.life.releasedBy(), "the release uses the fresh token; "+lifecycleTrail(harness))
 }
 
 func TestResume_RefusesWhenTheFreshClaimCannotBeTaken(t *testing.T) {
@@ -95,7 +107,7 @@ func TestResume_RefusesWhenTheFreshClaimCannotBeTaken(t *testing.T) {
 	err = client.Resume(testItem)
 
 	require.ErrorContains(t, err, "claim of item 12")
-	require.ErrorContains(t, err, "If a canceled run holds the claim, the next beehave run frees it. Then run beehave resume 12 again")
+	require.ErrorContains(t, err, "If a canceled run holds the claim, the next beehest run frees it. Then run beehest resume 12 again")
 
 	rows, err := client.Status()
 	require.NoError(t, err)
@@ -560,7 +572,7 @@ func TestLaunch_DeletesFinishedRunsPastTheRetentionAndKeepsTheOthers(t *testing.
 	rows, err = client.Status()
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "the finished run is deleted")
-	assert.Equal(t, "item-13-r1", rows[0].ID, "a failed run stays: beehave resume can reopen it")
+	assert.Equal(t, "item-13-r1", rows[0].ID, "a failed run stays: beehest resume can reopen it")
 }
 
 func TestRun_ALoginThatFailsInsideTheRunEndsItAtTheFirstAgentStep(t *testing.T) {

@@ -3,7 +3,7 @@ package model
 
 import "strings"
 
-// Agent names an agent CLI that beehave can start. The agent package of each CLI exports its name.
+// Agent names an agent CLI that beehest can start. The agent package of each CLI exports its name.
 type Agent string
 
 // Runner is one agent login. It holds no token: Keychain names the entry that does.
@@ -40,7 +40,7 @@ type Project struct {
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens. Empty means no notice.
 	Notify  []string
 	PinFile string
-	// GateProgram lists the repository paths that hold the program of the gate: files, and directories that end in a slash. Empty means the gate runs as it always did.
+	// GateProgram lists the repository paths that hold the program of the gate: files, and directories that end in a slash. The config joins the files that the gate tools read with a non-empty owner list. Empty means the gate runs as it always did.
 	GateProgram []string
 	// PRLabel is the label that every pull request opened by the engine carries. The config fills it, so it is never empty for a loaded project.
 	PRLabel   string

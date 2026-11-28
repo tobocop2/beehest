@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/step"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 // The tests below run the flow in separate operating system processes. The test binary starts itself as the helper:
@@ -29,6 +29,21 @@ const goFile = "helper-go"
 
 // helperDeadline bounds every helper process; a helper that hangs is killed and the run reports its output.
 const helperDeadline = time.Minute
+
+// lateHang is a hang helper that starts later than the deadline of the test that runs it.
+const lateHang = "latehang"
+
+// lateStartDelay is how long a lateHang helper waits before its first action. It is longer than the 2 s deadline of the tests.
+const lateStartDelay = 2500 * time.Millisecond
+
+// lateStart is the time a helper of this mode waits before it writes its started file.
+func lateStart(mode string) time.Duration {
+	if mode == lateHang {
+		return lateStartDelay
+	}
+
+	return 0
+}
 
 func TestHelperProcess(t *testing.T) {
 	t.Parallel()
@@ -41,7 +56,11 @@ func TestHelperProcess(t *testing.T) {
 	require.Len(t, args, 3, "helper arguments: mode, state folder, index")
 
 	mode, stateDir, index := args[0], args[1], args[2]
-	require.Contains(t, []string{"client", "engine", "hang", "stall", swarmFirst, swarmSecond}, mode, "unknown helper mode")
+
+	time.Sleep(lateStart(mode))
+	// The parent counts its deadline from the moment every helper wrote this file.
+	require.NoError(t, os.WriteFile(filepath.Join(stateDir, "helper-started-"+index), nil, 0o600))
+	require.Contains(t, []string{"client", "engine", "hang", lateHang, "stall", swarmFirst, swarmSecond}, mode, "unknown helper mode")
 
 	opts := Options{StateDir: stateDir, Version: testVersion, MaxConcurrent: 2, MaxReviewConcurrent: 2, Env: map[string]string{}, Modules: []step.Module{StepModule()}}
 
@@ -60,7 +79,7 @@ func TestHelperProcess(t *testing.T) {
 	}))
 
 	switch mode {
-	case "hang":
+	case "hang", lateHang:
 		// A hung helper never exits; the parent kills it at the deadline and reports this line.
 		println("the helper hangs now")
 		time.Sleep(time.Hour)
@@ -224,15 +243,48 @@ func (r *helperRun) firstFailure() error {
 	return nil
 }
 
+// filesWritten counts the files of one kind that the helpers wrote in the state folder: "helper-started-" or "helper-ready-".
+func filesWritten(stateDir, kind string) int {
+	files, err := filepath.Glob(filepath.Join(stateDir, kind+"*"))
+	if err != nil {
+		return 0
+	}
+
+	return len(files)
+}
+
+// startedDeadline cancels a run when the deadline has passed since every helper wrote its started file.
+type startedDeadline struct {
+	timer *time.Timer
+}
+
+// poll starts the timer once all helpers wrote their started file.
+func (d *startedDeadline) poll(stateDir string, helpers int, deadline time.Duration, cancel func()) {
+	if d.timer == nil && filesWritten(stateDir, "helper-started-") == helpers {
+		d.timer = time.AfterFunc(deadline, cancel)
+	}
+}
+
+func (d *startedDeadline) stop() {
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+}
+
 // runHelpers starts one helper per mode on one state folder, releases them together, and returns the first failure with
 // the output of the helper that failed. A helper that exits before the go file fails the run at once.
+// The deadline counts from the moment every helper wrote its started file; helperDeadline bounds the start itself.
 func runHelpers(stateDir string, modes []string, deadline time.Duration) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	ctx, cancel := context.WithTimeout(context.Background(), helperDeadline)
 	defer cancel()
+
+	var limit startedDeadline
+
+	defer limit.stop()
 
 	run := &helperRun{modes: modes, results: make([]helperResult, len(modes))}
 	exited := make(chan int, len(modes))
@@ -268,8 +320,9 @@ func runHelpers(stateDir string, modes []string, deadline time.Duration) error {
 
 			return run.notReady(stateDir)
 		case <-time.After(10 * time.Millisecond):
-			files, err := filepath.Glob(filepath.Join(stateDir, "helper-ready-*"))
-			ready = err == nil && len(files) == len(modes)
+			limit.poll(stateDir, len(modes), deadline, cancel)
+
+			ready = filesWritten(stateDir, "helper-ready-") == len(modes)
 		}
 	}
 
@@ -300,6 +353,16 @@ func TestRunHelpers_AHelperThatHangsIsKilledAtTheDeadlineAndItsOutputIsReported(
 	require.ErrorContains(t, err, "the helper hangs now")
 }
 
+func TestRunHelpers_AHelperThatStartsLateIsKilledAtTheDeadlineCountedFromItsStart(t *testing.T) {
+	t.Parallel()
+
+	// The helper starts 2.5 s after its fork, which is longer than the 2 s deadline: the deadline counts from the started file.
+	err := runHelpers(t.TempDir(), []string{lateHang}, 2*time.Second)
+
+	require.ErrorContains(t, err, lateHang+" helper failed")
+	require.ErrorContains(t, err, "the helper hangs now")
+}
+
 func TestRunHelpers_HelpersThatAreNotReadyAtTheDeadlineReportTheOutputOfThoseThatWroteNoReadyFile(t *testing.T) {
 	t.Parallel()
 
@@ -310,10 +373,10 @@ func TestRunHelpers_HelpersThatAreNotReadyAtTheDeadlineReportTheOutputOfThoseTha
 	require.NotContains(t, err.Error(), "the helper hangs now")
 }
 
-func TestRunHelpers_ADeadlineThatPassedBeforeTheHelpersStartedIsReportedAsNotReady(t *testing.T) {
+func TestRunHelpers_ADeadlineThatPassedAtOnceAfterTheHelpersStartedIsReportedAsNotReady(t *testing.T) {
 	t.Parallel()
 
-	// A deadline that has already passed makes every helper fail to start and the deadline fire at the same moment, so the run must not depend on which one it sees first.
+	// A deadline of 1 ns after the helpers started kills them as they stall, and the deadline and an exit happen together, so the run must not depend on which one it sees first.
 	modes := []string{"stall", "stall", "stall", "stall", "stall", "stall", "stall", "stall"}
 
 	for range 200 {
@@ -324,7 +387,7 @@ func TestRunHelpers_ADeadlineThatPassedBeforeTheHelpersStartedIsReportedAsNotRea
 	}
 }
 
-// This test is the guard for safe concurrent first opens: DBOS v1.8.0, not beehave, makes them safe, so a failure here
+// This test is the guard for safe concurrent first opens: DBOS v1.8.0, not beehest, makes them safe, so a failure here
 // means the DBOS version or its SQLite setup regressed.
 func TestOpen_ProcessesThatOpenOneNewStateFolderAtOnceAllSucceed(t *testing.T) {
 	t.Parallel()
