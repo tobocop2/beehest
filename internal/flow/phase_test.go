@@ -78,6 +78,27 @@ func TestAwaitPhase_APhaseThatEndedWithTheShutdownOfAStoppedEngineLeavesTheRunOp
 	require.ErrorIs(t, err, stopped)
 }
 
+func TestAwaitPhase_AFailedPhaseOnACanceledRunEndsTheWaitAsAStopEveryTime(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	engine := rig.h.engine(t).ctx
+	canceled := errors.New("the run was canceled")
+
+	for range 200 {
+		run, cancel := dbos.WithCancelCause(engine)
+		cancel(canceled)
+
+		done := make(chan childResult[PhaseOutput], 1)
+		done <- childResult[PhaseOutput]{err: errors.New("the phase failed")} // ready together with the cancel: the select may take either branch
+
+		_, err := awaitDone(run, engine, done)
+
+		require.ErrorIs(t, err, context.Canceled, "a failed phase on a canceled run is recorded as stopped, not as failed")
+		require.ErrorIs(t, err, canceled)
+	}
+}
+
 func TestPhaseInput_AStoredStepWithoutTheEditsKeyKeepsEditsAndANoEditsStepStaysWithout(t *testing.T) {
 	t.Parallel()
 
