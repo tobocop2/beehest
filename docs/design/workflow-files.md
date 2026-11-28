@@ -665,7 +665,7 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 
 #### The survival library
 
-`load("@beehave//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `subject`, `lost` and `deleted`.
+`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `subject`, `lost` and `deleted`.
 
 - It reads every merge commit, not only the merge of a pull request, because a read of the pull request merges alone gives a confident zero. A commit that is no merge is not read, so a change that landed as a squash or a rebase has no entry.
 - A merge that brings the base into the branch (each parent after the first is on the base) is not read. The base rewrites its own lines, and a loss of the base is no loss of the round.

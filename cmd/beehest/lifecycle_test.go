@@ -207,7 +207,7 @@ func TestPulls_CommentWithAPullRequestNumberPostsThereWithNoLookupOfTheItem(t *t
 
 	require.NoError(t, err)
 	assert.Equal(t, 12, number, "the item has no pull request, and the call answers with the number that it was given")
-	assert.Equal(t, []model.Comment{{Body: "lost\n\nbeehave-key: run:survival"}}, f.posted)
+	assert.Equal(t, []model.Comment{{Body: "lost\n\nbeehest-key: run:survival"}}, f.posted)
 
 	_, err = pullsOver(f).Comment(t.Context(), "unknown", "round/main", 12, "run:survival", "lost")
 	require.ErrorIs(t, err, errUnknownProject)

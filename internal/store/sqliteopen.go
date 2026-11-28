@@ -104,7 +104,7 @@ func placeFile(ctx context.Context, root *os.Root, file SQLiteFile) error {
 	case errors.Is(err, fs.ErrNotExist):
 		err = makeWalFile(ctx, root, file)
 	case err == nil && info.IsDir():
-		err = fmt.Errorf("%s is a folder. Move it away, and beehave makes a new file", file.Name)
+		err = fmt.Errorf("%s is a folder. Move it away, and beehest makes a new file", file.Name)
 	}
 
 	if err != nil {
