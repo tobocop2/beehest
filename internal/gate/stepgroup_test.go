@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/exectest"
-	"github.com/tobocop2/beehave/internal/model"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // leaderPrelude makes a fake `timeout` the leader of its own group, as `timeout` is. The script removes its marker variable at once, so a second fake that this one starts (the step limit under the run limit)
@@ -156,7 +156,7 @@ func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t
 
 	assert.Equal(t, 1, code, "the failed step fails the job")
 	assert.True(t, ran, "the later step still runs")
-	assert.Contains(t, out, "beehave-gate-step one rc=137\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=137\n")
 	assert.Empty(t, sleepersOf(t, arg), "the child of the killed step is gone")
 }
 
@@ -173,7 +173,7 @@ func TestHostCommand_AKilledStepLeavesNoGrandchildAliveWhenTimeoutOnlyKillsTheCh
 
 	assert.Equal(t, 1, code, "the failed step fails the job")
 	assert.True(t, ran, "the later step still runs")
-	assert.Contains(t, out, "beehave-gate-step one rc=137\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=137\n")
 	assert.Empty(t, sleepersOf(t, grandchild), "the grandchild of the killed step is gone")
 	assert.Empty(t, sleepersOf(t, child), "the child of the killed step is gone")
 }
@@ -191,7 +191,7 @@ func TestHostCommand_AStepThatEndsInTimeKeepsItsBackgroundChild(t *testing.T) {
 
 	assert.Equal(t, 0, code)
 	assert.True(t, ran)
-	assert.Contains(t, out, "beehave-gate-step one rc=0\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=0\n")
 	assert.Len(t, sleepersOf(t, arg), 1, "a step that ends in time is not killed, so its background child stays")
 }
 
@@ -207,7 +207,7 @@ func TestHostCommand_AStepThatTimeoutEndedWithStatus124LeavesNoChildAlive(t *tes
 
 	assert.Equal(t, 1, code, "the failed step fails the job")
 	assert.True(t, ran, "the later step still runs")
-	assert.Contains(t, out, "beehave-gate-step one rc=124\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=124\n")
 	assert.Empty(t, sleepersOf(t, arg), "the child that survived the TERM of timeout is gone")
 }
 
@@ -240,7 +240,7 @@ func TestHostCommand_AKilledStepLogsNoErrorWhenTimeoutAlreadyKilledTheGroup(t *t
 
 	_, _, _, out := runProjectCommandOn(t, timedStepProject("trap '' TERM; sleep "+arg), nil, "SHIM_HEAD="+headA)
 
-	assert.Contains(t, out, "beehave-gate-step one rc=137\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=137\n")
 	assert.NotContains(t, out, "No such process")
 }
 
@@ -252,7 +252,7 @@ func TestHostCommand_AStepWithATimeoutReadsTheStdinOfTheJob(t *testing.T) {
 	_, _, _, out := runProjectCommandWithInput(t, timedStepProject("cat"), nil, "from the job\n", "SHIM_HEAD="+headA)
 
 	assert.Contains(t, out, "from the job\n")
-	assert.Contains(t, out, "beehave-gate-step one rc=0\n")
+	assert.Contains(t, out, "beehest-gate-step one rc=0\n")
 }
 
 func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/tobocop2/beehave/internal/host"
+	"github.com/tobocop2/beehest/internal/host"
 )
 
 // jobUnits is a host that holds one job for each job key. start counts the jobs that the host starts: one systemd-run call on ssh, one sbatch on Slurm.

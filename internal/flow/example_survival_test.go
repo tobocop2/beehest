@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/merge"
+	"github.com/tobocop2/beehest/internal/merge"
 )
 
 // integrationComments returns the comments that the run posted on a pull request by its number: the comments of the item itself carry no number.

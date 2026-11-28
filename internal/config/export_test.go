@@ -1,6 +1,6 @@
 package config
 
-import "github.com/tobocop2/beehave/internal/model"
+import "github.com/tobocop2/beehest/internal/model"
 
 // argumentFixture is the adapter registry of the argument census: the pool windows, the project blocks and the host blocks that the loader reads from the adapters.
 func argumentFixture() ([]model.WindowSpec, []Block, []Block) {
