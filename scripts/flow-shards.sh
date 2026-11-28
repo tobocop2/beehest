@@ -3,7 +3,7 @@
 #
 #   flow-shards.sh assign <list> <times> <count>
 #       Print "<test> <shard>" for each test of <list>. A test with a recorded time in <times> goes first, longest first and then
-#       by name. A test with none goes after them, by name, and counts as the mean recorded time. Each test goes to the shard
+#       by name. A test with none goes after them, by name, and counts as the mean recorded time of the listed tests (a line for a test that is no longer listed is ignored). Each test goes to the shard
 #       with the least planned time, the lowest shard number on a tie. A missing <times> file means that no test has a time.
 #   flow-shards.sh times <list> <times> <report>...
 #       Write <times> from the JUnit reports of one run: a line "<seconds> <test>" for each top-level test, sorted by name.
@@ -45,12 +45,16 @@ cmd_assign() {
 	list=$1; times=$2; count=$3
 	[ -f "$times" ] || times=/dev/null
 	readable "$list"
+	mean=$(awk '
+		FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
+		($1 in c) { sum += c[$1]; n++ }
+		END { printf "%d", n ? int(sum / n) : 100 }
+	' "$times" "$list")
 	awk '
 		FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
 		{ if ($1 in c) printf "0 %015d %s\n", 100000000 - c[$1], $1; else printf "1 000000000000000 %s\n", $1 }
-	' "$times" "$list" | sort -k1,1n -k2,2 -k3,3 | awk -v k="$count" '
-		FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); sum += c[$2]; n++; next }
-		FNR == 1 { mean = n ? int(sum / n) : 100 }
+	' "$times" "$list" | sort -k1,1n -k2,2 -k3,3 | awk -v k="$count" -v mean="$mean" '
+		FILENAME == ARGV[1] { c[$2] = int($1 * 100 + 0.5); next }
 		{
 			w = ($3 in c) ? c[$3] : mean; b = 1
 			for (s = 2; s <= k; s++) if (load[s] < load[b]) b = s

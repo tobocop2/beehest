@@ -82,7 +82,8 @@ func TestFlowShards_AssignMovesNoTestWithARecordedTimeWhenTestsAreAdded(t *testi
 	dir := t.TempDir()
 	times := putText(t, filepath.Join(dir, "times"), "40.00 TestA\n30.00 TestB\n20.00 TestC\n10.00 TestD\n10.00 TestE\n")
 	before := putText(t, filepath.Join(dir, "before"), "TestA\nTestB\nTestC\nTestD\nTestE\n")
-	after := putText(t, filepath.Join(dir, "after"), "TestAA_New\nTestA\nTestB\nTestB_New\nTestC\nTestD\nTestE\nTestZ_New\n")
+	// Four new tests for three shards: a count that is not a multiple of the shard count, so a planner that puts unknown tests first moves known tests.
+	after := putText(t, filepath.Join(dir, "after"), "TestAA_New\nTestA\nTestB\nTestB_New\nTestC\nTestD\nTestE\nTestM_New\nTestZ_New\n")
 
 	want, err := runFlowShards(t, "assign", before, times, "3")
 	require.NoError(t, err, want)
@@ -108,6 +109,19 @@ func TestFlowShards_AssignPlansATestWithNoRecordedTimeAtTheMeanAfterTheKnownTest
 
 	require.NoError(t, err, out)
 	assert.Equal(t, "TestBig 1\nTestMid 2\nTestU1 2\nTestU2 1\n", out, "the mean is 200 s: U1 fills the shard of 100 s, then U2 meets two shards of 300 s")
+}
+
+func TestFlowShards_AssignTakesTheMeanOfTheListedTestsAndIgnoresALineOfAnUnlistedTest(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\nTestU3\nTestU1\nTestU2\n")
+	times := putText(t, filepath.Join(dir, "times"), "300.00 TestA\n100.00 TestB\n100.00 TestC\n2000.00 TestGone\n")
+
+	out, err := runFlowShards(t, "assign", list, times, "3")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "TestA 1\nTestB 2\nTestC 3\nTestU1 2\nTestU2 3\nTestU3 2\n", out, "the mean is 166 s, not the 625 s that the line of TestGone would give, so U3 meets shards of 300, 266 and 266 s")
 }
 
 func TestFlowShards_AMissingTimesFileSpreadsTheTestsByName(t *testing.T) {

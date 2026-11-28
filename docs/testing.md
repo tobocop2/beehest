@@ -6,7 +6,7 @@
 
 The file `scripts/flow-test-times.txt` holds the recorded time of each top-level flow test: one line of seconds and name, sorted by name. `scripts/flow-shards.sh` reads the list of tests and this file. It gives each test to the shard with the least planned time, the longest test first.
 
-A test with no line in the file goes after the tests with a line, by name, and counts as the mean recorded time. A new test therefore moves no other test. The same list and the same file give the same shards on every machine, so the CI jobs and the gate host agree.
+A test with no line in the file goes after the tests with a line, by name, and counts as the mean recorded time of the listed tests. A line for a test that is no longer listed is ignored. A new test therefore moves no other test. The same list and the same file give the same shards on every machine, so the CI jobs and the gate host agree.
 
 The time of a test is the larger of its own time and the sum of its direct subtests. A parent whose subtests call `t.Parallel` reports no time of its own.
 
