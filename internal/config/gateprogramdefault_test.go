@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,27 @@ func TestGateProgramDefault_GitleaksNames(t *testing.T) {
 
 	for _, args := range []string{forgeBase + `, gate = "make check"`, forgeBase + `, gate = "go test ./..."`, localProject} {
 		require.Subset(t, loadedProgram(t, args+", "+ownerList), secretScanNames(), args)
+	}
+}
+
+func TestGateProgramDefault_EveryNameIsAddedForAnyCommandForm(t *testing.T) {
+	t.Parallel()
+
+	every := append(append(secretScanNames(), makeNames()...), golangciNames()...)
+	want := append(slices.Clone(every), "scripts/")
+	slices.Sort(want)
+
+	gates := []string{
+		`gate = "ksh -c 'make check'"`, `gate = "mise exec -- make check"`, `gate = "nix develop -c make check"`, `gate = "uv run make check"`,
+		`gate = "docker run img make check"`, `gate = "fish -c 'make check'"`, `gate = "direnv exec . make check"`, `gate = "bash scripts/gate.sh"`,
+		`gate = "make check"`, `gate = "go test ./..."`, `gate = "X=1"`, `gate = "$MAKE check"`, `gate = "make ("`,
+		`gate = "go test ./...", test_command = "ksh -c lint"`, `gate = "go test ./...", gate_steps = {"all": "mise exec -- make all"}`,
+	}
+
+	require.Len(t, every, 18)
+
+	for _, gate := range gates {
+		require.Equal(t, want, loadedProgram(t, forgeBase+", "+ownerList+", "+gate), gate)
 	}
 }
 
