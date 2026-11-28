@@ -30,6 +30,21 @@ const goFile = "helper-go"
 // helperDeadline bounds every helper process; a helper that hangs is killed and the run reports its output.
 const helperDeadline = time.Minute
 
+// lateHang is a hang helper that starts later than the deadline of the test that runs it.
+const lateHang = "latehang"
+
+// lateStartDelay is how long a lateHang helper waits before its first action. It is longer than the 2 s deadline of the tests.
+const lateStartDelay = 2500 * time.Millisecond
+
+// lateStart is the time a helper of this mode waits before it writes its started file.
+func lateStart(mode string) time.Duration {
+	if mode == lateHang {
+		return lateStartDelay
+	}
+
+	return 0
+}
+
 func TestHelperProcess(t *testing.T) {
 	t.Parallel()
 
@@ -41,9 +56,11 @@ func TestHelperProcess(t *testing.T) {
 	require.Len(t, args, 3, "helper arguments: mode, state folder, index")
 
 	mode, stateDir, index := args[0], args[1], args[2]
+
+	time.Sleep(lateStart(mode))
 	// The parent counts its deadline from the moment every helper wrote this file.
 	require.NoError(t, os.WriteFile(filepath.Join(stateDir, "helper-started-"+index), nil, 0o600))
-	require.Contains(t, []string{"client", "engine", "hang", "stall", swarmFirst, swarmSecond}, mode, "unknown helper mode")
+	require.Contains(t, []string{"client", "engine", "hang", lateHang, "stall", swarmFirst, swarmSecond}, mode, "unknown helper mode")
 
 	opts := Options{StateDir: stateDir, Version: testVersion, MaxConcurrent: 2, MaxReviewConcurrent: 2, Env: map[string]string{}, Modules: []step.Module{StepModule()}}
 
@@ -62,7 +79,7 @@ func TestHelperProcess(t *testing.T) {
 	}))
 
 	switch mode {
-	case "hang":
+	case "hang", lateHang:
 		// A hung helper never exits; the parent kills it at the deadline and reports this line.
 		println("the helper hangs now")
 		time.Sleep(time.Hour)
@@ -333,6 +350,16 @@ func TestRunHelpers_AHelperThatHangsIsKilledAtTheDeadlineAndItsOutputIsReported(
 	err := runHelpers(t.TempDir(), []string{"hang"}, 2*time.Second)
 
 	require.ErrorContains(t, err, "hang helper failed")
+	require.ErrorContains(t, err, "the helper hangs now")
+}
+
+func TestRunHelpers_AHelperThatStartsLateIsKilledAtTheDeadlineCountedFromItsStart(t *testing.T) {
+	t.Parallel()
+
+	// The helper starts 2.5 s after its fork, which is longer than the 2 s deadline: the deadline counts from the started file.
+	err := runHelpers(t.TempDir(), []string{lateHang}, 2*time.Second)
+
+	require.ErrorContains(t, err, lateHang+" helper failed")
 	require.ErrorContains(t, err, "the helper hangs now")
 }
 
