@@ -56,7 +56,7 @@ func TestGateProgramDefault_EveryNameIsAddedForAnyCommandForm(t *testing.T) {
 		`gate = "ksh -c 'make check'"`, `gate = "mise exec -- make check"`, `gate = "nix develop -c make check"`, `gate = "uv run make check"`,
 		`gate = "docker run img make check"`, `gate = "fish -c 'make check'"`, `gate = "direnv exec . make check"`, `gate = "bash scripts/gate.sh"`,
 		`gate = "make check"`, `gate = "go test ./..."`, `gate = "X=1"`, `gate = "> out"`, `gate = "$MAKE check"`, `gate = "make ("`,
-		`gate = "go test ./...", test_command = "ksh -c lint"`, `gate = "go test ./...", gate_steps = {"all": "mise exec -- make all"}`,
+		`gate = "go test ./...", test_command = "ksh -c lint"`, `gate_steps = {"all": "mise exec -- make all"}`,
 	}
 
 	require.Len(t, every, 18)
