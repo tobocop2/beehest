@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 655 255" width="655" height="255" role="img" aria-label="beehest">
+  <style>
+    .bleed { transform-box: fill-box; transform-origin: 50% 0%; fill: #b4637a; }
+    @keyframes drip0 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(0.4px) scaleY(1.000); } }
+    @keyframes drip1 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(0.7px) scaleY(1.013); } }
+    @keyframes drip2 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(1.0px) scaleY(1.027); } }
+    @keyframes drip3 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(1.3px) scaleY(1.040); } }
+    @keyframes drip4 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(1.6px) scaleY(1.053); } }
+    @keyframes drip5 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(1.8px) scaleY(1.067); } }
+    @keyframes drip6 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(2.1px) scaleY(1.080); } }
+    .r6 { animation: drip6 3.6s ease-in-out 0.00s infinite; }
+    @keyframes drip7 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(2.4px) scaleY(1.093); } }
+    .r7 { animation: drip7 3.6s ease-in-out 0.11s infinite; }
+    @keyframes drip8 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(2.7px) scaleY(1.107); } }
+    .r8 { animation: drip8 3.6s ease-in-out 0.22s infinite; }
+    @keyframes drip9 { 0%, 60%, 100% { fill: #b4637a; transform: translateY(0) scaleY(1); } 22% { fill: #5e1330; transform: translateY(3.0px) scaleY(1.120); } }
+    .r9 { animation: drip9 3.6s ease-in-out 0.33s infinite; }
+    .drop { transform-box: fill-box; transform-origin: 50% 0%; fill: #5e1330; opacity: 0; }
+    @keyframes fall {
+      0%   { opacity: 0; transform: translateY(-4px) scaleY(.3); }
+      12%  { opacity: 1; transform: translateY(-2px) scaleY(.8); }
+      38%  { opacity: 1; transform: translateY(2px) scaleY(1.6); animation-timing-function: cubic-bezier(.5,0,1,1); }
+      78%  { opacity: .85; transform: translateY(46px) scaleY(1.1); }
+      86%, 100% { opacity: 0; transform: translateY(52px) scaleY(.6); }
+    }
+    .d0 { animation: fall 2.69s ease-in 3.32s infinite; }
+    .d1 { animation: fall 3.26s ease-in 0.42s infinite; }
+    .d2 { animation: fall 2.67s ease-in 1.85s infinite; }
+    .d3 { animation: fall 3.03s ease-in 2.29s infinite; }
+    @media (prefers-reduced-motion: reduce) { .bleed, .drop { animation: none; } }
+  </style>
+  <text class="bleed r0" x="6" y="22" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">@@@@@@@   @@@@@@@@  @@@@@@@@  @@@  @@@  @@@@@@@@   @@@@@@   @@@@@@@</text>
+  <text class="bleed r1" x="6" y="41" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">@@@@@@@@  @@@@@@@@  @@@@@@@@  @@@  @@@  @@@@@@@@  @@@@@@@   @@@@@@@</text>
+  <text class="bleed r2" x="6" y="60" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">@@!  @@@  @@!       @@!       @@!  @@@  @@!       !@@         @@!</text>
+  <text class="bleed r3" x="6" y="79" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">!@   @!@  !@!       !@!       !@!  @!@  !@!       !@!         !@!</text>
+  <text class="bleed r4" x="6" y="98" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">@!@!@!@   @!!!:!    @!!!:!    @!@!@!@!  @!!!:!    !!@@!!      @!!</text>
+  <text class="bleed r5" x="6" y="117" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">!!!@!!!!  !!!!!:    !!!!!:    !!!@!!!!  !!!!!:     !!@!!!     !!!</text>
+  <text class="bleed r6" x="6" y="136" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">!!:  !!!  !!:       !!:       !!:  !!!  !!:            !:!    !!:</text>
+  <text class="bleed r7" x="6" y="155" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">:!:  !:!  :!:       :!:       :!:  !:!  :!:           !:!     :!:</text>
+  <text class="bleed r8" x="6" y="174" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a"> :: ::::   :: ::::   :: ::::  ::   :::   :: ::::  :::: ::      ::</text>
+  <text class="bleed r9" x="6" y="193" xml:space="preserve" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold" fill="#b4637a">:: : ::   : :: ::   : :: ::    :   : :  : :: ::   :: : :       :</text>
+  <text class="drop d0" x="111.6" y="207.4" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold">!</text>
+  <text class="drop d1" x="236.4" y="207.4" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold">!</text>
+  <text class="drop d2" x="303.6" y="207.4" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold">!</text>
+  <text class="drop d3" x="534" y="207.4" font-family="ui-monospace,'JetBrains Mono','SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="16" font-weight="bold">!</text>
+</svg>
