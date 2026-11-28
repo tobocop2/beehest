@@ -1,13 +1,10 @@
 package config_test
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehave/internal/config"
 )
 
 const (
@@ -40,28 +37,6 @@ func golangciNames() []string {
 	}
 }
 
-func TestGateProgramDefault_MakeNames(t *testing.T) {
-	t.Parallel()
-
-	for _, gate := range []string{`gate = "make check"`, `gate = "gmake check"`, `gate = "/usr/bin/make -j4 check"`, `gate_steps = {"lint": "go vet ./...", "all": "make all"}`} {
-		program := loadedProgram(t, forgeBase+", "+ownerList+", "+gate)
-
-		require.Subset(t, program, makeNames(), gate)
-		require.NotContains(t, program, ".golangci.yml", gate)
-	}
-}
-
-func TestGateProgramDefault_GolangciNames(t *testing.T) {
-	t.Parallel()
-
-	for _, gate := range []string{`gate = "go vet ./... && golangci-lint run"`, `gate = "go test ./...", test_command = "golangci-lint run"`} {
-		program := loadedProgram(t, forgeBase+", "+ownerList+", "+gate)
-
-		require.Subset(t, program, golangciNames(), gate)
-		require.Len(t, program, len(golangciNames())+len(secretScanNames())+1, gate)
-	}
-}
-
 func TestGateProgramDefault_GitleaksNames(t *testing.T) {
 	t.Parallel()
 
@@ -73,14 +48,14 @@ func TestGateProgramDefault_GitleaksNames(t *testing.T) {
 func TestGateProgramDefault_EveryNameIsAddedForAnyCommandForm(t *testing.T) {
 	t.Parallel()
 
-	every := append(append(secretScanNames(), makeNames()...), golangciNames()...)
+	every := slices.Concat(secretScanNames(), makeNames(), golangciNames())
 	want := append(slices.Clone(every), "scripts/")
 	slices.Sort(want)
 
 	gates := []string{
 		`gate = "ksh -c 'make check'"`, `gate = "mise exec -- make check"`, `gate = "nix develop -c make check"`, `gate = "uv run make check"`,
 		`gate = "docker run img make check"`, `gate = "fish -c 'make check'"`, `gate = "direnv exec . make check"`, `gate = "bash scripts/gate.sh"`,
-		`gate = "make check"`, `gate = "go test ./..."`, `gate = "X=1"`, `gate = "$MAKE check"`, `gate = "make ("`,
+		`gate = "make check"`, `gate = "go test ./..."`, `gate = "X=1"`, `gate = "> out"`, `gate = "$MAKE check"`, `gate = "make ("`,
 		`gate = "go test ./...", test_command = "ksh -c lint"`, `gate = "go test ./...", gate_steps = {"all": "mise exec -- make all"}`,
 	}
 
@@ -91,58 +66,29 @@ func TestGateProgramDefault_EveryNameIsAddedForAnyCommandForm(t *testing.T) {
 	}
 }
 
-func TestGateProgramDefault_UnknownProgram(t *testing.T) {
-	t.Parallel()
-
-	for _, gate := range []string{`gate = "go test ./..."`, `gate = "./make.sh check"`, `gate = "X=1"`} {
-		require.Equal(t, append(secretScanNames(), "scripts/"), loadedProgram(t, forgeBase+", "+ownerList+", "+gate), gate)
-	}
-}
-
-func TestGateProgramDefault_UnreadableCommandAddsEveryName(t *testing.T) {
-	t.Parallel()
-
-	for _, gate := range []string{`gate = "$MAKE check"`, `gate = "make ("`, `gate = "go test ./...", test_command = "$(which lint) run"`} {
-		program := loadedProgram(t, forgeBase+", "+ownerList+", "+gate)
-
-		require.Subset(t, program, makeNames(), gate)
-		require.Subset(t, program, golangciNames(), gate)
-	}
-}
-
-func TestGateProgramDefault_NoReaderAddsEveryName(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "projects", "p.star"), call(forgeBase+", "+ownerList+`, gate = "go test ./..."`))
-
-	adapters := registry()
-	adapters.Programs = nil
-
-	cfg, problems := config.LoadFolder(dir, nil, adapters)
-
-	require.Empty(t, problems)
-	require.Subset(t, cfg.Projects["p"].GateProgram, append(makeNames(), golangciNames()...))
-}
-
 func TestGateProgramDefault_OwnerListAdds(t *testing.T) {
 	t.Parallel()
 
-	program := loadedProgram(t, forgeBase+`, gate = "make check", gate_program = ["scripts/", "Makefile", ".golangci.yml"]`)
+	program := loadedProgram(t, forgeBase+`, gate = "make check", gate_program = ["scripts/", "Makefile", "extra.cfg"]`)
 
-	require.Equal(t, []string{".gitleaks.json", ".gitleaks.toml", ".gitleaksignore", ".golangci.yml", "GNUmakefile", "Makefile", "makefile", "scripts/"}, program)
+	want := append(slices.Concat(secretScanNames(), makeNames(), golangciNames()), "scripts/", "extra.cfg")
+	slices.Sort(want)
+
+	require.Equal(t, want, program)
 }
 
 func TestGateProgramDefault_ADefaultNameThatTestPathsMatchesIsRefusedAndNamesBoth(t *testing.T) {
 	t.Parallel()
 
-	_, problems := loadProjectText(t, call(forgeBase+`, test_paths = ["*.yml"], gate = "golangci-lint run", gate_program = ["tools/gate.cfg"]`))
+	for _, gate := range []string{`golangci-lint run`, `go test ./...`} {
+		_, problems := loadProjectText(t, call(forgeBase+`, test_paths = ["*.yml"], gate = "`+gate+`", gate_program = ["tools/gate.cfg"]`))
 
-	require.Len(t, problems, 1)
-	require.Contains(t, problems[0].Error(), `".golangci.yml"`)
-	require.Contains(t, problems[0].Error(), `"*.yml"`)
+		require.Len(t, problems, 1, gate)
+		require.Contains(t, problems[0].Error(), `".golangci.yml"`, gate)
+		require.Contains(t, problems[0].Error(), `"*.yml"`, gate)
+	}
 
-	require.NotEmpty(t, loadedProgram(t, forgeBase+`, test_paths = ["*.yml"], gate = "make check", gate_program = ["tools/gate.cfg"]`), "no default name of a make gate ends in .yml")
+	require.NotEmpty(t, loadedProgram(t, forgeBase+`, test_paths = ["*.md"], gate = "make check", gate_program = ["tools/gate.cfg"]`), "no default name ends in .md")
 }
 
 func TestGateProgramDefault_AnOwnerFolderThatNamesADefaultFileIsRefused(t *testing.T) {

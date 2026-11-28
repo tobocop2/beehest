@@ -21,11 +21,12 @@ func refusedProgram(t *testing.T, line string) string {
 func TestLoadFolder_AValidGateProgramIsLoadedAndAnUnsetOrEmptyOneIsEmpty(t *testing.T) {
 	t.Parallel()
 
-	defaults := []string{".gitleaks.json", ".gitleaks.toml", ".gitleaksignore", "GNUmakefile", "Makefile", "makefile"}
+	want := append(slices.Concat(secretScanNames(), makeNames(), golangciNames()), "scripts/", "tools/gate.cfg")
+	slices.Sort(want)
 
 	project, problems := loadProjectText(t, call(goodProject+`, gate_program = ["Makefile", "GNUmakefile", "scripts/", "tools/gate.cfg"]`))
 	require.Empty(t, problems)
-	require.Equal(t, append(slices.Clone(defaults), "scripts/", "tools/gate.cfg"), project.GateProgram)
+	require.Equal(t, want, project.GateProgram)
 
 	project, problems = loadProjectText(t, call(goodProject))
 	require.Empty(t, problems)

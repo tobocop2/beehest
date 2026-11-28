@@ -2,56 +2,17 @@ package config
 
 import "slices"
 
-// effectiveGateProgram is the sorted owner gate_program joined with the files that the gate tools read. An empty owner list stays empty.
-func effectiveGateProgram(raw rawProject, read ProgramReader) []string {
+// effectiveGateProgram is the sorted owner gate_program joined with every file that the gate tools read, whatever the gate commands say. An empty owner list stays empty.
+func effectiveGateProgram(raw rawProject) []string {
 	if len(raw.GateProgram) == 0 {
 		return nil
 	}
 
-	names := append(secretScanFiles(), raw.GateProgram...)
-
-	for _, command := range gateCommands(raw) {
-		names = append(names, commandFiles(read, command)...)
-	}
+	names := slices.Concat(raw.GateProgram, secretScanFiles(), makeFiles(), golangciFiles())
 
 	slices.Sort(names)
 
 	return slices.Compact(names)
-}
-
-// gateCommands are the command texts of the gate: gate, each command of gate_steps, and test_command.
-func gateCommands(raw rawProject) []string {
-	commands := []string{raw.Gate, raw.TestCommand.Value}
-
-	for _, spec := range raw.GateSteps {
-		commands = append(commands, spec.Command)
-	}
-
-	return commands
-}
-
-// commandFiles are the files that the programs of one command read. A command that the reader cannot read, or that no reader reads, gets the files of every gate tool.
-func commandFiles(read ProgramReader, command string) []string {
-	if command == "" {
-		return nil
-	}
-
-	if read == nil {
-		return everyToolFile()
-	}
-
-	programs, readable := read(command)
-	if !readable {
-		return everyToolFile()
-	}
-
-	var names []string
-
-	for _, program := range programs {
-		names = append(names, toolTable()[program]...)
-	}
-
-	return names
 }
 
 // defaultNamesAgainst refuses a name that the gate tools add when an owner entry names it as a folder or a test_paths glob can match it.
@@ -92,24 +53,15 @@ func secretScanFiles() []string {
 	return []string{".gitleaks.json", ".gitleaks.toml", ".gitleaksignore"}
 }
 
-// toolTable maps a gate program to the files at the root that it reads when no option names one: the makefile names of GNU make, the config names of golangci-lint v2.15.0.
-func toolTable() map[string][]string {
-	makefiles := []string{"GNUmakefile", "makefile", "Makefile"}
-	golangci := []string{
+// makeFiles are the makefile names that make and gmake read when no option names one, in the order of the GNU make manual.
+func makeFiles() []string {
+	return []string{"GNUmakefile", "makefile", "Makefile"}
+}
+
+// golangciFiles are the config names that golangci-lint v2.15.0 reads when no option names one: every extension of viper v1.12.0.
+func golangciFiles() []string {
+	return []string{
 		".golangci.json", ".golangci.toml", ".golangci.yaml", ".golangci.yml", ".golangci.properties", ".golangci.props",
 		".golangci.prop", ".golangci.hcl", ".golangci.tfvars", ".golangci.dotenv", ".golangci.env", ".golangci.ini",
 	}
-
-	return map[string][]string{"make": makefiles, "gmake": makefiles, "golangci-lint": golangci}
-}
-
-// everyToolFile are the files of every program of the tool table.
-func everyToolFile() []string {
-	var names []string
-
-	for _, files := range toolTable() {
-		names = append(names, files...)
-	}
-
-	return names
 }
