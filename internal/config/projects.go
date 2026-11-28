@@ -191,7 +191,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: slices.Clone(raw.GateProgram), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -391,7 +391,7 @@ func pinFile(raw rawProject) error {
 const gateProgramGlobMeta = `*?[]{}\`
 
 // gateProgram refuses a gate_program with an entry that is not a plain repository path, a duplicate, an entry inside another, or an overlap with test_paths.
-// An empty list is the default. A path that the base branch lacks is legal: it means the path must stay absent.
+// It refuses a name that the gate tools add by the same rules. An empty list is the default. A path that the base branch lacks is legal: it means the path must stay absent.
 func gateProgram(raw rawProject) error {
 	for _, entry := range raw.GateProgram {
 		if err := gateProgramEntry(raw.At, entry); err != nil {
@@ -405,7 +405,7 @@ func gateProgram(raw rawProject) error {
 		}
 	}
 
-	return nil
+	return defaultNamesAgainst(raw, effectiveGateProgram(raw))
 }
 
 // gateProgramAgainst refuses an entry that repeats or contains one of the later entries, or that a test_paths glob can match.
