@@ -229,6 +229,29 @@ func TestFlowShards_CheckFailsOnATestOfThirtySecondsWithNoLineAndNamesTheFix(t *
 	assert.Contains(t, out, "make test-times")
 }
 
+func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ line, recorded, ran string }{
+		"a_line_for_the_short_name_does_not_cover_the_long_name": {"40.00 TestA\n", "TestA", "TestAB"},
+		"a_line_for_the_long_name_does_not_cover_the_short_name": {"40.00 TestAB\n", "TestAB", "TestA"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			times := putText(t, filepath.Join(dir, "times"), tc.line)
+			report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), tc.recorded+" 41.00", tc.ran+" 41.00")
+
+			out, err := runFlowShards(t, "check", times, "864", "30", report)
+
+			require.Error(t, err)
+			assert.Contains(t, out, tc.ran+" (41 s)")
+			assert.NotContains(t, out, tc.recorded+" (41 s)", "the test with a line is not named")
+		})
+	}
+}
+
 func TestFlowShards_CheckPassesWhenEverySlowTestHasALineAndTheShardsAreUnderTheBar(t *testing.T) {
 	t.Parallel()
 
