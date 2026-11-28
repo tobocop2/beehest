@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,31 @@ func TestAwaitPhase_AStoppedEngineEndsTheWaitWithACancelThatKeepsTheCause(t *tes
 
 	require.ErrorIs(t, err, context.Canceled, "the library records a stopped run, not a failed one")
 	require.ErrorIs(t, err, stopped)
+}
+
+func TestAwaitPhase_ACanceledRunEndsTheWaitAtOnceWhileTheEngineKeepsRunning(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	engine := rig.h.engine(t).ctx // not canceled: only the waiting run is
+	waiting, cancel := dbos.WithCancelCause(engine)
+	canceled := errors.New("the run was canceled")
+	cancel(canceled)
+
+	ended := make(chan error, 1)
+
+	go func() {
+		_, err := awaitResult(waiting, engine, blockedHandle{}, nil)
+		ended <- err
+	}()
+
+	select {
+	case err := <-ended:
+		require.ErrorIs(t, err, context.Canceled, "the library records a stopped run, not a failed one")
+		require.ErrorIs(t, err, canceled)
+	case <-time.After(time.Second):
+		require.FailNow(t, "the wait did not end at the cancel of the waiting run: it watches the engine instead")
+	}
 }
 
 // shutdownHandle is a phase handle whose phase already ended with the shutdown cause of the library: the child run saw the stop of the engine
