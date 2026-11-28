@@ -8,7 +8,7 @@ import (
 
 	"go.starlark.net/syntax"
 
-	"github.com/tobocop2/beehave/internal/model"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // The names of the builtins that the signature table, the table of result fields and the list of builtins all use.
@@ -138,7 +138,7 @@ func trackerResultFields() map[string][]string {
 		itemReadName:       {foundField, "id", "fields", "comments", "parent"},
 		itemStatusName:     {"id", statusField},
 		prClosingName:      {foundField, "issues", "forge", errorField},
-		prCommentName:      {numberField},
+		prCommentName:      {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
 		pushName:           {headField},

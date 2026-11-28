@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tobocop2/beehave/internal/model"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // The builtins of this package belong to eight modules that move out of it one by one. Each module has a version of its recorded steps.
@@ -47,13 +47,15 @@ const (
 // Version 12 adds the cancel step, the deadline step of a gather, the deadline that each wait of a gather records and the open field of a gather result.
 // Version 13 replaces the reports_skills field of each entry of the runners field of facts with the loads_skills field.
 // Version 14 adds the first_of step with its deadline step and its look steps, which record every run that ended in the read, and a child run sends an end notice to its parent.
-// Version 15 moves the answers of wait onto the inbox as messages of the topic beehave.answer, and a wait with a timeout and no people records its deadline step.
+// Version 15 moves the answers of wait onto the inbox as messages of the topic beehest.answer, and a wait with a timeout and no people records its deadline step.
 // Version 16 records the topic of a recv call with its deadline, in the deadline step.
 // Version 17 records the run that a send to an item names, in the step send:<name>#<n>.to.
 // Version 18 adds the stream step with its deadline step, which records {until, run}: the end of the wait and the child run that the call reads.
 // Version 19 runs the host job of a command call with a host and no slot class in the default class, so the call queues a child run before its command step.
 // Version 20 adds the earlier_reads step.
-const coreVersion = 20
+// Version 21 records each try of a command call with retries as the step <call>/try<n>, with a DBOS.sleep record of the wait between two tries,
+// before the step of the call. The job key of a host job is <run>:<step> with no try number, also for a call with no retries.
+const coreVersion = 21
 
 // agentVersion is the version of the agent module. Version 2 added the limit field to the phase output, and the limit step and the later looks at the caps
 // that an agent call records when a provider limit stops its run. Version 3 added the start_head field to the phase input, the session and diff_stat fields
@@ -104,7 +106,8 @@ const trackerVersion = 4
 // It also adds the error field of the pr_closing step: a failed read of a pull request named by its number is recorded with its cause and no issues.
 // Version 13 adds the step of the engine that reads who wrote the item before the claim of every run (originStepName).
 // No builtin records that step, so a move to this build compares the forge module for every run (requireSameStartModules).
-const forgeVersion = 13
+// Version 14 adds the error field of the pr_comment step: a post that failed under failure = "return" is recorded with its cause and number 0.
+const forgeVersion = 14
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
