@@ -409,11 +409,18 @@ type childResult[T any] struct {
 
 // settle returns the result of a child. The child run sees the stop of the engine before the context of the waiting run is canceled, and its error can arrive first.
 // An error that arrives after the engine stopped is the stop, not a failure of the phase: the run stays open for the next start.
-func (r childResult[T]) settle(engine dbos.Context) (T, error) { //nolint:ireturn // the result is the type of the child workflow
+// An error that arrives with a cancel of the waiting run is the stop too, so the record is the same whichever branch of the select ran.
+func (r childResult[T]) settle(ctx, engine dbos.Context) (T, error) { //nolint:ireturn // the result is the type of the child workflow
 	if stop := engineStop(engine, r.err); stop != nil {
 		var none T
 
 		return none, stop
+	}
+
+	if r.err != nil && ctx.Err() != nil {
+		var none T
+
+		return none, stopError(ctx)
 	}
 
 	return r.out, r.err
@@ -438,9 +445,14 @@ func awaitResult[T any](ctx, engine dbos.Context, handle dbos.WorkflowHandle[T],
 		done <- childResult[T]{out: out, err: err}
 	}()
 
+	return awaitDone(ctx, engine, done)
+}
+
+// awaitDone ends the wait for the result on done, or at the cancel of ctx, whichever the select takes first.
+func awaitDone[T any](ctx, engine dbos.Context, done <-chan childResult[T]) (T, error) { //nolint:ireturn // the result is the type of the child workflow
 	select {
 	case finished := <-done:
-		return finished.settle(engine)
+		return finished.settle(ctx, engine)
 	case <-ctx.Done():
 		var none T
 
