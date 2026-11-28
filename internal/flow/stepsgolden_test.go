@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
 
-	"github.com/tobocop2/beehave/internal/step"
-	"github.com/tobocop2/beehave/internal/workflow"
+	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // moduleRegistry is the registry that an engine builds from the module of this package.
@@ -69,7 +69,7 @@ var goldenShapes = map[string][]string{
 		"landing_proof: unproven",
 		"merge: deferred,merged,moved,reason,rejected,rest,tip",
 		"pr_closing: error,forge,found,issues",
-		"pr_comment: number",
+		"pr_comment: error,number",
 		"pr_history: pulls",
 		"pr_list: pulls",
 		"pr_open: created,number,stack",

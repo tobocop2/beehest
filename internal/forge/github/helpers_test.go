@@ -6,10 +6,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/forge/github"
-	"github.com/tobocop2/beehave/internal/model"
-	"github.com/tobocop2/beehave/internal/proc"
-	"github.com/tobocop2/beehave/internal/proc/proctest"
+	"github.com/tobocop2/beehest/internal/forge/github"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 const repo = "owner/name"
@@ -48,6 +48,33 @@ func graph(t *testing.T, pull fields) string {
 	t.Helper()
 
 	return toJSON(t, fields{"data": fields{"repository": fields{"pullRequest": pull}}})
+}
+
+// listPages is the answer of gh api graphql --paginate --slurp for a list of the repository: one page for each slice of rows, each with the total of all rows.
+func listPages(t *testing.T, pages ...[]fields) string {
+	t.Helper()
+
+	total := 0
+	for _, page := range pages {
+		total += len(page)
+	}
+
+	answer := make([]fields, len(pages))
+	for i, page := range pages {
+		answer[i] = fields{"data": fields{"repository": fields{"list": fields{"totalCount": total, "nodes": page}}}}
+	}
+
+	return toJSON(t, answer)
+}
+
+// labelNodes are the labels of a GraphQL pull request.
+func labelNodes(names ...string) fields {
+	nodes := make([]fields, len(names))
+	for i, name := range names {
+		nodes[i] = fields{"name": name}
+	}
+
+	return fields{"nodes": nodes}
 }
 
 func commandResult(stdout string, exit int) model.CommandResult {

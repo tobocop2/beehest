@@ -10,11 +10,11 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
-	"github.com/tobocop2/beehave/internal/agent"
-	"github.com/tobocop2/beehave/internal/landing"
-	"github.com/tobocop2/beehave/internal/model"
-	"github.com/tobocop2/beehave/internal/preflight"
-	"github.com/tobocop2/beehave/internal/workflow"
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/landing"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/preflight"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 func keysOf(m map[string]any) []string {
@@ -54,17 +54,17 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"facts":           keysOf(factsOutputs(model.Project{})),
 		"item_comment":    keysOf(commentOutputs("")),
 		"item_create":     keysOf(createOutputs("", true)),
-		"item_list":       keysOf(itemListOutputs(nil)),
-		"pr_list":         keysOf(prListOutputs(nil)),
+		"item_list":       keysOf(itemListOutputs(nil, false)),
+		"pr_list":         keysOf(prListOutputs(nil, false)),
 		"run_read":        keysOf(runReadOutputs(nil, 0)),
 		"item_read":       keysOf(readOutputs(false, "", nil, nil, "")),
 		"item_status":     keysOf(statusOutputs("", "")),
 		"host_teardown":   keysOf(teardownOutputs(true, "")),
 		"host_up":         keysOf(upOutputs(true, "")),
-		"pr_comment":      keysOf(prCommentOutputs(0)),
+		"pr_comment":      keysOf(prCommentOutputs(0, "")),
 		"pr_open":         keysOf(openOutputs(OpenResult{})),
 		"pr_state":        keysOf(prStateOutputs("")),
-		"pr_history":      keysOf(prHistoryOutputs(nil)),
+		"pr_history":      keysOf(prHistoryOutputs(nil, false)),
 		"pr_read":         keysOf(prReadOutputs(model.PullFacts{})),
 		"issue_assignees": keysOf(issueAssigneesOutputs(nil)),
 		"item_stop":       keysOf(itemStopOutputs(false)),

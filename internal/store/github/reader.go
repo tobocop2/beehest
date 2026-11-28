@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tobocop2/beehave/internal/model"
-	"github.com/tobocop2/beehave/internal/store"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 var _ store.Reader = (*Store)(nil)
@@ -52,7 +52,7 @@ func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 
-	done := s.run.Run(ctx, []string{"api", "repos/" + s.repo + "/issues/" + id + "/parent"})
+	done := s.run.Run(ctx, []string{argAPI, "repos/" + s.repo + "/issues/" + id + "/parent"})
 	if done.ExitCode != 0 {
 		return "", s.noParent(ctx, id, done.Stderr)
 	}

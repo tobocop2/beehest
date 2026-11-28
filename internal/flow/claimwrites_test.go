@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehave/internal/roundcut"
-	trackerstore "github.com/tobocop2/beehave/internal/store"
+	"github.com/tobocop2/beehest/internal/roundcut"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 // claimLoser loses the claim of the run of the test item, as the renewal does when the tracker says that the claim is gone.
@@ -611,7 +611,7 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 
 	return []handleWrite{
 		{"pr_comment", func(ctx context.Context, w runWrites) error {
-			_, err := w.PRComment(ctx, testProject, testItem, "k", "x")
+			_, err := w.PRComment(ctx, testProject, testItem, 0, "k", "x")
 
 			return err
 		}, forgeCount(&h.forge.notes)},
@@ -707,7 +707,7 @@ func TestClaimWrites_TheLostClaimOfAMergeChildNamesTheItemOfTheRun(t *testing.T)
 
 	require.NotNil(t, failure)
 	assert.Contains(t, failure.Text, "item "+testItem+":", "the claim is on the item of the run, not on the member")
-	assert.Contains(t, failure.Text, "Run beehave run "+testItem+" again")
+	assert.Contains(t, failure.Text, "Run beehest run "+testItem+" again")
 	assert.NotContains(t, failure.Text, "item 1:", "the member holds no claim, so the advice names the item of the run")
 }
 

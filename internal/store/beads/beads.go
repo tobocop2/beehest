@@ -7,10 +7,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tobocop2/beehave/internal/config"
-	"github.com/tobocop2/beehave/internal/model"
-	"github.com/tobocop2/beehave/internal/proc"
-	"github.com/tobocop2/beehave/internal/store"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 const (
@@ -161,7 +161,7 @@ func (r bdRow) item(held map[string]bool, parents map[string]string) (model.Item
 
 	return model.Item{
 		ID: id, Severity: beadsSeverity(r.Priority), Hold: held[id],
-		Parent: parents[id], Assignee: r.Assignee, Title: title, Labels: r.Labels,
+		Parent: parents[id], Assignee: r.Assignee, Title: title, Labels: r.Labels, Association: model.AssociationOwner,
 	}, err
 }
 
