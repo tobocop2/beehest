@@ -158,7 +158,7 @@ func (g *survivalGen) expected() string {
 func (g *survivalGen) survey(t *testing.T, base, tip string) string {
 	t.Helper()
 
-	text := `load("@beehave//survival.star", "merge_survival")
+	text := `load("@beehest//survival.star", "merge_survival")
 
 def main(item):
     found = merge_survival(name = "s", base = "` + base + `", tip = "` + tip + `")
@@ -311,7 +311,7 @@ func TestSurvival_ACallWithAnEmptyNameBaseOrTipIsRefused(t *testing.T) {
 
 	for _, call := range []string{`name = "", base = "a", tip = "b"`, `name = "s", base = "", tip = "b"`, `name = "s", base = "a", tip = ""`} {
 		g := newSurvivalGen(t)
-		err := g.rig.libWalk(t, `load("@beehave//survival.star", "merge_survival")
+		err := g.rig.libWalk(t, `load("@beehest//survival.star", "merge_survival")
 
 def main(item):
     merge_survival(`+call+`)
@@ -328,7 +328,7 @@ func TestSurvival_ABaseThatGitDoesNotKnowGivesTheOutputOfGitAsTheErrorAndNoMerge
 	g := newSurvivalGen(t)
 	g.merge(t, "land-one", "a.txt", "a1")
 
-	require.NoError(t, g.rig.libWalk(t, `load("@beehave//survival.star", "merge_survival")
+	require.NoError(t, g.rig.libWalk(t, `load("@beehest//survival.star", "merge_survival")
 
 def main(item):
     found = merge_survival(name = "s", base = "no-such-ref", tip = "main")
@@ -358,7 +358,7 @@ func TestSurvival_AGitCallThatFailsAfterTheListGivesTheErrorAndNoMerges(t *testi
 			return orig(request)
 		}
 
-		require.NoError(t, g.rig.libWalk(t, `load("@beehave//survival.star", "merge_survival")
+		require.NoError(t, g.rig.libWalk(t, `load("@beehest//survival.star", "merge_survival")
 
 def main(item):
     found = merge_survival(name = "s", base = "`+g.base+`", tip = "main")

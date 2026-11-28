@@ -1,4 +1,4 @@
-# Tests of the beehave repository
+# Tests of the beehest repository
 
 `make test` runs the tests of `internal/flow` in 12 shards, one `go test` run for each shard, and the other packages in one more run. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
