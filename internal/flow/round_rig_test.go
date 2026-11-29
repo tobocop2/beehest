@@ -480,9 +480,10 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	rig.h.facts = func(string) model.Project { return r.project }
 
 	// Each child runs the mutation step of the example after its green gate, in the one slot of the class mutation. The command fake runs it clean.
+	// The sweep of a lane and the sweep of the round ask for the default class, so the rig grants one slot of every class.
 	rig.h.mutation = exampleMutationCommand
-	rig.h.slots = func(_, _, class string) (SlotGrant, error) {
-		return SlotGrant{Host: "box", Count: map[string]int{"mutation": 1}[class]}, nil
+	rig.h.slots = func(string, string, string) (SlotGrant, error) {
+		return SlotGrant{Host: "box", Count: 1}, nil
 	}
 
 	var rows []model.Item
