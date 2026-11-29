@@ -34,11 +34,18 @@ func runHoldItem(t *testing.T, raw string) noteOutcome {
 func runHoldItemForbidding(t *testing.T, raw, forbid string) noteOutcome {
 	t.Helper()
 
+	return runHoldItemWith(t, raw, "forbid_text = "+forbid)
+}
+
+// runHoldItemWith runs hold_item with the note text raw and the keywords in Starlark text.
+func runHoldItemWith(t *testing.T, raw, keywords string) noteOutcome {
+	t.Helper()
+
 	h := newHarness(t)
 	w := newFakeWriter()
 	h.writer = w
 	engine := h.engine(t)
-	text := "load(\"@beehest//hold.star\", \"hold_item\")\n" + bodyFlow(fmt.Sprintf("hold_item(name = \"h\", id = \"1\", raw = %q, forbid_text = %s)\n", raw, forbid))
+	text := "load(\"@beehest//hold.star\", \"hold_item\")\n" + bodyFlow(fmt.Sprintf("hold_item(name = \"h\", id = \"1\", raw = %q, %s)\n", raw, keywords))
 
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, text), modeOff())
 
@@ -90,6 +97,27 @@ func TestHold_ANoteWithOptionsAndARecommendationIsCommentedAndHoldsTheItem(t *te
 	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
 	assert.Equal(t, []string{testProject + "|1|hold"}, got.statuses, "one status, hold")
 	assert.Equal(t, []string{"item_comment:h-note#1", "item_status:h-status#1"}, got.steps, "the comment comes first, then the status")
+}
+
+func TestHold_AShownTextReplacesTheNoteInTheCommentAndTheItemStillGoesOnHold(t *testing.T) {
+	t.Parallel()
+
+	got := runHoldItemWith(t, holdNote, `shown = "A fixed sentence."`)
+
+	require.NoError(t, got.err)
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence."}, got.notes, "the comment holds the shown text and no part of the note")
+	assert.Equal(t, []string{testProject + "|1|hold"}, got.statuses, "the status is hold")
+}
+
+func TestHold_ANoteThatIsNotWholeIsRefusedEvenWhenAShownTextIsGiven(t *testing.T) {
+	t.Parallel()
+
+	got := runHoldItemWith(t, `{"question":"q","options":["a","b"]}`, `shown = "A fixed sentence."`)
+
+	require.Error(t, got.err)
+	assert.Contains(t, got.err.Error(), "no recommendation", "the note is checked as before")
+	assert.Empty(t, got.notes, "a refused note writes no comment")
+	assert.Empty(t, got.statuses, "a refused note sets no status")
 }
 
 func TestHold_ABlankAroundTheQuestionTheOptionsAndTheRecommendationIsTrimmedInTheComment(t *testing.T) {

@@ -618,12 +618,13 @@ def uncaused_text(implement, fixes):
 
     return json.encode(joined)
 
-def file_parked(parked, output = "parked"):
+def file_parked(parked, output = "parked", withheld = None):
     """Files one issue for each finding that the review loop leaves open. `parked` is the output of the settle step, or the joined outputs `uncaused` of the lanes: a JSON list. `output` names it in a refusal, and a text that is not JSON is refused with that name and the start of the text.
     Each finding has an id (words in lower case joined by hyphens, the same for the same finding), a title, a body in the template of the repository,
     `found` (how the finding was found, with the commit and the exact command), a severity of P0 to P3, and `operator` (true when an operator hits it in normal use).
     The issue has no assignee, so the queue can give it out. The key is the id of the finding: a resume that files again returns the issue that exists.
-    Every finding is checked before the first issue is filed, so a bad entry files nothing."""
+    Every finding is checked before the first issue is filed, so a bad entry files nothing.
+    `withheld` is a function for a foreign item: after the check it gets the count of the findings, files no issue, and writes the one comment of the item. A list with no finding calls nothing."""
     findings = decode_output(parked, "the output " + output, "[]")
     if type(findings) != "list":
         fail("REFUSE: the output %s is not a JSON list. Write [] when no finding stays open" % output)
@@ -650,6 +651,12 @@ def file_parked(parked, output = "parked"):
         problem = severity_problem(entry["severity"], entry["operator"] == True)
         if problem != "":
             fail("REFUSE: the finding %s: %s" % (id, problem))
+
+    if withheld != None:
+        if len(findings) > 0:
+            withheld(len(findings))
+
+        return
 
     for entry in findings:
         item_create(
@@ -859,6 +866,28 @@ def wontfix_text(ledger, heading):
         return ""
 
     return heading + "\n".join(lines)
+
+def wontfix_count(ledger):
+    """The count of the findings of the review ledger in the state wontfix."""
+    return len([entry for entry in ledger if entry["state"] == "wontfix"])
+
+def for_owner(foreign, text, link):
+    """Returns `link` when the item is foreign and `text` when it is not. Every write of agent text to the tracker or the forge passes through it: the credential of the owner makes a write read as the owner's words,
+    so a foreign item gets a fixed sentence and never the text of an agent that the other account may have steered."""
+    return link if foreign else text
+
+def foreign_notes(item, project, pr, head = "", count = 0):
+    """The fixed sentences that a foreign item gets in place of agent text, one for each kind of write. Each holds the item id, whole numbers, and the link `owner/repo#N` of the pull request when `pr` is not 0, and no text of an agent.
+    `head` is the commit that the review approved, and `count` the number of findings that the sentence reports. The text that the sentences withhold stays in the run record, which the owner reads with `beehest status`."""
+    where = "Item %s" % item.id if pr == 0 else "Item %s, pull request %s#%d" % (item.id, project.repo, pr)
+
+    return struct(
+        hold = "Needs the owner. The question, the options and the recommendation are in the run record, not here. %s." % where,
+        rejected = "The review rejected the change. The text of the review is in the run record, not here. %s." % where,
+        design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
+        approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
+        parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
+    )
 
 def foreign_followup(recorded, project):
     """Files one follow-up issue for the findings that a foreign review left open, once the reviewed pull request merged, and returns its id. It returns "" when it files nothing.
@@ -1373,6 +1402,10 @@ def _lane(item, project, round_settings):
     # The item this one depends on is the parent of its row. An item with no parent has none.
     parent = item_read(name = "parent", of = "parent")
 
+    # Another account wrote a foreign item, and it may have steered every agent of the lane. A write under the credential of the owner reads as the owner's words, so a foreign item gets no agent text in any write:
+    # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
+    foreign = item_read(name = "origin").foreign
+
     plan = agent(
         name = "plan",
         prompt = "prompts/plan.md",
@@ -1416,7 +1449,7 @@ def _lane(item, project, round_settings):
     # A lane that needs the owner writes the output `hold`: the question, the options and a recommendation. The item goes on hold with that note, and the queue goes on with other items.
     # The item stops before the sweep, the push and the draft. A note with no recommendation or fewer than two options is refused, and the run fails with the field named.
     if implement.hold != "":
-        hold_item(name = "hold-implement", id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION)
+        hold_item(name = "hold-implement", id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
         return item_value(item, implement.head_sha, False, "needs-user", 0)
 
     # The review sweep is a step of its own that the engine starts: the agent CLI loads the review skill before the first turn of the model, so no choice of the model is left to check.
@@ -1451,8 +1484,8 @@ def _lane(item, project, round_settings):
     stacked = stacked_on_open_parent(parent)
     draft = pr_open(
         name = "draft",
-        title = item.title,
-        body = with_line(item.body, closing_line(project, base, item.id, stacked)),
+        title = for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
+        body = with_line(for_owner(foreign, item.body, ""), closing_line(project, base, item.id, stacked)),
         base = base,
         parent = parent.id,
         forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
@@ -1490,7 +1523,7 @@ def _lane(item, project, round_settings):
 
     # A fix lane wrote a note for the owner. The item goes on hold with it, and no more agent starts.
     if loop.asked != "":
-        hold_item(name = "hold-fix", id = item.id, raw = loop.asked, forbid_text = ATTRIBUTION)
+        hold_item(name = "hold-fix", id = item.id, raw = loop.asked, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
         return item_value(item, loop.head, False, "needs-user", loop.host_losses)
 
     # The limit of host losses stopped the loop. The host is at fault and not the item, so the item gets no comment and no hold status, and a later run starts it again.
@@ -1498,12 +1531,22 @@ def _lane(item, project, round_settings):
         return item_value(item, loop.head, False, "host-loss", loop.host_losses)
 
     # Each red that a lane says it did not cause is filed as its own item before any verdict, so no approval exists without the item. A refused filing ends the item with no approval.
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused")
+    # A foreign item files no issue: the issue would hold the title and the body that an agent wrote. It gets one comment with the count of the findings and the link.
+    def withhold(key):
+        if not foreign:
+            return None
+
+        def comment(count):
+            item_comment(name = "parked-" + key, id = item.id, key = "parked-" + key, text = foreign_notes(item, project, draft.number, count = count).parked, forbid_text = ATTRIBUTION)
+
+        return comment
+
+    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"))
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
     if loop.rejected:
-        item_comment(name = "rejected", id = item.id, key = "rejected", text = loop.review.text, forbid_text = ATTRIBUTION)
+        item_comment(name = "rejected", id = item.id, key = "rejected", text = for_owner(foreign, loop.review.text, foreign_notes(item, project, draft.number).rejected), forbid_text = ATTRIBUTION)
         item_status(name = "hold-rejected", id = item.id, status = "hold")
         return item_value(item, loop.head, False, "rejected", loop.host_losses)
 
@@ -1522,7 +1565,7 @@ def _lane(item, project, round_settings):
             name = "design",
             id = item.id,
             key = "design",
-            text = "Design decision for %s: %s. %s" % (loop.design.mechanism, loop.design.decision, loop.design.reason),
+            text = for_owner(foreign, "Design decision for %s: %s. %s" % (loop.design.mechanism, loop.design.decision, loop.design.reason), foreign_notes(item, project, draft.number).design),
             forbid_text = ATTRIBUTION,
         )
         item_status(name = "hold-design", id = item.id, status = "hold")
@@ -1558,7 +1601,7 @@ def _lane(item, project, round_settings):
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id)
+        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"))
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
@@ -1574,7 +1617,11 @@ def _lane(item, project, round_settings):
         pr_comment(
             name = "approved",
             key = "approved",
-            text = "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+            text = for_owner(
+                foreign,
+                "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+                foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+            ),
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
 
