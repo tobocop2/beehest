@@ -69,6 +69,7 @@ How the backend fills the gaps of the instance:
 - A draft is a title that starts with `WIP:` or `[WIP]`, in any letter case. `SetDraft` adds or takes off the prefix `WIP: `.
 - A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
 - The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
+- The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the hash that `git hash-object -t tree` makes of the top entries of the commit, so it equals the tree id that a gate computes with git. The host needs `git`.
 - A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
 - The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.
 - The instance names the rule of a protected branch only to an admin of the repository. A read with another token is an error, not a guess.

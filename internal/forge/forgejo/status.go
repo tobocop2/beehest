@@ -67,7 +67,7 @@ type branchAnswer struct {
 // ruleAnswer is the protection rule read. A pull request is required when a push is not allowed.
 type ruleAnswer struct {
 	RuleName          string   `json:"rule_name"`
-	EnablePush       bool     `json:"enable_push"`
+	EnablePush        bool     `json:"enable_push"`
 	EnableStatusCheck bool     `json:"enable_status_check"`
 	Contexts          []string `json:"status_check_contexts"`
 }

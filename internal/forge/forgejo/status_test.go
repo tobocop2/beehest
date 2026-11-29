@@ -55,8 +55,8 @@ func TestPostStatus_AFailedCallIsAnError(t *testing.T) {
 // protectionRoutes serves the branch integration/round, protected by the rule round-rule, whose answer is rule.
 func protectionRoutes(rule string) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"GET " + apiRoot + "branches/integration/round":    ok(`{"protected": true, "effective_branch_protection_name": "round-rule"}`),
-		"GET " + apiRoot + "branch_protections": ok(`[{"rule_name": "other-rule", "enable_push": true}, ` + `{"rule_name": "round-rule", ` + strings.TrimPrefix(rule, "{") + `]`),
+		"GET " + apiRoot + "branches/integration/round": ok(`{"protected": true, "effective_branch_protection_name": "round-rule"}`),
+		"GET " + apiRoot + "branch_protections":         ok(`[{"rule_name": "other-rule", "enable_push": true}, ` + `{"rule_name": "round-rule", ` + strings.TrimPrefix(rule, "{") + `]`),
 	}
 }
 

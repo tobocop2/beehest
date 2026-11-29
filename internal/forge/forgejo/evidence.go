@@ -14,24 +14,18 @@ type compareAnswer struct {
 	TotalCommits *int `json:"total_commits"`
 }
 
-// commitAnswer is the commit read: the tree of the commit.
-type commitAnswer struct {
-	Commit struct {
-		Tree struct {
-			SHA string `json:"sha"`
-		} `json:"tree"`
-	} `json:"commit"`
+// treeEntry is one entry of a tree: a file, a folder or a submodule.
+type treeEntry struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
 }
 
 // treeAnswer is one page of the tree read. Truncated is true when more pages follow.
 type treeAnswer struct {
-	Truncated bool `json:"truncated"`
-	Tree      []struct {
-		Path string `json:"path"`
-		Mode string `json:"mode"`
-		Type string `json:"type"`
-		SHA  string `json:"sha"`
-	} `json:"tree"`
+	Truncated bool        `json:"truncated"`
+	Tree      []treeEntry `json:"tree"`
 }
 
 // isID is true for a full object id: 40 lower-case hexadecimal digits. A name that is not one never reaches a URL.
@@ -87,22 +81,19 @@ func comparisonStatus(ahead, behind int) string {
 	}
 }
 
-// CommitTree returns the tree id of a commit.
+// CommitTree returns the tree id of a commit, the id that git gives it. The commit read of the instance holds the id of the commit where the tree id belongs,
+// and so does the tree read of a commit. So the id is the hash that git makes of the entries of the top folder, which the tree read of the commit lists.
 func (f *Forge) CommitTree(ctx context.Context, commit string) (string, error) {
 	if !isID(commit) {
 		return "", forge.Refuse("%q is not a full commit id", commit)
 	}
 
-	var answer commitAnswer
-	if err := getJSON(ctx, f, f.repoPath("git/commits/"+commit), nil, "the tree of commit "+commit, &answer); err != nil {
+	entries, err := f.readTree(ctx, commit, false)
+	if err != nil {
 		return "", err
 	}
 
-	if answer.Commit.Tree.SHA == "" {
-		return "", forge.Refuse("cannot read the tree of commit %s: the answer holds no tree", commit)
-	}
-
-	return answer.Commit.Tree.SHA, nil
+	return hashTree(ctx, commit, entries)
 }
 
 // TreeBlobs returns every file of a tree: its path, and its mode and the id of its content joined by a space. A folder is not listed.
@@ -112,54 +103,45 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 		return nil, forge.Refuse("%q is not a full tree id", tree)
 	}
 
+	entries, err := f.readTree(ctx, tree, true)
+	if err != nil {
+		return nil, err
+	}
+
 	files := map[string]string{}
 
-	for page := 1; page <= maxPages; page++ {
-		more, err := f.addTreePage(ctx, tree, page, files)
-		if err != nil {
-			return nil, err
-		}
-
-		if !more {
-			return files, nil
-		}
-	}
-
-	return nil, forge.Refusal("cannot read the tree "+tree, model.ErrMorePages)
-}
-
-// addTreePage adds the files of one page of the tree and reports whether more pages follow. A page with no entry that says more follow is an error.
-func (f *Forge) addTreePage(ctx context.Context, tree string, page int, files map[string]string) (bool, error) {
-	answer, err := f.treePage(ctx, tree, page)
-	if err != nil {
-		return false, err
-	}
-
-	answer.addTo(files)
-
-	if answer.Truncated && len(answer.Tree) == 0 {
-		return false, forge.Refuse("cannot read the tree %s: a page with no entry says that more follow", tree)
-	}
-
-	return answer.Truncated, nil
-}
-
-// treePage reads one page of the tree, with every entry below its folders.
-func (f *Forge) treePage(ctx context.Context, tree string, page int) (treeAnswer, error) {
-	query := url.Values{"recursive": {"true"}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
-
-	var answer treeAnswer
-
-	err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, "the tree "+tree, &answer)
-
-	return answer, err
-}
-
-// addTo adds the path, mode and content id of each entry that is not a folder.
-func (a treeAnswer) addTo(files map[string]string) {
-	for _, entry := range a.Tree {
+	for _, entry := range entries {
 		if entry.Type != "tree" {
 			files[entry.Path] = entry.Mode + " " + entry.SHA
 		}
 	}
+
+	return files, nil
+}
+
+// readTree reads the entries of a tree or of a commit, with the entries below its folders when recursive is true. The pages of the answer are joined.
+// A page with no entry that says more follow is an error, and so is a tree of more than maxPages pages.
+func (f *Forge) readTree(ctx context.Context, tree string, recursive bool) ([]treeEntry, error) {
+	var entries []treeEntry
+
+	for page := 1; page <= maxPages; page++ {
+		query := url.Values{"recursive": {strconv.FormatBool(recursive)}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
+
+		var answer treeAnswer
+		if err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, "the tree "+tree, &answer); err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, answer.Tree...)
+
+		if !answer.Truncated {
+			return entries, nil
+		}
+
+		if len(answer.Tree) == 0 {
+			return nil, forge.Refuse("cannot read the tree %s: a page with no entry says that more follow", tree)
+		}
+	}
+
+	return nil, forge.Refusal("cannot read the tree "+tree, model.ErrMorePages)
 }
