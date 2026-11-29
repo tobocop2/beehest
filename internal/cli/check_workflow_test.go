@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/cli"
@@ -23,7 +24,7 @@ func runCheckWorkflow(t *testing.T, args ...string) (int, string, string) {
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(context.Background(), append([]string{"check", "workflow"}, args...), cli.BuildInfo{Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+	code := cli.Execute(context.Background(), append([]string{"check", "workflow"}, args...), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -119,4 +120,18 @@ func TestCheckWorkflow_RejectsTwoFiles(t *testing.T) {
 
 	require.Equal(t, 1, code)
 	require.Contains(t, stderr, "accepts at most 1 arg")
+}
+
+func TestCheckWorkflow_RefusesABinaryWithNoStepModules(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "workflow.star", lintAndFixFile)
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "workflow", filepath.Join(dir, "workflow.star")}, cli.BuildInfo{Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
 }

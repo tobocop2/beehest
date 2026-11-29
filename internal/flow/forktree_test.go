@@ -155,11 +155,11 @@ func TestFork_TheStartOfACallWithManyRecordsIsItsOwnFirstRecord(t *testing.T) {
 	records, err := client.records(testRun)
 	require.NoError(t, err)
 
-	agent, err := forkStart(records, ForkRequest{Run: testRun, Step: "agent:a#1"})
+	agent, err := forkStart(moduleRegistry(t).Names(), records, ForkRequest{Run: testRun, Step: "agent:a#1"})
 	require.NoError(t, err)
 	assert.Equal(t, idOf(t, records, "agent:a#1/start"), agent, "the agent call starts at its first record, so the agent runs again")
 
-	show, err := forkStart(records, ForkRequest{Run: testRun, Step: "command:show#1"})
+	show, err := forkStart(moduleRegistry(t).Names(), records, ForkRequest{Run: testRun, Step: "command:show#1"})
 	require.NoError(t, err)
 	assert.Equal(t, idOf(t, records, "command:show#1"), show, "the call after the agent starts after the commit of the agent")
 	assert.Greater(t, show, idOf(t, records, "agent:a#1/commit"))
@@ -178,12 +178,12 @@ func TestFork_TheStepThatARunFailedInIsAStartLikeAFinishedStep(t *testing.T) {
 	records, err := rig.h.client(t, testVersion).records(testRun)
 	require.NoError(t, err)
 
-	start, err := forkStart(records, ForkRequest{Run: testRun, Step: "agent:a#1"})
+	start, err := forkStart(moduleRegistry(t).Names(), records, ForkRequest{Run: testRun, Step: "agent:a#1"})
 
 	require.NoError(t, err)
 	assert.Equal(t, idOf(t, records, "agent:a#1/start"), start)
 
-	_, err = forkStart(records, ForkRequest{Run: testRun, Step: "agent:zz#9"})
+	_, err = forkStart(moduleRegistry(t).Names(), records, ForkRequest{Run: testRun, Step: "agent:zz#9"})
 	require.ErrorContains(t, err, "Its steps are", "a name that no step has is refused")
 	require.ErrorContains(t, err, "agent:a#1", "the failed step is listed")
 }

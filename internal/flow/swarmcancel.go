@@ -22,7 +22,7 @@ func (s *script) cancel(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		label  string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{runKeyword: &target, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{runKeyword: &target, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

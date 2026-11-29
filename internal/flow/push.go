@@ -21,7 +21,7 @@ const (
 func (s *script) push(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var branch, head, expect, label string
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{branchKeyword: &branch, headKeyword: &head, "expect": &expect, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{branchKeyword: &branch, headKeyword: &head, "expect": &expect, nameKeyword: &label})
 	if err == nil {
 		err = errors.Join(workflow.NotEmpty(branchKeyword, branch), workflow.NotEmpty(headKeyword, head))
 	}

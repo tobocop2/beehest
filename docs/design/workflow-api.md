@@ -10,7 +10,7 @@ Every builtin and every keyword that the engine registers has one use in `exampl
 - A pair of the code that no call uses.
 - A row of the table that names no builtin or keyword of the code.
 
-A second test checks that `workflow.Builtins` and the registry hold the same builtins.
+The check reads the builtins from the list of step modules that the composition root passes. A test checks that the check accepts the names of a list, with a module that the engine does not know, and refuses a name that no module declares.
 
 A use counts only when an entry reaches it. The entries are the code at the top of each file, the functions `main` and `finish` of each file that runs (a file that another file loads does not run), and each function that the keyword `entry` of a call lists. The keyword `entry` lists a string, a parameter that a call fills with a string, or a variable: a variable lists the strings of the values that it is bound to. A function is reached when reached code reads its name, in a call or as a value. The test binds each name with the resolver of `go.starlark.net`, as `beehest check workflow` does. A keyword of a call, an attribute, a local variable and a string are no reads. A function that no entry reaches gives no use. One exception stays: `item_create.shared` is used only by `foreign_followup` of the remediation example, and `pr_take` (all its keywords) only by `take_over` of the same file. No entry calls them yet, and #438 wires them in. The test names these pairs and fails when an entry reaches one of them, so the exception ends with #438.
 

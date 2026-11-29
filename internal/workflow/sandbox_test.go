@@ -15,7 +15,7 @@ const sandboxHead = "def main(item):\n    "
 func problemsOf(t *testing.T, body string) []string {
 	t.Helper()
 
-	found, _ := workflow.Check(folder(t, map[string]string{"workflow.star": sandboxHead + body + "\n"}, "workflow.star"))
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{"workflow.star": sandboxHead + body + "\n"}, "workflow.star"))
 
 	var texts []string
 	for _, problem := range found {
@@ -29,7 +29,7 @@ func notesOf(t *testing.T, body string) []string {
 	t.Helper()
 
 	var texts []string
-	for _, note := range workflow.Notes(folder(t, map[string]string{"workflow.star": sandboxHead + body + "\n"}, "workflow.star")) {
+	for _, note := range workflow.FixtureChecker().Notes(folder(t, map[string]string{"workflow.star": sandboxHead + body + "\n"}, "workflow.star")) {
 		texts = append(texts, note.Text)
 	}
 
@@ -153,7 +153,7 @@ func TestCheck_ReportsALiteralNetworkEntryThatIsNoDomain(t *testing.T) {
 func TestCheck_ALocalFunctionNamedSandboxIsNotTheBuiltin(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "def sandbox(a):\n    return a\n\ndef main(item):\n    sandbox(network = \"x\")\n    agent(prompt = \"p\", model = \"m\", sandbox = sandbox(1))\n",
 	}, "workflow.star"))
 
@@ -165,8 +165,8 @@ func TestNotes_ASandboxOfNoneGetsANoteAtItsPlaceAndNoProblem(t *testing.T) {
 
 	file := folder(t, map[string]string{"workflow.star": sandboxHead + `agent(prompt = "p", model = "m", sandbox = None)` + "\n"}, "workflow.star")
 
-	found, _ := workflow.Check(file)
-	notes := workflow.Notes(file)
+	found, _ := workflow.FixtureChecker().Check(file)
+	notes := workflow.FixtureChecker().Notes(file)
 
 	assert.Empty(t, found)
 	require.Len(t, notes, 1)
@@ -180,7 +180,7 @@ func TestNotes_SeveralNotesComeInTheOrderOfTheFile(t *testing.T) {
 	none := `agent(prompt = "p", model = "m", sandbox = None)`
 	file := folder(t, map[string]string{"workflow.star": sandboxHead + none + "\n    " + none + "; " + none + "\n"}, "workflow.star")
 
-	notes := workflow.Notes(file)
+	notes := workflow.FixtureChecker().Notes(file)
 
 	require.Len(t, notes, 3)
 	assert.Equal(t, 2, notes[0].Line)
@@ -236,7 +236,7 @@ func TestCheckSandboxNone_AProjectWithTheSandboxOnGetsOneProblemForEachLiteralNo
 
 	file := folder(t, map[string]string{"workflow.star": sandboxHead + `agent(prompt = "p", model = "m", sandbox = None)` + "\n    " + `agent(prompt = "q", model = "m", sandbox = None)` + "\n"}, "workflow.star")
 
-	found := workflow.CheckSandboxNone(file, "desk", model.SandboxOn)
+	found := workflow.FixtureChecker().CheckSandboxNone(file, "desk", model.SandboxOn)
 
 	require.Len(t, found, 2)
 	assert.Equal(t, 2, found[0].Line)
@@ -250,8 +250,8 @@ func TestCheckSandboxNone_AProjectWithTheSandboxOffOrUnsetGetsNoProblem(t *testi
 
 	file := folder(t, map[string]string{"workflow.star": sandboxHead + `agent(prompt = "p", model = "m", sandbox = None)` + "\n"}, "workflow.star")
 
-	assert.Empty(t, workflow.CheckSandboxNone(file, "desk", model.SandboxOff))
-	assert.Empty(t, workflow.CheckSandboxNone(file, "desk", ""))
+	assert.Empty(t, workflow.FixtureChecker().CheckSandboxNone(file, "desk", model.SandboxOff))
+	assert.Empty(t, workflow.FixtureChecker().CheckSandboxNone(file, "desk", ""))
 }
 
 func TestCheckSandboxNone_AStepWithABoxOrAComputedValueOrNoKeywordGetsNoProblem(t *testing.T) {
@@ -260,6 +260,6 @@ func TestCheckSandboxNone_AStepWithABoxOrAComputedValueOrNoKeywordGetsNoProblem(
 	for _, body := range []string{`agent(prompt = "p", model = "m", sandbox = sandbox(network = ["a.example.org"]))`, `agent(prompt = "p", model = "m")`, "off = None\n    " + `agent(prompt = "p", model = "m", sandbox = off)`} {
 		file := folder(t, map[string]string{"workflow.star": sandboxHead + body + "\n"}, "workflow.star")
 
-		assert.Empty(t, workflow.CheckSandboxNone(file, "desk", model.SandboxOn), body)
+		assert.Empty(t, workflow.FixtureChecker().CheckSandboxNone(file, "desk", model.SandboxOn), body)
 	}
 }

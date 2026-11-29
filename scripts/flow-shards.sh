@@ -9,7 +9,10 @@
 #       Write <times> from the JUnit reports of one run: a line "<seconds> <test>" for each top-level test, sorted by name.
 #       It writes nothing when a test of <list> has no time in the reports, so a run that did not finish cannot shrink the file.
 #   flow-shards.sh check <times> <bar> <slow> <report>...
-#       Fail when a test that ran <slow> seconds or more has no line in <times>, or when the tests of one report took more than <bar> seconds.
+#       Fail when a test that ran <slow> seconds or more has no line in <times>, or when the tests of one report took more than <bar> seconds
+#       at the load of the run. The load is the median over the reports of the measured time divided by the planned time (the sum of the
+#       recorded times of the tests that ran in the report), and never below 1. A report with no planned time is left out. With fewer than
+#       3 reports the load is 1: the measured time is compared with <bar> as it is.
 #
 # The cost of a top-level test is the larger of its own time and the sum of its direct subtests: a parent whose subtests call
 # t.Parallel reports no time of its own. All sums run in whole hundredths of a second, so every machine computes the same shards.
@@ -81,20 +84,28 @@ cmd_check() {
 	[ -f "$times" ] || times=/dev/null
 	readable "$@"
 	costs "$@" | sort | awk -v bar="$bar" -v slow="$slow" -v times="$times" '
-		BEGIN { while ((getline l < times) > 0) { split(l, f, " "); known[f[2]] = 1 } }
+		BEGIN { while ((getline l < times) > 0) { split(l, f, " "); known[f[2]] = 1; rec[f[2]] = int(f[1] * 100 + 0.5) } }
 		{
 			sum[$1] += $3
-			if ($3 >= slow * 100 && !($2 in known)) unrecorded[++nu] = sprintf("  %s (%.0f s)", $2, $3 / 100)
+			if ($2 in known) plan[$1] += rec[$2]
+			else if ($3 >= slow * 100) unrecorded[++nu] = sprintf("  %s (%.0f s)", $2, $3 / 100)
 		}
 		END {
+			# The load of the run: the median over the reports of measured time over planned time, in thousandths, never below 1000.
+			# A report with no planned time is left out, and fewer than 3 reports give no load.
+			for (r in sum) if (plan[r] > 0) ratio[++n] = int(sum[r] * 1000 / plan[r] + 0.5)
+			for (i = 2; i <= n; i++) for (j = i; j > 1 && ratio[j - 1] > ratio[j]; j--) { v = ratio[j]; ratio[j] = ratio[j - 1]; ratio[j - 1] = v }
+			load = (n >= 3) ? ratio[int((n + 1) / 2)] : 1000
+			if (load < 1000) load = 1000
 			if (nu > 0) {
 				printf "make test: these flow tests ran %d s or more and have no recorded time, so the split planned each at the mean time:\n", slow
 				for (i = 1; i <= nu; i++) print unrecorded[i]
 				print "Run make test-times and commit the times file."
 				bad = 1
 			}
-			for (r in sum) if (sum[r] > bar * 100) {
-				printf "make test: the tests of %s took %.0f s, more than the bar of %d s. The recorded times no longer match the tests.\n", r, sum[r] / 100, bar
+			for (r in sum) if (sum[r] * 1000 > bar * 100 * load) {
+				if (load > 1000) printf "make test: the tests of %s took %.0f s (%.0f s at the load of this run, x%.2f), more than the bar of %d s. The recorded times no longer match the tests.\n", r, sum[r] / 100, sum[r] * 10 / load, load / 1000, bar
+				else printf "make test: the tests of %s took %.0f s, more than the bar of %d s. The recorded times no longer match the tests.\n", r, sum[r] / 100, bar
 				print "Run make test-times and commit the times file."
 				bad = 1
 			}

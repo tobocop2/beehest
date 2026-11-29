@@ -346,7 +346,7 @@ func (s *script) handOffCall(b *starlark.Builtin, args starlark.Tuple, kwargs []
 
 	set := &call.settings
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"prs": &prs, baseKeyword: &set.Base, repoKeyword: &set.Repo, nameKeyword: &call.name})
+	err := unpack(b, args, kwargs, map[string]any{"prs": &prs, baseKeyword: &set.Base, repoKeyword: &set.Repo, nameKeyword: &call.name})
 	if err != nil {
 		return nil, err
 	}

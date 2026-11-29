@@ -90,7 +90,7 @@ func (o *ownRig) run(ctx context.Context, args ...string) (int, string, string) 
 	var stdout, stderr bytes.Buffer
 
 	info := cli.BuildInfo{
-		Registry: registry(), Version: "v9", Flow: o.factory(), OwnProgram: o.deps,
+		Modules: modules(), Registry: registry(), Version: "v9", Flow: o.factory(), OwnProgram: o.deps,
 		Console: func() (io.Reader, bool) { return strings.NewReader(o.answer), !o.notTTY },
 	}
 	code := cli.Execute(ctx, append(args, "--config", o.dir), info, o.env, &stdout, &stderr)
@@ -311,7 +311,7 @@ func TestGate_ABuildWithNoItemListStillRefusesTheBranchOfAnItemThatARunNames(t *
 	var stdout, stderr bytes.Buffer
 
 	info := cli.BuildInfo{
-		Registry: registry(), Flow: rig.factory(), OwnProgram: rig.deps,
+		Modules: modules(), Registry: registry(), Flow: rig.factory(), OwnProgram: rig.deps,
 		Console: func() (io.Reader, bool) { return strings.NewReader("7\n"), true },
 	}
 	code := cli.Execute(t.Context(), []string{"gate", "--own-program", "7", "--config", rig.dir}, info, rig.env, &stdout, &stderr)
@@ -327,7 +327,7 @@ func TestGate_TheConsoleOfTheProcessIsNotATerminalUnderTheTestRunner(t *testing.
 
 	var stdout, stderr bytes.Buffer
 
-	info := cli.BuildInfo{Registry: registry(), Flow: rig.factory(), OwnProgram: rig.deps}
+	info := cli.BuildInfo{Modules: modules(), Registry: registry(), Flow: rig.factory(), OwnProgram: rig.deps}
 	code := cli.Execute(t.Context(), []string{"gate", "--own-program", "7", "--config", rig.dir}, info, rig.env, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
@@ -445,7 +445,7 @@ func TestGate_ABuildWithoutTheOwnerCommandHasNoGateCommand(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(t.Context(), []string{"gate", "--own-program", "7", "--config", rig.dir}, cli.BuildInfo{Registry: registry(), Flow: rig.factory()}, rig.env, &stdout, &stderr)
+	code := cli.Execute(t.Context(), []string{"gate", "--own-program", "7", "--config", rig.dir}, cli.BuildInfo{Modules: modules(), Registry: registry(), Flow: rig.factory()}, rig.env, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "unknown flag: --own-program", "the gate group of a build without the owner command has the hold commands and no own-program flag")

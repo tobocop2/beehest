@@ -121,7 +121,7 @@ type gathered struct {
 func (s *script) spawn(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	call := spawnCall{entry: defaultEntry}
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		workflow.ItemsKeyword: &call.items, "entry": &call.entry, baseKeyword: &call.base, nameKeyword: &call.label, retriesKeyword: &call.retries, workflow.OnOpenKeyword: &call.onOpen,
 	}); err != nil {
 		return nil, err
@@ -437,7 +437,7 @@ type gatherCall struct {
 func unpackGather(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (gatherCall, []spawnedRun, error) {
 	call := gatherCall{fail: failReturn}
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		runsField: &call.runs, "fail": &call.fail, timeoutKeyword: &call.timeout, workflow.OnTimeoutKeyword: &call.onTimeout, nameKeyword: &call.label,
 	}); err != nil {
 		return call, nil, err

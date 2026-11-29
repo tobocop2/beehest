@@ -14,7 +14,7 @@ import (
 func pathsOutside(_ *script, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var allow, paths starlark.Value
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"allow": &allow, "paths": &paths}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"allow": &allow, "paths": &paths}); err != nil {
 		return nil, err
 	}
 
@@ -39,7 +39,7 @@ func pathsOutside(_ *script, b *starlark.Builtin, args starlark.Tuple, kwargs []
 func closingReferences(_ *script, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var text string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"text": &text}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"text": &text}); err != nil {
 		return nil, err
 	}
 
@@ -54,7 +54,7 @@ const keepIssuesKey = "keep_issues"
 func keepIssues(_ *script, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var text string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{textKeyword: &text}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{textKeyword: &text}); err != nil {
 		return nil, err
 	}
 

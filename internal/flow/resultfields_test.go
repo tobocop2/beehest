@@ -122,10 +122,10 @@ func TestResultFields_TheTableHasEveryBuiltinThatReturnsAStruct(t *testing.T) {
 	t.Parallel()
 
 	noStruct := []string{"env", "json", "now", "struct", "sandbox", "paths_outside", "closing_references", "keep_issues", "publish", "progress", "patched"}
-	for _, name := range workflow.Builtins() {
+	for _, name := range append(moduleRegistry(t).Names(), "json") {
 		_, has := workflow.ResultFields(name)
 		assert.Equal(t, !slices.Contains(noStruct, name), has, name)
 	}
 
-	assert.Len(t, workflow.Results(), len(workflow.Builtins())-len(noStruct))
+	assert.Len(t, workflow.Results(), len(moduleRegistry(t).Names())+1-len(noStruct))
 }

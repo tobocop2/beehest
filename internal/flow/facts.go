@@ -8,7 +8,6 @@ import (
 	"go.starlark.net/starlarkstruct"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // repoKeyword is the keyword `repo` of a merge call and the field `repo` of the facts.
@@ -16,7 +15,7 @@ const repoKeyword = "repo"
 
 // facts returns the facts of the project of the run as a struct. The step records them, so a replay returns the facts the run started with, not the ones in the file now.
 func (s *script) facts(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{}); err != nil {
 		return nil, err
 	}
 

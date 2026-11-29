@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,6 +306,165 @@ func TestFlowShards_CheckFailsOnAShardOverTheBarAndNamesOnlyThatReport(t *testin
 	assert.Contains(t, out, "make test-times")
 }
 
+// loadedShards writes a times file and the reports of shards 1 to <shards>. Each shard has seven tests, TestS<shard>T<n>, recorded at
+// 140, 130, 120, 110, 100, 90 and 50 seconds: 740 s planned. The report holds each test at its recorded seconds times scale(shard, n).
+// It returns the times file and the reports.
+func loadedShards(t *testing.T, dir string, shards int, scale func(shard, n int) float64) (string, []string) {
+	t.Helper()
+
+	recorded := []int{140, 130, 120, 110, 100, 90, 50}
+
+	var times strings.Builder
+
+	var reports []string
+
+	for s := 1; s <= shards; s++ {
+		var cases []string
+
+		for n, seconds := range recorded {
+			name := fmt.Sprintf("TestS%dT%d", s, n+1)
+			fmt.Fprintf(&times, "%d.00 %s\n", seconds, name)
+			cases = append(cases, fmt.Sprintf("%s %.2f", name, float64(seconds)*scale(s, n+1)))
+		}
+
+		reports = append(reports, junitReport(t, filepath.Join(dir, fmt.Sprintf("junit-flow-%d.xml", s)), cases...))
+	}
+
+	return putText(t, filepath.Join(dir, "times"), times.String()), reports
+}
+
+// everyTest scales every test of every shard by the same factor: a run under load.
+func everyTest(factor float64) func(shard, n int) float64 {
+	return func(int, int) float64 { return factor }
+}
+
+func TestFlowShards_CheckPassesALoadedRunWithNoFailingTest(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		shards int
+		scale  func(shard, n int) float64
+	}{
+		"x1.30_on_12_shards":                  {12, everyTest(1.30)},
+		"x1.45_on_12_shards":                  {12, everyTest(1.45)},
+		"x2.00_on_12_shards":                  {12, everyTest(2.00)},
+		"x1.30_on_the_4_shards_of_a_ci_slice": {4, everyTest(1.30)},
+		"x1.30_with_8_percent_between_shards": {12, func(shard, _ int) float64 { return 1.30 * (1 + 0.08*math.Sin(float64(shard))) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			times, reports := loadedShards(t, dir, tc.shards, tc.scale)
+
+			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+			require.NoError(t, err, out)
+			assert.Empty(t, out)
+		})
+	}
+}
+
+func TestFlowShards_CheckFailsOneTestOffItsLineAndShowsTheLoadOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	// Shard 5 holds a test that runs 200 quiet seconds over its line: 940 quiet seconds in the shard.
+	for name, tc := range map[string]struct {
+		factor float64
+		want   string
+	}{
+		"quiet":      {1.00, "junit-flow-5.xml took 940 s, more than the bar of 864 s"},
+		"loaded_130": {1.30, "junit-flow-5.xml took 1222 s (940 s at the load of this run, x1.30), more than the bar of 864 s"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			times, reports := loadedShards(t, dir, 12, func(shard, n int) float64 {
+				if shard == 5 && n == 5 {
+					return tc.factor * 3
+				}
+
+				return tc.factor
+			})
+
+			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+			require.Error(t, err)
+			assert.Contains(t, out, tc.want)
+			assert.Equal(t, 1, strings.Count(out, "took"), "only the drifted shard is named")
+			assert.Contains(t, out, "make test-times")
+		})
+	}
+}
+
+func TestFlowShards_CheckFailsASlowTestWithNoLineAtAnyLoad(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	times, reports := loadedShards(t, dir, 12, everyTest(1.30))
+	reports[2] = junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), "TestS3T1 182.00", "TestNewSlow 52.00")
+
+	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+	require.Error(t, err)
+	assert.Contains(t, out, "TestNewSlow (52 s)")
+}
+
+func TestFlowShards_CheckKeepsTheFixedBarWhenFewerThanThreeReportsHoldARecordedTest(t *testing.T) {
+	t.Parallel()
+
+	for name, extra := range map[string]int{"two_reports": 0, "two_reports_and_one_with_no_recorded_test": 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			times, reports := loadedShards(t, dir, 2, everyTest(1.30))
+
+			if extra > 0 {
+				reports = append(reports, junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), "TestNewQuick 29.99"))
+			}
+
+			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+			require.Error(t, err)
+			assert.Contains(t, out, "junit-flow-1.xml took 962 s, more than the bar of 864 s")
+			assert.NotContains(t, out, "at the load of this run")
+		})
+	}
+}
+
+func TestFlowShards_CheckLeavesOutAReportWithNoRecordedTestFromTheLoad(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	times, reports := loadedShards(t, dir, 3, everyTest(1.30))
+	reports = append(reports, junitReport(t, filepath.Join(dir, "junit-flow-4.xml"), "TestNewQuick 29.99"))
+
+	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+	require.NoError(t, err, out)
+	assert.Empty(t, out)
+}
+
+func TestFlowShards_CheckDoesNotLowerTheBarWhenTheRunIsFasterThanPlanned(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	times, reports := loadedShards(t, dir, 12, func(shard, _ int) float64 {
+		if shard == 12 {
+			return 1.15
+		}
+
+		return 0.90
+	})
+
+	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+
+	require.NoError(t, err, out)
+	assert.Empty(t, out, "850 s in the slowest shard is under the bar, though the other shards ran at x0.90")
+}
+
 // flowMake runs one target of the Makefile in a folder of its own, with the fake tools in a folder first on the path.
 // The folder holds links to the Makefile and to scripts/, because a sub-make does not take over the -f option.
 func flowMake(t *testing.T, dir, tools string, env []string, args ...string) (string, error) {
@@ -457,6 +617,15 @@ func TestMakefile_TestFailsWhenTheTestsOfOneShardTakeMoreThanTheBar(t *testing.T
 	require.Error(t, err)
 	assert.Contains(t, out, "more than the bar of 864 s")
 	assert.Contains(t, out, "make test-times")
+}
+
+func TestMakefile_TestPassesALoadedRunWhoseShardsAllRunAtTheSameFactorOverTheirTimes(t *testing.T) {
+	t.Parallel()
+
+	_, out, err := flowTestRun(t, "700.00 TestA\n700.00 TestB\n700.00 TestC\n700.00 TestD\n", "910")
+
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, "more than the bar")
 }
 
 // flowReports writes the reports of flow shards 1 to <shards> in a run folder: shard 1 holds TestA and shard 2 holds TestB.

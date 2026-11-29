@@ -26,16 +26,16 @@ func TestConstant_ReadsTheLiteralsOfATopLevelAssignment(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestCalls_ListsTheBuiltinCallsWithTheirKeywordArguments(t *testing.T) {
+func TestCallsTo_ListsTheCallsOfTheBuiltinsWithTheirKeywordArguments(t *testing.T) {
 	t.Parallel()
 
-	calls, err := workflowtest.Calls("workflow.star", []byte(`def main(item):
+	calls, err := workflowtest.CallsTo("workflow.star", []byte(`def main(item):
     helper(name = "not a builtin")
     if item:
         command(run = ["remedy", "cut"], name = "cut")
     other.command(name = "a method")
     gate("positional", name = "check")
-`))
+`), "command", "gate")
 
 	require.NoError(t, err)
 	require.Len(t, calls, 2)
@@ -63,10 +63,10 @@ func TestCallsTo_ListsTheCallsOfTheNamedFunctionsOnly(t *testing.T) {
 	assert.Equal(t, []string{"land"}, workflowtest.Literals(calls[0].Args["name"]))
 }
 
-func TestCalls_RefusesTextThatDoesNotParse(t *testing.T) {
+func TestCallsTo_RefusesTextThatDoesNotParse(t *testing.T) {
 	t.Parallel()
 
-	_, err := workflowtest.Calls("workflow.star", []byte("def main(item:\n"))
+	_, err := workflowtest.CallsTo("workflow.star", []byte("def main(item:\n"), "command")
 
 	require.Error(t, err)
 }
@@ -74,7 +74,7 @@ func TestCalls_RefusesTextThatDoesNotParse(t *testing.T) {
 func TestLiterals_SkipsNumbersAndNames(t *testing.T) {
 	t.Parallel()
 
-	calls, err := workflowtest.Calls("workflow.star", []byte(`command(run = [1, "a", x, "b"], stop_on_rc = [2])`))
+	calls, err := workflowtest.CallsTo("workflow.star", []byte(`command(run = [1, "a", x, "b"], stop_on_rc = [2])`), "command")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, workflowtest.Literals(calls[0].Args["run"]))
