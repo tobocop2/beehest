@@ -128,7 +128,7 @@ func (r Registry) Table() workflow.Table {
 
 	for _, name := range r.Names() {
 		builtin := r.builtins[name]
-		decls = append(decls, workflow.Decl{Name: builtin.Name, Params: builtin.Params, Results: builtin.Results})
+		decls = append(decls, workflow.Decl{Name: builtin.Name, Params: builtin.Params, Results: builtin.Results, NeedsRepository: builtin.NeedsRepository, ExemptKeyword: builtin.ExemptKeyword})
 	}
 
 	return workflow.NewTable(decls)

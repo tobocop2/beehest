@@ -11,6 +11,10 @@ type Decl struct {
 	Name    string
 	Params  []Param
 	Results []string
+	// NeedsRepository is true for a builtin that reads git or a forge. A project with no repository cannot call it.
+	NeedsRepository bool
+	// ExemptKeyword is the keyword that exempts a call of such a builtin when it holds a program. It is "" when no keyword exempts the call.
+	ExemptKeyword string
 }
 
 // Table is the set of builtins that a workflow file may call, with their signatures and result fields. It holds data only.
@@ -18,14 +22,20 @@ type Table struct {
 	names   map[string]struct{}
 	params  map[string][]Param
 	results map[string][]string
+	// repository maps the name of each builtin that needs a repository to its exempt keyword.
+	repository map[string]string
 }
 
 // NewTable builds the table of the builtins. It adds the Starlark module names json and struct itself.
 func NewTable(builtins []Decl) Table {
-	t := Table{names: map[string]struct{}{jsonName: {}, structName: {}}, params: map[string][]Param{}, results: map[string][]string{}}
+	t := Table{names: map[string]struct{}{jsonName: {}, structName: {}}, params: map[string][]Param{}, results: map[string][]string{}, repository: map[string]string{}}
 
 	for _, b := range builtins {
 		t.names[b.Name] = struct{}{}
+
+		if b.NeedsRepository {
+			t.repository[b.Name] = b.ExemptKeyword
+		}
 
 		if b.Params != nil {
 			t.params[b.Name] = b.Params

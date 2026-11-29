@@ -191,7 +191,7 @@ func finishTakesNoItem(parsed *syntax.File) bool {
 
 // inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
 func (g *graph) inspect(name string, parsed *syntax.File) {
-	g.repositoryCalls, g.gateCalls = append(g.repositoryCalls, repositoryCalls(g.display(name), parsed)...), append(g.gateCalls, gateCalls(g.display(name), parsed)...)
+	g.repositoryCalls, g.gateCalls = append(g.repositoryCalls, repositoryCalls(g.table, g.display(name), parsed)...), append(g.gateCalls, gateCalls(g.display(name), parsed)...)
 	found, dynamic := programs(parsed)
 	g.programs = append(g.programs, found...)
 	g.dynamic += dynamic
@@ -276,20 +276,15 @@ func placeOf(pos syntax.Position) Diagnostic {
 
 func sentence(text string) string { return strings.TrimRight(text, ".") + "." }
 
-// repositoryBuiltins are the builtins that read git or a forge. A project with no repository cannot call them.
-func repositoryBuiltins() []string {
-	return []string{gateName, handOffName, issueAssigneesName, mergeName, preflightName, prReadName}
-}
-
-// repositoryCalls lists the calls of repositoryBuiltins in a parsed file. A name that the file defines is not the builtin.
-func repositoryCalls(file string, parsed *syntax.File) []Diagnostic {
+// repositoryCalls lists the calls of the builtins that the table marks as needing a repository in a parsed file. A name that the file defines is not the builtin.
+func repositoryCalls(table Table, file string, parsed *syntax.File) []Diagnostic {
 	shadowed := definedNames(parsed)
 
 	var calls []Diagnostic
 
 	syntax.Walk(parsed, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
-		if !ok || !needsRepository(call) || slices.Contains(shadowed, callee(call)) {
+		if !ok || !needsRepository(table, call) || slices.Contains(shadowed, callee(call)) {
 			return true
 		}
 
@@ -304,11 +299,12 @@ func repositoryCalls(file string, parsed *syntax.File) []Diagnostic {
 	return calls
 }
 
-// needsRepository reports whether the call is one of repositoryBuiltins. A gate call that names run runs its own program and reads no git.
-func needsRepository(call *syntax.CallExpr) bool {
-	name := callee(call)
+// needsRepository reports whether the call is one of a builtin that the table marks as needing a repository. A call that names the exempt keyword of the builtin
+// runs its own program and reads no git.
+func needsRepository(table Table, call *syntax.CallExpr) bool {
+	exempt, needs := table.repository[callee(call)]
 
-	return slices.Contains(repositoryBuiltins(), name) && (name != gateName || !namesKeyword(call, "run"))
+	return needs && (exempt == "" || !namesKeyword(call, exempt))
 }
 
 // namesKeyword reports whether a call passes the keyword with a value that can hold a program. A literal empty list, empty tuple or None cannot.
@@ -344,8 +340,8 @@ func emptyLiteral(expr syntax.Expr) bool {
 	return false
 }
 
-// CheckNoRepository returns one diagnostic for each call of gate, merge, preflight, pr_read or issue_assignees in the workflow file and the files it loads.
-// The project has no repository, and these builtins refuse it at run time. A gate call that names run is not one of them: it runs its own program.
+// CheckNoRepository returns one diagnostic for each call of a builtin that needs a repository in the workflow file and the files it loads.
+// The project has no repository, and these builtins refuse it at run time. A call that names the exempt keyword of its builtin is not one of them: a gate that names run runs its own program.
 // It runs no workflow code.
 func (c Checker) CheckNoRepository(file, project string) []Diagnostic {
 	var found []Diagnostic
