@@ -314,11 +314,17 @@ func TestExampleForeign_AFindingThatTheOwnerParkedFilesNoIssueForAForeignItem(t 
 	t.Parallel()
 
 	foreign := settledForeignOrOwner(t, true)
-	owner := settledForeignOrOwner(t, false)
 
 	assert.Empty(t, foreign.created, "a foreign item files no issue for a parked finding")
 	assert.Zero(t, foreignHits(foreign.notes, foreignAgentMarker), "no comment holds the text of the settle agent: %q", foreign.notes)
 	assert.Positive(t, foreignHits(foreign.notes, "The review loop left 1 findings open"), "the item gets the count and the link: %q", foreign.notes)
+}
+
+func TestExampleForeign_AFindingThatTheOwnerParkedStillFilesItsIssueForAnOwnerItem(t *testing.T) {
+	t.Parallel()
+
+	owner := settledForeignOrOwner(t, false)
+
 	assert.Len(t, owner.created, 1, "an owner item files its parked finding")
 	assert.Positive(t, foreignHits(owner.created, foreignAgentMarker), "the issue of an owner item holds the title of the finding")
 }
