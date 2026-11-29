@@ -340,7 +340,7 @@ func holdParagraphs(t *testing.T, names []string, pinned []paragraph) {
 	t.Helper()
 
 	for _, name := range names {
-		raw, err := os.ReadFile("prompts/" + name + ".md")
+		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
 		require.NoError(t, err)
 
 		lines := strings.Split(string(raw), "\n")
