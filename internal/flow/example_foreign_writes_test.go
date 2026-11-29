@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -224,7 +225,7 @@ func TestExampleForeign_TheWriteCallsOfTheExampleAreTheOnesThatTheScenariosCover
 	t.Parallel()
 
 	_, file := exampleRig(t, func(int) string { return "approve" })
-	text, err := os.ReadFile(file) //nolint:gosec // the example copy that this test made in its own folder
+	text, err := os.ReadFile(filepath.Clean(file))
 	require.NoError(t, err)
 
 	// Each call under the credential of the owner. A new writer changes a count, and the test then fails until a scenario above runs the writer with the marker.
