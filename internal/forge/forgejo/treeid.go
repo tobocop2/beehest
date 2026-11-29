@@ -16,7 +16,7 @@ const rawIDLength = 20
 
 // order is the key that git sorts the entries of a tree by: the name, and a folder sorts as if its name ended in a slash.
 func (e treeEntry) order() string {
-	if e.Type == "tree" {
+	if e.Type == treeKind {
 		return e.Path + "/"
 	}
 
@@ -54,7 +54,7 @@ func hashTree(ctx context.Context, commit string, entries []treeEntry) (string, 
 	runner.Stdin = body
 	runner.Env = []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
 
-	result := runner.Run(ctx, []string{"hash-object", "-t", "tree", "--stdin"})
+	result := runner.Run(ctx, []string{"hash-object", "-t", treeKind, "--stdin"})
 	id := strings.TrimSpace(result.Stdout)
 
 	if result.SetupErr != nil || result.ExitCode != 0 || !isID(id) {

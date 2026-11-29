@@ -84,15 +84,24 @@ const (
 		`{"path": "a-b.txt", "mode": "100644", "type": "blob", "sha": "587be6b4c3f93f93c489c0111bba5596147a26cb"}]}`
 )
 
-func TestCommitTree_IsTheIdThatGitGivesTheTree(t *testing.T) {
+func TestCommitTree_AndTreeBlobs(t *testing.T) {
 	t.Parallel()
 
-	inst, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "git/trees/" + testTip: ok(topEntries)})
+	inst, f := serve(t, map[string]http.HandlerFunc{
+		"GET " + apiRoot + "git/trees/" + testTip:   ok(topEntries),
+		"GET " + apiRoot + "git/trees/" + gitTreeID: ok(topEntries),
+	})
 
 	tree, err := f.CommitTree(t.Context(), testTip)
 	require.NoError(t, err)
 	assert.Equal(t, gitTreeID, tree, "the tree id is the hash that git makes of the top entries, not an id that the instance names")
 	assert.Contains(t, inst.last(t).query, "recursive=false")
+
+	files, err := f.TreeBlobs(t.Context(), tree)
+	require.NoError(t, err)
+	assert.Equal(t, "100644 78981922613b2afb6025042ff6bd878ac1994e85", files["a.txt"], "the files of the tree that CommitTree returned")
+	assert.NotContains(t, files, "a", "a folder is not a file")
+	assert.Contains(t, inst.last(t).query, "recursive=true")
 }
 
 func TestCommitTree_ATreeWithNoEntryHasTheEmptyTreeId(t *testing.T) {

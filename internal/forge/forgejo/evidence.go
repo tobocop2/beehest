@@ -14,6 +14,9 @@ type compareAnswer struct {
 	TotalCommits *int `json:"total_commits"`
 }
 
+// treeKind is the type of a tree entry that is a folder.
+const treeKind = "tree"
+
 // treeEntry is one entry of a tree: a file, a folder or a submodule.
 type treeEntry struct {
 	Path string `json:"path"`
@@ -111,12 +114,23 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 	files := map[string]string{}
 
 	for _, entry := range entries {
-		if entry.Type != "tree" {
+		if entry.Type != treeKind {
 			files[entry.Path] = entry.Mode + " " + entry.SHA
 		}
 	}
 
 	return files, nil
+}
+
+// treePage reads one page of a tree or of a commit.
+func (f *Forge) treePage(ctx context.Context, tree string, page int, recursive bool) (treeAnswer, error) {
+	query := url.Values{"recursive": {strconv.FormatBool(recursive)}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
+
+	var answer treeAnswer
+
+	err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, "the tree "+tree, &answer)
+
+	return answer, err
 }
 
 // readTree reads the entries of a tree or of a commit, with the entries below its folders when recursive is true. The pages of the answer are joined.
@@ -125,10 +139,8 @@ func (f *Forge) readTree(ctx context.Context, tree string, recursive bool) ([]tr
 	var entries []treeEntry
 
 	for page := 1; page <= maxPages; page++ {
-		query := url.Values{"recursive": {strconv.FormatBool(recursive)}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
-
-		var answer treeAnswer
-		if err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, "the tree "+tree, &answer); err != nil {
+		answer, err := f.treePage(ctx, tree, page, recursive)
+		if err != nil {
 			return nil, err
 		}
 
