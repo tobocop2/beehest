@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -170,4 +172,29 @@ func TestNew_UsesTheApiOfTrelloWhenNoTransportIsGiven(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NotNil(t, got)
+}
+
+func TestClient_NeverSendsTheKeyAndTokenToARedirectTarget(t *testing.T) {
+	t.Parallel()
+
+	var followed atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/next" {
+			followed.Add(1)
+
+			return
+		}
+
+		http.Redirect(w, r, "/next", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+
+	got, err := trello.New(trellotest.Block(), trellotest.Load, trello.Options{BaseURL: server.URL})
+	require.NoError(t, err)
+
+	_, err = got.Item(t.Context(), first)
+
+	require.ErrorContains(t, err, "HTTP 302")
+	assert.Zero(t, followed.Load(), "the default client does not follow a redirect")
 }
