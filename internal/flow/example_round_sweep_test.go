@@ -208,22 +208,26 @@ func TestRound_AChildThatTheOwnerCanceledGetsASweepFromTheRound(t *testing.T) {
 	assert.Contains(t, output, `"rc":0`)
 }
 
+// TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach runs three children that all fail: item 1 ends in pass 1, and items 2 and 3 end together in one read of pass 2.
 func TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach(t *testing.T) {
 	t.Parallel()
 
-	rig := sweepRound(t, "1 2", hostLostAtBuild, nil, func(r *roundRig) { r.endTogether("1", "2") })
+	rig := sweepRound(t, "1 2 3", hostLostAtBuild, nil, func(r *roundRig) { r.endTogether("2", "3") })
 
-	require.True(t, childFailed(t, rig, "1"))
-	require.True(t, childFailed(t, rig, "2"))
+	for _, item := range []string{"1", "2", "3"} {
+		require.True(t, childFailed(t, rig, item), "the child of item %s ended failed", item)
+	}
 
 	ofRound, ofChildren := splitByRun(cleanRequestsOf(rig))
-	require.Len(t, ofRound, 2, "one sweep of the round for each child")
+	require.Len(t, ofRound, 3, "one sweep of the round for each child")
 	assert.Empty(t, ofChildren, "no lane reached its own sweep")
 
 	first, _ := recordedStep(t, rig.last, "command:sweep-failed-1-")
 	second, _ := recordedStep(t, rig.last, "command:sweep-failed-2-")
-	assert.Contains(t, first, "sweep-failed-1-2#", "both children ended in pass 2, in one read of the round")
-	assert.Contains(t, second, "sweep-failed-2-2#")
+	third, _ := recordedStep(t, rig.last, "command:sweep-failed-3-")
+	assert.Contains(t, first, "sweep-failed-1-1#")
+	assert.Contains(t, second, "sweep-failed-2-2#", "items 2 and 3 ended in pass 2, in one read of the round")
+	assert.Contains(t, third, "sweep-failed-3-2#")
 }
 
 func TestRound_AChildThatFailsOnAMissingChangelogEntryIsSweptByItsLaneAndByTheRound(t *testing.T) {
