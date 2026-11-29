@@ -87,7 +87,7 @@ func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T
 	assert.NotNil(t, table.forges[forgegithub.Name].build)
 
 	assert.Len(t, table.trackers, len(trackers))
-	assert.Len(t, table.forges, 1)
+	assert.Len(t, table.forges, 3, "github, forgejo and gitea")
 }
 
 func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *testing.T) {

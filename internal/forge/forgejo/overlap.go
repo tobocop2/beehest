@@ -19,6 +19,8 @@ const (
 	bigPullRequest = 100
 	week           = 7 * 24 * time.Hour
 	sinceLayout    = "2006-01-02T15:04:05Z"
+	// shortSHA is the count of characters of a commit id that a finding shows.
+	shortSHA = 9
 )
 
 // Overlap looks for open pull requests and new base commits that touch the files of a pull request or of a file list.
@@ -49,8 +51,6 @@ func (f *Forge) overlapTarget(ctx context.Context, req model.OverlapRequest) ([]
 		return nil, "", forge.Refuse("The base branch is %s and the integration branch is %s. They must be the same branch. Set both to the branch that pull requests target, or leave the integration branch empty.", req.Base, req.Integration)
 	case req.PR == "" && req.Files == "":
 		return nil, "", forge.Refuse("usage: beehest check overlap <pr> | --files <list> [--since <ISO date>]")
-	case req.PR != "" && !model.IsDigits(req.PR):
-		return nil, "", forge.Refuse("the pull request number must be digits, got %q", req.PR)
 	case req.PR != "":
 		return f.pullTarget(ctx, req)
 	}
@@ -82,7 +82,10 @@ func fileTarget(req model.OverlapRequest) ([]string, string, error) {
 
 // pullTarget reads the files of the pull request and the time its first commit branched from the base.
 func (f *Forge) pullTarget(ctx context.Context, req model.OverlapRequest) ([]string, string, error) {
-	pr, _ := strconv.Atoi(req.PR)
+	pr, err := strconv.Atoi(req.PR)
+	if err != nil || pr < 1 {
+		return nil, "", forge.Refuse("the pull request number must be digits, got %q", req.PR)
+	}
 
 	names, err := f.pullFiles(ctx, pr)
 	if err != nil {
@@ -199,7 +202,7 @@ func (f *Forge) baseOverlap(ctx context.Context, base string, names []string, si
 
 		for _, hit := range hits {
 			subject, _, _ := strings.Cut(hit.Commit.Message, "\n")
-			found.Lines = append(found.Lines, fmt.Sprintf("ON %s since %s, %s: %s %s", base, since, name, model.FirstRunes(hit.SHA, 9), subject))
+			found.Lines = append(found.Lines, fmt.Sprintf("ON %s since %s, %s: %s %s", base, since, name, model.FirstRunes(hit.SHA, shortSHA), subject))
 		}
 
 		if len(hits) > 0 {

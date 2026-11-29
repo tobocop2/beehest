@@ -24,12 +24,7 @@ func (f *Forge) ClosingRefs(ctx context.Context, pr int) (model.ClosingRefs, err
 		return model.ClosingRefs{}, forge.Refuse("cannot read the issues that pull request %d closes: the answer holds no base branch", pr)
 	}
 
-	text, err := f.closingText(ctx, pr, answer.Body)
-	if err != nil {
-		return model.ClosingRefs{}, err
-	}
-
-	branch, err := f.DefaultBranch(ctx)
+	text, branch, err := f.closingInputs(ctx, pr, answer.Body)
 	if err != nil {
 		return model.ClosingRefs{}, err
 	}
@@ -37,6 +32,18 @@ func (f *Forge) ClosingRefs(ctx context.Context, pr int) (model.ClosingRefs, err
 	own, elsewhere := keywordRefs(text, f.repo)
 
 	return model.ClosingRefs{Issues: own, Elsewhere: elsewhere, BaseBranch: answer.Base.Ref, DefaultBranch: branch}, nil
+}
+
+// closingInputs reads the text where a closing keyword counts and the default branch of the repository.
+func (f *Forge) closingInputs(ctx context.Context, pr int, body string) (string, string, error) {
+	text, err := f.closingText(ctx, pr, body)
+	if err != nil {
+		return "", "", err
+	}
+
+	branch, err := f.DefaultBranch(ctx)
+
+	return text, branch, err
 }
 
 // closingText joins the body and the commit messages of a pull request, the places where a closing keyword counts.
@@ -60,7 +67,6 @@ func keywordRefs(text, repository string) ([]int, []model.IssueRef) {
 
 	for _, ref := range closing.References(text) {
 		owner, digits, _ := strings.Cut(ref, "#")
-
 		number, err := strconv.Atoi(digits)
 		if err != nil {
 			continue

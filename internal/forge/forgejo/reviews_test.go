@@ -3,6 +3,7 @@ package forgejo
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,11 +69,12 @@ func TestOpenChangeRequests_OnlyTheLatestVerdictOfEachAccountCounts(t *testing.T
 		review(3, "ann", "APPROVED", "2026-01-03T00:00:00Z"),
 		review(4, "bob", "COMMENT", "2026-01-04T00:00:00Z"),
 		dismissed,
+		review(6, "zed", "REQUEST_CHANGES", "2026-01-06T00:00:00Z"),
 	}, nil)
 
 	got, err := f.OpenChangeRequests(t.Context(), 5)
 	require.NoError(t, err)
-	assert.Equal(t, []model.ChangeRequest{{Login: "bob", Commit: testTip}}, got, "a later approval clears a request, a comment does not, a dismissed request is dropped")
+	assert.Equal(t, []model.ChangeRequest{{Login: "bob", Commit: testTip}, {Login: "zed", Commit: testTip}}, got, "a later approval clears a request, a comment does not, a dismissed request is dropped")
 
 	_, f = serve(t, nil)
 
@@ -122,6 +124,11 @@ func TestUnresolvedThreads_ADropsTheResolvedAndRefusesAnUnsaidState(t *testing.T
 	_, err = f.UnresolvedThreads(t.Context(), 5)
 	require.ErrorContains(t, err, "does not say which comments are resolved")
 
+	f = reviewServer(t, []obj{review(1, "ann", "COMMENT", "t")}, map[string][]obj{"1": {{"user": obj{"login": "ann"}, "path": "a.go", "body": "x", "resolver": "bob"}}})
+
+	_, err = f.UnresolvedThreads(t.Context(), 5)
+	require.Error(t, err, "a resolver that is not an account")
+
 	_, f = serve(t, nil)
 
 	_, err = f.UnresolvedThreads(t.Context(), 5)
@@ -167,10 +174,7 @@ func TestExistingReview_SaysWhatWasSaid(t *testing.T) {
 	lines, err := f.ExistingReview(t.Context(), 5)
 	require.NoError(t, err)
 
-	joined := ""
-	for _, line := range lines {
-		joined += line + "\n"
-	}
+	joined := strings.Join(lines, "\n")
 
 	assert.Contains(t, joined, "# existing review on #5: 1 reviews, 1 inline, 1 conversation")
 	assert.Contains(t, joined, "[CHANGES_REQUESTED] ann")

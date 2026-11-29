@@ -89,7 +89,7 @@ func (f *Forge) SetDraft(ctx context.Context, pr int, draft bool) error {
 		return nil
 	}
 
-	return f.edit(ctx, pr, map[string]string{"title": title}, "cannot change the draft state of pull request "+strconv.Itoa(pr))
+	return f.edit(ctx, pr, map[string]string{fieldTitle: title}, "cannot change the draft state of pull request "+strconv.Itoa(pr))
 }
 
 // SetBase retargets a pull request.
@@ -103,7 +103,7 @@ func (f *Forge) SetBody(ctx context.Context, pr int, body string) error {
 		return err
 	}
 
-	return f.edit(ctx, pr, map[string]string{"body": body}, "cannot set the body of pull request "+strconv.Itoa(pr))
+	return f.edit(ctx, pr, map[string]string{fieldBody: body}, "cannot set the body of pull request "+strconv.Itoa(pr))
 }
 
 // requireAuthor refuses unless the author of the pull request is the account of the token. An author or a login that cannot be read refuses too.

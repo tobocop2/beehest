@@ -335,11 +335,16 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 		return nil, forge.Refuse("cannot read the checks of pull request %d: the answer holds no head", pr)
 	}
 
+	return f.statusPages(ctx, answer.Head.SHA, "the checks of pull request "+strconv.Itoa(pr))
+}
+
+// statusPages reads every page of the combined status of a commit.
+func (f *Forge) statusPages(ctx context.Context, sha, what string) ([]model.Check, error) {
 	checks := []model.Check{}
 
 	for page := 1; page <= maxPages; page++ {
 		var combined combinedAnswer
-		if err := getJSON(ctx, f, f.repoPath("commits/"+answer.Head.SHA+"/status"), pageQuery(nil, page), "the checks of pull request "+strconv.Itoa(pr), &combined); err != nil {
+		if err := getJSON(ctx, f, f.repoPath("commits/"+sha+"/status"), pageQuery(nil, page), what, &combined); err != nil {
 			return nil, err
 		}
 
@@ -352,7 +357,7 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 		}
 	}
 
-	return nil, forge.Refusal("cannot read the checks of pull request "+strconv.Itoa(pr), model.ErrMorePages)
+	return nil, forge.Refusal("cannot read "+what, model.ErrMorePages)
 }
 
 // runLink matches the part of the link of a check that names the run of Actions.
@@ -387,15 +392,8 @@ type timelineRow struct {
 	User     userAnswer `json:"user"`
 }
 
-// wipPrefixes are the prefixes that make a title a draft.
-var wipPrefixes = []string{"wip:", "[wip]"}
-
 // isWIP is true when the title starts with a prefix of a draft.
-func isWIP(title string) bool {
-	lower := strings.ToLower(title)
-
-	return slices.ContainsFunc(wipPrefixes, func(prefix string) bool { return strings.HasPrefix(lower, prefix) })
-}
+func isWIP(title string) bool { return wipHead.MatchString(title) }
 
 // ReadyMarks returns the login of each account that took the draft prefix off the title, in order. The instance has no ready event, so the title change is the mark.
 func (f *Forge) ReadyMarks(ctx context.Context, pr int) ([]string, error) {

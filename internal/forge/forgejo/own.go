@@ -45,22 +45,26 @@ func (f *Forge) ownPull(ctx context.Context, row pullAnswer) (model.OwnPull, err
 		return pull, err
 	}
 
-	if len(commits) > 0 {
-		pull.Push = commits[len(commits)-1].Commit.Committer.Date
-	}
-
 	reviews, err := f.reviewList(ctx, row.Number)
 	if err != nil {
 		return pull, err
 	}
 
-	pull.Reviews = stamps(reviews)
-	pull.ChangeRequests, pull.ChangesKnown = standingOf(reviews), true
-
 	threads, err := f.UnresolvedThreads(ctx, row.Number)
+	pull.Push, pull.Reviews = lastPush(commits), stamps(reviews)
+	pull.ChangeRequests, pull.ChangesKnown = standingOf(reviews), true
 	pull.OpenThreads, pull.ThreadsKnown = len(threads), err == nil
 
 	return pull, err
+}
+
+// lastPush is the time of the last commit. A pull request with no commit has no push.
+func lastPush(commits []commitRow) string {
+	if len(commits) == 0 {
+		return ""
+	}
+
+	return commits[len(commits)-1].Commit.Committer.Date
 }
 
 // stamps lists who reviewed and when. A review that is not sent has no stamp.
@@ -110,7 +114,7 @@ func (f *Forge) Search(ctx context.Context, req model.SearchRequest) ([]int, err
 
 // searchBy reads the issues or pull requests that one filter of an account finds.
 func (f *Forge) searchBy(ctx context.Context, kind, filter string, req model.SearchRequest) ([]numberRow, error) {
-	query := map[string][]string{"type": {kind}, "state": {stateAll}, filter: {req.Involves}}
+	query := map[string][]string{"type": {kind}, fieldState: {stateAll}, filter: {req.Involves}}
 	if req.Since != "" {
 		query["since"] = []string{req.Since}
 	}

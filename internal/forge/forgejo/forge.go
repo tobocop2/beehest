@@ -9,21 +9,29 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+// The names that gh gives to fields of a pull request, and that the calls of the instance share.
+const (
+	fieldAuthor = "author"
+	fieldState  = "state"
+	fieldTitle  = "title"
+	fieldBody   = "body"
+)
+
 // ItemFields declares the fields that Item returns.
-func (*Forge) ItemFields() []string { return []string{"branch", "head_sha", "pr", "author"} }
+func (*Forge) ItemFields() []string { return []string{"branch", "head_sha", "pr", fieldAuthor} }
 
 // Item returns the branch, head commit, number and author of a pull request. A field the instance does not send is empty.
 func (f *Forge) Item(ctx context.Context, pr int) (map[string]string, error) {
-	view, err := f.PRView(ctx, pr, "number", "headRefName", "headRefOid", "author")
+	view, err := f.PRView(ctx, pr, "number", "headRefName", "headRefOid", fieldAuthor)
 	if err != nil {
 		return nil, err
 	}
 
 	return map[string]string{
-		"branch":   model.Deref(view.HeadRefName),
-		"head_sha": model.Deref(view.HeadRefOid),
-		"pr":       strconv.Itoa(view.Number),
-		"author":   view.Author.Login,
+		"branch":    model.Deref(view.HeadRefName),
+		"head_sha":  model.Deref(view.HeadRefOid),
+		"pr":        strconv.Itoa(view.Number),
+		fieldAuthor: view.Author.Login,
 	}, nil
 }
 

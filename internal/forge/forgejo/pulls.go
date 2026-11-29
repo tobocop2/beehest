@@ -145,13 +145,13 @@ type setter func(view *viewAnswer, a pullAnswer)
 func setters() map[string]setter {
 	known := map[string]setter{
 		"number":            func(v *viewAnswer, a pullAnswer) { v.Number = ptr(a.Number) },
-		"title":             func(v *viewAnswer, a pullAnswer) { v.Title = ptr(a.Title) },
-		"body":              func(v *viewAnswer, a pullAnswer) { v.Body = ptr(a.Body) },
-		"state":             func(v *viewAnswer, a pullAnswer) { v.State = some(a.stateWord()) },
+		fieldTitle:          func(v *viewAnswer, a pullAnswer) { v.Title = ptr(a.Title) },
+		fieldBody:           func(v *viewAnswer, a pullAnswer) { v.Body = ptr(a.Body) },
+		fieldState:          func(v *viewAnswer, a pullAnswer) { v.State = some(a.stateWord()) },
 		"mergeable":         func(v *viewAnswer, a pullAnswer) { v.Mergeable = ptr(a.mergeableWord()) },
 		"isDraft":           func(v *viewAnswer, a pullAnswer) { v.IsDraft = a.Draft },
 		"baseRefName":       func(v *viewAnswer, a pullAnswer) { v.BaseRefName = some(a.Base.Ref) },
-		"author":            func(v *viewAnswer, a pullAnswer) { v.Author = ptr(a.User) },
+		fieldAuthor:         func(v *viewAnswer, a pullAnswer) { v.Author = ptr(a.User) },
 		"authorAssociation": func(v *viewAnswer, a pullAnswer) { v.AuthorAssociation = ptr(a.association()) },
 	}
 
@@ -304,7 +304,7 @@ func (f *Forge) PRView(ctx context.Context, pr int, fields ...string) (model.Pul
 // PullRead returns the state, head commit, base branch, author, assignees, draft flag, labels, linked issues and reviewers of one pull request.
 // A read with no state, head, base, draft flag, label list or assignee list is refused.
 func (f *Forge) PullRead(ctx context.Context, pr int) (model.PullFacts, error) {
-	view, err := f.PRView(ctx, pr, "number", "state", "headRefOid", "baseRefName", "author", "assignees", "isDraft", "labels", "body", "reviews", "reviewRequests")
+	view, err := f.PRView(ctx, pr, "number", fieldState, "headRefOid", "baseRefName", fieldAuthor, "assignees", "isDraft", "labels", fieldBody, "reviews", "reviewRequests")
 	if err != nil {
 		return model.PullFacts{}, err
 	}
@@ -423,7 +423,7 @@ func (r listRequest) finds(a pullAnswer) bool {
 
 // pulls reads every pull request of the server state, with the owner set.
 func (f *Forge) pulls(ctx context.Context, state string) ([]pullAnswer, error) {
-	rows, err := getPages[pullAnswer](ctx, f, f.repoPath("pulls"), map[string][]string{"state": {state}}, "the pull requests")
+	rows, err := getPages[pullAnswer](ctx, f, f.repoPath("pulls"), map[string][]string{fieldState: {state}}, "the pull requests")
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +478,7 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 
 // historyFields are the fields of a pull request in the history reads.
 func historyFields() []string {
-	return []string{"number", "title", "body", "state", "headRefName", "baseRefName", "mergedAt", "closedAt", "authorAssociation"}
+	return []string{"number", fieldTitle, fieldBody, fieldState, "headRefName", "baseRefName", "mergedAt", "closedAt", "authorAssociation"}
 }
 
 // BranchPulls lists the pull requests in every state whose head is the branch.

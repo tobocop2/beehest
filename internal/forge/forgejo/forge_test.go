@@ -46,7 +46,7 @@ func TestLogin_AnAnswerWithNoLoginOrAFailedReadIsAnError(t *testing.T) {
 	_, f = serve(t, map[string]http.HandlerFunc{"GET /api/v1/user": answer(http.StatusUnauthorized, `{"message": "no"}`)})
 
 	_, err = f.Login(t.Context())
-	require.ErrorContains(t, err, "401")
+	require.ErrorContains(t, err, "cannot read the account of the token")
 }
 
 func TestDefaultBranch_ReadsTheRepository(t *testing.T) {
@@ -93,7 +93,7 @@ func TestBranchRef_ATipAMissingBranchAndAFailure(t *testing.T) {
 	require.ErrorContains(t, err, "holds no commit")
 
 	_, found, err = f.BranchRef(t.Context(), "broken")
-	require.ErrorContains(t, err, "500")
+	require.ErrorContains(t, err, "cannot read the branch broken")
 	assert.False(t, found, "a failed read is not a missing branch")
 }
 

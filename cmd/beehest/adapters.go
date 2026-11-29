@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
@@ -25,6 +26,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
@@ -224,12 +226,32 @@ func newAdapters(bd proc.Runner, state func() (string, error), env map[string]st
 
 // forgeEntries returns the forge entries, each with the CI files of its forge and the command that gives a token the right to change them.
 func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
+	instance := forgejoEntry(roles)
+
 	return map[model.ForgeName]forgeAdapter{
 		forgegithub.Name: {
 			registration: githubRegistration(forgegithub.Tool),
 			build:        func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) },
 			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix},
 		},
+		forgejo.Name:      instance,
+		forgejo.GiteaName: instance,
+	}
+}
+
+// forgejoEntry is the entry that the names forgejo and gitea share: one adapter for both.
+func forgejoEntry(roles *writers) forgeAdapter {
+	return forgeAdapter{
+		registration: registration{Entry: config.Entry{Keys: []string{repoKey}, Block: blockOf(forgejo.Block())}},
+		build: func(project model.Project) (forge.Forge, error) {
+			built, err := newForgejoForge(roles, project)
+			if err != nil {
+				return nil, err
+			}
+
+			return built, nil
+		},
+		ci: ciPolicy{paths: forgejo.WorkflowDirs()},
 	}
 }
 
@@ -474,6 +496,25 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 	}
 
 	return gh, nil
+}
+
+// newForgejoForge builds the forge of a project on a Forgejo or Gitea instance. The instance has no program that holds a login, so the project must declare a writer credential, and its token is the one credential of every call.
+func newForgejoForge(roles *writers, project model.Project) (*forgejo.Forge, error) {
+	if !project.HasWriter() {
+		return nil, fmt.Errorf("project %s: the %s forge needs a writer credential, because the instance has no login that the owner could read. Declare credentials for the writer role", project.Name, project.Forge)
+	}
+
+	role, found := roles.of(project.Name)
+	if !found {
+		return nil, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
+	}
+
+	built, err := forgejo.FromBlock(project.Blocks[forgejo.BlockName], project.Repo, role.token)
+	if err != nil {
+		return nil, fmt.Errorf("project %s: %w", project.Name, err)
+	}
+
+	return built, nil
 }
 
 // tracker builds the tracker the project names.
@@ -728,6 +769,10 @@ func (a adapters) checkClaims(project model.Project) error {
 // A local tracker and a local claim store open no file here. A project that names beads needs a bd that has leases and the guards of bd update, so check also refuses an older bd.
 // A project that names no beads never calls bd. `beehest check config` calls check for each project.
 func (a adapters) check(ctx context.Context, project model.Project) error {
+	if err := tracksThroughForge(project); err != nil {
+		return err
+	}
+
 	if err := a.checkTrackerAndForge(ctx, project); err != nil {
 		return err
 	}
@@ -743,6 +788,15 @@ func (a adapters) check(ctx context.Context, project model.Project) error {
 	}
 
 	return a.checkTools(ctx, project)
+}
+
+// tracksThroughForge refuses a project whose GitHub tracker sits beside a forge of another kind: the tracker reads who wrote an issue through the GitHub forge.
+func tracksThroughForge(project model.Project) error {
+	if project.Tracker != storegithub.Tracker || project.Forge == "" || project.Forge == forgegithub.Name {
+		return nil
+	}
+
+	return fmt.Errorf("project %s: the github tracker reads issues through the github forge, so forge = %q cannot go with it. Use another tracker, or forge = %q", project.Name, project.Forge, forgegithub.Name)
 }
 
 // checkTools runs the version check of each tool that the project needs, in the order of project.Tools. A tool with no version check passes.
