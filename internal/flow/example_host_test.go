@@ -54,6 +54,7 @@ type fakeHosts struct {
 	asked    []string
 	clusters []string // the host that each teardown named
 	ups      []string
+	upAsked  []string
 	live     bool   // the host was up before the run, so Up starts nothing
 	chosen   string // the cluster that Up reports as chosen, as a real host_up reports the declared cluster
 }
@@ -64,11 +65,12 @@ func (*fakeHosts) Defer(_ context.Context, _, cluster string) (bool, string, err
 	return false, cluster, nil
 }
 
-func (f *fakeHosts) Up(_ context.Context, project, _ string, _ func(string) (int, error)) (bool, string, error) {
+func (f *fakeHosts) Up(_ context.Context, project, cluster string, _ func(string) (int, error)) (bool, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.ups = append(f.ups, project)
+	f.upAsked = append(f.upAsked, cluster)
 
 	return !f.live, f.chosen, nil
 }
