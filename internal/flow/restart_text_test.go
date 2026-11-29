@@ -135,19 +135,19 @@ func renderText(expr syntax.Expr, helpers map[string]bool) string {
 	return "ITEM"
 }
 
-// helperNames lists the names that a file calls the shared helper by: restart_steps, and each name that a top-level load binds to it.
+// helperNames lists the names that a file calls the shared helper by: the name that a top-level def gives it, and each name that a top-level load binds to it. A load that binds the name restart_steps to another function leaves it unlisted.
 func helperNames(parsed *syntax.File) map[string]bool {
-	names := map[string]bool{"restart_steps": true}
+	names := map[string]bool{}
 
 	for _, stmt := range parsed.Stmts {
-		load, ok := stmt.(*syntax.LoadStmt)
-		if !ok {
-			continue
-		}
-
-		for i, from := range load.From {
-			if from.Name == "restart_steps" {
-				names[load.To[i].Name] = true
+		switch node := stmt.(type) {
+		case *syntax.DefStmt:
+			if node.Name.Name == "restart_steps" {
+				names[node.Name.Name] = true
+			}
+		case *syntax.LoadStmt:
+			for i, from := range node.From {
+				names[node.To[i].Name] = from.Name == "restart_steps"
 			}
 		}
 	}
@@ -306,6 +306,53 @@ func TestRestartText_ACallOfTheSharedHelperThroughALoadAliasGivesTheSharedSenten
 	assert.NotContains(t, stops[0].text, restartSentence, "a load alias of another function is not the shared helper")
 }
 
+func TestRestartText_OnlyTheNameThatALoadBindsToTheSharedHelperIsTheHelper(t *testing.T) {
+	t.Parallel()
+
+	rebound := "load(\"@beehest//review_fix.star\", restart_steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % restart_steps(item))\n"
+	stops := stopTextsOf(t, "rebound.star", rebound)
+	require.Len(t, stops, 1)
+	assert.NotContains(t, stops[0].text, restartSentence, "a load that binds restart_steps to another function does not give the helper")
+
+	unbound := "def main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % restart_steps(item))\n"
+	stops = stopTextsOf(t, "unbound.star", unbound)
+	require.Len(t, stops, 1)
+	assert.NotContains(t, stops[0].text, restartSentence, "a name that nothing binds is not the helper")
+
+	defined := "def restart_steps(item):\n    return \"x\"\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % restart_steps(item))\n"
+	stops = stopTextsOf(t, "defined.star", defined)
+	require.Len(t, stops, 1)
+	assert.Contains(t, stops[0].text, restartSentence, "a file that defines restart_steps calls the helper by that name")
+}
+
+func TestRestartText_ALoadInsideAFunctionBindsNoHelperName(t *testing.T) {
+	t.Parallel()
+
+	nested := "def main(item):\n    load(\"@beehest//review_fix.star\", steps = \"restart_steps\")\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
+
+	parsed, err := model.StarlarkFileOptions().Parse("nested.star", nested, 0)
+	require.NoError(t, err)
+	assert.False(t, helperNames(parsed)["steps"], "only a top-level load binds a name")
+}
+
+func TestRestartText_AnAliasedCallIsReadInEachOperandOfAnExpression(t *testing.T) {
+	t.Parallel()
+
+	const load = "load(\"@beehest//review_fix.star\", steps = \"restart_steps\")\n"
+
+	for _, tc := range []struct{ name, call string }{
+		{"plus right operand", "\"REFUSE: x. Run beehest resume. \" + steps(item)"},
+		{"plus left operand", "steps(item) + \" Run beehest resume.\""},
+		{"parenthesis", "(steps(item))"},
+		{"percent left side", "steps(item) % ()"},
+		{"percent operand", "\"%s Run beehest resume.\" % steps(item)"},
+	} {
+		stops := stopTextsOf(t, "operand.star", load+"def main(item):\n    fail("+tc.call+")\n")
+		require.Len(t, stops, 1, tc.name)
+		assert.Contains(t, stops[0].text, restartSentence, tc.name)
+	}
+}
+
 func TestRestartText_AStopTextInASourceFileIsReadFromTheSyntaxTreeNotFromItsLines(t *testing.T) {
 	t.Parallel()
 
@@ -323,7 +370,7 @@ func TestRestartText_AStopTextInASourceFileIsReadFromTheSyntaxTreeNotFromItsLine
 	require.Len(t, stops, 1)
 	assert.Contains(t, stops[0].text, restartSentence, "the sentence is found across the split")
 
-	helper := "def main(item):\n    fail(\"REFUSE: x. %s\" % restart_steps(item))\n"
+	helper := "load(\"@beehest//review_fix.star\", \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % restart_steps(item))\n"
 	stops = stopTextsOf(t, "helper.star", helper)
 	require.Len(t, stops, 1)
 	assert.Contains(t, stops[0].text, restartSentence, "a call of the shared helper gives the sentence")
