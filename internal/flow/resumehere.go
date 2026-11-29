@@ -162,7 +162,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 
 	defer func() { err = errors.Join(err, span.end(err != nil)) }()
 
-	if err := c.cancelHeld(item, last); err != nil {
+	if err := c.cancelHeld(context.Background(), item, last); err != nil {
 		return err
 	}
 

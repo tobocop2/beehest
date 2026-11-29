@@ -256,13 +256,20 @@ beehest keeps the host gate for the candidate and posts its verdict as `beehest/
 
 Retention deletes successful runs after 7 days, so a count that reads run records resets. The ledger holds the counts that must last.
 
-The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it. Only `beehest round close <base>` deletes rows. It has three tables:
+The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it, and no command deletes its rows. It has three tables:
 
 - `rounds`: one row per round with its status, last pass, integration pull request and the version of the build with the version of each step module.
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.
 - `spend`: one row per agent execution, keyed by an execution id that the agent step makes. It holds the tree, run, step, session, item, pull request, call name and cost. A `NULL` cost means unknown.
 
 An agent step inserts its `spend` row with plain SQL when the agent starts, with a `NULL` cost. It sets the cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and any unknown cost fails the check.
+
+### The round record and the round commands
+
+A base has at most one open round. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
+
+- `beehest round continue <base> [project]` runs the round item as `beehest run round/<base>` does. Without `--workflow`, it refuses a base with no open round, and the error names the base and the command that starts a round. With `--workflow`, it starts the round on that file.
+- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round item with its children, as `beehest cancel` does, sets each `running` item of the round to `canceled`, and sets the round to `closed`. The items change first, so a close that stops between the two writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
 
 ### The round is a chain of short workflows
 

@@ -551,7 +551,10 @@ func (c *Client) claimFresh(project, item, id, again string) (string, error) {
 }
 
 // Cancel stops the open run of an item and the phases it started, and ends a failed run as canceled. A canceled run is canceled again when a run under it is still open, so the cancel reaches the children that an earlier cancel left open.
-func (c *Client) Cancel(item string) error {
+func (c *Client) Cancel(item string) error { return c.cancelItem(context.Background(), item) }
+
+// cancelItem is Cancel with the context of the caller, which the release of what the run held carries.
+func (c *Client) cancelItem(ctx context.Context, item string) error {
 	last, err := c.latest(item)
 	if err != nil {
 		return err
@@ -561,7 +564,7 @@ func (c *Client) Cancel(item string) error {
 		return nothingToCancel(last)
 	}
 
-	return c.cancelRun(item, last)
+	return c.cancelRun(ctx, item, last)
 }
 
 // nothingToCancel is the error for a run that a cancel does not reach. A run that ended with a stop is shown as stopped, as status shows it,
@@ -597,7 +600,7 @@ func (c *Client) CancelRun(id string) error {
 		return err
 	}
 
-	return c.cancelRun(in.Item, target)
+	return c.cancelRun(context.Background(), in.Item, target)
 }
 
 // runWithID reads the one run with this run id.
@@ -619,12 +622,12 @@ func (c *Client) runWithID(id string) (run, error) {
 }
 
 // cancelRun cancels a run and its children, and gives back what the run held when no engine runs. It holds probe.lock to the end of the release (see docs/design/durable-loop.md).
-func (c *Client) cancelRun(item string, last run) error {
-	return c.underProbe(func() error { return c.cancelHeld(item, last) })
+func (c *Client) cancelRun(ctx context.Context, item string, last run) error {
+	return c.underProbe(func() error { return c.cancelHeld(ctx, item, last) })
 }
 
 // cancelHeld is cancelRun while probe.lock is held. A canceled run with no open child is refused; one with open children is canceled again, and the runs it stops are written to progress.
-func (c *Client) cancelHeld(item string, last run) error {
+func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 	stopped, err := c.leftOpen(last)
 	if err != nil {
 		return err
@@ -643,7 +646,7 @@ func (c *Client) cancelHeld(item string, last run) error {
 
 	c.tellParent(last)
 
-	return errors.Join(c.releaseUnowned(mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
+	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
@@ -746,7 +749,8 @@ func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 // releaseUnowned releases the worktree and the claim of a canceled run, under probe.lock, when it takes the engine lock: no engine runs.
 // A running engine does it on its next tick, and an engine that stops first leaves the cancel marker, so the next start does it.
 // a is the attempt of the cancel marker: the run with the token it held at the cancel.
-func (c *Client) releaseUnowned(a *attempt) error {
+// The release keeps the values of ctx and drops its cancel, so a caller that stops does not cut a release in half.
+func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 	held, err := holdEngine(c.dir)
 	if errors.Is(err, ErrStateBusy) {
 		return nil
@@ -757,17 +761,18 @@ func (c *Client) releaseUnowned(a *attempt) error {
 	}
 
 	// No engine runs the run, so no live wait can turn off its queued merge.
-	off := disarmCanceled(context.Background(), c.store().List, c.give.Merge, a.id)
+	ctx = context.WithoutCancel(ctx)
+	off := disarmCanceled(ctx, c.store().List, c.give.Merge, a.id)
 
-	return errors.Join(off, c.giveBack(a), held.Unlock())
+	return errors.Join(off, c.giveBack(ctx, a), held.Unlock())
 }
 
 // giveBack releases the worktree and the claim of a canceled attempt with its token, then removes the files of the run that hold that token.
 // A run that never claimed has nothing to give back.
-func (c *Client) giveBack(a *attempt) error {
+func (c *Client) giveBack(ctx context.Context, a *attempt) error {
 	owner, err := releaseOwner(c.flow, a)
 	if err == nil {
-		err = c.giveOwned(context.Background(), a, owner)
+		err = c.giveOwned(ctx, a, owner)
 	}
 
 	if err != nil && !errors.Is(err, errNoOwner) {

@@ -1,0 +1,149 @@
+package cli_test
+
+import (
+	"bytes"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/ledger"
+)
+
+const roundTestBase = "integration/r2"
+
+func noOpenRound() error { return fmt.Errorf("%w %s", ledger.ErrNoRound, roundTestBase) }
+
+// bare runs the command line with no --config flag, which the round group itself does not take.
+func (rig *flowRig) bare(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(t.Context(), args, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+
+	return code, stdout.String(), stderr.String()
+}
+
+func TestRound_TheGroupAndEachCommandShowTheirHelp(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{"round"}, {"round", "--help"}, {"round", "continue", "--help"}, {"round", "close", "--help"}} {
+		code, stdout, stderr := newRig(t).bare(t, args...)
+		require.Equal(t, 0, code, stderr)
+		assert.Contains(t, stdout, "beehest round", "the help of %v", args)
+	}
+}
+
+func TestRound_ACommandThatTheGroupDoesNotHaveIsRefusedAsUnknown(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, stdout, stderr := rig.bare(t, "round", "reopen", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, `unknown command "reopen" for "beehest round"`)
+	assert.Empty(t, rig.steering.calls)
+}
+
+func TestRound_ABaseThatIsNoBranchNameIsRefusedBeforeTheStateFolderOpens(t *testing.T) {
+	t.Parallel()
+
+	for name, args := range map[string][]string{
+		"close bad base":    {"round", "close", "bad base"},
+		"continue bad base": {"round", "continue", "bad base"},
+		"close no base":     {"round", "close"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+
+			code, _, stderr := rig.execute(t.Context(), args...)
+			assert.Equal(t, 1, code)
+			assert.Regexp(t, `"bad base" is not a branch name|give the base branch of the round first`, stderr)
+			assert.Empty(t, rig.steering.calls)
+		})
+	}
+}
+
+func TestRoundClose_ClosesTheOpenRoundAndNamesItsNumber(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 3
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "close", roundTestBase)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Round 3 of base integration/r2 is closed.\n", stdout)
+	assert.Equal(t, []string{"close-round " + roundTestBase}, rig.steering.calls)
+}
+
+func TestRoundClose_ABaseWithNoOpenRoundIsRefusedAndNamesTheCommandThatStartsOne(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = noOpenRound()
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "close", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "no open round on the base integration/r2. Start a round with beehest round continue integration/r2 --workflow <file>")
+}
+
+func TestRoundContinue_ABaseWithNoOpenRoundAndNoWorkflowIsRefusedAndRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = noOpenRound()
+
+	code, _, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "no open round on the base integration/r2. Start a round with beehest round continue integration/r2 --workflow <file>")
+	assert.Empty(t, rig.runner.items)
+	assert.Zero(t, rig.engines)
+}
+
+func TestRoundContinue_ARoundThatCannotBeReadStopsBeforeTheRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = errFake
+
+	code, _, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, errFake.Error())
+	assert.NotContains(t, stderr, "Start a round", "only a base with no open round gets the start command")
+	assert.Empty(t, rig.runner.items)
+}
+
+func TestRoundContinue_AnOpenRoundRunsTheRoundItemWithThePinnedFile(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 1
+	rig.steering.openRun = true
+	rig.steering.pinned = rig.file
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item round/integration/r2 continues its open run with its pinned file "+rig.file+"\nitem round/integration/r2 finished\n", stdout)
+	assert.Equal(t, []string{"round/integration/r2@p"}, rig.runner.items)
+	assert.Equal(t, "open-round "+roundTestBase, rig.steering.calls[0], "the command reads the round before it runs the item")
+}
+
+func TestRoundContinue_AWorkflowFileStartsTheRoundOfAProjectWithoutAnOpenRound(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = noOpenRound()
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase, "p", "--workflow", rig.file)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item round/integration/r2 finished\n", stdout)
+	assert.Equal(t, []string{"round/integration/r2@p"}, rig.runner.items)
+	assert.NotContains(t, rig.steering.calls, "open-round "+roundTestBase, "a named file starts the round without the ledger read")
+}

@@ -1,0 +1,103 @@
+package ledger
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// RoundStatus is the status of a round in the rounds table.
+type RoundStatus string
+
+// The statuses of a round. A base has at most one open round. A closed round keeps its rows.
+const (
+	RoundOpen   RoundStatus = "open"
+	RoundClosed RoundStatus = "closed"
+)
+
+// ItemState is the state of an item of a round in the round_items table.
+type ItemState string
+
+// The states of an item of a round. A round close marks each running item canceled.
+const (
+	ItemRunning  ItemState = "running"
+	ItemCanceled ItemState = "canceled"
+)
+
+// ErrNoRound is returned when the base has no open round.
+var ErrNoRound = errors.New("no open round on the base")
+
+// RoundItem is one item of a round as the round_items table records it.
+type RoundItem struct {
+	Base    string
+	Round   int
+	Item    string
+	Attempt int
+	Run     string
+	State   ItemState
+}
+
+// OpenRound returns the number of the open round of the base, or ErrNoRound.
+func (l *Ledger) OpenRound(ctx context.Context, base string) (int, error) {
+	var number int
+
+	err := l.db.QueryRowContext(ctx, `SELECT round FROM rounds WHERE base = ? AND status = ?`, base, RoundOpen).Scan(&number)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w %s", ErrNoRound, base)
+	}
+
+	if err != nil {
+		return 0, fmt.Errorf("read the open round of base %s in the ledger: %w", base, err)
+	}
+
+	return number, nil
+}
+
+// BeginRound returns the number of the open round of the base. When the base has none, it opens the round after the last one, with the build version and the version of each step module.
+func (l *Ledger) BeginRound(ctx context.Context, base, build, steps string) (int, error) {
+	_, err := l.db.ExecContext(ctx,
+		`INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions)
+		 SELECT ?, COALESCE(MAX(round), 0) + 1, ?, 0, 0, ?, ? FROM rounds WHERE base = ?
+		 HAVING COALESCE(SUM(status = ?), 0) = 0`,
+		base, RoundOpen, build, steps, base, RoundOpen)
+	if err != nil {
+		return 0, fmt.Errorf("open a round of base %s in the ledger: %w", base, err)
+	}
+
+	return l.OpenRound(ctx, base)
+}
+
+// SetRoundItem writes the row of an item of a round. A second write of the same item replaces the row.
+func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
+	_, err := l.db.ExecContext(ctx,
+		`INSERT INTO round_items (base, round, item, attempt, run_id, branch, pull_request, head, state) VALUES (?, ?, ?, ?, ?, '', 0, '', ?)
+		 ON CONFLICT (base, round, item) DO UPDATE SET attempt = excluded.attempt, run_id = excluded.run_id, state = excluded.state`,
+		item.Base, item.Round, item.Item, item.Attempt, item.Run, item.State)
+	if err != nil {
+		return fmt.Errorf("record item %s of round %d of base %s in the ledger: %w", item.Item, item.Round, item.Base, err)
+	}
+
+	return nil
+}
+
+// CloseRound marks each running item of the open round of the base canceled, then closes the round, and returns its number. The rows stay.
+// The items go first, so a close that stops between the two writes leaves the round open, and a second close ends it.
+func (l *Ledger) CloseRound(ctx context.Context, base string) (int, error) {
+	number, err := l.OpenRound(ctx, base)
+	if err != nil {
+		return 0, err
+	}
+
+	_, err = l.db.ExecContext(ctx, `UPDATE round_items SET state = ? WHERE base = ? AND round = ? AND state = ?`, ItemCanceled, base, number, ItemRunning)
+	if err != nil {
+		return 0, fmt.Errorf("cancel the running items of round %d of base %s in the ledger: %w", number, base, err)
+	}
+
+	_, err = l.db.ExecContext(ctx, `UPDATE rounds SET status = ? WHERE base = ? AND round = ?`, RoundClosed, base, number)
+	if err != nil {
+		return 0, fmt.Errorf("close round %d of base %s in the ledger: %w", number, base, err)
+	}
+
+	return number, nil
+}
