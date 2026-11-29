@@ -452,3 +452,81 @@ func TestDryRounds_ShowEveryWriteAsDoneAndWriteNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, taken.Code)
 }
+
+// runGatedLand runs a gate that answers result, then the round_land call of the text with that gate.
+func runGatedLand(t *testing.T, spy *spyRounds, result GateResult, call string) error {
+	t.Helper()
+
+	h := newHarness(t)
+	h.rounds = spy
+	h.gate = &fakeGate{results: []GateResult{result}}
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    g = gate(name = \"sync-gate\")\n    "+call+"\n"), modeOff())
+
+	return err
+}
+
+// passOn is a gate that passed every step on the head.
+func passOn(head string) GateResult {
+	return GateResult{Passed: true, Head: head, Steps: []GateStep{{Name: "command", Status: passStatus}}}
+}
+
+func TestRoundLandStep_PostsTheGateAndTheReviewStatusOfTheRealChecksOnTheLandedHead(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		approved string
+		want     []string
+	}{
+		"approved":     {"True", []string{"beehest/gate success h1", "beehest/review success h1"}},
+		"not approved": {"False", []string{"beehest/gate success h1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
+
+			err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = `+tc.approved+`)`)
+
+			require.NoError(t, err)
+
+			var got []string
+			for _, status := range spy.landReq.Statuses {
+				got = append(got, status.Context+" "+string(status.State)+" "+status.SHA)
+			}
+
+			assert.Equal(t, tc.want, got, "the sync pull request carries what the ruleset of the round base requires, from the gate and the review")
+		})
+	}
+}
+
+func TestRoundLandStep_AGateThatDidNotPassOnTheLandedHeadPostsNothingAndLandsNothing(t *testing.T) {
+	t.Parallel()
+
+	for name, result := range map[string]GateResult{
+		"red":        {Passed: false, Head: "h1", Steps: []GateStep{{Name: "command", Status: failStatus}}},
+		"other head": passOn("h2"),
+		"no verdict": {Passed: true, Head: "h1", Steps: []GateStep{{Name: "command", Status: unknownStatus}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
+
+			err := runGatedLand(t, spy, result, `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = True)`)
+
+			require.ErrorContains(t, err, "so the landing posts no status and merges nothing")
+			assert.Zero(t, spy.callsCount)
+		})
+	}
+}
+
+func TestRoundLandStep_AGateValueThatNoGateOfTheRunRecordedIsRefused(t *testing.T) {
+	t.Parallel()
+
+	spy := &spyRounds{}
+
+	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = struct(step = "made-up"), approved = True)`)
+
+	require.ErrorContains(t, err, "no gate call of this run recorded it")
+	assert.Zero(t, spy.callsCount)
+}

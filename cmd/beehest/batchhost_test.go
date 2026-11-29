@@ -562,3 +562,23 @@ func TestBatchHost_PullComparesTheTreeOfAHeadThatIsNotTheReviewedCommit(t *testi
 
 // TreeBlobs is the other half of the tree reads of a forge. A tree comparison reads no files, so it gives none.
 func (f hostForge) TreeBlobs(context.Context, string) (map[string]string, error) { return nil, nil } //nolint:nilnil // a fake that serves no file
+
+func TestBatchHost_PostPostsThroughTheStatusPosterOfTheMergeOnThePullRequestOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	f := hostForge{listed: []model.PullRequest{{Number: 9}}}
+	statuses := []model.CommitStatus{{SHA: gated, Context: model.ContextGate, State: model.StatusFailure}}
+
+	skipped, err := hostOver("", f, nil).Post(t.Context(), "p", "item", "o/r", statuses)
+	require.NoError(t, err)
+	assert.Equal(t, noWriterNote, skipped, "a project with no writer posts none and says why")
+
+	writer := hostOver("", f, nil)
+	writer.pulls.projects = map[string]config.Project{"p": {Project: model.Project{Repo: "o/r", Credentials: map[model.Role]model.Credential{model.RoleWriter: {}}}}}
+	skipped, err = writer.Post(t.Context(), "p", "item", "o/r", statuses)
+	require.NoError(t, err)
+	assert.Equal(t, noStatusNote, skipped, "the writer reaches the forge, which cannot post statuses")
+
+	_, err = hostOver("", hostForge{}, nil).Post(t.Context(), "p", "item", "o/r", statuses)
+	require.ErrorIs(t, err, forge.ErrNoPull)
+}

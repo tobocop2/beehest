@@ -281,7 +281,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_cut` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_cut` | `trunk` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `-` | #381: new, the engine lands the sync pull request pinned to the gated head, as the writer | 1: `examples/remediation/workflow.star` |
+| `round_land` | `approved` | #381: new, posts `beehest/review` on the head when true | 1: `examples/remediation/workflow.star` |
 | `round_land` | `base_tip` | #381: new | 1: `examples/remediation/workflow.star` |
+| `round_land` | `gate` | #381: new, the gate of this run that passed on the head; posts `beehest/gate` there | 1: `examples/remediation/workflow.star` |
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |

@@ -139,9 +139,9 @@ def _gate_once(st, u):
             ))
 
 def _verdict(st, u):
-    """Gates a union, unless a union with the same tree was red before. The gate must report the tree of the union."""
+    """Gates a union, unless a union with the same tree was red before: then the verdict carries the gate of that union. The gate must report the tree of the union."""
     if u.tree in st["red"]:
-        return struct(passed = False, gate = None)
+        return struct(passed = False, gate = st["red"][u.tree])
     st["gates"] += 1
     ran = _gate_once(st, u)
     if ran.void != "":
@@ -151,7 +151,7 @@ def _verdict(st, u):
         fail("batch %s: the gate ran on tree %s, and the union is tree %s" % (st["name"], g.tree, u.tree))
     passed = g.passed and len(g.steps) > 0 and [s for s in g.steps if s["status"] != "pass"] == []
     if not passed:
-        st["red"][u.tree] = True
+        st["red"][u.tree] = g
     return struct(passed = passed, gate = g)
 
 def _land_union(st, u, g):
@@ -180,6 +180,12 @@ def _land_union(st, u, g):
         _stop(st, out.deferred[0].reason)
     return [[m for m in u.included if m.item in out.rest]]
 
+def _post_red(st, m, g):
+    """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
+    A gate with no failed step judged no code red, so it posts nothing."""
+    if "fail" in [s["status"] for s in g.steps]:
+        merge(name = "%s.red-%s" % (st["name"], m.item), members = [m], base = st["base"], repo = st["repo"], gate = g)
+
 def _step(st, members):
     """Gates one set and lands it, or splits it in halves when the gate is red. Returns the sets to land next, in order."""
     u = _union(st, members)
@@ -190,6 +196,7 @@ def _step(st, members):
     if seen.passed:
         return _land_union(st, u, seen.gate)
     if len(u.included) == 1:
+        _post_red(st, u.included[0], seen.gate)
         _reject(st, u.included[0].item, REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED)
         return []
     half = (len(u.included) + 1) // 2

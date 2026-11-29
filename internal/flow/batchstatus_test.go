@@ -41,14 +41,40 @@ func TestMerge_EachMergeOfAGreenUnionCarriesTheGateStatusOfItsHeadAndTheReviewSt
 	assert.Equal(t, []string{"1", "3"}, rig.merger.landed())
 }
 
-func TestMerge_AMemberThatFailsTheGateIsGivenNoStatus(t *testing.T) {
+func TestMerge_AMemberThatFailsTheGateGetsAFailureStatusOnItsHeadAndNoMerge(t *testing.T) {
 	t.Parallel()
 
 	rig := newBatchRig(t)
 
 	_, err := rig.walk(t, rig.call("2", ""))
 
-	require.ErrorContains(t, err, "did not pass, so the merge posts no status and merges nothing")
-	assert.Empty(t, rig.merger.statusesGiven(), "the gate was red for the only member, so no merge runs and no head has a status")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"]}, rig.host.posts(), "the red gate shows on the pull request as a failure")
+	assert.Empty(t, rig.merger.statusesGiven(), "no merge runs, so no merge carries a status")
+	assert.Empty(t, rig.merger.landed())
+	assert.Contains(t, rig.reportLine(t), " 2:the gate failed on the union commit ")
+}
+
+func TestMerge_AFailureStatusThatWasSkippedSaysWhyInTheReasonOfTheMember(t *testing.T) {
+	t.Parallel()
+
+	rig := newBatchRig(t)
+	rig.host.skipped = "no commit status was posted"
+
+	_, err := rig.walk(t, rig.call("2", ""))
+
+	require.NoError(t, err)
+	assert.Contains(t, rig.reportLine(t), ". no commit status was posted ")
+}
+
+func TestMerge_AFailureStatusThatTheForgeRefusesEndsTheCall(t *testing.T) {
+	t.Parallel()
+
+	rig := newBatchRig(t)
+	rig.host.postErr = errFake
+
+	_, err := rig.walk(t, rig.call("2", ""))
+
+	require.ErrorContains(t, err, "merge 2: ")
 	assert.Empty(t, rig.merger.landed())
 }

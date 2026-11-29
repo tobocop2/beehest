@@ -240,6 +240,7 @@ func TestBatchLibrary_AGateThatReportsPassedWithNoStepIsRed(t *testing.T) {
 
 	assert.Equal(t, "report  1:red  1  "+noLandingNote, rig.libReport(t))
 	assert.Empty(t, rig.merger.landed())
+	assert.Empty(t, rig.host.posts(), "a gate that failed no step judged no code red, so it posts no failure")
 }
 
 func TestBatchLibrary_AGateThatReportsPassedWithAFailedStepIsRed(t *testing.T) {
@@ -610,4 +611,26 @@ def main(item):
 	require.NoError(t, err)
 	assert.Equal(t, []string{"seen 2"}, h.commands.ran())
 	assert.Empty(t, q.issueAsked)
+}
+
+func TestBatchLibrary_AMemberThatIsRedAloneGetsAFailureStatusOnItsHeadAndTheGreenOnesGetNone(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("3 2 1", "")))
+
+	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"]}, rig.host.posts(), "the red union of 1 and 2 is the gate of 2 on top of 1, so 2 shows the failure")
+	assert.Equal(t, []string{"1", "3"}, rig.merger.landed())
+}
+
+func TestBatchLibrary_EachMemberThatIsRedAloneGetsItsOwnFailureStatus(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	rig.heads["4"] = rig.branchOn(t, "m4", map[string]string{"bad.txt": "other\n"})
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("2 4", "")))
+
+	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"], "4 beehest/gate failure " + rig.heads["4"]}, rig.host.posts())
 }
