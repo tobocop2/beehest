@@ -537,10 +537,10 @@ func Signed() []string {
 }
 
 // Unpack reads the arguments of a call of the builtin into the destinations, each named by its keyword.
-// It is starlark.UnpackArgs with the keywords, their order and which of them are optional taken from the signature.
+// It is starlark.UnpackArgs with the keywords, their order and which of them are optional taken from the params that the module declares for the builtin.
 // The names bind each destination, so two destinations of one type cannot swap by their order.
-func Unpack(builtin string, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
-	pairs, ok := keywordPairs(builtin, into)
+func Unpack(params []Param, builtin string, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
+	pairs, ok := keywordPairs(params, into)
 	if !ok {
 		return errors.New(builtin + " is read with destinations that differ from the keywords of its signature")
 	}
@@ -559,9 +559,8 @@ func (p Param) unpackName() string {
 
 // keywordPairs lists the keywords of the builtin in the order of its signature, each with its destination and a "?" on an optional one.
 // It is false when the destinations do not name the keywords exactly.
-func keywordPairs(builtin string, into map[string]any) ([]any, bool) {
-	params, ok := Signature(builtin)
-	if !ok || len(params) != len(into) {
+func keywordPairs(params []Param, into map[string]any) ([]any, bool) {
+	if len(params) != len(into) {
 		return nil, false
 	}
 

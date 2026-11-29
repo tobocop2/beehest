@@ -30,7 +30,7 @@ type commandPlan struct {
 func (s *script) commandCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (commandPlan, error) {
 	c := commandRaw{failure: string(workflow.FailureRaise)}
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	err := unpack(b, args, kwargs, map[string]any{
 		runKeyword: &c.run, hostKeyword: &c.host, "stdin": &c.stdin, "env": &c.own, timeoutKeyword: &c.timeout, maxNewProcessesKeyword: &c.processes, slotsKeyword: &c.slots, "stop_on_rc": &c.codes, string(sandboxKeyword): &c.sandbox, nameKeyword: &c.label,
 		retriesKeyword: &c.retries, backoffKeyword: &c.backoff, failureKeyword: &c.failure,
 	})
@@ -288,7 +288,7 @@ func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		run                          starlark.Value
 	)
 
-	if err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err = unpack(b, args, kwargs, map[string]any{
 		runKeyword: &run, hostKeyword: &host, timeoutKeyword: &timeout, headKeyword: &head, baseKeyword: &base, pinBaseKeyword: &pinBase, nameKeyword: &label,
 	}); err != nil {
 		return request, head, label, err
@@ -530,7 +530,7 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 
 	var kw waitKeywords
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind,
 	}); err != nil {
 		return waitPlan{}, err
@@ -685,7 +685,7 @@ func (e *Engine) variableOr(name string, fallback starlark.Value) (string, error
 
 // now reads the wall clock in a step and returns it as RFC 3339 text in UTC. DBOS records the text, so a replay returns the first reading.
 func (s *script) now(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{}); err != nil {
 		return nil, err
 	}
 
@@ -702,7 +702,7 @@ func (s *script) env(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark
 
 	var fallback starlark.Value
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{nameKeyword: &name, "default": &fallback}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &name, "default": &fallback}); err != nil {
 		return nil, err
 	}
 

@@ -103,7 +103,7 @@ func (s *script) batchCall(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return call, err
 	}
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		membersKeyword: &members, baseKeyword: &call.settings.Base, repoKeyword: &call.settings.Repo, holdKeyword: &call.settings.Hold, ownKeyword: &own,
 		"forbid_text": &forbid, nameKeyword: &call.name, kindGate: &call.gate,
 	}); err != nil {

@@ -149,7 +149,7 @@ func openClient(ctx context.Context, cfg config.Config, opts flow.Options) (*flo
 	table.writers.env = opts.Env
 	table.writers.readOwnerTokens(ctx, cfg)
 
-	return flow.OpenClient(ctx, opts, releaseDeps(cfg, opts, table))
+	return flow.OpenClient(ctx, withModules(opts), releaseDeps(cfg, opts, table))
 }
 
 // stateFolder returns the state folder of the options as the answer of a function, which is how the table of adapters asks for it.

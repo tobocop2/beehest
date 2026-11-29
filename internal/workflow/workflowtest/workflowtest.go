@@ -7,7 +7,6 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // Call is one call of a builtin or of a library function in a workflow file, with the argument expressions by keyword.
@@ -16,12 +15,7 @@ type Call struct {
 	Args    map[string]syntax.Expr
 }
 
-// Calls lists the calls of the builtins in the text of a workflow file, in the order of the text. It reads the syntax only and runs nothing.
-func Calls(name string, text []byte) ([]Call, error) {
-	return CallsTo(name, text, workflow.Builtins()...)
-}
-
-// CallsTo lists the calls of the named functions in the text of a workflow file, in the order of the text, such as a function of a library file.
+// CallsTo lists the calls of the named functions in the text of a workflow file, in the order of the text. The functions are builtins of the step modules or functions of a library file.
 // Builtin holds the name of the function. It reads the syntax only and runs nothing.
 func CallsTo(name string, text []byte, functions ...string) ([]Call, error) {
 	parsed, err := model.StarlarkFileOptions().Parse(name, text, 0)

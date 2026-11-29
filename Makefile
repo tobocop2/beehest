@@ -21,7 +21,8 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
 # here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit); "test-times" then writes FLOW_TIMES again from the reports of the last run.
+# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit) in quiet seconds, the time of the shard divided by the load of the run; "test-times"
+# then writes FLOW_TIMES again from the reports of the last run.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.
@@ -82,7 +83,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -132,6 +133,12 @@ CONTRACT_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 
 contract-tools-install:  ## Install dolt and bd 1.3.2 (linux amd64) into CONTRACT_TOOLS_DIR for the contract tests against a real bd
 	sh scripts/install-contract-tools.sh "$(CONTRACT_TOOLS_DIR)"
+
+REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
+
+test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd and claude, then run the live suite and print the count of tests and skips. Not part of check
+	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
 
 ai-rulez-version:  ## Fail unless ai-rulez is the version the gate expects
 	@ai-rulez --version | grep -qx "ai-rulez version $(patsubst v%,%,$(AI_RULEZ_VERSION))" || { echo "ai-rulez $(AI_RULEZ_VERSION) is required, found: $$(ai-rulez --version). Run make ai-rulez-install. A new version can add rules: change AI_RULEZ_VERSION in its own pull request."; exit 1; }

@@ -47,6 +47,13 @@ func StepModule() step.Module {
 	return module
 }
 
+// unpack reads the arguments of a call of a builtin of this package with the keywords that the flow module declares for it.
+func unpack(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
+	params, _ := workflow.Signature(b.Name())
+
+	return workflow.Unpack(params, b.Name(), args, kwargs, into)
+}
+
 // recordsCountedStep is false for the builtins that record no counted step. merge names its steps merge:<name>.<step> and hand_off batch:<name>.<step>#<item>, and sandbox, struct,
 // paths_outside, closing_references and keep_issues record no step: the last three match text, so a replay computes the same answer from the same input.
 // patched records the marker DBOS.patch-<name>, a step of DBOS and no counted step of a module.
@@ -54,7 +61,7 @@ func recordsCountedStep(builtin string) bool {
 	return !slices.Contains([]string{mergeKey, handOffKeyword, recordedSandbox, "struct", "paths_outside", "closing_references", keepIssuesKey, "patched"}, builtin)
 }
 
-// stepDefs lists the builtins of this package. The names are the builtins of workflow.Builtins less json, which is the module of the Starlark library.
+// stepDefs lists the builtins of this package.
 func stepDefs() []builtinDef {
 	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs())
 }

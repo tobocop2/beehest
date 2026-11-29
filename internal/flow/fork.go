@@ -117,7 +117,7 @@ func (c *Client) forkReady(req ForkRequest, in ItemInput, attempt int) ([]dbos.S
 		return nil, 0, err
 	}
 
-	start, err := forkStart(records, req)
+	start, err := forkStart(c.registry.Names(), records, req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -202,8 +202,8 @@ func callStart(group []dbos.StepInfo, name string) uint {
 }
 
 // forkStart returns the id of the first record of the call that the request names. The error lists the calls of the run, as beehest status shows them.
-func forkStart(records []dbos.StepInfo, req ForkRequest) (uint, error) {
-	calls := namedCalls(records)
+func forkStart(builtins []string, records []dbos.StepInfo, req ForkRequest) (uint, error) {
+	calls := namedCalls(builtins, records)
 
 	if at := slices.IndexFunc(calls, func(call namedCall) bool { return call.name == req.Step }); at >= 0 {
 		return callStart(calls[at].records, req.Step), nil
@@ -224,8 +224,8 @@ type namedCall struct {
 }
 
 // namedCalls lists the finished calls of the run, then the call that the run stopped in or failed in, when there is one.
-func namedCalls(records []dbos.StepInfo) []namedCall {
-	groups, pending := callGroups(records)
+func namedCalls(builtins []string, records []dbos.StepInfo) []namedCall {
+	groups, pending := callGroups(builtins, records)
 	calls := make([]namedCall, 0, len(groups)+1)
 
 	for _, group := range groups {

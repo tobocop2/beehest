@@ -12,7 +12,7 @@ import (
 func checkText(t *testing.T, text string) []string {
 	t.Helper()
 
-	found, _ := workflow.Check(folder(t, map[string]string{"workflow.star": text}, "workflow.star"))
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{"workflow.star": text}, "workflow.star"))
 
 	return problems(found)
 }
@@ -28,7 +28,7 @@ func TestCheck_AcceptsASpawnAndAGatherThatNameAFunctionOfTheFile(t *testing.T) {
 func TestCheck_ASpawnEntryThatTheFileLoadsCounts(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "load(\"//lib.star\", \"worker\")\n\ndef main(item):\n    spawn([\"1\"], entry = \"worker\")\n",
 		"lib.star":      "def worker(item):\n    pass\n",
 	}, "workflow.star"))
@@ -49,7 +49,7 @@ func TestCheck_ASpawnEntryThatNamesNoFunctionOfTheFileIsAProblemAtTheValue(t *te
 func TestCheck_AFunctionOfALoadedFileThatTheMainFileDoesNotLoadIsNotAnEntry(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "load(\"//lib.star\", \"other\")\n\ndef main(item):\n    spawn([\"1\"], entry = \"worker\")\n",
 		"lib.star":      "def worker(item):\n    pass\n\ndef other():\n    pass\n",
 	}, "workflow.star"))

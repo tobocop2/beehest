@@ -32,7 +32,7 @@ type sandboxChoice struct {
 func (s *script) sandbox(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var network starlark.Value
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"network": &network}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"network": &network}); err != nil {
 		return nil, err
 	}
 
