@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func vouched() map[string]bool {
 			"path", "a.ciPath()", "a.mergeWord()", "intent.PR", "intent.Head", "intent.Base", "indent", "key.name",
 		},
 		"a count that the forge reports": {
-			"a.files", "a.forge.PullCounts(a.ctx, a.req.PR)",
+			"a.files", "commits", "a.forge.PullCounts(a.ctx, a.req.PR)",
 		},
 		"a name that the owner sets, or that the project holds": {
 			"name", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "required()",
@@ -102,7 +103,10 @@ func assignments(fn *ast.FuncDecl) map[string][]ast.Expr {
 }
 
 func (w *walker) flag(expr ast.Expr) {
-	w.bad = append(w.bad, w.fset.Position(expr.Pos()).String()+": "+types.ExprString(expr))
+	found := w.fset.Position(expr.Pos()).String() + ": " + types.ExprString(expr)
+	if !slices.Contains(w.bad, found) {
+		w.bad = append(w.bad, found)
+	}
 }
 
 func (w *walker) operand(expr ast.Expr) {
