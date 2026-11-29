@@ -155,43 +155,16 @@ type stepModule struct {
 	engine  []string
 	retired []string
 	steps   []string
-	// classes holds the rerun class of each kind and each engine kind. A kind with no entry has the zero class, classPark.
-	classes map[string]rerunClass
+	// parks lists the kinds of this module that park on a crash: the resume asks the owner before it runs the effect again.
+	parks []string
 }
 
-// rerunClass says what a step of a kind does when a crash left it running: the answer to "may the resume run it again?".
-// The zero value is classPark, so a kind that no one classified waits for the owner.
-type rerunClass int
-
-const (
-	// classPark is a kind with no check and no key: the resume asks the owner before it runs the effect again.
-	classPark rerunClass = iota
-	// classRead is a kind with no effect outside the run. The rerun is safe.
-	classRead
-	// classLibrary is a kind whose effect is a recorded operation of DBOS, which does not repeat it.
-	classLibrary
-	// classCheck is a kind whose adapter reads the outside state first and writes nothing when the effect is there.
-	classCheck
-	// classKey is a kind whose effect carries a key that the outside system honors, and the key is the same on a rerun.
-	classKey
-	// classContract is a kind whose documented contract allows the rerun: the owner chose the builtin knowing it.
-	classContract
-	// classMark is a kind whose rerun repeats no effect and loses one fact. A start record of its own change fixes the fact.
-	classMark
-)
-
-// rerunClassOf returns the rerun class of a step kind, and classPark for a kind that no module classifies.
-func rerunClassOf(kind string) rerunClass {
-	for _, module := range moduleTable() {
-		if class, found := module.classes[kind]; found {
-			return class
-		}
-	}
-
-	return classPark
+// kindParks reports whether a step of the kind parks on a crash: it has no check and no key, so the resume asks the owner before it runs the effect again.
+func kindParks(kind string) bool {
+	return slices.ContainsFunc(moduleTable(), func(module stepModule) bool { return slices.Contains(module.parks, kind) })
 }
 
-// moduleTable assigns each recorded step kind to its module, and each kind and engine kind to its rerun class. The order is the order of the application version.
+// moduleTable assigns each recorded step kind to its module, and the kinds that park to their module. The order is the order of the application version.
 func moduleTable() []stepModule {
 	return []stepModule{coreModule(), agentModule(), trackerModule(), forgeModule(), landModule(), gateModule(), hostModule(), roundModule()}
 }
@@ -205,11 +178,7 @@ func coreModule() stepModule {
 		engine:  []string{kindUndo},
 		retired: []string{retiredWatchKind},
 		steps:   []string{receiveStepName},
-		classes: map[string]rerunClass{
-			cancelKind: classLibrary, kindCommand: classContract, kindEarlierCalls: classRead, earlierReadsKind: classRead, envKeyword: classRead, kindFacts: classRead,
-			firstOfKind: classRead, gatherKind: classLibrary, kindNow: classRead, progressKind: classRead, publishKind: classLibrary, recvKind: classLibrary,
-			sendKind: classLibrary, sleepKind: classLibrary, kindSpawn: classLibrary, streamKind: classRead, waitStepKind: classLibrary, builtinWrite: classPark, kindUndo: classContract,
-		},
+		parks:   []string{builtinWrite},
 	}
 }
 
@@ -217,7 +186,6 @@ func coreModule() stepModule {
 func agentModule() stepModule {
 	return stepModule{
 		name: moduleAgent, version: agentVersion, kinds: []string{agentStepName, loginStepName},
-		classes: map[string]rerunClass{agentStepName: classContract, loginStepName: classRead},
 	}
 }
 
@@ -225,7 +193,6 @@ func agentModule() stepModule {
 func trackerModule() stepModule {
 	return stepModule{
 		name: moduleTracker, version: trackerVersion, kinds: []string{kindItemComment, kindItemCreate, itemListKind, kindItemRead, kindItemStatus, itemStopKind}, retired: []string{"item_assign"},
-		classes: map[string]rerunClass{kindItemComment: classCheck, kindItemCreate: classCheck, itemListKind: classRead, kindItemRead: classRead, kindItemStatus: classCheck, itemStopKind: classCheck},
 	}
 }
 
@@ -233,11 +200,6 @@ func trackerModule() stepModule {
 func forgeModule() stepModule {
 	return stepModule{
 		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
-		classes: map[string]rerunClass{
-			baseTipKind: classRead, boardCardKind: classCheck, issueAssigneesKind: classCheck, issueStateKind: classRead, landingProofKind: classRead, prClosingKind: classRead,
-			kindPRComment: classCheck, prHistoryKind: classRead, prListKind: classRead, kindPROpen: classCheck, prReadKind: classRead, prStateKind: classRead, prTakeKind: classCheck,
-			pushKind: classCheck, roundCutKind: classCheck, roundIntegrationKind: classCheck, roundLandKind: classCheck, roundSyncKind: classCheck,
-		},
 	}
 }
 
@@ -245,7 +207,6 @@ func forgeModule() stepModule {
 func landModule() stepModule {
 	return stepModule{
 		name: moduleLand, version: landVersion, kinds: []string{kindBatch, kindMerge, kindPreflight},
-		classes: map[string]rerunClass{kindBatch: classCheck, kindMerge: classCheck, kindPreflight: classRead},
 	}
 }
 
@@ -253,7 +214,6 @@ func landModule() stepModule {
 func gateModule() stepModule {
 	return stepModule{
 		name: moduleGate, version: gateVersion, kinds: []string{kindGate}, retired: []string{"before_review"},
-		classes: map[string]rerunClass{kindGate: classKey},
 	}
 }
 
@@ -261,7 +221,6 @@ func gateModule() stepModule {
 func hostModule() stepModule {
 	return stepModule{
 		name: moduleHost, version: 1, kinds: []string{kindHostTeardown, kindHostUp},
-		classes: map[string]rerunClass{kindHostTeardown: classCheck, kindHostUp: classMark},
 	}
 }
 
@@ -269,7 +228,6 @@ func hostModule() stepModule {
 func roundModule() stepModule {
 	return stepModule{
 		name: moduleRound, version: roundVersion, kinds: []string{runReadKind}, engine: []string{kindHold}, retired: []string{"queue", "scope", "scope-check"},
-		classes: map[string]rerunClass{runReadKind: classRead, kindHold: classRead},
 	}
 }
 

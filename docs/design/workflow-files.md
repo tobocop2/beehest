@@ -46,7 +46,7 @@ DBOS records a step only when the step ends. If the engine stops after the effec
 3. The same value. A repeat sets the value that is set already, and no page states that this is a no-op. The status and comment writes of the `local` tracker use this basis.
 4. The library. DBOS replays the step and not beehest: `spawn`, `wait`, `sleep`, `send` and `recv`.
 
-Each step kind has one rerun class in the module table (`stepmodules.go`): read, library, check, key, contract, mark or park. A kind with no class entry is a park, and a test fails the build for a kind with no entry. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
+The module table (`stepmodules.go`) lists the kinds that park on a crash. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
 
 Three cases are not safe today, and a later change fixes each of them.
 
