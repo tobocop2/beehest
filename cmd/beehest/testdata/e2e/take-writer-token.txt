@@ -15,11 +15,13 @@ stdout 'item take-linked finished'
 
 # The reads and the writes of the take carry the writer token.
 grep '^token=writer-secret pr view 7 ' gh.log
+grep '^token=writer-secret pr view 7 .*closingIssuesReferences' gh.log
 grep '^token=writer-secret pr edit 7 --add-assignee reviewer -R o/r$' gh.log
 grep '^token=writer-secret issue edit 33 --add-assignee reviewer -R o/r$' gh.log
 
-# No call of the take runs with no token or with another token.
-! grep '^token=[^w]' gh.log
+# The log holds token lines, and every line of it starts with the writer token and a space. grep -v prints each line that does not, so any other token fails the script.
+grep '^token=' gh.log
+! exec grep -v '^token=writer-secret ' gh.log
 
 -- body.txt --
 Take a stale pull request.
