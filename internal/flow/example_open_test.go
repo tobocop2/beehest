@@ -61,6 +61,37 @@ func TestExample_AChildWhoseParentMergedClosesTheIssueIntoTheTrunk(t *testing.T)
 	assert.Equal(t, []int{12}, childOf(t, result).Closes)
 }
 
+func TestExample_AnOpenPullRequestOfAnotherAccountThatNamesTheParentLeavesTheClosingLineAsCloses(t *testing.T) {
+	t.Parallel()
+
+	rig, file := stackedRig(t, "MERGED")
+	rig.h.forge.historyOf["bb-4"] = append(rig.h.forge.historyOf["bb-4"], model.PriorPull{Number: 4, State: "OPEN", Branch: "other", Base: "main", Foreign: true})
+
+	result, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	require.Len(t, rig.h.forge.opened, 1)
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nCloses #12|main|bb-4", "a pull request of another account does not hold the parent open")
+	assert.Equal(t, []int{12}, childOf(t, result).Closes)
+}
+
+func TestExample_AnOpenPullRequestOfTheOwnerStillCountsWhenAForeignOneComesBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	rig, file := stackedRig(t, "OPEN")
+	rig.h.forge.historyOf["bb-4"] = []model.PriorPull{
+		{Number: 2, State: "OPEN", Branch: "other", Base: "main", Foreign: true},
+		{Number: 3, State: "OPEN", Branch: "bb-4", Base: "main"},
+	}
+
+	result, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	require.Len(t, rig.h.forge.opened, 1)
+	assert.Contains(t, rig.h.forge.opened[0], "|a body\n\nAddresses #12|main|bb-4")
+	assert.Empty(t, childOf(t, result).Closes)
+}
+
 func TestExample_ADependentItemOpensItsPullRequestIntoTheStackOfItsParent(t *testing.T) {
 	t.Parallel()
 
