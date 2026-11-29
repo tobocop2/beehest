@@ -66,7 +66,9 @@ func TestClient_ACallWithNoBodyHasTheEmptyBody(t *testing.T) {
 
 type failTransport struct{ text string }
 
-func (f failTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New(f.text) }
+func (f failTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New(f.text)
+}
 
 func TestClient_ACallThatFailsInTheTransportIsARefusalWithoutTheToken(t *testing.T) {
 	t.Parallel()

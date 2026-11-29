@@ -26,9 +26,12 @@ type Issue struct {
 	lagging bool
 }
 
+// idOffset is the number that the fake adds to the number of an issue key to make the numeric id of the issue.
+const idOffset = 10000
+
 // idOf returns the numeric id of the issue with the key, which a search reconciles by.
 func idOf(key string) int64 {
-	return 10000 + int64(number(key[strings.LastIndex(key, "-")+1:]))
+	return idOffset +int64(number(key[strings.LastIndex(key, "-")+1:]))
 }
 
 // Comment is one comment of an issue.
