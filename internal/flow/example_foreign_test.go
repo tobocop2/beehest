@@ -175,7 +175,7 @@ func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t 
 
 	body := strings.Split(fakes.writer.created[0], "|")[3]
 	assert.Contains(t, body, "o/r#41", "the body names the pull request as a reference that the tracker renders as a link")
-	assert.Contains(t, body, "Open findings: 2","the body holds the count of the findings")
+	assert.Contains(t, body, "Open findings: 2", "the body holds the count of the findings")
 	assert.NotContains(t, body, marker, "the owner's credential files the issue, so a later read judges its body as the owner's: no finding text may be in it")
 	assert.NotContains(t, body, "a.go", "the path of a finding is text of the review as well")
 }
