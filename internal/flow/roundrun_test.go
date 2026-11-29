@@ -19,7 +19,7 @@ const (
 func startUnder(t *testing.T, h *harness, engine *Engine, item, id string) {
 	t.Helper()
 
-	in, err := pinnedInput(item, testProject, filepath.Join(filepath.Dir(h.opts.StateDir), defaultFlowName), modeOff())
+	in, err := pinnedInput(moduleChecker(t), item, testProject, filepath.Join(filepath.Dir(h.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
 
 	_, err = dbos.RunWorkflow(engine.ctx, engine.item, in, dbos.WithWorkflowID(id))
@@ -202,7 +202,7 @@ func TestRoundRun_StatusListsARunOfTheRoundWorkflowNameBesideTheItemRuns(t *test
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
-	in, err := pinnedInput(testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
+	in, err := pinnedInput(moduleChecker(t), testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
 
 	handle, err := dbos.RunWorkflow(engine.ctx, roundNamed, in, dbos.WithWorkflowID(testPassID))

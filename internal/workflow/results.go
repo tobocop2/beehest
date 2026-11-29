@@ -186,6 +186,8 @@ func Results() []string {
 // bound is what the check knows about the names that one function binds: how many times each is bound, and the builtin call that
 // a name is bound to when it is bound by `name = builtin(...)`.
 type bound struct {
+	// table is the set of builtins that the file may call, with their result fields.
+	table Table
 	count map[string]int
 	calls map[string]*syntax.CallExpr
 	item  string
@@ -228,7 +230,7 @@ func (g *graph) results(parsed *syntax.File, itemFunctions []string) {
 			continue
 		}
 
-		held := holds(def, shadowed)
+		held := holds(g.table, def, shadowed)
 		held.markItem(def, itemFunctions)
 		g.fields(def, held)
 	}
@@ -255,8 +257,8 @@ func callee(call *syntax.CallExpr) string {
 }
 
 // holds finds the builtin call that each name of the function holds. A builtin whose name the function or the file binds is not the builtin.
-func holds(def *syntax.DefStmt, shadowed []string) bound {
-	held := bound{count: map[string]int{}, calls: map[string]*syntax.CallExpr{}, shadowed: shadowed}
+func holds(table Table, def *syntax.DefStmt, shadowed []string) bound {
+	held := bound{table: table, count: map[string]int{}, calls: map[string]*syntax.CallExpr{}, shadowed: shadowed}
 
 	for _, param := range def.Params {
 		held.names(param)
@@ -327,7 +329,7 @@ func (h bound) assigned(s *syntax.AssignStmt) {
 		return
 	}
 
-	if _, builtin := resultFields()[callee(call)]; builtin {
+	if _, builtin := h.table.ResultFields(callee(call)); builtin {
 		h.calls[id.Name] = call
 	}
 }
@@ -359,14 +361,14 @@ func (g *graph) field(dot *syntax.DotExpr, held bound) {
 // directField reports `builtin(...).field` when the call names a builtin that the function and the file do not bind.
 func (g *graph) directField(dot *syntax.DotExpr, call *syntax.CallExpr, held bound) {
 	name := callee(call)
-	if _, builtin := resultFields()[name]; builtin && held.count[name] == 0 && !slices.Contains(held.shadowed, name) {
+	if _, builtin := g.table.ResultFields(name); builtin && held.count[name] == 0 && !slices.Contains(held.shadowed, name) {
 		g.resultField(dot, call)
 	}
 }
 
 // resultField reports `name.field` when the result of the call has no such field.
 func (g *graph) resultField(dot *syntax.DotExpr, call *syntax.CallExpr) {
-	fields, known := callFields(call)
+	fields, known := g.callFields(call)
 	if !known || slices.Contains(fields, dot.Name.Name) {
 		return
 	}
@@ -384,8 +386,8 @@ func (g *graph) itemField(dot *syntax.DotExpr) {
 // callFields lists the fields of the result of one call. An agent has the fields of its literal outputs as well. It is false for an agent whose
 // outputs the check cannot read: a value that is not a list of text literals, or a call that passes *args or **kwargs. The check then leaves
 // the fields of that agent to the run.
-func callFields(call *syntax.CallExpr) ([]string, bool) {
-	fields, _ := ResultFields(callee(call))
+func (g *graph) callFields(call *syntax.CallExpr) ([]string, bool) {
+	fields, _ := g.table.ResultFields(callee(call))
 	if callee(call) != agentName {
 		return fields, true
 	}

@@ -6,12 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/store/beads"
@@ -139,4 +141,17 @@ func TestBuildInfo_TheDoctorReadsALoginThroughTheClaudeCLIOnThePathOfTheCallerEn
 	reading := info.Doctor.Logins[claude.Name](t.Context(), model.Runner{Name: "a", Agent: claude.Name, ConfigDir: t.TempDir()})
 
 	require.Equal(t, "claude exited 7: fake-claude-ran", reading.Reason())
+}
+
+func TestBuildInfo_PassesTheStepModulesOfTheBinaryToTheCheckAndTheRun(t *testing.T) {
+	t.Parallel()
+
+	info := buildInfo(map[string]string{}, "dev", cli.Flow{})
+
+	var names []string
+	for _, module := range info.Modules {
+		names = append(names, module.Name)
+	}
+
+	assert.Equal(t, []string{flow.StepModule().Name}, names)
 }

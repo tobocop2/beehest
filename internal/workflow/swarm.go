@@ -146,7 +146,7 @@ func (g *graph) builtinCall(call *syntax.CallExpr, shadowed []string) {
 		return
 	}
 
-	params, signed := Signature(fn.Name)
+	params, signed := g.table.Signature(fn.Name)
 	if !signed {
 		return
 	}

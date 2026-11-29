@@ -456,7 +456,7 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		args = append(args, "--workflow", rig.file)
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -1105,7 +1105,7 @@ func TestFlowCommands_FailWhenThereIsNoConfigFolderToFind(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(t.Context(), []string{"status"}, cli.BuildInfo{Registry: registry(), Version: "x", Flow: newRig(t).factory()}, map[string]string{}, &stdout, &stderr)
+	code := cli.Execute(t.Context(), []string{"status"}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x", Flow: newRig(t).factory()}, map[string]string{}, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "cannot find the home folder")
@@ -1159,4 +1159,17 @@ func TestCancel_RunStopsTheOneRunByItsIdAndRefusesAnItemBesideIt(t *testing.T) {
 	assert.NotEqual(t, 0, code)
 	assert.Contains(t, stderr, "give a run id with --run and no item")
 	assert.Empty(t, rig.steering.calls)
+}
+
+func TestRun_RefusesABinaryWithNoStepModulesBeforeItChecksTheFile(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(t.Context(), []string{"run", "12", "--workflow", rig.file, "--config", rig.dir}, cli.BuildInfo{Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
 }

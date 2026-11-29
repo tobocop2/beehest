@@ -59,7 +59,7 @@ type envelope struct {
 func (s *script) recv(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var topic, timeout, label string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{topicKeyword: &topic, timeoutKeyword: &timeout, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{topicKeyword: &topic, timeoutKeyword: &timeout, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 
@@ -181,7 +181,7 @@ func (s *script) send(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 	var to, value starlark.Value
 
 	var topic, label string
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"to": &to, topicKeyword: &topic, valueField: &value, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"to": &to, topicKeyword: &topic, valueField: &value, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

@@ -83,7 +83,7 @@ func preflightArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 		}
 	}
 
-	err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{headKeyword: &req.ExpectHead, baseKeyword: &req.ExpectBase, nameKeyword: &label, idKeyword: &id})
+	err = unpack(b, args, kwargs, map[string]any{headKeyword: &req.ExpectHead, baseKeyword: &req.ExpectBase, nameKeyword: &label, idKeyword: &id})
 
 	return req, label, id, err
 }

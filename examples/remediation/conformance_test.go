@@ -135,7 +135,7 @@ func calls(t *testing.T) map[string]bool {
 		text, err := os.ReadFile(path) //nolint:gosec // the test names its own example files
 		require.NoError(t, err)
 
-		listed, err := workflowtest.Calls(file, text)
+		listed, err := workflowtest.CallsTo(file, text, builtinNames()...)
 		require.NoError(t, err)
 
 		for _, call := range listed {

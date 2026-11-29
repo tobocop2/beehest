@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. `workflow.Builtins` is the one list of these names.
+The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
@@ -508,6 +508,16 @@ An empty `own` checks no assignee and no author.
 - A clear result has the reason `OK: #<number> is unchanged in every respect this checks.`, or `OK: the item has no pull request yet.` when there is none. A label name is split at a comma, so the label `a,hold` holds with `hold` = `hold`, as the preflight did.
 - A stop of the item of the run goes into the `stopped` field of the result of the run, under the step `claim_stop:<name>`.
 - The reason also gives the recovery: leave the item to the holder, or ask the holder first.
+
+#### `hold_item`
+
+`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text)` puts an item on hold with a note for the owner, and returns the text of the note.
+
+- `raw` is the JSON text of one object with the keys `question`, `options` and `recommendation`. `options` is a list of at least two different texts.
+- The call refuses a note with a blank question, a blank recommendation, fewer than two options, a blank option or an option that repeats an earlier one. It refuses text that is not a JSON object, and shows the first 200 characters. Each refusal starts with `REFUSE:` and names the field. A refused note writes no comment and no status.
+- A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `item_status` with the status `hold`. The steps are `<name>-note` and `<name>-status`.
+- The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
+- The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
 
 #### Other orchestrators
 

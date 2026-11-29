@@ -1,0 +1,120 @@
+package flow
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// holdNote is a whole note of a lane, and holdText is the comment that hold_item writes for it.
+const (
+	holdNote = `{"question":"Should the cache drop old entries?","options":["Drop after a day","Keep them for ever"],"recommendation":"Drop after a day: the store grows without a bound."}`
+	holdText = "Needs the owner: Should the cache drop old entries?\n\nOptions:\n1. Drop after a day\n2. Keep them for ever\n\nRecommendation: Drop after a day: the store grows without a bound."
+)
+
+// noteOutcome is what a run of hold_item gave: the error of the run, the comments and the statuses that the tracker writer got, and the step names that the run recorded.
+type noteOutcome struct {
+	err      error
+	notes    []string
+	statuses []string
+	steps    []string
+}
+
+// runHoldItem runs hold_item on the item of the test with the note text raw.
+func runHoldItem(t *testing.T, raw string) noteOutcome {
+	t.Helper()
+
+	return runHoldItemForbidding(t, raw, "[]")
+}
+
+// runHoldItemForbidding runs hold_item with the note text raw and the Starlark list forbid as its forbid_text.
+func runHoldItemForbidding(t *testing.T, raw, forbid string) noteOutcome {
+	t.Helper()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	h.writer = w
+	engine := h.engine(t)
+	text := "load(\"@beehest//hold.star\", \"hold_item\")\n" + bodyFlow(fmt.Sprintf("hold_item(name = \"h\", id = \"1\", raw = %q, forbid_text = %s)\n", raw, forbid))
+
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, text), modeOff())
+
+	return noteOutcome{err: err, notes: w.notes, statuses: w.statuses, steps: stepNames(t, engine)}
+}
+
+func TestHold_AHoldWithNoRecommendationIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, raw, field string }{
+		{"no recommendation", `{"question":"q","options":["a","b"]}`, "no recommendation"},
+		{"a blank recommendation", `{"question":"q","options":["a","b"],"recommendation":"  "}`, "no recommendation"},
+		{"a recommendation that is not text", `{"question":"q","options":["a","b"],"recommendation":7}`, "no recommendation"},
+		{"one option", `{"question":"q","options":["a"],"recommendation":"a"}`, "fewer than two options"},
+		{"no options", `{"question":"q","recommendation":"a"}`, "fewer than two options"},
+		{"options that are not a list", `{"question":"q","options":"a b","recommendation":"a"}`, "fewer than two options"},
+		{"a repeated option", `{"question":"q","options":["a","b","a"],"recommendation":"a"}`, "repeats option 1 as option 3"},
+		{"a repeated option that differs in the blanks only", `{"question":"q","options":["a"," a "],"recommendation":"a"}`, "repeats option 1 as option 2"},
+		{"an empty option", `{"question":"q","options":["a",""],"recommendation":"a"}`, "no option 2"},
+		{"an option that is not text", `{"question":"q","options":["a",5],"recommendation":"a"}`, "no option 2"},
+		{"a blank question", `{"question":" ","options":["a","b"],"recommendation":"a"}`, "no question"},
+		{"a question that is not text", `{"question":5,"options":["a","b"],"recommendation":"a"}`, "no question"},
+		{"text that is not JSON", `we need a ruling`, "not a JSON object"},
+		{"text that is not JSON shows its start", `we need a ruling`, "we need a ruling"},
+		{"a JSON list", `["a","b"]`, "not a JSON object"},
+		{"long text that is not JSON shows 200 characters and ends", strings.Repeat("x", 300), strings.Repeat("x", 200) + "..."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := runHoldItem(t, tc.raw)
+
+			require.Error(t, got.err)
+			assert.Contains(t, got.err.Error(), "REFUSE:")
+			assert.Contains(t, got.err.Error(), tc.field, "the error names the field that the note lacks")
+			assert.Empty(t, got.notes, "a refused note writes no comment")
+			assert.Empty(t, got.statuses, "a refused note sets no status")
+			assert.Empty(t, got.steps, "a refused note starts no step")
+		})
+	}
+}
+
+func TestHold_ANoteWithOptionsAndARecommendationIsCommentedAndHoldsTheItem(t *testing.T) {
+	t.Parallel()
+
+	got := runHoldItem(t, holdNote)
+
+	require.NoError(t, got.err)
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
+	assert.Equal(t, []string{testProject + "|1|hold"}, got.statuses, "one status, hold")
+	assert.Equal(t, []string{"item_comment:h-note#1", "item_status:h-status#1"}, got.steps, "the comment comes first, then the status")
+}
+
+func TestHold_ABlankAroundTheQuestionTheOptionsAndTheRecommendationIsTrimmedInTheComment(t *testing.T) {
+	t.Parallel()
+
+	got := runHoldItem(t, `{"question":"  Should the cache drop old entries?\n","options":[" Drop after a day ","\tKeep them for ever"],"recommendation":" Drop after a day: the store grows without a bound. "}`)
+
+	require.NoError(t, got.err)
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "the comment holds each field with no blank around it")
+}
+
+func TestHold_ANoteWithALineThatMatchesAForbiddenPatternWritesNoCommentAndNoStatus(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"question":"Should the cache drop old entries?","options":["Drop after a day","Keep them for ever"],"recommendation":"Drop after a day.\nCo-Authored-By: Claude"}`
+
+	got := runHoldItemForbidding(t, raw, `["(?i)uthored-By: Claude"]`)
+
+	require.Error(t, got.err)
+	assert.Contains(t, got.err.Error(), "forbid_text", "the comment refuses the line that matches the pattern")
+	assert.Empty(t, got.notes, "a refused comment is not written")
+	assert.Empty(t, got.statuses, "the item is not put on hold when the comment is refused")
+
+	clean := runHoldItemForbidding(t, holdNote, `["(?i)uthored-By: Claude"]`)
+
+	require.NoError(t, clean.err, "the same pattern lets a clean note through")
+	assert.Equal(t, []string{testProject + "|1|hold"}, clean.statuses)
+}

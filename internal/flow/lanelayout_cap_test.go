@@ -8,8 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // aLiveRunAsks is the fact that the latest run asks a question and has not been canceled. It names no run: an earlier run of the item has ended or is canceled.
@@ -151,7 +149,7 @@ func TestLaneLayout_AResumedRunKeepsTheCountOfEarlierFixLanesItStartedWith(t *te
 
 	// Another run of the item (attempt 0, so the first run stays the latest) adds a fix lane while the first run waits.
 	file := filepath.Join(filepath.Dir(engine.dir), defaultFlowName)
-	pinned, err := workflow.Pin(file)
+	pinned, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	_, err = engine.start(ItemInput{Item: testItem, Project: testProject, File: file, Files: pinned}, 0)

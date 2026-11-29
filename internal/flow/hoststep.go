@@ -8,7 +8,6 @@ import (
 	"go.starlark.net/starlarkstruct"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // hostKeeper starts and stops the build host of a project. The host package owns the order of a stop: scan, bank, then stop.
@@ -46,7 +45,7 @@ var errNoHosts = &absentError{message: "this build cannot stop a host. Use a bui
 func (s *script) hostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var label, cluster string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
 		return nil, err
 	}
 
@@ -118,7 +117,7 @@ func (e *Engine) gatesWaiting(project string, list lister) func(cluster string) 
 func (s *script) hostTeardown(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var label, cluster string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
 		return nil, err
 	}
 

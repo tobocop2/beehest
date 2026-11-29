@@ -10,7 +10,7 @@ Every builtin and every keyword that the engine registers has one use in `exampl
 - A pair of the code that no call uses.
 - A row of the table that names no builtin or keyword of the code.
 
-A second test checks that `workflow.Builtins` and the registry hold the same builtins.
+The check reads the builtins from the list of step modules that the composition root passes. A test checks that the check accepts the names of a list, with a module that the engine does not know, and refuses a name that no module declares.
 
 A use counts only when an entry reaches it. The entries are the code at the top of each file, the functions `main` and `finish` of each file that runs (a file that another file loads does not run), and each function that the keyword `entry` of a call lists. The keyword `entry` lists a string, a parameter that a call fills with a string, or a variable: a variable lists the strings of the values that it is bound to. A function is reached when reached code reads its name, in a call or as a value. The test binds each name with the resolver of `go.starlark.net`, as `beehest check workflow` does. A keyword of a call, an attribute, a local variable and a string are no reads. A function that no entry reaches gives no use. One exception stays: `item_create.shared` is used only by `foreign_followup` of the remediation example, and `pr_take` (all its keywords) only by `take_over` of the same file. No entry calls them yet, and #438 wires them in. The test names these pairs and fails when an entry reaches one of them, so the exception ends with #438.
 
@@ -158,12 +158,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `issue_state` | `-` | #503: new, reads the state of an issue, OPEN or CLOSED | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `name` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `number` | #503: new | 1: `internal/workflow/lib/batch.star` |
-| `item_comment` | `-` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_comment` | `forbid_text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `item_comment` | `id` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_comment` | `key` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_comment` | `name` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_comment` | `text` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
+| `item_comment` | `-` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
+| `item_comment` | `forbid_text` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/hold.star` |
+| `item_comment` | `id` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
+| `item_comment` | `key` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
+| `item_comment` | `name` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
+| `item_comment` | `text` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
 | `item_create` | `-` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `item_create` | `assignee` | unchanged | 1: `examples/ticket-pipeline/backfill.star` |
 | `item_create` | `body` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
@@ -181,17 +181,17 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_read` | `-` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_read` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_read` | `of` | unchanged | 1: `examples/remediation/workflow.star` |
-| `item_status` | `-` | unchanged | 13: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 11 more |
-| `item_status` | `id` | unchanged | 13: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 11 more |
-| `item_status` | `name` | unchanged | 13: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 11 more |
-| `item_status` | `status` | unchanged | 13: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 11 more |
+| `item_status` | `-` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
+| `item_status` | `id` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
+| `item_status` | `name` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
+| `item_status` | `status` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `code` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `reason` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `step` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `json` | `-` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
+| `json` | `-` | unchanged | 15: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 13 more |
 | `keep_issues` | `-` | #500: new, reads the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, the form that the merge reads to trust `kept` | 1: `internal/workflow/lib/scope.star` |
 | `keep_issues` | `text` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `landing_proof` | `-` | #503: new, lists each landed member that the forge cannot show on the base, merged or on the vehicle commit | 1: `internal/workflow/lib/batch.star` |
