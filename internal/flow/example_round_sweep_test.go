@@ -65,8 +65,8 @@ func hostLost(*testing.T, *roundRig) func(context.Context, CommandRequest) error
 	}
 }
 
-// canceled is the end of a child whose owner cancels it at its first request: the request waits for the cancel to reach its context.
-func canceled(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
+// ownerCancels is the end of a child whose owner cancels it at its first request: the request waits for the cancel to reach its context.
+func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
 	client := rig.h.client(t, testVersion)
 
 	return func(ctx context.Context, _ CommandRequest) error {
@@ -160,7 +160,7 @@ func TestRound_ASweepThatCannotRunAfterAnErrorEndIsRecordedAndTheRoundEnds(t *te
 func TestRound_AChildThatTheOwnerCanceledGetsOneSweepFromTheRound(t *testing.T) {
 	t.Parallel()
 
-	rig := sweepRound(t, canceled, nil)
+	rig := sweepRound(t, ownerCancels, nil)
 
 	require.Len(t, cleanRequestsOf(rig), 1, "a canceled child is swept too: the sweep only cleans build output")
 	recordedStep(t, rig.last, "command:sweep-failed-1-1#")
