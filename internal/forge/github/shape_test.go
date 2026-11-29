@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/ghcontract"
 	"github.com/tobocop2/beehest/internal/model"
@@ -33,6 +35,8 @@ func (g *shapeGh) Run(_ context.Context, args []string) model.CommandResult {
 	g.calls = append(g.calls, slices.Clone(args))
 
 	switch {
+	case slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, "/code-scanning/analyses") }):
+		return model.CommandResult{Stdout: `[[{"id":1}]]`}
 	case slices.Contains(args, "--slurp"):
 		return model.CommandResult{Stdout: "[[]]"}
 	case slices.Contains(args, "list") || slices.Contains(args, "checks"):
@@ -113,6 +117,8 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CreateBranch"] = func(c context.Context, f *github.Forge) { sink(f.CreateBranch(c, "topic", shapeSHA)) }
 	d["SetBase"] = func(c context.Context, f *github.Forge) { sink(f.SetBase(c, 7, "main")) }
 	d["SetBody"] = func(c context.Context, f *github.Forge) { sink(f.SetBody(c, 7, "text")) }
+	d["OpenAlerts"] = func(c context.Context, f *github.Forge) { sink(f.OpenAlerts(c, 7, shapeSHA)) }
+	d["Probe"] = func(c context.Context, f *github.Forge) { sink(f.Probe(c, forge.AbilityAlerts)) }
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }
 	d["ItemFields"] = func(_ context.Context, f *github.Forge) { sink(f.ItemFields()) }
 
