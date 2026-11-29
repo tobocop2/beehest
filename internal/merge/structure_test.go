@@ -252,7 +252,7 @@ func TestRefusal_EveryOperandOfEveryRefusalOfThePackageIsFixedWordsOrAValueThatN
 		bad, built = append(bad, found...), built+count
 	}
 
-	assert.Greater(t, built, 60,"the walk reaches the refusals of the package")
+	assert.Greater(t, built, 60, "the walk reaches the refusals of the package")
 	assert.Empty(t, bad, "text of another account reaches the lines of a refusal: move it to the detail of the refusal")
 }
 
