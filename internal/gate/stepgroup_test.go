@@ -2,7 +2,9 @@ package gate_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +58,17 @@ rc=$?
 kill "$w" 2>/dev/null
 exit "$rc"
 `
+
+// uniqueArg is a sleep argument that no other test run on the host uses: the base and the digits of a random number. The counter matches the command line
+// of every process on the host, so a fixed argument also counts the sleeper of a gate that runs at the same time.
+func uniqueArg(t *testing.T, base string) string {
+	t.Helper()
+
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<62))
+	require.NoError(t, err)
+
+	return base + n.String()
+}
 
 // sleepersOf lists the pids of the processes whose command line is exactly `sleep <arg>`.
 func sleepersOf(t *testing.T, arg string) []int {
@@ -147,7 +160,7 @@ func requireTimeout(t *testing.T) {
 func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4301.01"
+	arg := uniqueArg(t, "4301.01")
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -160,10 +173,32 @@ func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t
 	assert.Empty(t, sleepersOf(t, arg), "the child of the killed step is gone")
 }
 
+func TestHostCommand_AKilledStepCountsNoSleeperOfAnotherRunOnTheHost(t *testing.T) {
+	t.Parallel()
+
+	const sharedBase = "4301.01"
+
+	unrelated := exec.CommandContext(t.Context(), "sleep", sharedBase)
+	require.NoError(t, unrelated.Start())
+	require.Eventually(t, func() bool { return len(sleepersOf(t, sharedBase)) >= 1 }, 5*time.Second, 50*time.Millisecond)
+
+	arg := uniqueArg(t, sharedBase)
+
+	killSleepers(t, arg)
+
+	code, _, _, out := runProjectCommandOn(t, timedStepProject("trap '' TERM; sleep "+arg), []string{childOnlyTimeoutDir(t)}, "SHIM_HEAD="+headA)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "beehest-gate-step one rc=137\n")
+	assert.NotEqual(t, sharedBase, arg, "the step sleeps on its own argument")
+	assert.Empty(t, sleepersOf(t, arg), "the sleeper of another run does not count")
+	assert.NotEmpty(t, sleepersOf(t, sharedBase), "the unrelated sleeper still runs")
+}
+
 func TestHostCommand_AKilledStepLeavesNoGrandchildAliveWhenTimeoutOnlyKillsTheChild(t *testing.T) {
 	t.Parallel()
 
-	const grandchild, child = "4302.01", "4303.01"
+	grandchild, child := uniqueArg(t, "4302.01"), uniqueArg(t, "4303.01")
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, grandchild)
@@ -183,7 +218,7 @@ func TestHostCommand_AStepThatEndsInTimeKeepsItsBackgroundChild(t *testing.T) {
 
 	requireTimeout(t)
 
-	const arg = "4304.01"
+	arg := uniqueArg(t, "4304.01")
 
 	killSleepers(t, arg)
 
@@ -198,7 +233,7 @@ func TestHostCommand_AStepThatEndsInTimeKeepsItsBackgroundChild(t *testing.T) {
 func TestHostCommand_AStepThatTimeoutEndedWithStatus124LeavesNoChildAlive(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4305.01"
+	arg := uniqueArg(t, "4305.01")
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -214,7 +249,7 @@ func TestHostCommand_AStepThatTimeoutEndedWithStatus124LeavesNoChildAlive(t *tes
 func TestHostCommand_TheRunLimitOfTheHostStopsTheStepWhenTimeoutOnlySignalsItsChild(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4306.01"
+	arg := uniqueArg(t, "4306.01")
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -234,7 +269,7 @@ func TestHostCommand_AKilledStepLogsNoErrorWhenTimeoutAlreadyKilledTheGroup(t *t
 
 	requireTimeout(t)
 
-	const arg = "4307.01"
+	arg := uniqueArg(t, "4307.01")
 
 	killSleepers(t, arg)
 
