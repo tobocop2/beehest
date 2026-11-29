@@ -130,7 +130,7 @@ func TestRoundContinue_AnOpenRoundRunsTheRoundItemWithThePinnedFile(t *testing.T
 
 	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase)
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "item round/integration/r2 finished\n", stdout)
+	assert.Equal(t, "item round/integration/r2 continues its open run with its pinned file "+rig.file+"\nitem round/integration/r2 finished\n", stdout)
 	assert.Equal(t, []string{"round/integration/r2@p"}, rig.runner.items)
 	assert.Equal(t, "open-round "+roundTestBase, rig.steering.calls[0], "the command reads the round before it runs the item")
 }

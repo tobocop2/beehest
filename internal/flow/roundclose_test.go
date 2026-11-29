@@ -80,7 +80,7 @@ func TestRoundClose_TheOpenRunOfTheRoundIsCancelledThenTheRoundIsClosedWithItsRo
 
 	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
 	assert.Equal(t, "closed", status)
-	assert.Equal(t, "cancelled", state)
+	assert.Equal(t, "canceled", state)
 
 	harness.tick(t)
 	receive(t, done)
@@ -110,7 +110,7 @@ func TestRoundClose_ARoundWithNoRunOrAFinishedRunClosesWithNothingToStop(t *test
 
 			status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
 			assert.Equal(t, "closed", status)
-			assert.Equal(t, "cancelled", state)
+			assert.Equal(t, "canceled", state)
 		})
 	}
 }

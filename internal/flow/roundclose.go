@@ -21,7 +21,7 @@ func (c *Client) OpenRound(ctx context.Context, base string) (int, error) {
 	return number, errors.Join(err, held.Close())
 }
 
-// CloseRound stops the open run of the round item of the base with its children, marks the running items of the round cancelled and closes the round, and returns its number.
+// CloseRound stops the open run of the round item of the base with its children, marks the running items of the round canceled and closes the round, and returns its number.
 // The rows stay in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) CloseRound(ctx context.Context, base string) (int, error) {
 	held, err := ledger.Open(ctx, c.dir)

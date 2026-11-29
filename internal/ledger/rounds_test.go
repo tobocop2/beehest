@@ -95,7 +95,7 @@ func TestCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t
 	assert.Equal(t, number, closed)
 
 	state, _, _ := itemState(t, held, number, "12")
-	assert.Equal(t, ItemCancelled, state)
+	assert.Equal(t, ItemCanceled, state)
 
 	other, _, _ := itemState(t, held, 9, "13")
 	assert.Equal(t, ItemRunning, other, "an item of another round keeps its state")
@@ -112,21 +112,26 @@ func TestCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t
 func TestCloseRound_AFailedWriteNamesItsStepAndAFailedItemWriteLeavesTheRoundOpen(t *testing.T) {
 	t.Parallel()
 
-	for name, table := range map[string]string{"items": "round_items", "round": "rounds"} {
+	for name, refused := range map[string]struct{ table, step string }{
+		"items": {"round_items", "cancel the running items of round 1 of base " + testBase + " in the ledger"},
+		"round": {"rounds", "close round 1 of base " + testBase + " in the ledger"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			held := openLedger(t, t.TempDir())
 			ctx := t.Context()
 
-			_, err := held.BeginRound(ctx, testBase, "v1", "core1")
+			number, err := held.BeginRound(ctx, testBase, "v1", "core1")
 			require.NoError(t, err)
+			// A running item gives the item update a row to write, so its trigger fires.
+			require.NoError(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: number, Item: "12", Attempt: 1, Run: "item-12-r1", State: ItemRunning}))
 
-			_, err = held.DB().ExecContext(ctx, `CREATE TRIGGER refuse BEFORE UPDATE ON `+table+` BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+			_, err = held.DB().ExecContext(ctx, `CREATE TRIGGER refuse BEFORE UPDATE ON `+refused.table+` BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 			require.NoError(t, err)
 
 			_, err = held.CloseRound(ctx, testBase)
-			require.ErrorContains(t, err, "of round 1 of base "+testBase+" in the ledger")
+			require.ErrorContains(t, err, refused.step)
 
 			open, err := held.OpenRound(ctx, testBase)
 			require.NoError(t, err)
