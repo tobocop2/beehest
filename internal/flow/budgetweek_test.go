@@ -59,7 +59,7 @@ func costTimeOf(t *testing.T, engine *Engine, run string) time.Time {
 	records, err := dbos.GetWorkflowSteps(engine.ctx, run, dbos.WithStepsLoadOutput(true))
 	require.NoError(t, err)
 
-	lines, err := runLines(viewOf(engine.ctx, engine.dir), run, records, "", false, time.Time{})
+	lines, err := runLines(engine.store(), run, records, "", false, time.Time{})
 	require.NoError(t, err)
 	require.Len(t, lines, 1)
 	// The test step has no record that ends a call, so the line has its start and no end, and the window counts from the start.

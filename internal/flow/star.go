@@ -17,7 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// jsonModule is the one name of workflow.Builtins that is a module of the Starlark library, not a step.
+// jsonModule is the one predeclared name that is a module of the Starlark library, not a step.
 const jsonModule = "json"
 
 // stepsVersion is the single version of the builtin steps that came before the step modules. A run stored under it recorded every module at version 1

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 func TestStateOf_MapsEveryStoreStatusToARunState(t *testing.T) {
@@ -151,7 +150,7 @@ func TestLatestRun_SkipsRunsWhoseNameEndsInNoAttemptNumber(t *testing.T) {
 	engine := harness.engine(t)
 
 	file := filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName)
-	pinned, err := workflow.Pin(file)
+	pinned, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	handle, err := dbos.RunWorkflow(engine.ctx, engine.item, ItemInput{Item: testItem, File: file, Files: pinned, Login: "alice"}, dbos.WithWorkflowID("item-12-rx"))

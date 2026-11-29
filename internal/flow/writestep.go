@@ -49,7 +49,7 @@ type writeRaw struct {
 func writeCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (writeRaw, error) {
 	var w writeRaw
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	err := unpack(b, args, kwargs, map[string]any{
 		runKeyword: &w.run, "read_back": &w.readBack, "undo": &w.undo, "stdin": &w.stdin, envKeyword: &w.own, timeoutKeyword: &w.timeout, nameKeyword: &w.label,
 		retriesKeyword: &w.retries, backoffKeyword: &w.backoff,
 	})

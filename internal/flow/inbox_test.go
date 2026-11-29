@@ -257,7 +257,7 @@ func TestSend_ASendToAParentThatIsNotInTheStoreFailsTheRun(t *testing.T) {
 	engine := h.engine(t)
 
 	file := writeFlow(t, bodyFlow(`send(to = "parent", topic = "t", value = 1, name = "x")`))
-	pinned, err := workflow.Pin(file)
+	pinned, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	handle, err := dbos.RunWorkflow(engine.ctx, engine.item, ItemInput{Item: testItem, Project: testProject, File: file, Files: pinned, Parent: "item-99-r1"}, dbos.WithWorkflowID(testRun))

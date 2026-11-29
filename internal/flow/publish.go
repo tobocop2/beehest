@@ -54,7 +54,7 @@ func (s *script) publish(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 		value      starlark.Value
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{keyField: &key, valueField: &value, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{keyField: &key, valueField: &value, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 
@@ -126,7 +126,7 @@ func (s *script) progress(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		key, label string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{runsField: &runs, keyField: &key, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{runsField: &runs, keyField: &key, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

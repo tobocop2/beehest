@@ -65,7 +65,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	}
 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
-	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, table, &fstree.Folders{})
+	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, &fstree.Folders{})
 
 	programless := maps.Clone(cfg.Projects)
 	off := found
@@ -91,6 +91,10 @@ func (o ownGate) openItems(ctx context.Context) ([]model.Item, error) {
 
 // tip makes the clone of the project when it is missing and reads the commit at the tip of the base branch at the source of the project.
 func (o ownGate) tip(ctx context.Context, base string) (string, error) {
+	if err := o.trees.disk.check(ctx, o.project.Name); err != nil {
+		return "", fmt.Errorf("make the clone of project %s: %w", o.project.Name, err)
+	}
+
 	remote, err := cloneSource(o.project.Project, o.forges)
 	if err != nil {
 		return "", err
@@ -245,23 +249,32 @@ func (o ownGate) post(ctx context.Context, statuses []model.CommitStatus) (strin
 func (w worktrees) detach(ctx context.Context, project config.Project, name, sha string) (string, error) {
 	dir := filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(name))
 
+	if err := w.disk.check(ctx, project.Name); err != nil {
+		return dir, fmt.Errorf("add the worktree %s: %w", name, err)
+	}
+
 	err := cloneLock{repos: w.repos}.hold(ctx, project.Name, func(clone string) error {
 		if err := w.clone(ctx, project, clone); err != nil {
 			return err
 		}
 
-		if err := absent(dir); err != nil {
-			return err
-		}
-
-		if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
-			return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
-		}
-
-		return w.run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
+		return w.addAt(ctx, clone, dir, name, sha)
 	})
 
 	return dir, err
+}
+
+// addAt adds a detached worktree of the clone at sha, in the absent folder dir.
+func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) error {
+	if err := absent(dir); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
+		return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
+	}
+
+	return w.run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
 }
 
 // drop removes the worktree dir that detach added.

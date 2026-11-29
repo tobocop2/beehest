@@ -24,6 +24,13 @@ func moduleRegistry(t *testing.T) step.Registry {
 	return registry
 }
 
+// moduleChecker is the checker that an engine builds from the module of this package.
+func moduleChecker(t *testing.T) workflow.Checker {
+	t.Helper()
+
+	return workflow.NewChecker(moduleRegistry(t).Table())
+}
+
 // resultShape lists every builtin that has result fields with its sorted fields, one line each. It reads the table of the workflow package,
 // so a builtin added to the table is in the shape at once and cannot be left out of the golden data.
 func resultShape(t *testing.T) []string {

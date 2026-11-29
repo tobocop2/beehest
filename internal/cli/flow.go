@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -138,6 +139,7 @@ type Flow struct {
 type flowCommands struct {
 	ctx      context.Context //nolint:containedctx // cobra gives a command no context of its own before it runs; the root passes it in
 	env      map[string]string
+	modules  []step.Module
 	version  string
 	factory  Flow
 	items    map[model.TrackerName]ItemOpener
@@ -342,14 +344,14 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
 // or when the project has the sandbox on and a step sets sandbox = None. The engine refuses the second case at the call too.
-func refuseNoRepositoryCalls(stderr io.Writer, project config.Project, file string) error {
+func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, project config.Project, file string) error {
 	var calls []workflow.Diagnostic
 
 	if !project.HasRepository() {
-		calls = workflow.CheckNoRepository(file, project.Name)
+		calls = checker.CheckNoRepository(file, project.Name)
 	}
 
-	calls = append(calls, workflow.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
+	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
 
 	if len(calls) == 0 {
 		return nil
@@ -377,11 +379,16 @@ func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project 
 		return "", err
 	}
 
-	if err := runCheckWorkflow(cmd.ErrOrStderr(), file); err != nil {
+	checker, err := flow.CheckerOf(f.modules)
+	if err != nil {
 		return file, err
 	}
 
-	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), project, file)
+	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
+		return file, err
+	}
+
+	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, project, file)
 }
 
 // missingWorkflow is the refusal of a run that has no workflow file to start with.

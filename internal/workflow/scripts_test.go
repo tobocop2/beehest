@@ -42,7 +42,7 @@ func TestPin_PinsAScriptOfTheRepositoryThatACommandNames(t *testing.T) {
 		"scripts/check.sh": "echo one\n",
 	}, "flow.star")
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Contains(t, pinnedPaths(pins), "script//scripts/check.sh")
@@ -65,7 +65,7 @@ func TestPin_PinsTheReadBackAndTheUndoOfAWriteLikeItsRun(t *testing.T) {
 		"scripts/drop.sh": "echo one\n",
 	}, "flow.star")
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Contains(t, pinnedPaths(pins), "script//scripts/look.sh")
@@ -85,7 +85,7 @@ func TestPin_LeavesAProgramOnThePathAndAHostCommandUnpinned(t *testing.T) {
 		"remote.sh": "echo remote\n",
 	}, "flow.star")
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star"}, pinnedPaths(pins))
@@ -98,7 +98,7 @@ func TestPin_LeavesAProgramThatNamesNoFileUnpinned(t *testing.T) {
 		"flow.star": "def main(item):\n    command(run = [\"./built/tool\"])\n",
 	}, "flow.star")
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star"}, pinnedPaths(pins), "a path that the run makes is not a script")
@@ -113,7 +113,7 @@ func TestPin_RefusesAScriptThatDoesNotRead(t *testing.T) {
 	}, "flow.star")
 	require.NoError(t, os.Chmod(filepath.Join(filepath.Dir(file), "scripts", "check.sh"), 0))
 
-	_, err := workflow.Pin(file)
+	_, err := workflow.FixtureChecker().Pin(file)
 
 	require.ErrorContains(t, err, "read the script scripts/check.sh")
 }
@@ -124,7 +124,7 @@ func TestPin_PinsAScriptOutsideTheRepositoryThatACommandNames(t *testing.T) {
 	outside := outsideFile(t, "deploy.sh", "#!/bin/sh\necho one\n")
 	file := outsideFlow(t, outside)
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star", "outside:" + outside}, pinnedPaths(pins))
@@ -153,7 +153,7 @@ func TestPin_PinsAScriptOutsideTheRepositoryThatARelativePathReaches(t *testing.
 	file := filepath.Join(root, "flow.star")
 	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    command(run = [\""+rel+"\"])\n"), 0o600))
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star", "outside:" + outside}, pinnedPaths(pins))
@@ -164,7 +164,7 @@ func TestPin_LeavesACompiledProgramOutsideTheRepositoryUnpinned(t *testing.T) {
 
 	outside := outsideFile(t, "tool", "\x7fELF compiled program\n")
 
-	pins, err := workflow.Pin(outsideFlow(t, outside))
+	pins, err := workflow.FixtureChecker().Pin(outsideFlow(t, outside))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star"}, pinnedPaths(pins), "a program that is not a script is not pinned")
@@ -180,7 +180,7 @@ func TestPin_LeavesAnOutsideScriptThatDoesNotReadUnpinned(t *testing.T) {
 	outside := outsideFile(t, "deploy.sh", "#!/bin/sh\necho one\n")
 	require.NoError(t, os.Chmod(outside, 0))
 
-	pins, err := workflow.Pin(outsideFlow(t, outside))
+	pins, err := workflow.FixtureChecker().Pin(outsideFlow(t, outside))
 
 	require.NoError(t, err, "the run starts, as it did before outside scripts were pinned")
 	assert.Equal(t, []string{"flow.star"}, pinnedPaths(pins))
@@ -192,7 +192,7 @@ func TestOpen_RefusesAnOutsideScriptThatWasDeleted(t *testing.T) {
 	outside := outsideFile(t, "deploy.sh", "#!/bin/sh\necho one\n")
 	file := outsideFlow(t, outside)
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 	require.NoError(t, os.Rename(outside, outside+".moved"))
 
@@ -210,7 +210,7 @@ func TestPin_PinsALinkToAScriptByTheContentOfTheTarget(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 	file := outsideFlow(t, link)
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"flow.star", "outside:" + link}, pinnedPaths(pins))
 
@@ -226,7 +226,7 @@ func TestOpen_OpensARunThatRecordedNoOutsideScript(t *testing.T) {
 	outside := outsideFile(t, "deploy.sh", "#!/bin/sh\necho one\n")
 	file := outsideFlow(t, outside)
 
-	pins, err := workflow.Pin(file)
+	pins, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	older := []workflow.PinnedFile{pins[0]} // a run that an older build started recorded only the workflow file

@@ -16,7 +16,7 @@ func TestCheck_AcceptsTheJSONModuleAndStillRefusesAnUnknownName(t *testing.T) {
 		"workflow.star": "def main(item):\n    return json.decode(json.indent(json.encode({\"a\": 1})))\n",
 	}, "workflow.star")
 
-	found, unparsed := workflow.Check(good)
+	found, unparsed := workflow.FixtureChecker().Check(good)
 
 	assert.Empty(t, found)
 	assert.False(t, unparsed)
@@ -25,7 +25,7 @@ func TestCheck_AcceptsTheJSONModuleAndStillRefusesAnUnknownName(t *testing.T) {
 		"workflow.star": "def main(item):\n    return yaml.decode(\"a\")\n",
 	}, "workflow.star")
 
-	found, unparsed = workflow.Check(bad)
+	found, unparsed = workflow.FixtureChecker().Check(bad)
 
 	require.NotEmpty(t, found)
 	assert.Contains(t, problems(found)[0], "undefined: yaml.")

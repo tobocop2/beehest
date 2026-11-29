@@ -147,16 +147,16 @@ func TestRoundWrites_AForgeWithoutAWriteSideRefusesTheWriteThatNeedsIt(t *testin
 	ctx := t.Context()
 
 	_, err := writes.Sync(ctx, "p", roundsync.Request{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Land(ctx, "p", roundsync.LandRequest{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Integrate(ctx, "p", roundintegration.Request{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Place(ctx, "p", model.Card{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 }
 
 func TestRoundWrites_AProjectThatTheConfigLacksIsRefusedByEachWrite(t *testing.T) {
@@ -311,4 +311,32 @@ func (s *argSpy) Run(_ context.Context, args []string) model.CommandResult {
 	s.args = args
 
 	return model.CommandResult{}
+}
+
+// syncOnly holds the Syncer ability and no other.
+type syncOnly struct{ plainForge }
+
+func (syncOnly) CommitsAhead(context.Context, string, string) (int, error) { return 0, nil }
+
+func (syncOnly) MergeBranch(context.Context, string, string) (string, error) { return "", nil }
+
+func TestRoundWrites_SyncAndLandNeedTheSyncerAndTheOpenerAndNameTheOneThatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	for name, built := range map[string]forge.Forge{
+		string(forge.AbilityOpener): syncOnly{},
+		string(forge.AbilitySyncer): openOnly{inner: &roundForge{}},
+	} {
+		_, err := roundWrites{pulls: roundPulls(built, "")}.Sync(ctx, "p", roundsync.Request{})
+
+		require.ErrorIs(t, err, forge.ErrNoCapability, "sync, missing "+name)
+		require.ErrorContains(t, err, name, "sync, missing "+name)
+
+		_, err = roundWrites{pulls: roundPulls(built, "")}.Land(ctx, "p", roundsync.LandRequest{})
+
+		require.ErrorIs(t, err, forge.ErrNoCapability, "land, missing "+name)
+		require.ErrorContains(t, err, name, "land, missing "+name)
+	}
 }

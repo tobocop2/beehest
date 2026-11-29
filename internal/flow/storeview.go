@@ -44,6 +44,15 @@ func moveMarkOf(row dbos.WorkflowStatus) (moveMark, bool) {
 type storeView struct {
 	flow dbos.Client
 	dir  string
+	// builtins are the names of the builtins of the step modules. A record of a call of one of them ends a call in the step lines that the view makes.
+	builtins []string
+}
+
+// withBuiltins returns the view that makes its step lines against the builtins of the step modules.
+func (v storeView) withBuiltins(builtins []string) storeView {
+	v.builtins = builtins
+
+	return v
 }
 
 // viewOf returns the view of the store that client reads, for the state folder dir.
@@ -53,12 +62,12 @@ func viewOf(client dbos.Client, dir string) storeView {
 
 // store returns the view of the store that the client reads.
 func (c *Client) store() storeView {
-	return viewOf(c.flow, c.dir)
+	return viewOf(c.flow, c.dir).withBuiltins(c.registry.Names())
 }
 
 // store returns the view of the store that the engine reads. It wraps the context of the engine for reads only: the library runs a workflow only on its own context.
 func (e *Engine) store() storeView {
-	return viewOf(e.ctx, e.dir)
+	return viewOf(e.ctx, e.dir).withBuiltins(e.registry.Names())
 }
 
 // List lists the runs that match opts, with a moving run read as open.

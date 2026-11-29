@@ -198,6 +198,8 @@ type Engine struct {
 	ctx dbos.Context
 	// registry holds the builtins, the step kinds and the tables of signatures and results of the modules that this engine runs.
 	registry step.Registry
+	// checker pins a workflow file against the table of the registry.
+	checker workflow.Checker
 	// ledger is the open ledger.db of the state folder. The retention of the runs never touches it.
 	ledger *ledger.Ledger
 	// queue is the agents queue: the steps of the kind implement.
@@ -303,6 +305,16 @@ func buildRegistry(modules []step.Module) (step.Registry, error) {
 	return registry, nil
 }
 
+// CheckerOf builds the checker of a workflow file from the step modules of the binary. It refuses the list that NewEngine refuses.
+func CheckerOf(modules []step.Module) (workflow.Checker, error) {
+	registry, err := buildRegistry(modules)
+	if err != nil {
+		return workflow.Checker{}, err
+	}
+
+	return workflow.NewChecker(registry.Table()), nil
+}
+
 // openFolder opens the state folder and takes the engine lock of it. It closes the log when it fails.
 func openFolder(opts Options) (store, *flock.Flock, error) {
 	state, err := openStore(opts)
@@ -350,7 +362,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	}
 
 	engine := &Engine{
-		registry: registry, deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir)}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
@@ -692,7 +704,7 @@ func (e *Engine) RunFile(item, project, file string, options ...RunOption) (Item
 
 // runEntry runs the pinned file for the item at the named entry. An empty entry runs main.
 func (e *Engine) runEntry(item, project, file, entry string, options ...RunOption) (ItemResult, error) {
-	in, err := pinnedInput(item, project, file, options...)
+	in, err := pinnedInput(e.checker, item, project, file, options...)
 	if err != nil {
 		return ItemResult{}, err
 	}
@@ -703,10 +715,10 @@ func (e *Engine) runEntry(item, project, file, entry string, options ...RunOptio
 }
 
 // pinnedInput reads the workflow file once and returns the input of a run that executes only those bytes, with the options applied.
-func pinnedInput(item, project, file string, options ...RunOption) (ItemInput, error) {
+func pinnedInput(checker workflow.Checker, item, project, file string, options ...RunOption) (ItemInput, error) {
 	abs, absErr := filepath.Abs(file)
 
-	pinned, pinErr := workflow.Pin(abs)
+	pinned, pinErr := checker.Pin(abs)
 	if err := errors.Join(pinErr, absErr); err != nil {
 		return ItemInput{}, err
 	}
@@ -883,7 +895,7 @@ func (e *Engine) startOrJoin(plan attemptPlan, in ItemInput, last run, found boo
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}
 
-	return &Client{flow: e.ctx, version: e.version, dir: e.dir, give: give, logger: e.logger, redact: e.redact}
+	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, give: give, logger: e.logger, redact: e.redact}
 }
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.

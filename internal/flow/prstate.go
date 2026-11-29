@@ -5,8 +5,6 @@ import (
 	"fmt"
 
 	"go.starlark.net/starlark"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // prStateKind is the step kind and the builtin name of pr_state, and stateField is the field of a result that holds the state of a pull request or a merge.
@@ -42,7 +40,7 @@ func (s *script) prStateArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []
 		label string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"pr": &pr, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"pr": &pr, nameKeyword: &label}); err != nil {
 		return 0, "", err
 	}
 
