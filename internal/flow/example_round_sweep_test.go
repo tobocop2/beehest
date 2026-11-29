@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -85,7 +86,7 @@ func hostLostAtBuild(*testing.T, *roundRig) func(context.Context, CommandRequest
 }
 
 // ownerCancels is the end of a child run that the owner cancels at its first request. Only the first request cancels: the round starts the canceled item again, and that run goes on.
-// The request returns as soon as the cancel is recorded. It does not wait for the cancel to reach its context: the context of the request ends only when the engine stops.
+// The request returns as soon as the cancel is recorded. It does not wait for the cancel to reach its context, which ends only when the engine stops.
 func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
 	t.Helper()
 
@@ -198,7 +199,8 @@ func TestRound_ASweepThatCannotRunAfterAnErrorEndIsRecordedAndTheRoundEnds(t *te
 func TestRound_AChildThatTheOwnerCanceledGetsASweepFromTheRound(t *testing.T) {
 	t.Parallel()
 
-	rig := sweepRound(t, failedChildItem, ownerCancels, nil)
+	// A canceled child sends no end notice, so the round learns of its end at the next read of first_of: one window of the clock. The test shortens that window.
+	rig := sweepRound(t, failedChildItem, ownerCancels, nil, func(r *roundRig) { r.h.window = 100 * time.Millisecond })
 
 	ofRound, _ := splitByRun(cleanRequestsOf(rig))
 	require.Len(t, ofRound, 1, "the sweep of the round: a canceled child is swept too, because the sweep only cleans build output")
