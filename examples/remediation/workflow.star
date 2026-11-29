@@ -525,11 +525,15 @@ def check_mutation(words, base):
     `base` is vars.round.base: the last word of the command is origin/<base>.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
     A run that applied no mutant is a failed run: the command says so itself. A diff that holds nothing to mutate exits with 0, as "not applicable" or "no candidate".
+    Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
     Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
     A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
     run = command(name = "mutation", run = words + ["origin/" + base], host = "build", slots = "mutation")
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
+    if run.rc == 0 and run.stderr.strip() != "":
+        return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
+
     if run.rc == 0:
         cut = mutation_cut(lines)
         if cut == "":

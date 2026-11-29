@@ -975,8 +975,8 @@ When the exit code of the program is in `stop_on_rc`, the item ends with the nam
 
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
-- A step with `host` has an empty `stderr`, and so has a dry run.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty, and `rc` still says how the job ended. The tail can start in the middle of a line.
+- A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 
@@ -1181,7 +1181,8 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 - The `host` block of the project lists the class: `slots = {"mutation": 1}`.
 - The command exits with code 0 when the head is clean, and with another code when the run fails. A run that applied no mutant is a failed run, and the command says so.
 - A failed run prints one finding per line on its standard output, as `finding: path:line: text`, for example `finding: internal/cli/check.go:112: a mutant lived: CONDITIONALS_NEGATION`. The output of a failed host job is the end of its log, so it can hold other lines of the tool, such as the `KILLED <TYPE> at file:line:col` lines of gremlins. Only a line that starts with the literal prefix `finding: ` is a finding, and the finding is the text after the prefix. A failed run with no such line gives each non-blank line, the last 20 at most.
-- A failed run that prints no line, or a job whose log cannot be read, gives one finding with its exit code.
+- A failed run that prints no line, or a failed job whose log cannot be read, gives one finding with its exit code.
+- A job that succeeded and whose log cannot be read gives one finding that says the log could not be read. It does not say that the log is cut, because the fault is the host, not the command.
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
 - With exit code 0 the step reads the output for two things: whether the log is whole, and whether it reports a lived mutant. A log is whole when its last line that starts with `mutation-pr: ` is the end marker, the `printed` number of the marker equals the number of lines that start with `mutation-pr: lived `, and a result line comes before the marker. A cut log is not a pass, whatever the exit code: the fix lane gets one finding that names the end marker. A command that prints no result line, such as a bare run of a mutation tool with no target, prints a cut log. A whole log with a lived mutant is not a pass either: a counts line with `lived` above 0, or a line that starts with `mutation-pr: lived `, at exit code 0 gives one finding that says a lived mutant must give another exit code than 0. A number in a result line is made of the ten ASCII digits and has at most 9 digits, so any other number makes the log cut. A run with another exit code than 0 gives its findings as above, and its log may be whole or cut.
 - The step never decides "not applicable" or "no candidate". The command decides them and prints the result line. A whole log with one of them and exit code 0 passes.

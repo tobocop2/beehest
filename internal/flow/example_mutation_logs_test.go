@@ -117,6 +117,7 @@ func cutLogs() map[string]string {
 		"the end marker prints a signed number":        "mutation-pr: no candidate: none\nmutation-pr: end count=0 printed=+0\n",
 		"the end marker has a fifth word":              "mutation-pr: no candidate: none\nmutation-pr: end count=0 printed=0 more\n",
 		"the end marker lacks its printed word":        "mutation-pr: no candidate: none\nmutation-pr: end count=0\n",
+		"the end marker starts with another word":      "mutation-pr: no candidate: none\nmutation-pr: bogus count=0 printed=0\n",
 		"the prefix sits inside a word":                "xmutation-pr: no candidate: none\nxmutation-pr: end count=0 printed=0\n",
 		"the end marker sits inside a word":            "mutation-pr: no candidate: none\nxmutation-pr: end count=0 printed=0\n",
 		"a counts number has 11 digits":                "mutation-pr: applied=99999999999 killed=0 lived=0 timed_out=0\n" + end,
@@ -153,6 +154,7 @@ func TestReviewFix_AWholeLogThatReportsALivedMutantAtExitCodeZeroIsRefusedWithAF
 
 	for name, log := range map[string]string{
 		"the counts line says lived=2 and no lived line follows": "mutation-pr: applied=3 killed=1 lived=2 timed_out=0\nmutation-pr: end count=0 printed=0\n",
+		"the counts line says lived=1 and no lived line follows": "mutation-pr: applied=2 killed=1 lived=1 timed_out=0\nmutation-pr: end count=0 printed=0\n",
 		"a lived line follows a counts line with lived=0":        "mutation-pr: applied=3 killed=3 lived=0 timed_out=0\n" + livedLine + "mutation-pr: end count=1 printed=1\n",
 		"the counts line and the lived line agree":               "mutation-pr: applied=1 killed=0 lived=1 timed_out=0\n" + livedLine + "mutation-pr: end count=1 printed=1\n",
 		"a lived line follows a result with no counts":           "mutation-pr: no candidate: x\n" + livedLine + "mutation-pr: end count=1 printed=1\n",
@@ -188,6 +190,28 @@ func TestReviewFix_AWholeLogThatReportsNoLivedMutantAtExitCodeZeroPasses(t *test
 			assert.Empty(t, mutationFixes(t, CommandOutput{Stdout: log}), "a whole log with no lived mutant is a pass")
 		})
 	}
+}
+
+func TestReviewFix_ASucceededJobWhoseLogCannotBeReadIsRefusedWithAFindingThatSaysSo(t *testing.T) {
+	t.Parallel()
+
+	fixes := mutationFixes(t, CommandOutput{Stderr: "beehest: the log of the host job could not be read: connection reset"})
+
+	require.Len(t, fixes, 1, "an unknown result is not a pass")
+	assert.Contains(t, fixes[0], "- The log of the mutation job could not be read")
+	assert.Contains(t, fixes[0], "connection reset", "the cause that the host gave")
+	assert.NotContains(t, fixes[0], "is cut", "the host is at fault, not the command")
+	assert.NotContains(t, fixes[0], "Fix the command")
+}
+
+func TestReviewFix_AFailedJobWhoseLogCannotBeReadKeepsItsExitCodeFinding(t *testing.T) {
+	t.Parallel()
+
+	fixes := mutationFixes(t, CommandOutput{Stderr: "beehest: the log of the host job could not be read: connection reset", RC: 1})
+
+	require.Len(t, fixes, 1)
+	assert.Contains(t, fixes[0], "The mutation command exited with code 1 and printed no finding")
+	assert.NotContains(t, fixes[0], "could not be read")
 }
 
 func TestReviewFix_AWholeLogThatExitsWithAnotherCodeThanZeroKeepsItsFindingLines(t *testing.T) {

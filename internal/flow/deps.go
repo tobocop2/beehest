@@ -336,7 +336,7 @@ type CommandRequest struct {
 }
 
 // CommandOutput is what a program printed and its exit code. A non-zero RC is data, not an error.
-// Stderr is empty for a program on a host, which keeps no output, and for a dry run.
+// Stderr is empty for a program on a host, which keeps no output, and for a dry run. A host job whose log cannot be read gives one line on Stderr that says so.
 type CommandOutput struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`

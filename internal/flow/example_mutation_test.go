@@ -2,8 +2,13 @@ package flow
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -266,19 +271,130 @@ func TestReviewFix_ACleanMutationRunLetsTheReviewJudgeTheHead(t *testing.T) {
 	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus"}, rig.models(), "the plan, the implement step, the scoped review and one full review")
 }
 
+// stringConstants returns each string that the file writes as a constant, with the plus of two constants folded, so a word that the file builds by concatenation shows whole.
+// The value of the constant that the exempt name declares is left out.
+func stringConstants(file *ast.File, exempt string) []string {
+	var found []string
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		if spec, ok := node.(*ast.ValueSpec); ok && len(spec.Names) == 1 && spec.Names[0].Name == exempt {
+			return false
+		}
+
+		if expr, ok := node.(ast.Expr); ok {
+			if text, folded := foldedString(expr); folded {
+				found = append(found, text)
+			}
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// foldedString returns the text of a string literal, or of constants that are joined by plus, and whether the expression is one.
+func foldedString(expr ast.Expr) (string, bool) {
+	switch node := expr.(type) {
+	case *ast.BasicLit:
+		text, err := strconv.Unquote(node.Value)
+
+		return text, node.Kind == token.STRING && err == nil
+	case *ast.ParenExpr:
+		return foldedString(node.X)
+	case *ast.BinaryExpr:
+		left, leftOK := foldedString(node.X)
+		right, rightOK := foldedString(node.Y)
+
+		return left + right, node.Op == token.ADD && leftOK && rightOK
+	}
+
+	return "", false
+}
+
+// mutationLogWordsIn returns the strings of the Go source that name the mutation log.
+func mutationLogWordsIn(t *testing.T, path, source, exempt string) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, 0)
+	require.NoError(t, err)
+
+	var named []string
+
+	for _, text := range stringConstants(file, exempt) {
+		if strings.Contains(text, "mutation-pr") {
+			named = append(named, text)
+		}
+	}
+
+	return named
+}
+
+// engineSources returns the paths of the Go files of the engine and of the commands that are not tests.
+func engineSources(t *testing.T) []string {
+	t.Helper()
+
+	var paths []string
+
+	for _, root := range []string{"../../internal", "../../cmd"} {
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+
+			if entry.IsDir() && entry.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+
+			if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				paths = append(paths, path)
+			}
+
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
+	return paths
+}
+
 func TestEngine_HoldsNoParserOfTheMutationLog(t *testing.T) {
 	t.Parallel()
 
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
+	paths := engineSources(t)
+	assert.Greater(t, len(paths), 100, "the walk reads the Go files of the engine and of the commands")
 
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") || name == "dryrun.go" {
-			continue
+	for _, path := range paths {
+		exempt := ""
+		if path == "../../internal/flow/dryrun.go" {
+			exempt = "dryMutationLog"
 		}
 
-		assert.NotContains(t, string(mustRead(t, name)), "mutation-pr:", "%s: the workflow of the example is the one reader of the mutation log; only the dry-run answer in dryrun.go, which is data, may print it", name)
+		assert.Empty(t, mutationLogWordsIn(t, path, string(mustRead(t, path)), exempt), "%s: the workflow of the example is the one reader of the mutation log; only the constant of the dry-run answer, which is data, may print it", path)
 	}
+}
+
+func TestEngine_TheScanForTheMutationLogSeesWhatAReaderWouldWrite(t *testing.T) {
+	t.Parallel()
+
+	const exempt = "dryMutationLog"
+
+	for _, test := range []struct{ name, source string }{
+		{"a plain literal", `package x; var a = "mutation-pr: end"`},
+		{"a literal split by concatenation", `package x; var a = "mutation-" + "pr: end"`},
+		{"a raw literal", "package x; var a = `mutation-pr: end`"},
+		{"a literal inside a call", `package x; func f() bool { return has("mutation-pr: lived ") }`},
+		{"a second literal beside the exempt constant", `package x; const dryMutationLog = "mutation-pr: a"; var b = "mutation-pr: end"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NotEmpty(t, mutationLogWordsIn(t, "x.go", test.source, exempt))
+		})
+	}
+
+	assert.Empty(t, mutationLogWordsIn(t, "x.go", `package x; const dryMutationLog = "mutation-pr: a" + "\n"`, exempt), "the exempt constant is the one place that may print the log")
+	assert.Empty(t, mutationLogWordsIn(t, "x.go", `package x; var a = "mutation" + 1`, exempt), "control: a file with no word of the log gives nothing")
 }
 
 func TestBuiltins_NoneIsNamedMutation(t *testing.T) {

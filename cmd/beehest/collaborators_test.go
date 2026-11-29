@@ -369,8 +369,8 @@ func TestPrograms_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 		want    flow.CommandOutput
 		wantErr error
 	}{
-		{"succeeded", &fakeHost{state: model.JobSucceeded}, flow.CommandOutput{}, nil},
-		{"failed", &fakeHost{state: model.JobFailed}, flow.CommandOutput{RC: 1}, nil},
+		{"succeeded with an unreadable log", &fakeHost{state: model.JobSucceeded}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure"}, nil},
+		{"failed with an unreadable log", &fakeHost{state: model.JobFailed}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure", RC: 1}, nil},
 		{"failed with a log", &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, nil},
 		{"succeeded with a log", &fakeHost{state: model.JobSucceeded, log: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, flow.CommandOutput{Stdout: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, nil},
 		{"canceled", &fakeHost{state: model.JobCanceled}, flow.CommandOutput{}, errHostJob},
