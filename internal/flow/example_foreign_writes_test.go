@@ -474,6 +474,22 @@ func TestExampleForeign_ALoadOfAWriterByItsOwnNameListsOneCall(t *testing.T) {
 	assert.Equal(t, []string{"main.hold_item(x)"}, writeSites(t, file))
 }
 
+func TestExampleForeign_ALoadAliasSpelledAsAnotherWriterIsListedAsTheWriterItBinds(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", item_comment = \"hold_item\")\ndef main(item):\n    item_comment(name = \"x\", id = item.id, text = \"t\")\n")
+
+	assert.Equal(t, []string{"main.hold_item(x)"}, writeSites(t, file), "the name binds hold_item, so the call is a call of hold_item and not of the builtin item_comment")
+}
+
+func TestExampleForeign_OneLoadThatBindsSeveralNamesListsTheCallOfEachWriter(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"batch_merge\", second = \"hold_item\", third = \"pr_open\")\ndef main(item):\n    other(name = \"o\")\n    second(name = \"s\", id = item.id, text = \"t\")\n    third(name = \"t\", id = item.id, text = \"t\")\n")
+
+	assert.ElementsMatch(t, []string{"main.hold_item(s)", "main.pr_open(t)"}, writeSites(t, file), "each name of the load maps to its own writer, and a non-writer in the first place binds nothing")
+}
+
 func TestExampleForeign_ALoadAliasThatNoCodeUsesListsNothing(t *testing.T) {
 	t.Parallel()
 
