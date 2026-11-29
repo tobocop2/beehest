@@ -144,6 +144,8 @@ type Fixture struct {
 	EmptyBase string
 	// CIWrite is the answer of CanWriteCI.
 	CIWrite model.CIWrite
+	// Reviewed are the logins of the reviews of Pull, in order. The typed read lists them before Asked. A fake has none, because its view shows no review.
+	Reviewed []string
 }
 
 // Fake is the Fixture of the fakes: pull request 7 and the constants of this package.
@@ -306,7 +308,7 @@ func SevenFacts() model.PullFacts {
 func (fx Fixture) Facts() model.PullFacts {
 	return model.PullFacts{
 		Number: fx.Pull, State: fx.State, Head: fx.Tip, Base: fx.Base, Author: fx.Author, Assignees: []string{fx.Assignee},
-		Draft: fx.Draft, Labels: []string{fx.Hold}, Links: []model.IssueLink{{Number: fx.Issue}}, Reviewers: []string{fx.Asked},
+		Draft: fx.Draft, Labels: []string{fx.Hold}, Links: []model.IssueLink{{Number: fx.Issue}}, Reviewers: append(slices.Clone(fx.Reviewed), fx.Asked),
 	}
 }
 

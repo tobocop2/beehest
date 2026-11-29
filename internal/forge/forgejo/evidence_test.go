@@ -100,8 +100,8 @@ func TestCommitTree_RefusesAShortCommitAnEmptyTreeAndAFailedRead(t *testing.T) {
 
 func treeRoutes(pages ...string) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{"GET " + apiRoot + "git/trees/" + testTip: func(w http.ResponseWriter, r *http.Request) {
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		if page < 1 || page > len(pages) {
+		page, err := strconv.Atoi(r.URL.Query().Get("page"))
+		if err != nil || page < 1 || page > len(pages) {
 			answer(http.StatusNotFound, "")(w, r)
 
 			return

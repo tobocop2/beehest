@@ -35,6 +35,13 @@ const (
 	requestTimeout = 30 * time.Second
 )
 
+// The methods of the calls. Only this file imports net/http, so a change of transport touches this file alone.
+const (
+	methodGet   = "GET"
+	methodPost  = "POST"
+	methodPatch = "PATCH"
+)
+
 // Forge is the REST API of one repository on one Forgejo or Gitea instance.
 type Forge struct {
 	repo   string
@@ -109,6 +116,20 @@ func (f *Forge) call(ctx context.Context, method, path string, query url.Values,
 		return reply{}, err
 	}
 
+	request, err := f.request(ctx, method, path, query, body)
+	if err != nil {
+		return reply{}, err
+	}
+
+	if in != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+
+	return f.send(request, method, path)
+}
+
+// request builds a request that carries the token of the forge.
+func (f *Forge) request(ctx context.Context, method, path string, query url.Values, body io.Reader) (*http.Request, error) {
 	address := f.root + "/api/v1/" + path
 	if len(query) > 0 {
 		address += "?" + query.Encode()
@@ -116,17 +137,13 @@ func (f *Forge) call(ctx context.Context, method, path string, query url.Values,
 
 	request, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
-		return reply{}, fmt.Errorf("cannot build the request %s %s: %w", method, path, err)
+		return nil, fmt.Errorf("cannot build the request %s %s: %w", method, path, err)
 	}
 
 	request.Header.Set("Authorization", "token "+f.token)
 	request.Header.Set("Accept", "application/json")
 
-	if in != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-
-	return f.send(request, method, path)
+	return request, nil
 }
 
 // encodeBody returns the JSON body of a request, or an empty body when there is none.
@@ -152,7 +169,6 @@ func (f *Forge) send(request *http.Request, method, path string) (reply, error) 
 
 	data, err := io.ReadAll(response.Body)
 	err = errors.Join(err, response.Body.Close())
-
 	if err != nil {
 		return reply{}, fmt.Errorf("cannot read the answer of %s %s: %w", method, path, err)
 	}
@@ -181,7 +197,7 @@ func escapePath(name string) string {
 
 // getJSON reads one resource into out, a named type. what names the read in a refusal.
 func getJSON[T any](ctx context.Context, f *Forge, path string, query url.Values, what string, out *T) error {
-	answer, err := f.call(ctx, http.MethodGet, path, query, nil)
+	answer, err := f.call(ctx, methodGet, path, query, nil)
 	if err != nil {
 		return forge.Refusal("cannot read "+what, err)
 	}

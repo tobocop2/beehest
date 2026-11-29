@@ -2,7 +2,6 @@ package forgejo
 
 import (
 	"context"
-	"net/http"
 	"regexp"
 	"slices"
 
@@ -33,7 +32,7 @@ func (f *Forge) PostStatus(ctx context.Context, status model.CommitStatus) error
 
 	body := statusBody{State: string(status.State), Context: status.Context, Description: status.Description}
 
-	if _, err := f.call(ctx, http.MethodPost, f.repoPath("statuses/"+status.SHA), nil, body); err != nil {
+	if _, err := f.call(ctx, methodPost, f.repoPath("statuses/"+status.SHA), nil, body); err != nil {
 		return forge.Refusal("cannot post the status "+status.Context+" on commit "+status.SHA, err)
 	}
 

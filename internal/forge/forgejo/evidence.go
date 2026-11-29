@@ -108,8 +108,6 @@ func (f *Forge) CommitTree(ctx context.Context, commit string) (string, error) {
 // TreeBlobs returns every file of a tree: its path, and its mode and the id of its content joined by a space. A folder is not listed.
 // The pages of the answer are joined. A tree of more than maxPages pages is refused.
 func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, error) {
-	what := "the tree " + tree
-
 	if !isID(tree) {
 		return nil, forge.Refuse("%q is not a full tree id", tree)
 	}
@@ -117,23 +115,33 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 	files := map[string]string{}
 
 	for page := 1; page <= maxPages; page++ {
-		answer, err := f.treePage(ctx, tree, page)
+		more, err := f.addTreePage(ctx, tree, page, files)
 		if err != nil {
 			return nil, err
 		}
 
-		answer.addTo(files)
-
-		if !answer.Truncated {
+		if !more {
 			return files, nil
-		}
-
-		if len(answer.Tree) == 0 {
-			return nil, forge.Refuse("cannot read %s: a page with no entry says that more follow", what)
 		}
 	}
 
-	return nil, forge.Refusal("cannot read "+what, model.ErrMorePages)
+	return nil, forge.Refusal("cannot read the tree "+tree, model.ErrMorePages)
+}
+
+// addTreePage adds the files of one page of the tree and reports whether more pages follow. A page with no entry that says more follow is an error.
+func (f *Forge) addTreePage(ctx context.Context, tree string, page int, files map[string]string) (bool, error) {
+	answer, err := f.treePage(ctx, tree, page)
+	if err != nil {
+		return false, err
+	}
+
+	answer.addTo(files)
+
+	if answer.Truncated && len(answer.Tree) == 0 {
+		return false, forge.Refuse("cannot read the tree %s: a page with no entry says that more follow", tree)
+	}
+
+	return answer.Truncated, nil
 }
 
 // treePage reads one page of the tree, with every entry below its folders.
