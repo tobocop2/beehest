@@ -47,6 +47,34 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 	return held.CloseRound(ctx, base)
 }
 
+// RestartRound cancels the open run of the round item of the base with its children when another build started it, so the caller can run the round item again on this build.
+// A run of this build, a run that ended and no run are left alone. The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
+func (c *Client) RestartRound(ctx context.Context, base string) error {
+	if _, err := c.OpenRound(ctx, base); err != nil {
+		return err
+	}
+
+	return c.stopStranded(ctx, model.RoundItem(base))
+}
+
+// stopStranded cancels the newest run of the item with its children when it is open under another build: no build of this version can finish it.
+func (c *Client) stopStranded(ctx context.Context, item string) error {
+	last, err := c.newest(item)
+	if errors.Is(err, errNoRun) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if last.terminal() || last.Status.ApplicationVersion == c.version {
+		return nil
+	}
+
+	return c.cancelRun(ctx, item, last)
+}
+
 // stopRound cancels the open run of the round item of the base. A round item with no run, or with no run to cancel, is already stopped.
 func (c *Client) stopRound(ctx context.Context, base string) error {
 	err := c.cancelItem(ctx, model.RoundItem(base))
