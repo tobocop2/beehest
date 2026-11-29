@@ -1,6 +1,7 @@
 package jira
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"testing"
@@ -61,4 +62,33 @@ func TestClient_ACallWithNoBodyHasTheEmptyBody(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NotNil(t, body)
+}
+
+type failTransport struct{ text string }
+
+func (f failTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, errors.New(f.text) }
+
+func TestClient_ACallThatFailsInTheTransportIsARefusalWithoutTheToken(t *testing.T) {
+	t.Parallel()
+
+	built := internalStore("https://acme.example")
+	built.client = &http.Client{Transport: failTransport{text: "refused for tok-0123456789"}}
+
+	_, err := built.do(t.Context(), get("/myself", nil))
+
+	require.ErrorContains(t, err, "failed")
+	require.ErrorContains(t, err, "[REDACTED]")
+	assert.NotContains(t, err.Error(), "tok-0123456789")
+}
+
+func TestClient_ScrubRemovesTheBase64OfTheEmailAndTheToken(t *testing.T) {
+	t.Parallel()
+
+	built := internalStore("https://acme.example")
+	header := base64.StdEncoding.EncodeToString([]byte("me@example.com:tok-0123456789"))
+
+	got := built.scrub("echo: Authorization: Basic " + header)
+
+	assert.NotContains(t, got, header)
+	assert.Equal(t, "echo: Authorization: Basic [REDACTED]", got)
 }

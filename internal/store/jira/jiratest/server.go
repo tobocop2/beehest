@@ -64,6 +64,8 @@ type Server struct {
 	Also   []string
 	// Fault, when set, answers every call.
 	Fault *Fault
+	// Lag, when set, makes the search skip each issue that a call files from then on, unless the search lists the id of the issue in reconcileIssues. It models the lag of the search index.
+	Lag bool
 
 	router     routers.Router
 	mu         sync.Mutex

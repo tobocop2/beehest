@@ -1,7 +1,9 @@
 package jira_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -327,4 +329,101 @@ func TestComment_RefusesAKeyThatIsNotOfTheProjectAndAFailedWrite(t *testing.T) {
 	})
 
 	require.ErrorContains(t, built.Comment(t.Context(), item, "k", "x"), "answered 400")
+}
+
+func TestCreate_FindsItsOwnIssueInsideTheSearchLag(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+	fake.Lag = true
+
+	first, created, err := built.Create(t.Context(), "run-1:plan", store.NewItem{Title: "Plan"})
+	require.NoError(t, err)
+	assert.True(t, created)
+
+	again, created, err := built.Create(t.Context(), "run-1:plan", store.NewItem{Title: "Plan"})
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, first, again)
+	assert.Equal(t, 1, fake.Count())
+}
+
+func TestCreate_FilesASecondIssueWhenAnotherStoreFiledTheKeyInsideTheSearchLag(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+	fake.Lag = true
+
+	_, _, err := built.Create(t.Context(), "run-1:plan", store.NewItem{Title: "Plan"})
+	require.NoError(t, err)
+
+	restarted, err := jira.New(settingsFor(fake.URL), jiratest.Token)
+	require.NoError(t, err)
+
+	_, created, err := restarted.Create(t.Context(), "run-1:plan", store.NewItem{Title: "Plan"})
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, 2, fake.Count())
+}
+
+// searchBodies returns the bodies of the searches that the fake received.
+func searchBodies(fake *jiratest.Server) []string {
+	var bodies []string
+
+	for _, one := range fake.Calls() {
+		if strings.HasSuffix(one.Path, "/search/jql") {
+			bodies = append(bodies, one.Body)
+		}
+	}
+
+	return bodies
+}
+
+func TestCreate_ReconcilesOnlyTheLastFiftyIssuesItFiled(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+
+	for i := range 52 {
+		_, _, err := built.Create(t.Context(), "k"+strconv.Itoa(i), store.NewItem{Title: "t"})
+		require.NoError(t, err)
+	}
+
+	_, _, err := built.Create(t.Context(), "k-last", store.NewItem{Title: "t"})
+	require.NoError(t, err)
+
+	bodies := searchBodies(fake)
+
+	var sent struct {
+		Reconcile []int64 `json:"reconcileIssues"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(bodies[len(bodies)-1]), &sent))
+	require.Len(t, sent.Reconcile, 50)
+	assert.Equal(t, int64(10003), sent.Reconcile[0])
+	assert.Equal(t, int64(10052), sent.Reconcile[49])
+}
+
+func TestCreate_SendsNoReconcileIdsBeforeItFiledAnIssue(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+
+	_, _, err := built.Create(t.Context(), "k", store.NewItem{Title: "t"})
+	require.NoError(t, err)
+
+	assert.NotContains(t, searchBodies(fake)[0], "reconcileIssues")
+}
+
+func TestCreate_RefusesAnAnswerWithNoIssueId(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+	fake.Override("POST /rest/api/2/issue", func(w http.ResponseWriter, _ *http.Request) {
+		jiratest.Reply(w, http.StatusCreated, map[string]any{"key": "PROJ-1", "self": "x"})
+	})
+
+	_, _, err := built.Create(t.Context(), "k", store.NewItem{Title: "t"})
+
+	require.ErrorContains(t, err, "has no issue id")
 }

@@ -174,6 +174,8 @@ type Store struct {
 
 	mu      sync.Mutex
 	account string
+	// filed holds the ids of the issues that this store filed, the newest last. A search of the key reconciles them.
+	filed []int64
 }
 
 // New returns the store of the project. The token is the API token of the account in Settings.Email. It makes no call.

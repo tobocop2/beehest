@@ -358,3 +358,22 @@ func TestFake_TheSubsetRecordsTheSourceAndTheSha256(t *testing.T) {
 	assert.Len(t, doc.Paths, 6)
 	assert.Equal(t, 9, operations, "the subset holds the nine operations that the adapter calls and no other")
 }
+
+func TestFake_AnIssueFiledInsideTheLagIsInASearchOnlyWhenItIsReconciled(t *testing.T) {
+	t.Parallel()
+
+	fake := NewServer(t, project)
+	fake.Add(Issue{Key: "PROJ-1", Summary: "seeded"})
+	fake.Lag = true
+
+	status, body := call(t, fake, "POST", "/rest/api/2/issue", `{"fields":{"project":{"key":"PROJ"},"summary":"new","issuetype":{"name":"Task"}}}`)
+	require.Equal(t, http.StatusCreated, status)
+	assert.JSONEq(t, `{"id":"10002","key":"PROJ-2"}`, body)
+
+	_, body = call(t, fake, "POST", "/rest/api/2/search/jql", `{"jql":"project = PROJ","maxResults":50}`)
+	assert.Contains(t, body, `"key":"PROJ-1"`)
+	assert.NotContains(t, body, `"key":"PROJ-2"`)
+
+	_, body = call(t, fake, "POST", "/rest/api/2/search/jql", `{"jql":"project = PROJ","maxResults":50,"reconcileIssues":[10002]}`)
+	assert.Contains(t, body, `"key":"PROJ-2"`)
+}

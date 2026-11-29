@@ -14,8 +14,12 @@ var _ store.Writer = (*Store)(nil)
 // doneCategory is the status category of a closed issue. Whatever a project names its statuses, a closed issue is in this category.
 const doneCategory = "done"
 
+// maxReconcile is the most issue ids that one search reconciles. The API accepts 50.
+const maxReconcile = 50
+
 // Create files an issue for the key. It writes the line `beehest-key: <key>` at the end of the description. Before it writes, it searches the project for that line, so a repeated key returns the first issue.
-// The text index of Jira can lag behind a write, and Jira has no listing call that skips the index. A crash between the write and the record of the step, followed by a retry inside the lag, files two issues.
+// The text index of Jira lags behind a write. The search reconciles the ids of the last 50 issues that this store filed, so a repeat in the same process finds its issue inside the lag.
+// A repeat after a restart has no ids to reconcile and no lookup that skips the index. A restart between the write and the record of the step, followed by a retry inside the lag, files two issues.
 func (s *Store) Create(ctx context.Context, key string, item store.NewItem) (string, bool, error) {
 	found, err := s.keyed(ctx, key)
 	if err != nil || found != "" {
@@ -34,7 +38,7 @@ func (s *Store) keyed(ctx context.Context, key string) (string, error) {
 		return "", err
 	}
 
-	rows, err := s.search(ctx, jql, []string{"description"})
+	rows, err := s.search(ctx, jql, []string{"description"}, s.recent())
 	if err != nil {
 		return "", err
 	}
@@ -48,12 +52,29 @@ func (s *Store) keyed(ctx context.Context, key string) (string, error) {
 	return "", nil
 }
 
-// file creates the issue and returns its key.
+// recent returns a copy of the ids of the issues that this store filed.
+func (s *Store) recent() []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.filed)
+}
+
+// file creates the issue and returns its key. It keeps the id of the new issue, which a later search reconciles. An answer with no id is a refusal.
 func (s *Store) file(ctx context.Context, key string, item store.NewItem) (string, error) {
-	created, err := fetch[issue](ctx, s, post("/issue", s.newIssue(key, item)))
+	created, err := fetch[createdIssue](ctx, s, post("/issue", s.newIssue(key, item)))
 	if err != nil {
 		return "", err
 	}
+
+	if created.ID == 0 {
+		return "", store.Refuse("jira: the answer of POST %s/issue has no issue id; refusing", apiRoot)
+	}
+
+	s.mu.Lock()
+	s.filed = append(s.filed, created.ID)
+	s.filed = s.filed[max(0, len(s.filed)-maxReconcile):]
+	s.mu.Unlock()
 
 	return created.Key, s.checkKey(created.Key)
 }

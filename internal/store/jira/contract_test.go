@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/store/jira"
 )
 
-// contract is the run that both the fake site and a live site must pass: it files one issue, reads it, comments, lists and closes it.
+// contract is the run that both the fake site and a live site must pass: it files one issue, files the same step key again and expects the same issue, reads it, comments, lists and closes it.
 func contract(t *testing.T, set jira.Settings, token string) {
 	t.Helper()
 
@@ -25,6 +25,11 @@ func contract(t *testing.T, set jira.Settings, token string) {
 	id, created, err := site.Create(t.Context(), key, store.NewItem{Title: "beehest contract test", Body: "Filed by the contract test. Safe to close."})
 	require.NoError(t, err)
 	assert.True(t, created)
+
+	again, created, err := site.Create(t.Context(), key, store.NewItem{Title: "beehest contract test", Body: "Filed by the contract test. Safe to close."})
+	require.NoError(t, err)
+	assert.False(t, created, "a second Create of the same step key files no second issue")
+	assert.Equal(t, id, again)
 
 	_, err = site.Item(t.Context(), id)
 	require.NoError(t, err)

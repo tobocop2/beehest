@@ -3,6 +3,7 @@ package jira
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -157,8 +158,12 @@ func (s *Store) detail(text string) string {
 	return ": " + text
 }
 
-// scrub removes the token from text.
-func (s *Store) scrub(text string) string { return strings.ReplaceAll(text, s.token, "[REDACTED]") }
+// scrub removes the token from text, and the base64 of `email:token` that the Authorization header holds. The longer text goes first.
+func (s *Store) scrub(text string) string {
+	basic := base64.StdEncoding.EncodeToString([]byte(s.set.Email + ":" + s.token))
+
+	return strings.ReplaceAll(strings.ReplaceAll(text, basic, "[REDACTED]"), s.token, "[REDACTED]")
+}
 
 // fetch runs one call and decodes its answer into a T. An answer of another shape is a refusal that names the call.
 func fetch[T any](ctx context.Context, s *Store, call request) (*T, error) {

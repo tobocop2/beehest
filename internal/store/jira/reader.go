@@ -76,7 +76,7 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 		return nil, err
 	}
 
-	rows, err := s.search(ctx, jql, listFields())
+	rows, err := s.search(ctx, jql, listFields(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,13 +134,14 @@ func relations(fields issueFields) (string, string) {
 }
 
 // search reads every page of a query. A token that repeats, and more pages than the cap, are refusals: the list may be cut, and a cut list is no answer.
-func (s *Store) search(ctx context.Context, jql string, fields []string) ([]issue, error) {
+// The reconcile ids go with every page, as the API requires, and the search shows those issues whatever the state of the index.
+func (s *Store) search(ctx context.Context, jql string, fields []string, reconcile []int64) ([]issue, error) {
 	var rows []issue
 
 	token := ""
 
 	for range maxPages {
-		page, err := s.nextPage(ctx, jql, fields, token)
+		page, err := s.nextPage(ctx, searchBody{JQL: jql, Fields: fields, MaxResults: pageSize, NextToken: token, Reconcile: reconcile})
 		if err != nil {
 			return nil, err
 		}
@@ -157,14 +158,14 @@ func (s *Store) search(ctx context.Context, jql string, fields []string) ([]issu
 }
 
 // nextPage reads the page of a query that follows the token. A page that answers the token it was asked for is a refusal.
-func (s *Store) nextPage(ctx context.Context, jql string, fields []string, token string) (*searchPage, error) {
-	page, err := fetch[searchPage](ctx, s, post("/search/jql", searchBody{JQL: jql, Fields: fields, MaxResults: pageSize, NextToken: token}))
+func (s *Store) nextPage(ctx context.Context, body searchBody) (*searchPage, error) {
+	page, err := fetch[searchPage](ctx, s, post("/search/jql", body))
 	if err != nil {
 		return nil, err
 	}
 
-	if page.NextToken != "" && page.NextToken == token {
-		return nil, store.Refuse("jira: the search answered the page token %q twice; refusing", token)
+	if page.NextToken != "" && page.NextToken == body.NextToken {
+		return nil, store.Refuse("jira: the search answered the page token %q twice; refusing", body.NextToken)
 	}
 
 	return page, nil

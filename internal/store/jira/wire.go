@@ -45,6 +45,14 @@ type searchBody struct {
 	Fields     []string `json:"fields"`
 	MaxResults int      `json:"maxResults"`
 	NextToken  string   `json:"nextPageToken,omitempty"`
+	// Reconcile holds the ids of issues that the search must show whatever the state of the index.
+	Reconcile []int64 `json:"reconcileIssues,omitempty"`
+}
+
+// createdIssue is the answer to the filing of an issue: the id, which the search reconciles by, and the key.
+type createdIssue struct {
+	ID  int64  `json:"id,string"`
+	Key string `json:"key"`
 }
 
 type searchPage struct {

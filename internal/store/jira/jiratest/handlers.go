@@ -21,6 +21,14 @@ type Issue struct {
 	Labels      []string
 	Done        bool
 	Comments    []Comment
+
+	// lagging is set on an issue that a call filed while Server.Lag was set: a search shows it only when it reconciles the id.
+	lagging bool
+}
+
+// idOf returns the numeric id of the issue with the key, which a search reconciles by.
+func idOf(key string) int64 {
+	return 10000 + int64(number(key[strings.LastIndex(key, "-")+1:]))
 }
 
 // Comment is one comment of an issue.
@@ -127,7 +135,7 @@ func (i *Issue) out() issueOut {
 		fields.Parent = &parentOut{Key: i.Parent}
 	}
 
-	return issueOut{ID: strings.ReplaceAll(i.Key, "-", ""), Key: i.Key, Fields: fields}
+	return issueOut{ID: strconv.FormatInt(idOf(i.Key), 10), Key: i.Key, Fields: fields}
 }
 
 // onIssue makes the handler of a route on one issue: it finds the issue of the path, and answers 404 for an issue that the fake does not hold.
@@ -222,14 +230,20 @@ type issueIn struct {
 	} `json:"fields"`
 }
 
+// createdOut is the answer to the filing of an issue.
+type createdOut struct {
+	ID  string `json:"id"`
+	Key string `json:"key"`
+}
+
 func (s *Server) postIssue(w http.ResponseWriter, r *http.Request) {
 	decoded(w, r, func(body issueIn) {
 		key := s.Project + "-" + strconv.Itoa(len(s.issues)+1)
 		s.put(Issue{
 			Key: key, Summary: body.Fields.Summary, Description: body.Fields.Description, Type: body.Fields.IssueType.Name, Creator: Caller,
-			Assignee: body.Fields.Assignee.AccountID, Parent: body.Fields.Parent.Key, Labels: body.Fields.Labels,
+			Assignee: body.Fields.Assignee.AccountID, Parent: body.Fields.Parent.Key, Labels: body.Fields.Labels, lagging: s.Lag,
 		})
-		Reply(w, http.StatusCreated, parentOut{Key: key})
+		Reply(w, http.StatusCreated, createdOut{ID: strconv.FormatInt(idOf(key), 10), Key: key})
 	})
 }
 
@@ -334,9 +348,10 @@ func (s *Server) postTransition(w http.ResponseWriter, r *http.Request, found *I
 }
 
 type searchIn struct {
-	JQL        string `json:"jql"`
-	MaxResults int    `json:"maxResults"`
-	Token      string `json:"nextPageToken"`
+	JQL        string  `json:"jql"`
+	MaxResults int     `json:"maxResults"`
+	Token      string  `json:"nextPageToken"`
+	Reconcile  []int64 `json:"reconcileIssues"`
 }
 
 type searchOut struct {
@@ -379,7 +394,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	decoded(w, r, func(body searchIn) {
 		s.jqls = append(s.jqls, body.JQL)
 
-		Reply(w, http.StatusOK, s.paged(s.matching(body.JQL), body))
+		Reply(w, http.StatusOK, s.paged(s.matching(body.JQL, body.Reconcile), body))
 	})
 }
 
@@ -402,11 +417,15 @@ func (s *Server) paged(rows []issueOut, body searchIn) searchOut {
 	return out
 }
 
-// matching returns the issues that the query selects, in key order.
-func (s *Server) matching(jql string) []issueOut {
+// matching returns the issues that the query selects, in key order. An issue that lags is left out unless the call reconciles its id.
+func (s *Server) matching(jql string, reconcile []int64) []issueOut {
 	var rows []issueOut
 
 	for _, key := range s.sortedKeys() {
+		if s.issues[key].lagging && !slices.Contains(reconcile, idOf(key)) {
+			continue
+		}
+
 		if s.matches(jql, s.issues[key]) {
 			rows = append(rows, s.issues[key].out())
 		}
