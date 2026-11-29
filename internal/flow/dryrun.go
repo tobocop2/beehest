@@ -80,6 +80,8 @@ type dryChoice struct {
 	runnerSkillLoads map[string]bool
 	entry            string
 	skills           []string
+	// registry is the registry of the step modules of the run. It gives the dry answer of each slot class.
+	registry step.Registry
 	// spawnDepth is the max_spawn_depth of the project. 0 means config.DefaultMaxSpawnDepth.
 	spawnDepth int
 	// sandbox is the sandbox mode that the run stores: off unless WithSandbox gives the mode of a project.
@@ -172,10 +174,12 @@ func dryLeftover(out io.Writer, script *fixtureRun, runErr error) error {
 
 // dryPrepare makes the worktree of the item in the folder of the run and returns the fakes that serve it, with the skills that the file checks for.
 func dryPrepare(ctx context.Context, modules []step.Module, root, item, file string, chosen dryChoice) (Deps, error) {
-	checker, err := CheckerOf(modules)
+	registry, err := buildRegistry(modules)
 	if err != nil {
 		return Deps{}, err
 	}
+
+	checker := workflow.NewChecker(registry.Table())
 
 	tree := filepath.Join(root, "tree")
 
@@ -185,6 +189,7 @@ func dryPrepare(ctx context.Context, modules []step.Module, root, item, file str
 	}
 
 	chosen.skills = skillsOfFile(checker, file, chosen)
+	chosen.registry = registry
 
 	return dryDeps(tree, head, item, chosen), nil
 }
@@ -264,7 +269,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 	return Deps{
 		Waits:  dryWaits{script: chosen.script},
 		Agents: agents, Gate: gate, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
-		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{}, Items: dryItems{item: item},
+		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry}, Items: dryItems{item: item},
 		Writer: dryWriter{}, Reader: dryReader{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
@@ -634,11 +639,13 @@ func dryRunner(dir string) gitexec.Runner {
 	return gitexec.New(dir, 0)
 }
 
-// dryCommands runs no program: each command call exits with code 0 and prints nothing.
-type dryCommands struct{}
+// dryCommands runs no program: a command call gives the dry answer that the module of its slot class declares, and exits with code 0 and prints nothing when no module owns the class.
+type dryCommands struct{ registry step.Registry }
 
-func (dryCommands) Run(context.Context, CommandRequest) (CommandOutput, error) {
-	return CommandOutput{}, nil
+func (c dryCommands) Run(_ context.Context, request CommandRequest) (CommandOutput, error) {
+	answer, _ := c.registry.DryAnswer(request.SlotClass)
+
+	return CommandOutput{Stdout: answer.Stdout, Stderr: answer.Stderr, RC: answer.RC}, nil
 }
 
 // drySlots gives every slot class one slot on a fake host, so a command call with `slots` runs its fake program like any other call of a dry run.

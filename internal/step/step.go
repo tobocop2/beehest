@@ -25,6 +25,22 @@ type Module struct {
 	// Kinds are the counted step kinds that the module records: the start of the name `<kind>:<label>#<n>` of each step.
 	// A builtin that records no counted step, or records steps of another name, is not listed.
 	Kinds []string
+	// Commands are the slot classes that the module owns.
+	Commands []CommandClass
+}
+
+// CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name is not empty.
+type CommandClass struct {
+	Class string
+	// Dry is what a command call in the class prints in a dry run. It is data, so the dry run runs no code of the module.
+	Dry DryAnswer
+}
+
+// DryAnswer is the output that a command call in a class gives in a dry run.
+type DryAnswer struct {
+	Stdout string
+	Stderr string
+	RC     int
 }
 
 // Builtin is one function of a workflow file.
@@ -56,15 +72,17 @@ type Call interface {
 type Registry struct {
 	builtins map[string]Builtin
 	kinds    []string
+	classes  map[string]CommandClass
 }
 
 // NewRegistry builds the registry of the modules. It fails when two modules, or one module twice, name the same builtin or the same step kind.
 func NewRegistry(modules []Module) (Registry, error) {
-	b := builder{registry: Registry{builtins: map[string]Builtin{}}, builtinOwner: map[string]string{}, kindOwner: map[string]string{}}
+	b := builder{registry: Registry{builtins: map[string]Builtin{}, classes: map[string]CommandClass{}}, builtinOwner: map[string]string{}, kindOwner: map[string]string{}, classOwner: map[string]string{}}
 
 	for _, module := range modules {
 		b.addBuiltins(module)
 		b.addKinds(module)
+		b.addClasses(module)
 	}
 
 	if err := errors.Join(b.problems...); err != nil {
@@ -76,12 +94,32 @@ func NewRegistry(modules []Module) (Registry, error) {
 	return b.registry, nil
 }
 
-// builder collects the registry and the clashes of a list of modules. The owner maps name the module that first took a builtin or a kind.
+// builder collects the registry and the clashes of a list of modules. The owner maps name the module that first took a builtin, a kind or a class.
 type builder struct {
 	registry     Registry
 	builtinOwner map[string]string
 	kindOwner    map[string]string
+	classOwner   map[string]string
 	problems     []error
+}
+
+func (b *builder) addClasses(module Module) {
+	for _, command := range module.Commands {
+		if command.Class == "" {
+			b.problems = append(b.problems, fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module.Name))
+
+			continue
+		}
+
+		if owner, taken := b.classOwner[command.Class]; taken {
+			b.problems = append(b.problems, fmt.Errorf("module %q and module %q both own the command class %q. Rename one or remove one", owner, module.Name, command.Class))
+
+			continue
+		}
+
+		b.classOwner[command.Class] = module.Name
+		b.registry.classes[command.Class] = command
+	}
 }
 
 func (b *builder) addBuiltins(module Module) {
@@ -115,6 +153,13 @@ func (r Registry) Builtin(name string) (Builtin, bool) {
 	builtin, ok := r.builtins[name]
 
 	return builtin, ok
+}
+
+// DryAnswer returns what a command call in the slot class prints in a dry run, and false when no module owns the class.
+func (r Registry) DryAnswer(class string) (DryAnswer, bool) {
+	command, ok := r.classes[class]
+
+	return command.Dry, ok
 }
 
 // Names lists the names of the builtins, sorted.
