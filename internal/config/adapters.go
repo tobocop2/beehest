@@ -82,6 +82,8 @@ type Entry struct {
 	LoadsSkills bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
+	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
+	NoParents bool
 }
 
 // Adapters is the registry of every adapter of a build: the names that the config accepts, by kind, with the entry of each name.
@@ -98,6 +100,13 @@ const (
 	defaultTracker = "local"
 	defaultClaims  = "local"
 )
+
+// TrackerHasNoParents says whether the registered tracker has no parent link between its items. A name that no entry holds has parents.
+func (a Adapters) TrackerHasNoParents(tracker model.TrackerName) bool {
+	entry := a.Trackers[tracker]
+
+	return entry != nil && entry.NoParents
+}
 
 // entriesOf returns the entries of the named adapters in the order tracker, claims, forge. An empty forge name has no entry.
 func (a Adapters) entriesOf(tracker model.TrackerName, claims model.ClaimsName, forge model.ForgeName) []*Entry {

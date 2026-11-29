@@ -54,7 +54,12 @@ func (t trackerReader) Parent(ctx context.Context, project, id string) (string, 
 		return "", err
 	}
 
-	parent, err := reader.Parent(ctx, id)
+	parents, ok := reader.(store.ParentReader)
+	if !ok {
+		return "", closeAfter(fmt.Errorf("%w: project %s uses the tracker %q, so item_read cannot read a parent. Remove the call, or use the \"local\", \"beads\" or \"github\" tracker", model.ErrNoParentRead, project, t.projects[project].Tracker), reader)
+	}
+
+	parent, err := parents.Parent(ctx, id)
 
 	return parent, closeAfter(err, reader)
 }

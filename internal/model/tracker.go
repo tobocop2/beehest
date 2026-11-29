@@ -1,9 +1,15 @@
 package model
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // TrackerName names a tracker adapter that a project selects. The package of each tracker exports its name.
 type TrackerName string
+
+// ErrNoParentRead is the error of a parent read on a tracker whose items have no parent link. A caller reads it as "no parent" for the item of the run, and refuses it for a parent read.
+var ErrNoParentRead = errors.New("the tracker has no parent link between items")
 
 // ItemFields lists the fields that every tracker declares for an item: id, title, body and severity. Each tracker returns this list from its ItemFields,
 // and the check of a workflow file reads it to refuse an item field that no tracker has. The severity is P0 to P3, or P? when the tracker keeps none.
