@@ -61,7 +61,9 @@ func TestRun_AnAncestryThatCannotBeReadFailsTheItem(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.NotContains(t, last(result), "down", "the error text is not in the refusal")
 	assert.Contains(t, last(result), "cannot tell whether")
+	assert.Contains(t, result.Lines, "Compare: down", "the error text is in the lines of the run record")
 }
 
 func TestRun_AnApprovalOfAnOlderCommitRefusesBeforeAnyWrite(t *testing.T) {

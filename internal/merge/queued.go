@@ -10,7 +10,7 @@ import (
 // A repeated call is safe: the forge keeps one queued merge for a pull request.
 func (a *attempt) queued() *refusal {
 	if err := a.queue.AutoMergePR(a.ctx, a.req.PR, a.req.Gated); err != nil {
-		return transient("REFUSE: " + err.Error())
+		return transient(fmt.Sprintf("REFUSE: the forge did not queue the merge of #%d", a.req.PR)).detailed(err.Error())
 	}
 
 	return &refusal{stop: Refused, reason: Queued, lines: []string{fmt.Sprintf("queued the merge of #%d at %s on the forge", a.req.PR, a.req.Gated)}}
@@ -76,12 +76,12 @@ func (a *attempt) readPoll(last bool) *refusal {
 
 // unread is the result of a read that failed. The queued merge is still on the forge, so the wait goes on until the last read, which disarms it.
 func (a *attempt) unread(err error, last bool) *refusal {
-	stop := transient(fmt.Sprintf("REFUSE: cannot read #%d while its queued merge runs: %s", a.req.PR, err))
+	stop := transient(fmt.Sprintf("REFUSE: cannot read #%d while its queued merge runs", a.req.PR)).detailed(err.Error())
 	if last {
 		return a.disarmed(stop)
 	}
 
-	return &refusal{stop: Refused, reason: Queued, lines: stop.lines}
+	return &refusal{stop: Refused, reason: Queued, lines: stop.lines, detail: stop.detail}
 }
 
 // mergedQueued judges a pull request that the forge merged. The merged head must be the gated head: the forge does not check the pin when it merges.
@@ -121,7 +121,7 @@ func (a *attempt) retargetMerged() *refusal {
 // If the forge cannot turn it off, the refusal says so and is not transient: the owner has to disarm it.
 func (a *attempt) disarmed(stop *refusal) *refusal {
 	if err := a.queue.DisableAutoMergePR(a.ctx, a.req.PR); err != nil {
-		return refuse(append(stop.lines, fmt.Sprintf("REFUSE: the queued merge of #%d may still be armed: %s. Turn it off by hand.", a.req.PR, err))...)
+		return refuse(append(stop.lines, fmt.Sprintf("REFUSE: the queued merge of #%d may still be armed. Turn it off by hand.", a.req.PR))...).detailed(append(stop.detail, err.Error())...)
 	}
 
 	stop.lines = append(stop.lines, fmt.Sprintf("the queued merge of #%d is turned off", a.req.PR))

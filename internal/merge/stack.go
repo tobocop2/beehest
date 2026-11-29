@@ -70,8 +70,8 @@ func (a *attempt) retarget() *refusal {
 		if err := a.forge.SetBase(a.ctx, kid, a.req.Base); err != nil {
 			left := listed(hashed(a.kids[i:]))
 
-			return refuse(fmt.Sprintf("REFUSE: cannot move #%d onto %s: %s. Moved: %s. Not moved: %s. #%d is %s. Move %s by hand, then run the merge again.",
-				kid, a.req.Base, err, listed(hashed(a.kids[:i])), left, a.req.PR, a.mergeWord(), left))
+			return refuse(fmt.Sprintf("REFUSE: cannot move #%d onto %s. Moved: %s. Not moved: %s. #%d is %s. Move %s by hand, then run the merge again.",
+				kid, a.req.Base, listed(hashed(a.kids[:i])), left, a.req.PR, a.mergeWord(), left)).detailed(err.Error())
 		}
 
 		a.say(fmt.Sprintf("retargeted #%d onto %s before the merge of #%d", kid, a.req.Base, a.req.PR))
@@ -107,7 +107,7 @@ func (a *attempt) children() ([]int, *refusal) {
 
 	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName")
 	if err != nil {
-		return nil, refuse(err.Error(), "REFUSE: cannot read the open pull requests to check for stacked children")
+		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").detailed(err.Error())
 	}
 
 	if kids := onBranch(rows, branch); len(kids) > 0 {

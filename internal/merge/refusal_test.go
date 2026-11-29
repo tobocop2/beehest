@@ -79,8 +79,8 @@ func TestRun_AForgeErrorOfSeveralLinesIsLeftOutWhenAPatternMatchesOneOfThem(t *t
 	result := w.run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	require.NotEmpty(t, result.Refusal)
-	assert.Equal(t, "(a line is left out: it matches pattern 2 of forbid_text)", result.Refusal[0])
+	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "502", "the error text is not in the refusal")
 	assertPostable(t, req, result)
 }
 
@@ -105,7 +105,8 @@ func TestPollAndDisarm_AForgeErrorOfSeveralLinesIsLeftOutWhenAPatternMatchesOneO
 			result := call(q, req)
 
 			assert.Equal(t, merge.Refused, result.Stop)
-			assert.Contains(t, result.Refusal, "(a line is left out: it matches pattern 2 of forbid_text)")
+			assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
+			assert.NotContains(t, strings.Join(result.Refusal, "\n"), "502", "the error text is not in the refusal")
 			assertPostable(t, req, result)
 		})
 	}
@@ -122,7 +123,7 @@ func TestRun_ALineThatAGuardThatPassedSaidIsLeftOutOfTheResult(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
-	assert.Equal(t, []string{"REFUSE: checks are not green: c1=fail", "       (above refers to #5)"}, result.Refusal)
+	assert.Equal(t, []string{"REFUSE: checks are not green: 1 not passing", "       (above refers to #5)"}, result.Refusal)
 	assertPostable(t, req, result)
 }
 
@@ -137,7 +138,8 @@ func TestRun_ALineOfForgeTextThatAPatternMatchesIsLeftOutOfTheResult(t *testing.
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	require.NotEmpty(t, result.Refusal)
-	assert.Equal(t, "(a line is left out: it matches pattern 1 of forbid_text)", result.Refusal[0])
+	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 1 of forbid_text)")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "down", "the error text is not in the refusal")
 	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):])
 }
 
@@ -149,7 +151,7 @@ func TestRun_ARefusalKeepsItsLinesApartFromTheLinesBefore(t *testing.T) {
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, []string{"REFUSE: checks are not green: c1=fail", "       (above refers to #5)"}, result.Refusal)
+	assert.Equal(t, []string{"REFUSE: checks are not green: 1 not passing", "       (above refers to #5)"}, result.Refusal)
 	require.Greater(t, len(result.Lines), len(result.Refusal), "the guards that passed said lines before the refusal")
 	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):])
 	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "OK")

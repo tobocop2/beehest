@@ -106,7 +106,8 @@ func TestRun_AnIntentMergedIntoAnotherBaseIsRefused(t *testing.T) {
 	result := mergedWorld(t, intentTime.Add(time.Minute), map[string]any{"baseRefName": dev}).run(replay())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: base is dev, expected main", last(result))
+	assert.Equal(t, "REFUSE: base is not main", last(result))
+	assert.Contains(t, result.Lines, "base of the pull request: dev", "the name of the base is in the lines of the run record")
 }
 
 func TestRun_AnIntentThatDidNotReadOpenIsRefused(t *testing.T) {
@@ -171,7 +172,7 @@ func TestRun_AnIntentDoesNotSkipTheChecksTheHoldOrTheForbiddenText(t *testing.T)
 
 	failing := mergedWorld(t, intentTime.Add(time.Minute), nil)
 	failing.checks = []model.Check{{Name: "ci", Bucket: model.CheckFail}}
-	assert.Contains(t, failing.run(replay()).Lines, "REFUSE: checks are not green: ci=fail")
+	assert.Contains(t, failing.run(replay()).Lines, "REFUSE: checks are not green: 1 not passing")
 
 	req := replay()
 	req.Hold = "hold"
@@ -226,7 +227,7 @@ func TestRun_AnIntentDoesNotSkipTheReviewsTheFileListOrTheAuthors(t *testing.T) 
 		arm  func(*world)
 		want string
 	}{
-		"a standing change request": {nil, func(w *world) { w.requests = []model.ChangeRequest{{Login: "rev", Commit: sha}} }, "rev@"},
+		"a standing change request": {nil, func(w *world) { w.requests = []model.ChangeRequest{{Login: "rev", Commit: sha}} }, "changes requested and still standing"},
 		"an unresolved thread":      {nil, func(w *world) { w.threads = []model.ReviewThread{thread} }, "unresolved review threads"},
 		"a workflow file with no scope": {
 			map[string]any{"files": []any{map[string]any{"path": ".github/workflows/ci.yml"}}},
