@@ -91,7 +91,7 @@ func TestReviewComments_ComeFromEachReview(t *testing.T) {
 	got, err := f.ReviewComments(t.Context(), 5)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
-	assert.Equal(t, "a.go", model.Deref(got[0].Path))
+	assert.Equal(t, "a.go", got[0].Path)
 
 	_, f = serve(t, nil)
 
