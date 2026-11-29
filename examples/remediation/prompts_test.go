@@ -339,6 +339,35 @@ func stackedBranchBlocks() []block {
 	}
 }
 
+// blockAt returns the squashed lines of the run that starts at the one line with the lead, up to the blank line or heading that ends it.
+func blockAt(t *testing.T, name string, lines []string, lead string) []string {
+	t.Helper()
+
+	start := -1
+
+	for i, line := range lines {
+		if strings.HasPrefix(squash(line), lead) {
+			require.Equal(t, -1, start, "prompts/%s.md must hold one line that starts with %q", name, lead)
+
+			start = i
+		}
+	}
+
+	require.GreaterOrEqual(t, start, 0, "prompts/%s.md must hold one line that starts with %q", name, lead)
+
+	var got []string
+
+	for _, line := range lines[start:] {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			break
+		}
+
+		got = append(got, squash(line))
+	}
+
+	return got
+}
+
 // holdBlocks fails when a pinned block of a prompt differs from its text. A block runs from its lead line to the next blank line or heading, so a clause on the pinned line and a line added after it both turn the check red, which a phrase check cannot do.
 func holdBlocks(t *testing.T, names []string, pinned []block) {
 	t.Helper()
@@ -350,27 +379,7 @@ func holdBlocks(t *testing.T, names []string, pinned []block) {
 		lines := strings.Split(string(raw), "\n")
 
 		for _, want := range pinned {
-			start := -1
-
-			for i, line := range lines {
-				if strings.HasPrefix(squash(line), want.lead) {
-					require.Equal(t, -1, start, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
-
-					start = i
-				}
-			}
-
-			require.GreaterOrEqual(t, start, 0, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
-
-			var got []string
-
-			for _, line := range lines[start:] {
-				if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
-					break
-				}
-
-				got = append(got, squash(line))
-			}
+			got := blockAt(t, name, lines, want.lead)
 
 			if !slices.Equal(got, want.lines) {
 				t.Errorf("prompts/%s.md changed the block that starts with %q:\n got  %q\n want %q", name, want.lead, got, want.lines)
