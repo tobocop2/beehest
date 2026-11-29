@@ -346,7 +346,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	waitOn(t, waiting[struct{}]{what: "the first engine to reach its first look", ch: atLook})
 	stop()
 
-	// The shutdown cancels the context of the run. The test releases the hold only after that, so the look step ends with a cancelled context and records nothing.
+	// The shutdown cancels the context of the run. The test releases the hold only after that, so the look step ends with a canceled context and records nothing.
 	shutdown := make(chan error, 1)
 
 	go func() { shutdown <- firstEngine.Shutdown() }()
@@ -356,7 +356,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	require.NoError(t, receive(t, shutdown))
 
 	// The next engine recovers the run that the shutdown left pending, so the list is read through a client, before that engine exists.
-	// The look that the stop cancelled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
+	// The look that the stop canceled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
 	stopped := stepNamesThroughClient(t, h.client(t, testVersion), testRun)
 	assert.Contains(t, stopped, deadline, "the first engine recorded the deadline of the call")
 	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool {
