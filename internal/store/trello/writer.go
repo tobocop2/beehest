@@ -30,16 +30,26 @@ func (s *Store) SetStatus(ctx context.Context, id string, status store.Status) e
 		return err
 	}
 
-	var now card
-	if err = read(ctx, s.api, "/cards/"+link, url.Values{"fields": {"idList"}}, &now); err != nil {
+	now, err := s.listOf(ctx, link)
+	if err != nil {
 		return err
 	}
 
-	if now.IDList == listID {
+	if now == listID {
 		return nil
 	}
 
 	return s.api.put(ctx, "/cards/"+link, url.Values{"idList": {listID}})
+}
+
+// listOf returns the id of the list that holds the card.
+func (s *Store) listOf(ctx context.Context, link string) (string, error) {
+	var now card
+	if err := read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"idList"}}, &now); err != nil {
+		return "", err
+	}
+
+	return now.IDList, nil
 }
 
 // list is a list of the board.
@@ -51,7 +61,7 @@ type list struct {
 // closedListID returns the id of the open list that has the closed list name. A name that matches no list or two lists is a refusal that names the open lists.
 func (s *Store) closedListID(ctx context.Context) (string, error) {
 	var lists []list
-	if err := read(ctx, s.api, "/boards/"+s.board+"/lists", url.Values{"fields": {"name"}}, &lists); err != nil {
+	if err := read(ctx, s.api, "/boards/"+s.board+"/lists", url.Values{paramFields: {"name"}}, &lists); err != nil {
 		return "", err
 	}
 

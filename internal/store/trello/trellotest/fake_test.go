@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,7 +101,12 @@ func TestFake_EveryDecodedFieldIsInThePublishedDescription(t *testing.T) {
 	require.NoError(t, err)
 
 	for name, shape := range trello.Shapes() {
-		assert.Empty(t, spec.CheckShape(name, reflect.TypeOf(shape)), name)
+		raw, marshalErr := json.Marshal(shape) // a zero value has a key for each field that the store decodes
+		require.NoError(t, marshalErr)
+
+		var decoded any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		assert.Empty(t, spec.CheckValue(name, decoded), name)
 	}
 
 	fake := board(t)
@@ -114,6 +119,7 @@ func TestFake_EveryDecodedFieldIsInThePublishedDescription(t *testing.T) {
 	}{
 		{"Card", "/cards/abc12345", nil},
 		{"Card", "/boards/b1/cards", nil},
+		{"Label", "/boards/b1/labels", url.Values{"fields": {"name"}, "limit": {"1000"}}},
 		{"TrelloList", "/boards/b1/lists", url.Values{"fields": {"name"}}},
 		{"Member", "/members/me", url.Values{"fields": {"id"}}},
 		{"Action", "/boards/b1/actions", url.Values{"filter": {"createCard"}, "limit": {"1000"}, "page": {"0"}}},
@@ -175,10 +181,10 @@ func TestSpec_RefusesARequestThatTheDescriptionLacks(t *testing.T) {
 		request trellotest.Request
 		want    string
 	}{
-		{"a route that is not there", trellotest.Request{Method: http.MethodGet, Path: "/cards/x/nothing"}, "no route"},
+		{"a route that is not there", trellotest.Request{Method: http.MethodGet, Path: "/nowhere/at/all"}, "no route"},
 		{"a method that the route lacks", trellotest.Request{Method: http.MethodDelete, Path: "/members/me"}, "no DELETE operation"},
 		{"a query parameter that the route lacks", trellotest.Request{Method: http.MethodGet, Path: "/boards/b1/cards", Query: url.Values{"fields": {"name"}}}, `"fields"`},
-		{"a route with a literal segment that differs", trellotest.Request{Method: http.MethodGet, Path: "/cards/abc/labels2"}, "no route"},
+		{"a route with a literal segment that differs", trellotest.Request{Method: http.MethodGet, Path: "/cards/abc/attachmentz/zzz"}, "no route"},
 	}
 
 	for _, tc := range tests {
@@ -198,16 +204,11 @@ func TestSpec_ReportsAFieldThatTheDescriptionLacks(t *testing.T) {
 	spec, err := trellotest.LoadSpec(trellotest.SpecFile)
 	require.NoError(t, err)
 
-	type bogus struct {
-		ShortLink string `json:"shortLink"`
-		Nonsense  string `json:"nonsense"`
-	}
-
-	problems := spec.CheckShape("Card", reflect.TypeFor[bogus]())
+	problems := spec.CheckValue("Card", map[string]any{"shortLink": "a", "nonsense": "x"})
 	require.Equal(t, []string{"Card.nonsense is not in the description"}, problems)
 
-	problems = spec.CheckValue("Card", map[string]any{"shortLink": "a", "labels": []any{map[string]any{"name": "x", "weight": 1}}})
-	require.Equal(t, []string{"Card.labels.weight is not in the description"}, problems)
+	problems = spec.CheckValue("Label", []any{map[string]any{"id": "a", "name": "x", "weight": 1}})
+	require.Equal(t, []string{"Label.weight is not in the description"}, problems)
 }
 
 func TestFake_RefusesACallWithNoKeyAndAnswersFailureWhenToldTo(t *testing.T) {
@@ -294,7 +295,7 @@ func TestFake_ServesCommentsNewestFirstInPagesAndAnEndlessFakeNeverEnds(t *testi
 	fake.Endless()
 
 	_, again := send(t, fake, http.MethodGet, "/cards/abc12345/actions", query("40"), true)
-	assert.Contains(t, again, "c0", "an endless fake repeats a full page for any page number")
+	assert.Equal(t, 2, strings.Count(again, `"type":"commentCard"`), "an endless fake repeats a full page for any page number")
 }
 
 func TestFake_AListGivesTheStatusOfACardAndTheCountOfItsComments(t *testing.T) {
@@ -327,4 +328,19 @@ func TestFake_LoadReadsTheFilesOfItsBlockAndNoOtherFile(t *testing.T) {
 
 	_, err = trellotest.Load("other")
 	require.ErrorContains(t, err, `no credential file "other"`)
+}
+
+func TestFake_RefusesAPageOrALimitThatIsNotANumber(t *testing.T) {
+	t.Parallel()
+
+	fake := board(t)
+
+	status, _ := send(t, fake, http.MethodGet, "/boards/b1/actions", url.Values{"filter": {"createCard"}, "limit": {"many"}, "page": {"0"}}, true)
+	assert.Equal(t, http.StatusBadRequest, status)
+
+	status, _ = send(t, fake, http.MethodGet, "/boards/b1/actions", url.Values{"filter": {"createCard"}, "limit": {"10"}, "page": {"first"}}, true)
+	assert.Equal(t, http.StatusBadRequest, status)
+
+	status, _ = send(t, fake, http.MethodGet, "/cards/abc12345/actions", url.Values{"filter": {"commentCard"}, "page": {"first"}}, true)
+	assert.Equal(t, http.StatusBadRequest, status)
 }

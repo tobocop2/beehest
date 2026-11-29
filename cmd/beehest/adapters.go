@@ -240,7 +240,7 @@ func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers
 	return map[model.TrackerName]trackerAdapter{
 		local.Tracker:  localTracker(state),
 		trello.Tracker: trelloTracker(env),
-		beads.Tracker: {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
+		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			return newIssues(roles, project)
 		}},

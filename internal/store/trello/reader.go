@@ -29,12 +29,17 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 		return nil, err
 	}
 
+	return commentRows(actions, me), nil
+}
+
+// commentRows makes the comments of the actions, with the association that the account of the token gives each.
+func commentRows(actions []action, me string) []model.ItemComment {
 	rows := make([]model.ItemComment, len(actions))
 	for index, one := range actions {
 		rows[index] = model.ItemComment{Text: store.Visible(one.Data.Text), Association: associationOf(one.CreatorID, me)}
 	}
 
-	return rows, nil
+	return rows
 }
 
 // commentActions reads the comment actions of a card page by page until a page is empty, oldest first. It refuses after maxPages pages.

@@ -5,8 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
-	"reflect"
+	"path/filepath"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ const (
 )
 
 // Spec is the published OpenAPI description of the Trello API. It checks the names that the store uses: the routes, the query parameters and the fields of the answers.
-// It does not check the types of the values and it does not model the behaviour of the service.
+// It does not check the types of the values and it does not model the behavior of the service.
 type Spec struct {
 	Paths      map[string]pathItem `json:"paths"`
 	Components struct {
@@ -52,9 +53,14 @@ type schema struct {
 	OneOf      []schema          `json:"oneOf"`
 }
 
+// readFile reads one file through the folder that holds it.
+func readFile(file string) ([]byte, error) {
+	return fs.ReadFile(os.DirFS(filepath.Dir(file)), filepath.Base(file))
+}
+
 // LoadSpec reads the description in the file.
 func LoadSpec(file string) (*Spec, error) {
-	text, err := os.ReadFile(file)
+	text, err := readFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("read the description: %w", err)
 	}
@@ -69,12 +75,12 @@ func LoadSpec(file string) (*Spec, error) {
 
 // Hashes returns the sha256 of the description file and the sha256 that the source file records for it. A source file with no such line records an empty text.
 func Hashes(specFile, sourceFile string) (have, recorded string, err error) {
-	text, err := os.ReadFile(specFile)
+	text, err := readFile(specFile)
 	if err != nil {
 		return "", "", fmt.Errorf("read the description: %w", err)
 	}
 
-	source, err := os.ReadFile(sourceFile)
+	source, err := readFile(sourceFile)
 	if err != nil {
 		return "", "", fmt.Errorf("read the source of the description: %w", err)
 	}
@@ -93,20 +99,32 @@ func Hashes(specFile, sourceFile string) (have, recorded string, err error) {
 // CheckRequest says why the description has no such request: no route with the path, no operation with the method, or a query parameter that the operation does not declare.
 // A path matches a route when each segment is equal or the route has a name in braces there.
 func (s *Spec) CheckRequest(request Request) error {
-	for template, item := range s.Paths {
-		if !matches(template, request.Path) {
-			continue
-		}
-
-		one := map[string]*operation{"GET": item.Get, "PUT": item.Put, "POST": item.Post, "DELETE": item.Delete}[request.Method]
-		if one == nil {
-			return fmt.Errorf("the route %s has no %s operation", template, request.Method)
-		}
-
-		return declaredQuery(template, append(item.Parameters, one.Parameters...), request)
+	template := s.route(request.Path)
+	if template == "" {
+		return fmt.Errorf("no route of the description matches %s", request.Path)
 	}
 
-	return fmt.Errorf("no route of the description matches %s", request.Path)
+	item := s.Paths[template]
+
+	one := map[string]*operation{"GET": item.Get, "PUT": item.Put, "POST": item.Post, "DELETE": item.Delete}[request.Method]
+	if one == nil {
+		return fmt.Errorf("the route %s has no %s operation", template, request.Method)
+	}
+
+	return declaredQuery(template, append(item.Parameters, one.Parameters...), request)
+}
+
+// route returns the template that matches the path with the most literal segments, so /boards/{id}/cards wins over /boards/{id}/{field}. It returns "" when no template matches.
+func (s *Spec) route(path string) string {
+	best, most := "", -1
+
+	for template := range s.Paths {
+		if literals := strings.Count(template, "/") - strings.Count(template, "{"); matches(template, path) && literals > most {
+			best, most = template, literals
+		}
+	}
+
+	return best
 }
 
 func declaredQuery(template string, params []parameter, request Request) error {
@@ -193,67 +211,48 @@ func (s *Spec) named(name string) []schema {
 	return s.resolve(schema{Ref: schemaRoot + name})
 }
 
-// CheckShape lists each field of a Go struct, by its json name and through nested structs and slices, that the schema does not have as a property.
-func (s *Spec) CheckShape(name string, shape reflect.Type) []string {
-	return s.shape(name, s.named(name), shape)
-}
-
-func (s *Spec) shape(path string, candidates []schema, kind reflect.Type) []string {
-	for kind.Kind() == reflect.Slice {
-		kind, candidates = kind.Elem(), s.element(candidates)
-	}
-
-	if kind.Kind() != reflect.Struct {
-		return nil
-	}
-
-	var problems []string
-
-	for index := range kind.NumField() {
-		name, _, _ := strings.Cut(kind.Field(index).Tag.Get("json"), ",")
-
-		next := s.property(candidates, name)
-		if len(next) == 0 {
-			problems = append(problems, fmt.Sprintf("%s.%s is not in the description", path, name))
-
-			continue
-		}
-
-		problems = append(problems, s.shape(path+"."+name, next, kind.Field(index).Type)...)
-	}
-
-	return problems
-}
-
 // CheckValue lists each key of a decoded JSON answer that the schema does not have as a property. A list is checked item by item.
 func (s *Spec) CheckValue(name string, value any) []string {
 	return s.value(name, s.named(name), value)
 }
 
 func (s *Spec) value(path string, candidates []schema, got any) []string {
-	var problems []string
-
 	switch typed := got.(type) {
 	case []any:
-		items := s.element(candidates)
-		if len(items) == 0 {
-			items = candidates // the answer is a list of the objects that the schema describes
-		}
-
-		for _, one := range typed {
-			problems = append(problems, s.value(path, items, one)...)
-		}
+		return s.list(path, candidates, typed)
 	case map[string]any:
-		for key, one := range typed {
-			next := s.property(candidates, key)
-			if len(next) == 0 {
-				problems = append(problems, fmt.Sprintf("%s.%s is not in the description", path, key))
+		return s.object(path, candidates, typed)
+	}
 
-				continue
-			}
+	return nil
+}
 
-			problems = append(problems, s.value(path+"."+key, next, one)...)
+func (s *Spec) list(path string, candidates []schema, rows []any) []string {
+	items := s.element(candidates)
+	if len(items) == 0 {
+		items = candidates // the answer is a list of the objects that the schema describes
+	}
+
+	var problems []string
+	for _, one := range rows {
+		problems = append(problems, s.value(path, items, one)...)
+	}
+
+	return problems
+}
+
+func (s *Spec) object(path string, candidates []schema, keys map[string]any) []string {
+	var problems []string
+
+	for key, one := range keys {
+		next := s.property(candidates, key)
+		if len(next) == 0 {
+			problems = append(problems, fmt.Sprintf("%s.%s is not in the description", path, key))
+
+			continue
 		}
+
+		problems = append(problems, s.value(path+"."+key, next, one)...)
 	}
 
 	return problems

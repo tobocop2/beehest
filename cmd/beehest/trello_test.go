@@ -83,7 +83,7 @@ func TestTrelloTracker_RefusesAProjectWithABlockOfAnotherTracker(t *testing.T) {
 	_, problems := config.LoadFolder(dir, map[string]string{}, registry)
 
 	require.Len(t, problems, 1)
-	assert.ErrorContains(t, problems[0], "the project holds the `trello` block, and the adapters it names")
+	require.ErrorContains(t, problems[0], "the project holds the `trello` block, and the adapters it names")
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte(`project(source = "/srv/repo", tracker = "trello", base_branch = "main", gate = "make check", test_report = "r.xml", `+
 		`trello = trello(board = "b1", closed_list = "Done", key_file = "~/k", token_file = "~/t"))`+"\n"), 0o600))

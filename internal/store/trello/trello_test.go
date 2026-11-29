@@ -70,7 +70,7 @@ func TestItem_ReadsACardByItsShortLinkAndGivesItsSeverity(t *testing.T) {
 	assert.Equal(t, "P?", fields["severity"], "a card with no severity label has P?")
 
 	assert.Equal(t, model.ItemFields(), got.ItemFields())
-	assert.Equal(t, model.KindBeads, model.ItemKind(first),"the id of a card has the form that the engine accepts")
+	assert.Equal(t, model.KindBeads, model.ItemKind(first), "the id of a card has the form that the engine accepts")
 }
 
 func TestItem_RefusesAnIdThatIsNotACardAndACardThatIsNotThere(t *testing.T) {
@@ -112,10 +112,10 @@ func TestItemList_SkipsCardsOfTheClosedListAndEpics(t *testing.T) {
 	assert.Equal(t, "m-unlisted", items[2].Assignee, "a member that the board does not list keeps its id")
 	assert.False(t, items[1].Hold)
 
-	labelled, err := open(t, board(t)).ItemList(t.Context(), "bug")
+	labeled, err := open(t, board(t)).ItemList(t.Context(), "bug")
 	require.NoError(t, err)
-	require.Len(t, labelled, 1)
-	assert.Equal(t, "tr-def67890", labelled[0].ID)
+	require.Len(t, labeled, 1)
+	assert.Equal(t, "tr-def67890", labeled[0].ID)
 }
 
 func TestItemList_AFullAnswerIsARefusal(t *testing.T) {
@@ -264,5 +264,5 @@ func TestBlock_NamesTheFourKeysOfTheProjectFile(t *testing.T) {
 
 	assert.Equal(t, "trello", block.Name)
 	assert.Equal(t, []string{"board", "closed_list", "key_file", "token_file"}, keysOf(block.Args))
-	assert.Equal(t, model.TrackerName("trello"), trello.Tracker)
+	assert.Equal(t, "trello", string(trello.Tracker))
 }

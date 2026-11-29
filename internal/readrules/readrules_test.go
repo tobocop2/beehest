@@ -269,6 +269,7 @@ var rules = map[string]rule{
 	"internal/store.Tracker.ItemList":             {NotHeld: inAdapter},
 	"internal/store.Reader.Comments":              {NotHeld: inAdapter},
 	"internal/store.ParentReader.Parent":          {NotHeld: inAdapter},
+	"internal/store/trello.Doer.Do":              {NotHeld: inAdapter},
 	"internal/store.ClaimRows.HeldRows":           {NotHeld: inAdapter},
 	"internal/store.ClaimRows.Reclaim":            {NotHeld: inAdapter},
 	"cmd/beehest.treeFinder.Path":                 {NotHeld: inAdapter},

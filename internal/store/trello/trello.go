@@ -25,6 +25,10 @@ const (
 	cardCap = 1000
 	// actionPage is the number of actions of one page of the actions of a board.
 	actionPage = 1000
+	// paramFields is the query parameter that picks the fields of an answer.
+	paramFields = "fields"
+	// labelCap is the number of labels at which a list may be cut off. A read of the labels of a board takes at most this many.
+	labelCap = 1000
 	// maxPages is the number of pages that one read of actions follows before it refuses.
 	maxPages = 50
 )
@@ -65,23 +69,24 @@ func New(block *model.Block, load Loader, opts Options) (*Store, error) {
 
 // card is the part of a Trello card that the store reads.
 type card struct {
-	ShortLink string    `json:"shortLink"`
-	Name      *string   `json:"name"`
-	Desc      string    `json:"desc"`
-	IDList    string    `json:"idList"`
-	IDMembers []string  `json:"idMembers"`
-	Labels    []cardTag `json:"labels"`
+	ShortLink string   `json:"shortLink"`
+	Name      *string  `json:"name"`
+	Desc      string   `json:"desc"`
+	IDList    string   `json:"idList"`
+	IDMembers []string `json:"idMembers"`
+	IDLabels  []string `json:"idLabels"`
 }
 
-// cardTag is a label of a card.
-type cardTag struct {
+// label is a label of the board. The description of a card lists the ids of its labels, so the names come from the labels of the board.
+type label struct {
+	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
 // Shapes returns an empty value of each type that the store decodes, keyed by the schema of the published description that describes it.
 // The test of the fake checks each field of these types against the description.
 func Shapes() map[string]any {
-	return map[string]any{"Card": card{}, "Member": member{}, "TrelloList": list{}, "Action": action{}}
+	return map[string]any{"Card": card{}, "Label": label{}, "Member": member{}, "TrelloList": list{}, "Action": action{}}
 }
 
 // ItemFields declares the fields that Item returns.
@@ -105,7 +110,12 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 	}
 
 	var found card
-	if err = read(ctx, s.api, "/cards/"+link, url.Values{"fields": {"shortLink,name,desc,labels"}}, &found); err != nil {
+	if err = read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"shortLink,name,desc,idLabels"}}, &found); err != nil {
+		return nil, err
+	}
+
+	names, err := s.labelNames(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -114,13 +124,13 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 		return nil, err
 	}
 
-	return map[string]string{"id": idPrefix + link, "title": title, "body": found.Desc, "severity": string(severityOf(found.Labels))}, nil
+	return map[string]string{"id": idPrefix + link, "title": title, "body": found.Desc, "severity": string(severityOf(labelsOf(found, names)))}, nil
 }
 
 // severityOf gives the first label that names a severity, or P? when none does.
-func severityOf(labels []cardTag) model.Severity {
-	for _, label := range labels {
-		if parsed, err := model.ParseSeverity(label.Name); err == nil {
+func severityOf(labels []string) model.Severity {
+	for _, name := range labels {
+		if parsed, err := model.ParseSeverity(name); err == nil {
 			return parsed
 		}
 	}
@@ -152,7 +162,7 @@ func (l lookup) rows(cards []card, label string) ([]model.Item, error) {
 	items := make([]model.Item, 0, len(cards))
 
 	for _, one := range cards {
-		if one.IDList == l.closed || !hasLabel(one.Labels, label) {
+		if one.IDList == l.closed || !hasLabel(labelsOf(one, l.labels), label) {
 			continue
 		}
 
@@ -170,13 +180,46 @@ func (l lookup) rows(cards []card, label string) ([]model.Item, error) {
 }
 
 // hasLabel says whether a card carries the label. An empty label matches every card.
-func hasLabel(labels []cardTag, label string) bool {
-	return label == "" || slices.ContainsFunc(labels, func(tag cardTag) bool { return tag.Name == label })
+func hasLabel(labels []string, label string) bool {
+	return label == "" || slices.Contains(labels, label)
+}
+
+// labelsOf gives the names of the labels of a card. A label with no name, or that the board no longer lists, is left out.
+func labelsOf(one card, names map[string]string) []string {
+	found := make([]string, 0, len(one.IDLabels))
+
+	for _, id := range one.IDLabels {
+		if name := names[id]; name != "" {
+			found = append(found, name)
+		}
+	}
+
+	return found
+}
+
+// labelNames maps the id of each label of the board to its name.
+func (s *Store) labelNames(ctx context.Context) (map[string]string, error) {
+	var labels []label
+	if err := read(ctx, s.api, "/boards/"+s.board+"/labels", url.Values{paramFields: {"name"}, "limit": {strconv.Itoa(labelCap)}}, &labels); err != nil {
+		return nil, err
+	}
+
+	if len(labels) >= labelCap {
+		return nil, store.Refuse("store: the board has %d labels or more, the list may be cut off; refusing", labelCap)
+	}
+
+	names := make(map[string]string, len(labels))
+	for _, one := range labels {
+		names[one.ID] = one.Name
+	}
+
+	return names, nil
 }
 
 // lookup holds what one list needs besides the cards: the id of the closed list, the user names of the members, the account of the token and the creator of each card.
 type lookup struct {
 	closed   string
+	labels   map[string]string
 	members  map[string]string
 	me       string
 	creators map[string]string
@@ -193,7 +236,12 @@ func (s *Store) lookups(ctx context.Context) (lookup, error) {
 		return lookup{}, err
 	}
 
-	got := lookup{closed: closed, members: members}
+	labels, err := s.labelNames(ctx)
+	if err != nil {
+		return lookup{}, err
+	}
+
+	got := lookup{closed: closed, members: members, labels: labels}
 	err = s.authors(ctx, &got)
 
 	return got, err
@@ -218,13 +266,10 @@ func (s *Store) authors(ctx context.Context, into *lookup) error {
 
 // item makes the row of a card: severity, hold and assignees from the card, and the association from the creator of the card.
 func (l lookup) item(one card, title string) model.Item {
-	labels := make([]string, len(one.Labels))
-	for index, tag := range one.Labels {
-		labels[index] = tag.Name
-	}
+	labels := labelsOf(one, l.labels)
 
 	return model.Item{
-		ID: idPrefix + one.ShortLink, Severity: severityOf(one.Labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.assignees(one),
+		ID: idPrefix + one.ShortLink, Severity: severityOf(labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.assignees(one),
 		Title: title, Labels: labels, Association: associationOf(l.creators[one.ShortLink], l.me),
 	}
 }
@@ -278,7 +323,7 @@ func (s *Store) memberNames(ctx context.Context) (map[string]string, error) {
 // self returns the id of the account that the token belongs to.
 func (s *Store) self(ctx context.Context) (string, error) {
 	var me member
-	if err := read(ctx, s.api, "/members/me", url.Values{"fields": {"id"}}, &me); err != nil {
+	if err := read(ctx, s.api, "/members/me", url.Values{paramFields: {"id"}}, &me); err != nil {
 		return "", err
 	}
 

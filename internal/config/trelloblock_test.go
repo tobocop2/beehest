@@ -31,7 +31,7 @@ func TestLoad_ATrelloProjectNeedsItsBlock(t *testing.T) {
 	_, problems := loadWith(t, cardRegistry(), call(`source = "/srv/repo", tracker = "cards", `+blockTail))
 
 	require.Len(t, problems, 1)
-	assert.Contains(t, problems[0].Error(), "the tracker `cards` needs the `cardbook` block. Write cardbook(board =..., closed_list = ..., key_file = ..., token_file = ...).")
+	assert.Contains(t, problems[0].Error(), "the tracker `cards` needs the `cardbook` block. Write cardbook(board = ..., closed_list = ..., key_file = ..., token_file = ...).")
 
 	project, problems := loadWith(t, cardRegistry(), call(`source = "/srv/repo", tracker = "cards", `+cardBlock+`, `+blockTail))
 

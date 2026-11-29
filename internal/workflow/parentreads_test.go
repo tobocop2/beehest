@@ -12,7 +12,7 @@ import (
 func TestCheckParentReads_NamesEachItemReadOfParent(t *testing.T) {
 	t.Parallel()
 
-	main := "load(\"lib.star\", \"up\")\ndef main(item):\n    item_read(of = \"parent\")\n    item_read(\"parent\", name = \"second\")\n    up()\n"
+	main := "load(\"//lib.star\", \"up\")\ndef main(item):\n    item_read(of = \"parent\")\n    item_read(\"parent\", name = \"second\")\n    up()\n"
 	lib := "def up():\n    return item_read(name = \"third\", of = \"parent\")\n"
 	file := folder(t, map[string]string{"workflow.star": main, "lib.star": lib}, "workflow.star")
 

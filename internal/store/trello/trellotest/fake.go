@@ -34,6 +34,8 @@ const (
 	basePath = "/1"
 	// defaultPage is the number of comment actions of one page, as the API serves.
 	defaultPage = 50
+	// secondsInMinute keeps the dates of the comments that the fake makes inside one minute.
+	secondsInMinute = 60
 )
 
 // Card is a card of the fake board. Creator is the id of the member that created it, or empty when no createCard action names it.
@@ -183,7 +185,7 @@ func (f *Fake) addComment(shortLink string, comment Comment) {
 	}
 
 	if comment.Date == "" {
-		comment.Date = fmt.Sprintf("2026-01-01T00:00:%02d.000Z", f.sequence%60)
+		comment.Date = fmt.Sprintf("2026-01-01T00:00:%02d.000Z", f.sequence%secondsInMinute)
 	}
 
 	if comment.Creator == "" {
@@ -258,6 +260,7 @@ func (f *Fake) routes() http.Handler {
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/cards", f.serve(f.boardCards))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/lists", f.serve(f.boardLists))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/members", f.serve(f.boardMembers))
+	mux.HandleFunc("GET "+basePath+"/boards/{id}/labels", f.serve(f.boardLabels))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/actions", f.serve(f.boardActions))
 	mux.HandleFunc("GET "+basePath+"/members/{id}", f.serve(f.member))
 
@@ -277,16 +280,17 @@ func (f *Fake) serve(next handler) http.HandlerFunc {
 
 		status, body := f.answer(r, next)
 
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
+		text, isText := body.(string)
+		if !isText {
+			encoded, err := json.Marshal(body)
+			if err != nil {
+				status, encoded = http.StatusInternalServerError, []byte(err.Error())
+			}
 
-		if text, isText := body.(string); isText {
-			_, _ = w.Write([]byte(text))
-
-			return
+			text = string(encoded)
 		}
 
-		_ = json.NewEncoder(w).Encode(body)
+		http.Error(w, text, status)
 	}
 }
 
