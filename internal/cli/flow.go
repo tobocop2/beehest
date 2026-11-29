@@ -343,8 +343,9 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 }
 
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
-// or when the project has the sandbox on and a step sets sandbox = None. The engine refuses the second case at the call too.
-func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, project config.Project, file string) error {
+// or when the project has the sandbox on and a step sets sandbox = None, or when its tracker has no parent link and the file reads a parent.
+// The engine refuses the second and third case at the call too.
+func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, file string) error {
 	var calls []workflow.Diagnostic
 
 	if !project.HasRepository() {
@@ -352,6 +353,7 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, project
 	}
 
 	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
+	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
 
 	if len(calls) == 0 {
 		return nil
@@ -388,7 +390,7 @@ func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project 
 		return file, err
 	}
 
-	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, project, file)
+	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, file)
 }
 
 // missingWorkflow is the refusal of a run that has no workflow file to start with.

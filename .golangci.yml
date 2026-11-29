@@ -123,7 +123,7 @@ linters:
             - pkg: go.dbos.dev/dbos-enterprise-go
               desc: the enterprise module opens an outgoing connection; never import it
         no-http-client:
-          files: ["!$test", "!**/internal/sandbox/proxy.go"]
+          files: ["!$test", "!**/internal/sandbox/proxy.go", "!**/internal/store/trello/**"]
           deny:
             - pkg: net/http
               desc: beehest's own code makes no HTTP calls; gh, bd and the agent CLIs do the network calls

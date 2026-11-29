@@ -7,7 +7,10 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 )
 
-var _ store.Reader = (*Store)(nil)
+var (
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
+)
 
 // Comments returns the comments of the item, oldest first, from bd comments. A marker line that a write added is dropped.
 // beads holds only the text of the owner, so each comment has AssociationOwner.

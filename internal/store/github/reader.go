@@ -9,7 +9,10 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 )
 
-var _ store.Reader = (*Store)(nil)
+var (
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
+)
 
 // Comments returns every comment of the issue, oldest first, with the association of its author. A marker line that a write added is dropped.
 // A comment that the answer gives no association counts as foreign.

@@ -7,12 +7,15 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // trackerReader reads the comments and the parents of the items of the tracker of a project. It opens the tracker for each call and closes it after, as trackerWriter does.
 type trackerReader struct {
 	projects map[string]config.Project
 	tracker  trackerBuilder
+	// withParents names the trackers that have a parent link. The refusal of a parent read offers them.
+	withParents []string
 }
 
 // open builds the tracker of the project and returns its reader. A tracker with no reader is an error that names it; the tracker is closed first.
@@ -54,7 +57,12 @@ func (t trackerReader) Parent(ctx context.Context, project, id string) (string, 
 		return "", err
 	}
 
-	parent, err := reader.Parent(ctx, id)
+	parents, ok := reader.(store.ParentReader)
+	if !ok {
+		return "", closeAfter(fmt.Errorf("%w: project %s uses the tracker %q, so item_read cannot read a parent. Remove the call, or use the %s tracker", model.ErrNoParentRead, project, t.projects[project].Tracker, workflow.QuotedNames(t.withParents)), reader)
+	}
+
+	parent, err := parents.Parent(ctx, id)
 
 	return parent, closeAfter(err, reader)
 }

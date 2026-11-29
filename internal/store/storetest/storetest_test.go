@@ -473,7 +473,7 @@ func TestFailedCommandMethods_CoverEveryMethodOfTheStoreInterfaces(t *testing.T)
 		ran[name] = true
 	}
 
-	declared, err := ifacetest.Methods([]string{"../tracker.go", "../writer.go"}, "Tracker", "Reader", "ClaimRows", "Writer")
+	declared, err := ifacetest.Methods([]string{"../tracker.go", "../writer.go"}, "Tracker", "Reader", "ParentReader", "ClaimRows", "Writer")
 	require.NoError(t, err)
 
 	for _, name := range declared {

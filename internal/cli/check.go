@@ -297,7 +297,17 @@ func (p projectCheck) run(stderr io.Writer, env map[string]string, file string) 
 	return found, &ExitError{Code: exitWorkflowProblems}
 }
 
-// refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on, and the gates that its sandbox refuses on this machine.
+// refusedParentReads lists the item_read calls that read a parent, when the tracker of the project has no parent link between its items.
+func refusedParentReads(checker workflow.Checker, registry config.Adapters, project config.Project, file string) []workflow.Diagnostic {
+	if !registry.TrackerHasNoParents(project.Tracker) {
+		return nil
+	}
+
+	return checker.CheckParentReads(file, project.Name, string(project.Tracker), registry.TrackersWithParents())
+}
+
+// refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on,
+// the gates that its sandbox refuses on this machine, and the parent reads of a tracker that has no parent link.
 func (p projectCheck) refusedCalls(found config.Project, file string) []workflow.Diagnostic {
 	var calls []workflow.Diagnostic
 
@@ -306,6 +316,7 @@ func (p projectCheck) refusedCalls(found config.Project, file string) []workflow
 	}
 
 	calls = append(calls, p.checker.CheckSandboxNone(file, p.project, found.RunSandboxMode())...)
+	calls = append(calls, refusedParentReads(p.checker, p.registry, found, file)...)
 
 	if reason := p.refusal.reason(found, true); reason != "" {
 		calls = append(calls, p.checker.CheckSandboxedGates(file, p.project, reason, p.refusal.reason(found, false) != "")...)
