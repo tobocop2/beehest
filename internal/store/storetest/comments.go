@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -40,6 +41,13 @@ func CheckComments(r Reporter, reader store.Reader, id string, seed CommentSeed)
 
 		return
 	}
+
+	checkRows(r, got)
+}
+
+// checkRows checks that the comments are the two seeded ones, oldest first, with no marker line.
+func checkRows(r Reporter, got []model.ItemComment) {
+	r.Helper()
 
 	for i, want := range []string{firstNote, secondNote} {
 		if got[i].Text != want {

@@ -240,6 +240,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 - A round item has no tracker issue, so `found` is false and the other values are empty, with no tracker read.
 - The read is a recorded step, so a replay returns what the first start read and does not read the tracker again.
 - The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both, and they write only owner text, so no row of theirs is foreign. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
+- A tracker with no parent link (Trello) serves comments only. With `of = "parent"` the call fails with an error that names the project and the tracker, and `beehest check workflow` reports each literal `of = "parent"` call first. A read of the item itself gives an empty `parent`.
 - A tracker with no reader fails the call with an error that names the tracker.
 - In a dry run an item has no comments and no parent.
 
