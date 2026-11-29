@@ -184,6 +184,8 @@ var rules = map[string]rule{
 	"internal/cli.Resuming.FailedRuns":            {Proof: "TestResumeFailed_AListThatCannotBeReadIsReportedInTheRealRunAndTheDryRun", Needle: "failedErr"},
 	"internal/cli.Forking.Fork":                   {Proof: "TestForkCommand_AForkThatTheClientCannotStartIsReportedAndNamesNoNewRun", Needle: "forkErr"},
 	"internal/cli.Resuming.ResumeRun":             {Exempt: doesWork},
+	"internal/cli.Rounding.OpenRound":             {Proof: "TestRoundContinue_ARoundThatCannotBeReadStopsBeforeTheRun", Needle: "roundErr"},
+	"internal/cli.Rounding.CloseRound":            {Exempt: doesWork},
 	"internal/cli.Steering.EngineRuns":            {Proof: "TestRun_AFailureToTellWhetherAnEngineRunsStopsTheCommand", Needle: "runningErr"},
 	"internal/cli.Steering.Engine":                {Proof: "TestStatus_AnEngineThatCannotBeReadFailsTheListInTextAndJSON", Needle: "engineErr"},
 	"internal/cli.Messaging.Send":                 {Proof: "TestSend_ReportsTheRefusalOfTheRunAndPrintsNoID", Needle: "err"},

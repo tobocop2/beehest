@@ -53,3 +53,14 @@ func TestRoundBase_ReturnsTheBaseOfARoundIdAndNothingForAnyOtherItem(t *testing.
 		assert.Equal(t, want.round, round, item)
 	}
 }
+
+func TestRoundItem_IsTheRoundIdWhoseBaseRoundBaseReadsBack(t *testing.T) {
+	t.Parallel()
+
+	item := model.RoundItem("integration/s1")
+	assert.Equal(t, "round/integration/s1", item)
+
+	base, round := model.RoundBase(item)
+	assert.True(t, round)
+	assert.Equal(t, "integration/s1", base)
+}
