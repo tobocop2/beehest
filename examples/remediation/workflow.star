@@ -496,11 +496,15 @@ def issue_number(id):
     return 0
 
 def stacked_on_open_parent(parent):
-    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round."""
+    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round.
+    Only a pull request that the owner wrote counts. The history lists every pull request that names the parent, and an open one of another account would turn the Closes line of the child into Addresses."""
     if parent.id == "":
         return False
 
     for pull in pr_history(name = "parent-history", item = parent.id).pulls:
+        if pull["foreign"]:
+            continue
+
         if pull["state"] == "OPEN":
             return True
 
