@@ -9,6 +9,16 @@ import (
 	"github.com/tobocop2/beehest/internal/store/jira/jiratest"
 )
 
+func TestComments_AnIssueThatDoesNotExistIsARefusal(t *testing.T) {
+	t.Parallel()
+
+	_, built := open(t)
+
+	_, err := built.Comments(t.Context(), "PROJ-9")
+
+	require.ErrorContains(t, err, "answered 404")
+}
+
 func TestComments_MoreThanTheCapOfPagesIsARefusal(t *testing.T) {
 	t.Parallel()
 

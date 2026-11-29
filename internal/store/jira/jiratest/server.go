@@ -88,6 +88,8 @@ func start(tb testing.TB, project string, document []byte) *Server {
 	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
 	if err := fake.loadRouter(document); err != nil {
 		tb.Fatalf("jiratest: %v", err)
+
+		return nil
 	}
 
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))

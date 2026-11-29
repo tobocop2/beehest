@@ -224,7 +224,7 @@ func TestFake_PagesAndFaultsFollowTheirSettings(t *testing.T) {
 	assert.Equal(t, "short", body)
 }
 
-// stubTB records what the fake asks of its test. Fatalf stops with a panic, as Fatalf stops a test.
+// stubTB records what the fake asks of its test. Fatalf records the text and returns, so the code under test must return after it.
 type stubTB struct {
 	testing.TB
 
@@ -237,12 +237,12 @@ func (*stubTB) Helper() {}
 
 func (s *stubTB) Cleanup(clean func()) { s.cleanups = append(s.cleanups, clean) }
 
-func (s *stubTB) Errorf(format string, args ...any) { s.errors = append(s.errors, fmt.Sprintf(format, args...)) }
+func (s *stubTB) Errorf(format string, args ...any) {
+	s.errors = append(s.errors, fmt.Sprintf(format, args...))
+}
 
 func (s *stubTB) Fatalf(format string, args ...any) {
 	s.fatal = fmt.Sprintf(format, args...)
-
-	panic(s.fatal)
 }
 
 func TestFake_ADocumentThatCannotBeReadStopsTheTest(t *testing.T) {
@@ -250,7 +250,7 @@ func TestFake_ADocumentThatCannotBeReadStopsTheTest(t *testing.T) {
 
 	stub := &stubTB{}
 
-	assert.Panics(t, func() { start(stub, project, []byte("{")) })
+	assert.Nil(t, start(stub, project, []byte("{")))
 	assert.Contains(t, stub.fatal, "read the document")
 }
 
@@ -289,7 +289,7 @@ func TestFake_ASearchSkipsEpicsAndIssuesWithoutTheLabel(t *testing.T) {
 	fake := NewServer(t, project)
 	fake.Add(Issue{Key: "PROJ-1", Summary: "epic", Type: "Epic", Labels: []string{"x"}})
 	fake.Add(Issue{Key: "PROJ-2", Summary: "plain"})
-	fake.Add(Issue{Key: "PROJ-3", Summary: "labelled", Labels: []string{"x"}})
+	fake.Add(Issue{Key: "PROJ-3", Summary: "labeled", Labels: []string{"x"}})
 
 	_, body := call(t, fake, "POST", "/rest/api/2/search/jql", `{"jql":"project = PROJ AND issuetype != Epic AND labels = \"x\"","maxResults":50}`)
 
