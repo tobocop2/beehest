@@ -8,7 +8,7 @@ project(
     # source = "~/work/your-repo",  # a git URL or an absolute path (a leading ~ expands); required when the project has no forge
     tracker = "github",        # "local" (default), "beads" or "github" (GitHub Issues); this chooses where work items live
     claims = "beads",          # "local" (default) or "beads"; this chooses where the claim leases live
-    forge = "github",          # "github", or leave the argument out for a project with no forge
+    forge = "github",          # "github", "forgejo" or "gitea" (the last two need a forgejo(url = ...) block and a writer), or leave the argument out for a project with no forge
     beads = beads(prefix = "proj"),  # the beads block: the id prefix of the beads database; required when tracker or claims is "beads", and refused otherwise
     base_branch = "main",
     gate = "make check",       # the same command that your CI runs

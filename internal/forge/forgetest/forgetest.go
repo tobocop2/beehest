@@ -146,6 +146,17 @@ type Fixture struct {
 	CIWrite model.CIWrite
 	// Reviewed are the logins of the reviews of Pull, in order. The typed read lists them before Asked. A fake has none, because its view shows no review.
 	Reviewed []string
+	// Approver is the login of the one approving review of Pull. Empty means Author, as the fakes have it. A real instance refuses an approval by the author.
+	Approver string
+}
+
+// approver is the login of the one approving review of the pull request of the Fixture.
+func (fx Fixture) approver() string {
+	if fx.Approver == "" {
+		return fx.Author
+	}
+
+	return fx.Approver
 }
 
 // Fake is the Fixture of the fakes: pull request 7 and the constants of this package.
@@ -283,7 +294,7 @@ func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
 
 	reviews, err := target.Reviews(ctx, fx.Pull)
 	c.noError(err, "Reviews")
-	c.equal(pick(reviews, func(v model.Review) string { return v.User.Login + " " + string(v.State) }), []string{fx.Author + " APPROVED"}, "reviews")
+	c.equal(pick(reviews, func(v model.Review) string { return v.User.Login + " " + string(v.State) }), []string{fx.approver() + " APPROVED"}, "reviews")
 
 	body, err := target.PRBody(ctx, fx.Pull)
 	c.noError(err, "PRBody")
@@ -297,6 +308,8 @@ func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
 	checkConversation(c, target, fx)
 	checkBranches(c, target, fx)
 	checkStanding(c, target, fx)
+	// The writes come last: on a real instance they change the pull request that the reads above check.
+	checkWrites(c, target, fx)
 }
 
 // SevenFacts is the typed read that every fake serves for pull request 7.
@@ -482,8 +495,6 @@ func checkConversation(c check, target forge.Forge, fx Fixture) {
 	found, err := target.Search(ctx, model.SearchRequest{Kind: model.SearchPulls, Involves: fx.SearchUser, Since: fx.SearchSince, Limit: pageSize})
 	c.noError(err, "Search")
 	c.contains(found, fx.Pull, "searched numbers")
-
-	checkWrites(c, target, fx)
 }
 
 func checkWrites(c check, target forge.Forge, fx Fixture) {

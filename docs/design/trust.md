@@ -180,8 +180,10 @@ Each adapter maps these methods to its forge. A forge that cannot do one returns
 | Read the protection | rules for the branch | approval rules and status checks | branch protection |
 | Login | `gh api user` | `GET /user` | `GET /user` |
 | Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `unknown` |
+| Merge at a given head | `--match-head-commit` | merge with the head SHA | `POST pulls/{n}/merge` with `head_commit_id`. A moved head gives 409 and merges nothing. |
+| Queued merge | merge queue | merge train | not available |
 
-The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds.
+The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds. The Forgejo backend is `internal/forge/forgejo`, and [forge.md](forge.md) describes it. A Forgejo queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge, so the backend has no queued merge and a stack merge refuses. The `writer` token sends `Authorization: token <t>`, and the push uses the same credential helper as on GitHub.
 
 ## Merge queue
 
