@@ -13,7 +13,7 @@ func TestServe_AnAnswerThatIsNotJSONIsAServerError(t *testing.T) {
 	t.Parallel()
 
 	fake := New(t)
-	request := httptest.NewRequest(http.MethodGet, basePath+"/cards/x", http.NoBody)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, basePath+"/cards/x", http.NoBody)
 	request.Header.Set("Authorization", fmt.Sprintf(`OAuth oauth_consumer_key=%q, oauth_token=%q`, Key, Token))
 
 	recorded := httptest.NewRecorder()

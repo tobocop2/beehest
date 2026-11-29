@@ -223,7 +223,7 @@ func TestFake_RefusesACallWithNoKeyAndAnswersFailureWhenToldTo(t *testing.T) {
 
 	status, body := send(t, fake, http.MethodGet, "/cards/abc12345", nil, true)
 	assert.Equal(t, http.StatusServiceUnavailable, status)
-	assert.Equal(t, "failed", body)
+	assert.Equal(t, "failed", strings.TrimSpace(body))
 
 	fake.Fail(0)
 
@@ -256,8 +256,8 @@ func TestFake_ServesTheRoutesAndAnswersAMissingThingWith404Or400(t *testing.T) {
 		{"another account", http.MethodGet, "/members/someone", nil, http.StatusNotFound},
 		{"a field that a member lacks", http.MethodGet, "/members/me", url.Values{"fields": {"nothing"}}, http.StatusOK},
 		{"the actions of a board with a wrong filter", http.MethodGet, "/boards/b1/actions", url.Values{"filter": {"all"}}, http.StatusBadRequest},
-		{"the comments of a card", http.MethodGet, "/cards/abc12345/actions", url.Values{"filter": {"commentCard"}}, http.StatusOK},
-		{"the comments of a card that is not there", http.MethodGet, "/cards/zzz/actions", url.Values{"filter": {"commentCard"}}, http.StatusNotFound},
+		{"the comments of a card", http.MethodGet, "/cards/abc12345/actions", url.Values{"filter": {"commentCard"}, "page": {"0"}}, http.StatusOK},
+		{"the comments of a card that is not there", http.MethodGet, "/cards/zzz/actions", url.Values{"filter": {"commentCard"}, "page": {"0"}}, http.StatusNotFound},
 		{"a comment", http.MethodPost, "/cards/abc12345/actions/comments", url.Values{"text": {"hello"}}, http.StatusOK},
 		{"a comment with no text", http.MethodPost, "/cards/abc12345/actions/comments", nil, http.StatusBadRequest},
 		{"a comment on a card that is not there", http.MethodPost, "/cards/zzz/actions/comments", url.Values{"text": {"x"}}, http.StatusNotFound},

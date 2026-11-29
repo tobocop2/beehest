@@ -156,6 +156,7 @@ func TestItemList_AFailedLookupIsAnError(t *testing.T) {
 	}{
 		{"the lists", http.MethodGet, "/boards/b1/lists", "HTTP 500"},
 		{"the members", http.MethodGet, "/boards/b1/members", "HTTP 500"},
+		{"the labels", http.MethodGet, "/boards/b1/labels", "HTTP 500"},
 		{"the account of the token", http.MethodGet, "/members", "HTTP 500"},
 		{"the createCard actions", http.MethodGet, "/boards/b1/actions", "HTTP 500"},
 		{"the cards", http.MethodGet, "/boards/b1/cards", "HTTP 500"},
@@ -199,7 +200,7 @@ func TestItemList_APageOfCreateCardActionsThatNeverEndsIsARefusal(t *testing.T) 
 func TestItemList_AnAccountWithNoIdIsARefusal(t *testing.T) {
 	t.Parallel()
 
-	got, err := trello.New(trellotest.Block(), trellotest.Load, trello.Options{Doer: answers{"/members/me": "{}", "/boards/b1/lists": `[{"id":"l","name":"Done"}]`, "/boards/b1/members": "[]"}, BaseURL: "https://stub.invalid/1"})
+	got, err := trello.New(trellotest.Block(), trellotest.Load, trello.Options{Doer: answers{"/members/me": "{}", "/boards/b1/lists": `[{"id":"l","name":"Done"}]`, "/boards/b1/members": "[]", "/boards/b1/labels": "[]"}, BaseURL: "https://stub.invalid/1"})
 	require.NoError(t, err)
 
 	_, err = got.ItemList(t.Context(), "")
@@ -265,4 +266,44 @@ func TestBlock_NamesTheFourKeysOfTheProjectFile(t *testing.T) {
 	assert.Equal(t, "trello", block.Name)
 	assert.Equal(t, []string{"board", "closed_list", "key_file", "token_file"}, keysOf(block.Args))
 	assert.Equal(t, "trello", string(trello.Tracker))
+}
+
+func TestItemList_ABoardWithAFullAnswerOfLabelsIsARefusal(t *testing.T) {
+	t.Parallel()
+
+	many := make([]string, 1000)
+	for index := range many {
+		many[index] = "label" + strconv.Itoa(index)
+	}
+
+	fake := trellotest.New(t)
+	fake.AddCard(trellotest.Card{ShortLink: "abc12345", Name: "card", Labels: many, Creator: trellotest.Me})
+
+	_, err := open(t, fake).ItemList(t.Context(), "")
+
+	require.ErrorContains(t, err, "labels or more")
+}
+
+func TestItemList_ALabelWithNoNameIsNotACardLabel(t *testing.T) {
+	t.Parallel()
+
+	fake := trellotest.New(t)
+	fake.AddCard(trellotest.Card{ShortLink: "abc12345", Name: "card", Labels: []string{"", "bug"}, Creator: trellotest.Me})
+
+	items, err := open(t, fake).ItemList(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+
+	assert.Equal(t, []string{"bug"}, items[0].Labels)
+}
+
+func TestItem_AFailedLabelLookupIsAnError(t *testing.T) {
+	t.Parallel()
+
+	fake := board(t)
+	fake.FailRoute(http.MethodGet, "/boards/b1/labels", http.StatusInternalServerError)
+
+	_, err := open(t, fake).Item(t.Context(), first)
+
+	require.ErrorContains(t, err, "HTTP 500")
 }

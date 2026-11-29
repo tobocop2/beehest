@@ -16,40 +16,42 @@ func (*Store) Create(context.Context, string, store.NewItem) (string, bool, erro
 
 // SetStatus moves a card to the closed list of the project. It sends nothing when the card is in that list. A card has no open state or hold state in Trello, so those refuse.
 func (s *Store) SetStatus(ctx context.Context, id string, status store.Status) error {
-	if status != store.StatusClosed {
-		return store.Refuse("REFUSE: a Trello card has no %s state. beehest only closes a card, by a move to the list %q", status, s.closedList)
-	}
-
-	link, err := shortLink(id)
+	link, listID, err := s.closeTarget(ctx, id, status)
 	if err != nil {
 		return err
 	}
 
-	listID, err := s.closedListID(ctx)
-	if err != nil {
+	there, err := s.isIn(ctx, link, listID)
+	if err != nil || there {
 		return err
-	}
-
-	now, err := s.listOf(ctx, link)
-	if err != nil {
-		return err
-	}
-
-	if now == listID {
-		return nil
 	}
 
 	return s.api.put(ctx, "/cards/"+link, url.Values{"idList": {listID}})
 }
 
-// listOf returns the id of the list that holds the card.
-func (s *Store) listOf(ctx context.Context, link string) (string, error) {
-	var now card
-	if err := read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"idList"}}, &now); err != nil {
-		return "", err
+// closeTarget checks that the status is closed and returns the short link of the card and the id of the closed list.
+func (s *Store) closeTarget(ctx context.Context, id string, status store.Status) (link, listID string, err error) {
+	if status != store.StatusClosed {
+		return "", "", store.Refuse("REFUSE: a Trello card has no %s state. beehest only closes a card, by a move to the list %q", status, s.closedList)
 	}
 
-	return now.IDList, nil
+	if link, err = shortLink(id); err != nil {
+		return "", "", err
+	}
+
+	listID, err = s.closedListID(ctx)
+
+	return link, listID, err
+}
+
+// isIn says whether the list holds the card.
+func (s *Store) isIn(ctx context.Context, link, listID string) (bool, error) {
+	var now card
+	if err := read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"idList"}}, &now); err != nil {
+		return false, err
+	}
+
+	return now.IDList == listID, nil
 }
 
 // list is a list of the board.

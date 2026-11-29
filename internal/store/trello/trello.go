@@ -109,12 +109,7 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 		return nil, err
 	}
 
-	var found card
-	if err = read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"shortLink,name,desc,idLabels"}}, &found); err != nil {
-		return nil, err
-	}
-
-	names, err := s.labelNames(ctx)
+	found, names, err := s.labeledCard(ctx, link)
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +120,18 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 	}
 
 	return map[string]string{"id": idPrefix + link, "title": title, "body": found.Desc, "severity": string(severityOf(labelsOf(found, names)))}, nil
+}
+
+// labeledCard reads a card and the names of the labels of the board.
+func (s *Store) labeledCard(ctx context.Context, link string) (card, map[string]string, error) {
+	var found card
+	if err := read(ctx, s.api, "/cards/"+link, url.Values{paramFields: {"shortLink,name,desc,idLabels"}}, &found); err != nil {
+		return card{}, nil, err
+	}
+
+	names, err := s.labelNames(ctx)
+
+	return found, names, err
 }
 
 // severityOf gives the first label that names a severity, or P? when none does.

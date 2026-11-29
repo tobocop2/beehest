@@ -180,15 +180,6 @@ func (f *Fake) boardActions(r *http.Request) (int, any) {
 		return http.StatusBadRequest, "invalid value for filter"
 	}
 
-	rows := []map[string]any{}
-
-	for _, card := range f.cards {
-		if card.Creator != "" {
-			rows = append(rows, map[string]any{"id": "c-" + card.ShortLink, keyType: createCard, "idMemberCreator": card.Creator, "date": "2026-01-01T00:00:00.000Z",
-				"data": map[string]any{"card": map[string]any{"shortLink": card.ShortLink}}})
-		}
-	}
-
 	size, sized := number(query, "limit")
 	page, paged := number(query, "page")
 
@@ -196,7 +187,23 @@ func (f *Fake) boardActions(r *http.Request) (int, any) {
 		return http.StatusBadRequest, "invalid value for limit or page"
 	}
 
-	return http.StatusOK, window(f, rows, page, size)
+	return http.StatusOK, window(f, f.createActions(), page, size)
+}
+
+// createActions makes the createCard action of each card that has a creator.
+func (f *Fake) createActions() []map[string]any {
+	rows := []map[string]any{}
+
+	for _, card := range f.cards {
+		if card.Creator != "" {
+			rows = append(rows, map[string]any{
+				"id": "c-" + card.ShortLink, keyType: createCard, "idMemberCreator": card.Creator, "date": "2026-01-01T00:00:00.000Z",
+				"data": map[string]any{"card": map[string]any{"shortLink": card.ShortLink}},
+			})
+		}
+	}
+
+	return rows
 }
 
 func (f *Fake) cardActions(r *http.Request) (int, any) {
