@@ -158,7 +158,7 @@ def _land_union(st, u, g):
     """Merges the members of a green union in one merge call. A refused member is rejected and the members after it come back to be gated again.
     A base that moved, or a member that the forge cannot settle, stops the batch."""
     st["merges"] += 1
-    out = _merge(st, "%s.merge#%d" % (st["name"], st["merges"]), u.included, g)
+    out = _merge(st, u.included, g)
     st["tip"] = out.tip
     for item in out.merged:
         st["merged"].append(item)
@@ -171,10 +171,11 @@ def _land_union(st, u, g):
         _stop(st, out.deferred[0].reason)
     return [[m for m in u.included if m.item in out.rest]]
 
-def _merge(st, name, members, g):
-    """The one merge call of the library: the members, the gate of their union, and the base, the repository and the guards that batch_merge was given."""
+def _merge(st, members, g, red = None):
+    """The one merge call of the library: the members, the gate of their union, and the base, the repository and the guards that batch_merge was given.
+    With red, the red member that a gate judged alone, the call posts its failure and merges nothing."""
     return merge(
-        name = name,
+        name = "%s.red-%s" % (st["name"], red.item) if red else "%s.merge#%d" % (st["name"], st["merges"]),
         members = members,
         base = st["base"],
         repo = st["repo"],
@@ -188,7 +189,7 @@ def _post_red(st, m, g):
     """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
     A gate with no failed step judged no code red, so it posts nothing."""
     if "fail" in [s["status"] for s in g.steps]:
-        _merge(st, "%s.red-%s" % (st["name"], m.item), [m], g)
+        _merge(st, [m], g, red = m)
 
 def _step(st, members):
     """Gates one set and lands it, or splits it in halves when the gate is red. Returns the sets to land next, in order."""

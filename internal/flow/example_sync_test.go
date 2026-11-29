@@ -134,11 +134,7 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if len(request.Run) > 2 && request.Run[0] == "git" && request.Run[1] == "checkout" {
-			if request.Item == testItem {
-				rig.folder.sync()
-			}
-
-			return checkoutInRound(t, rig, request.Run[1:]), nil
+			return checkoutInRound(t, rig, request), nil
 		}
 
 		return previous(request)
@@ -180,9 +176,16 @@ func (s *syncScript) answer(land bool) CommandOutput {
 	return CommandOutput{Stdout: line + "\n", RC: s.rc}
 }
 
-// checkoutInRound runs git with the words in the folder of the round, as the command step of the round does.
-func checkoutInRound(t *testing.T, rig *roundRig, words []string) CommandOutput {
+// checkoutInRound runs the git checkout of the request in the folder of the round, as the command step of the round does. A checkout of the round item
+// puts the folder at a sync head, which the next gate of the round judges.
+func checkoutInRound(t *testing.T, rig *roundRig, request CommandRequest) CommandOutput {
 	t.Helper()
+
+	if request.Item == testItem {
+		rig.folder.sync()
+	}
+
+	words := request.Run[1:]
 
 	dir, err := rig.h.trees.per(t.Context(), testItem)
 	require.NoError(t, err)
