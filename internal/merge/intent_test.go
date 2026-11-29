@@ -218,8 +218,8 @@ func replayRefuses(t *testing.T, over map[string]any, arm func(*world)) merge.Re
 func TestRun_AnIntentDoesNotSkipTheReviewsTheFileListOrTheAuthors(t *testing.T) {
 	t.Parallel()
 
-	line, path, text := 3, "a.go", "fix this"
-	thread := model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: &text}}
+	line, path := 3, "a.go"
+	thread := model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, URL: "https://x/c/1"}}
 
 	for name, one := range map[string]struct {
 		over map[string]any

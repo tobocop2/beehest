@@ -21,7 +21,7 @@ const (
 		"author{login} state commit{oid}}}}}}"
 	threadsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){reviewThreads(first:100){totalCount nodes{isResolved path line " +
-		"comments(first:1){nodes{author{login} body}}}}}}}"
+		"comments(first:1){nodes{author{login} url}}}}}}}"
 	stackQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){stack{id}}}}"
 	stackNumberQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
