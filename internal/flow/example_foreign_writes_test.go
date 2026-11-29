@@ -263,7 +263,7 @@ func auditedWriteSites() []auditedWrite {
 	}
 }
 
-// writeSites reads a Starlark file and lists each call of a writer as `function.writer(name)`, with the start of the literal name of the step. A writer that the file
+// writeSites reads a Starlark file and lists each call of a writer as `function.writer(name)`, with the start of the literal name of the step. A name that a load binds to a writer counts as that writer. A writer that the file
 // names in any other place than a call (an alias, a list, a return value) is listed as `function.alias writer`, because the count of calls then misses its calls.
 func writeSites(t *testing.T, path string) []string {
 	t.Helper()
@@ -275,18 +275,48 @@ func writeSites(t *testing.T, path string) []string {
 	require.NoError(t, err)
 
 	sites := []string{}
+	aliases := loadedWriters(parsed)
 
 	for _, stmt := range parsed.Stmts {
 		if _, isLoad := stmt.(*syntax.LoadStmt); !isLoad {
-			sites = append(sites, statementSites(stmt)...)
+			sites = append(sites, statementSites(stmt, aliases)...)
 		}
 	}
 
 	return sites
 }
 
-// statementSites lists the writers of one top-level statement. The name of a function is no use of its own writer, so the def of hold_item lists nothing for its name.
-func statementSites(stmt syntax.Stmt) []string {
+// loadedWriters maps each local name that a top-level load binds to a writer onto the name of that writer in its module. A load of a name that is no writer binds nothing here.
+func loadedWriters(file *syntax.File) map[string]string {
+	aliases := map[string]string{}
+
+	for _, stmt := range file.Stmts {
+		load, isLoad := stmt.(*syntax.LoadStmt)
+		if !isLoad {
+			continue
+		}
+
+		for i, from := range load.From {
+			if slices.Contains(writerCalls, from.Name) {
+				aliases[load.To[i].Name] = from.Name
+			}
+		}
+	}
+
+	return aliases
+}
+
+// writerNamed is the writer that a name stands for in the file: a load alias of a writer, or the name of a writer.
+func writerNamed(name string, aliases map[string]string) (string, bool) {
+	if writer, isAlias := aliases[name]; isAlias {
+		return writer, true
+	}
+
+	return name, slices.Contains(writerCalls, name)
+}
+
+// statementSites lists the writers of one top-level statement, with the load aliases of the file counted as their writers. The name of a function is no use of its own writer, so the def of hold_item lists nothing for its name.
+func statementSites(stmt syntax.Stmt, aliases map[string]string) []string {
 	owner, skip := "top level", (*syntax.Ident)(nil)
 	if def, isDef := stmt.(*syntax.DefStmt); isDef {
 		owner, skip = def.Name.Name, def.Name
@@ -301,17 +331,21 @@ func statementSites(stmt syntax.Stmt) []string {
 			return true
 		}
 
-		if fn, isName := call.Fn.(*syntax.Ident); isName && slices.Contains(writerCalls, fn.Name) {
-			called[fn] = true
-			sites = append(sites, owner+"."+fn.Name+"("+stepNameOf(call)+")")
+		if fn, isName := call.Fn.(*syntax.Ident); isName {
+			if writer, isWriter := writerNamed(fn.Name, aliases); isWriter {
+				called[fn] = true
+				sites = append(sites, owner+"."+writer+"("+stepNameOf(call)+")")
+			}
 		}
 
 		return true
 	})
 
 	syntax.Walk(stmt, func(node syntax.Node) bool {
-		if name, isName := node.(*syntax.Ident); isName && name != skip && !called[name] && slices.Contains(writerCalls, name.Name) {
-			sites = append(sites, owner+".alias "+name.Name)
+		if name, isName := node.(*syntax.Ident); isName && name != skip && !called[name] {
+			if writer, isWriter := writerNamed(name.Name, aliases); isWriter {
+				sites = append(sites, owner+".alias "+writer)
+			}
 		}
 
 		return true
@@ -374,6 +408,94 @@ func TestExampleForeign_ANameOfAWriterThatIsNoCallIsListedAsAnAlias(t *testing.T
 	file := writeFlow(t, "def main(item):\n    say = item_comment\n    say(name = \"x\", id = item.id, key = \"k\", text = \"t\")\n    item_comment(name = \"y\" + item.id, id = item.id, key = \"k\", text = \"t\")\n")
 
 	assert.ElementsMatch(t, []string{"main.alias item_comment", "main.item_comment(y)"}, writeSites(t, file), "the alias is listed, and a call is listed with the start of its name")
+}
+
+// loadAliasForms are the two forms of the name of a step that the audit lists.
+var loadAliasForms = map[string]string{
+	"literal_name": `"x"`,
+	"sum_name":     `"x-" + item.id`,
+}
+
+func TestExampleForeign_ACallThroughALoadAliasListsTheSitesOfTheDirectCall(t *testing.T) {
+	t.Parallel()
+
+	for _, writer := range writerCalls {
+		for formName, form := range loadAliasForms {
+			t.Run(writer+"/"+formName, func(t *testing.T) {
+				t.Parallel()
+
+				direct := "def main(item):\n    " + writer + "(name = " + form + ", id = item.id, text = \"t\")\n"
+				aliased := "load(\"@beehest//w.star\", second = \"" + writer + "\")\ndef main(item):\n    second(name = " + form + ", id = item.id, text = \"t\")\n"
+
+				want := writeSites(t, writeFlow(t, direct))
+				require.NotEmpty(t, want, "the direct call lists a site")
+				assert.ElementsMatch(t, want, writeSites(t, writeFlow(t, aliased)), "the name that a load binds to a writer counts as the writer")
+			})
+		}
+	}
+}
+
+func TestExampleForeign_AnEqualsAliasOfALoadAliasIsListedAsAnAliasOfTheWriter(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", hold = \"hold_item\")\ndef main(item):\n    say = hold\n    say(name = \"x\", id = item.id, text = \"t\")\n")
+
+	assert.Equal(t, []string{"main.alias hold_item"}, writeSites(t, file))
+}
+
+func TestExampleForeign_ALoadAliasInAListIsListedAsAnAliasOfTheWriter(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", hold = \"hold_item\")\ndef main(item):\n    for w in [hold]:\n        w(name = \"x\", id = item.id, text = \"t\")\n")
+
+	assert.Equal(t, []string{"main.alias hold_item"}, writeSites(t, file))
+}
+
+func TestExampleForeign_ALoadAliasCallAddedToTheExampleAddsOneSite(t *testing.T) {
+	t.Parallel()
+
+	_, example := exampleRig(t, func(int) string { return "approve" })
+	text, err := os.ReadFile(filepath.Clean(example))
+	require.NoError(t, err)
+
+	added := string(text) + "\nload(\"@beehest//hold.star\", second = \"hold_item\")\n\ndef _mutation(item):\n    second(name = \"m-\" + item.id, id = item.id, text = \"t\")\n"
+
+	got := writeSites(t, writeFlow(t, added))
+
+	assert.Len(t, got, len(writeSites(t, example))+1, "the call through the alias is one new site")
+	assert.Contains(t, got, "_mutation.hold_item(m-)")
+}
+
+func TestExampleForeign_ALoadOfAWriterByItsOwnNameListsOneCall(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", \"hold_item\")\ndef main(item):\n    hold_item(name = \"x\", id = item.id, text = \"t\")\n")
+
+	assert.Equal(t, []string{"main.hold_item(x)"}, writeSites(t, file))
+}
+
+func TestExampleForeign_ALoadAliasThatNoCodeUsesListsNothing(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", hold = \"hold_item\")\ndef main(item):\n    pass\n")
+
+	assert.Empty(t, writeSites(t, file))
+}
+
+func TestExampleForeign_ALoadAliasOfANameThatIsNoWriterListsNothing(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"batch_merge\")\ndef main(item):\n    other(name = \"x\")\n")
+
+	assert.Empty(t, writeSites(t, file))
+}
+
+func TestExampleForeign_ALoadOfANonWriterUnderTheNameOfAWriterStillListsTheBuiltin(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "load(\"@beehest//w.star\", item_comment = \"other\")\ndef main(item):\n    item_comment(name = \"x\", id = item.id, key = \"k\", text = \"t\")\n")
+
+	assert.Equal(t, []string{"main.item_comment(x)"}, writeSites(t, file))
 }
 
 // resumedForeignExample starts the approval scenario of a foreign item in the example and stops the engine while the plan agent holds, which is after the lane judged the item.
