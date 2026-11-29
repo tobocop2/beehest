@@ -188,8 +188,7 @@ func TestRealSlurm(t *testing.T) {
 		}, time.Minute, time.Second, "the job did not start")
 
 		require.NoError(t, cluster.host.Cancel(t.Context(), id))
-		record := cluster.accounted(t, id)
-		assert.True(t, strings.HasPrefix(record, "CANCELLED"), "sacct reads %q", record)
+		assert.Equal(t, model.JobCanceled, cluster.waitFinal(t, id), "the state that the adapter reads from sacct")
 		assert.Empty(t, cluster.remote(t.Context(), "squeue -h -j "+number(id)+" -o %T"))
 
 		proof, err := cluster.host.LostProof(t.Context(), id)

@@ -28,6 +28,8 @@ fi
 # stop ends the test run and removes the container with its volumes. It runs on every exit.
 stop() {
 	trap - EXIT
+	# make and timeout each send the signal again. A second signal must not end the cleanup.
+	trap '' HUP INT TERM
 	if [ -n "$testpid" ]; then
 		kill "$testpid" 2>/dev/null || true
 	fi
