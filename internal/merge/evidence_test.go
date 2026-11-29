@@ -1,6 +1,7 @@
 package merge_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -47,7 +48,7 @@ func (e *evidenceWorld) CommitTree(_ context.Context, commit string) (string, er
 
 	tree, found := e.treeOf[commit]
 	if !found || e.fails["CommitTree"] {
-		return "", fmt.Errorf("CommitTree: %w", errDown)
+		return "", fmt.Errorf("CommitTree: %w", cmp.Or(e.down, errDown))
 	}
 
 	return tree, nil
@@ -57,7 +58,7 @@ func (e *evidenceWorld) TreeBlobs(_ context.Context, tree string) (map[string]st
 	e.calls = append(e.calls, "TreeBlobs "+tree)
 
 	if e.listFail == tree {
-		return nil, fmt.Errorf("TreeBlobs: %w", errDown)
+		return nil, fmt.Errorf("TreeBlobs: %w", cmp.Or(e.down, errDown))
 	}
 
 	return e.blobs[tree], nil
@@ -94,7 +95,7 @@ func TestTree_ABaseTipWithTheGatedTreePasses(t *testing.T) {
 	assert.Contains(t, result.Lines, "tree: main tip "+tipSHA+" holds the gated tree "+gatedTree)
 }
 
-func TestTree_ADifferentTreeStopsTheRunAndListsTheDifferingPaths(t *testing.T) {
+func TestTree_ADifferentTreeStopsTheRunAndCountsTheDifferingPaths(t *testing.T) {
 	t.Parallel()
 
 	e := newEvidence(t)
@@ -109,8 +110,8 @@ func TestTree_ADifferentTreeStopsTheRunAndListsTheDifferingPaths(t *testing.T) {
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, []string{"MergePR 5 " + sha}, e.writes, "the merge happened before the check, so the lines still say it")
 	assert.Contains(t, all(result), "MERGED #5 at "+sha)
-	assert.Equal(t, "STOP: main tip "+tipSHA+" holds tree "+otherTree+", and the gated tree is "+gatedTree+". 3 paths differ:", result.Lines[len(result.Lines)-4])
-	assert.Equal(t, []string{"        changed.go", "        extra.go", "        gone.go"}, result.Lines[len(result.Lines)-3:])
+	assert.Equal(t, []string{"STOP: main tip " + tipSHA + " holds tree " + otherTree + ", and the gated tree is " + gatedTree + ". 3 paths differ."}, result.Refusal, "the refusal counts the paths")
+	assert.Equal(t, []string{"        changed.go", "        extra.go", "        gone.go"}, result.Lines[len(result.Lines)-4:len(result.Lines)-1], "the paths are in the lines of the run record, before the refusal")
 }
 
 func TestTree_ADifferentTreeStillStopsWhenThePathsCannotBeListed(t *testing.T) {

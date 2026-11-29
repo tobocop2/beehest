@@ -40,7 +40,7 @@ type Logs interface {
 }
 
 // tipTree compares the tree of the base tip after the merge with the tree that was gated. An equal tree passes.
-// A different tree stops the run and lists the paths that differ. A request with no gated tree asks for no proof.
+// A different tree stops the run and counts the paths that differ. A request with no gated tree asks for no proof.
 // The merge already happened, so a stop here leaves the lines of the merge in front of it.
 func (a *attempt) tipTree(tip string) *refusal {
 	if a.req.GatedTree == "" {
@@ -80,7 +80,7 @@ func (a *attempt) noTrees(forgeReads bool) *refusal {
 	return stopped("cannot read the tip of " + a.req.Base + " after the merge, so its tree cannot be compared with the gated tree")
 }
 
-// mismatch is the stop for a base tip whose tree is not the gated tree. It lists the paths that differ.
+// mismatch is the stop for a base tip whose tree is not the gated tree. It counts the paths that differ and keeps the paths in the detail, because the pusher chose them.
 func (a *attempt) mismatch(trees Trees, tip, tree string) *refusal {
 	head := fmt.Sprintf("%s tip %s holds tree %s, and the gated tree is %s.", a.req.Base, tip, tree, a.req.GatedTree)
 
@@ -89,12 +89,12 @@ func (a *attempt) mismatch(trees Trees, tip, tree string) *refusal {
 		return stopped(head, indent+"The trees differ, and the paths that differ could not be listed.").detailed(err.Error())
 	}
 
-	lines := []string{fmt.Sprintf("STOP: %s %d paths differ:", head, len(paths))}
+	stop := stopped(fmt.Sprintf("%s %d paths differ.", head, len(paths)))
 	for _, path := range paths {
-		lines = append(lines, indent+path)
+		stop.detailed(indent + path)
 	}
 
-	return &refusal{stop: Refused, reason: TreeProof, lines: lines}
+	return stop
 }
 
 func stopped(lines ...string) *refusal {

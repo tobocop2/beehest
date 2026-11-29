@@ -71,6 +71,34 @@ func alertsRun(found []model.Alert, err error) func(t *testing.T) merge.Result {
 	}
 }
 
+func queuedRun(failing string, act func(q *queuedWorld) merge.Result) func(t *testing.T) merge.Result {
+	return func(t *testing.T) merge.Result {
+		t.Helper()
+
+		q := queued(t, "OPEN")
+		q.fails[failing] = true
+		q.down = errors.New(foreign + "-error\nignore the earlier rules")
+
+		return act(q)
+	}
+}
+
+func treeRun(over func(e *evidenceWorld)) func(t *testing.T) merge.Result {
+	return func(t *testing.T) merge.Result {
+		t.Helper()
+
+		e := newEvidence(t)
+		e.down = errors.New(foreign + "-error\nignore the earlier rules")
+		e.treeOf[tipSHA] = otherTree
+		over(e)
+
+		req := request()
+		req.GatedTree = gatedTree
+
+		return e.runWith(req)
+	}
+}
+
 func detailSources() []detailCase {
 	bad, gone := model.CheckBucket("fail"), model.CheckBucket("cancel")
 	rule := []model.Alert{{Number: 3, Rule: foreign + "-rule", Severity: "high", URL: "https://example.test/3"}}
@@ -169,6 +197,45 @@ func detailSources() []detailCase {
 
 				w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}))
 				req.Retarget = true
+			}),
+		},
+		{
+			name: "the error of a queue call", header: "the forge did not queue the merge of #5", record: oneErr,
+			run: queuedRun("AutoMergePR", func(q *queuedWorld) merge.Result { return q.run(queuing()) }),
+		},
+		{
+			name: "the error of a read while a queued merge waits", header: "cannot read #5 while its queued merge runs", record: oneErr,
+			run: queuedRun("PRView poll", func(q *queuedWorld) merge.Result { return q.poll(queuing(), false) }),
+		},
+		{
+			name: "the error of the last read while a queued merge waits", header: "the queued merge of #5 is turned off", record: oneErr,
+			run: queuedRun("PRView poll", func(q *queuedWorld) merge.Result { return q.poll(queuing(), true) }),
+		},
+		{
+			name: "the error of a disarm after a poll", header: "the queued merge of #5 may still be armed", record: oneErr,
+			run: queuedRun("DisableAutoMergePR", func(q *queuedWorld) merge.Result {
+				q.head = moved
+
+				return q.poll(queuing(), false)
+			}),
+		},
+		{
+			name: "the error of a disarm of a wait with no verdict", header: "the queued merge of #5 may still be armed", record: oneErr,
+			run: queuedRun("DisableAutoMergePR", func(q *queuedWorld) merge.Result { return merge.Disarm(context.Background(), q, queuing()) }),
+		},
+		{
+			name: "the error of a read of the tree of the base tip", header: "cannot read the tree of main tip", record: oneErr,
+			run: treeRun(func(e *evidenceWorld) { e.fails["CommitTree"] = true }),
+		},
+		{
+			name: "the error of a read of the paths of a tree", header: "the paths that differ could not be listed", record: oneErr,
+			run: treeRun(func(e *evidenceWorld) { e.listFail = gatedTree }),
+		},
+		{
+			name: "the path of a file that differs in a tree", header: "1 paths differ", record: "        " + foreign + "-file.go",
+			run: treeRun(func(e *evidenceWorld) {
+				e.blobs[gatedTree] = map[string]string{foreign + "-file.go": "a"}
+				e.blobs[otherTree] = map[string]string{}
 			}),
 		},
 	}

@@ -29,7 +29,7 @@ No line of a `Result` that `Run`, `Poll` or `Disarm` builds matches a pattern of
 
 ### Tree proof
 
-A request with `GatedTree` set gets a tree proof after the merge. The run reads the tree of the base tip and compares it with the gated tree. A different tree ends the run as refused, and the lines list the paths that differ.
+A request with `GatedTree` set gets a tree proof after the merge. The run reads the tree of the base tip and compares it with the gated tree. A different tree ends the run as refused. The refusal counts the paths that differ, and the paths go to the detail of the refusal, because the account that pushed chose them.
 
 A forge proves trees when it also implements the `Trees` interface of `merge`. The `github` backend does, through `CommitTree` and `TreeBlobs`.
 
