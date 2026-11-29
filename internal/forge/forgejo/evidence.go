@@ -117,18 +117,12 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 	files := map[string]string{}
 
 	for page := 1; page <= maxPages; page++ {
-		query := url.Values{"recursive": {"true"}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
-
-		var answer treeAnswer
-		if err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, what, &answer); err != nil {
+		answer, err := f.treePage(ctx, tree, page)
+		if err != nil {
 			return nil, err
 		}
 
-		for _, entry := range answer.Tree {
-			if entry.Type != "tree" {
-				files[entry.Path] = entry.Mode + " " + entry.SHA
-			}
-		}
+		answer.addTo(files)
 
 		if !answer.Truncated {
 			return files, nil
@@ -140,4 +134,24 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 	}
 
 	return nil, forge.Refusal("cannot read "+what, model.ErrMorePages)
+}
+
+// treePage reads one page of the tree, with every entry below its folders.
+func (f *Forge) treePage(ctx context.Context, tree string, page int) (treeAnswer, error) {
+	query := url.Values{"recursive": {"true"}, "page": {strconv.Itoa(page)}, "per_page": {"1000"}}
+
+	var answer treeAnswer
+
+	err := getJSON(ctx, f, f.repoPath("git/trees/"+tree), query, "the tree "+tree, &answer)
+
+	return answer, err
+}
+
+// addTo adds the path, mode and content id of each entry that is not a folder.
+func (a treeAnswer) addTo(files map[string]string) {
+	for _, entry := range a.Tree {
+		if entry.Type != "tree" {
+			files[entry.Path] = entry.Mode + " " + entry.SHA
+		}
+	}
 }

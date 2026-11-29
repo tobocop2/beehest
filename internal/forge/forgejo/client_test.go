@@ -92,7 +92,9 @@ func TestCall_ACutAnswerIsAnError(t *testing.T) {
 
 	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/x": func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "100")
-		_, _ = w.Write([]byte("{"))
+		if _, err := w.Write([]byte("{")); err != nil {
+			return
+		}
 	}})
 
 	_, err := f.call(t.Context(), http.MethodGet, "x", nil, nil)

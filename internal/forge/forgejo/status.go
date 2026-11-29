@@ -81,18 +81,12 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 		return model.Protection{}, err
 	}
 
-	empty := model.Protection{RequiredStatuses: []string{}}
-
 	if !found.Protected {
-		return empty, nil
+		return model.Protection{RequiredStatuses: []string{}}, nil
 	}
 
-	if found.EffectiveRule == "" {
-		return model.Protection{}, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule", branch)
-	}
-
-	var rule ruleAnswer
-	if err := getJSON(ctx, f, f.repoPath("branch_protections/"+escapePath(found.EffectiveRule)), nil, "the rule of the branch "+branch, &rule); err != nil {
+	rule, err := f.ruleOf(ctx, branch, found.EffectiveRule)
+	if err != nil {
 		return model.Protection{}, err
 	}
 
@@ -102,4 +96,17 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 	}
 
 	return protection, nil
+}
+
+// ruleOf reads the protection rule with the name that the branch answer gave.
+func (f *Forge) ruleOf(ctx context.Context, branch, name string) (ruleAnswer, error) {
+	var rule ruleAnswer
+
+	if name == "" {
+		return rule, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule", branch)
+	}
+
+	err := getJSON(ctx, f, f.repoPath("branch_protections/"+escapePath(name)), nil, "the rule of the branch "+branch, &rule)
+
+	return rule, err
 }

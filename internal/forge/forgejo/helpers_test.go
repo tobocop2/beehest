@@ -63,7 +63,12 @@ func serve(t *testing.T, routes map[string]http.HandlerFunc) (*instance, *Forge)
 	}
 
 	inst.http = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(r.Body)
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+
+			return
+		}
 
 		inst.mu.Lock()
 		inst.log = append(inst.log, seen{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: string(data), auth: r.Header.Get("Authorization")})
@@ -85,7 +90,9 @@ func answer(status int, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		_, _ = io.WriteString(w, body)
+		if _, err := io.WriteString(w, body); err != nil {
+			return
+		}
 	}
 }
 

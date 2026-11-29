@@ -60,7 +60,7 @@ func TestCompare_AFailedOrCountlessAnswerIsAnError(t *testing.T) {
 	require.Error(t, err)
 
 	for _, body := range []string{`{}`, `{"total_commits": -1}`} {
-		_, f = serve(t, compareRoutes(body, "0"))
+		_, f = serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "compare/" + testTip + "...main": ok(body)})
 
 		_, err = f.Compare(t.Context(), testTip, "main")
 		require.ErrorContains(t, err, "holds no count of commits", body)

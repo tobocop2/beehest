@@ -104,15 +104,9 @@ func answered(err error, status int) bool {
 
 // call sends one request with the token of the forge. A body is sent as JSON. A status outside 200 to 299 is a *statusError.
 func (f *Forge) call(ctx context.Context, method, path string, query url.Values, in any) (reply, error) {
-	body := io.Reader(http.NoBody)
-
-	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
-			return reply{}, fmt.Errorf("cannot encode the body of %s %s: %w", method, path, err)
-		}
-
-		body = bytes.NewReader(data)
+	body, err := encodeBody(method, path, in)
+	if err != nil {
+		return reply{}, err
 	}
 
 	address := f.root + "/api/v1/" + path
@@ -135,6 +129,20 @@ func (f *Forge) call(ctx context.Context, method, path string, query url.Values,
 	return f.send(request, method, path)
 }
 
+// encodeBody returns the JSON body of a request, or an empty body when there is none.
+func encodeBody(method, path string, in any) (io.Reader, error) {
+	if in == nil {
+		return http.NoBody, nil
+	}
+
+	data, err := json.Marshal(in)
+	if err != nil {
+		return nil, fmt.Errorf("cannot encode the body of %s %s: %w", method, path, err)
+	}
+
+	return bytes.NewReader(data), nil
+}
+
 // send runs the request and reads the whole answer.
 func (f *Forge) send(request *http.Request, method, path string) (reply, error) {
 	response, err := f.client.Do(request)
@@ -142,9 +150,9 @@ func (f *Forge) send(request *http.Request, method, path string) (reply, error) 
 		return reply{}, fmt.Errorf("cannot send %s %s: %w", method, path, err)
 	}
 
-	defer func() { _ = response.Body.Close() }()
-
 	data, err := io.ReadAll(response.Body)
+	err = errors.Join(err, response.Body.Close())
+
 	if err != nil {
 		return reply{}, fmt.Errorf("cannot read the answer of %s %s: %w", method, path, err)
 	}
@@ -193,21 +201,26 @@ func decodeAnswer[T any](answer reply, what string, out *T) error {
 	return nil
 }
 
+// pageQuery is the query with the page and the page size added.
+func pageQuery(query url.Values, page int) url.Values {
+	asked := url.Values{}
+	for key, values := range query {
+		asked[key] = values
+	}
+
+	asked.Set("page", strconv.Itoa(page))
+	asked.Set("limit", strconv.Itoa(pageSize))
+
+	return asked
+}
+
 // getPages reads every page of a list. A list of more than maxPages pages is refused, never cut.
 func getPages[T any](ctx context.Context, f *Forge, path string, query url.Values, what string) ([]T, error) {
 	var all []T
 
 	for page := 1; page <= maxPages; page++ {
-		asked := url.Values{}
-		for key, values := range query {
-			asked[key] = values
-		}
-
-		asked.Set("page", strconv.Itoa(page))
-		asked.Set("limit", strconv.Itoa(pageSize))
-
 		var rows []T
-		if err := getJSON(ctx, f, path, asked, what, &rows); err != nil {
+		if err := getJSON(ctx, f, path, pageQuery(query, page), what, &rows); err != nil {
 			return nil, err
 		}
 
