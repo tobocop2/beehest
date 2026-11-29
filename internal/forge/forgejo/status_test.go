@@ -56,7 +56,7 @@ func TestPostStatus_AFailedCallIsAnError(t *testing.T) {
 func protectionRoutes(rule string) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET " + apiRoot + "branches/integration/round":    ok(`{"protected": true, "effective_branch_protection_name": "round-rule"}`),
-		"GET " + apiRoot + "branch_protections/round-rule": ok(rule),
+		"GET " + apiRoot + "branch_protections": ok(`[{"rule_name": "other-rule", "enable_push": true}, ` + `{"rule_name": "round-rule", ` + strings.TrimPrefix(rule, "{") + `]`),
 	}
 }
 
@@ -68,7 +68,7 @@ func TestProtection_ReadsTheEffectiveRule(t *testing.T) {
 	got, err := f.Protection(t.Context(), "integration/round")
 	require.NoError(t, err)
 	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{"beehest/gate", "beehest/*"}}, got)
-	assert.Equal(t, apiRoot+"branch_protections/round-rule", inst.last(t).path, "the rule is read by the name that the branch answer gives")
+	assert.Equal(t, apiRoot+"branch_protections", inst.last(t).path, "the rule is found in the list by the name that the branch answer gives")
 }
 
 func TestProtection_AStatusRuleThatIsOffRequiresNoContext(t *testing.T) {
@@ -113,6 +113,14 @@ func TestProtection_AFailedReadIsAnError(t *testing.T) {
 
 	_, err = f.Protection(t.Context(), "integration/round")
 	require.ErrorContains(t, err, "cannot read the rule of the branch integration/round")
+
+	_, f = serve(t, map[string]http.HandlerFunc{
+		"GET " + apiRoot + "branches/integration/round": ok(`{"protected": true, "effective_branch_protection_name": "round-rule"}`),
+		"GET " + apiRoot + "branch_protections":         ok(`[{"rule_name": "other-rule"}]`),
+	})
+
+	_, err = f.Protection(t.Context(), "integration/round")
+	require.ErrorContains(t, err, `lists no rule named "round-rule"`)
 
 	_, f = serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "branches/integration/round": ok(`{"protected": true}`)})
 

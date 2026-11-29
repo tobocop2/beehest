@@ -5,6 +5,7 @@ package forgejo
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -195,7 +196,11 @@ func TestLive_TreeBlobsMatchGit(t *testing.T) {
 
 	tree, err := f.CommitTree(t.Context(), tip)
 	require.NoError(t, err)
-	assert.Equal(t, w.clone.git(t, "rev-parse", tip+"^{tree}"), tree)
+	assert.Equal(t, w.clone.git(t, "rev-parse", tip+"^{tree}"), tree, "the commit is "+tip)
+
+	// The answers that the adapter read, for the log of the run.
+	t.Logf("commit answer: %.700s", w.in.must(t, liveWriter, http.MethodGet, "/repos/"+w.repo+"/git/commits/"+tip, nil))
+	t.Logf("tree answer of the commit: %.500s", w.in.must(t, liveWriter, http.MethodGet, "/repos/"+w.repo+"/git/trees/"+tip, nil))
 
 	got, err := f.TreeBlobs(t.Context(), tree)
 	require.NoError(t, err)

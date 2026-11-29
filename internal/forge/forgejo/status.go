@@ -66,7 +66,8 @@ type branchAnswer struct {
 
 // ruleAnswer is the protection rule read. A pull request is required when a push is not allowed.
 type ruleAnswer struct {
-	EnablePush        bool     `json:"enable_push"`
+	RuleName          string   `json:"rule_name"`
+	EnablePush       bool     `json:"enable_push"`
 	EnableStatusCheck bool     `json:"enable_status_check"`
 	Contexts          []string `json:"status_check_contexts"`
 }
@@ -105,7 +106,17 @@ func (f *Forge) ruleOf(ctx context.Context, branch, name string) (ruleAnswer, er
 		return rule, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule. The instance names the rule of a branch only to an account with admin rights on the repository", branch)
 	}
 
-	err := getJSON(ctx, f, f.repoPath("branch_protections/"+escapePath(name)), nil, "the rule of the branch "+branch, &rule)
+	// The rule is found in the list by its name. The name is a pattern that may hold a slash, which no path of the instance takes.
+	rules, err := getPages[ruleAnswer](ctx, f, f.repoPath("branch_protections"), nil, "the rule of the branch "+branch)
+	if err != nil {
+		return rule, err
+	}
 
-	return rule, err
+	for _, listed := range rules {
+		if listed.RuleName == name {
+			return listed, nil
+		}
+	}
+
+	return rule, forge.Refuse("cannot read the rule of the branch %s: the instance lists no rule named %q", branch, name)
 }
