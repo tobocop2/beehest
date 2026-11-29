@@ -486,3 +486,41 @@ func TestFailedCommandMethods_CoverEveryMethodOfTheStoreInterfaces(t *testing.T)
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which no store interface has", name)
 	}
 }
+
+// shelfTracker serves one item with the id that it is given, and refuses every other id, as a tracker of keys such as PROJ-5 does.
+type shelfTracker struct {
+	serves string
+	down   bool
+}
+
+func (shelfTracker) ItemFields() []string { return []string{"id", "title", "body"} }
+
+func (s shelfTracker) Item(_ context.Context, id string) (map[string]string, error) {
+	if s.down || id != s.serves {
+		return nil, errDown
+	}
+
+	return map[string]string{"id": id, "title": "t", "body": "b"}, nil
+}
+
+func (s shelfTracker) ItemList(_ context.Context, label string) ([]model.Item, error) {
+	if s.down {
+		return nil, errDown
+	}
+
+	if label != "" {
+		return nil, nil
+	}
+
+	return []model.Item{{ID: s.serves}}, nil
+}
+
+func TestTrackerFor_UsesTheItemOfTheFactory(t *testing.T) {
+	t.Parallel()
+
+	storetest.TestTrackerFor(t, "PROJ-5", func(t *testing.T, broken bool) store.Tracker {
+		t.Helper()
+
+		return shelfTracker{serves: "PROJ-5", down: broken}
+	})
+}

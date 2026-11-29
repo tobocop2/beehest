@@ -15,6 +15,21 @@ This part describes the tracker backends and their writes, the claim policy, the
 | `store/beads` | `bd --json` | The CLI is the contract |
 | `store/github` | GitHub issues through `gh` | The CLI is the contract. It holds no lease |
 | `store/local` | SQLite | It starts no program |
+| `store/jira` | Jira Cloud REST API version 2 over `net/http` | It holds no lease. Jira Cloud only |
+
+### The Jira tracker
+
+The `jira` block takes `site`, `project`, `email` and `closed_transition`. It takes `reopen_transition`, `jql` and `issue_type` as options. The token is the `tracker` credential of the project.
+
+- The adapter sends Basic authorization with the email and the token. It follows no redirect, so the token never reaches another host.
+- A key is `<project>-<number>`. The adapter refuses any other id before it makes a call.
+- The list is `project = <key> AND statusCategory != Done AND issuetype != Epic`, with the `jql` filter in parentheses and the label as a clause, ordered by key. The search pages with `nextPageToken`. A token that repeats, or more than 50 pages, is a refusal.
+- Jira has transitions and no states. Closed runs the transition that `closed_transition` names, and open on a done issue runs `reopen_transition`. The adapter matches the name to one transition of the issue and refuses no match or two matches. Hold is the label `hold`, as on GitHub.
+- A key makes a write safe to repeat as on GitHub: the line `beehest-key: <key>` ends the description or the comment. Create searches for that line first. The text index of Jira can lag behind a write, so a crash between the write and the record of the step, followed by a retry inside the lag, files two issues. Jira has no listing call that skips the index.
+- The creator of an issue and the author of a comment give the association. The account of the token is Owner. Any other account, and a missing author, is foreign. The author of the item text is not yet checked for trust (follow-up F1).
+- `beehest check` refuses a Jira project key that equals the beads prefix, because a Jira item id reads as a beads id.
+
+The fake site in `store/jira/jiratest` checks every request and every answer against a pruned copy of the OpenAPI document that Atlassian publishes. The copy records its source address, version, date and SHA-256. A live contract test is off unless `BEEHEST_JIRA_CONTRACT=1`.
 
 For `store/beads` and `store/github`, each payload decodes once into a named struct. A payload of another shape is a refusal that names the command. Unknown fields are kept, because `bd` and `gh` send many fields the code does not read.
 

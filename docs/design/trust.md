@@ -65,6 +65,7 @@ project(
 - `ci_locked`: optional, `True` or `False`, default `False`. The owner states that the token has no Workflows permission. Set it for a fine-grained token, whose permissions the engine cannot read.
 - `login`: optional. The engine reads the login of the token at start with the forge method `Login` and refuses when it differs.
 - A workflow that pushes, posts or merges needs `writer`. Without it, `beehest check workflow` refuses.
+- `tracker`: the API token of a Jira account, for a project with `tracker = "jira"`. The engine reads it at start, probes it like the `writer` token, and sends it only to the `site` of the `jira` block. A `tracker` credential takes no `ci_locked`, because it changes no CI file. A project that declares only `tracker` has no writer, so no source rule applies.
 
 The recommended `writer` token on GitHub is a fine-grained token of the owner's account. It covers the project repository only. It has Contents, Pull requests, Issues and Commit statuses at read and write, Metadata at read, and no Workflows permission.
 
