@@ -1,7 +1,6 @@
 package gitlab_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,5 +55,5 @@ func TestPostStatus_RefusesBeforeGlabRunsWhenTheCommitIsShort(t *testing.T) {
 	err := newForge(t, run).PostStatus(t.Context(), model.CommitStatus{SHA: "abc123", Context: "beehest/gate", State: model.StatusSuccess})
 	require.Error(t, err)
 	assert.Empty(t, run.Calls)
-	assert.False(t, strings.Contains(err.Error(), "dispatch"))
+	assert.NotContains(t, err.Error(), "dispatch")
 }

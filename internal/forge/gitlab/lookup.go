@@ -33,7 +33,12 @@ type project struct {
 }
 
 func (f *Forge) getProject(ctx context.Context) (project, error) {
-	return read[project](ctx, f, f.projectPath(""))
+	got, err := read[project](ctx, f, f.projectPath(""))
+	if err != nil {
+		return project{}, err
+	}
+
+	return *got, nil
 }
 
 // DefaultBranch returns the name of the default branch of the project. A project that names none is a refusal.
@@ -94,22 +99,27 @@ func (f *Forge) Search(ctx context.Context, req model.SearchRequest) ([]int, err
 		kind = "/issues"
 	}
 
-	query := url.Values{"scope": {"all"}, "state": {"opened"}, "updated_after": {req.Since}}
+	query := url.Values{"scope": {stateAll}, "state": {stateOpened}, "updated_after": {req.Since}}
 
 	rows, err := readAll[mergeRequest](ctx, f, f.projectPath(kind+"?"+query.Encode()))
 	if err != nil {
 		return nil, refuse(err, "cannot search %s", req.Kind)
 	}
 
+	return involving(rows, req.Involves), nil
+}
+
+// involving returns the numbers of the items that involve the account.
+func involving(rows []mergeRequest, account string) []int {
 	numbers := []int{}
 
 	for _, row := range rows {
-		if row.involves(req.Involves) {
+		if row.involves(account) {
 			numbers = append(numbers, row.IID)
 		}
 	}
 
-	return numbers, nil
+	return numbers
 }
 
 // involves is true when the account wrote the item, holds it or was asked to review it.
@@ -268,23 +278,29 @@ func (f *Forge) keywordRefs(ctx context.Context, pr int, mr mergeRequest) ([]str
 	return closing.References(strings.Join(texts, "\n")), nil
 }
 
+// issueParts splits a parsed issue reference into its project and its number. A number that is not one is an error.
+func issueParts(parsed model.IssueRef) (string, int, error) {
+	where, digits, _ := strings.Cut(string(parsed), "#")
+	number, err := strconv.Atoi(digits)
+
+	return where, number, err
+}
+
 // splitRefs splits references into the issues of the project, as numbers, and the issues of other projects. Both are sorted, without a repeat, and never nil.
 // A reference that names no issue is left out.
 func splitRefs(refs []string, repo string) ([]int, []model.IssueRef) {
 	own, elsewhere := []int{}, []model.IssueRef{}
 
 	for _, ref := range refs {
-		parsed, ok := model.ParseIssue(ref)
-		if !ok {
+		parsed, _ := model.ParseIssue(ref) // a reference that names no issue gives an empty parse, which issueParts rejects
+		where, number, err := issueParts(parsed)
+
+		switch {
+		case err != nil:
 			continue
-		}
-
-		where, digits, _ := strings.Cut(string(parsed), "#")
-		number, _ := strconv.Atoi(digits) // ParseIssue read the number
-
-		if where == "" || where == strings.ToLower(repo) {
+		case where == "" || where == strings.ToLower(repo):
 			own = append(own, number)
-		} else {
+		default:
 			elsewhere = append(elsewhere, parsed)
 		}
 	}

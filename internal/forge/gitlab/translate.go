@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -19,6 +20,14 @@ const (
 	flagAuthor = "--author"
 	flagJSON   = "--json"
 	searchTail = " in:title,body"
+)
+
+// The state words of GitLab, and the name of the author field, that more than one place uses.
+const (
+	stateOpened = "opened"
+	stateClosed = "closed"
+	stateAll    = "all"
+	fieldAuthor = "author"
 )
 
 // user is an account in an answer of GitLab.
@@ -154,7 +163,7 @@ func labelViews(names []string) []labelView {
 
 // stateOf writes the state of a merge request as the callers read it. A state that GitLab has not named is nil. A locked merge request is being merged, so it is open.
 func stateOf(state string) *string {
-	words := map[string]string{"opened": "OPEN", "locked": "OPEN", "merged": "MERGED", "closed": "CLOSED"}
+	words := map[string]string{stateOpened: "OPEN", "locked": "OPEN", "merged": "MERGED", stateClosed: "CLOSED"}
 	word, known := words[state]
 
 	if !known {
@@ -188,12 +197,11 @@ func (m mergeRequest) view() pullView {
 }
 
 // pullRequest converts a view to model.PullRequest. The element types of that struct are not exported, so the conversion goes through JSON, and the two shapes agree by their tags.
-func (v pullView) pullRequest() model.PullRequest {
-	text, _ := json.Marshal(v) // a struct of strings, numbers and lists never fails to encode
+func (v pullView) pullRequest() (model.PullRequest, error) {
+	text, encodeErr := json.Marshal(v)
+	out, decodeErr := model.Decode[model.PullRequest]("the view of a merge request", string(text))
 
-	out, _ := model.Decode[model.PullRequest]("the view of a merge request", string(text)) // the tags of pullView are the tags of model.PullRequest
-
-	return out
+	return out, errors.Join(encodeErr, decodeErr)
 }
 
 // fieldKind says where a field comes from: the merge request itself, or a call of its own.
@@ -210,7 +218,7 @@ const (
 
 func kindOf(field string) fieldKind {
 	switch field {
-	case "number", "title", "body", "state", "mergeable", "isDraft", "baseRefName", "headRefName", "headRefOid", "mergedAt", "closedAt", "updatedAt", "author", "assignees", "labels", "reviewRequests":
+	case "number", "title", "body", "state", "mergeable", "isDraft", "baseRefName", "headRefName", "headRefOid", "mergedAt", "closedAt", "updatedAt", fieldAuthor, "assignees", "labels", "reviewRequests":
 		return kindInline
 	case "reviews":
 		return kindReviews
@@ -251,12 +259,12 @@ type listParams struct {
 
 // states maps the --state words of the callers to the state words of GitLab.
 func states() map[string]string {
-	return map[string]string{"open": "opened", "merged": "merged", "closed": "closed", "all": "all"}
+	return map[string]string{"open": stateOpened, "merged": "merged", stateClosed: stateClosed, stateAll: stateAll}
 }
 
 // translateList turns the flags of a list into the query of GitLab. A flag outside the closed set, a flag with no value, a state that GitLab lacks and a call with no --json are refused.
 func translateList(args []string) (listParams, error) {
-	params := listParams{query: url.Values{"state": {"opened"}}}
+	params := listParams{query: url.Values{"state": {stateOpened}}}
 
 	for i := 0; i < len(args); i += 2 {
 		if i+1 == len(args) {
@@ -272,18 +280,26 @@ func translateList(args []string) (listParams, error) {
 		return listParams{}, forge.Refuse("The pull request list must name the fields with --json.")
 	}
 
-	return params, nil
+	return params, checkListFields(params.fields)
+}
+
+// queryName is the name that GitLab gives to the filter of a list flag, or empty for a flag that is no filter.
+func queryName(flag string) string {
+	switch flag {
+	case flagHead:
+		return "source_branch"
+	case flagBase:
+		return "target_branch"
+	case flagAuthor:
+		return "author_username"
+	}
+
+	return ""
 }
 
 // set applies one flag with its value.
 func (p *listParams) set(flag, value string) error {
 	switch flag {
-	case flagHead:
-		p.query.Set("source_branch", value)
-	case flagBase:
-		p.query.Set("target_branch", value)
-	case flagAuthor:
-		p.query.Set("author_username", value)
 	case flagSearch:
 		p.query.Set("search", strings.TrimSuffix(value, searchTail))
 		p.query.Set("in", "title,description")
@@ -292,7 +308,12 @@ func (p *listParams) set(flag, value string) error {
 	case flagState:
 		return p.setState(value)
 	default:
-		return forge.Refuse("GitLab cannot read the list flag %q.", flag)
+		name := queryName(flag)
+		if name == "" {
+			return forge.Refuse("GitLab cannot read the list flag %q.", flag)
+		}
+
+		p.query.Set(name, value)
 	}
 
 	return nil

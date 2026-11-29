@@ -3,7 +3,6 @@ package gitlab
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -84,7 +83,7 @@ func (a graphqlAnswer) messages() string {
 // An answer that names the field as unknown, and a refused token, are a plan without the ability.
 func (f *Forge) probeAlerts(ctx context.Context) error {
 	answer, err := f.query(ctx, f.findingsQuery(0))
-	if isStatus(err, http.StatusForbidden) {
+	if isStatus(err, httpForbidden) {
 		return forge.NoCapability(forge.AbilityAlerts, alertsReason)
 	}
 
@@ -113,7 +112,11 @@ func (f *Forge) OpenAlerts(ctx context.Context, pr int, sha string) ([]model.Ale
 		return nil, forge.Refuse("%s: %s", base, answer.messages())
 	}
 
-	pipeline := answer.headPipeline()
+	return alertsOf(answer.headPipeline(), sha, base)
+}
+
+// alertsOf turns the findings of the head pipeline into alerts. A pipeline of another commit, and findings that fill more than one page, are refusals.
+func alertsOf(pipeline *headPipeline, sha, base string) ([]model.Alert, error) {
 	if pipeline == nil || pipeline.Findings == nil {
 		return nil, forge.Refuse("%s: it has no head pipeline with findings", base)
 	}

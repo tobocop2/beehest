@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -75,7 +74,10 @@ func (f *Forge) do(ctx context.Context, c call) (string, error) {
 	}
 
 	detail := firstLine(done.Stderr)
-	status, _ := strconv.Atoi(statusWord.FindString(detail)) // glab prints no status for some failures, which reads as 0
+	status, err := strconv.Atoi(statusWord.FindString(detail))
+	if err != nil {
+		status = 0 // glab prints no status for some failures
+	}
 
 	return "", &apiError{Status: status, Detail: detail}
 }
@@ -98,16 +100,19 @@ func isStatus(err error, status int) bool {
 	return errors.As(err, &failed) && failed.Status == status
 }
 
-// read decodes the answer of a GET into T.
-func read[T any](ctx context.Context, f *Forge, path string) (T, error) { //nolint:ireturn // the decoder returns the caller's own type
+// read decodes the answer of a GET into a new T. A failed call or an answer that does not decode gives a nil pointer and an error.
+func read[T any](ctx context.Context, f *Forge, path string) (*T, error) {
 	out, err := f.do(ctx, call{path: path})
 	if err != nil {
-		var none T
-
-		return none, err
+		return nil, err
 	}
 
-	return model.Decode[T](cmdAPI+" "+path, out)
+	value, err := model.Decode[T](cmdAPI+" "+path, out)
+	if err != nil {
+		return nil, err
+	}
+
+	return &value, nil
 }
 
 // readAll decodes every page of a list into one list. The text of glab holds one array for each page, or one array in all.
@@ -168,8 +173,11 @@ func refuse(err error, format string, args ...any) *forge.Error {
 	return refusal
 }
 
-// httpGone is the status of a missing thing.
-const httpGone = http.StatusNotFound
+// The HTTP statuses that the adapter tells apart. The adapter makes no HTTP call itself: glab prints the status of a failed call.
+const (
+	httpGone      = 404
+	httpForbidden = 403
+)
 
 // projectPath is the path of the project under the API root.
 func (f *Forge) projectPath(rest string) string {

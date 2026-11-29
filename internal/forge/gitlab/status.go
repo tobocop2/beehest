@@ -2,7 +2,6 @@ package gitlab
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -37,14 +36,15 @@ type mergeRequestCheck struct {
 
 // Probe asks the instance whether an ability that depends on its plan works: the statuses and the alerts need GitLab Ultimate. Any other ability needs no probe.
 func (f *Forge) Probe(ctx context.Context, a forge.Ability) error {
-	switch a { //nolint:exhaustive // the other abilities need no probe, and the default says so
-	case forge.AbilityStatuses:
+	if a == forge.AbilityStatuses {
 		return f.probeStatuses(ctx)
-	case forge.AbilityAlerts:
-		return f.probeAlerts(ctx)
-	default:
-		return nil
 	}
+
+	if a == forge.AbilityAlerts {
+		return f.probeAlerts(ctx)
+	}
+
+	return nil
 }
 
 // probeStatuses reads the external status checks. A route that GitLab lacks or a token that GitLab refuses is a plan without the ability.
@@ -55,7 +55,7 @@ func (f *Forge) probeStatuses(ctx context.Context) error {
 	}
 
 	_, err := f.do(ctx, call{path: f.projectPath("/external_status_checks")})
-	if isStatus(err, http.StatusNotFound) || isStatus(err, http.StatusForbidden) {
+	if isStatus(err, httpGone) || isStatus(err, httpForbidden) {
 		return forge.NoCapability(forge.AbilityStatuses, statusChecksReason)
 	}
 
@@ -164,11 +164,10 @@ func matches(rule, branch string) bool {
 // The checks are required only where the project makes a merge wait for them: with the setting off they would only advise, so the list is empty.
 func (f *Forge) Protection(ctx context.Context, name string) (model.Protection, error) {
 	none := model.Protection{RequiredStatuses: []string{}}
-	base := "cannot read the protection of the branch " + name
 
 	info, err := read[protectedFlag](ctx, f, f.projectPath("/repository/branches/"+url.PathEscape(name)))
 	if err != nil {
-		return none, refuse(err, "%s", base)
+		return none, refuse(err, "cannot read the protection of the branch %s", name)
 	}
 
 	if !info.Protected {
@@ -177,7 +176,7 @@ func (f *Forge) Protection(ctx context.Context, name string) (model.Protection, 
 
 	rules, err := readAll[protectedRule](ctx, f, f.projectPath("/protected_branches"))
 	if err != nil {
-		return none, refuse(err, "%s", base)
+		return none, refuse(err, "cannot read the protection of the branch %s", name)
 	}
 
 	required, err := f.requiredChecks(ctx, name)
@@ -221,9 +220,8 @@ func (f *Forge) requiredChecks(ctx context.Context, name string) ([]string, erro
 		return nil, refuse(err, "cannot read the project %s", f.repo)
 	}
 
-	names := []string{}
 	if !answer.StatusesNeeded {
-		return names, nil
+		return []string{}, nil
 	}
 
 	checks, err := readAll[statusCheck](ctx, f, f.projectPath("/external_status_checks"))
@@ -231,13 +229,20 @@ func (f *Forge) requiredChecks(ctx context.Context, name string) ([]string, erro
 		return nil, refuse(err, "cannot read the external status checks of %s", f.repo)
 	}
 
+	return namesFor(checks, name), nil
+}
+
+// namesFor lists the names of the checks that apply to the branch.
+func namesFor(checks []statusCheck, name string) []string {
+	names := []string{}
+
 	for _, one := range checks {
 		if one.appliesTo(name) {
 			names = append(names, one.Name)
 		}
 	}
 
-	return names, nil
+	return names
 }
 
 // appliesTo is true when the check has no branch list, or a branch of the list matches.

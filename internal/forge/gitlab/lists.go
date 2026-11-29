@@ -98,7 +98,10 @@ func (f *Forge) withAssociations(ctx context.Context, rows []mergeRequest) ([]mo
 		}
 
 		view.Association = string(word)
-		pulls[i] = view.pullRequest()
+
+		if pulls[i], err = view.pullRequest(); err != nil {
+			return nil, err
+		}
 	}
 
 	return pulls, nil
@@ -106,14 +109,14 @@ func (f *Forge) withAssociations(ctx context.Context, rows []mergeRequest) ([]mo
 
 // BranchPulls lists the merge requests in every state whose source is the branch, with the association of each author.
 func (f *Forge) BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error) {
-	query := url.Values{"state": {"all"}, "source_branch": {branch}}
+	query := url.Values{"state": {stateAll}, "source_branch": {branch}}
 
 	return f.listPulls(ctx, query, "cannot list the pull requests of branch "+branch)
 }
 
 // SearchPulls lists the merge requests in every state whose title or description holds the words, with the association of each author.
 func (f *Forge) SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error) {
-	query := url.Values{"state": {"all"}, "search": {words}, "in": {"title,description"}}
+	query := url.Values{"state": {stateAll}, "search": {words}, "in": {"title,description"}}
 
 	return f.listPulls(ctx, query, "cannot search the pull requests ("+words+")")
 }
@@ -138,7 +141,7 @@ func (f *Forge) decisionOf(ctx context.Context, mr mergeRequest) (string, error)
 // OpenPulls lists the open merge requests of the target branch, or every open merge request when base is empty. A merge request with no number, source or target is a hole:
 // the list still holds it, and the error joins one *model.IncompletePull for each hole.
 func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, error) {
-	query := url.Values{"state": {"opened"}, "scope": {"all"}}
+	query := url.Values{"state": {stateOpened}, "scope": {stateAll}}
 	if base != "" {
 		query.Set("target_branch", base)
 	}
@@ -148,14 +151,19 @@ func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, e
 		return nil, refuse(err, "cannot list the open pull requests")
 	}
 
+	return f.openPullsOf(ctx, rows)
+}
+
+func (f *Forge) openPullsOf(ctx context.Context, rows []mergeRequest) ([]model.OpenPull, error) {
 	known := associations{forge: f, known: map[int]model.Association{}}
 	pulls := make([]model.OpenPull, len(rows))
 
 	var holes []error
 
 	for i, row := range rows {
-		pulls[i], err = f.openPull(ctx, row, known)
-		if err != nil {
+		var err error
+
+		if pulls[i], err = f.openPull(ctx, row, known); err != nil {
 			return nil, err
 		}
 
@@ -166,7 +174,12 @@ func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, e
 }
 
 func (f *Forge) openPull(ctx context.Context, row mergeRequest, known associations) (model.OpenPull, error) {
-	open := row.view().pullRequest().Open()
+	pull, err := row.view().pullRequest()
+	if err != nil {
+		return model.OpenPull{}, err
+	}
+
+	open := pull.Open()
 
 	word, err := known.of(ctx, row.Author.ID)
 	if err != nil {
@@ -202,7 +215,7 @@ func (f *Forge) IssueAssignees(ctx context.Context, repo string, number int) ([]
 
 // OwnPulls returns the review state of the open merge requests of an author: the time of the last push, the approvals, the change request that stands and the open threads.
 func (f *Forge) OwnPulls(ctx context.Context, author string) ([]model.OwnPull, error) {
-	query := url.Values{"state": {"opened"}, "scope": {"all"}, "author_username": {author}}
+	query := url.Values{"state": {stateOpened}, "scope": {stateAll}, "author_username": {author}}
 
 	rows, err := readAll[mergeRequest](ctx, f, f.projectPath("/merge_requests?"+query.Encode()))
 	if err != nil {

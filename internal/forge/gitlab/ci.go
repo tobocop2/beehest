@@ -70,7 +70,7 @@ func (f *Forge) pushRule(ctx context.Context) (pushRule, error) {
 		return pushRule{}, refuse(err, "cannot read the push rule of %s", f.repo)
 	}
 
-	return rule, nil
+	return *rule, nil
 }
 
 // decideCI is the answer from the role, the scopes and the push rule.

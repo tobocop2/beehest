@@ -38,7 +38,12 @@ func (f *Forge) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
 
 // getMergeRequest reads one merge request.
 func (f *Forge) getMergeRequest(ctx context.Context, pr int) (mergeRequest, error) {
-	return read[mergeRequest](ctx, f, f.mergeRequestPath(pr, ""))
+	got, err := read[mergeRequest](ctx, f, f.mergeRequestPath(pr, ""))
+	if err != nil {
+		return mergeRequest{}, err
+	}
+
+	return *got, nil
 }
 
 // PRBody returns the description text of a merge request.
@@ -71,7 +76,7 @@ func (f *Forge) PRView(ctx context.Context, pr int, fields ...string) (model.Pul
 		}
 	}
 
-	return view.pullRequest(), nil
+	return view.pullRequest()
 }
 
 // addField fills the field of the kind that the merge request does not hold itself.
@@ -176,7 +181,7 @@ func (f *Forge) addFiles(ctx context.Context, pr int, view *pullView) error {
 // PullRead returns the state, head commit, base branch, author, assignees, draft flag, labels, linked issues and reviewers of one merge request.
 // A read with no state, head, base, draft flag, label list or assignee list is refused.
 func (f *Forge) PullRead(ctx context.Context, pr int) (model.PullFacts, error) {
-	view, err := f.PRView(ctx, pr, "number", "state", "headRefOid", "baseRefName", "author", "assignees", "isDraft", "labels", "body", "reviewRequests")
+	view, err := f.PRView(ctx, pr, "number", "state", "headRefOid", "baseRefName", fieldAuthor, "assignees", "isDraft", "labels", "body", "reviewRequests")
 	if err != nil {
 		return model.PullFacts{}, err
 	}
@@ -192,31 +197,30 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 		return nil, err
 	}
 
-	if err := checkListFields(params.fields); err != nil {
-		return nil, err
-	}
-
-	shown := strings.Join(args, " ")
-
 	rows, err := readAll[mergeRequest](ctx, f, f.projectPath("/merge_requests?"+params.query.Encode()))
 	if err != nil {
-		return nil, refuse(err, "cannot list pull requests (%s)", shown)
+		return nil, refuse(err, "cannot list pull requests (%s)", strings.Join(args, " "))
 	}
 
 	if len(rows) >= limit {
-		return nil, forge.Refuse("the pull request list returned %d of a limit of %d, so it may be cut off (%s). Raise the limit.", len(rows), limit, shown)
+		return nil, forge.Refuse("the pull request list returned %d of a limit of %d, so it may be cut off (%s). Raise the limit.", len(rows), limit, strings.Join(args, " "))
 	}
 
-	return f.pullsOf(rows), nil
+	return pullsOf(rows)
 }
 
-func (f *Forge) pullsOf(rows []mergeRequest) []model.PullRequest {
+func pullsOf(rows []mergeRequest) ([]model.PullRequest, error) {
 	pulls := make([]model.PullRequest, len(rows))
+
 	for i, row := range rows {
-		pulls[i] = row.view().pullRequest()
+		var err error
+
+		if pulls[i], err = row.view().pullRequest(); err != nil {
+			return nil, err
+		}
 	}
 
-	return pulls
+	return pulls, nil
 }
 
 // PRChecks returns the jobs of the head pipeline of a merge request as checks. A merge request with no pipeline has no checks.
