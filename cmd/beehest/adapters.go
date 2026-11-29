@@ -241,7 +241,7 @@ func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
 
 				return gl, nil
 			},
-			ci:           ciPolicy{paths: []string{forgegitlab.CIFile}},
+			ci: ciPolicy{paths: []string{forgegitlab.CIFile}},
 		},
 	}
 }
