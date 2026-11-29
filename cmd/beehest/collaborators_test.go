@@ -432,6 +432,45 @@ func TestPrograms_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, errFake)
 }
 
+func TestPrograms_TheTwoCallsOfAHostJobSubmitTheCommandAndWaitForItsEnd(t *testing.T) {
+	t.Parallel()
+
+	hosted := &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}
+	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	request := flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}}
+
+	id, err := runs.Submit(t.Context(), request)
+	require.NoError(t, err)
+	assert.Equal(t, model.JobID("job-1"), id)
+	assert.Equal(t, `echo 'it'\''s'`, hosted.spec.Command)
+
+	got, err := runs.Await(t.Context(), request, id)
+	require.NoError(t, err)
+	assert.Equal(t, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, got)
+}
+
+func TestPrograms_TheTwoCallsOfAHostJobReturnTheErrorOfTheirHost(t *testing.T) {
+	t.Parallel()
+
+	noHost := programs{hosts: func(string, string) (host.Host, error) { return nil, errFake }}
+	request := flow.CommandRequest{Item: "1", Host: "h", Run: []string{"x"}}
+
+	_, err := noHost.Submit(t.Context(), request)
+	require.ErrorIs(t, err, errFake)
+
+	_, err = noHost.Await(t.Context(), request, "job-1")
+	require.ErrorIs(t, err, errFake)
+
+	hosted := &fakeHost{submitErr: errFake, waitErr: errFake}
+	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+
+	_, err = runs.Submit(t.Context(), request)
+	require.ErrorIs(t, err, errFake)
+
+	_, err = runs.Await(t.Context(), request, "job-1")
+	require.ErrorIs(t, err, errFake)
+}
+
 func TestNewPrograms_BuildTheHostOfTheProjectOnlyWhenItHasOne(t *testing.T) {
 	t.Parallel()
 
@@ -608,4 +647,13 @@ func TestTrackerItems_ALocalProjectRefusesAnItemThatWasNeverAdded(t *testing.T) 
 	_, err := items.Fields(t.Context(), "p", "fix-login")
 
 	require.EqualError(t, err, "no item fix-login in project p. Add it: beehest item add")
+}
+
+func TestDepsOn_TheCommandsRunAHostJobInTwoCalls(t *testing.T) {
+	t.Parallel()
+
+	deps := depsOn(config.Config{}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
+
+	assert.NotNil(t, deps.Commands.HostJobs(), "the engine records the host job of a command call as its own step when the commands give a runner")
+	assert.Nil(t, programs{}.HostJobs(), "a build with no hosts runs a call with a host in one call of Run")
 }

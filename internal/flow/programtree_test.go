@@ -35,6 +35,8 @@ type countedRun struct {
 	runs int
 }
 
+func (c *countedRun) HostJobs() HostJobRunner { return nil }
+
 func (c *countedRun) Run(context.Context, CommandRequest) (CommandOutput, error) {
 	c.runs++
 

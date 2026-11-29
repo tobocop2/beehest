@@ -629,7 +629,62 @@ func TestLand_ReadsTheDraftStateOfThePullRequest(t *testing.T) {
 	_, err := land(t, w, mergedTip, baseTip)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"view state,baseRefName,headRefName,isDraft"}, w.reads)
+	assert.Equal(t, []string{"view state,baseRefName,headRefName,headRefOid,isDraft"}, w.reads)
+}
+
+func TestLand_AMergedPullRequestAtThePinnedHeadIsAlreadyLanded(t *testing.T) {
+	t.Parallel()
+
+	merged, head := "MERGED", mergedTip
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid = &merged, &head
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Equal(t, "state=landed branch="+syncName+" head="+mergedTip+" base_tip="+baseTip+" pr=7", result.Line())
+	assert.Empty(t, w.writes, "a replay of a landing that ended after the merge merges nothing again")
+}
+
+func TestLand_AMergedPullRequestAtAnotherHeadIsNotALanding(t *testing.T) {
+	t.Parallel()
+
+	merged, other := "MERGED", "0000000000000000000000000000000000000000"
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid = &merged, &other
+
+	_, err := land(t, w, mergedTip, baseTip)
+
+	require.ErrorContains(t, err, "pull request #7 is not an open pull request")
+	assert.Empty(t, w.writes)
+}
+
+func TestLand_AnOpenPullRequestAtThePinnedHeadIsMergedAndNotReadAsLanded(t *testing.T) {
+	t.Parallel()
+
+	head := mergedTip
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+	w.view.HeadRefOid = &head
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Equal(t, "state=landed branch="+syncName+" head="+mergedTip+" base_tip="+baseTip+" pr=7", result.Line())
+	assert.Equal(t, []string{"draft 7 false", "land 7 " + mergedTip}, w.writes, "an open pull request at the gated head is not a landing that is done, so the merge runs")
+}
+
+func TestLand_AMergedPullRequestWithNoHeadNameStillReadsAsLanded(t *testing.T) {
+	t.Parallel()
+
+	merged, head := "MERGED", mergedTip
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid, w.view.HeadRefName = &merged, &head, nil
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Empty(t, result.Branch)
 }
 
 func TestLand_AMovedBaseIsStaleAndWritesNothing(t *testing.T) {

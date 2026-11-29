@@ -303,9 +303,13 @@ func Land(ctx context.Context, forge Forge, req LandRequest) (Result, error) {
 func landWithin(ctx context.Context, forge Forge, req LandRequest, limit time.Duration) (Result, error) {
 	s := &syncer{forge: forge, limit: limit}
 
-	pull, err := forge.PRView(ctx, req.PR, "state", "baseRefName", "headRefName", "isDraft")
+	pull, err := forge.PRView(ctx, req.PR, "state", "baseRefName", "headRefName", "headRefOid", "isDraft")
 	if err != nil {
 		return Result{}, err
+	}
+
+	if merged, ok := mergedAtHead(pull, req); ok {
+		return merged, nil
 	}
 
 	base, head, err := s.openNames(pull, req.PR)
@@ -314,6 +318,21 @@ func landWithin(ctx context.Context, forge Forge, req LandRequest, limit time.Du
 	}
 
 	return s.land(ctx, req, base, head, pull.IsDraft != nil && *pull.IsDraft)
+}
+
+// mergedAtHead reads a pull request that is merged at the head that the gate ran on as a landing that is done, so a replay of a landing that ended after
+// the merge and before its record returns the same result and merges nothing again. A pull request that is merged at another head is no landing of this request.
+func mergedAtHead(pull model.PullRequest, req LandRequest) (Result, bool) {
+	if pull.State == nil || *pull.State != "MERGED" || pull.HeadRefOid == nil || *pull.HeadRefOid != req.Head {
+		return Result{}, false
+	}
+
+	result := Result{State: Landed, PR: req.PR, Head: req.Head, BaseTip: req.BaseTip}
+	if pull.HeadRefName != nil {
+		result.Branch = *pull.HeadRefName
+	}
+
+	return result, true
 }
 
 // openNames reads the base and head branch names of an open pull request.

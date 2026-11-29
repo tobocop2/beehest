@@ -648,6 +648,9 @@ func (c dryCommands) Run(_ context.Context, request CommandRequest) (CommandOutp
 	return CommandOutput{Stdout: answer.Stdout, Stderr: answer.Stderr, RC: answer.RC}, nil
 }
 
+// HostJobs gives no runner: a dry run starts no host job.
+func (dryCommands) HostJobs() HostJobRunner { return nil } //nolint:ireturn // the commands contract of the engine returns the interface
+
 // drySlots gives every slot class one slot on a fake host, so a command call with `slots` runs its fake program like any other call of a dry run.
 func drySlots(_, cluster, _ string) (SlotGrant, error) {
 	return SlotGrant{Host: cluster, Count: 1}, nil
