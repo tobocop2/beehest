@@ -260,7 +260,9 @@ type errorCollection struct {
 	ErrorMessages []string `json:"errorMessages"`
 }
 
-func failure(message string) errorCollection { return errorCollection{ErrorMessages: []string{message}} }
+func failure(message string) errorCollection {
+	return errorCollection{ErrorMessages: []string{message}}
+}
 
 // sortedKeys returns the keys of the issues in key order, which is the order that a search by key gives.
 func (s *Server) sortedKeys() []string {
@@ -269,7 +271,9 @@ func (s *Server) sortedKeys() []string {
 		keys = append(keys, key)
 	}
 
-	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) < len(keys[j]) || (len(keys[i]) == len(keys[j]) && keys[i] < keys[j]) })
+	sort.Slice(keys, func(i, j int) bool {
+		return len(keys[i]) < len(keys[j]) || (len(keys[i]) == len(keys[j]) && keys[i] < keys[j])
+	})
 
 	return keys
 }
