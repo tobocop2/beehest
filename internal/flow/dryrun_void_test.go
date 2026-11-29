@@ -18,7 +18,7 @@ func TestDryRun_ALocalExampleGateWithNoVerdictRunsAgainAndStartsNoFixAgent(t *te
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryLocalFile, "12", nil, &out, WithVoidGates(1)), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithVoidGates(1)), out.String())
 
 	text := out.String()
 	assert.Equal(t, 2, strings.Count(text, " gate:check#"), "the void gate ran again: %s", text)
@@ -31,7 +31,7 @@ func TestDryRun_ALocalExampleItemStopsWithAReasonAfterTheThirdGateWithNoVerdict(
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryLocalFile, "12", nil, &out, WithVoidGates(3))
+	err := DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithVoidGates(3))
 
 	require.ErrorContains(t, err, "the gate gave no verdict 3 times in a row")
 	assert.Equal(t, 3, strings.Count(out.String(), " gate:check#"), "the gate ran three times and no more: %s", out.String())
@@ -45,7 +45,7 @@ func TestDryRun_ALocalExampleApprovedHeadIsPushedByTheEngineAndNoCommandStepPush
 	var out bytes.Buffer
 
 	fixture := `{"gate:check": {"passed": true},"agent:plan": {}, "agent:implement": {}, "agent:review": {"outputs": {"verdict": "approve"}}}`
-	require.NoError(t, DryRun(t.Context(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, fixture))), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, fixture))), out.String())
 
 	text := out.String()
 	assert.Equal(t, 1, strings.Count(text, " push:push#"), "the engine pushes the approved head once: %s", text)
@@ -57,7 +57,7 @@ func TestDryRun_ALocalExampleRedGateWithEveryStepKnownStillGoesToTheFixAgent(t *
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}, {"passed": true}], "agent:plan": {}, "agent:implement": {}, "agent:fix": {}, "agent:review": {}}`))), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}, {"passed": true}], "agent:plan": {}, "agent:implement": {}, "agent:fix": {}, "agent:review": {}}`))), out.String())
 
 	assert.Contains(t, out.String(), "agent:fix", "a red gate is judged, so the fix agent runs")
 	assert.Equal(t, 2, strings.Count(out.String(), " gate:check#"), "the gate ran once more after the fix: %s", out.String())
@@ -90,7 +90,7 @@ func TestDryRun_AVoidGateOptionMakesOnlyTheFirstGatesVoid(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, text), "12", nil, &out, WithVoidGates(1))
+	err := DryRun(t.Context(), flowModules(), dryFile(t, text), "12", nil, &out, WithVoidGates(1))
 
 	require.ErrorContains(t, err, "unknown pass")
 }

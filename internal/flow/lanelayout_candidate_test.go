@@ -26,7 +26,7 @@ func loopEvents(t *testing.T, options ...DryOption) []string {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFileWithPrompt(t, candidateFlow), "12", nil, &out, options...), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFileWithPrompt(t, candidateFlow), "12", nil, &out, options...), out.String())
 
 	var events []string
 

@@ -452,7 +452,7 @@ func TestDryRun_AProjectWithTheSandboxOnRefusesASandboxNoneStep(t *testing.T) {
 
 			var out bytes.Buffer
 
-			err := DryRun(t.Context(), file, "12", map[string]string{}, &out, test.options...)
+			err := DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out, test.options...)
 
 			if test.refused != "" {
 				require.Error(t, err)

@@ -114,7 +114,7 @@ func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]
 		return err
 	}
 
-	return runDryWorkflow(ctx, cmd, env, named.checker, file, item, dry, found.Project)
+	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found.Project)
 }
 
 // dryFlags holds the flags of a dry run: whether to run, and the fixture file that scripts the agent calls and the gate calls.
@@ -125,7 +125,7 @@ type dryFlags struct {
 
 // runDryWorkflow checks the file, and with the run flag set it then runs the file over fakes and prints the steps. With a fixture file, the file scripts the agent calls and the gate calls.
 // The facts of the run hold the vars and the max_spawn_depth of the named project. They are static config, so the dry run reads them.
-func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, checker workflow.Checker, file, item string, dry dryFlags, project model.Project) error {
+func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, checker workflow.Checker, file, item string, dry dryFlags, project model.Project) error {
 	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 		return err
 	}
 
-	return dryExit(flow.DryRun(ctx, file, item, env, cmd.OutOrStdout(), options...))
+	return dryExit(flow.DryRun(ctx, modules, file, item, env, cmd.OutOrStdout(), options...))
 }
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
@@ -210,7 +210,7 @@ func newCheckWorkflowCommand(ctx context.Context, env map[string]string, modules
 
 // flags adds --project and --config to the command.
 func (p *projectCheck) flags(command *cobra.Command) *cobra.Command {
-	command.Flags().StringVar(&p.project, projectFlag, "", "a project of the config: refuse each call of gate, merge, preflight, pr_read or issue_assignees when the project has no repository")
+	command.Flags().StringVar(&p.project, projectFlag, "", "a project of the config: refuse each call of a builtin that needs a repository when the project has no repository")
 	command.Flags().StringVar(&p.folder, configFlag, "", "the config folder for --"+projectFlag+" (default: $"+config.ConfigDirVariable+", then ~/.config/beehest)")
 
 	return command

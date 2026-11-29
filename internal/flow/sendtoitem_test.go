@@ -89,7 +89,7 @@ func TestSendToItem_ADryRunRefusesAnIdThatIsNotAnItemId(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), builtSendFlow(t, "not an item"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), builtSendFlow(t, "not an item"), "12", map[string]string{}, &out)
 
 	require.ErrorIs(t, err, ErrBadItem, out.String())
 }

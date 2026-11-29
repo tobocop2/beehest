@@ -75,7 +75,7 @@ type Project struct {
 }
 
 // HasRepository reports whether the project has a git repository: it sets a source or a forge, and the forge gives the clone URL.
-// A project with no repository runs its items in plain folders, and it cannot call gate, merge, preflight, pr_read or issue_assignees.
+// A project with no repository runs its items in plain folders, and it cannot call a builtin that the step modules mark as needing a repository.
 func (p Project) HasRepository() bool { return p.Source != "" || p.Forge != "" }
 
 // ToolGit is the program that every project needs on the path. The tools of an adapter arrive with its registration.
