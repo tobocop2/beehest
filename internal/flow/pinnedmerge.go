@@ -239,12 +239,7 @@ func (s *script) landUnion(call batchCall, base *batchBase) (unionOutcome, error
 		return s.mergeInOrder(call, base, nil, nil)
 	}
 
-	record, err := s.trustedGate(call.gate)
-	if err != nil {
-		return unionOutcome{}, err
-	}
-
-	plan, err := s.planUnion(call, base)
+	record, plan, err := s.gatedPlan(call, base)
 	if err != nil {
 		return unionOutcome{}, err
 	}
@@ -258,6 +253,18 @@ func (s *script) landUnion(call batchCall, base *batchBase) (unionOutcome, error
 	}
 
 	return s.mergeInOrder(call, base, &plan, &record)
+}
+
+// gatedPlan is the record of the gate of a union call and the fold of its members onto the base tip.
+func (s *script) gatedPlan(call batchCall, base *batchBase) (gateRecord, unionPlan, error) {
+	record, err := s.trustedGate(call.gate)
+	if err != nil {
+		return gateRecord{}, unionPlan{}, err
+	}
+
+	plan, err := s.planUnion(call, base)
+
+	return record, plan, err
 }
 
 // postRed posts beehest/gate as a failure on the head of each member of a union whose gate failed a step, each in its own recorded step, and rejects

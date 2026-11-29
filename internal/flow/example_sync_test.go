@@ -134,6 +134,10 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if len(request.Run) > 2 && request.Run[0] == "git" && request.Run[1] == "checkout" {
+			if request.Item == testItem {
+				rig.folder.sync()
+			}
+
 			return checkoutInRound(t, rig, request.Run[1:]), nil
 		}
 
@@ -501,7 +505,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	}
 
 	deps := rig.deps()
-	deps.Gate = itemGate{treeGate: rig.gate, kids: rig.kids}
+	deps.Gate = rig.itemGate()
 
 	if rig.forge != nil {
 		deps.Merge = rig.forge
