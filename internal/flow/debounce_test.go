@@ -252,7 +252,7 @@ func TestDebounce_AKeyThatAnotherRunHoldsIsReportedAndStartsNothing(t *testing.T
 	client := h.client(t, testVersion)
 	files := debounceFiles(t, "x")
 
-	in, err := pinnedInput(testItem, testProject, files[0], modeOff())
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, files[0], modeOff())
 	require.NoError(t, err)
 
 	// A run that no debounce made holds the key of the item on the roots queue.
@@ -278,7 +278,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	client := h.client(t, testVersion)
 	files := debounceFiles(t, "stream-a", "stream-b")
 
-	in, err := pinnedInput(testItem, testProject, files[0], modeOff())
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, files[0], modeOff())
 	require.NoError(t, err)
 
 	in.Debounce = window
@@ -347,7 +347,7 @@ func TestDebounce_AStartFromAnotherBuildIsRefusedAndTheDelayedRunKeepsItsInputAn
 	other := h.client(t, "another-build")
 	files := debounceFiles(t, "stored", "refused")
 
-	in, err := pinnedInput(testItem, testProject, files[0], modeOff())
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, files[0], modeOff())
 	require.NoError(t, err)
 
 	in.Debounce = debounceWindow

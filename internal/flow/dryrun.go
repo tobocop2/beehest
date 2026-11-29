@@ -144,7 +144,7 @@ func DryRun(ctx context.Context, file, item string, env map[string]string, out i
 
 	opts := Options{StateDir: filepath.Join(root, "state"), Version: "dry-run", MaxConcurrent: minMaxConcurrent, MaxReviewConcurrent: minMaxConcurrent, MaxSpawnDepth: chosen.spawnDepth, Env: env, Modules: []step.Module{StepModule()}}
 
-	deps, err := dryPrepare(ctx, root, item, file, chosen)
+	deps, err := dryPrepare(ctx, opts.Modules, root, item, file, chosen)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,12 @@ func dryLeftover(out io.Writer, script *fixtureRun, runErr error) error {
 }
 
 // dryPrepare makes the worktree of the item in the folder of the run and returns the fakes that serve it, with the skills that the file checks for.
-func dryPrepare(ctx context.Context, root, item, file string, chosen dryChoice) (Deps, error) {
+func dryPrepare(ctx context.Context, modules []step.Module, root, item, file string, chosen dryChoice) (Deps, error) {
+	checker, err := CheckerOf(modules)
+	if err != nil {
+		return Deps{}, err
+	}
+
 	tree := filepath.Join(root, "tree")
 
 	head, err := dryRepo(ctx, tree, filepath.Join(root, "origin.git"))
@@ -179,15 +184,22 @@ func dryPrepare(ctx context.Context, root, item, file string, chosen dryChoice) 
 		return Deps{}, err
 	}
 
-	chosen.skills = workflow.RequiredSkills(file)
+	chosen.skills = skillsOfFile(checker, file, chosen)
 
-	for _, key := range workflow.RequiredSkillVars(file) {
+	return dryDeps(tree, head, item, chosen), nil
+}
+
+// skillsOfFile lists the skills that the file names, and the skills that the vars of the dry run give to the keys that the file reads.
+func skillsOfFile(checker workflow.Checker, file string, chosen dryChoice) []string {
+	skills := checker.RequiredSkills(file)
+
+	for _, key := range checker.RequiredSkillVars(file) {
 		if name, named := chosen.vars[key].(string); named {
-			chosen.skills = append(chosen.skills, name)
+			skills = append(skills, name)
 		}
 	}
 
-	return dryDeps(tree, head, item, chosen), nil
+	return skills
 }
 
 // dryWalk opens an engine over the deps, takes the item through the file and stops the engine.
@@ -373,12 +385,14 @@ type dryAgents struct {
 // outputVerdict is the output of a review call that holds its verdict. verdictChanges is the verdict of a head that needs a commit.
 // outputOpen is the output that holds the open findings of a review as text, empty when none is open.
 // outputUncaused is the output that holds the reds a lane did not cause, as a JSON list.
+// outputHold is the output that holds the note of a lane that needs the owner, empty when the lane needs none.
 // outputFindings, outputResolved and outputWontfix are the outputs of the review ledger, each a JSON list.
 const (
 	outputVerdict  = "verdict"
 	verdictChanges = "changes"
 	outputOpen     = "open"
 	outputUncaused = "uncaused"
+	outputHold     = "hold"
 	outputFindings = "findings"
 	outputResolved = "resolved"
 	outputWontfix  = "wontfix"
@@ -417,13 +431,13 @@ func (dryAgents) outputs(declared []string, set map[string]string) []byte {
 	return []byte("{" + strings.Join(fields, ",") + "}")
 }
 
-// dryOutput is the fixed value of a declared output in a dry run: a review approves with no open finding, the reds a lane did not cause and the outputs of the review ledger are an empty list, and any other output holds the text 0.
+// dryOutput is the fixed value of a declared output in a dry run: a review approves with no open finding, a lane asks the owner nothing (an empty hold note), the reds a lane did not cause and the outputs of the review ledger are an empty list, and any other output holds the text 0.
 // The text 0 reads as a count of none, so a workflow that reads a count from an output walks the path of an approved item.
 func dryOutput(name string) string {
 	switch name {
 	case outputVerdict:
 		return "approve"
-	case outputOpen:
+	case outputOpen, outputHold:
 		return ""
 	case outputUncaused, outputFindings, outputResolved, outputWontfix:
 		return "[]"

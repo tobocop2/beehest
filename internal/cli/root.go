@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/ci"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 const (
@@ -26,6 +27,8 @@ const (
 // BuildInfo describes the running binary.
 type BuildInfo struct {
 	Version string
+	// Modules are the step modules of the binary. The check of a workflow file reads the builtins that they declare, and the engine runs them.
+	Modules []step.Module
 	// Adapters builds the tracker, the forge and the claim store of a project and returns why it cannot. A nil value skips the check.
 	Adapters func(context.Context, model.Project) error
 	// Registry is the names, blocks and tools of the adapters that the build registered. The config validates a project against it.
@@ -61,8 +64,8 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
-	root.AddCommand(newCheckCommand(ctx, env, info.Adapters, info.Registry, info.GateRefusal, info.GateList, info.Hooks), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env))
-	commands := flowCommands{ctx: ctx, env: env, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console}
+	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.Registry, info.GateRefusal, info.GateList, info.Hooks), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env))
+	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console}
 	commands.add(root)
 	commands.addItems(root)
 

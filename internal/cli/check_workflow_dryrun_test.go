@@ -20,7 +20,7 @@ func runDry(t *testing.T, env map[string]string, args ...string) (int, string, s
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(context.Background(), append([]string{"check", "workflow", "--dry-run"}, args...), cli.BuildInfo{Registry: registry(), Version: "x"}, env, &stdout, &stderr)
+	code := cli.Execute(context.Background(), append([]string{"check", "workflow", "--dry-run"}, args...), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -172,7 +172,7 @@ func TestCheckWorkflowDryRun_TheHelpTextNamesTheThreeExitCodes(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+	cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	assert.Contains(t, stdout.String(), "Exit 0")
 	assert.Contains(t, stdout.String(), "Exit 1")
@@ -184,7 +184,7 @@ func TestCheckWorkflowDryRun_TheHelpTextNamesTheWaitAndRecvKeysAndTheTimeOfADryR
 
 	var stdout, stderr bytes.Buffer
 
-	cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+	cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	for _, want := range []string{"wait:<label>", "recv:<label>", `"answer"`, `"value"`, "takes no real time"} {
 		assert.Contains(t, strings.Join(strings.Fields(stdout.String()), " "), want)
@@ -287,7 +287,7 @@ func TestCheckWorkflowDryRun_TheFactsOfANamedProjectHoldTheRunnersOfTheConfigWit
 	var stdout, stderr bytes.Buffer
 
 	args := []string{"check", "workflow", "--dry-run", "--config", dir, "--project", "code", filepath.Join(dir, "workflow.star")}
-	code := cli.Execute(context.Background(), args, cli.BuildInfo{Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
+	code := cli.Execute(context.Background(), args, cli.BuildInfo{Modules: modules(), Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	require.Equal(t, 1, code, stderr.String())
 	assert.Contains(t, stdout.String(), `R={"a": {"loads_skills": True}, "o": {"loads_skills": False}}`)
@@ -338,7 +338,7 @@ func TestCheckWorkflowDryRun_AWorkflowThatRefusesARunnerWithNoSkillLineEndsWithE
 	var stdout, stderr bytes.Buffer
 
 	args := []string{"check", "workflow", "--dry-run", "--config", dir, "--project", "code", filepath.Join(dir, "workflow.star")}
-	code := cli.Execute(context.Background(), args, cli.BuildInfo{Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
+	code := cli.Execute(context.Background(), args, cli.BuildInfo{Modules: modules(), Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	require.Equal(t, 1, code, stderr.String())
 	assert.Contains(t, stdout.String(), "REFUSE: runner o has no line that loads a skill before the first turn")
@@ -347,7 +347,7 @@ func TestCheckWorkflowDryRun_AWorkflowThatRefusesARunnerWithNoSkillLineEndsWithE
 	withoutRunner := dir + "/without"
 	writeConfig(t, withoutRunner, "workflow.star", "def main(item):\n    pass\n")
 
-	code = cli.Execute(context.Background(), []string{"check", "workflow", "--dry-run", filepath.Join(withoutRunner, "workflow.star")}, cli.BuildInfo{Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
+	code = cli.Execute(context.Background(), []string{"check", "workflow", "--dry-run", filepath.Join(withoutRunner, "workflow.star")}, cli.BuildInfo{Modules: modules(), Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
 
 	require.Equal(t, 0, code, stdout.String())
 }

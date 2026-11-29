@@ -22,3 +22,4 @@ coverage.out
 coverage-flow-*.out
 test-*.log
 reports/
+scripts/real-tools/node_modules/

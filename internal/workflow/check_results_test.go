@@ -142,7 +142,7 @@ func TestCheck_ANameThatTheCheckCannotKnowIsLeftToTheRun(t *testing.T) {
 func TestCheck_ALoadedNameIsLeftToTheRun(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "load(\"//lib.star\", \"x\")\n\ndef main(item):\n    command([x.haed])\n",
 		"lib.star":      "x = struct(haed = 1)\n",
 	}, "workflow.star"))

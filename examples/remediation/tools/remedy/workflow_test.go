@@ -20,7 +20,7 @@ const toolName = "remedy"
 func subcommands(t *testing.T, src string) []string {
 	t.Helper()
 
-	calls, err := workflowtest.Calls("workflow.star", []byte(src))
+	calls, err := workflowtest.CallsTo("workflow.star", []byte(src), "command", "gate")
 	require.NoError(t, err)
 
 	var found []string

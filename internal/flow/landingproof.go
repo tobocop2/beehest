@@ -33,7 +33,7 @@ func (s *script) landingProof(b *starlark.Builtin, args starlark.Tuple, kwargs [
 		start, end, given starlark.Value
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{baseKeyword: &call.base, "start": &start, "end": &end, "landed": &given, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{baseKeyword: &call.base, "start": &start, "end": &end, "landed": &given, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

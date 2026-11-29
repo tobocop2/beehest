@@ -203,12 +203,12 @@ func TestCheck_LeavesANonLiteralForbidCommandsToTheRun(t *testing.T) {
 func TestSignature_ListsEveryBuiltinThatTakesKeywords(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range workflow.Builtins() {
+	for _, name := range workflow.FixtureBuiltins() {
 		_, signed := workflow.Signature(name)
 		assert.Equal(t, name != "struct" && name != "json", signed, name)
 	}
 
-	assert.Len(t, workflow.Signed(), len(workflow.Builtins())-2)
+	assert.Len(t, workflow.Signed(), len(workflow.FixtureBuiltins())-2)
 
 	_, signed := workflow.Signature("nope")
 	assert.False(t, signed)
@@ -231,13 +231,13 @@ func TestUnpack_ReadsTheKeywordsOfTheSignature(t *testing.T) {
 	}
 
 	kwargs := []starlark.Tuple{{starlark.String("name"), starlark.String("n")}}
-	err := workflow.Unpack("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
+	err := unpackOf("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
 
 	require.NoError(t, err)
 	assert.Equal(t, "n", label)
 
 	kwargs = []starlark.Tuple{{starlark.String("stop_on_code"), starlark.MakeInt(1)}}
-	err = workflow.Unpack("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
+	err = unpackOf("command", starlark.Tuple{starlark.NewList(nil)}, kwargs, into)
 
 	assert.ErrorContains(t, err, `unexpected keyword argument "stop_on_code"`)
 }
@@ -256,7 +256,7 @@ func TestUnpack_BindsEachDestinationByItsKeywordNotByItsPlace(t *testing.T) {
 		{starlark.String("base"), starlark.String("main")},
 		{starlark.String("pin_base"), starlark.String("integration")},
 	}
-	err := workflow.Unpack("gate", nil, kwargs, map[string]any{"head": &head, "base": &base, "pin_base": &pinBase, "name": &n, "timeout": &timeout, "host": &host, "run": &run})
+	err := unpackOf("gate", nil, kwargs, map[string]any{"head": &head, "base": &base, "pin_base": &pinBase, "name": &n, "timeout": &timeout, "host": &host, "run": &run})
 
 	require.NoError(t, err)
 	assert.Equal(t, "5m", timeout)
@@ -272,9 +272,8 @@ func TestUnpack_RefusesDestinationsThatDifferFromTheSignature(t *testing.T) {
 
 	const want = "destinations that differ from the keywords of its signature"
 
-	require.ErrorContains(t, workflow.Unpack("command", nil, nil, map[string]any{"run": &one}), want)
-	require.ErrorContains(t, workflow.Unpack("wait", nil, nil, map[string]any{"question": &one, "timeout": &two, "other": &two}), want)
-	assert.ErrorContains(t, workflow.Unpack("nope", nil, nil, nil), want)
+	require.ErrorContains(t, unpackOf("command", nil, nil, map[string]any{"run": &one}), want)
+	require.ErrorContains(t, unpackOf("wait", nil, nil, map[string]any{"question": &one, "timeout": &two, "other": &two}), want)
 }
 
 func TestUnpack_RefusesADestinationOfAnotherTypeThanTheKindOfItsKeyword(t *testing.T) {
@@ -311,7 +310,7 @@ func TestUnpack_RefusesADestinationOfAnotherTypeThanTheKindOfItsKeyword(t *testi
 			into[name] = dest
 		}
 
-		return workflow.Unpack("agent", nil, nil, into)
+		return unpackOf("agent", nil, nil, into)
 	}
 
 	assert.NotContains(t, agent(nil).Error(), want) // the right types reach the unpack, which then misses the required prompt
@@ -392,4 +391,11 @@ func TestCheck_MergeTakesNoHandOffKeyword(t *testing.T) {
 
 	require.NotEmpty(t, got)
 	assert.Contains(t, got[0], "merge takes no argument hand_off")
+}
+
+// unpackOf unpacks the arguments of a call of the builtin with the params that the package holds for its name.
+func unpackOf(name string, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
+	params, _ := workflow.Signature(name)
+
+	return workflow.Unpack(params, name, args, kwargs, into)
 }

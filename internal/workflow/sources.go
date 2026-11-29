@@ -37,11 +37,6 @@ type PinnedFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// Builtins returns the names that the engine predeclares in every workflow file. All are steps or helpers except json, the module of the Starlark library.
-func Builtins() []string {
-	return []string{agentName, baseTipName, boardCardName, cancelName, closingReferencesName, commandName, earlierCallsName, earlierReadsName, envName, factsName, firstOfName, gateName, gatherName, handOffName, hostTeardownName, hostUpName, roundIntegrationName, issueAssigneesName, issueStateName, itemCommentName, itemCreateName, itemListName, itemReadName, itemStatusName, itemStopName, "json", keepIssuesName, landingProofName, mergeName, "now", patchedName, pathsOutsideName, prClosingName, prCommentName, prHistoryName, prListName, prOpenName, prReadName, prStateName, prTakeName, preflightName, progressName, publishName, pushName, recvName, roundCutName, roundLandName, roundSyncName, runReadName, sandboxName, sendName, sleepName, spawnName, streamName, "struct", waitName, writeName}
-}
-
 // resolveModule turns the argument of a load into a file name: a path in the folder of the workflow, or a library in the binary.
 func resolveModule(module string) (string, error) {
 	if name, ok := strings.CutPrefix(module, embeddedPrefix); ok {
@@ -84,8 +79,8 @@ func hashOf(data []byte) string {
 }
 
 // Pin reads the workflow file and every file it loads, and returns their hashes sorted by path. It runs no code.
-func Pin(file string) ([]PinnedFile, error) {
-	g := scan(file)
+func (c Checker) Pin(file string) ([]PinnedFile, error) {
+	g := c.scan(file)
 	if err := g.failure(); err != nil {
 		return nil, err
 	}

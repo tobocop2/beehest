@@ -12,8 +12,6 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // The step kind and the builtin name of earlier_reads, its keywords and its result field. waitStepKind is the kind of the steps of wait, which earlier_reads reads beside pr_closing.
@@ -52,7 +50,7 @@ func (s *script) earlierReads(b *starlark.Builtin, args starlark.Tuple, kwargs [
 		own              bool
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{kindKeyword: &kind, nameKeyword: &name, itemKeyword: &item, ownRunKeyword: &own}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{kindKeyword: &kind, nameKeyword: &name, itemKeyword: &item, ownRunKeyword: &own}); err != nil {
 		return nil, err
 	}
 
