@@ -37,8 +37,8 @@ func authoredBy(association model.Association) model.Authored {
 	return model.Authored{Number: 12, Association: association}
 }
 
-// foreignRig is a harness of an own item whose parent p-1 another account wrote, when parentBy is set, and whose comments are as given.
-func foreignRig(t *testing.T, parentBy model.Association) (*harness, *fakeReader, *authorReads) {
+// authoredRig is a harness of an own item whose parent p-1 another account wrote, when parentBy is set, and whose comments are as given.
+func authoredRig(t *testing.T, parentBy model.Association) (*harness, *fakeReader, *authorReads) {
 	t.Helper()
 
 	h, r := readerHarness(t)
@@ -68,7 +68,7 @@ command(run = ["seen"] + [c["text"] + "|" + str(c["foreign"]) for c in r.comment
 func TestItemRead_ACommentOfAnotherAccountOnAnOwnItemIsWithheld(t *testing.T) {
 	t.Parallel()
 
-	h, r, _ := foreignRig(t, model.AssociationOwner)
+	h, r, _ := authoredRig(t, model.AssociationOwner)
 	r.comments[testItem] = mixedComments()
 
 	_, err := walkBody(t, h, commentsFlow("self"))
@@ -81,7 +81,7 @@ func TestItemRead_ACommentOfAnotherAccountOnAnOwnItemIsWithheld(t *testing.T) {
 func TestItemRead_AForeignParentHasNoTitleAndNoBodyButKeepsItsIdAndItsOwnParent(t *testing.T) {
 	t.Parallel()
 
-	h, r, _ := foreignRig(t, model.AssociationContributor)
+	h, r, _ := authoredRig(t, model.AssociationContributor)
 	r.parents["p-1"] = "e-1"
 	r.comments["p-1"] = []model.ItemComment{{Text: "owner-on-foreign", Association: model.AssociationOwner}, {Text: "theirs", Association: model.AssociationContributor}}
 
@@ -95,7 +95,7 @@ func TestItemRead_AForeignParentHasNoTitleAndNoBodyButKeepsItsIdAndItsOwnParent(
 func TestItemRead_AnOwnParentKeepsItsTitleAndItsBody(t *testing.T) {
 	t.Parallel()
 
-	h, _, _ := foreignRig(t, model.AssociationOwner)
+	h, _, _ := authoredRig(t, model.AssociationOwner)
 
 	_, err := walkBody(t, h, commentsFlow("parent"))
 
@@ -106,7 +106,7 @@ func TestItemRead_AnOwnParentKeepsItsTitleAndItsBody(t *testing.T) {
 func TestItemRead_AWithheldRowKeepsTheLengthAndTheOrderOfTheComments(t *testing.T) {
 	t.Parallel()
 
-	h, r, _ := foreignRig(t, model.AssociationOwner)
+	h, r, _ := authoredRig(t, model.AssociationOwner)
 	r.comments[testItem] = mixedComments()
 
 	_, err := walkBody(t, h, `r = item_read(name = "r")
@@ -120,7 +120,7 @@ command(run = [str(len(r.comments)), r.comments[0]["text"], str(r.comments[1]["f
 func TestItemRead_ARunThatMayHoldForeignTextKeepsEveryRowAndSaysForeign(t *testing.T) {
 	t.Parallel()
 
-	h, r, _ := foreignRig(t, model.AssociationContributor)
+	h, r, _ := authoredRig(t, model.AssociationContributor)
 	h.hosts = checkedHosts{}
 	r.comments["p-1"] = mixedComments()
 
@@ -134,7 +134,7 @@ func TestItemRead_ARunThatMayHoldForeignTextKeepsEveryRowAndSaysForeign(t *testi
 func TestItemRead_AForeignRowOfARunWhoseHostFailsTheCheckIsWithheld(t *testing.T) {
 	t.Parallel()
 
-	h, r, _ := foreignRig(t, model.AssociationOwner)
+	h, r, _ := authoredRig(t, model.AssociationOwner)
 	h.hosts = checkedHosts{check: errUndeclared}
 	r.comments[testItem] = mixedComments()[:2]
 
@@ -148,7 +148,7 @@ func TestItemRead_AForeignRowOfARunWhoseHostFailsTheCheckIsWithheld(t *testing.T
 func TestItemRead_AFailedReadOfTheAuthorWithholdsTheItemAndDoesNotFailTheRead(t *testing.T) {
 	t.Parallel()
 
-	h, _, reads := foreignRig(t, model.AssociationOwner)
+	h, _, reads := authoredRig(t, model.AssociationOwner)
 	reads.failFor = "p-1"
 
 	_, err := walkBody(t, h, commentsFlow("parent"))
@@ -173,7 +173,7 @@ func TestItemRead_TheHostIsCheckedOnceForAReadWithManyForeignRowsAndNeverForOwnR
 	t.Parallel()
 
 	checks := &atomic.Int32{}
-	h, r, _ := foreignRig(t, model.AssociationContributor)
+	h, r, _ := authoredRig(t, model.AssociationContributor)
 	h.hosts = countedHosts{checks: checks}
 	r.comments["p-1"] = mixedComments()
 
@@ -183,7 +183,7 @@ func TestItemRead_TheHostIsCheckedOnceForAReadWithManyForeignRowsAndNeverForOwnR
 	assert.Equal(t, int32(1), checks.Load(), "one check for the item and its three foreign comments")
 
 	own := &atomic.Int32{}
-	h, _, _ = foreignRig(t, model.AssociationOwner)
+	h, _, _ = authoredRig(t, model.AssociationOwner)
 	h.hosts = countedHosts{checks: own}
 
 	_, err = h.engine(t).RunFile(testItem, testProject, writeFlow(t, bodyFlow(commentsFlow("self"))), RunSandbox(model.SandboxOn))
@@ -201,7 +201,7 @@ func TestItemRead_AReplayReturnsTheWithheldRowsAndNotTheTrackerAgain(t *testing.
     command(run = [before.comments[0]["text"], before.fields["title"], str(before.foreign)], name = "show")
 `
 
-	h, r, reads := foreignRig(t, model.AssociationContributor)
+	h, r, reads := authoredRig(t, model.AssociationContributor)
 	r.comments["p-1"] = ownComments("secret")
 	r.comments["p-1"][0].Association = model.AssociationContributor
 	file := writeFlow(t, replayFlow)
