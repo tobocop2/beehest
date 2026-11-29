@@ -137,7 +137,6 @@ func (c slurmCluster) waitFinal(t *testing.T, id model.JobID) model.JobState {
 }
 
 // TestRealSlurm runs the Slurm adapter over ssh against the Slurm container of make test-real-slurm: submit, read the state, cancel, and a failed job.
-// The fake in internal/host/slurmtest answers the same commands, and this test is the check that the real tools agree with it.
 func TestRealSlurm(t *testing.T) {
 	t.Parallel()
 

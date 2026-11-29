@@ -3,7 +3,7 @@
 #
 # The container is the all-in-one image of giovtorres/slurm-docker (slurmctld, slurmd, slurmdbd with MariaDB and sshd), pinned by digest.
 # The script stops the container on every exit, also on a signal: the trap is set before `docker run`.
-# The work folder holds only the throwaway key of that container and the log of the run. It stays in the temp folder of the system.
+# The work folder holds the throwaway key of that container and the log of the run. The same trap removes it.
 # Variables: GOTESTSUM is the path of gotestsum (default: gotestsum on the path). REAL_SLURM_RUN is the -run pattern (default ^TestRealSlurm$).
 set -eu
 
@@ -13,6 +13,7 @@ pattern=${REAL_SLURM_RUN:-^TestRealSlurm\$}
 gotestsum=${GOTESTSUM:-gotestsum}
 name=beehest-slurm-$$
 id=
+work=
 testpid=
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -25,7 +26,7 @@ if ! timeout 60 docker info >/dev/null 2>&1; then
 	exit 1
 fi
 
-# stop ends the test run and removes the container with its volumes. It runs on every exit.
+# stop ends the test run, removes the container with its volumes and removes the work folder. It runs on every exit.
 stop() {
 	trap - EXIT
 	# make and timeout each send the signal again. A second signal must not end the cleanup.
@@ -37,6 +38,10 @@ stop() {
 	if [ -n "$id" ]; then
 		echo "real-slurm: container removed $id"
 	fi
+	if [ -n "$work" ]; then
+		rm -f "$work/key" "$work/key.pub" "$work/ssh" "$work/known_hosts" "$work/known_hosts.old" "$work/test.log"
+		rmdir "$work" && echo "real-slurm: work folder removed $work"
+	fi
 }
 trap stop EXIT
 trap 'exit 129' HUP
@@ -46,6 +51,7 @@ trap 'exit 143' TERM
 timeout 900 docker pull -q "$image" >/dev/null
 
 work=$(mktemp -d)
+echo "real-slurm: work folder $work"
 timeout 30 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 
 # The ssh wrapper keeps the host key of the container out of the known_hosts file of the user.
@@ -63,7 +69,7 @@ sshc() {
 	timeout 30 "$work/ssh" -i "$work/key" -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 root@127.0.0.1 "$@"
 }
 
-# Ready: every node is idle and slurmdbd answers sacct.
+# Ready: every node is idle and slurmdbd answers sacct. The image runs three nodes.
 ready=0
 n=0
 while [ "$n" -lt 60 ]; do
@@ -79,9 +85,6 @@ if [ "$ready" -ne 1 ]; then
 	docker logs --tail 20 "$name" 2>&1 || true
 	exit 1
 fi
-
-# The controller keeps a finished job for MinJobAge seconds (300 in the image). Two seconds make a finished job readable only through sacct.
-sshc "sed -i 's/^MinJobAge=.*/MinJobAge=2/' /etc/slurm/slurm.conf && scontrol reconfigure"
 
 echo "real-slurm: $(sshc sinfo -V)"
 
