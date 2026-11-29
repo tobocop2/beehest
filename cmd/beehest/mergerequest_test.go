@@ -78,7 +78,9 @@ func TestMerge_ACIFileChangeIsRefusedByTheMergeStepWithTheCIPathsAndTheFixOfTheF
 	t.Parallel()
 
 	p, f, settings := shipping(t, map[string]any{"files": []any{map[string]any{"path": ".github/workflows/ci.yml"}}})
-	p.ci = func(model.ForgeName) ciPolicy { return ciPolicy{paths: []string{".github/workflows/"}, fix: "grant the workflow scope"} }
+	p.ci = func(model.ForgeName) ciPolicy {
+		return ciPolicy{paths: []string{".github/workflows/"}, fix: "grant the workflow scope"}
+	}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 
