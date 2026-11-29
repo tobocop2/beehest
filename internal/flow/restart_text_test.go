@@ -110,33 +110,53 @@ type stopText struct {
 }
 
 // renderText builds the string that an expression gives, from the syntax tree. A value that is not a string literal shows as ITEM, and a call of restart_steps shows as the shared sentence.
-func renderText(expr syntax.Expr) string {
+func renderText(expr syntax.Expr, helpers map[string]bool) string {
 	switch node := expr.(type) {
 	case *syntax.Literal:
 		if text, ok := node.Value.(string); ok {
 			return text
 		}
 	case *syntax.ParenExpr:
-		return renderText(node.X)
+		return renderText(node.X, helpers)
 	case *syntax.CallExpr:
-		if name, ok := node.Fn.(*syntax.Ident); ok && name.Name == "restart_steps" {
+		if name, ok := node.Fn.(*syntax.Ident); ok && helpers[name.Name] {
 			return restartSentence
 		}
 	case *syntax.BinaryExpr:
 		if node.Op == syntax.PLUS {
-			return renderText(node.X) + renderText(node.Y)
+			return renderText(node.X, helpers) + renderText(node.Y, helpers)
 		}
 
 		if node.Op == syntax.PERCENT {
-			return formatText(renderText(node.X), node.Y)
+			return formatText(renderText(node.X, helpers), node.Y, helpers)
 		}
 	}
 
 	return "ITEM"
 }
 
+// helperNames lists the names that a file calls the shared helper by: restart_steps, and each name that a top-level load binds to it.
+func helperNames(parsed *syntax.File) map[string]bool {
+	names := map[string]bool{"restart_steps": true}
+
+	for _, stmt := range parsed.Stmts {
+		load, ok := stmt.(*syntax.LoadStmt)
+		if !ok {
+			continue
+		}
+
+		for i, from := range load.From {
+			if from.Name == "restart_steps" {
+				names[load.To[i].Name] = true
+			}
+		}
+	}
+
+	return names
+}
+
 // formatText fills the verbs of a format string with the rendered operands of a `%` expression.
-func formatText(format string, operands syntax.Expr) string {
+func formatText(format string, operands syntax.Expr, helpers map[string]bool) string {
 	for {
 		paren, ok := operands.(*syntax.ParenExpr)
 		if !ok {
@@ -170,7 +190,7 @@ func formatText(format string, operands syntax.Expr) string {
 			continue
 		}
 
-		out.WriteString(renderText(list[next]))
+		out.WriteString(renderText(list[next], helpers))
 
 		next++
 	}
@@ -189,6 +209,7 @@ func stopTextsOf(t *testing.T, name, source string) []stopText {
 		found    []stopText
 		stack    []syntax.Node
 		received = receivedNames(parsed)
+		helpers  = helperNames(parsed)
 	)
 
 	syntax.Walk(parsed, func(node syntax.Node) bool {
@@ -209,7 +230,7 @@ func stopTextsOf(t *testing.T, name, source string) []stopText {
 			return true
 		}
 
-		text := renderText(call.Args[0])
+		text := renderText(call.Args[0], helpers)
 		if strings.Contains(strings.ToLower(text), "beehest resume") {
 			found = append(found, stopText{line: int(call.Lparen.Line), text: text, waitTimeout: inTimedOutBranch(stack, received)})
 		}
@@ -344,7 +365,7 @@ func TestRestartText_TheLibraryHelperReturnsTheSharedSentence(t *testing.T) {
 
 		for _, inner := range def.Body {
 			if returned, isReturn := inner.(*syntax.ReturnStmt); isReturn {
-				rendered = renderText(returned.Result)
+				rendered = renderText(returned.Result, helperNames(parsed))
 			}
 		}
 	}
