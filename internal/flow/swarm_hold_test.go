@@ -322,8 +322,15 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 
 	waitOn(t, waiting[struct{}]{what: "the first engine to reach its first look", ch: atLook})
 	stop()
+
+	// The shutdown cancels the context of the run. The test releases the hold only after that, so the look step ends with a cancelled context and records nothing.
+	shutdown := make(chan error, 1)
+
+	go func() { shutdown <- firstEngine.Shutdown() }()
+
+	waitOn(t, waiting[struct{}]{what: "the shutdown to cancel the first run", ch: firstEngine.ctx.Done()})
 	letGo()
-	require.NoError(t, firstEngine.Shutdown())
+	require.NoError(t, receive(t, shutdown))
 
 	next := h.engine(t)
 
