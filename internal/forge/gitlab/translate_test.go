@@ -21,6 +21,8 @@ func TestPRView_WritesTheStateAndTheMergeableWordsOfTheCallers(t *testing.T) {
 		{"closed", `{"state":"closed","detailed_merge_status":"mergeable"}`, "CLOSED", "MERGEABLE"},
 		{"a conflict", `{"state":"opened","has_conflicts":true,"detailed_merge_status":"conflict"}`, "OPEN", "CONFLICTING"},
 		{"a check in progress", `{"state":"opened","detailed_merge_status":"checking"}`, "OPEN", "UNKNOWN"},
+		{"a check not started", `{"state":"opened","detailed_merge_status":"unchecked"}`, "OPEN", "UNKNOWN"},
+		{"a check being prepared", `{"state":"opened","detailed_merge_status":"preparing"}`, "OPEN", "UNKNOWN"},
 		{"no merge status", `{"state":"opened"}`, "OPEN", "UNKNOWN"},
 		{"a block by a rule is no conflict", `{"state":"opened","detailed_merge_status":"not_approved"}`, "OPEN", "MERGEABLE"},
 	}
