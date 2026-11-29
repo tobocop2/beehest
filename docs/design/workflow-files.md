@@ -1152,7 +1152,7 @@ The engine has no cleanup builtin. The project owns the clean command and the wo
 - When a lane ends, the child run calls `sweep`. It runs `vars.clean_command` as the step `sweep-clean`. The step runs with `host`, so it runs on the build host. The sweep runs no other command: a cleanup of docker volumes belongs in `vars.clean_command`.
 - The sweep runs for each end of the lane that returns a value: an approval, a rejection, a hold and a ruling of the owner. It also runs before the `fail` call of the lane for a missing changelog entry.
 - The sweep step uses `failure = "return"`. A sweep step that cannot run, such as a step on a host that is gone, puts its error in the `sweep` field as `clean: rc=-1 error: <text>` and does not fail the lane.
-- A workflow file cannot catch an error. A lane that the error of an earlier builtin ends, such as a host that is gone at the mutation run, gets no sweep. Issue #753 tracks it.
+- A workflow file cannot catch an error. A lane that the error of an earlier builtin ends, such as a host that is gone at the mutation run, cannot sweep itself. The round sweeps each child run that ended not ok, a cancel too, as the step `sweep-failed-<item>-<n>` (`n` is the pass). The step uses `failure = "return"`, so a host that is still gone is recorded in the step and does not end the round.
 - With no `vars.clean_command`, the sweep runs no command.
 - The sweep does not fail the lane.
 - The value that the lane returns holds the field `sweep`: the line `clean: rc=<n>` or `clean: not run, vars.clean_command is not set`.

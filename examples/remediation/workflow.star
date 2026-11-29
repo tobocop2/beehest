@@ -1172,7 +1172,7 @@ def idle_reason(q, round_settings):
 
 def round(item):
     """The round: one entry for the whole round, with one child run (the entry pipeline) for each item. `item` is the round itself, an id that no tracker row uses.
-    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
+    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the round waits in round-wait with the reason.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. CONTINUE sets `acked` to `seen`, so the round asks again only after a newer loss.
@@ -1230,6 +1230,10 @@ def round(item):
             for result in ended:
                 if result.ok and result.value != None:
                     seen = max(seen, result.value["host_losses"])
+
+                # A child that ended not ok (an error of a builtin, or a cancel) never ran its own sweep. The step returns its error, so a host that is gone does not end the round.
+                if not result.ok:
+                    sweep(project, "sweep-failed-%s-%d" % (result.item, n))
 
         # A pass that merged or held an item reads the queue again: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
         # A pass that only deferred changed no row, so the round waits.
@@ -1295,15 +1299,15 @@ def item_value(item, head, approved, reason, host_losses, pr = 0, closes = []):
     the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), and the issues that the body of the draft closes."""
     return {"item": item.id, "head": head, "approved": approved, "reason": reason, "host_losses": host_losses, "pr": pr, "closes": closes}
 
-def sweep(project):
-    """Runs the sweep of a lane on the build host and returns its result as text: the project command `vars.clean_command` (it deletes the target directory of the lane).
+def sweep(project, step = "sweep-clean"):
+    """Runs the sweep of a lane on the build host as the step `step` and returns its result as text: the project command `vars.clean_command` (it deletes the target directory of the lane).
     A project with no clean command runs nothing, and the text says so. A failed step shows its exit code in the text, and a step that cannot run (a host that is gone)
-    shows its error: failure = "return" gives the error as a result. Neither fails the lane."""
+    shows its error: failure = "return" gives the error as a result. Neither fails the run that calls it."""
     words = project.vars.get("clean_command")
     if words == None:
         return "clean: not run, vars.clean_command is not set"
 
-    clean = command(name = "sweep-clean", run = words, host = "build", failure = "return")
+    clean = command(name = step, run = words, host = "build", failure = "return")
 
     return _swept("clean", clean)
 
@@ -1318,8 +1322,8 @@ def pipeline(item):
     """The child entry: the pipeline of one item. The round starts one child for each item with spawn(entry = "pipeline").
     It returns item_value to the round, which lands the approved heads in one batch. The child never merges.
     The sweep runs when the lane ends: after each verdict, and before each of the two fail calls of the lane. The value that the lane returns carries the sweep result as `sweep`.
-    A sweep step that cannot run returns its error in the sweep text. A lane that an error of an earlier builtin ends (a host that is gone at the mutation run) gets no sweep:
-    Starlark has no way to catch an error."""
+    A sweep step that cannot run returns its error in the sweep text. A lane that an error of an earlier builtin ends (a host that is gone at the mutation run) cannot sweep itself,
+    because Starlark has no way to catch an error: the round sweeps the child that ended not ok (see round)."""
     # The facts of the project file (the plumbing fields and the vars that hold the people, rules, limits, traps and the round settings). The step records them, so a resume keeps the facts the run started with.
     # Each agent of the example gets them as the input `facts`; no agent reads a path for them.
     project = facts()
