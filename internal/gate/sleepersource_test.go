@@ -15,32 +15,44 @@ import (
 // guardTestName is the one test that calls the unique-argument helper with a variable of the list, not with the base of a site.
 const guardTestName = "TestHostCommand_EverySleeperSiteHasAnOutsideSleeperAlive"
 
+// constString reads one constant spec that names one string literal. The third result is false for any other spec.
+func constString(spec ast.Spec) (name, text string, ok bool) {
+	value, isValue := spec.(*ast.ValueSpec)
+	if !isValue || len(value.Names) != 1 || len(value.Values) != 1 {
+		return "", "", false
+	}
+
+	lit, isLit := value.Values[0].(*ast.BasicLit)
+	if !isLit || lit.Kind != token.STRING {
+		return "", "", false
+	}
+
+	text, err := strconv.Unquote(lit.Value)
+
+	return value.Names[0].Name, text, err == nil
+}
+
+// addConsts adds each string constant of one declaration to consts.
+func addConsts(consts map[string]string, decl ast.Decl) {
+	gen, ok := decl.(*ast.GenDecl)
+	if !ok || gen.Tok != token.CONST {
+		return
+	}
+
+	for _, spec := range gen.Specs {
+		if name, text, ok := constString(spec); ok {
+			consts[name] = text
+		}
+	}
+}
+
 // stringConsts maps the name of each package-level string constant in the files to its value.
 func stringConsts(files []*ast.File) map[string]string {
 	consts := map[string]string{}
 
 	for _, file := range files {
 		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok || gen.Tok != token.CONST {
-				continue
-			}
-
-			for _, spec := range gen.Specs {
-				value, ok := spec.(*ast.ValueSpec)
-				if !ok || len(value.Names) != 1 || len(value.Values) != 1 {
-					continue
-				}
-
-				lit, ok := value.Values[0].(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					continue
-				}
-
-				if text, err := strconv.Unquote(lit.Value); err == nil {
-					consts[value.Names[0].Name] = text
-				}
-			}
+			addConsts(consts, decl)
 		}
 	}
 
@@ -61,8 +73,43 @@ func baseOf(arg ast.Expr, consts map[string]string) (string, bool) {
 	}
 }
 
-// uniqueArgBases lists the base argument of each call of the unique-argument helper in the files, outside the guard test. A call whose base is not a literal or a constant is listed in unresolved.
-func uniqueArgBases(files []*ast.File) (bases, unresolved []string) {
+// uniqueArgCall returns the base argument of a call of the unique-argument helper. The second result is false for any other node.
+func uniqueArgCall(node ast.Node) (ast.Expr, bool) {
+	call, ok := node.(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return nil, false
+	}
+
+	name, ok := call.Fun.(*ast.Ident)
+	if !ok || name.Name != "uniqueArg" {
+		return nil, false
+	}
+
+	return call.Args[1], true
+}
+
+// declBases lists the base argument of each helper call in one declaration, and the count of calls whose base is not a literal or a constant.
+func declBases(decl ast.Decl, consts map[string]string) (bases []string, unresolved int) {
+	ast.Inspect(decl, func(node ast.Node) bool {
+		arg, ok := uniqueArgCall(node)
+		if !ok {
+			return true
+		}
+
+		if base, ok := baseOf(arg, consts); ok {
+			bases = append(bases, base)
+		} else {
+			unresolved++
+		}
+
+		return true
+	})
+
+	return bases, unresolved
+}
+
+// uniqueArgBases lists the base argument of each call of the unique-argument helper in the files, outside the guard test. The second result counts the calls whose base is not a literal or a constant.
+func uniqueArgBases(files []*ast.File) (bases []string, unresolved int) {
 	consts := stringConsts(files)
 
 	for _, file := range files {
@@ -71,24 +118,9 @@ func uniqueArgBases(files []*ast.File) (bases, unresolved []string) {
 				continue
 			}
 
-			ast.Inspect(decl, func(node ast.Node) bool {
-				call, ok := node.(*ast.CallExpr)
-				if !ok || len(call.Args) != 2 {
-					return true
-				}
-
-				if name, ok := call.Fun.(*ast.Ident); !ok || name.Name != "uniqueArg" {
-					return true
-				}
-
-				if base, ok := baseOf(call.Args[1], consts); ok {
-					bases = append(bases, base)
-				} else {
-					unresolved = append(unresolved, "a call at "+strconv.Itoa(int(call.Pos())))
-				}
-
-				return true
-			})
+			found, missing := declBases(decl, consts)
+			bases = append(bases, found...)
+			unresolved += missing
 		}
 	}
 
@@ -127,7 +159,7 @@ func TestHostCommand_EveryBaseGivenToUniqueArgIsInTheOutsideSleeperList(t *testi
 	bases, unresolved := uniqueArgBases(parseTestSource(t))
 
 	assert.NotEmpty(t, bases, "the test source calls the unique-argument helper")
-	assert.Empty(t, unresolved, "each call gives a literal or a constant as its base")
+	assert.Zero(t, unresolved, "each call gives a literal or a constant as its base")
 
 	for _, base := range bases {
 		assert.True(t, listed[base], "the base %s is not in the list of outside sleepers", base)
@@ -158,5 +190,5 @@ func TestHostCommand_EverySleeperSiteHasAnOutsideSleeperAlive(t *testing.T) {
 	bases, unresolved := uniqueArgBases([]*ast.File{file})
 
 	assert.Equal(t, []string{"9999.01", "8888.01"}, bases)
-	assert.Len(t, unresolved, 1, "a variable base cannot be checked against the list")
+	assert.Equal(t, 1, unresolved, "a variable base cannot be checked against the list")
 }
