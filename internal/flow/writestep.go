@@ -136,7 +136,7 @@ func (s *script) writeOutside(b *starlark.Builtin, args starlark.Tuple, kwargs [
 }
 
 // writeStep runs the recorded step of a write. tried counts its tries in this process: the workflow library runs the step body again after a failed try.
-// A write with a read_back is its own check, and runs as any step. A write with no read_back has the class of its kind (classPark), so its begin step is
+// A write with a read_back is its own check, and runs as any step. A write with no read_back parks as its kind does, so its begin step is
 // recorded before the program, and a resume that finds the begin step and no record of the step asks the owner.
 // The answer done gives the result that a read-back gives for a write that is done.
 func (s *script) writeStep(step string, plan writePlan) (stepResult, error) {
@@ -155,7 +155,7 @@ func (s *script) writeStep(step string, plan writePlan) (stepResult, error) {
 	subject := "the system that the write changes (the key of the write is " + plan.key + ", in " + writeKeyEnv + ")"
 	skipped := stepResult{Outputs: writeOutputs(CommandOutput{}, 1, plan.key, true)}
 
-	return runByClass(s, builtinWrite, step, parked[stepResult]{subject: subject, done: skipped}, run, opts...)
+	return runByKind(s, builtinWrite, step, parked[stepResult]{subject: subject, done: skipped}, run, opts...)
 }
 
 // remember adds the undo of a write to the undo list of the run. A write that the read-back skipped has no undo: someone else made it.

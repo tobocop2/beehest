@@ -111,10 +111,10 @@ func parkPlan(name string, began time.Time, subject string) waitPlan {
 	return waitPlan{question: parkQuestion(name, began, subject), label: name + "/park", asked: Asked{Choices: parkChoices()}}
 }
 
-// runByClass runs fn as the step name of the kind kind. A kind of class PARK runs as runParked does, so every PARK kind records its begin step;
-// a kind of any other class runs as one step.
-func runByClass[T any](s *script, kind, name string, p parked[T], fn func(context.Context) (T, error), opts ...dbos.StepOption) (T, error) { //nolint:ireturn // the step returns the caller's own type
-	if rerunClassOf(kind) != classPark {
+// runByKind runs fn as the step name of the kind kind. A kind that parks runs as runParked does, so it records its begin step;
+// any other kind runs as one step.
+func runByKind[T any](s *script, kind, name string, p parked[T], fn func(context.Context) (T, error), opts ...dbos.StepOption) (T, error) { //nolint:ireturn // the step returns the caller's own type
+	if !kindParks(kind) {
 		return runStep(s.e, s.ctx, name, fn, opts...)
 	}
 

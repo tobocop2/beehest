@@ -397,6 +397,8 @@ type flowRig struct {
 	// file is a valid workflow file. execute adds it to beehest run as --workflow when useFile is set and the arguments name none.
 	file    string
 	useFile bool
+	// cards adds the tracker "cards", which has no parent link, to the registry of the build.
+	cards bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -456,7 +458,12 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		args = append(args, "--workflow", rig.file)
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+	registered := registry()
+	if rig.cards {
+		registered = cardsRegistry()
+	}
+
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }

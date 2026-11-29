@@ -46,7 +46,7 @@ DBOS records a step only when the step ends. If the engine stops after the effec
 3. The same value. A repeat sets the value that is set already, and no page states that this is a no-op. The status and comment writes of the `local` tracker use this basis.
 4. The library. DBOS replays the step and not beehest: `spawn`, `wait`, `sleep`, `send` and `recv`.
 
-Each step kind has one rerun class in the module table (`stepmodules.go`): read, library, check, key, contract, mark or park. A kind with no class entry is a park, and a test fails the build for a kind with no entry. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
+The module table (`stepmodules.go`) lists the kinds that park on a crash. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
 
 Three cases are not safe today, and a later change fixes each of them.
 
@@ -240,6 +240,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 - A round item has no tracker issue, so `found` is false and the other values are empty, with no tracker read.
 - The read is a recorded step, so a replay returns what the first start read and does not read the tracker again.
 - The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both, and they write only owner text, so no row of theirs is foreign. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
+- A tracker with no parent link (Trello) serves comments only. With `of = "parent"` the call fails with an error that names the project and the tracker, and `beehest check workflow` reports each literal `of = "parent"` call first. A read of the item itself gives an empty `parent`.
 - A tracker with no reader fails the call with an error that names the tracker.
 - In a dry run an item has no comments and no parent.
 

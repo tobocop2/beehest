@@ -16,6 +16,11 @@ This part describes the tracker backends and their writes, the claim policy, the
 | `store/github` | GitHub issues through `gh` | The CLI is the contract. It holds no lease |
 | `store/local` | SQLite | It starts no program |
 | `store/jira` | Jira Cloud REST API version 2 over `net/http` | It holds no lease. Jira Cloud only |
+| `store/trello` | The REST API of Trello over `net/http` | A card is an item. The key and token go in the `Authorization` header and never in a URL or an error. A card has no parent link, so the store has no `Parent` method |
+
+The `Reader` contract has `Comments`. The optional `ParentReader` contract has `Parent`. The Trello store implements `Reader` only. The static check refuses `item_read(of = "parent")` for a project whose tracker has no parent link, and a run refuses it with the same text.
+
+The Trello store lists the open cards of the board that carry a label, and skips the cards of the closed list and the cards whose title starts with `epic:`. It reads the label names from the labels of the board, because the published description lists only label ids on a card. It closes a card by a move to the list named by `closed_list`; the name must match one open list. It files no card: `Create` refuses, and so do the open and hold states. The association of a card is OWNER when the createCard action names the account of the token, MEMBER for another account, and NONE when no action names the card.
 
 ### The Jira tracker
 

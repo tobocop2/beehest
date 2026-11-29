@@ -103,6 +103,8 @@ type graph struct {
 	gateCalls []hereGate
 	// skills are the skills that the files test for in the skills of a step.
 	skills []skillNeed
+	// parentReads are the item_read calls with the literal of = "parent".
+	parentReads []Diagnostic
 }
 
 // scan reads the workflow file and the files it loads, once each, with no run of code.
@@ -189,13 +191,19 @@ func finishTakesNoItem(parsed *syntax.File) bool {
 	})
 }
 
-// inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
-func (g *graph) inspect(name string, parsed *syntax.File) {
+// collectCalls keeps the calls of a parsed file that the checks of the whole graph read.
+func (g *graph) collectCalls(name string, parsed *syntax.File) {
 	g.repositoryCalls, g.gateCalls = append(g.repositoryCalls, repositoryCalls(g.table, g.display(name), parsed)...), append(g.gateCalls, gateCalls(g.display(name), parsed)...)
 	found, dynamic := programs(parsed)
 	g.programs = append(g.programs, found...)
 	g.dynamic += dynamic
 	g.skills = append(g.skills, skillChecks(parsed)...)
+	g.parentReads = append(g.parentReads, parentReads(g.display(name), parsed)...)
+}
+
+// inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
+func (g *graph) inspect(name string, parsed *syntax.File) {
+	g.collectCalls(name, parsed)
 	g.sandboxes(parsed)
 	g.swarm(parsed)
 

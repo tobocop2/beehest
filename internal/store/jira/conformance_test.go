@@ -19,7 +19,7 @@ func down(fake *jiratest.Server) {
 func TestStore_ConformsToTracker(t *testing.T) {
 	t.Parallel()
 
-	storetest.TestTrackerFor(t, item, func(t *testing.T, broken bool) store.Tracker {
+	storetest.TestTrackerOf(t, item, func(t *testing.T, broken bool) store.Tracker {
 		t.Helper()
 
 		fake, built := open(t)

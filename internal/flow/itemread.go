@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -106,12 +107,26 @@ func (s *script) readView(ctx context.Context, id string) (*itemView, error) {
 		return nil, fmt.Errorf("read the comments of item %s: %w", id, err)
 	}
 
-	above, err := s.e.deps.Reader.Parent(ctx, s.in.Project, id)
+	above, err := s.parentOf(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read the parent of item %s: %w", id, err)
+		return nil, err
 	}
 
 	return &itemView{id: id, fields: fields, comments: comments, parent: above}, nil
+}
+
+// parentOf reads the parent of the item id. A tracker with no parent link has no parent for any item: the read gives an empty parent, and only of = "parent" refuses.
+func (s *script) parentOf(ctx context.Context, id string) (string, error) {
+	above, err := s.e.deps.Reader.Parent(ctx, s.in.Project, id)
+	if errors.Is(err, model.ErrNoParentRead) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("read the parent of item %s: %w", id, err)
+	}
+
+	return above, nil
 }
 
 // authorIsForeign says whether another account wrote the issue of the item. A read of the author that fails counts as foreign and does not fail the read.

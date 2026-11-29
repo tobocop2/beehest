@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	_ store.Tracker = (*Store)(nil)
-	_ store.Reader  = (*Store)(nil)
+	_ store.Tracker      = (*Store)(nil)
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
 )
 
 const (

@@ -35,6 +35,7 @@ import (
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
+	"github.com/tobocop2/beehest/internal/store/trello"
 )
 
 // heldSlot is a slot that holds and releases nothing.
@@ -78,7 +79,7 @@ func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
 
-	trackers := []model.TrackerName{local.Tracker, beads.Tracker, storegithub.Tracker, jira.Tracker}
+	trackers := []model.TrackerName{local.Tracker, beads.Tracker, storegithub.Tracker, jira.Tracker, trello.Tracker}
 	for _, name := range trackers {
 		assert.Contains(t, table.trackers, name)
 		assert.NotNil(t, table.trackers[name].build, "tracker %s has a constructor", name)
@@ -758,6 +759,7 @@ func TestAdapters_EveryNameKeepsTheValueThatTheConfigWrites(t *testing.T) {
 		{"beads tracker", string(beads.Tracker), "beads"},
 		{"beads claims", string(beads.Claims), "beads"},
 		{"github tracker", string(storegithub.Tracker), "github"},
+		{"trello tracker", string(trello.Tracker), "trello"},
 		{"github forge", string(forgegithub.Name), "github"},
 		{"skypilot host", string(skypilot.Name), "skypilot"},
 		{"ssh host", string(ssh.Name), "ssh"},
