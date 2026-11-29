@@ -19,7 +19,7 @@ const maxContinueArgs = 2
 type Rounding interface {
 	// OpenRound returns the number of the open round of the base. A base with no open round gives an error that wraps ledger.ErrNoRound.
 	OpenRound(ctx context.Context, base string) (int, error)
-	// CloseRound stops the open run of the round with its children, marks its running items canceled and closes the round. The rows stay.
+	// CloseRound stops the open run of the round with its children, gives each item the end state of its run, and closes the round. The rows stay.
 	CloseRound(ctx context.Context, base string) (int, error)
 }
 
@@ -64,7 +64,8 @@ func (f flowCommands) roundCloseCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "close <base>",
 		Short: "Stop the open round of a base and close it",
-		Long: "Stop the open run of the round of a base with its children, as beehest cancel does, mark each running item of the round canceled, and close the round. " +
+		Long: "Stop the open run of the round of a base with its children, as beehest cancel does, and close the round. " +
+			"Each item of the round takes the end state of its run, and an item whose run is still open or gone is marked " + string(ledger.ItemCancelled) + ". " +
 			"The rows of the round stay in the ledger with the status closed. Run beehest round continue <base> --" + workflowFlag + " <file> to start a new round: its spawn opens the round with the next round number. " +
 			"The command refuses a base with no open round, and a run of the round that another build started.",
 		Args: func(cmd *cobra.Command, args []string) error {

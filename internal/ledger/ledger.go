@@ -20,7 +20,7 @@ const (
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
-// A NULL cost means the cost is unknown.
+// A NULL cost means the cost is unknown. The index rounds_one_open lets a base hold at most one open round.
 const schema = `
 CREATE TABLE IF NOT EXISTS rounds (
 	base           TEXT NOT NULL,
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS rounds (
 	step_versions  TEXT NOT NULL,
 	PRIMARY KEY (base, round)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS rounds_one_open ON rounds (base) WHERE status = 'open';
 CREATE TABLE IF NOT EXISTS round_items (
 	base         TEXT NOT NULL,
 	round        INTEGER NOT NULL,

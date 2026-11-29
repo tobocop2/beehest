@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/tobocop2/beehest/internal/agent"
 )
 
 // RoundStatus is the status of a round in the rounds table.
@@ -16,13 +18,13 @@ const (
 	RoundClosed RoundStatus = "closed"
 )
 
-// ItemState is the state of an item of a round in the round_items table.
+// ItemState is the state of an item of a round in the round_items table, in the words of the state of its run.
 type ItemState string
 
-// The states of an item of a round. A round close marks each running item canceled.
+// The states of an item of a round that the ledger writes itself. A round close marks each item that is still running with ItemCancelled.
 const (
-	ItemRunning  ItemState = "running"
-	ItemCanceled ItemState = "canceled"
+	ItemRunning   ItemState = "running"
+	ItemCancelled ItemState = ItemState(agent.OutcomeCancelled)
 )
 
 // ErrNoRound is returned when the base has no open round.
@@ -81,7 +83,28 @@ func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
 	return nil
 }
 
-// CloseRound marks each running item of the open round of the base canceled, then closes the round, and returns its number. The rows stay.
+// RunningItems returns the items of the round of the base that are still in the state ItemRunning.
+func (l *Ledger) RunningItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
+	rows, err := l.db.QueryContext(ctx, `SELECT item, attempt, run_id FROM round_items WHERE base = ? AND round = ? AND state = ? ORDER BY item`, base, round, ItemRunning)
+	if err != nil {
+		return nil, fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err)
+	}
+
+	var items []RoundItem
+
+	for rows.Next() {
+		item := RoundItem{Base: base, Round: round, State: ItemRunning}
+		if err := rows.Scan(&item.Item, &item.Attempt, &item.Run); err != nil {
+			return nil, errors.Join(fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err), rows.Close())
+		}
+
+		items = append(items, item)
+	}
+
+	return items, errors.Join(rows.Err(), rows.Close())
+}
+
+// CloseRound marks each item of the open round of the base that is still running with ItemCancelled, then closes the round, and returns its number. The rows stay.
 // The items go first, so a close that stops between the two writes leaves the round open, and a second close ends it.
 func (l *Ledger) CloseRound(ctx context.Context, base string) (int, error) {
 	number, err := l.OpenRound(ctx, base)
@@ -89,7 +112,7 @@ func (l *Ledger) CloseRound(ctx context.Context, base string) (int, error) {
 		return 0, err
 	}
 
-	_, err = l.db.ExecContext(ctx, `UPDATE round_items SET state = ? WHERE base = ? AND round = ? AND state = ?`, ItemCanceled, base, number, ItemRunning)
+	_, err = l.db.ExecContext(ctx, `UPDATE round_items SET state = ? WHERE base = ? AND round = ? AND state = ?`, ItemCancelled, base, number, ItemRunning)
 	if err != nil {
 		return 0, fmt.Errorf("cancel the running items of round %d of base %s in the ledger: %w", number, base, err)
 	}

@@ -9,6 +9,9 @@ import (
 
 const testBase = "integration/r2"
 
+// itemDone is the state of an item whose run ended with success, in the word of the run state.
+const itemDone ItemState = "done"
+
 func itemState(t *testing.T, held *Ledger, round int, item string) (ItemState, int, string) {
 	t.Helper()
 
@@ -89,13 +92,17 @@ func TestCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t
 	require.NoError(t, err)
 	require.NoError(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: number, Item: "12", Attempt: 1, Run: "item-12-r1", State: ItemRunning}))
 	require.NoError(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: 9, Item: "13", Attempt: 1, Run: "item-13-r1", State: ItemRunning}))
+	require.NoError(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: number, Item: "14", Attempt: 1, Run: "item-14-r1", State: itemDone}))
 
 	closed, err := held.CloseRound(ctx, testBase)
 	require.NoError(t, err)
 	assert.Equal(t, number, closed)
 
 	state, _, _ := itemState(t, held, number, "12")
-	assert.Equal(t, ItemCanceled, state)
+	assert.Equal(t, ItemCancelled, state)
+
+	finished, _, _ := itemState(t, held, number, "14")
+	assert.Equal(t, itemDone, finished, "an item that ended keeps its end state")
 
 	other, _, _ := itemState(t, held, 9, "13")
 	assert.Equal(t, ItemRunning, other, "an item of another round keeps its state")
@@ -158,4 +165,81 @@ func TestRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing
 	require.ErrorContains(t, err, "read the open round of base "+testBase+" in the ledger")
 
 	require.ErrorContains(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: 1, Item: "12"}), "record item 12 of round 1 of base "+testBase+" in the ledger")
+
+	_, err = held.RunningItems(ctx, testBase, 1)
+	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
+}
+
+func TestBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	for range 2 {
+		number, err := held.BeginRound(ctx, testBase, "v1", "core1")
+		require.NoError(t, err)
+		assert.Equal(t, 1, number)
+	}
+
+	var rows int
+
+	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT count(*) FROM rounds WHERE base = ?`, testBase).Scan(&rows))
+	assert.Equal(t, 1, rows)
+}
+
+func TestRounds_TheSchemaRefusesASecondOpenRoundOfABaseAndKeepsClosedOnes(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	_, err := held.BeginRound(ctx, testBase, "v1", "core1")
+	require.NoError(t, err)
+
+	insert := `INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions) VALUES (?, ?, ?, 0, 0, 'v1', 'core1')`
+
+	_, err = held.DB().ExecContext(ctx, insert, testBase, 2, RoundOpen)
+	require.ErrorContains(t, err, "UNIQUE constraint failed: rounds.base")
+
+	for _, number := range []int{2, 3} {
+		_, err = held.DB().ExecContext(ctx, insert, testBase, number, RoundClosed)
+		require.NoError(t, err, "a base keeps any number of closed rounds")
+	}
+
+	_, err = held.DB().ExecContext(ctx, insert, "integration/r3", 1, RoundOpen)
+	require.NoError(t, err, "each base has its own open round")
+}
+
+func TestRunningItems_ReturnsTheRunningItemsOfTheRoundOnly(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	for _, row := range []RoundItem{
+		{Base: testBase, Round: 1, Item: "12", Attempt: 2, Run: "item-12-r2", State: ItemRunning},
+		{Base: testBase, Round: 1, Item: "13", Attempt: 1, Run: "item-13-r1", State: itemDone},
+		{Base: testBase, Round: 2, Item: "14", Attempt: 1, Run: "item-14-r1", State: ItemRunning},
+		{Base: "integration/r3", Round: 1, Item: "15", Attempt: 1, Run: "item-15-r1", State: ItemRunning},
+	} {
+		require.NoError(t, held.SetRoundItem(ctx, row))
+	}
+
+	items, err := held.RunningItems(ctx, testBase, 1)
+	require.NoError(t, err)
+	assert.Equal(t, []RoundItem{{Base: testBase, Round: 1, Item: "12", Attempt: 2, Run: "item-12-r2", State: ItemRunning}}, items)
+}
+
+func TestRunningItems_ARowThatDoesNotReadIsAnErrorThatNamesTheRound(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	_, err := held.DB().ExecContext(ctx, `INSERT INTO round_items (base, round, item, attempt, run_id, branch, pull_request, head, state) VALUES (?, 1, '12', 'x', 'item-12-r1', '', 0, '', ?)`, testBase, ItemRunning)
+	require.NoError(t, err)
+
+	_, err = held.RunningItems(ctx, testBase, 1)
+	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
 }

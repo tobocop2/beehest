@@ -110,3 +110,12 @@ func TestRoundLedger_AFailedLedgerWriteFailsTheSpawnAndNamesTheRoundItem(t *test
 		})
 	}
 }
+
+func TestRoundLedger_ASecondAttemptOfAnItemRecordsItsAttemptNumber(t *testing.T) {
+	t.Parallel()
+
+	engine := roundOfNoRepository(t).engine(t)
+
+	require.NoError(t, engine.recordRound(t.Context(), testRound, []spawnedRun{{Item: "21", Run: "item-21-r2"}}))
+	assert.Equal(t, []roundItemRow{{Item: "21", Run: "item-21-r2", State: "running", Round: 1, Attempt: 2}}, roundItemRows(t, engine))
+}

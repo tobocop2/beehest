@@ -1,10 +1,13 @@
 package flow
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -80,7 +83,7 @@ func TestRoundClose_TheOpenRunOfTheRoundIsCancelledThenTheRoundIsClosedWithItsRo
 
 	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
 	assert.Equal(t, "closed", status)
-	assert.Equal(t, "canceled", state)
+	assert.Equal(t, string(runCancelled), state, "the item state is the word of the run state")
 
 	harness.tick(t)
 	receive(t, done)
@@ -110,7 +113,7 @@ func TestRoundClose_ARoundWithNoRunOrAFinishedRunClosesWithNothingToStop(t *test
 
 			status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
 			assert.Equal(t, "closed", status)
-			assert.Equal(t, "canceled", state)
+			assert.Equal(t, string(runCancelled), state, "the item state is the word of the run state")
 		})
 	}
 }
@@ -142,4 +145,107 @@ func TestRoundClose_ALedgerThatCannotOpenNamesTheBase(t *testing.T) {
 
 	_, err = client.CloseRound(t.Context(), testRoundBase)
 	require.ErrorContains(t, err, "close the round of base "+testRoundBase)
+}
+
+// childRunsAreRead is a store whose list fails when the rows hold the run of item 21, which only the read of the runs of the items of the round lists.
+func childRunsAreRead(store dbos.Client) dbos.Client {
+	return (&forkFault{list: func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
+		if slices.ContainsFunc(rows, func(row dbos.WorkflowStatus) bool { return row.ID == "item-21-r1" }) {
+			return nil, errors.New("the store failed")
+		}
+
+		return rows, err
+	}}).over(store)
+}
+
+func TestRoundClose_AnItemWhoseRunFinishedKeepsItsEndState(t *testing.T) {
+	t.Parallel()
+
+	harness := roundOfNoRepository(t)
+	engine := harness.engine(t)
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, roundSpawnFlow), modeOff())
+	require.NoError(t, err)
+
+	client := harness.client(t, testVersion)
+	require.Equal(t, runDone, stateOfRun(t, client, "item-21-r1"))
+
+	_, err = client.CloseRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+
+	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
+	assert.Equal(t, "closed", status)
+	assert.Equal(t, string(runDone), state, "the close keeps the state of a run that ended")
+	assert.Equal(t, []roundItemRow{
+		{Item: "21", Run: "item-21-r1", State: string(runDone), Round: 1, Attempt: 1},
+		{Item: "22", Run: "item-22-r1", State: string(runDone), Round: 1, Attempt: 1},
+	}, roundItemRows(t, engine))
+}
+
+func TestRoundClose_TheCancelledItemStateIsTheWordOfTheCancelledRunState(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, ledger.ItemState(runCancelled), ledger.ItemCancelled)
+}
+
+func TestRoundClose_AnOpenRoundRunWithNoRoundInTheLedgerIsRefusedAndKeepsRunning(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.flowIs(t, waitFlow)
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+
+	done := runInBackground(engine, testRound)
+	waitOn(t, ownerAsks(t, harness))
+
+	_, err := client.CloseRound(t.Context(), testRoundBase)
+	require.ErrorIs(t, err, ledger.ErrNoRound)
+	assert.Equal(t, runRunning, stateOfRun(t, client, "item-round/integration/s1-r1"), "a close that finds no round stops nothing")
+
+	require.NoError(t, client.Cancel(testRound))
+	harness.tick(t)
+	receive(t, done)
+}
+
+func TestRoundClose_AFailedReadOrWriteOfTheItemsLeavesTheRoundOpen(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		fault func(t *testing.T, client *Client, held *ledger.Ledger)
+		want  string
+	}{
+		"items that do not read": {func(t *testing.T, _ *Client, held *ledger.Ledger) {
+			t.Helper()
+			_, err := held.DB().ExecContext(t.Context(), `UPDATE round_items SET attempt = 'x' WHERE item = '22'`)
+			require.NoError(t, err)
+		}, "read the running items of round 1 of base " + testRoundBase},
+		"runs that do not read": {func(_ *testing.T, client *Client, _ *ledger.Ledger) {
+			client.flow = childRunsAreRead(client.flow)
+		}, "read the runs of round 1 of base " + testRoundBase},
+		"an end state that is not written": {func(t *testing.T, _ *Client, held *ledger.Ledger) {
+			t.Helper()
+			_, err := held.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse BEFORE UPDATE ON round_items BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+			require.NoError(t, err)
+		}, "record item 21 of round 1 of base " + testRoundBase},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			harness := roundOfNoRepository(t)
+			engine := harness.engine(t)
+
+			_, err := engine.RunFile(testRound, testProject, writeFlow(t, roundSpawnFlow), modeOff())
+			require.NoError(t, err)
+
+			client := harness.client(t, testVersion)
+			test.fault(t, client, engine.ledger)
+
+			_, err = client.CloseRound(t.Context(), testRoundBase)
+			require.ErrorContains(t, err, test.want)
+
+			status, _ := roundRow(t, harness.opts.StateDir, testRoundBase)
+			assert.Equal(t, "open", status)
+		})
+	}
 }

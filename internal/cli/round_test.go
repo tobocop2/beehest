@@ -140,10 +140,34 @@ func TestRoundContinue_AWorkflowFileStartsTheRoundOfAProjectWithoutAnOpenRound(t
 
 	rig := newRig(t)
 	rig.steering.roundErr = noOpenRound()
+	// A second project makes the project argument the only way to name q.
+	writeConfig(t, rig.dir, "projects/q.star", validProject)
 
-	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase, "p", "--workflow", rig.file)
+	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase, "q", "--workflow", rig.file)
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "item round/integration/r2 finished\n", stdout)
-	assert.Equal(t, []string{"round/integration/r2@p"}, rig.runner.items)
+	assert.Equal(t, []string{"round/integration/r2@q"}, rig.runner.items)
 	assert.NotContains(t, rig.steering.calls, "open-round "+roundTestBase, "a named file starts the round without the ledger read")
+}
+
+func TestRound_ABuildWithNoEngineHasCloseAndNoContinue(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	factory := rig.factory()
+	factory.Engine = nil
+	info := cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "v9", Flow: factory}
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(t.Context(), []string{"round", "continue", roundTestBase}, info, rig.env, &stdout, &stderr)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), `unknown command "continue" for "beehest round"`)
+
+	stdout.Reset()
+	stderr.Reset()
+
+	code = cli.Execute(t.Context(), []string{"round", "close", "--help"}, info, rig.env, &stdout, &stderr)
+	require.Equal(t, 0, code, stderr.String())
+	assert.Contains(t, stdout.String(), "beehest round close")
 }
