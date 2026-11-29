@@ -1,15 +1,17 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/syntax"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
@@ -135,6 +137,22 @@ func foreignHits(writes []string, marker string) int {
 func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignWriteRun {
 	t.Helper()
 
+	run, mode := prepareForeignWrite(t, test, foreign)
+	engine := run.rig.h.engine(t)
+	in, err := pinnedInput(engine.checker, testItem, testProject, run.file, mode)
+	require.NoError(t, err)
+
+	in.Entry = "pipeline"
+	_, err = engine.run(in)
+	require.NoError(t, err, "the run must end: a run that fails is a broken instrument, not a result")
+
+	return run
+}
+
+// prepareForeignWrite builds the rig of the scenario with the markers in the item and in every agent answer, and returns it with the sandbox mode of the run.
+func prepareForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) (foreignWriteRun, RunOption) {
+	t.Helper()
+
 	run := test.build(t)
 	rig := run.rig
 	rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": "a title " + foreignItemMarker, "body": foreignItemMarker}}
@@ -155,15 +173,7 @@ func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignW
 		mode = RunSandbox(model.SandboxOn)
 	}
 
-	engine := rig.h.engine(t)
-	in, err := pinnedInput(engine.checker, testItem, testProject, run.file, mode)
-	require.NoError(t, err)
-
-	in.Entry = "pipeline"
-	_, err = engine.run(in)
-	require.NoError(t, err, "the run must end: a run that fails is a broken instrument, not a result")
-
-	return run
+	return run, mode
 }
 
 func TestExampleForeign_AForeignItemGetsNoAgentTextAndNoItemTextInAnyWriteUnderTheOwnersCredential(t *testing.T) {
@@ -221,60 +231,258 @@ func openedTitles(run foreignWriteRun) []string {
 	return titles
 }
 
-func TestExampleForeign_TheWriteCallsOfTheExampleAreTheOnesThatTheScenariosCover(t *testing.T) {
-	t.Parallel()
+// writerCalls are the builtins and the library function that write under the credential of the owner.
+var writerCalls = []string{"item_comment", "pr_comment", "item_create", "pr_open", "hold_item"}
 
-	_, file := exampleRig(t, func(int) string { return "approve" })
-	text, err := os.ReadFile(filepath.Clean(file))
-	require.NoError(t, err)
+// auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
+// The site is the function that holds the call, the writer, and the start of the name of the step.
+type auditedWrite struct {
+	site string
+	why  string
+}
 
-	// Each call under the credential of the owner. A new writer changes a count, and the test then fails until a scenario above runs the writer with the marker.
-	covered := map[string]int{"item_comment": 8, "pr_comment": 2, "item_create": 2, "pr_open": 1, "hold_item": 2}
-
-	for call, count := range covered {
-		found := regexp.MustCompile(`\b`+call+`\(`).FindAllString(string(text), -1)
-
-		assert.Len(t, found, count, "%s is called %d times in the example: a new call needs a scenario in foreignWriteCases that gives it the marker", call, count)
+// auditedWriteSites lists every call of a writer in the example file. A call that is not here has not been judged: the author of the call decides whether its text can hold
+// agent text, and either adds a scenario to foreignWriteCases or states the reason that the text is the engine's own.
+func auditedWriteSites() []auditedWrite {
+	return []auditedWrite{
+		{"file_parked.item_create(file-)", "scenario: an uncaused red, and the parked findings of the settle step"},
+		{"land.item_comment(stop-)", "no agent text: the reason of the engine for a skipped item"},
+		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},
+		{"land.item_comment(no-)", "no agent text: the reason of the merge check"},
+		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
+		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count, and no entry calls it"},
+		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
+		{"_lane.hold_item(hold-implement)", "scenario: a hold note of the implement lane"},
+		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
+		{"_lane.hold_item(hold-fix)", "scenario: a hold note of a fix lane"},
+		{"_lane.item_comment(parked-)", "scenario: an uncaused red"},
+		{"_lane.item_comment(rejected)", "scenario: a rejected review"},
+		{"_lane.item_comment(regression-rise)", "no agent text: counts of the regression rise"},
+		{"_lane.item_comment(design)", "scenario: a design decision"},
+		{"_lane.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
 	}
 }
 
-func TestExampleForeign_AResumedRunKeepsTheJudgementOfItsFirstStart(t *testing.T) {
+// writeSites reads a Starlark file and lists each call of a writer as `function.writer(name)`, with the start of the literal name of the step. A writer that the file
+// names in any other place than a call (an alias, a list, a return value) is listed as `function.alias writer`, because the count of calls then misses its calls.
+func writeSites(t *testing.T, path string) []string {
+	t.Helper()
+
+	text, err := os.ReadFile(filepath.Clean(path))
+	require.NoError(t, err)
+
+	parsed, err := model.StarlarkFileOptions().Parse(path, text, 0)
+	require.NoError(t, err)
+
+	sites := []string{}
+
+	for _, stmt := range parsed.Stmts {
+		if _, isLoad := stmt.(*syntax.LoadStmt); isLoad {
+			continue
+		}
+
+		owner, skip := "top level", (*syntax.Ident)(nil)
+		if def, isDef := stmt.(*syntax.DefStmt); isDef {
+			owner, skip = def.Name.Name, def.Name
+		}
+
+		called := map[*syntax.Ident]bool{}
+
+		syntax.Walk(stmt, func(node syntax.Node) bool {
+			if call, isCall := node.(*syntax.CallExpr); isCall {
+				if fn, isName := call.Fn.(*syntax.Ident); isName && slices.Contains(writerCalls, fn.Name) {
+					called[fn] = true
+					sites = append(sites, owner+"."+fn.Name+"("+stepNameOf(call)+")")
+				}
+			}
+
+			return true
+		})
+
+		syntax.Walk(stmt, func(node syntax.Node) bool {
+			if name, isName := node.(*syntax.Ident); isName && name != skip && !called[name] && slices.Contains(writerCalls, name.Name) {
+				sites = append(sites, owner+".alias "+name.Name)
+			}
+
+			return true
+		})
+	}
+
+	return sites
+}
+
+// stepNameOf is the literal start of the argument name of a call: `"stop-" + id` gives `stop-`, and a name with no literal start gives the empty text.
+func stepNameOf(call *syntax.CallExpr) string {
+	for _, arg := range call.Args {
+		if pair, isPair := arg.(*syntax.BinaryExpr); isPair && pair.Op == syntax.EQ {
+			if key, isKey := pair.X.(*syntax.Ident); isKey && key.Name == "name" {
+				return literalStart(pair.Y)
+			}
+		}
+	}
+
+	return ""
+}
+
+// literalStart is the text of a string literal, or the literal start of a sum or a format of one.
+func literalStart(expr syntax.Expr) string {
+	switch node := expr.(type) {
+	case *syntax.Literal:
+		text, _ := node.Value.(string)
+
+		return text
+	case *syntax.BinaryExpr:
+		return literalStart(node.X)
+	default:
+		return ""
+	}
+}
+
+func TestExampleForeign_EveryWriteCallOfTheExampleIsOneThatWasAudited(t *testing.T) {
 	t.Parallel()
 
-	const replayFlow = `def main(item):
-    foreign = item_read(name = "origin").foreign
-    wait(name = "ask", question = "go?")
-    item_comment(name = "say", id = item.id, key = "say", text = "foreign" if foreign else "owner")
-`
+	_, example := exampleRig(t, func(int) string { return "approve" })
 
-	h, _ := readerHarness(t)
-	writer := newFakeWriter()
-	origin := &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}}
-	h.writer, h.preflight, h.hosts = writer, origin, failingHosts{}
+	want := []string{}
+	for _, audited := range auditedWriteSites() {
+		assert.NotEmpty(t, audited.why, "%s needs the reason that it is safe", audited.site)
+		want = append(want, audited.site)
+	}
 
-	file := writeFlow(t, replayFlow)
-	interrupted(t, h, file, RunSandbox(model.SandboxOn))
+	// The library function hold_item writes the note for the owner. Its one comment is the one that the scenarios of the hold notes run.
+	want = append(want, "hold_item.item_comment()")
 
+	got := append(writeSites(t, example), writeSites(t, filepath.Join("..", "workflow", "lib", "hold.star"))...)
+
+	assert.ElementsMatch(t, want, got, "a call of a writer that is not in auditedWriteSites has not been judged for a foreign item, and a writer that the file names with no call hides its calls")
+}
+
+func TestExampleForeign_ANameOfAWriterThatIsNoCallIsListedAsAnAlias(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "def main(item):\n    say = item_comment\n    say(name = \"x\", id = item.id, key = \"k\", text = \"t\")\n    item_comment(name = \"y\" + item.id, id = item.id, key = \"k\", text = \"t\")\n")
+
+	assert.ElementsMatch(t, []string{"main.alias item_comment", "main.item_comment(y)"}, writeSites(t, file), "the alias is listed, and a call is listed with the start of its name")
+}
+
+// resumedForeignExample starts the approval scenario of a foreign item in the example and stops the engine while the plan agent holds, which is after the lane judged the item.
+// With `before` set, the example file of that first start is the file before the judgement existed (the patched call false). The run then moves onto the file as it is, answers the plan agent,
+// and ends. The forge reads the author as `after` from the resume on. It returns the finished run and the names of its steps.
+func resumedForeignExample(t *testing.T, before bool, after string) (foreignWriteRun, []string) {
+	t.Helper()
+
+	run, mode := prepareForeignWrite(t, foreignWriteCases()[1], true)
+	h := run.rig.h
+
+	current, err := os.ReadFile(filepath.Clean(run.file))
+	require.NoError(t, err)
+
+	if before {
+		old := strings.Replace(string(current), `if patched("foreign-judgement"):`, "if False:", 1)
+		require.NotEqual(t, string(current), old, "the example holds the patched judgement")
+		require.NoError(t, os.WriteFile(run.file, []byte(old), 0o600)) //nolint:gosec // the example copy of this test
+	}
+
+	h.agents.hangAt = 1 // the plan agent is the first agent of the lane, and it holds, so the run is open after the judgement
+
+	stopCtx, stop := context.WithCancel(t.Context())
+	first, err := NewEngine(stopCtx, h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+
+	in, err := pinnedInput(first.checker, testItem, testProject, run.file, mode)
+	require.NoError(t, err)
+
+	in.Entry = "pipeline"
+
+	go func() { _, _ = first.run(in) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 1 }))
+	stop()
+	require.NoError(t, first.Shutdown())
+	expireLease(h)
+
+	require.NoError(t, os.WriteFile(run.file, current, 0o600)) //nolint:gosec // the example copy of this test
+
+	origin, isOrigin := h.preflight.(*originReads)
+	require.True(t, isOrigin)
 	origin.mu.Lock()
-	origin.answers = []originAnswer{originOf("issue", "OWNER")}
+	origin.answers = []originAnswer{originOf("issue", after)}
 	origin.mu.Unlock()
 
-	next := h.engine(t)
-	client := h.client(t, testVersion)
-	done := make(chan runOutcome, 1)
+	h.agents.hangAt = 0
+	require.NoError(t, h.client(t, testVersion).ResumeOnThisFile(testItem))
 
-	go func() {
-		result, err := next.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOn))
-		done <- runOutcome{result: result, err: err}
-	}()
+	engine := h.engine(t)
 
-	waitOn(t, waiting[struct{}]{what: "the run to take the answer", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
-		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
-	}})
-	require.NoError(t, receive(t, done).err)
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
+		last, found, readErr := latestRun(engine.store(), testItem)
 
-	assert.Len(t, writer.notes, 1, "the resumed run writes one comment")
-	assert.Contains(t, writer.notes[0], "|foreign", "the comment keeps the judgement that the first start recorded, though the author reads as the owner now")
+		return readErr == nil && found && last.terminal()
+	}))
+
+	last, found, err := latestRun(engine.store(), testItem)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, runDone, stateOf(last.Status.Status), "the run ends done: %v", last.Status.Error)
+
+	return run, stepNamesOf(t, engine, testRun)
+}
+
+func TestExampleForeign_AResumedRunOfTheExampleKeepsTheJudgementOfItsFirstStart(t *testing.T) {
+	t.Parallel()
+
+	run, names := resumedForeignExample(t, false, "OWNER")
+	writes := foreignWrites(run)
+
+	assert.Equal(t, 1, countPrefixed(names, "item_read:origin#"), "the run read the judgement once, and the resume replays it: %v", names)
+	assert.Positive(t, foreignHits(writes, "The plan is in the run record, not here"), "the approval of the resumed run is the fixed sentence, though the author reads as the owner now: %q", writes)
+	assert.Zero(t, foreignHits(writes, foreignAgentMarker), "no write of the resumed run holds the text of the agents: %q", writes)
+}
+
+func TestExampleForeign_AnOpenRunThatPassedTheJudgementPointOfTheOldFileReplaysAndWritesNoAgentText(t *testing.T) {
+	t.Parallel()
+
+	run, names := resumedForeignExample(t, true, "CONTRIBUTOR")
+	writes := foreignWrites(run)
+
+	assert.Zero(t, countPrefixed(names, "item_read:origin#"), "a run that passed the point records no read of the judgement: %v", names)
+	assert.Zero(t, countPrefixed(names, "DBOS.patch-foreign-judgement"), "a run that passed the call records no marker: %v", names)
+	assert.Positive(t, foreignHits(writes, "The plan is in the run record, not here"), "a run with no recorded judgement counts as foreign: %q", writes)
+	assert.Zero(t, foreignHits(writes, foreignAgentMarker), "no write of the replayed run holds the text of the agents: %q", writes)
+}
+
+// countPrefixed counts the step names that start with the prefix.
+func countPrefixed(names []string, prefix string) int {
+	count := 0
+
+	for _, name := range names {
+		if strings.HasPrefix(name, prefix) {
+			count++
+		}
+	}
+
+	return count
+}
+
+func TestExampleForeign_AForeignRunThatEndsWithNoPullRequestGetsASentenceWithItsIdAndNoLink(t *testing.T) {
+	t.Parallel()
+
+	implement := foreignWrites(runForeignWrite(t, foreignWriteCases()[3], true))
+	fix := foreignWrites(runForeignWrite(t, foreignWriteCases()[4], true))
+
+	assert.Positive(t, foreignHits(implement, "not here. Item "+testItem+"."), "the hold of the implement lane names the item and ends there: %q", implement)
+	assert.Zero(t, foreignHits(implement, "pull request"), "no pull request exists when the implement lane holds, so the sentence has no link to one: %q", implement)
+	assert.Positive(t, foreignHits(fix, "pull request o/r#"), "the hold of a fix lane names the pull request: %q", fix)
+}
+
+func TestExampleForeign_AForeignItemWithNoFindingLeftOpenGetsNoCountComment(t *testing.T) {
+	t.Parallel()
+
+	writes := foreignWrites(runForeignWrite(t, foreignWriteCases()[1], true))
+
+	require.NotEmpty(t, writes, "control: the run writes its approval, so an empty list is not a pass")
+	assert.Zero(t, foreignHits(writes, "The review loop left"), "a review that leaves no finding open writes no count of findings: %q", writes)
 }
 
 // settledForeignOrOwner runs the example to the ruling of the owner, who parks every finding, and makes the settle agent write the parked finding with the marker as its title.

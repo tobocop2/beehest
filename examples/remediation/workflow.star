@@ -1404,7 +1404,10 @@ def _lane(item, project, round_settings):
 
     # Another account wrote a foreign item, and it may have steered every agent of the lane. A write under the credential of the owner reads as the owner's words, so a foreign item gets no agent text in any write:
     # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
-    foreign = item_read(name = "origin").foreign
+    # The read sits behind patched. An open run that passed this point recorded no read, so it replays with no read and takes the foreign branch: it cannot tell, and a guess of owner would write agent text for a foreign item.
+    foreign = True
+    if patched("foreign-judgement"):
+        foreign = item_read(name = "origin").foreign
 
     plan = agent(
         name = "plan",
