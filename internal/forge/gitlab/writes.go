@@ -13,7 +13,8 @@ import (
 // draftPrefix is the title prefix that makes a merge request a draft. GitLab reads it with its brackets or its colon.
 const draftPrefix = "Draft: "
 
-var draftMarker = regexp.MustCompile(`(?i)^\s*(\[draft\]|\(draft\)|draft:)\s*`)
+// draftMarker matches every draft marker at the start of a title, so a title with the marker twice is a draft no more once it is removed.
+var draftMarker = regexp.MustCompile(`(?i)^(\s*(\[draft\]|\(draft\)|draft:))+\s*`)
 
 // created is the answer of the creation of a merge request.
 type created struct {
