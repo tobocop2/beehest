@@ -230,7 +230,8 @@ func (e *Engine) makeTree(ctx dbos.Context, in ItemInput) (string, error) {
 }
 
 // ensureTree is the body of the make worktree step: it makes the worktree of the item, shows the folder that a worktree with work moved to, and returns the
-// head. The event is set in the body of the step, so a replay of the recorded step sets nothing again.
+// head. The event is set in the body of the step, so a replay of the recorded step sets nothing again. It is set also when Ensure fails after the move,
+// because the next attempt lists that folder as an earlier one and shows it never.
 func (e *Engine) ensureTree(ctx context.Context, in ItemInput) (string, error) {
 	before, err := e.kept(ctx, in)
 	if err != nil {
@@ -238,11 +239,11 @@ func (e *Engine) ensureTree(ctx context.Context, in ItemInput) (string, error) {
 	}
 
 	dir, err := e.deps.Trees.Ensure(ctx, in.Project, in.Item, "", "")
-	if err != nil {
-		return "", err
+	if shown := e.showKept(ctx, in, before); shown != nil {
+		return "", errors.Join(err, shown)
 	}
 
-	if err := e.showKept(ctx, in, before); err != nil {
+	if err != nil {
 		return "", err
 	}
 

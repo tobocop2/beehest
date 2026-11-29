@@ -213,7 +213,7 @@ func (w worktrees) placeKept(ctx context.Context, project, lane, dir, item, head
 		return w.reuse(ctx, project, lane, dir, item, head, head)
 	}
 
-	changes, err := w.changes(ctx, dir)
+	changes, err := w.changes(ctx, dir, "the run before the fork left")
 	if err != nil {
 		return err
 	}
@@ -312,7 +312,7 @@ func (w worktrees) Kept(_ context.Context, project, item string) ([]string, erro
 // held returns what the worktree holds that a move would take off it: changes, else commits that no remote branch holds (see unpushed). It is empty when
 // the worktree holds no work.
 func (w worktrees) held(ctx context.Context, dir string, keep ...string) (string, error) {
-	changes, err := w.changes(ctx, dir)
+	changes, err := w.changes(ctx, dir, "an earlier run left")
 	if err != nil || changes != "" {
 		return changes, err
 	}
@@ -320,15 +320,15 @@ func (w worktrees) held(ctx context.Context, dir string, keep ...string) (string
 	return w.unpushed(ctx, dir, keep...)
 }
 
-// changes names the tracked or untracked changes of the worktree. It is empty when the worktree has none.
-func (w worktrees) changes(ctx context.Context, dir string) (string, error) {
+// changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
+func (w worktrees) changes(ctx context.Context, dir, left string) (string, error) {
 	status := w.git(dir).Run(ctx, []string{"status", "--porcelain"})
 	if err := gitExit("status", dir, status); err != nil {
 		return "", err
 	}
 
 	if strings.TrimSpace(status.Stdout) != "" {
-		return "changes that an earlier run left. Save what you need", nil
+		return "changes that " + left + ". Save what you need", nil
 	}
 
 	return "", nil

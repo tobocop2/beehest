@@ -98,6 +98,22 @@ func TestKept_AListOfTheKeptFoldersThatFailsEndsTheRunBeforeItsWorkflowFileRuns(
 	}
 }
 
+func TestKept_StatusNamesTheKeptFolderWhenTheWorktreeCannotBeMadeAfterTheMove(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.flowIs(t, "def main(item):\n    command(name = \"probe\", run = [\"true\"])\n")
+	harness.trees = &fakeTrees{ensureErr: errFake}
+	harness.kept = &fakeKept{lists: [][]string{nil, {"/kept/1"}}}
+
+	_, err := harness.engine(t).Run(testRound, testProject)
+
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "make worktree of item "+testRound)
+	assert.Empty(t, harness.commands.ran(), "no command ran")
+	assert.Equal(t, "/kept/1", keptOfRound(t, harness.client(t, testVersion)), "the move took place, so status names its folder")
+}
+
 func TestKept_TheFolderIsShownOnlyFromTheBodyOfAStep(t *testing.T) {
 	t.Parallel()
 

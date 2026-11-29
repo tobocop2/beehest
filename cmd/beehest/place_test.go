@@ -122,6 +122,7 @@ func TestWorktrees_PlaceMovesARoundWorktreeWithChangesToTheKeptFolderAndRefusesA
 
 		if item == trackerItem {
 			require.ErrorIs(t, err, errKeptChanges, "a tracker worktree holds a branch, so it stays where it is")
+			require.ErrorContains(t, err, "changes that the run before the fork left. Save what you need")
 			assert.FileExists(t, filepath.Join(dir, "stray.txt"))
 
 			continue
