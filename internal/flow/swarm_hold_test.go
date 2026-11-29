@@ -245,27 +245,15 @@ func TestFirstOf_ATurnThatEndsWithNoEventReadsTheRunsAgain(t *testing.T) {
 	assert.Contains(t, h.commands.ranBy(testItem)[0], "after run 2")
 }
 
-// stepNamesThroughClient lists the recorded step names of a run through a client, which recovers no run.
-func stepNamesThroughClient(t *testing.T, client *Client, id string) []string {
-	t.Helper()
-
-	steps, err := dbos.GetWorkflowSteps(client.flow, id)
-	require.NoError(t, err)
-
-	names := make([]string, len(steps))
-	for i, s := range steps {
-		names[i] = s.StepName
-	}
-
-	return names
-}
-
 // looksOf counts the recorded reads of the first_of step of the test run.
 func looksOf(t *testing.T, engine *Engine, step string) int {
 	t.Helper()
 
 	return len(slices.DeleteFunc(stepNamesOf(t, engine, testRun), func(name string) bool { return !strings.HasPrefix(name, step+lookSuffix) }))
 }
+
+// resumeBound is the longest that the resumed call of the resume test may take. The slowest of 400 runs under load took 2.91 s, and the window that a wrong order waits out is 60 s.
+const resumeBound = 20 * time.Second
 
 func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *testing.T) {
 	t.Parallel()
@@ -357,7 +345,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 
 	// The next engine recovers the run that the shutdown left pending, so the list is read through a client, before that engine exists.
 	// The look that the stop canceled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
-	stopped := stepNamesThroughClient(t, h.client(t, testVersion), testRun)
+	stopped := stepNamesIn(t, h.client(t, testVersion).flow, testRun)
 	assert.Contains(t, stopped, deadline, "the first engine recorded the deadline of the call")
 	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool {
 		return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == "DBOS.sleep"
@@ -370,7 +358,14 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	next := h.engine(t)
 	done := startRun(t, next, file)
 
-	require.NoError(t, parentEnds(t, done))
+	// The resumed call returns at once. A call that waits out a wait that the first engine recorded ends after the one-minute window, and fails here.
+	select {
+	case outcome := <-done:
+		require.NoError(t, outcome.err)
+	case <-time.After(resumeBound):
+		t.Fatalf("the resumed call did not end within %s: it waited on a window that the first engine recorded", resumeBound)
+	}
+
 	assert.Equal(t, []string{"after timer None None None"}, h.commands.ranBy(testItem), "the resumed call used the deadline of the first call")
 }
 
