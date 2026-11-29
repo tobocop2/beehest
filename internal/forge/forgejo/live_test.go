@@ -132,11 +132,17 @@ func TestLive_PostStatusThenProtection(t *testing.T) {
 	w.in.must(t, liveOwner, http.MethodPost, "/repos/"+w.repo+"/branches", map[string]any{"new_branch_name": "integration/round", "old_ref_name": "main"})
 	w.protect(t, "integration/round", "beehave/gate", "beehave/review")
 
-	got, err := f.Protection(t.Context(), "integration/round")
+	// The instance names the rule of a branch only to an admin of the repository, so the rule is read as the owner, and the writer gets an error and no guess.
+	_, err := f.Protection(t.Context(), "integration/round")
+	require.Error(t, err, "a writer that is no admin cannot read the rule")
+
+	admin := w.in.forgeOf(t, w.repo, liveOwner)
+
+	got, err := admin.Protection(t.Context(), "integration/round")
 	require.NoError(t, err)
 	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{"beehave/gate", "beehave/review"}}, got)
 
-	open, err := f.Protection(t.Context(), "main")
+	open, err := admin.Protection(t.Context(), "main")
 	require.NoError(t, err)
 	assert.Equal(t, model.Protection{RequiredStatuses: []string{}}, open, "a branch with no rule requires nothing")
 }

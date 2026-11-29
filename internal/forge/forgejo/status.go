@@ -102,7 +102,7 @@ func (f *Forge) ruleOf(ctx context.Context, branch, name string) (ruleAnswer, er
 	var rule ruleAnswer
 
 	if name == "" {
-		return rule, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule", branch)
+		return rule, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule. The instance names the rule of a branch only to an account with admin rights on the repository", branch)
 	}
 
 	err := getJSON(ctx, f, f.repoPath("branch_protections/"+escapePath(name)), nil, "the rule of the branch "+branch, &rule)

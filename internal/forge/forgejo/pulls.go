@@ -251,9 +251,23 @@ func (f *Forge) addExtras(ctx context.Context, view *viewAnswer, pr int, fields 
 		}
 
 		view.Reviews = &reviews
+		view.ReviewRequests = unanswered(view.ReviewRequests, reviews)
 	}
 
 	return nil
+}
+
+// unanswered drops the requests for a review that the account already answered with a submitted review, as a review clears its request on GitHub.
+func unanswered(requests *[]userAnswer, reviews []viewReview) *[]userAnswer {
+	if requests == nil {
+		return nil
+	}
+
+	open := slices.DeleteFunc(slices.Clone(*requests), func(asked userAnswer) bool {
+		return slices.ContainsFunc(reviews, func(done viewReview) bool { return done.Author.Login == asked.Login })
+	})
+
+	return &open
 }
 
 // decodeAs turns a view into the types of the model, which only a decode can fill. A view that cannot be written or read is an error.

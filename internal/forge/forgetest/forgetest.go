@@ -513,6 +513,8 @@ func checkWrites(c check, target forge.Forge, fx Fixture) {
 	c.noError(target.SetDraft(ctx, fx.Pull, false), "SetDraft to ready")
 	c.noError(target.CreateBranch(ctx, fx.NewBranch, fx.Tip), "CreateBranch")
 	c.noError(target.SetBase(ctx, fx.Pull, fx.NewBranch), "SetBase")
+	// The new branch is at the tip, so a pull request on it has no change that a real instance could merge. The base goes back before the merge.
+	c.noError(target.SetBase(ctx, fx.Pull, fx.Base), "SetBase back")
 	c.noError(target.SetBody(ctx, fx.Pull, "new body"), "SetBody")
 	c.noError(target.MergePR(ctx, fx.Pull, fx.Tip), "MergePR")
 }

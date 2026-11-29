@@ -65,7 +65,7 @@ func liveInstance(t *testing.T) *liveHost {
 
 	in := &liveHost{
 		address: strings.TrimRight(address, "/"), host: strings.ToLower(parsed.Host), ca: ca, tokens: map[string]string{},
-		client: &http.Client{Timeout: time.Minute, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}},
+		client: &http.Client{Timeout: time.Minute, Transport: loudTransport{&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}},
 	}
 
 	for _, who := range []string{liveOwner, liveWriter, liveReviewer, liveOutsider} {
@@ -76,6 +76,25 @@ func liveInstance(t *testing.T) *liveHost {
 	}
 
 	return in
+}
+
+// loudTransport prints each answer of 400 or more to the error output with the start of its body. The adapter keeps the answer out of its messages,
+// so this is where the log of a live run shows why the instance refused a call.
+type loudTransport struct{ next http.RoundTripper }
+
+func (l loudTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := l.next.RoundTrip(request)
+	if err != nil || response.StatusCode < http.StatusBadRequest {
+		return response, err
+	}
+
+	data, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	response.Body = io.NopCloser(bytes.NewReader(data))
+
+	fmt.Fprintf(os.Stderr, "LIVE-REFUSED %s %s -> %d %.300s\n", request.Method, request.URL.RequestURI(), response.StatusCode, data)
+
+	return response, err
 }
 
 // call sends one request as an account and returns the status and the body.
@@ -275,7 +294,7 @@ func factory(t *testing.T, broken bool) (forge.Forge, forgetest.Fixture) {
 		made, err := New(in.address, liveOwner+"/none", "not-a-token", in.client)
 		require.NoError(t, err)
 
-		return forgeWithoutRuns{made}, forgetest.Fixture{}
+		return made, forgetest.Fixture{}
 	}
 
 	w := seed(t)

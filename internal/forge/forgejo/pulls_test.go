@@ -27,7 +27,7 @@ func TestPRView_FieldsAreNamedAsGhNamesThem(t *testing.T) {
 	routes := map[string]http.HandlerFunc{}
 	routes["GET "+apiRoot+"pulls/3"] = jsonOf(mergedObj())
 	routes["GET "+apiRoot+"issues/3/comments"] = jsonOf([]obj{{"user": obj{"login": "bob"}, "body": "hi", "created_at": "2026-01-01T00:00:00Z"}})
-	routes["GET "+apiRoot+"pulls/3/reviews"] = jsonOf([]obj{{"id": 1, "user": obj{"login": "carol"}, "body": "ok", "state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}})
+	routes["GET "+apiRoot+"pulls/3/reviews"] = jsonOf([]obj{{"id": 1, "user": obj{"login": "dan"}, "body": "ok", "state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"}})
 
 	_, f := serve(t, routes)
 
@@ -54,6 +54,32 @@ func TestPRView_FieldsAreNamedAsGhNamesThem(t *testing.T) {
 	assert.Equal(t, "carol", got.ReviewRequests[0].Login)
 	assert.Equal(t, "hi", got.Comments[0].Body)
 	assert.Equal(t, model.ReviewApproved, got.Reviews[0].State)
+}
+
+func TestPRView_AReviewAnswersItsRequestAndARequestIsNoReview(t *testing.T) {
+	t.Parallel()
+
+	pull := mergedObj()
+	pull["requested_reviewers"] = []obj{{"login": "carol"}, {"login": "dan"}}
+
+	routes := map[string]http.HandlerFunc{"GET " + apiRoot + "pulls/3": jsonOf(pull)}
+	routes["GET "+apiRoot+"pulls/3/reviews"] = jsonOf([]obj{
+		{"id": 1, "user": obj{"login": "carol"}, "body": "", "state": "REQUEST_REVIEW", "submitted_at": nil},
+		{"id": 2, "user": obj{"login": "dan"}, "body": "ok", "state": "APPROVED", "submitted_at": "2026-01-02T00:00:00Z"},
+	})
+
+	_, f := serve(t, routes)
+
+	got, err := f.PRView(t.Context(), 3, "reviewRequests", "reviews")
+	require.NoError(t, err)
+	require.Len(t, got.Reviews, 1, "a request for a review is not a review")
+	assert.Equal(t, "dan", got.Reviews[0].Author.Login)
+	require.Len(t, got.ReviewRequests, 1, "dan answered the request, carol did not")
+	assert.Equal(t, "carol", got.ReviewRequests[0].Login)
+
+	got, err = f.PRView(t.Context(), 3, "reviews")
+	require.NoError(t, err)
+	assert.Empty(t, got.ReviewRequests, "the requests are not read when the view does not ask for them")
 }
 
 func TestPRView_AFieldNotAskedForIsZero(t *testing.T) {

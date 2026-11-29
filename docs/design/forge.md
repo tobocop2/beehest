@@ -70,6 +70,9 @@ How the backend fills the gaps of the instance:
 - A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
 - The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
 - A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
+- The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.
+- The instance names the rule of a protected branch only to an admin of the repository. A read with another token is an error, not a guess.
+- The search takes a date as a time in UTC, because the instance refuses a date alone.
 - A list that reaches 100 pages is an error. The backend never cuts a list.
 - A merge at a given head sends `head_commit_id`. The instance refuses a moved head and merges nothing.
 - A queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge. So the backend does not claim queued merges. The live test `TestLive_QueuedMergeIgnoresThePin` is the evidence, and it fails the day the instance checks the pin.

@@ -82,6 +82,16 @@ func TestOwnPulls_AFailedReadIsAnError(t *testing.T) {
 	}
 }
 
+func TestSearch_ADateAloneIsSentAsATimeInUTC(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues": ok(`[]`)})
+
+	_, err := f.Search(t.Context(), model.SearchRequest{Kind: model.SearchPulls, Involves: "ann", Since: "2026-01-01", Limit: 10})
+	require.NoError(t, err)
+	assert.Contains(t, inst.last(t).query, "since=2026-01-01T00%3A00%3A00Z", "the instance reads a time, not a date")
+}
+
 func TestSearch_UnitesWhatTheAccountCreatedHoldsAndIsMentionedIn(t *testing.T) {
 	t.Parallel()
 

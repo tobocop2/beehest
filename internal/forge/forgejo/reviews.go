@@ -18,6 +18,7 @@ const (
 	reviewRequestChanges = "REQUEST_CHANGES"
 	reviewComment        = "COMMENT"
 	reviewApproved       = "APPROVED"
+	reviewRequested      = "REQUEST_REVIEW"
 )
 
 // reviewAnswer is one review of a pull request.
@@ -45,9 +46,11 @@ func (r reviewAnswer) state() model.ReviewState {
 	}
 }
 
-// reviewList reads every review of a pull request.
+// reviewList reads every review of a pull request. The instance also lists a request for a review in the same list: it is not a review.
 func (f *Forge) reviewList(ctx context.Context, pr int) ([]reviewAnswer, error) {
-	return getPages[reviewAnswer](ctx, f, f.repoPath("pulls/"+strconv.Itoa(pr)+"/reviews"), nil, "the reviews of pull request "+strconv.Itoa(pr))
+	rows, err := getPages[reviewAnswer](ctx, f, f.repoPath("pulls/"+strconv.Itoa(pr)+"/reviews"), nil, "the reviews of pull request "+strconv.Itoa(pr))
+
+	return slices.DeleteFunc(rows, func(row reviewAnswer) bool { return row.State == reviewRequested }), err
 }
 
 // Reviews returns the reviews of a pull request in the order of the instance.

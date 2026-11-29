@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -112,11 +113,21 @@ func (f *Forge) Search(ctx context.Context, req model.SearchRequest) ([]int, err
 	return slices.Sorted(maps.Keys(found)), nil
 }
 
+// sinceOf is the time of a search as the instance reads it: a time in RFC 3339. A date alone is the start of that day in UTC.
+func sinceOf(since string) string {
+	day, err := time.Parse(time.DateOnly, since)
+	if err != nil {
+		return since
+	}
+
+	return day.Format(time.RFC3339)
+}
+
 // searchBy reads the issues or pull requests that one filter of an account finds.
 func (f *Forge) searchBy(ctx context.Context, kind, filter string, req model.SearchRequest) ([]numberRow, error) {
 	query := map[string][]string{"type": {kind}, fieldState: {stateAll}, filter: {req.Involves}}
 	if req.Since != "" {
-		query["since"] = []string{req.Since}
+		query["since"] = []string{sinceOf(req.Since)}
 	}
 
 	rows, err := getPages[numberRow](ctx, f, f.repoPath("issues"), query, "the "+kind+" search")
