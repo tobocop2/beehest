@@ -108,6 +108,21 @@ func (a Adapters) TrackerHasNoParents(tracker model.TrackerName) bool {
 	return entry != nil && entry.NoParents
 }
 
+// TrackersWithParents returns the sorted names of the registered trackers whose items have a parent link.
+func (a Adapters) TrackersWithParents() []string {
+	var names []string
+
+	for name, entry := range a.Trackers {
+		if entry != nil && !entry.NoParents {
+			names = append(names, string(name))
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
 // entriesOf returns the entries of the named adapters in the order tracker, claims, forge. An empty forge name has no entry.
 func (a Adapters) entriesOf(tracker model.TrackerName, claims model.ClaimsName, forge model.ForgeName) []*Entry {
 	entries := []*Entry{a.Trackers[tracker], a.Claims[claims]}

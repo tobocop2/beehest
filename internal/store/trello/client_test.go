@@ -156,10 +156,10 @@ func TestClient_TheTextOfAnErrorHoldsNoQueryAndNoSecret(t *testing.T) {
 	fake := board(t)
 	fake.FailRoute(http.MethodPost, "/cards", http.StatusInternalServerError)
 
-	err := open(t, fake).Comment(t.Context(), first, "k", "private words of a comment")
+	err := open(t, fake).Comment(t.Context(), first, "k", "privatewords")
 
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "private words")
+	assert.NotContains(t, err.Error(), "privatewords", "a text with no space is the same in a URL")
 	assert.NotContains(t, err.Error(), trellotest.Token)
 }
 

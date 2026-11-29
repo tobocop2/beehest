@@ -131,6 +131,20 @@ func TestItemList_AFullAnswerIsARefusal(t *testing.T) {
 	require.ErrorContains(t, err, "cut off")
 }
 
+func TestItemList_AnAnswerOneUnderTheCapIsTheWholeBoard(t *testing.T) {
+	t.Parallel()
+
+	fake := trellotest.New(t)
+	for index := range 999 {
+		fake.AddCard(trellotest.Card{ShortLink: "c" + strconv.Itoa(index), Name: "card", Creator: trellotest.Me})
+	}
+
+	items, err := open(t, fake).ItemList(t.Context(), "")
+
+	require.NoError(t, err)
+	assert.Len(t, items, 999)
+}
+
 func TestItemList_RowsCarryTheAuthorAssociation(t *testing.T) {
 	t.Parallel()
 
@@ -282,6 +296,24 @@ func TestItemList_ABoardWithAFullAnswerOfLabelsIsARefusal(t *testing.T) {
 	_, err := open(t, fake).ItemList(t.Context(), "")
 
 	require.ErrorContains(t, err, "labels or more")
+}
+
+func TestItemList_ABoardWithOneLabelUnderTheCapIsRead(t *testing.T) {
+	t.Parallel()
+
+	many := make([]string, 999)
+	for index := range many {
+		many[index] = "label" + strconv.Itoa(index)
+	}
+
+	fake := trellotest.New(t)
+	fake.AddCard(trellotest.Card{ShortLink: "abc12345", Name: "card", Labels: many, Creator: trellotest.Me})
+
+	items, err := open(t, fake).ItemList(t.Context(), "")
+
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	assert.Len(t, items[0].Labels, 999)
 }
 
 func TestItemList_ALabelWithNoNameIsNotACardLabel(t *testing.T) {

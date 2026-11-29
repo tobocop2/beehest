@@ -50,6 +50,22 @@ func TestLoad_ATrelloBlockWithNoClosedListIsRefused(t *testing.T) {
 	assert.Contains(t, problems[0].Error(), "closed_list")
 }
 
+func TestTrackersWithParents_ListsTheSortedNamesOfTheTrackersThatHaveParents(t *testing.T) {
+	t.Parallel()
+
+	registered := cardRegistry()
+	registered.Trackers["aaa"] = &config.Entry{}
+	registered.Trackers["nil"] = nil
+
+	names := registered.TrackersWithParents()
+
+	assert.NotContains(t, names, "cards")
+	assert.NotContains(t, names, "nil")
+	assert.Equal(t, "aaa", names[0])
+	assert.Contains(t, names, "local")
+	assert.IsIncreasing(t, names)
+}
+
 func TestTrackerHasNoParents_IsTrueOnlyForAnEntryThatSaysSo(t *testing.T) {
 	t.Parallel()
 

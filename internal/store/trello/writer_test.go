@@ -111,6 +111,26 @@ func TestSetStatus_AnUnknownOrAmbiguousClosedListIsARefusal(t *testing.T) {
 	assert.Zero(t, fake.Moves())
 }
 
+func TestSetStatus_TheNameOfTheClosedListIsExact(t *testing.T) {
+	t.Parallel()
+
+	fake := board(t)
+	fake.AddList("done")
+
+	require.NoError(t, open(t, fake).SetStatus(t.Context(), first, store.StatusClosed), "a list named done is not the list named Done")
+	assert.Equal(t, 1, fake.Moves())
+
+	upper := model.NewBlock("p.star:1", []model.BlockEntry{
+		model.TextEntry("board", trellotest.Board), model.TextEntry("closed_list", "DONE"), model.TextEntry("key_file", "key"), model.TextEntry("token_file", "token"),
+	})
+	got, err := trello.New(upper, trellotest.Load, trello.Options{Doer: fake.Doer(), BaseURL: fake.BaseURL()})
+	require.NoError(t, err)
+
+	err = got.SetStatus(t.Context(), first, store.StatusClosed)
+	require.ErrorContains(t, err, `0 open lists of the board are named "DONE"`)
+	assert.Equal(t, 1, fake.Moves())
+}
+
 func TestSetStatus_OpenAndHoldAreRefused(t *testing.T) {
 	t.Parallel()
 

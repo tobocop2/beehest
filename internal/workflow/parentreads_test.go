@@ -16,7 +16,7 @@ func TestCheckParentReads_NamesEachItemReadOfParent(t *testing.T) {
 	lib := "def up():\n    return item_read(name = \"third\", of = \"parent\")\n"
 	file := folder(t, map[string]string{"workflow.star": main, "lib.star": lib}, "workflow.star")
 
-	found := workflow.FixtureChecker().CheckParentReads(file, "desk", "cards")
+	found := workflow.FixtureChecker().CheckParentReads(file, "desk", "cards", []string{"alpha", "beta", "gamma"})
 
 	require.Len(t, found, 3)
 	assert.Equal(t, 3, found[0].Line)
@@ -26,8 +26,17 @@ func TestCheckParentReads_NamesEachItemReadOfParent(t *testing.T) {
 
 	for _, one := range found {
 		assert.Contains(t, one.Text, "item_read reads a parent, and project desk uses the tracker \"cards\"")
-		assert.Contains(t, one.Text, "Remove the call, or use the \"local\", \"beads\" or \"github\" tracker.")
+		assert.Contains(t, one.Text, "Remove the call, or use the \"alpha\", \"beta\" or \"gamma\" tracker.")
 	}
+}
+
+func TestQuotedNames_JoinsNamesAsAChoice(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, workflow.QuotedNames(nil))
+	assert.Equal(t, `"a"`, workflow.QuotedNames([]string{"a"}))
+	assert.Equal(t, `"a" or "b"`, workflow.QuotedNames([]string{"a", "b"}))
+	assert.Equal(t, `"a", "b" or "c"`, workflow.QuotedNames([]string{"a", "b", "c"}))
 }
 
 func TestCheckParentReads_LeavesTheSelfReadAndADefinedName(t *testing.T) {
@@ -36,10 +45,10 @@ func TestCheckParentReads_LeavesTheSelfReadAndADefinedName(t *testing.T) {
 	text := "def main(item):\n    item_read()\n    item_read(of = \"self\")\n    item_read(of = item)\n    item_read(of = 5)\n"
 	file := folder(t, map[string]string{"workflow.star": text}, "workflow.star")
 
-	assert.Empty(t, workflow.FixtureChecker().CheckParentReads(file, "desk", "cards"), "a self read, a computed value and a number are not parent reads")
+	assert.Empty(t, workflow.FixtureChecker().CheckParentReads(file, "desk", "cards", nil), "a self read, a computed value and a number are not parent reads")
 
 	shadow := "def item_read(of):\n    return of\ndef main(item):\n    item_read(of = \"parent\")\n"
 	file = folder(t, map[string]string{"workflow.star": shadow}, "workflow.star")
 
-	assert.Empty(t, workflow.FixtureChecker().CheckParentReads(file, "desk", "cards"), "a function that the file defines is not the builtin")
+	assert.Empty(t, workflow.FixtureChecker().CheckParentReads(file, "desk", "cards", nil), "a function that the file defines is not the builtin")
 }

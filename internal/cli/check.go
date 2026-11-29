@@ -303,7 +303,7 @@ func refusedParentReads(checker workflow.Checker, registry config.Adapters, proj
 		return nil
 	}
 
-	return checker.CheckParentReads(file, project.Name, string(project.Tracker))
+	return checker.CheckParentReads(file, project.Name, string(project.Tracker), registry.TrackersWithParents())
 }
 
 // refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on,

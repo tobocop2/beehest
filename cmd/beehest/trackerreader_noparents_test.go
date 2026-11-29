@@ -32,6 +32,7 @@ func TestTrackerReader_ATrackerWithNoParentReaderRefusesAParentRead(t *testing.T
 
 	rec := &commentsOnly{}
 	r := readerOf(rec, nil)
+	r.withParents = []string{"alpha", "beta"}
 
 	comments, err := r.Comments(t.Context(), "p", "n-1")
 	require.NoError(t, err)
@@ -41,7 +42,7 @@ func TestTrackerReader_ATrackerWithNoParentReaderRefusesAParentRead(t *testing.T
 
 	require.ErrorIs(t, err, model.ErrNoParentRead)
 	require.ErrorContains(t, err, `project p uses the tracker "beads", so item_read cannot read a parent`)
-	require.ErrorContains(t, err, `Remove the call, or use the "local", "beads" or "github" tracker`)
+	require.ErrorContains(t, err, `Remove the call, or use the "alpha" or "beta" tracker`)
 	assert.Empty(t, parent)
 	assert.Equal(t, 2, rec.closed, "the tracker is closed after the comment read and after the refused parent read")
 }
