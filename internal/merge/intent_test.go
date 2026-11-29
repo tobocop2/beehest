@@ -106,7 +106,8 @@ func TestRun_AnIntentMergedIntoAnotherBaseIsRefused(t *testing.T) {
 	result := mergedWorld(t, intentTime.Add(time.Minute), map[string]any{"baseRefName": dev}).run(replay())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: base is dev, expected main", last(result))
+	assert.Equal(t, "REFUSE: base is not main", last(result))
+	assert.Contains(t, result.Lines, "base of the pull request: dev", "the name of the base is in the lines of the run record")
 }
 
 func TestRun_AnIntentThatDidNotReadOpenIsRefused(t *testing.T) {

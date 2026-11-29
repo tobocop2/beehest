@@ -40,25 +40,30 @@ func tally(rows []model.Check) buckets {
 	var found buckets
 
 	for _, row := range rows {
-		switch row.Bucket {
-		case model.CheckPass:
-			found.green++
-		case model.CheckPending:
-			found.running = append(found.running, row.Name)
-		case model.CheckSkipping:
-			found.skipped = append(found.skipped, row.Name)
-		case model.CheckFail, model.CheckCancel:
-			fallthrough
-		default:
-			found.bad = append(found.bad, row.Name+"="+string(row.Bucket))
-
-			if slices.Contains(required(), row.Name) {
-				found.owned = append(found.owned, row.Name+"="+string(row.Bucket))
-			}
-		}
+		found.add(row)
 	}
 
 	return found
+}
+
+// add puts one check in the bucket that the forge judged.
+func (b *buckets) add(row model.Check) {
+	switch row.Bucket {
+	case model.CheckPass:
+		b.green++
+	case model.CheckPending:
+		b.running = append(b.running, row.Name)
+	case model.CheckSkipping:
+		b.skipped = append(b.skipped, row.Name)
+	case model.CheckFail, model.CheckCancel:
+		fallthrough
+	default:
+		b.bad = append(b.bad, row.Name+"="+string(row.Bucket))
+
+		if slices.Contains(required(), row.Name) {
+			b.owned = append(b.owned, row.Name+"="+string(row.Bucket))
+		}
+	}
 }
 
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
@@ -67,7 +72,7 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 
 	switch {
 	case len(found.bad) > 0:
-		return nil, refuse(notGreen(found)).detailed("checks not green: " + strings.Join(found.bad, ","))
+		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(found.bad, ","))
 	case len(found.running) > 0:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.running))).detailed("checks running: " + strings.Join(found.running, ","))
 	case found.green == 0 && !a.req.AllowNoChecks:
@@ -181,19 +186,21 @@ func (a *attempt) reviews() *refusal {
 		return refuse(fmt.Sprintf("REFUSE: the review threads of #%d could not all be read, so an unresolved one cannot be ruled out.", a.req.PR)).detailed(err.Error())
 	}
 
+	return a.unresolved(open)
+}
+
+// unresolved is the refusal for open threads, or nil for none. It names each thread by line and link, and the path and the author go to the detail.
+func (a *attempt) unresolved(open []model.ReviewThread) *refusal {
 	if len(open) == 0 {
 		return nil
 	}
 
-	lines := []string{fmt.Sprintf("REFUSE: unresolved review threads on #%d (address each, then resolve the thread):", a.req.PR)}
-	stop := refuse()
+	stop := refuse(fmt.Sprintf("REFUSE: unresolved review threads on #%d (address each, then resolve the thread):", a.req.PR))
 
 	for _, thread := range open {
-		lines = append(lines, thread.Locator())
+		stop.lines = append(stop.lines, thread.Locator())
 		stop.detailed(thread.Where())
 	}
-
-	stop.lines = lines
 
 	return stop
 }
