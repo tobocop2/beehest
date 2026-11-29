@@ -48,6 +48,19 @@ func TestCheckWorkflow_AProjectWithNoParentsNamesAParentRead(t *testing.T) {
 	assert.Contains(t, stderr, "1 problem in")
 }
 
+func TestCheckWorkflow_TheRefusalOfAParentReadOffersTheTrackersThatHaveParents(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "workflow.star", parentReadFile)
+	writeConfig(t, dir, "projects/p.star", "project(tracker = \"cards\")\n")
+
+	code, stderr := runCheckWorkflowWithCards(t, "--config", dir, "--project", "p", filepath.Join(dir, "workflow.star"))
+
+	require.Equal(t, 1, code, stderr)
+	assert.Contains(t, stderr, `Remove the call, or use the "beads", "github" or "local" tracker.`, "the check output names the trackers of the registry that have parents, and not the tracker that has none")
+}
+
 func TestCheckWorkflow_AProjectWithParentsNamesNoParentRead(t *testing.T) {
 	t.Parallel()
 
