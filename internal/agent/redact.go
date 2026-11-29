@@ -23,8 +23,8 @@ const (
 	MinSecretLen = 8
 )
 
-// tokenShape matches an Anthropic key and the forge token prefixes ghp_, gho_, ghs_, github_pat_ and glpat-.
-var tokenShape = regexp.MustCompile(`(?:sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat-)[A-Za-z0-9_-]{8,}`)
+// tokenShape matches an Anthropic key, the forge token prefixes ghp_, gho_, ghs_, github_pat_ and glpat-, and the Atlassian token prefix ATATT3. An Atlassian token ends in = and a checksum.
+var tokenShape = regexp.MustCompile(`(?:sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat-|ATATT3)[A-Za-z0-9_=-]{8,}`)
 
 // redactor removes secrets from text: the exact values it holds, any token shaped like an Anthropic key or a forge token, and then whatever next removes.
 type redactor struct {
