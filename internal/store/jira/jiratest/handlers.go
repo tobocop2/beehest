@@ -31,7 +31,7 @@ const idOffset = 10000
 
 // idOf returns the numeric id of the issue with the key, which a search reconciles by.
 func idOf(key string) int64 {
-	return idOffset +int64(number(key[strings.LastIndex(key, "-")+1:]))
+	return idOffset + int64(number(key[strings.LastIndex(key, "-")+1:]))
 }
 
 // Comment is one comment of an issue.
