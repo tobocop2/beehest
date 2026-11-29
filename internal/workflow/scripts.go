@@ -200,6 +200,6 @@ func isRegular(path string) bool {
 
 // DynamicCommands returns how many command calls of the workflow file and the files it loads have a run list that is not a literal list of texts.
 // The script of such a call is not known before the run, so a run does not pin it. A call with a host runs on another machine and is not counted.
-func DynamicCommands(file string) int {
-	return scan(file).dynamic
+func (c Checker) DynamicCommands(file string) int {
+	return c.scan(file).dynamic
 }

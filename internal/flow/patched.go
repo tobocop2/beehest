@@ -14,7 +14,7 @@ import (
 func (s *script) patched(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var name string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{nameKeyword: &name}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &name}); err != nil {
 		return nil, err
 	}
 

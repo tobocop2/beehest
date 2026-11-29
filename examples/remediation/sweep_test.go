@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/syntax"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // exprText writes the source form of the expressions that the workflow uses for a keyword value: names, fields, indexes, calls and text.
@@ -95,6 +93,6 @@ func TestExample_TheReviewSweepIsAStepThatLoadsTheReviewSkill(t *testing.T) {
 	assert.Equal(t, exprText(implement["runner"]), exprText(sweep["runner"]), "a session belongs to one runner")
 	assert.Equal(t, exprText(implement["sandbox"]), exprText(sweep["sandbox"]), "the sweep has the sandbox of the implement step")
 	assert.NotContains(t, sweep, "edits", "the sweep may edit: it commits each fix")
-	assert.Empty(t, workflow.RequiredSkills("workflow.star"), "no check of the workflow rests on an agent calling a skill")
-	assert.Empty(t, workflow.RequiredSkillVars("workflow.star"))
+	assert.Empty(t, moduleChecker(t).RequiredSkills("workflow.star"), "no check of the workflow rests on an agent calling a skill")
+	assert.Empty(t, moduleChecker(t).RequiredSkillVars("workflow.star"))
 }

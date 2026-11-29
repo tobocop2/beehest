@@ -47,7 +47,7 @@ func TestPin_FollowsLoadsAndHashesTheEmbeddedLibrary(t *testing.T) {
 		"lib/b.star":    "b = 1\n",
 	}, "workflow.star")
 
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@beehest//claims.star", "@beehest//review_fix.star", "lib/a.star", "lib/b.star", "workflow.star"}, paths(pinned))
@@ -66,7 +66,7 @@ func TestPin_RefusesFilesThatLoadEachOther(t *testing.T) {
 		"b.star":        "load(\"//a.star\", \"a\")\nb = a\n",
 	}, "workflow.star")
 
-	_, err := workflow.Pin(file)
+	_, err := workflow.FixtureChecker().Pin(file)
 
 	require.ErrorContains(t, err, "files load each other: a.star -> b.star -> a.star")
 }
@@ -79,7 +79,7 @@ func TestOpen_NamesTheFileThatChanged(t *testing.T) {
 		"lib/a.star":    "a = 1\n",
 	}, "workflow.star")
 
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "lib", "a.star"), []byte("a = 2\n"), 0o600))
@@ -95,7 +95,7 @@ func TestOpen_RefusesAFileThatIsGone(t *testing.T) {
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    return 1\n"}, "workflow.star")
 
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(file))
 
@@ -118,7 +118,7 @@ func opened(t *testing.T, files map[string]string) (*workflow.Sources, string) {
 	t.Helper()
 
 	file := folder(t, files, "workflow.star")
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	sources, err := workflow.Open(file, pinned)
@@ -133,7 +133,7 @@ func call(t *testing.T, sources *workflow.Sources) (starlark.Value, error) {
 	thread := &starlark.Thread{Name: "test"}
 	predeclared := starlark.StringDict{}
 
-	for _, name := range workflow.Builtins() {
+	for _, name := range workflow.FixtureBuiltins() {
 		predeclared[name] = starlark.NewBuiltin(name, nil)
 	}
 
@@ -184,7 +184,7 @@ func TestSourcesMain_RefusesALoadOutsideThePin(t *testing.T) {
 	}, "workflow.star")
 
 	only := []workflow.PinnedFile{}
-	full, err := workflow.Pin(file)
+	full, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	for _, p := range full {
@@ -204,7 +204,7 @@ func TestSourcesMain_RefusesALoadOutsideThePin(t *testing.T) {
 func TestSourcesMain_RefusesAFileWithoutMain(t *testing.T) {
 	t.Parallel()
 
-	_, err := workflow.Pin(folder(t, map[string]string{"workflow.star": "x = 1\n"}, "workflow.star"))
+	_, err := workflow.FixtureChecker().Pin(folder(t, map[string]string{"workflow.star": "x = 1\n"}, "workflow.star"))
 
 	require.ErrorContains(t, err, "defines no function main")
 }
@@ -241,7 +241,7 @@ func TestSourcesEntry_NamesAFunctionOtherThanMainAndDefinesSeesOnlyFunctions(t *
 	t.Parallel()
 
 	file := folder(t, map[string]string{"workflow.star": "x = 1\ndef main(item):\n    return 1\ndef worker(item):\n    return 2\n"}, "workflow.star")
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	sources, err := workflow.Open(file, pinned)
@@ -283,7 +283,7 @@ func TestSourcesMain_RefusesALoadOfAnUnknownPath(t *testing.T) {
 	t.Parallel()
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    return 1\n"}, "workflow.star")
-	pinned, err := workflow.Pin(file)
+	pinned, err := workflow.FixtureChecker().Pin(file)
 	require.NoError(t, err)
 
 	sources, err := workflow.Open(file, pinned)

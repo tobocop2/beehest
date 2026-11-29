@@ -26,7 +26,7 @@ func TestCheck_AcceptsAFileWithMainAndLoads(t *testing.T) {
 		"workflow.star": "load(\"@beehest//review_fix.star\", \"review_fix\")\ndef main(item):\n    return gate(name = \"check\")\n",
 	}, "workflow.star")
 
-	found, unparsed := workflow.Check(file)
+	found, unparsed := workflow.FixtureChecker().Check(file)
 
 	assert.Empty(t, found)
 	assert.False(t, unparsed)
@@ -56,7 +56,7 @@ func TestCheck_ReportsEachProblemWithItsPlace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			found, unparsed := workflow.Check(folder(t, test.files, "workflow.star"))
+			found, unparsed := workflow.FixtureChecker().Check(folder(t, test.files, "workflow.star"))
 
 			require.NotEmpty(t, found)
 			assert.Contains(t, problems(found)[0], test.want)
@@ -68,7 +68,7 @@ func TestCheck_ReportsEachProblemWithItsPlace(t *testing.T) {
 func TestCheck_AcceptsAFinishThatTakesTheItem(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{"workflow.star": "def main(item):\n    pass\ndef finish(item):\n    pass\n"}, "workflow.star"))
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{"workflow.star": "def main(item):\n    pass\ndef finish(item):\n    pass\n"}, "workflow.star"))
 
 	assert.Empty(t, found)
 }
@@ -77,7 +77,7 @@ func TestCheck_AKeywordThatTheAgentStepLostIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
 	for _, removed := range []string{"kind", "lane", "rounds", "follow_ups", "require_skills"} {
-		found, unparsed := workflow.Check(folder(t, map[string]string{
+		found, unparsed := workflow.FixtureChecker().Check(folder(t, map[string]string{
 			"workflow.star": "def main(item):\n    return agent(model = \"m\", prompt = \"p\", " + removed + " = \"x\")\n",
 		}, "workflow.star"))
 
@@ -90,7 +90,7 @@ func TestCheck_AKeywordThatTheAgentStepLostIsRefusedByName(t *testing.T) {
 func TestCheck_ALiteralFollowUpsInACallThatIsNotAnAgentCallOrIsPositionalIsLeftAlone(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "def main(item):\n    struct(follow_ups = \"maybe\")\n    return agent(\"p\", model = \"m\")\n",
 	}, "workflow.star"))
 
@@ -100,7 +100,7 @@ func TestCheck_ALiteralFollowUpsInACallThatIsNotAnAgentCallOrIsPositionalIsLeftA
 func TestCheck_ReportsAFileThatDoesNotExist(t *testing.T) {
 	t.Parallel()
 
-	found, unparsed := workflow.Check(folder(t, nil, "workflow.star"))
+	found, unparsed := workflow.FixtureChecker().Check(folder(t, nil, "workflow.star"))
 
 	require.Len(t, found, 1)
 	assert.Contains(t, found[0].Text, "cannot read workflow.star")
@@ -110,7 +110,7 @@ func TestCheck_ReportsAFileThatDoesNotExist(t *testing.T) {
 func TestCheck_ReportsFilesThatLoadEachOther(t *testing.T) {
 	t.Parallel()
 
-	found, _ := workflow.Check(folder(t, map[string]string{
+	found, _ := workflow.FixtureChecker().Check(folder(t, map[string]string{
 		"workflow.star": "load(\"//a.star\", \"a\")\ndef main(item):\n    return a\n",
 		"a.star":        "load(\"//workflow.star\", \"main\")\na = main\n",
 	}, "workflow.star"))

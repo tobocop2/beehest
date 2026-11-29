@@ -14,7 +14,7 @@ func TestCheckForNoRepository_RefusesEachGitBuiltinCallWithItsPosition(t *testin
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    gate(name = \"check\")\n    preflight(name = \"look\")\n    merge(name = \"land\")\n    agent(prompt = \"p\", name = \"a\")\n"}, "workflow.star")
 
-	found := workflow.CheckNoRepository(file, "desk")
+	found := workflow.FixtureChecker().CheckNoRepository(file, "desk")
 
 	require.Len(t, found, 3)
 	assert.Equal(t, 2, found[0].Line)
@@ -29,7 +29,7 @@ func TestCheckForNoRepository_AcceptsAGateThatNamesItsOwnProgramAndRefusesABareG
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    gate(run = [\"true\"], name = \"links\")\n    gate(name = \"project\")\n"}, "workflow.star")
 
-	found := workflow.CheckNoRepository(file, "desk")
+	found := workflow.FixtureChecker().CheckNoRepository(file, "desk")
 
 	require.Len(t, found, 1)
 	assert.Equal(t, 3, found[0].Line)
@@ -40,7 +40,7 @@ func TestCheckForNoRepository_RefusesAGateWhoseRunIsALiteralEmptyListOrNone(t *t
 
 	file := folder(t, map[string]string{"workflow.star": "program = [\"true\"]\ndef main(item):\n    gate(run = [], name = \"a\")\n    gate(run = None, name = \"b\")\n    gate(run = program, name = \"c\")\n    gate(run = (), name = \"d\")\n    gate(run = ([]), name = \"e\")\n"}, "workflow.star")
 
-	found := workflow.CheckNoRepository(file, "desk")
+	found := workflow.FixtureChecker().CheckNoRepository(file, "desk")
 
 	require.Len(t, found, 4)
 	assert.Equal(t, 3, found[0].Line)
@@ -54,7 +54,7 @@ func TestCheckForNoRepository_AcceptsAWorkflowWithoutGitBuiltins(t *testing.T) {
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    command(run = [\"true\"])\n"}, "workflow.star")
 
-	assert.Empty(t, workflow.CheckNoRepository(file, "desk"))
+	assert.Empty(t, workflow.FixtureChecker().CheckNoRepository(file, "desk"))
 }
 
 func TestCheckForNoRepository_IgnoresAFunctionNamedLikeABuiltin(t *testing.T) {
@@ -62,5 +62,5 @@ func TestCheckForNoRepository_IgnoresAFunctionNamedLikeABuiltin(t *testing.T) {
 
 	file := folder(t, map[string]string{"workflow.star": "def gate(name):\n    return name\ndef main(item):\n    gate(\"x\")\n"}, "workflow.star")
 
-	assert.Empty(t, workflow.CheckNoRepository(file, "desk"))
+	assert.Empty(t, workflow.FixtureChecker().CheckNoRepository(file, "desk"))
 }

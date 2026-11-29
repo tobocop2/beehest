@@ -21,7 +21,8 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
 # here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit); "test-times" then writes FLOW_TIMES again from the reports of the last run.
+# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit) in quiet seconds, the time of the shard divided by the load of the run; "test-times"
+# then writes FLOW_TIMES again from the reports of the last run.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -13,7 +12,6 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // The contract test of the workflow API. It reads the builtins and keywords that the engine registers, the target table of docs/design/workflow-api.md,
@@ -296,20 +294,19 @@ func TestExamples_EveryBuiltinAndKeywordHasAUse(t *testing.T) {
 	}
 }
 
-func TestExamples_TheBuiltinsOfTheRegistryAreTheBuiltinsTheWorkflowFilesSee(t *testing.T) {
+func TestExamples_TheCheckSeesTheBuiltinsThatTheRunPredeclares(t *testing.T) {
 	t.Parallel()
 
-	var registered []string
+	registry := moduleRegistry(t)
+	table := registry.Table()
 
-	for _, b := range StepModule().Builtins {
-		registered = append(registered, b.Name)
+	for name := range (&script{e: &Engine{registry: registry}}).predeclared() {
+		assert.True(t, table.Has(name), "the run predeclares %s and the check does not know it", name)
 	}
 
-	// json is the module of the Starlark library, so it is no step of the registry.
-	registered = append(registered, "json")
-	slices.Sort(registered)
-
-	assert.Equal(t, registered, workflow.Builtins())
+	for _, name := range registry.Names() {
+		assert.True(t, table.Has(name), name)
+	}
 }
 
 func TestContractSplats_AnAssignmentInAnotherFileAddsNoKey(t *testing.T) {

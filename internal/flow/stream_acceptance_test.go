@@ -12,8 +12,6 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // a853Worker is the child. It runs one agent call, and the fake agent says LINE-ONE, a line with a token, and a tool call.
@@ -203,7 +201,7 @@ x = s.bogus`, false},
 		t.Run(row.id, func(t *testing.T) {
 			t.Parallel()
 
-			found, _ := workflow.Check(writeFlow(t, a853Parent(row.body)))
+			found, _ := moduleChecker(t).Check(writeFlow(t, a853Parent(row.body)))
 
 			if row.clean {
 				assert.Empty(t, found, "the check accepts the call")

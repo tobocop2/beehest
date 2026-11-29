@@ -8,7 +8,6 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // prHistoryKind is the step kind and the builtin name of pr_history, and pullsField is the field of a result that lists pull requests.
@@ -23,7 +22,7 @@ const (
 func (s *script) prHistory(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var label, of string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{nameKeyword: &label, prHistoryItem: &of}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, prHistoryItem: &of}); err != nil {
 		return nil, err
 	}
 

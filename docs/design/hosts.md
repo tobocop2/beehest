@@ -188,6 +188,8 @@ Each repository gets one time budget, shared by all its git calls and all its pu
 
 When `host.disk_wait_minutes` is above zero, a job under the floor reads the disk again every 30 seconds for that many minutes. It starts when the space is back. A reading that cannot be read is still refused at once.
 
+The local machine meets the same floor. A project with a `host` block checks the disk of this machine before each of these starts: a new worktree, a new plain folder, an agent step, a command step that runs here, a gate that runs here (with or without the sandbox), the clone and the worktree of the owner gate, and the new worktree that a fork places. A refused gate step fails with exit code 1 and the refusal text. The check measures the worktree root and the state folder, and both must hold `host.disk_floor_gb`. A folder that does not exist yet is measured at its nearest parent that exists. The check waits for `host.disk_wait_minutes`, reads `df -P -k` every 30 seconds, and then refuses with the same error as a host. Each refusal names the folder. A project with no `host` block is not checked. A resume that finds its worktree reads no disk until its next step starts.
+
 #### 4. In-use directories
 
 `EnsureUnused` refuses when a process or one of its threads:

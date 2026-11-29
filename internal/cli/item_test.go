@@ -78,6 +78,7 @@ func (rig *itemRig) run(ctx context.Context, args ...string) (int, string, strin
 
 	info := cli.BuildInfo{
 		Version:  "v9",
+		Modules:  modules(),
 		Registry: registry(),
 		Flow:     rig.factory(),
 		Items: map[model.TrackerName]cli.ItemOpener{local.Tracker: func(_ context.Context, project model.Project) (cli.ItemStore, error) {
