@@ -75,6 +75,8 @@ type unit struct{ data []byte }
 
 // graph is the workflow file and every file it loads.
 type graph struct {
+	// table is the set of builtins that the file may call.
+	table    Table
 	dir      string
 	main     string
 	units    map[string]*unit
@@ -103,11 +105,9 @@ type graph struct {
 	skills []skillNeed
 }
 
-func predeclared(name string) bool { return slices.Contains(Builtins(), name) }
-
 // scan reads the workflow file and the files it loads, once each, with no run of code.
-func scan(file string) *graph {
-	g := &graph{dir: filepath.Dir(file), main: filepath.Base(file), units: map[string]*unit{}}
+func (c Checker) scan(file string) *graph {
+	g := &graph{table: c.table, dir: filepath.Dir(file), main: filepath.Base(file), units: map[string]*unit{}}
 	g.visit(g.main, Diagnostic{File: file})
 	g.entriesDefined()
 
@@ -161,7 +161,7 @@ func (g *graph) visit(name string, at Diagnostic) {
 
 // parse reads the text of a file, then visits the files it loads. A file that does not parse is a problem.
 func (g *graph) parse(name string, data []byte) {
-	parsed, _, err := starlark.SourceProgramOptions(model.StarlarkFileOptions(), g.display(name), data, predeclared)
+	parsed, _, err := starlark.SourceProgramOptions(model.StarlarkFileOptions(), g.display(name), data, g.table.Has)
 	if err != nil {
 		g.unparsed = true
 		g.problems(err)
@@ -347,10 +347,10 @@ func emptyLiteral(expr syntax.Expr) bool {
 // CheckNoRepository returns one diagnostic for each call of gate, merge, preflight, pr_read or issue_assignees in the workflow file and the files it loads.
 // The project has no repository, and these builtins refuse it at run time. A gate call that names run is not one of them: it runs its own program.
 // It runs no workflow code.
-func CheckNoRepository(file, project string) []Diagnostic {
+func (c Checker) CheckNoRepository(file, project string) []Diagnostic {
 	var found []Diagnostic
 
-	for _, call := range scan(file).repositoryCalls {
+	for _, call := range c.scan(file).repositoryCalls {
 		call.Text = fmt.Sprintf("%s needs a repository, and project %s has no repository. Set `source` or `forge` in the project file, or remove the call.", call.Text, project)
 		found = append(found, call)
 	}
@@ -360,8 +360,8 @@ func CheckNoRepository(file, project string) []Diagnostic {
 
 // Check reads the workflow file and the files it loads and returns one diagnostic for each problem: a syntax error, a name that is not defined,
 // a load that cannot be read or loops, and a missing main. unparsed is true when a file cannot be read or parsed. It runs no workflow code.
-func Check(file string) (found []Diagnostic, unparsed bool) {
-	g := scan(file)
+func (c Checker) Check(file string) (found []Diagnostic, unparsed bool) {
+	g := c.scan(file)
 
 	return g.found, g.unparsed
 }
@@ -370,10 +370,10 @@ func Check(file string) (found []Diagnostic, unparsed bool) {
 // The project has its sandbox on and refusal says why such a gate does not run. A gate call that names run and a host runs there, so it is not listed.
 // A call that uses the project gate is listed only when projectGate is true, because a project that builds on a host runs its project gate there.
 // It runs no workflow code.
-func CheckSandboxedGates(file, project, refusal string, projectGate bool) []Diagnostic {
+func (c Checker) CheckSandboxedGates(file, project, refusal string, projectGate bool) []Diagnostic {
 	var found []Diagnostic
 
-	for _, call := range scan(file).gateCalls {
+	for _, call := range c.scan(file).gateCalls {
 		if call.program || projectGate {
 			call.at.Text = fmt.Sprintf("%s runs a gate on this machine, and project %s has the sandbox on: %s", call.at.Text, project, refusal)
 			found = append(found, call.at)

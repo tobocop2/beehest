@@ -14,7 +14,6 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // errNoSuchRun is returned when the store holds no run of the given id.
@@ -282,7 +281,7 @@ func runLines(ctx storeView, id string, records []dbos.StepInfo, state RunState,
 		err = fmt.Errorf("read the cost of the failed agent runs of %s: %w", id, err)
 	}
 
-	return withFailedRuns(stepLines(records, state, open, now), runs), err
+	return withFailedRuns(stepLines(ctx.builtins, records, state, open, now), runs), err
 }
 
 // withFailedRuns adds the cost of each failed run to the line of its call. A call that the run has not reached again since a resume gets a line of its own.
@@ -311,8 +310,8 @@ func errorText(err error) string {
 
 // stepLines groups the records of a run into lines. The records of one builtin call end with its own record, so the records before it belong to it.
 // A group that has no ending record is the step that the run is in, or the one that failed.
-func stepLines(records []dbos.StepInfo, state RunState, open bool, now time.Time) []StepLine {
-	calls, pending := callGroups(records)
+func stepLines(builtins []string, records []dbos.StepInfo, state RunState, open bool, now time.Time) []StepLine {
+	calls, pending := callGroups(builtins, records)
 	lines := make([]StepLine, 0, len(calls))
 
 	for _, group := range calls {
@@ -323,10 +322,10 @@ func stepLines(records []dbos.StepInfo, state RunState, open bool, now time.Time
 }
 
 // callGroups splits the records of a run into the records of each finished builtin call, in order, and the records of the call that has no ending record yet.
-func callGroups(records []dbos.StepInfo) (calls [][]dbos.StepInfo, pending []dbos.StepInfo) {
+func callGroups(builtins []string, records []dbos.StepInfo) (calls [][]dbos.StepInfo, pending []dbos.StepInfo) {
 	for _, record := range records {
 		switch {
-		case endsCall(record.StepName):
+		case endsCall(builtins, record.StepName):
 			calls = append(calls, append(pending, record))
 			pending = nil
 		case partOfCall(record.StepName):
@@ -340,7 +339,7 @@ func callGroups(records []dbos.StepInfo) (calls [][]dbos.StepInfo, pending []dbo
 }
 
 // endsCall reports whether the record is the last one of a builtin call: the record of a command or a gate or another builtin, or the read of an agent.
-func endsCall(name string) bool {
+func endsCall(builtins []string, name string) bool {
 	base, sub, split := strings.Cut(name, "/")
 	if split {
 		return strings.HasPrefix(sub, "read")
@@ -348,7 +347,7 @@ func endsCall(name string) bool {
 
 	match := callName.FindStringSubmatch(base)
 
-	return match != nil && (match[1] == loginStepName || slices.Contains(workflow.Builtins(), match[1]))
+	return match != nil && (match[1] == loginStepName || slices.Contains(builtins, match[1]))
 }
 
 // partOfCall reports whether the record belongs to a builtin call that ends in a later record: a sub-step, the child workflow of a phase or a gate,

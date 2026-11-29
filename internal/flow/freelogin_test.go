@@ -15,7 +15,6 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // poolLogins is the real pick of the pool over the runners names: equal use everywhere, so the first runner in config order wins a tie.
@@ -246,7 +245,7 @@ func TestFreeLogin_ALoginThatOnlyAQueuedRunHoldsIsBusy(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 	t.Cleanup(func() { close(release) })
 
-	pinned, err := workflow.Pin(r.file)
+	pinned, err := moduleChecker(t).Pin(r.file)
 	require.NoError(t, err)
 
 	enqueue := func(item, login string) {
@@ -290,7 +289,7 @@ func TestFreeLogin_PerLoginTwoKeepsALoginFreeWhileItHoldsOneRun(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 	t.Cleanup(func() { close(release) })
 
-	pinned, err := workflow.Pin(r.file)
+	pinned, err := moduleChecker(t).Pin(r.file)
 	require.NoError(t, err)
 
 	in := ItemInput{Item: "21", Project: testProject, File: r.file, Files: pinned, Login: "alice", Entry: "work"}

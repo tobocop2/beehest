@@ -74,7 +74,7 @@ func e2eBeehest() {
 		version = other
 	}
 
-	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -85,7 +85,7 @@ func e2eFlow(dir, path string) cli.Flow {
 		Client: func(ctx context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
 			files := e2eFiles{dir: dir}
 
-			client, err := flow.OpenClient(ctx, opts, flow.ReleaseDeps{Lifecycle: files, Trees: files})
+			client, err := flow.OpenClient(ctx, withModules(opts), flow.ReleaseDeps{Lifecycle: files, Trees: files})
 			if err != nil {
 				return nil, err
 			}

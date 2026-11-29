@@ -87,7 +87,7 @@ func acc933Row(t *testing.T, group, name string, ok bool, detail string) {
 func acc933Hash(t *testing.T, file string) string {
 	t.Helper()
 
-	pinned, err := workflow.Pin(file)
+	pinned, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	for _, p := range pinned {

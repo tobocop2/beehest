@@ -5,8 +5,6 @@ import (
 	"fmt"
 
 	"go.starlark.net/starlark"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // issueStateKind is the step kind and the builtin name of issue_state, and the two states that an issue has.
@@ -27,7 +25,7 @@ func (s *script) issueState(b *starlark.Builtin, args starlark.Tuple, kwargs []s
 		label  string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"number": &number, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"number": &number, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

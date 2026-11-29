@@ -79,7 +79,7 @@ func (s *script) streamCall(b *starlark.Builtin, args starlark.Tuple, kwargs []s
 		after, timeout, label string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{runKeyword: &target, afterKeyword: &after, timeoutKeyword: &timeout, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{runKeyword: &target, afterKeyword: &after, timeoutKeyword: &timeout, nameKeyword: &label}); err != nil {
 		return streamArgs{}, err
 	}
 

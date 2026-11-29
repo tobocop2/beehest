@@ -2,6 +2,8 @@ package flow
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -25,12 +27,18 @@ func shapeOf(params []workflow.Param) []string {
 	return shape
 }
 
-func TestStepModule_NamesTheBuiltinsOfTheWorkflowPackage(t *testing.T) {
+func TestStepModule_TheTableOfTheRegistryHoldsTheBuiltinsOfTheModuleAndTheStarlarkModules(t *testing.T) {
 	t.Parallel()
 
-	names := moduleRegistry(t).Names()
+	table := moduleRegistry(t).Table()
 
-	assert.ElementsMatch(t, workflow.Builtins(), append(names, jsonModule))
+	for _, b := range StepModule().Builtins {
+		assert.True(t, table.Has(b.Name), b.Name)
+	}
+
+	assert.True(t, table.Has(jsonModule))
+	assert.True(t, table.Has("struct"))
+	assert.False(t, table.Has("nope"), "a name of no module is not in the table")
 }
 
 func TestStepModule_HoldsTheSignaturesOfTheWorkflowPackage(t *testing.T) {
@@ -136,6 +144,55 @@ func TestNewEngine_RefusesAnEmptyModuleList(t *testing.T) {
 	require.ErrorContains(t, err, "the composition root passed no step modules")
 }
 
+func TestCheckerOf_RefusesTheListsThatNewEngineRefuses(t *testing.T) {
+	t.Parallel()
+
+	_, err := CheckerOf(nil)
+	require.ErrorContains(t, err, "the composition root passed no step modules")
+
+	_, err = CheckerOf([]step.Module{StepModule(), StepModule()})
+	require.ErrorContains(t, err, "the step modules clash")
+}
+
+func TestCheckerOf_ChecksAgainstTheBuiltinsOfTheList(t *testing.T) {
+	t.Parallel()
+
+	other := step.Module{Name: "other", Builtins: []step.Builtin{{Name: "polish"}}}
+	file := filepath.Join(t.TempDir(), "workflow.star")
+	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    polish()\n"), 0o600))
+
+	both, err := CheckerOf([]step.Module{StepModule(), other})
+	require.NoError(t, err)
+
+	found, _ := both.Check(file)
+	assert.Empty(t, found, "a builtin of the second module passes")
+
+	alone, err := CheckerOf([]step.Module{StepModule()})
+	require.NoError(t, err)
+
+	found, _ = alone.Check(file)
+	assert.NotEmpty(t, found, "the same call is refused when the list lacks the module")
+}
+
+func TestDryPrepare_RefusesAnEmptyModuleListBeforeItMakesTheFolder(t *testing.T) {
+	t.Parallel()
+
+	_, err := dryPrepare(t.Context(), nil, t.TempDir(), "1", "workflow.star", dryChoice{})
+
+	require.ErrorContains(t, err, "the composition root passed no step modules")
+}
+
+func TestOpenClient_RefusesAnEmptyModuleList(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.opts.Modules = nil
+
+	_, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
+
+	require.ErrorContains(t, err, "the composition root passed no step modules")
+}
+
 func TestNewEngine_TheSameModuleTwiceIsAClash(t *testing.T) {
 	t.Parallel()
 
@@ -172,6 +229,25 @@ func TestRunStar_ABuiltinOfAnotherModuleIsCalledThroughTheRegistry(t *testing.T)
 	assert.Equal(t, starlark.String("from extra"), value)
 	require.NotNil(t, got)
 	assert.Equal(t, testItem, got.Item())
+}
+
+func TestEngine_ChecksAFileAgainstTheBuiltinsOfItsModuleList(t *testing.T) {
+	t.Parallel()
+
+	extra := step.Module{Name: "extra", Builtins: []step.Builtin{{Name: "extra_step"}}}
+	file := filepath.Join(t.TempDir(), "workflow.star")
+	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    extra_step()\n"), 0o600))
+
+	with := newHarness(t)
+	with.opts.Modules = []step.Module{StepModule(), extra}
+
+	found, _ := idleEngine(t, with).checker.Check(file)
+	assert.Empty(t, found, "the engine knows the builtin of the second module")
+
+	without := newHarness(t)
+
+	found, _ = idleEngine(t, without).checker.Check(file)
+	assert.NotEmpty(t, found, "the engine refuses a name that its list lacks")
 }
 
 func TestRunStar_TheRegistryGuardsABuiltinOfAnotherModuleThatNeedsARepository(t *testing.T) {

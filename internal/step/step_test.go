@@ -99,3 +99,30 @@ func TestNewRegistry_AnEmptyListIsAnEmptyRegistry(t *testing.T) {
 	assert.Empty(t, registry.Names())
 	assert.Empty(t, registry.Kinds())
 }
+
+func TestRegistry_TheTableHoldsTheNamesParamsAndResultsOfEachBuiltin(t *testing.T) {
+	t.Parallel()
+
+	registry, err := step.NewRegistry([]step.Module{{Name: "m", Builtins: []step.Builtin{
+		{Name: "polish", Params: []workflow.Param{{Name: "shade", Kind: workflow.KindText}}, Results: []string{"shade"}},
+		{Name: "buff"},
+	}}})
+	require.NoError(t, err)
+
+	table := registry.Table()
+
+	assert.True(t, table.Has("polish"))
+	assert.True(t, table.Has("buff"))
+	assert.False(t, table.Has("nope"))
+
+	params, signed := table.Signature("polish")
+	require.True(t, signed)
+	assert.Equal(t, "shade", params[0].Name)
+
+	fields, has := table.ResultFields("polish")
+	require.True(t, has)
+	assert.Equal(t, []string{"shade"}, fields)
+
+	_, signed = table.Signature("buff")
+	assert.False(t, signed, "a builtin that declares no params takes no fixed keywords")
+}

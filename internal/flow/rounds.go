@@ -152,7 +152,7 @@ func (s *script) roundSync(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 	var label string
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{baseKeyword: &req.Base, trunkKeyword: &req.Trunk, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, trunkKeyword: &req.Trunk, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func (s *script) roundLand(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 // landOf reads the landing that a round_land call names. The pull request must be a number above 0.
 func landOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (req roundsync.LandRequest, label string, err error) {
-	err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{prKeyword: &req.PR, headKeyword: &req.Head, baseTipKeyword: &req.BaseTip, nameKeyword: &label})
+	err = unpack(b, args, kwargs, map[string]any{prKeyword: &req.PR, headKeyword: &req.Head, baseTipKeyword: &req.BaseTip, nameKeyword: &label})
 	if err != nil {
 		return req, label, err
 	}
@@ -202,7 +202,7 @@ func (s *script) roundCut(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 
 	var next, label string
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"old": &req.Cut.OldBase, "new": &next, prKeyword: &req.Cut.OldPR, trunkKeyword: &req.Cut.Trunk, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{"old": &req.Cut.OldBase, "new": &next, prKeyword: &req.Cut.OldPR, trunkKeyword: &req.Cut.Trunk, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 
 	var label string
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +331,7 @@ func (s *script) boardCard(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 func cardOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (card model.Card, label string, err error) {
 	var pr, issue int
 
-	err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{"board": &card.Board, statusKeyword: &card.Status, "owner": &card.Owner, prKeyword: &pr, "issue": &issue, nameKeyword: &label})
+	err = unpack(b, args, kwargs, map[string]any{"board": &card.Board, statusKeyword: &card.Status, "owner": &card.Owner, prKeyword: &pr, "issue": &issue, nameKeyword: &label})
 	if err != nil {
 		return card, label, err
 	}
@@ -381,7 +381,7 @@ func (s *script) prTake(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 func (s *script) takeOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (req TakeRequest, label string, err error) {
 	var idle, grace, step string
 
-	err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	err = unpack(b, args, kwargs, map[string]any{
 		prKeyword: &req.Request.PR, "me": &req.Me, "idle": &idle, "grace": &grace, stepField: &step, nameKeyword: &label,
 	})
 	if err != nil {
