@@ -9,17 +9,17 @@ chmod 755 fake/gh
 exec beehestreal item add pulls-on take-linked --title 'Take with an issue' --body-file body.txt
 exec beehestreal run take-linked pulls-on --workflow flow/take-linked.star
 stdout 'item take-linked finished'
-grep 'pr view 7 ' gh.log
-grep 'pr edit 7 --add-assignee reviewer -R o/r' gh.log
-grep 'issue edit 33 --add-assignee reviewer -R o/r' gh.log
+grep '^pr view 7 ' gh.log
+grep '^pr edit 7 --add-assignee reviewer -R o/r$' gh.log
+grep '^issue edit 33 --add-assignee reviewer -R o/r$' gh.log
 
 # The same take on a pull request with no closing issue assigns the pull request only.
 exec beehestreal item add pulls-on take-alone --title 'Take with no issue' --body-file body.txt
 exec beehestreal run take-alone pulls-on --workflow flow/take-alone.star
 stdout 'item take-alone finished'
-grep 'pr edit 8 --add-assignee reviewer -R o/r' gh.log
-! grep 'issue edit 8 ' gh.log
-grep -count=1 'issue edit' gh.log
+grep '^pr edit 8 --add-assignee reviewer -R o/r$' gh.log
+! grep '^issue edit 8 ' gh.log
+grep -count=1 '^issue edit ' gh.log
 
 -- body.txt --
 Take a stale pull request.
