@@ -313,6 +313,56 @@ func stackedBranchRules() []rule {
 	}
 }
 
+// paragraph is a line of a prompt that the test pins whole. The lead is the start of the line without its bold marks, and the text is the full line in the same squashed form.
+type paragraph struct {
+	lead string
+	text string
+}
+
+// laneBoundaryParagraphs lists the lines of the lane boundaries, in full.
+func laneBoundaryParagraphs() []paragraph {
+	return []paragraph{
+		{"Each lane has one item", "Each lane has one item, one worktree, one branch and one pull request. Never take a second item into the tree you were given, however related it looks. Two items in one tree cannot be reviewed, reverted or merged alone. Never touch the worktree of another lane."},
+		{"An item is the scope of one pull request", "An item is the scope of one pull request, not one issue. The scope of the item is fixed at the first review. Until then, fix a defect of the same class that you find on the way on this branch."},
+		{"Never merge, never comment on the forge", "Never merge, never comment on the forge, and never file an issue. The engine and the orchestrator do these."},
+	}
+}
+
+// stackedBranchParagraphs lists the line of the stacked branch rule, in full.
+func stackedBranchParagraphs() []paragraph {
+	return []paragraph{
+		{"Do not edit a branch that a pending merge depends on", "Do not edit a branch that a pending merge depends on. File the finding that survives as an issue first."},
+	}
+}
+
+// holdParagraphs fails when a line of a prompt differs from its pinned text: a clause added after the phrase turns the check red, which a phrase check cannot do.
+func holdParagraphs(t *testing.T, names []string, pinned []paragraph) {
+	t.Helper()
+
+	for _, name := range names {
+		raw, err := os.ReadFile("prompts/" + name + ".md")
+		require.NoError(t, err)
+
+		lines := strings.Split(string(raw), "\n")
+
+		for _, want := range pinned {
+			var found []string
+
+			for _, line := range lines {
+				if strings.HasPrefix(squash(line), want.lead) {
+					found = append(found, squash(line))
+				}
+			}
+
+			require.Len(t, found, 1, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
+
+			if found[0] != want.text {
+				t.Errorf("prompts/%s.md changed the line that starts with %q:\n got  %q\n want %q", name, want.lead, found[0], want.text)
+			}
+		}
+	}
+}
+
 // loadPrompts reads the named prompts and squashes each one.
 func loadPrompts(t *testing.T, names ...string) map[string]string {
 	t.Helper()
@@ -362,6 +412,7 @@ func holdGroup(t *testing.T, group []rule) {
 func TestPrompts_HoldTheLaneBoundaries(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, laneBoundaryRules())
+	holdParagraphs(t, workLanes(), laneBoundaryParagraphs())
 }
 
 func TestPrompts_HoldTheSkillOrder(t *testing.T) {
@@ -427,6 +478,7 @@ func TestPrompts_HoldTheNeedsUserRule(t *testing.T) {
 func TestPrompts_HoldTheStackedBranchRule(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, stackedBranchRules())
+	holdParagraphs(t, workLanes(), stackedBranchParagraphs())
 }
 
 // squash drops the bold marks and joins the words of a text with one space, so that a phrase matches across the line breaks and the bold spans of a prompt.

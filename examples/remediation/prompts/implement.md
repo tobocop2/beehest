@@ -147,13 +147,13 @@ silently discards other uncommitted edits.
 **Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`), and re-derive each red at the tip you branch from. Never copy the list into a report or a brief. If the data file is missing or cannot be read, stop and refuse: say so, and do not guess the base reds.
 **A base-red entry names the command that CI runs, not the test target.** The same target under another runner is another measurement. Follow the CI task to its command before you record a red.
 **The exclusion list of a guard is a decision that expires.** State what a guard covers, not only that it passed. When the defect recurs inside an exclusion, justify the exclusion again before you add a case.
-**Do not edit a branch that a pending merge depends on.** That is a branch with an approved head that waits to merge, or the parent of an open stack. File the finding that survives as an issue first, and fix it in a later pull request.
+**Do not edit a branch that a pending merge depends on.** File the finding that survives as an issue first.
 
 ## Lane boundaries
 
 **Each lane has one item, one worktree, one branch and one pull request.** Never take a second item into the tree you were given, however related it looks. Two items in one tree cannot be reviewed, reverted or merged alone. Never touch the worktree of another lane.
-**An item is the scope of one pull request, not one issue.** **The scope of the item is fixed at the first review.** Until then, fix a defect of the same class that you find on the way on this branch. After it, name the defect in your report so that it becomes a later item.
-**Never merge, never comment on the forge, and never file an issue.** The engine and the orchestrator do these. Name a finding that you will not fix in your report, so that an issue is filed for it.
+**An item is the scope of one pull request, not one issue.** **The scope of the item is fixed at the first review.** Until then, fix a defect of the same class that you find on the way on this branch.
+**Never merge, never comment on the forge, and never file an issue.** The engine and the orchestrator do these.
 
 ## Skills
 
