@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -258,4 +259,66 @@ func TestExampleForeign_AResumedRunKeepsTheJudgementOfItsFirstStart(t *testing.T
 
 	assert.Len(t, writer.notes, 1, "the resumed run writes one comment")
 	assert.Contains(t, writer.notes[0], "|foreign", "the comment keeps the judgement that the first start recorded, though the author reads as the owner now")
+}
+
+// settledForeignOrOwner runs the example to the ruling of the owner, who parks every finding, and makes the settle agent write the parked finding with the marker as its title.
+func settledForeignOrOwner(t *testing.T, foreign bool) *fakeWriter {
+	t.Helper()
+
+	rig, file := exampleRig(t, func(int) string { return "changes" })
+	rig.setRound("fix_rounds", oneFixRound)
+	writer := newFakeWriter()
+	rig.h.writer = writer
+
+	plain := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		done := plain(request)
+
+		if strings.Contains(request.Prompt, settleMarker) {
+			text, err := json.Marshal(map[string]string{"parked": strings.ReplaceAll(parkedOne, "The retry loop never stops", foreignAgentMarker)})
+			require.NoError(t, err)
+			rig.put(request.OutputFile, string(text))
+		}
+
+		return done
+	}
+
+	mode := modeOff()
+
+	if foreign {
+		rig.h.preflight = &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}}
+		rig.h.hosts = failingHosts{}
+		mode = RunSandbox(model.SandboxOn)
+	}
+
+	engine := rig.h.engine(t)
+	in, err := pinnedInput(engine.checker, testItem, testProject, file, mode)
+	require.NoError(t, err)
+
+	in.Entry = "pipeline"
+	done := make(chan runOutcome, 1)
+
+	go func() {
+		result, runErr := engine.run(in)
+		done <- runOutcome{result: result, err: runErr}
+	}()
+
+	waitOn(t, ownerAsks(t, rig.h))
+	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
+	require.NoError(t, receive(t, done).err)
+
+	return writer
+}
+
+func TestExampleForeign_AFindingThatTheOwnerParkedFilesNoIssueForAForeignItem(t *testing.T) {
+	t.Parallel()
+
+	foreign := settledForeignOrOwner(t, true)
+	owner := settledForeignOrOwner(t, false)
+
+	assert.Empty(t, foreign.created, "a foreign item files no issue for a parked finding")
+	assert.Zero(t, foreignHits(foreign.notes, foreignAgentMarker), "no comment holds the text of the settle agent: %q", foreign.notes)
+	assert.Positive(t, foreignHits(foreign.notes, "The review loop left 1 findings open"), "the item gets the count and the link: %q", foreign.notes)
+	assert.Len(t, owner.created, 1, "an owner item files its parked finding")
+	assert.Positive(t, foreignHits(owner.created, foreignAgentMarker), "the issue of an owner item holds the title of the finding")
 }
