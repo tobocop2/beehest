@@ -189,6 +189,11 @@ type lifecycle interface {
 	Release(ctx context.Context, project, item, owner string) error
 }
 
+// keptTrees lists the folders that hold the worktrees that new attempts of an item moved away, so a run can name the one that its attempt made.
+type keptTrees interface {
+	Kept(ctx context.Context, project, item string) ([]string, error)
+}
+
 // orchestrators lists the other orchestrators that run in the claim store of a project: one line for each, naming the owner and its items.
 // A store that cannot be read is an error and gives no list, so a failed read is never read as "nobody else runs".
 type orchestrators interface {
@@ -387,6 +392,8 @@ type Deps struct {
 	Trees     treeMaker
 	Beats     beats
 	Merge     merger
+	// Kept lists the worktrees that new attempts moved away. A nil Kept means the build keeps none: a run names none.
+	Kept keptTrees
 	// Rounds serves the builtins that write the forge for a round (round_sync, round_land, round_cut, integration_pull, board_card and pr_take). A nil Rounds means the build cannot run them: a call fails.
 	Rounds rounds
 	// Preflight serves preflight. A nil Preflight means the build cannot run it: a preflight call fails.

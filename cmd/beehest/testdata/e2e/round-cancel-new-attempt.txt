@@ -1,0 +1,85 @@
+# Acceptance row A (#709). A round run is cancelled while its agent works. The agent left a modified tracked file and an untracked file in the round worktree.
+# A new attempt of the same round item must start clean at the round base. The old changes stay in a folder under state/kept, and status names that folder.
+# At the base commit the new attempt refuses the kept tree, so this script is red there.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+exec git -C origin checkout -q -b integration/r1
+exec git -C origin add BASE_MARKER
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m base
+exec git -C origin checkout -q main
+
+fixture project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on"' 'sandbox = "off"'
+subst flow/wf.star
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal item add local round/integration/r1 --title 'The item' --body-file body.txt
+! exec beehestreal run round/integration/r1 local --workflow flow/wf.star &
+waitfile started
+exec beehestreal cancel round/integration/r1
+wait
+
+# The cancelled run keeps its worktree with both files.
+exists state/trees/local/round_2Fintegration_2Fr1/stray.txt
+exec git -C state/trees/local/round_2Fintegration_2Fr1 status --porcelain
+stdout 'readme.txt'
+stdout 'stray.txt'
+
+# The new attempt starts.
+exec beehestreal run round/integration/r1 local --workflow flow/wf.star
+stdout 'item round/integration/r1 finished'
+
+# The worktree of the new attempt is clean, at the round base.
+exec git -C state/trees/local/round_2Fintegration_2Fr1 status --porcelain
+! stdout .
+! exists state/trees/local/round_2Fintegration_2Fr1/stray.txt
+exec git -C state/trees/local/round_2Fintegration_2Fr1 rev-parse HEAD
+cp stdout newhead
+exec git -C origin rev-parse integration/r1
+cmp stdout newhead
+
+# Both old files are kept in a folder of the state folder.
+exec sh keptcheck.sh
+
+# Status names the kept folder.
+exec beehestreal status
+stdout 'state/kept/local'
+
+-- keptcheck.sh --
+for d in state/kept/local/round_2Fintegration_2Fr1/*; do
+	if [ -f "$d/stray.txt" ] && grep -q more "$d/readme.txt"; then
+		exit 0
+	fi
+done
+echo "no kept folder holds stray.txt and the modified readme.txt" >&2
+exit 1
+-- body.txt --
+The body.
+-- origin/readme.txt --
+The source repository.
+-- origin/BASE_MARKER --
+base marker
+-- flow/wf.star --
+def main(item):
+    agent(name = "probe", prompt = "prompts/probe.md", model = "m")
+-- flow/prompts/probe.md --
+Probe the folder.
+-- fake/claude --
+#!/bin/sh
+if [ "${1:-}" = "--version" ]; then echo 1.0.0; exit 0; fi
+n=$(cat "@WORK@/starts" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "@WORK@/starts"
+cat > "@WORK@/prompt.$n"
+if [ "$n" -eq 1 ]; then
+	echo more >> readme.txt
+	echo red > stray.txt
+	echo x > "@WORK@/started"
+	sleep 30
+fi
+echo '{"type":"result","session_id":"s1","result":"done"}'

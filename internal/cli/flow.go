@@ -1019,6 +1019,10 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 		line += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
 	}
 
+	if info.Kept != "" {
+		line += "\tkept worktree: " + info.Kept
+	}
+
 	return line + itemTail(info)
 }
 
