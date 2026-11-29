@@ -135,7 +135,7 @@ func trackerResultFields() map[string][]string {
 		issueStateName:     {stateField, foundField, errorField},
 		itemCommentName:    {"id"},
 		itemCreateName:     {"id", "created"},
-		itemReadName:       {foundField, "id", "fields", "comments", "parent"},
+		itemReadName:       {foundField, "id", "fields", "comments", "parent", "foreign"},
 		itemStatusName:     {"id", statusField},
 		prClosingName:      {foundField, "issues", "forge", errorField},
 		prCommentName:      {numberField, errorField},

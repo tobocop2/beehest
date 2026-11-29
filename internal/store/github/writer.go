@@ -37,7 +37,8 @@ type ghState struct {
 
 // ghComment is one comment of `gh api repos/<repo>/issues/<n>/comments`.
 type ghComment struct {
-	Body string `json:"body"`
+	Body              string            `json:"body"`
+	AuthorAssociation model.Association `json:"author_association"`
 }
 
 // Create files an issue for the key. It writes the line `beehest-key: <key>` at the end of the body and, before it writes, searches all issues for that line, so a repeated key returns the first issue.

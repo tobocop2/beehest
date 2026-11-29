@@ -202,7 +202,7 @@ func scenarioItemRoundTrip(t *testing.T, b leaseBackend) {
 
 	texts, err := b.beads.Comments(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"first note"}, texts, "a comment of one key is added once")
+	assert.Equal(t, []model.ItemComment{{Text: "first note", Association: model.AssociationOwner}}, texts, "a comment of one key is added once")
 
 	require.NoError(t, b.beads.SetStatus(ctx, id, store.StatusHold))
 

@@ -23,10 +23,10 @@ type recordingReader struct {
 	err    error
 }
 
-func (r *recordingReader) Comments(_ context.Context, id string) ([]string, error) {
+func (r *recordingReader) Comments(_ context.Context, id string) ([]model.ItemComment, error) {
 	r.calls = append(r.calls, "comments "+id)
 
-	return []string{"note"}, r.err
+	return []model.ItemComment{{Text: "note", Association: model.AssociationContributor}}, r.err
 }
 
 func (r *recordingReader) Parent(_ context.Context, id string) (string, error) {
@@ -56,7 +56,7 @@ func TestTrackerReader_ReadsThroughTheReaderOfTheProjectAndClosesItAfterEveryCal
 
 	comments, err := r.Comments(t.Context(), "p", "n-1")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"note"}, comments)
+	assert.Equal(t, []model.ItemComment{{Text: "note", Association: model.AssociationContributor}}, comments, "the association of the comment passes through")
 
 	parent, err := r.Parent(t.Context(), "p", "n-1")
 	require.NoError(t, err)

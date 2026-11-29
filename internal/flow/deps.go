@@ -363,7 +363,7 @@ type items interface {
 
 // reader reads the comments and the parent of an item of the tracker of a project. Each method is the method of store.Reader with the project in front.
 type reader interface {
-	Comments(ctx context.Context, project, id string) ([]string, error)
+	Comments(ctx context.Context, project, id string) ([]model.ItemComment, error)
 	Parent(ctx context.Context, project, id string) (string, error)
 }
 

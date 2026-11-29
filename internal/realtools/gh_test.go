@@ -111,7 +111,8 @@ func TestRealGh_IssueLifecycle(t *testing.T) {
 
 	notes, err := items.Comments(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"a note"}, notes)
+	require.Len(t, notes, 1)
+	assert.Equal(t, "a note", notes[0].Text)
 
 	for _, status := range []store.Status{store.StatusHold, store.StatusOpen, store.StatusClosed, store.StatusOpen} {
 		require.NoError(t, items.SetStatus(ctx, id, status), "status %s", status)

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/storetest"
@@ -30,7 +31,7 @@ func TestComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded(t *testing.
 
 	got, err := s.Comments(t.Context(), id)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"one", "two"}, got)
+	assert.Equal(t, []model.ItemComment{{Text: "one", Association: model.AssociationOwner}, {Text: "two", Association: model.AssociationOwner}}, got, "the local store has no author, so each comment is the owner")
 }
 
 func TestComments_AnItemWithNoCommentsGivesAnEmptyList(t *testing.T) {

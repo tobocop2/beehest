@@ -199,7 +199,7 @@ The `item_` builtins change or read the tracker of the project.
 | `item_create(title, key, body, parent, assignee, severity, operator, forbid_text, shared, name)` | `id`, `created` |
 | `item_status(id, status, name)` | `id`, `status` |
 | `item_comment(id, text, key, forbid_text, name)` | `id` |
-| `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent` |
+| `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent`, `foreign` |
 | `item_stop(step, code, reason, id, name)` | `recorded` |
 
 `item_stop` records the stop of an item in the result of the run, as the stop of a command does: the step, the exit code and the reason. It writes nothing to the tracker. `code` is 1 or more, and `step` and `reason` are not empty. The stop counts only for the item of the run. When `id` names another item, the call records nothing and returns `recorded` false. The library function `claim_stop` calls it.
@@ -230,12 +230,14 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 - `of` is `"self"` (the default, the item of the run) or `"parent"`.
 - `fields` is a dict of the fields that the tracker declares for the item: `id`, `title`, `body` and `severity`.
-- `comments` is the list of the comment texts, oldest first, with no `beehest-key:` line.
+- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text` and `foreign`. `foreign` is true when another account than the owner wrote the comment.
+- `foreign` is true when another account than the owner wrote the item read. It is false when nothing was read.
+- The `title` and the `body` of a foreign item are empty, and so is the `text` of a foreign comment, unless the run may hold foreign text (see [trust](trust.md)). The list keeps its length and its order, so a workflow counts the comments that it cannot read. A comment of the owner on a foreign item passes, because each comment is judged on its own author. The `id`, the `severity` and the `parent` pass.
 - `parent` is the id of the parent of the item read, or an empty text.
 - With `of = "parent"` and an item that has no parent, `found` is false and the other values are empty.
 - A round item has no tracker issue, so `found` is false and the other values are empty, with no tracker read.
 - The read is a recorded step, so a replay returns what the first start read and does not read the tracker again.
-- The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
+- The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both, and they write only owner text, so no row of theirs is foreign. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
 - A tracker with no reader fails the call with an error that names the tracker.
 - In a dry run an item has no comments and no parent.
 

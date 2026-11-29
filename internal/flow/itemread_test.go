@@ -17,7 +17,7 @@ import (
 // fakeReader plays a tracker reader: the comments and the parent of each item.
 type fakeReader struct {
 	mu       sync.Mutex
-	comments map[string][]string
+	comments map[string][]model.ItemComment
 	parents  map[string]string
 	calls    []string
 	// err fails both reads. commentsErr and parentErr fail one of them.
@@ -28,7 +28,7 @@ type fakeReader struct {
 	numbersOnly bool
 }
 
-func (r *fakeReader) Comments(_ context.Context, project, id string) ([]string, error) {
+func (r *fakeReader) Comments(_ context.Context, project, id string) ([]model.ItemComment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -71,11 +71,22 @@ func (r *fakeReader) reads(kind string) int {
 	return count
 }
 
-func (r *fakeReader) say(id string, comments ...string) {
+// say sets the comments of the item to texts that the owner wrote.
+func (r *fakeReader) say(id string, texts ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.comments[id] = comments
+	r.comments[id] = ownComments(texts...)
+}
+
+// ownComments are comments that the owner wrote.
+func ownComments(texts ...string) []model.ItemComment {
+	comments := make([]model.ItemComment, len(texts))
+	for i, text := range texts {
+		comments[i] = model.ItemComment{Text: text, Association: model.AssociationOwner}
+	}
+
+	return comments
 }
 
 func readerHarness(t *testing.T) (*harness, *fakeReader) {
@@ -83,7 +94,7 @@ func readerHarness(t *testing.T) (*harness, *fakeReader) {
 
 	h := newHarness(t)
 	r := &fakeReader{
-		comments: map[string][]string{testItem: {"first", "second"}, "p-1": {"epic note"}},
+		comments: map[string][]model.ItemComment{testItem: ownComments("first", "second"), "p-1": ownComments("epic note")},
 		parents:  map[string]string{testItem: "p-1"},
 	}
 	h.reader = r
@@ -98,10 +109,10 @@ func TestItemRead_ReadsTheFieldsTheCommentsAndTheParentOfTheOwnItem(t *testing.T
 	h, _ := readerHarness(t)
 
 	_, err := walkBody(t, h, `r = item_read(name = "own")
-command(run = [r.id, r.fields["title"], r.comments[1], r.parent, str(r.found), str(len(r.comments))])
+command(run = [r.id, r.fields["title"], r.comments[1]["text"], r.parent, str(r.found), str(len(r.comments)), str(r.foreign)])
 `)
 	require.NoError(t, err)
-	assert.Equal(t, []string{testItem + " a title second p-1 True 2"}, h.commands.ran())
+	assert.Equal(t, []string{testItem + " a title second p-1 True 2 False"}, h.commands.ran())
 }
 
 func TestItemRead_OfParentReadsTheParentItemAndItsOwnParent(t *testing.T) {
@@ -110,10 +121,10 @@ func TestItemRead_OfParentReadsTheParentItemAndItsOwnParent(t *testing.T) {
 	h, _ := readerHarness(t)
 
 	_, err := walkBody(t, h, `r = item_read(of = "parent", name = "up")
-command(run = [r.id, r.fields["title"], r.fields["body"], r.comments[0], "[" + r.parent + "]", str(r.found)])
+command(run = [r.id, r.fields["title"], r.fields["body"], r.comments[0]["text"], "[" + r.parent + "]", str(r.found), str(r.foreign)])
 `)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"p-1 the epic epic body epic note [] True"}, h.commands.ran())
+	assert.Equal(t, []string{"p-1 the epic epic body epic note [] True False"}, h.commands.ran())
 }
 
 func TestItemRead_AnItemWithNoParentGivesNotFoundAndEmptyFields(t *testing.T) {
@@ -123,10 +134,10 @@ func TestItemRead_AnItemWithNoParentGivesNotFoundAndEmptyFields(t *testing.T) {
 	delete(r.parents, testItem)
 
 	_, err := walkBody(t, h, `r = item_read(of = "parent", name = "up")
-command(run = [str(r.found), "[" + r.id + "]", str(len(r.fields)), str(len(r.comments))])
+command(run = [str(r.found), "[" + r.id + "]", str(len(r.fields)), str(len(r.comments)), str(r.foreign)])
 `)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"False [] 0 0"}, h.commands.ran())
+	assert.Equal(t, []string{"False [] 0 0 False"}, h.commands.ran())
 }
 
 func TestItemRead_ATrackerWithNoReaderRefusesTheStepAndSaysSo(t *testing.T) {
@@ -204,7 +215,7 @@ func TestItemRead_AReplayReadsTheRecordedAnswerAndNotTheTrackerAgain(t *testing.
 	const replayFlow = `def main(item):
     before = item_read(name = "before")
     wait(name = "ask", question = "go?")
-    command(run = [before.comments[0]], name = "show")
+    command(run = [before.comments[0]["text"]], name = "show")
 `
 
 	h, r := readerHarness(t)

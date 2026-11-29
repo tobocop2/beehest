@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -35,7 +36,7 @@ func (t trackerReader) open(ctx context.Context, project string) (store.Reader, 
 }
 
 // Comments returns the comments of an item of the tracker of the project.
-func (t trackerReader) Comments(ctx context.Context, project, id string) ([]string, error) {
+func (t trackerReader) Comments(ctx context.Context, project, id string) ([]model.ItemComment, error) {
 	reader, err := t.open(ctx, project)
 	if err != nil {
 		return nil, err

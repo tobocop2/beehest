@@ -6,22 +6,25 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
 var _ store.Reader = (*Store)(nil)
 
 // Comments returns the comments of the item in the order they were added. The same key again changed nothing, so each key shows once.
-// An id that the project does not have is a refusal.
-func (s *Store) Comments(ctx context.Context, id string) ([]string, error) {
+// The local store holds only the text of the owner, so each comment has AssociationOwner. An id that the project does not have is a refusal.
+func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, error) {
 	if err := s.exists(ctx, id); err != nil {
 		return nil, err
 	}
 
-	got, err := list(ctx, s.db, "the comments of "+id, func(rows *sql.Rows) (string, error) {
+	got, err := list(ctx, s.db, "the comments of "+id, func(rows *sql.Rows) (model.ItemComment, error) {
 		var text string
 
-		return text, rows.Scan(&text)
+		err := rows.Scan(&text)
+
+		return model.ItemComment{Text: text, Association: model.AssociationOwner}, err
 	}, `SELECT text FROM comments WHERE project = ? AND item = ? ORDER BY rowid`, s.project, id)
 
 	return got, err
