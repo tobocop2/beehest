@@ -856,6 +856,7 @@ def foreign_followup(recorded, project):
     No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path` and a `text`.
     `project` is the value of facts().
+    The body of the issue names the pull request and the count of the findings, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
     The step reads the state of that number. It does not look the pull request up again, so a branch that is not the item id and a base that is not vars.round.base change nothing.
     A review with no open findings files nothing, and so does a pull request that is still open or closed without a merge.
     The key holds the repository and the number and is shared by every run, so a second run on this host for the same pull request files no second issue.
@@ -868,13 +869,12 @@ def foreign_followup(recorded, project):
     if pr_state(name = "foreign-state", pr = pr).state != "MERGED":
         return ""
 
-    lines = ["- %s: %s" % (finding["severity"], finding["text"]) for finding in findings]
     return item_create(
         name = "foreign-followup",
         key = "foreign:%s:%d" % (project.repo, pr),
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
-        body = "Pull request #%d merged with these review findings open:\n\n%s\n" % (pr, "\n".join(lines)),
+        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)),
         forbid_text = ATTRIBUTION,
     ).id
 

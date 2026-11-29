@@ -27,7 +27,7 @@ const foreignFindings = `[{"id":"f-1","severity":"blocking","path":"a.go","text"
 
 // foreignIssue is the issue that the follow-up files for the pull request 41 of the repository o/r with foreignFindings: project|key|title|body|parent.
 const foreignIssue = testProject + "|foreign:o/r:41|Open review findings of the merged pull request #41|" +
-	"Pull request #41 merged with these review findings open:\n\n- blocking: the retry never stops\n- should-fix: the log names the token\n|"
+	"Pull request o/r#41 merged with open review findings. Open findings: 2. The review is on that pull request. Read the findings there.\n|"
 
 // foreignFakes are the fakes of a follow-up test: the forge, the tracker and the preflight reader.
 type foreignFakes struct {
@@ -122,7 +122,7 @@ func TestExampleForeign_TheFollowUpReadsTheRecordedPullRequestAndFilesOneIssue(t
 	require.NoError(t, err)
 
 	assert.Equal(t, []int{foreignPull}, fakes.queue.stateAsked, "the step reads the state of the recorded number, once")
-	assert.Equal(t, []string{foreignIssue}, fakes.writer.created, "one issue, keyed by the repository and the number, lists each finding by its severity")
+	assert.Equal(t, []string{foreignIssue}, fakes.writer.created, "one issue, keyed by the repository and the number, names the pull request and the count of the findings")
 	assert.Empty(t, rig.h.forge.opened, "the follow-up opens no pull request of its own")
 	assert.Empty(t, fakes.preflight.asked, "the follow-up does not look the pull request up again")
 
@@ -150,15 +150,16 @@ func TestExampleForeign_ASecondRunForTheSamePullRequestFilesNoSecondIssue(t *tes
 	assert.JSONEq(t, string(first.Value), string(second.Value), "the second run returns the id of the first issue")
 }
 
-func TestExampleForeign_AFindingWithAnAttributionLineIsRefusedBeforeThePost(t *testing.T) {
+func TestExampleForeign_AFindingWithAnAttributionLineReachesNoIssue(t *testing.T) {
 	t.Parallel()
 
 	rig, fakes, file := foreignRig(t, "MERGED")
 
 	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"nit","path":"a.go","text":"Co-Authored-By: Claude"}]`))
 
-	require.Error(t, err)
-	assert.Empty(t, fakes.writer.created, "the follow-up posts no attribution line")
+	require.NoError(t, err)
+	require.Len(t, fakes.writer.created, 1)
+	assert.NotContains(t, fakes.writer.created[0], "Co-Authored-By", "the body copies no finding text, so the line cannot reach the issue")
 }
 
 func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t *testing.T) {
@@ -174,7 +175,7 @@ func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t 
 
 	body := strings.Split(fakes.writer.created[0], "|")[3]
 	assert.Contains(t, body, "o/r#41", "the body names the pull request as a reference that the tracker renders as a link")
-	assert.Contains(t, body, "2 review findings", "the body holds the count of the findings")
+	assert.Contains(t, body, "Open findings: 2","the body holds the count of the findings")
 	assert.NotContains(t, body, marker, "the owner's credential files the issue, so a later read judges its body as the owner's: no finding text may be in it")
 	assert.NotContains(t, body, "a.go", "the path of a finding is text of the review as well")
 }
