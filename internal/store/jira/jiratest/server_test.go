@@ -3,6 +3,7 @@ package jiratest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -221,6 +222,80 @@ func TestFake_PagesAndFaultsFollowTheirSettings(t *testing.T) {
 	status, body := call(t, fake, "GET", "/rest/api/2/myself", "")
 	assert.Equal(t, http.StatusTeapot, status)
 	assert.Equal(t, "short", body)
+}
+
+// stubTB records what the fake asks of its test. Fatalf stops with a panic, as Fatalf stops a test.
+type stubTB struct {
+	testing.TB
+
+	cleanups []func()
+	errors   []string
+	fatal    string
+}
+
+func (*stubTB) Helper() {}
+
+func (s *stubTB) Cleanup(clean func()) { s.cleanups = append(s.cleanups, clean) }
+
+func (s *stubTB) Errorf(format string, args ...any) { s.errors = append(s.errors, fmt.Sprintf(format, args...)) }
+
+func (s *stubTB) Fatalf(format string, args ...any) {
+	s.fatal = fmt.Sprintf(format, args...)
+
+	panic(s.fatal)
+}
+
+func TestFake_ADocumentThatCannotBeReadStopsTheTest(t *testing.T) {
+	t.Parallel()
+
+	stub := &stubTB{}
+
+	assert.Panics(t, func() { start(stub, project, []byte("{")) })
+	assert.Contains(t, stub.fatal, "read the document")
+}
+
+func TestFake_AViolationThatTheTestDidNotTakeFailsTheTestAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	stub := &stubTB{}
+	fake := start(stub, project, subset)
+
+	status, _ := call(t, fake, "DELETE", "/rest/api/2/issue/PROJ-1", "")
+	assert.Equal(t, http.StatusNotFound, status)
+
+	for _, clean := range stub.cleanups {
+		clean()
+	}
+
+	require.Len(t, stub.errors, 1)
+	assert.Contains(t, stub.errors[0], "no operation of the document matches")
+}
+
+func TestFake_AHandlerDoesNotRunOnABodyThatIsNotJSON(t *testing.T) {
+	t.Parallel()
+
+	recorder := httptest.NewRecorder()
+	ran := false
+
+	decoded(recorder, httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader("{")), func(struct{}) { ran = true })
+
+	assert.False(t, ran)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+}
+
+func TestFake_ASearchSkipsEpicsAndIssuesWithoutTheLabel(t *testing.T) {
+	t.Parallel()
+
+	fake := NewServer(t, project)
+	fake.Add(Issue{Key: "PROJ-1", Summary: "epic", Type: "Epic", Labels: []string{"x"}})
+	fake.Add(Issue{Key: "PROJ-2", Summary: "plain"})
+	fake.Add(Issue{Key: "PROJ-3", Summary: "labelled", Labels: []string{"x"}})
+
+	_, body := call(t, fake, "POST", "/rest/api/2/search/jql", `{"jql":"project = PROJ AND issuetype != Epic AND labels = \"x\"","maxResults":50}`)
+
+	assert.Contains(t, body, `"key":"PROJ-3"`)
+	assert.NotContains(t, body, `"key":"PROJ-1"`)
+	assert.NotContains(t, body, `"key":"PROJ-2"`)
 }
 
 func TestFake_ADocumentThatCannotBeReadIsAnError(t *testing.T) {

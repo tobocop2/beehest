@@ -78,8 +78,15 @@ type Server struct {
 func NewServer(tb testing.TB, project string) *Server {
 	tb.Helper()
 
+	return start(tb, project, subset)
+}
+
+// start runs the fake on the document. The test stops when the document cannot be read.
+func start(tb testing.TB, project string, document []byte) *Server {
+	tb.Helper()
+
 	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
-	if err := fake.loadRouter(subset); err != nil {
+	if err := fake.loadRouter(document); err != nil {
 		tb.Fatalf("jiratest: %v", err)
 	}
 

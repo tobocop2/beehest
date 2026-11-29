@@ -155,6 +155,15 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 	return true
 }
 
+// decoded reads the JSON body of a call into a T and runs the handler on it. The document check runs before a handler, so a body that cannot be read here is a fault of the fake.
+func decoded[T any](w http.ResponseWriter, r *http.Request, handler func(T)) {
+	var body T
+
+	if read(w, r, &body) {
+		handler(body)
+	}
+}
+
 func (s *Server) myself(w http.ResponseWriter, _ *http.Request) {
 	Reply(w, http.StatusOK, userOut{AccountID: Caller})
 }
@@ -174,21 +183,17 @@ type labelsIn struct {
 }
 
 func (s *Server) putIssue(w http.ResponseWriter, r *http.Request, found *Issue) {
-	var body labelsIn
+	decoded(w, r, func(body labelsIn) {
+		for _, change := range body.Update.Labels {
+			if change.Add != "" {
+				found.Labels = append(found.Labels, change.Add)
+			}
 
-	if !read(w, r, &body) {
-		return
-	}
-
-	for _, change := range body.Update.Labels {
-		if change.Add != "" {
-			found.Labels = append(found.Labels, change.Add)
+			found.Labels = without(found.Labels, change.Remove)
 		}
 
-		found.Labels = without(found.Labels, change.Remove)
-	}
-
-	noContent(w)
+		noContent(w)
+	})
 }
 
 // without returns the labels with no label of the name. An empty name removes none.
@@ -218,18 +223,14 @@ type issueIn struct {
 }
 
 func (s *Server) postIssue(w http.ResponseWriter, r *http.Request) {
-	var body issueIn
-
-	if !read(w, r, &body) {
-		return
-	}
-
-	key := s.Project + "-" + strconv.Itoa(len(s.issues)+1)
-	s.put(Issue{
-		Key: key, Summary: body.Fields.Summary, Description: body.Fields.Description, Type: body.Fields.IssueType.Name, Creator: Caller,
-		Assignee: body.Fields.Assignee.AccountID, Parent: body.Fields.Parent.Key, Labels: body.Fields.Labels,
+	decoded(w, r, func(body issueIn) {
+		key := s.Project + "-" + strconv.Itoa(len(s.issues)+1)
+		s.put(Issue{
+			Key: key, Summary: body.Fields.Summary, Description: body.Fields.Description, Type: body.Fields.IssueType.Name, Creator: Caller,
+			Assignee: body.Fields.Assignee.AccountID, Parent: body.Fields.Parent.Key, Labels: body.Fields.Labels,
+		})
+		Reply(w, http.StatusCreated, parentOut{Key: key})
 	})
-	Reply(w, http.StatusCreated, parentOut{Key: key})
 }
 
 type commentOut struct {
@@ -273,14 +274,10 @@ type commentIn struct {
 }
 
 func (s *Server) postComment(w http.ResponseWriter, r *http.Request, found *Issue) {
-	var body commentIn
-
-	if !read(w, r, &body) {
-		return
-	}
-
-	found.Comments = append(found.Comments, Comment{Body: body.Body, Author: Caller})
-	Reply(w, http.StatusCreated, commentOut{ID: strconv.Itoa(len(found.Comments)), Body: body.Body, Author: userOut{AccountID: Caller}})
+	decoded(w, r, func(body commentIn) {
+		found.Comments = append(found.Comments, Comment{Body: body.Body, Author: Caller})
+		Reply(w, http.StatusCreated, commentOut{ID: strconv.Itoa(len(found.Comments)), Body: body.Body, Author: userOut{AccountID: Caller}})
+	})
 }
 
 type transitionOut struct {
@@ -324,20 +321,16 @@ type transitionIn struct {
 }
 
 func (s *Server) postTransition(w http.ResponseWriter, r *http.Request, found *Issue) {
-	var body transitionIn
+	decoded(w, r, func(body transitionIn) {
+		switch body.Transition.ID {
+		case closeID:
+			found.Done = true
+		case reopenID:
+			found.Done = false
+		}
 
-	if !read(w, r, &body) {
-		return
-	}
-
-	switch body.Transition.ID {
-	case closeID:
-		found.Done = true
-	case reopenID:
-		found.Done = false
-	}
-
-	noContent(w)
+		noContent(w)
+	})
 }
 
 type searchIn struct {
@@ -383,15 +376,11 @@ func unquote(text string) string {
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
-	var body searchIn
+	decoded(w, r, func(body searchIn) {
+		s.jqls = append(s.jqls, body.JQL)
 
-	if !read(w, r, &body) {
-		return
-	}
-
-	s.jqls = append(s.jqls, body.JQL)
-
-	Reply(w, http.StatusOK, s.paged(s.matching(body.JQL), body))
+		Reply(w, http.StatusOK, s.paged(s.matching(body.JQL), body))
+	})
 }
 
 // paged returns the page of the rows that the token and the size of the call ask for, capped by the page size of the fake.
