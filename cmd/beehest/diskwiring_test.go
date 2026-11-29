@@ -114,6 +114,21 @@ func TestLaneStart_TheOwnerGateDoesNotAddAWorktreeUnderTheFloor(t *testing.T) {
 	assert.Empty(t, mustRead(t, trees.repos), "no clone was made")
 }
 
+func TestLaneStart_AForkDoesNotPlaceANewWorktreeUnderTheFloor(t *testing.T) {
+	t.Parallel()
+
+	trees, git := gitFixture(t, lowDisk(t))
+
+	err := trees.Place(t.Context(), "p", "bb-1", "abc", "bb-1")
+
+	require.ErrorIs(t, err, host.ErrDiskLow)
+	assert.NoDirExists(t, filepath.Join(trees.root, "p", "bb-1"))
+
+	for _, call := range git.calls {
+		assert.NotContains(t, call, "worktree add", "git added no worktree")
+	}
+}
+
 func TestLaneStart_AnUnsandboxedGateCommandDoesNotRunUnderTheFloor(t *testing.T) {
 	t.Parallel()
 

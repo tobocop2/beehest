@@ -165,6 +165,10 @@ func (w worktrees) placeLocked(ctx context.Context, project config.Project, clon
 	}
 
 	if dir == "" {
+		if err := w.disk.check(ctx, project.Name); err != nil {
+			return fmt.Errorf("place the worktree of item %s: %w", item, err)
+		}
+
 		return w.placeNew(ctx, clone, filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(item)), item, head, branch)
 	}
 
