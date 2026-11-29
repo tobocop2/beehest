@@ -139,11 +139,12 @@ func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignW
 		mode = RunSandbox(model.SandboxOn)
 	}
 
-	in, err := pinnedInput(testItem, testProject, run.file, mode)
+	engine := rig.h.engine(t)
+	in, err := pinnedInput(engine.checker, testItem, testProject, run.file, mode)
 	require.NoError(t, err)
 
 	in.Entry = "pipeline"
-	_, err = rig.h.engine(t).run(in)
+	_, err = engine.run(in)
 	require.NoError(t, err, "the run must end: a run that fails is a broken instrument, not a result")
 
 	return run
@@ -218,4 +219,43 @@ func TestExampleForeign_TheWriteCallsOfTheExampleAreTheOnesThatTheScenariosCover
 
 		assert.Len(t, found, count, "%s is called %d times in the example: a new call needs a scenario in foreignWriteCases that gives it the marker", call, count)
 	}
+}
+
+func TestExampleForeign_AResumedRunKeepsTheJudgementOfItsFirstStart(t *testing.T) {
+	t.Parallel()
+
+	const replayFlow = `def main(item):
+    foreign = item_read(name = "origin").foreign
+    wait(name = "ask", question = "go?")
+    item_comment(name = "say", id = item.id, key = "say", text = "foreign" if foreign else "owner")
+`
+
+	h, _ := readerHarness(t)
+	writer := newFakeWriter()
+	origin := &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}}
+	h.writer, h.preflight, h.hosts = writer, origin, failingHosts{}
+
+	file := writeFlow(t, replayFlow)
+	interrupted(t, h, file, RunSandbox(model.SandboxOn))
+
+	origin.mu.Lock()
+	origin.answers = []originAnswer{originOf("issue", "OWNER")}
+	origin.mu.Unlock()
+
+	next := h.engine(t)
+	client := h.client(t, testVersion)
+	done := make(chan runOutcome, 1)
+
+	go func() {
+		result, err := next.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOn))
+		done <- runOutcome{result: result, err: err}
+	}()
+
+	waitOn(t, waiting[struct{}]{what: "the run to take the answer", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
+	}})
+	require.NoError(t, receive(t, done).err)
+
+	assert.Len(t, writer.notes, 1, "the resumed run writes one comment")
+	assert.Contains(t, writer.notes[0], "|foreign", "the comment keeps the judgement that the first start recorded, though the author reads as the owner now")
 }
