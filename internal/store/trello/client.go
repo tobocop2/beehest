@@ -72,7 +72,7 @@ func (c *client) answer(req *http.Request, method, path string) ([]byte, error) 
 		return nil, store.Refuse("store: Trello did not answer %s %s: %v", method, path, withoutURL(err))
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { _ = resp.Body.Close() }() // a close error after the read carries nothing the caller can use
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
