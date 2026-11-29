@@ -252,6 +252,31 @@ func looksOf(t *testing.T, engine *Engine, step string) int {
 	return len(slices.DeleteFunc(stepNamesOf(t, engine, testRun), func(name string) bool { return !strings.HasPrefix(name, step+lookSuffix) }))
 }
 
+// deadlineRecorded says whether the run of the test has recorded the step. A failed read of the step list is not a fact about the run: the read repeats until it succeeds or the engine stops, so the hold never skips the look because the store was busy.
+func deadlineRecorded(engine *Engine, step string, readErrors *atomic.Int64) bool {
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	for ; err != nil && engine.ctx.Err() == nil; steps, err = dbos.GetWorkflowSteps(engine.ctx, testRun) {
+		readErrors.Add(1)
+		time.Sleep(time.Millisecond)
+	}
+
+	return err == nil && slices.ContainsFunc(steps, func(s dbos.StepInfo) bool { return s.StepName == step })
+}
+
+// resumedEnds returns the error of the resumed call, and fails when the call does not end within resumeBound. A call that waits out a wait that the first engine recorded ends after the one-minute window.
+func resumedEnds(t *testing.T, done <-chan runOutcome) error {
+	t.Helper()
+
+	select {
+	case outcome := <-done:
+		return outcome.err
+	case <-time.After(resumeBound):
+		t.Fatalf("the resumed call did not end within %s: it waited on a window that the first engine recorded", resumeBound)
+	}
+
+	return nil
+}
+
 // resumeBound is the longest that the resumed call of the resume test may take. The slowest of 400 runs under load took 2.91 s, and the window that a wrong order waits out is 60 s.
 const resumeBound = 20 * time.Second
 
@@ -287,24 +312,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 			return now
 		}
 
-		// A failed read of the step list is not a fact about the run: the reading waits for a list that it can read, so the hold never skips the look because the store was busy.
-		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
-		for ; err != nil && engine.ctx.Err() == nil; steps, err = dbos.GetWorkflowSteps(engine.ctx, testRun) {
-			readErrors.Add(1)
-			time.Sleep(time.Millisecond)
-		}
-
-		if err != nil {
-			return now
-		}
-
-		recorded := false
-
-		for _, step := range steps {
-			recorded = recorded || step.StepName == deadline
-		}
-
-		if !recorded {
+		if !deadlineRecorded(engine, deadline, &readErrors) {
 			return now
 		}
 
@@ -358,14 +366,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	next := h.engine(t)
 	done := startRun(t, next, file)
 
-	// The resumed call returns at once. A call that waits out a wait that the first engine recorded ends after the one-minute window, and fails here.
-	select {
-	case outcome := <-done:
-		require.NoError(t, outcome.err)
-	case <-time.After(resumeBound):
-		t.Fatalf("the resumed call did not end within %s: it waited on a window that the first engine recorded", resumeBound)
-	}
-
+	require.NoError(t, resumedEnds(t, done))
 	assert.Equal(t, []string{"after timer None None None"}, h.commands.ranBy(testItem), "the resumed call used the deadline of the first call")
 }
 
