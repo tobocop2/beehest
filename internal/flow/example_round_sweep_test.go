@@ -73,7 +73,7 @@ func hostLost(*testing.T, *roundRig) func(context.Context, CommandRequest) error
 	}
 }
 
-// hostLostAtBuild is hostLost for a request of the build host only, so a child runs on to the mutation step, past its turn at the review, before it fails.
+// hostLostAtBuild is hostLost for a request of the build host only: a request of any other host of the child goes on, and the child fails at its first request of the build host.
 func hostLostAtBuild(*testing.T, *roundRig) func(context.Context, CommandRequest) error {
 	return func(_ context.Context, request CommandRequest) error {
 		if request.Host != "build" {
