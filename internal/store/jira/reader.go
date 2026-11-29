@@ -27,6 +27,9 @@ func listFields() []string {
 	return []string{"summary", "labels", "assignee", "parent", "creator"}
 }
 
+// fieldsOf is the query that asks for the given fields of an issue, as a comma list.
+func fieldsOf(list string) url.Values { return url.Values{"fields": {list}} }
+
 // ItemFields declares the fields that Item returns.
 func (*Store) ItemFields() []string { return model.ItemFields() }
 
@@ -36,7 +39,7 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 		return nil, err
 	}
 
-	got, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"summary,description,labels"}}))
+	got, err := fetch[issue](ctx, s, get("/issue/"+id, fieldsOf("summary,description,labels")))
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +251,7 @@ func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 
-	got, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"parent"}}))
+	got, err := fetch[issue](ctx, s, get("/issue/"+id, fieldsOf("parent")))
 	if err != nil || got.Fields.Parent == nil {
 		return "", err
 	}

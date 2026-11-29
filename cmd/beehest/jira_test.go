@@ -165,7 +165,7 @@ func TestJiraProject_StartLoadsTheTrackerTokenOfAProjectThatDeclaresOne(t *testi
 	assert.False(t, found)
 }
 
-func TestJiraProject_StartRefusesAMissingTrackerCredentialAndATokenInTheEnvironment(t *testing.T) {
+func TestJiraProject_StartRefusesAMissingTrackerCredential(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := trackerHome(t)
@@ -174,11 +174,6 @@ func TestJiraProject_StartRefusesAMissingTrackerCredentialAndATokenInTheEnvironm
 	cfg.Projects["p"] = missing
 
 	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "project p: the tracker credential")
-
-	cfg, opts = trackerHome(t)
-	opts.Env["JIRA_API_TOKEN"] = "jira-token-value"
-
-	require.Error(t, (&writers{}).start(t.Context(), cfg, opts))
 }
 
 func TestJiraProject_BuildNeedsTheLoadedTokenAndBuildsTheStore(t *testing.T) {

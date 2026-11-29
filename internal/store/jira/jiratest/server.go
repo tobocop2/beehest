@@ -75,38 +75,37 @@ type Server struct {
 }
 
 // NewServer starts a fake site that holds the project and no issue. The test fails when the fake meets a violation that the test did not take with Violations.
-func NewServer(t testing.TB, project string) *Server {
-	t.Helper()
+func NewServer(tb testing.TB, project string) *Server {
+	tb.Helper()
 
-	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", router: documentRouter(t), issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
+	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
+	fake.loadRouter(tb)
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		fake.Server.Close()
 
 		for _, violation := range fake.Violations() {
-			t.Errorf("jiratest: %s", violation)
+			tb.Errorf("jiratest: %s", violation)
 		}
 	})
 
 	return fake
 }
 
-// documentRouter returns the router of the operations of the embedded document. The test stops when the document cannot be read.
-func documentRouter(t testing.TB) routers.Router {
-	t.Helper()
+// loadRouter builds the router of the operations of the embedded document. The test stops when the document cannot be read.
+func (s *Server) loadRouter(tb testing.TB) {
+	tb.Helper()
 
 	doc, err := openapi3.NewLoader().LoadFromData(subset)
 	if err != nil {
-		t.Fatalf("jiratest: read the subset of the document: %v", err)
+		tb.Fatalf("jiratest: read the subset of the document: %v", err)
 	}
 
-	router, err := legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
+	s.router, err = legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
 	if err != nil {
-		t.Fatalf("jiratest: build the router of the document: %v", err)
+		tb.Fatalf("jiratest: build the router of the document: %v", err)
 	}
-
-	return router
 }
 
 // Violations returns the requests and the answers that the document does not allow, and forgets them.
@@ -156,18 +155,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	s.log(r, body)
 
-	if s.refused(w, r) {
-		return
-	}
-
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
-	input, allowed := s.vet(w, r)
-	if !allowed {
-		return
+	if input, allowed := s.vet(w, r); allowed {
+		s.answer(w, r, bytes.NewReader(body), input)
 	}
-
-	s.answer(w, r, bytes.NewReader(body), input)
 }
 
 // refused answers a call that the fake does not check against the document: the fault of the test, and a call of another account. It reports whether it answered.
@@ -191,6 +183,10 @@ func (s *Server) refused(w http.ResponseWriter, r *http.Request) bool {
 
 // vet checks a call against the document. A call that it does not allow is a violation and gets an answer, and vet reports false.
 func (s *Server) vet(w http.ResponseWriter, r *http.Request) (*openapi3filter.RequestValidationInput, bool) {
+	if s.refused(w, r) {
+		return nil, false
+	}
+
 	route, params, err := s.router.FindRoute(r)
 	if err != nil {
 		s.violate("no operation of the document matches %s %s: %v", r.Method, r.URL.Path, err)
@@ -219,7 +215,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body io.Reader, 
 
 	check := &openapi3filter.ResponseValidationInput{
 		RequestValidationInput: input, Status: recorder.Code, Header: recorder.Header(),
-		Body: io.NopCloser(bytes.NewReader(recorder.Body.Bytes())), Options: &openapi3filter.Options{IncludeResponseStatus: true},
+		Body: io.NopCloser(bytes.NewReader(checked(recorder))), Options: &openapi3filter.Options{IncludeResponseStatus: true},
 	}
 	if err := openapi3filter.ValidateResponse(r.Context(), check); err != nil {
 		s.violate("the answer %d to %s %s breaks the document: %v", recorder.Code, r.Method, r.URL.Path, err)
@@ -231,6 +227,15 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body io.Reader, 
 	copyHeader(w, recorder.Header())
 	w.WriteHeader(recorder.Code)
 	fmt.Fprint(w, recorder.Body.String())
+}
+
+// checked returns the body that the check reads. The document lists a JSON body for the empty answer 204, and the check cannot read an empty text as JSON, so it reads null. The answer that the fake sends stays empty.
+func checked(recorder *httptest.ResponseRecorder) []byte {
+	if recorder.Code == http.StatusNoContent {
+		return []byte("null")
+	}
+
+	return recorder.Body.Bytes()
 }
 
 func (s *Server) fault() *Fault {

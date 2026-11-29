@@ -391,7 +391,11 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 
 	s.jqls = append(s.jqls, body.JQL)
 
-	rows := s.matching(body.JQL)
+	Reply(w, http.StatusOK, s.paged(s.matching(body.JQL), body))
+}
+
+// paged returns the page of the rows that the token and the size of the call ask for, capped by the page size of the fake.
+func (s *Server) paged(rows []issueOut, body searchIn) searchOut {
 	start := number(strings.TrimPrefix(body.Token, "page-"))
 	size := body.MaxResults
 
@@ -406,7 +410,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		out.Next = "page-" + strconv.Itoa(end)
 	}
 
-	Reply(w, http.StatusOK, out)
+	return out
 }
 
 // matching returns the issues that the query selects, in key order.

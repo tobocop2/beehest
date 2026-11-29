@@ -2,7 +2,6 @@ package jira
 
 import (
 	"context"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -134,7 +133,7 @@ func (s *Store) state(ctx context.Context, id string) (bool, bool, error) {
 		return false, false, err
 	}
 
-	now, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"status,labels"}}))
+	now, err := fetch[issue](ctx, s, get("/issue/"+id, fieldsOf("status,labels")))
 	if err != nil {
 		return false, false, err
 	}

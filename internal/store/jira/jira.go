@@ -47,8 +47,13 @@ func Block() config.Block {
 	return config.Block{
 		Name: BlockName,
 		Args: []config.Arg{
-			{Key: BlockSite}, {Key: BlockProject}, {Key: BlockEmail}, {Key: BlockClosed},
-			{Key: BlockReopen, Optional: true}, {Key: BlockJQL, Optional: true}, {Key: BlockIssueType, Optional: true},
+			{Key: BlockSite},
+			{Key: BlockProject},
+			{Key: BlockEmail},
+			{Key: BlockClosed},
+			{Key: BlockReopen, Optional: true},
+			{Key: BlockJQL, Optional: true},
+			{Key: BlockIssueType, Optional: true},
 		},
 	}
 }
