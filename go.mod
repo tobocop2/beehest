@@ -46,8 +46,8 @@ require (
 	modernc.org/memory v1.13.0 // indirect
 )
 
-// The fork carries three changes. Commit 4960747 cancels each level of a workflow before it lists the children of that level, so a child that
+// The fork carries four changes. Commit 4960747 cancels each level of a workflow before it lists the children of that level, so a child that
 // starts during a cancel with children is cancelled or refused (tobocop2/dbos-transact-golang#2). Commit e7cfe7c adds WithCancelFailed, a cancel
 // that also ends a failed workflow in the same update, which beehest cancel uses for a failed run. Commit ae58a59 adds WithRewindKeepMessages, a
-// rewind that keeps the messages of the run (tobocop2/dbos-transact-golang#4), which beehest resume uses. Drop this line when a DBOS release has all three.
-replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261122032533-ae58a59da255
+// rewind that keeps the messages of the run (tobocop2/dbos-transact-golang#4), which beehest resume uses. Commit c182ba2 rounds the wake time of a durable sleep up to the next millisecond, so a retry wait never ends early. Drop this line when a DBOS release has all four.
+replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261128213601-c182ba275ae4
