@@ -183,6 +183,12 @@ func TestForgeWith(t *testing.T, make FixtureFactory) {
 		target, _ := make(t, false)
 		CheckCloneURL(t, target)
 	})
+	testForgeReads(t, make)
+}
+
+// testForgeReads runs the item read, the read rules and the failed-command check of TestForgeWith.
+func testForgeReads(t *testing.T, make FixtureFactory) {
+	t.Helper()
 	t.Run("item_returns_the_declared_fields", func(t *testing.T) {
 		target, fx := make(t, false)
 		checkItem(t, target, fx)
@@ -359,6 +365,18 @@ func checkOpenBases(r Reporter, target forge.OpenPullsRead, fx Fixture) {
 
 	c := check{r: r}
 
+	for _, base := range basesOf(fx) {
+		pulls, err := target.OpenPulls(context.Background(), base)
+		c.noError(err, "OpenPulls")
+
+		if got, want := pick(pulls, func(v model.OpenPull) int { return v.Number }), numbersOn(fx.Open, base); !slices.Equal(got, want) {
+			r.Errorf("OpenPulls of the base %q: got %v, want %v", base, got, want)
+		}
+	}
+}
+
+// basesOf is the base with no pull request, then each base of an open pull request of fx.
+func basesOf(fx Fixture) []string {
 	bases := []string{fx.EmptyBase}
 
 	for _, one := range fx.Open {
@@ -367,22 +385,20 @@ func checkOpenBases(r Reporter, target forge.OpenPullsRead, fx Fixture) {
 		}
 	}
 
-	for _, base := range bases {
-		want := []int{}
+	return bases
+}
 
-		for _, one := range fx.Open {
-			if one.Base == base {
-				want = append(want, one.Number)
-			}
-		}
+// numbersOn is the numbers of the pull requests on a base. It is never nil.
+func numbersOn(open []model.OpenPull, base string) []int {
+	numbers := []int{}
 
-		pulls, err := target.OpenPulls(context.Background(), base)
-		c.noError(err, "OpenPulls")
-
-		if got := pick(pulls, func(v model.OpenPull) int { return v.Number }); !slices.Equal(got, want) {
-			r.Errorf("OpenPulls of the base %q: got %v, want %v", base, got, want)
+	for _, one := range open {
+		if one.Base == base {
+			numbers = append(numbers, one.Number)
 		}
 	}
+
+	return numbers
 }
 
 // CheckOpenHole checks that a pull request with no head branch is an IncompletePull that names the branch. The list still holds the pull request with the error.
