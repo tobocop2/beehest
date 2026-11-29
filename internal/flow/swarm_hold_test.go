@@ -260,6 +260,8 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 		first    atomic.Pointer[Engine]
 		released atomic.Bool
 		reached  sync.Once
+
+		readErrors atomic.Int64
 	)
 
 	atLook, hold := make(chan struct{}), make(chan struct{})
@@ -282,7 +284,13 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 			return now
 		}
 
+		// A failed read of the step list is not a fact about the run: the reading waits for a list that it can read, so the hold never skips the look because the store was busy.
 		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+		for ; err != nil && engine.ctx.Err() == nil; steps, err = dbos.GetWorkflowSteps(engine.ctx, testRun) {
+			readErrors.Add(1)
+			time.Sleep(time.Millisecond)
+		}
+
 		if err != nil {
 			return now
 		}
@@ -337,7 +345,9 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	// The look that the stop cancelled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
 	stopped := stepNamesOf(t, next, testRun)
 	assert.Contains(t, stopped, deadline, "the first engine recorded the deadline of the call")
-	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool { return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == "DBOS.sleep" }), "the first engine stopped before the first look: %v", stopped)
+	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool {
+		return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == "DBOS.sleep"
+	}), "the first engine stopped before the first look: %v (failed reads of the step list: %d)", stopped, readErrors.Load())
 
 	// The clock of the second run reads two hours later. The recorded deadline, one hour after the first call began, has passed, so the call returns the timer.
 	// A call that made a new deadline would make it three hours after the first call began, and would wait on.
