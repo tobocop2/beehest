@@ -1,0 +1,6 @@
+mutation-pr: applied=8 killed=4 lived=2 timed_out=2
+finding: pkg/calc.py:6: a mutant lived: pkg.calc.x_is_adult__mutmut_1
+finding: pkg/calc.py:6: a mutant lived: pkg.calc.x_is_adult__mutmut_2
+mutation-pr: lived pkg/calc.py:6 pkg.calc.x_is_adult__mutmut_1
+mutation-pr: lived pkg/calc.py:6 pkg.calc.x_is_adult__mutmut_2
+mutation-pr: 2 mutant(s) lived, 2 finding line(s) printed. Kill each one with a test.

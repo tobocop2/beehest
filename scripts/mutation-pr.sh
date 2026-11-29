@@ -357,7 +357,8 @@ if [ "$lived" -eq 0 ]; then
 fi
 
 # Each lived mutant, at most 50, gives two lines. The remediation workflow keeps the lines with the prefix "finding: ",
-# as "finding: path:line: text". The engine step reads the marker lines, as "mutation-pr: lived path:line TYPE".
+# as "finding: path:line: text". The workflow checks the marker lines "mutation-pr: lived path:line TYPE" against the end
+# marker, so a cut log is refused. A lived mutant gives a non-zero exit code, and the workflow refuses a lived mutant at exit code 0.
 # The check above proved that every mutant that gremlins did not skip is on a changed line, so each lived mutant is in the diff.
 #
 # Gremlins reads LIVED for exit 0, for a kill by a signal and for every exit code other than 1 and 2. A lived mutant is a

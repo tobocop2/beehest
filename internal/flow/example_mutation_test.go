@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,16 @@ func fixPrompts(rig *agentRig) []string {
 	return prompts
 }
 
+// answerMutationClean is the reply of the rigs that run the example when a test sets none: a command in the slot class mutation prints a whole log of a clean run,
+// as the command of the example does, and every other command exits with 0 and prints nothing. A test that needs another log replies with it.
+func answerMutationClean(request CommandRequest) (CommandOutput, error) {
+	if request.SlotClass == "mutation" {
+		return CommandOutput{Stdout: wholeCleanLog}, nil
+	}
+
+	return CommandOutput{}, nil
+}
+
 // replyInOrder answers the mutation runs of the rig with the given outputs in order, and answers every other command with an empty success.
 func replyInOrder(rig *agentRig, outputs ...CommandOutput) {
 	next := 0
@@ -124,7 +135,7 @@ func TestReviewFix_ALivedMutantOnAChangedLineIsAFinding(t *testing.T) {
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	replyInOrder(rig,
 		CommandOutput{RC: 1, Stdout: gremlinsLog + "finding: internal/a/a.go:12: a mutant lived: ARITHMETIC_BASE\nfinding: internal/b/b.go:7: a mutant lived: CONDITIONALS_NEGATION\nmutation-pr: 2 mutant(s) lived.\n"},
-		CommandOutput{RC: 0, Stdout: "mutation-pr: applied=2 killed=2 lived=0 timed_out=0\n"},
+		CommandOutput{Stdout: wholeCleanLog},
 	)
 
 	result, err := runPipeline(rig.h.engine(t), file)
@@ -163,7 +174,7 @@ func TestReviewFix_AMutationRunThatFailsSendsTheLaneBack(t *testing.T) {
 			t.Parallel()
 
 			rig, file := exampleRig(t, func(int) string { return "approve" })
-			replyInOrder(rig, out, CommandOutput{RC: 0})
+			replyInOrder(rig, out, CommandOutput{Stdout: wholeCleanLog})
 
 			_, err := runPipeline(rig.h.engine(t), file)
 
@@ -192,7 +203,7 @@ func TestReviewFix_AFailedRunWithNoFindingLineGivesTheLast20LinesOfItsOutput(t *
 	}
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	replyInOrder(rig, CommandOutput{RC: 1, Stdout: log.String()}, CommandOutput{RC: 0})
+	replyInOrder(rig, CommandOutput{RC: 1, Stdout: log.String()}, CommandOutput{Stdout: wholeCleanLog})
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -244,7 +255,7 @@ func TestReviewFix_ACleanMutationRunLetsTheReviewJudgeTheHead(t *testing.T) {
 	t.Parallel()
 
 	rig, file := exampleRig(t, approveAfter(0))
-	replyInOrder(rig, CommandOutput{RC: 0, Stdout: "mutation-pr: applied=3 killed=3 lived=0 timed_out=0\n"})
+	replyInOrder(rig, CommandOutput{Stdout: "mutation-pr: applied=3 killed=3 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"})
 
 	result, err := runPipeline(rig.h.engine(t), file)
 
@@ -253,6 +264,21 @@ func TestReviewFix_ACleanMutationRunLetsTheReviewJudgeTheHead(t *testing.T) {
 	assert.Len(t, mutationRuns(rig), 1)
 	assert.Empty(t, fixPrompts(rig))
 	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus"}, rig.models(), "the plan, the implement step, the scoped review and one full review")
+}
+
+func TestEngine_HoldsNoParserOfTheMutationLog(t *testing.T) {
+	t.Parallel()
+
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") || name == "dryrun.go" {
+			continue
+		}
+
+		assert.NotContains(t, string(mustRead(t, name)), "mutation-pr:", "%s: the workflow of the example is the one reader of the mutation log; only the dry-run answer in dryrun.go, which is data, may print it", name)
+	}
 }
 
 func TestBuiltins_NoneIsNamedMutation(t *testing.T) {

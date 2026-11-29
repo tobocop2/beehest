@@ -42,6 +42,18 @@ CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolve
 # A line of the mutation output is a finding only when it starts with this text. The log of the tool prints other lines, such as the line of a killed mutant that gremlins writes as KILLED TYPE at file:line:col.
 FINDING_PREFIX = "finding: "
 
+# The result lines that the mutation command prints. docs/design/workflow-files.md, "The mutation step of examples/remediation/", states the contract.
+# A log is whole when its last such line is the end marker, the number printed in the marker equals the number of lived lines, and a result line comes before the marker.
+MUTATION_PREFIX = "mutation-pr: "
+MUTATION_END = "mutation-pr: end "
+MUTATION_LIVED = "mutation-pr: lived "
+MUTATION_COUNTS = "mutation-pr: applied="
+MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
+
+# A number in a result line is made of the ten ASCII digits and is at most this long. The limit keeps every number inside the range of a 32-bit count.
+MUTATION_DIGITS = "0123456789"
+MUTATION_MAX_DIGITS = 9
+
 # A hook refuses a command of these kinds before the call. A command that still ran is read from the output stream and recorded in the violations of the agent. The step does not fail.
 # The review loop reads the violations of the latest run of the implementer: a hit sends the run back to a fix round.
 FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "env-override", "config-read", "protected-path", "zsh-expansion", "laptop-copy"]
@@ -454,19 +466,81 @@ def require_runner_that_loads_skills(project, round_settings, step):
     if known != None and not known["loads_skills"]:
         fail("REFUSE: runner %s of step %s has no line that loads a skill before the first turn, so the sweep step cannot start on it. The step did not start. Set vars.round.steps.%s.runner to a runner of an agent that has one, or to an empty text for the pool." % (runner, step, step))
 
+def _number(word, key):
+    """Returns the whole number in a word of the shape key=digits, or -1 for any other word. The digits are the ten ASCII digits, at most MUTATION_MAX_DIGITS of them, so int() never fails and no number passes that is too big to count."""
+    prefix = key + "="
+    if not word.startswith(prefix):
+        return -1
+
+    digits = word[len(prefix):]
+    if len(digits) == 0 or len(digits) > MUTATION_MAX_DIGITS or [c for c in digits.elems() if c not in MUTATION_DIGITS] != []:
+        return -1
+
+    return int(digits)
+
+def _is_counts(line):
+    """Reports whether the line is a counts line: mutation-pr: applied=N killed=K lived=L timed_out=T."""
+    words = line.split()
+    keys = ["applied", "killed", "lived", "timed_out"]
+    return line.startswith(MUTATION_COUNTS) and len(words) == 5 and [i for i in range(4) if _number(words[i + 1], keys[i]) < 0] == []
+
+def _is_result(line):
+    """Reports whether the line is a result line of the command: a counts line, "not applicable" or "no candidate"."""
+    return _is_counts(line) or [r for r in MUTATION_RESULTS if line.startswith(r)] != []
+
+def mutation_cut(lines):
+    """Returns why the log of the mutation command is cut, or an empty text when it is whole. A log is whole when its last line that starts with "mutation-pr: " is the end marker (mutation-pr: end count=N printed=P),
+    P equals the number of lines that start with "mutation-pr: lived ", and a result line comes before the marker. The reader never decides "not applicable" or "no candidate": the command does."""
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    if len(marks) == 0:
+        return "it printed no line that starts with \"mutation-pr: \", so it has no result line and no end marker"
+
+    words = marks[-1].split()
+    if not marks[-1].startswith(MUTATION_END) or len(words) != 4 or _number(words[2], "count") < 0 or _number(words[3], "printed") < 0:
+        return "its last line that starts with \"mutation-pr: \" is not the end marker \"mutation-pr: end count=N printed=P\": " + marks[-1]
+
+    lived = len([line for line in marks if line.startswith(MUTATION_LIVED)])
+    printed = _number(words[3], "printed")
+    if printed != lived:
+        return "the end marker says printed=%d, but the log holds %d lines that start with \"mutation-pr: lived \", so lines are missing" % (printed, lived)
+
+    if [line for line in marks[:-1] if _is_result(line)] == []:
+        return "no result line (a counts line, \"not applicable\" or \"no candidate\") comes before the end marker"
+
+    return ""
+
+def mutation_lived(lines):
+    """Returns the finding for a whole log that reports a lived mutant, or an empty text. The contract says that a lived mutant gives an exit code other than 0, so a log with a lived line, or with
+    a counts line whose lived number is above 0, at exit code 0 is not trusted. Call it for a log that mutation_cut accepted."""
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    lived_lines = len([line for line in marks if line.startswith(MUTATION_LIVED)])
+    lived_counted = [n for n in [_number(line.split()[3], "lived") for line in marks if _is_counts(line)] if n > 0]
+    if lived_lines == 0 and lived_counted == []:
+        return ""
+
+    return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
+
 def check_mutation(words, base):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
     `base` is vars.round.base: the last word of the command is origin/<base>.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
     A run that applied no mutant is a failed run: the command says so itself. A diff that holds nothing to mutate exits with 0, as "not applicable" or "no candidate".
-    Exit code 0 is a pass, and its output is ignored.
+    Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
     A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
     run = command(name = "mutation", run = words + ["origin/" + base], host = "build", slots = "mutation")
-    if run.rc == 0:
-        return ""
-
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
+    if run.rc == 0:
+        cut = mutation_cut(lines)
+        if cut == "":
+            lived = mutation_lived(lines)
+            if lived == "":
+                return ""
+
+            return "The mutation run failed. Each line is one finding:\n- " + lived
+
+        return "The mutation run failed. Each line is one finding:\n- The log of the mutation command is cut, so its result is not trusted: " + cut + ". The log must end with the end marker \"mutation-pr: end count=N printed=P\" after a result line. Fix the command so that it prints the result lines of its target, then run it again."
+
     found = [line[len(FINDING_PREFIX):] for line in lines if line.startswith(FINDING_PREFIX)]
     lines = found if len(found) > 0 else lines[-20:]
     if len(lines) == 0:
