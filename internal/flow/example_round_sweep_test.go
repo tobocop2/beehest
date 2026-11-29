@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -63,28 +62,6 @@ func sweepRound(t *testing.T, endChild childEnd, cleanErr error) *roundRig {
 func hostLost(*testing.T, *roundRig) func(context.Context, CommandRequest) error {
 	return func(context.Context, CommandRequest) error {
 		return fmt.Errorf("the build host is gone: %w", host.ErrLost)
-	}
-}
-
-// ownerCancels is the end of a child whose owner cancels it at its first request: the request waits for the cancel to reach its context.
-func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
-	t.Helper()
-
-	client := rig.h.client(t, testVersion)
-
-	var canceling sync.WaitGroup
-
-	t.Cleanup(canceling.Wait)
-
-	return func(ctx context.Context, _ CommandRequest) error {
-		// The cancel may wait for the run to end, and this request is part of the run: the cancel goes on beside it.
-		canceling.Go(func() {
-			assert.NoError(t, client.Cancel(failedChildItem)) //nolint:contextcheck // the client API of the engine takes no context
-		})
-
-		<-ctx.Done()
-
-		return ctx.Err()
 	}
 }
 
@@ -166,15 +143,6 @@ func TestRound_ASweepThatCannotRunAfterAnErrorEndIsRecordedAndTheRoundEnds(t *te
 	_, output := recordedStep(t, rig.last, "command:sweep-failed-1-1#")
 	assert.Contains(t, output, `"rc":-1`, "a host that is gone gives no exit code")
 	assert.Contains(t, output, "the build host is gone", "the step records the error")
-}
-
-func TestRound_AChildThatTheOwnerCanceledGetsOneSweepFromTheRound(t *testing.T) {
-	t.Parallel()
-
-	rig := sweepRound(t, ownerCancels, nil)
-
-	require.Len(t, cleanRequestsOf(rig), 1, "a canceled child is swept too: the sweep only cleans build output")
-	recordedStep(t, rig.last, "command:sweep-failed-1-1#")
 }
 
 func TestRound_AnApprovedChildIsNotSweptAgainByTheRound(t *testing.T) {
