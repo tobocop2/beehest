@@ -95,6 +95,21 @@ func TestOpenAlerts_AFailedAnalysisReadIsAnError(t *testing.T) {
 	assert.False(t, run.Called("--slurp", alertsPath))
 }
 
+func TestOpenAlerts_AFailedAlertReadAfterAScannedHeadIsAnErrorAndNoEmptyList(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	planAnalysis(t, run)
+	run.PlanFail("gh: HTTP 500", "api", "--paginate", "--slurp", alertsPath)
+
+	got, err := newForge(t, repo, run).OpenAlerts(context.Background(), 7, forgetest.SevenTip)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot read the security alerts of pull request 7")
+	assert.Nil(t, got, "a failed alert read is no empty list")
+	assert.True(t, run.Called("--slurp", alertsPath))
+}
+
 func TestOpenAlerts_ReadsTheAlertStateNotTheComments(t *testing.T) {
 	t.Parallel()
 
