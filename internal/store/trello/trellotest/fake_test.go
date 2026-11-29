@@ -70,7 +70,7 @@ func send(t *testing.T, fake *trellotest.Fake, method, path string, query url.Va
 func TestFake_EveryRequestIsInThePublishedDescription(t *testing.T) {
 	t.Parallel()
 
-	spec, err := trellotest.Load(trellotest.SpecFile)
+	spec, err := trellotest.LoadSpec(trellotest.SpecFile)
 	require.NoError(t, err)
 
 	fake := board(t)
@@ -97,7 +97,7 @@ func TestFake_EveryRequestIsInThePublishedDescription(t *testing.T) {
 func TestFake_EveryDecodedFieldIsInThePublishedDescription(t *testing.T) {
 	t.Parallel()
 
-	spec, err := trellotest.Load(trellotest.SpecFile)
+	spec, err := trellotest.LoadSpec(trellotest.SpecFile)
 	require.NoError(t, err)
 
 	for name, shape := range trello.Shapes() {
@@ -147,10 +147,10 @@ func TestSpec_RefusesAFileThatIsMissingOrBroken(t *testing.T) {
 	broken := filepath.Join(dir, "broken.json")
 	require.NoError(t, os.WriteFile(broken, []byte("{"), 0o600))
 
-	_, err := trellotest.Load(filepath.Join(dir, "none.json"))
+	_, err := trellotest.LoadSpec(filepath.Join(dir, "none.json"))
 	require.ErrorContains(t, err, "read the description")
 
-	_, err = trellotest.Load(broken)
+	_, err = trellotest.LoadSpec(broken)
 	require.ErrorContains(t, err, "decode the description")
 
 	_, _, err = trellotest.Hashes(filepath.Join(dir, "none.json"), trellotest.SourceFile)
@@ -167,7 +167,7 @@ func TestSpec_RefusesAFileThatIsMissingOrBroken(t *testing.T) {
 func TestSpec_RefusesARequestThatTheDescriptionLacks(t *testing.T) {
 	t.Parallel()
 
-	spec, err := trellotest.Load(trellotest.SpecFile)
+	spec, err := trellotest.LoadSpec(trellotest.SpecFile)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -195,7 +195,7 @@ func TestSpec_RefusesARequestThatTheDescriptionLacks(t *testing.T) {
 func TestSpec_ReportsAFieldThatTheDescriptionLacks(t *testing.T) {
 	t.Parallel()
 
-	spec, err := trellotest.Load(trellotest.SpecFile)
+	spec, err := trellotest.LoadSpec(trellotest.SpecFile)
 	require.NoError(t, err)
 
 	type bogus struct {

@@ -52,8 +52,8 @@ type schema struct {
 	OneOf      []schema          `json:"oneOf"`
 }
 
-// Load reads the description in the file.
-func Load(file string) (*Spec, error) {
+// LoadSpec reads the description in the file.
+func LoadSpec(file string) (*Spec, error) {
 	text, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("read the description: %w", err)

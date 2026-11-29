@@ -73,17 +73,17 @@ type Request struct {
 type Fake struct {
 	Server *httptest.Server
 
-	mu       sync.Mutex
-	lists    []list
-	cards    []*Card
-	comments map[string][]Comment
-	requests []Request
+	mu         sync.Mutex
+	lists      []list
+	cards      []*Card
+	comments   map[string][]Comment
+	requests   []Request
 	failWith   int
 	failMethod string
 	failPrefix string
 	page       int
-	sequence int
-	endless  bool
+	sequence   int
+	endless    bool
 }
 
 type list struct{ id, name string }
