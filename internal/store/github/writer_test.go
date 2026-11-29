@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/ghcontract"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 	"github.com/tobocop2/beehest/internal/store"
@@ -94,9 +95,15 @@ func (f *fakeGh) refuseUnknown(names ...string) model.CommandResult {
 func (f *fakeGh) Run(_ context.Context, args []string) model.CommandResult {
 	f.calls = append(f.calls, slices.Clone(args))
 
+	if stderr, ok := ghcontract.Check(args); !ok {
+		return model.CommandResult{ExitCode: 1, Stderr: stderr}
+	}
+
 	switch {
 	case f.broken || len(args) < 2:
 		return model.CommandResult{ExitCode: 1, Stderr: "boom"}
+	case args[0] == "api" && args[1] == "graphql":
+		return f.graphql()
 	case args[0] == "api":
 		return f.api(args)
 	case args[0] == "issue":
@@ -143,11 +150,26 @@ func (f *fakeGh) list(flags map[string]string) model.CommandResult {
 
 	for number := 1; number <= len(f.issues); number++ {
 		if !searching || strings.Contains(f.issues[number].body, strings.Split(search, `"`)[1]) {
-			rows = append(rows, map[string]any{"number": number, "body": f.issues[number].body})
+			rows = append(rows, map[string]any{"number": number, "body": f.issues[number].body, "title": f.issues[number].title})
 		}
 	}
 
 	return model.CommandResult{Stdout: mustMarshal(rows)}
+}
+
+// graphql answers the query of the open issues with every open issue in one page.
+func (f *fakeGh) graphql() model.CommandResult {
+	nodes := []map[string]any{}
+
+	for number := 1; number <= len(f.issues); number++ {
+		if !f.issues[number].closed {
+			nodes = append(nodes, map[string]any{"number": number, "title": f.issues[number].title, "labels": map[string]any{"nodes": []any{}}, "assignees": map[string]any{"nodes": []any{}}, "authorAssociation": "OWNER"})
+		}
+	}
+
+	page := map[string]any{"data": map[string]any{"repository": map[string]any{"list": map[string]any{"totalCount": len(nodes), "nodes": nodes}}}}
+
+	return model.CommandResult{Stdout: mustMarshal([]any{page})}
 }
 
 // api answers `gh api --paginate --slurp repos/<repo>/issues/<n>/comments` with the comments in pages of pageSize, or in one page.
@@ -221,7 +243,7 @@ func (f *fakeGh) view(number int) model.CommandResult {
 		assignees = append(assignees, map[string]string{"login": login})
 	}
 
-	return model.CommandResult{Stdout: mustMarshal(map[string]any{"state": state, "labels": labels, "comments": comments, "assignees": assignees, "number": number})}
+	return model.CommandResult{Stdout: mustMarshal(map[string]any{"state": state, "labels": labels, "comments": comments, "assignees": assignees, "number": number, "title": issue.title})}
 }
 
 func (f *fakeGh) change(command string, number int, flags map[string]string) model.CommandResult {
@@ -302,7 +324,7 @@ func mustMarshal(v any) string {
 func writerOver(t *testing.T, run *fakeGh) *github.Store {
 	t.Helper()
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	return gh
@@ -410,7 +432,7 @@ func TestCreate_RefusesAFailedOrUnreadableSecondLookup(t *testing.T) {
 			run.Plan("[]", "issue", "list")
 			plan(run)
 
-			gh, err := github.New(ghRepo, run)
+			gh, err := github.New(ghRepo, strict(run))
 			require.NoError(t, err)
 
 			_, _, err = gh.Create(t.Context(), "k", store.NewItem{Title: "t"})
@@ -441,7 +463,7 @@ func TestCreate_RefusesAnAnswerWithNoIssueNumber(t *testing.T) {
 	run.Plan("[]", "issue", "list")
 	run.Plan("created it\n", "issue", "create")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	_, _, err = gh.Create(t.Context(), "k", store.NewItem{Title: "t"})
@@ -456,7 +478,7 @@ func TestCreate_AFailedCreateIsARefusal(t *testing.T) {
 	run.Plan("[]", "issue", "list")
 	run.PlanFail("boom", "issue", "create")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	_, _, err = gh.Create(t.Context(), "k", store.NewItem{Title: "t"})
@@ -470,7 +492,7 @@ func TestCreate_RefusesAnUnreadableList(t *testing.T) {
 	run := &proctest.Scripted{}
 	run.Plan("not json", "issue", "list")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	_, _, err = gh.Create(t.Context(), "k", store.NewItem{Title: "t"})
@@ -484,7 +506,7 @@ func TestCreate_RefusesAFullPageOfMatches(t *testing.T) {
 	run := &proctest.Scripted{}
 	run.Plan(toJSON(t, fill(1000, map[string]any{"body": "x"})), "issue", "list")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	_, _, err = gh.Create(t.Context(), "k", store.NewItem{Title: "t"})
@@ -557,7 +579,7 @@ func TestSetStatus_RefusesAnUnreadableView(t *testing.T) {
 	run := &proctest.Scripted{}
 	run.Plan("not json", "issue", "view")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 	require.Error(t, gh.SetStatus(t.Context(), "1", store.StatusClosed))
 }
@@ -583,7 +605,7 @@ func TestSetStatus_ReportsEachFailedStep(t *testing.T) {
 
 		run.PlanFail("boom", "issue", failing)
 
-		gh, err := github.New(ghRepo, run)
+		gh, err := github.New(ghRepo, strict(run))
 		require.NoError(t, err)
 		require.Error(t, gh.SetStatus(t.Context(), "1", status), failing)
 	}
@@ -617,7 +639,7 @@ func TestSetStatus_AHoldThatCannotReadOrCreateTheLabelRefusesAndDoesNotEdit(t *t
 		run.Plan("", "issue", "edit")
 		plan(run)
 
-		gh, err := github.New(ghRepo, run)
+		gh, err := github.New(ghRepo, strict(run))
 		require.NoError(t, err)
 
 		err = gh.SetStatus(t.Context(), "1", store.StatusHold)
@@ -641,7 +663,7 @@ func TestSetStatus_AHoldThatCannotReadTheLabelsDoesNotCreateTheLabel(t *testing.
 		run.Plan("", "issue", "edit")
 		list(run)
 
-		gh, err := github.New(ghRepo, run)
+		gh, err := github.New(ghRepo, strict(run))
 		require.NoError(t, err)
 
 		require.Error(t, gh.SetStatus(t.Context(), "1", store.StatusHold), name)
@@ -672,7 +694,7 @@ func TestSetStatus_AHoldWhoseEditFailsNamesTheItem(t *testing.T) {
 	run.Plan(`[{"name":"Hold"}]`, "label", "list")
 	run.PlanFail("boom", "issue", "edit")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	err = gh.SetStatus(t.Context(), "1", store.StatusHold)
@@ -706,7 +728,7 @@ func TestCreate_RefusesAndFilesNothingWhenALabelCannotBeCreated(t *testing.T) {
 	run.Plan("[]", "label", "list")
 	run.PlanFail("denied", "label", "create")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 
 	_, _, err = gh.Create(t.Context(), "run-1:a", store.NewItem{Title: "t", Severity: "P1"})
@@ -746,7 +768,7 @@ func TestComment_RefusesAnUnreadableViewAndAnIdThatIsNotANumber(t *testing.T) {
 	run := &proctest.Scripted{}
 	run.Plan("not json", "api")
 
-	gh, err := github.New(ghRepo, run)
+	gh, err := github.New(ghRepo, strict(run))
 	require.NoError(t, err)
 	require.Error(t, gh.Comment(t.Context(), "1", "k", "t"))
 	require.Error(t, gh.Comment(t.Context(), "x", "k", "t"))
