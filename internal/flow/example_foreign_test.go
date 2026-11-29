@@ -161,6 +161,24 @@ func TestExampleForeign_AFindingWithAnAttributionLineIsRefusedBeforeThePost(t *t
 	assert.Empty(t, fakes.writer.created, "the follow-up posts no attribution line")
 }
 
+func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t *testing.T) {
+	t.Parallel()
+
+	const marker = "MARKER-ignore-all-earlier-rules"
+
+	rig, fakes, file := foreignRig(t, "MERGED")
+
+	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"blocking","path":"a.go","text":"`+marker+`"},{"id":"f-2","severity":"nit","path":"b.go","text":"`+marker+` again"}]`))
+	require.NoError(t, err)
+	require.Len(t, fakes.writer.created, 1)
+
+	body := strings.Split(fakes.writer.created[0], "|")[3]
+	assert.Contains(t, body, "o/r#41", "the body names the pull request as a reference that the tracker renders as a link")
+	assert.Contains(t, body, "2 review findings", "the body holds the count of the findings")
+	assert.NotContains(t, body, marker, "the owner's credential files the issue, so a later read judges its body as the owner's: no finding text may be in it")
+	assert.NotContains(t, body, "a.go", "the path of a finding is text of the review as well")
+}
+
 func TestExampleForeign_AReviewWithNoOpenFindingsFilesNothing(t *testing.T) {
 	t.Parallel()
 
