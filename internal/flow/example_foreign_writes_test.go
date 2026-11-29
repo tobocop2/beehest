@@ -51,16 +51,22 @@ func foreignWriteCases() []foreignWriteCase {
 
 	return []foreignWriteCase{
 		{"a rejected review", "The review rejected the change", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			rig, file := exampleRig(t, func(int) string { return "reject" })
 
 			return withWriter(rig, file)
 		}},
 		{"an approval with the plan", "The plan is in the run record, not here", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			rig, file := exampleRig(t, func(int) string { return "approve" })
 
 			return withWriter(rig, file)
 		}},
 		{"an approval with wontfix findings", "The review accepted 1 findings as wontfix", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			findings := `[{"id":"","severity":"blocking","path":"a.go","text":"` + foreignAgentMarker + `"}]`
 			rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: findings}))
 			wontfixOnTheFirstFix(rig, `[{"id":"f-1","reason":"`+foreignAgentMarker+`"}]`)
@@ -68,21 +74,29 @@ func foreignWriteCases() []foreignWriteCase {
 			return withWriter(rig, file)
 		}},
 		{"a hold note of the implement lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			rig, writer, file := holdingRig(t, "implement", foreignHoldNote, "changes", 1)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
 		{"a hold note of a fix lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			rig, writer, file := holdingRig(t, "fix", foreignHoldNote, "changes", 1)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
 		{"a design decision", "A design step decided on the mechanism", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			rig, file := exampleRigWithDesign(t, alwaysChanges, noFindings, sameMechanism, `{"decision":"replace","reason":"`+foreignAgentMarker+`"}`)
 
 			return withWriter(rig, file)
 		}},
 		{"an uncaused red", "The review loop left 1 findings open", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
 			base, file := exampleRig(t, approveAfter(1))
 			rig, writer := uncausedRig(t, base, map[string]string{"implement": foreignUncaused})
 
