@@ -101,3 +101,13 @@ func (c *Client) endedRuns(items []ledger.RoundItem) (map[string]RunState, error
 
 	return ended, nil
 }
+
+// stopRound cancels the open run of the round item of the base. A round item with no run, or with no run to cancel, is already stopped.
+func (c *Client) stopRound(ctx context.Context, base string) error {
+	err := c.cancelItem(ctx, model.RoundItem(base))
+	if errors.Is(err, errNoRun) || errors.Is(err, ErrWrongState) {
+		return nil
+	}
+
+	return err
+}
