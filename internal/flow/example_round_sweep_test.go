@@ -85,21 +85,20 @@ func hostLostAtBuild(*testing.T, *roundRig) func(context.Context, CommandRequest
 }
 
 // ownerCancels is the end of a child run that the owner cancels at its first request. Only the first request cancels: the round starts the canceled item again, and that run goes on.
-// The request waits until the cancel reaches its context.
+// The request returns as soon as the cancel is recorded. It does not wait for the cancel to reach its context: the context of the request ends only when the engine stops.
 func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
 	t.Helper()
 
 	var once atomic.Bool
 
-	return func(ctx context.Context, _ CommandRequest) error {
+	return func(context.Context, CommandRequest) error {
 		if !once.CompareAndSwap(false, true) {
 			return nil
 		}
 
 		require.NoError(t, dbos.CancelWorkflow(rig.last.ctx, runID(failedChildItem, 1)))
-		<-ctx.Done()
 
-		return ctx.Err()
+		return context.Canceled
 	}
 }
 
@@ -302,4 +301,30 @@ func TestRound_TheSweepOfAFailedChildReachesTheBuildTreeOfItsLane(t *testing.T) 
 	lane.BuildHost, round.BuildHost = "", ""
 
 	assert.Equal(t, lane, round, "the project, the command line and the slot of the two requests are the same")
+}
+
+func TestRound_TheSweepOfAFailedChildUsesTheDefaultBuildHostOfAProjectWithSeveralHosts(t *testing.T) {
+	t.Parallel()
+
+	// The project declares two hosts, and the default of a run is the first: a request that names the second one would not agree with a lane.
+	several := func(r *roundRig) {
+		r.project.BuildHosts = []string{"box", "other"}
+		r.project.BuildHost = "box"
+		r.hosts.chosen = "box"
+	}
+
+	rig := sweepRound(t, failedChildItem, hostLost, nil, several)
+	ofRound := cleanRequestsOf(rig)
+	require.Len(t, ofRound, 1)
+
+	assert.Equal(t, []string{"box"}, rig.hosts.upAsked, "the round asks host_up for the default host of the project, and no child asks")
+	assert.Equal(t, "box", ofRound[0].BuildHost)
+
+	fromRound, err := rig.project.HostFor(ofRound[0].BuildHost)
+	require.NoError(t, err)
+
+	fromLane, err := rig.project.HostFor("")
+	require.NoError(t, err)
+
+	assert.Equal(t, fromLane, fromRound, "a request that names no cluster and the request of the round resolve to the same host of the several that the project declares")
 }
