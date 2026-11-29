@@ -56,6 +56,9 @@ type redactedCommands struct {
 	redact func(string) string
 }
 
+// HostJobs passes the host job runner of the inner commands on. The engine removes the secrets from the output of a host job in claimedAwait.
+func (c redactedCommands) HostJobs() HostJobRunner { return c.inner.HostJobs() } //nolint:ireturn // the commands contract of the engine returns the interface
+
 func (c redactedCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {
 	out, err := c.inner.Run(ctx, request)
 	out.Stdout, out.Stderr = c.redact(out.Stdout), c.redact(out.Stderr)

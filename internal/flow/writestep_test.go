@@ -160,7 +160,7 @@ func TestWrite_ACrashBetweenTheWriteAndItsRecordDoesNotRunTheWriteAgainWhenTheRe
 	assert.Len(t, keys, 1, "the replay used the key of the first run")
 }
 
-func TestWrite_ACrashBetweenTheWriteAndItsRecordRunsTheWriteAgainWithTheSameKeyWhenThereIsNoReadBack(t *testing.T) {
+func TestWrite_ACrashBetweenTheWriteAndItsRecordParksWhenThereIsNoReadBackAndRerunRunsTheWriteAgainWithTheSameKey(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -180,7 +180,8 @@ func TestWrite_ACrashBetweenTheWriteAndItsRecordRunsTheWriteAgainWithTheSameKeyW
 	}
 
 	file := writeFlow(t, bodyFlow("write(run = [\"push\"], name = \"w\")\n"))
-	engine := h.engine(t)
+	waits := &parkAnswers{answer: answerRerun}
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Waits = waits })
 
 	_, err := engine.RunFile(testItem, testProject, file, modeOff())
 
@@ -188,6 +189,7 @@ func TestWrite_ACrashBetweenTheWriteAndItsRecordRunsTheWriteAgainWithTheSameKeyW
 	_, err = resumeAndJoin(t, engine, h.client(t, testVersion))
 
 	require.NoError(t, err)
+	assert.Len(t, waits.heard, 1, "the resume asked the owner before it ran the write again")
 	require.Len(t, h.commands.requests, 2)
 
 	first, _ := keyOf(h.commands.requests[0])

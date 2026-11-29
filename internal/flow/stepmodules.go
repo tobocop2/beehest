@@ -26,7 +26,19 @@ const (
 
 // Step kinds that no other file names as a constant.
 const (
-	kindPreflight = "preflight"
+	kindPreflight    = "preflight"
+	kindPRComment    = "pr_comment"
+	kindPROpen       = "pr_open"
+	kindItemComment  = "item_comment"
+	kindItemCreate   = "item_create"
+	kindItemRead     = "item_read"
+	kindItemStatus   = "item_status"
+	kindEarlierCalls = "earlier_calls"
+	kindFacts        = "facts"
+	kindHostTeardown = "host_teardown"
+	kindHostUp       = "host_up"
+	kindNow          = "now"
+	kindSpawn        = "spawn"
 	// kindBatch starts the names of the steps of hand_off, which has no counted step of its own.
 	kindBatch = "batch"
 	// kindUndo starts the name of the step that runs the undo of a write: undo:<the name of the write step>.
@@ -55,7 +67,8 @@ const (
 // Version 20 adds the earlier_reads step.
 // Version 21 records each try of a command call with retries as the step <call>/try<n>, with a DBOS.sleep record of the wait between two tries,
 // before the step of the call. The job key of a host job is <run>:<step> with no try number, also for a call with no retries.
-const coreVersion = 21
+// Version 22 records the step <name>/begin before the program of a write with no read_back, and records the host job of a command call as its own step (command:job) before the wait.
+const coreVersion = 22
 
 // agentVersion is the version of the agent module. Version 2 added the limit field to the phase output, and the limit step and the later looks at the caps
 // that an agent call records when a provider limit stops its run. Version 3 added the start_head field to the phase input, the session and diff_stat fields
@@ -142,26 +155,121 @@ type stepModule struct {
 	engine  []string
 	retired []string
 	steps   []string
+	// classes holds the rerun class of each kind and each engine kind. A kind with no entry has the zero class, classPark.
+	classes map[string]rerunClass
 }
 
-// moduleTable assigns each recorded step kind to its module. The order is the order of the application version.
+// rerunClass says what a step of a kind does when a crash left it running: the answer to "may the resume run it again?".
+// The zero value is classPark, so a kind that no one classified waits for the owner.
+type rerunClass int
+
+const (
+	// classPark is a kind with no check and no key: the resume asks the owner before it runs the effect again.
+	classPark rerunClass = iota
+	// classRead is a kind with no effect outside the run. The rerun is safe.
+	classRead
+	// classLibrary is a kind whose effect is a recorded operation of DBOS, which does not repeat it.
+	classLibrary
+	// classCheck is a kind whose adapter reads the outside state first and writes nothing when the effect is there.
+	classCheck
+	// classKey is a kind whose effect carries a key that the outside system honors, and the key is the same on a rerun.
+	classKey
+	// classContract is a kind whose documented contract allows the rerun: the owner chose the builtin knowing it.
+	classContract
+	// classMark is a kind whose rerun repeats no effect and loses one fact. A start record of its own change fixes the fact.
+	classMark
+)
+
+// rerunClassOf returns the rerun class of a step kind, and classPark for a kind that no module classifies.
+func rerunClassOf(kind string) rerunClass {
+	for _, module := range moduleTable() {
+		if class, found := module.classes[kind]; found {
+			return class
+		}
+	}
+
+	return classPark
+}
+
+// moduleTable assigns each recorded step kind to its module, and each kind and engine kind to its rerun class. The order is the order of the application version.
 func moduleTable() []stepModule {
-	return []stepModule{
-		{
-			name:    moduleCore,
-			version: coreVersion,
-			kinds:   []string{cancelKind, "command", "earlier_calls", earlierReadsKind, envKeyword, "facts", firstOfKind, gatherKind, "now", progressKind, publishKind, recvKind, sendKind, sleepKind, "spawn", streamKind, "wait", "write"},
-			engine:  []string{kindUndo},
-			retired: []string{retiredWatchKind},
-			steps:   []string{receiveStepName},
+	return []stepModule{coreModule(), agentModule(), trackerModule(), forgeModule(), landModule(), gateModule(), hostModule(), roundModule()}
+}
+
+// coreModule is the core row of moduleTable.
+func coreModule() stepModule {
+	return stepModule{
+		name:    moduleCore,
+		version: coreVersion,
+		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
+		engine:  []string{kindUndo},
+		retired: []string{retiredWatchKind},
+		steps:   []string{receiveStepName},
+		classes: map[string]rerunClass{
+			cancelKind: classLibrary, kindCommand: classContract, kindEarlierCalls: classRead, earlierReadsKind: classRead, envKeyword: classRead, kindFacts: classRead,
+			firstOfKind: classRead, gatherKind: classLibrary, kindNow: classRead, progressKind: classRead, publishKind: classLibrary, recvKind: classLibrary,
+			sendKind: classLibrary, sleepKind: classLibrary, kindSpawn: classLibrary, streamKind: classRead, waitStepKind: classLibrary, builtinWrite: classPark, kindUndo: classContract,
 		},
-		{name: moduleAgent, version: agentVersion, kinds: []string{agentStepName, loginStepName}},
-		{name: moduleTracker, version: trackerVersion, kinds: []string{"item_comment", "item_create", itemListKind, "item_read", "item_status", itemStopKind}, retired: []string{"item_assign"}},
-		{name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, "pr_comment", prHistoryKind, prListKind, "pr_open", prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"}},
-		{name: moduleLand, version: landVersion, kinds: []string{kindBatch, kindMerge, kindPreflight}},
-		{name: moduleGate, version: gateVersion, kinds: []string{kindGate}, retired: []string{"before_review"}},
-		{name: moduleHost, version: 1, kinds: []string{"host_teardown", "host_up"}},
-		{name: moduleRound, version: roundVersion, kinds: []string{runReadKind}, engine: []string{kindHold}, retired: []string{"queue", "scope", "scope-check"}},
+	}
+}
+
+// agentModule is the agent row of moduleTable.
+func agentModule() stepModule {
+	return stepModule{
+		name: moduleAgent, version: agentVersion, kinds: []string{agentStepName, loginStepName},
+		classes: map[string]rerunClass{agentStepName: classContract, loginStepName: classRead},
+	}
+}
+
+// trackerModule is the tracker row of moduleTable.
+func trackerModule() stepModule {
+	return stepModule{
+		name: moduleTracker, version: trackerVersion, kinds: []string{kindItemComment, kindItemCreate, itemListKind, kindItemRead, kindItemStatus, itemStopKind}, retired: []string{"item_assign"},
+		classes: map[string]rerunClass{kindItemComment: classCheck, kindItemCreate: classCheck, itemListKind: classRead, kindItemRead: classRead, kindItemStatus: classCheck, itemStopKind: classCheck},
+	}
+}
+
+// forgeModule is the forge row of moduleTable.
+func forgeModule() stepModule {
+	return stepModule{
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
+		classes: map[string]rerunClass{
+			baseTipKind: classRead, boardCardKind: classCheck, issueAssigneesKind: classCheck, issueStateKind: classRead, landingProofKind: classRead, prClosingKind: classRead,
+			kindPRComment: classCheck, prHistoryKind: classRead, prListKind: classRead, kindPROpen: classCheck, prReadKind: classRead, prStateKind: classRead, prTakeKind: classCheck,
+			pushKind: classCheck, roundCutKind: classCheck, roundIntegrationKind: classCheck, roundLandKind: classCheck, roundSyncKind: classCheck,
+		},
+	}
+}
+
+// landModule is the land row of moduleTable.
+func landModule() stepModule {
+	return stepModule{
+		name: moduleLand, version: landVersion, kinds: []string{kindBatch, kindMerge, kindPreflight},
+		classes: map[string]rerunClass{kindBatch: classCheck, kindMerge: classCheck, kindPreflight: classRead},
+	}
+}
+
+// gateModule is the gate row of moduleTable.
+func gateModule() stepModule {
+	return stepModule{
+		name: moduleGate, version: gateVersion, kinds: []string{kindGate}, retired: []string{"before_review"},
+		classes: map[string]rerunClass{kindGate: classKey},
+	}
+}
+
+// hostModule is the host row of moduleTable.
+func hostModule() stepModule {
+	return stepModule{
+		name: moduleHost, version: 1, kinds: []string{kindHostTeardown, kindHostUp},
+		classes: map[string]rerunClass{kindHostTeardown: classCheck, kindHostUp: classMark},
+	}
+}
+
+// roundModule is the round row of moduleTable.
+func roundModule() stepModule {
+	return stepModule{
+		name: moduleRound, version: roundVersion, kinds: []string{runReadKind}, engine: []string{kindHold}, retired: []string{"queue", "scope", "scope-check"},
+		classes: map[string]rerunClass{runReadKind: classRead, kindHold: classRead},
 	}
 }
 

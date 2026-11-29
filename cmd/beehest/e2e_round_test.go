@@ -45,6 +45,9 @@ type roundCommands struct {
 	answers e2eCommands
 }
 
+// HostJobs gives no runner: the script answers a call with a host from its file, in one call of Run.
+func (roundCommands) HostJobs() flow.HostJobRunner { return nil }
+
 func (c roundCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	if request.Host == "" {
 		return c.programs.Run(ctx, request)

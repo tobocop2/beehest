@@ -171,7 +171,7 @@ func itemOfRun(id string) (item string, ok bool) {
 }
 
 // rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
-// of a failed receive, else the failed step.
+// of a failed receive, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
 	case agentStepName:
@@ -179,7 +179,7 @@ func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	case receiveStepName:
 		return waitStart(steps, failed.StepID)
 	default:
-		return failed.StepID
+		return beginOf(steps, failed)
 	}
 }
 

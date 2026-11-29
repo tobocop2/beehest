@@ -34,7 +34,12 @@ type fakeCommands struct {
 	git func(CommandRequest) (CommandOutput, bool)
 	// before runs ahead of the lock, so it may wait for the context or for a signal of the test. A non-nil error fails the command.
 	before func(ctx context.Context, request CommandRequest) error
+	// jobs serves a command call with a host as two calls. A nil jobs runs the call in one call of Run.
+	jobs HostJobRunner
 }
+
+// HostJobs gives the host job runner of the test, nil when it has none.
+func (c *fakeCommands) HostJobs() HostJobRunner { return c.jobs }
 
 // Run refuses a context that is done before the program starts, as exec.Cmd.Start does.
 func (c *fakeCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {
