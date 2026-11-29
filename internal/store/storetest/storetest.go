@@ -34,17 +34,23 @@ type TrackerFactory func(t *testing.T, broken bool) store.Tracker
 // TestTracker runs the conformance suite against the tracker that make returns, as testing/fstest.TestFS does for a file system.
 func TestTracker(t *testing.T, make TrackerFactory) {
 	t.Helper()
+	TestTrackerFor(t, ItemID, make)
+}
+
+// TestTrackerFor runs the conformance suite against a tracker whose fake serves the item id. A tracker whose ids are not numbers, such as PROJ-5, uses it.
+func TestTrackerFor(t *testing.T, id string, make TrackerFactory) {
+	t.Helper()
 	t.Run("declares_the_item_fields", func(t *testing.T) {
 		CheckItemFields(t, make(t, false))
 	})
 	t.Run("item_returns_the_declared_fields", func(t *testing.T) {
-		CheckItem(t, make(t, false))
+		checkItem(t, make(t, false), id)
 	})
 	t.Run("item_list_returns_the_items_of_a_label", func(t *testing.T) {
-		CheckItemList(t, make(t, false))
+		checkItemList(t, make(t, false), id)
 	})
 	t.Run("a_failed_command_is_an_error_everywhere", func(t *testing.T) {
-		CheckTrackerFails(t, make(t, true))
+		check{r: t}.allFail(trackerCalls(make(t, true), id))
 	})
 }
 
@@ -210,8 +216,13 @@ func CheckItemFields(r Reporter, tracker store.Tracker) {
 // CheckItem checks the success path of Item on a tracker that serves the item ItemID: the result holds one value for each declared field, and the id is the item.
 func CheckItem(r Reporter, tracker store.Tracker) {
 	r.Helper()
+	checkItem(r, tracker, ItemID)
+}
 
-	got, err := tracker.Item(context.Background(), ItemID)
+func checkItem(r Reporter, tracker store.Tracker, id string) {
+	r.Helper()
+
+	got, err := tracker.Item(context.Background(), id)
 	if err != nil {
 		r.Errorf("Item: unexpected error: %v", err)
 
@@ -220,8 +231,8 @@ func CheckItem(r Reporter, tracker store.Tracker) {
 
 	checkDeclared(r, got, tracker.ItemFields())
 
-	if got["id"] != ItemID {
-		r.Errorf("Item: want id %q, got %q", ItemID, got["id"])
+	if got["id"] != id {
+		r.Errorf("Item: want id %q, got %q", id, got["id"])
 	}
 }
 
@@ -249,6 +260,11 @@ const noSuchLabel = "no-item-carries-this-label"
 // A label lists, in the same order, the items of that list that carry it, and a label that no item carries lists none. The check runs the list of each label that the items carry.
 func CheckItemList(r Reporter, tracker store.Tracker) {
 	r.Helper()
+	checkItemList(r, tracker, ItemID)
+}
+
+func checkItemList(r Reporter, tracker store.Tracker, id string) {
+	r.Helper()
 
 	all, err := tracker.ItemList(context.Background(), "")
 	if err != nil {
@@ -257,8 +273,8 @@ func CheckItemList(r Reporter, tracker store.Tracker) {
 		return
 	}
 
-	if !slices.Contains(itemIDs(all), ItemID) {
-		r.Errorf("ItemList of no label: want the item %q among %v", ItemID, itemIDs(all))
+	if !slices.Contains(itemIDs(all), id) {
+		r.Errorf("ItemList of no label: want the item %q among %v", id, itemIDs(all))
 	}
 
 	for _, name := range append(labelsOf(all), noSuchLabel) {
@@ -321,13 +337,13 @@ func itemIDs(items []model.Item) []string {
 func CheckTrackerFails(r Reporter, tracker store.Tracker) {
 	r.Helper()
 
-	check{r: r}.allFail(trackerCalls(tracker))
+	check{r: r}.allFail(trackerCalls(tracker, item))
 }
 
-func trackerCalls(tracker store.Tracker) []call {
+func trackerCalls(tracker store.Tracker, id string) []call {
 	return []call{
 		{"ItemList", func(ctx context.Context) error { _, err := tracker.ItemList(ctx, ""); return err }},
-		{"Item", func(ctx context.Context) error { _, err := tracker.Item(ctx, item); return err }},
+		{"Item", func(ctx context.Context) error { _, err := tracker.Item(ctx, id); return err }},
 	}
 }
 
@@ -350,7 +366,7 @@ func readerCalls(reader store.Reader) []call {
 func FailedCommandMethods() []string {
 	var names []string
 
-	for _, calls := range [][]call{trackerCalls(nil), readerCalls(nil), rowCalls(nil), writerCalls(nil)} {
+	for _, calls := range [][]call{trackerCalls(nil, item), readerCalls(nil), rowCalls(nil), writerCalls(nil)} {
 		for _, one := range calls {
 			names = append(names, one.name)
 		}
