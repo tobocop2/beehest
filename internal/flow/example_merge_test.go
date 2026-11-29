@@ -398,8 +398,8 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		},
 		"an open review thread is refused": {
 			setup: func(w *landWorld) {
-				path, line, body := "a.go", 4, "fix this"
-				w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: &body}}}
+				path, line := "a.go", 4
+				w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, URL: "https://x/c/1"}}}
 			},
 			refusal: "unresolved review threads",
 		},

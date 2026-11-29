@@ -2,6 +2,7 @@ package github_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -93,36 +94,43 @@ func thread(resolved any, path any, line any, comments ...fields) fields {
 	return fields{"isResolved": resolved, "path": path, "line": line, "comments": fields{"nodes": comments}}
 }
 
-func TestUnresolvedThreads_ListsPathLineAndFirstComment(t *testing.T) {
+func TestUnresolvedThreads_ListsPathLineAuthorAndLinkOfTheFirstComment(t *testing.T) {
 	t.Parallel()
 
-	first := fields{"author": fields{"login": "gz"}, "body": "please fix"}
+	first := fields{"author": fields{"login": "gz"}, "url": "https://github.com/o/n/pull/7#discussion_r1"}
 	f, run := fixed(t, graph(t, fields{"reviewThreads": fields{"totalCount": 2, "nodes": []fields{
-		thread(true, "a.rs", 1, fields{"author": fields{"login": "gz"}, "body": "fine"}),
+		thread(true, "a.rs", 1, fields{"author": fields{"login": "gz"}, "url": "https://github.com/o/n/pull/7#discussion_r0"}),
 		thread(false, "b.rs", 9, first),
 	}}}))
 
 	threads, err := f.UnresolvedThreads(context.Background(), 7)
 	require.NoError(t, err)
 	require.Len(t, threads, 1)
-	assert.Equal(t, "b.rs:9 gz: please fix", threads[0].Summary())
+	assert.Equal(t, "b.rs:9 gz https://github.com/o/n/pull/7#discussion_r1", threads[0].Where())
 
 	call := run.Calls[0]
 	assert.Equal(t, []string{"api", "graphql", "-f", "o=owner", "-f", "n=name", "-F", "p=7", "-f"}, call[:9])
 	assert.True(t, strings.HasPrefix(call[9], "query=query($o:String!,$n:String!,$p:Int!)"))
+	assert.Contains(t, call[9], "comments(first:1){nodes{author{login} url}}")
+	assert.NotContains(t, call[9], "body", "the query never asks for comment text")
 }
 
-func TestUnresolvedThreads_CutsTheCommentAt80Characters(t *testing.T) {
+func TestUnresolvedThreads_KeepsNoCommentTextWhateverTheForgeSends(t *testing.T) {
 	t.Parallel()
 
-	body := strings.Repeat("é", 80) + "TAIL"
+	const marker = "MARKER-TEXT-OF-A-COMMENT"
+
 	f, _ := fixed(t, graph(t, fields{"reviewThreads": fields{"totalCount": 1, "nodes": []fields{
-		thread(false, "p", 1, fields{"author": fields{"login": "u"}, "body": body}),
+		thread(false, "p", 1, fields{"author": fields{"login": "u"}, "url": "https://x/c/1", "body": marker, "bodyText": marker}),
 	}}}))
 
 	threads, err := f.UnresolvedThreads(context.Background(), 7)
 	require.NoError(t, err)
-	assert.Equal(t, "p:1 u: "+strings.Repeat("é", 80), threads[0].Summary())
+
+	kept, err := json.Marshal(threads)
+	require.NoError(t, err)
+	assert.NotContains(t, string(kept), marker)
+	assert.Equal(t, "p:1 u https://x/c/1", threads[0].Where())
 }
 
 func TestUnresolvedThreads_PrintsNullForMissingParts(t *testing.T) {
@@ -132,7 +140,7 @@ func TestUnresolvedThreads_PrintsNullForMissingParts(t *testing.T) {
 
 	threads, err := f.UnresolvedThreads(context.Background(), 7)
 	require.NoError(t, err)
-	assert.Equal(t, "null:null null: null", threads[0].Summary())
+	assert.Equal(t, "null:null null null", threads[0].Where())
 }
 
 func TestUnresolvedThreads_ATheadWithNoResolvedFlagStaysListed(t *testing.T) {
@@ -148,7 +156,7 @@ func TestUnresolvedThreads_ATheadWithNoResolvedFlagStaysListed(t *testing.T) {
 
 		threads, err := f.UnresolvedThreads(context.Background(), 7)
 		require.NoError(t, err)
-		assert.Equal(t, "a.go:3 null: null", threads[0].Summary())
+		assert.Equal(t, "a.go:3 null null", threads[0].Where())
 	}
 }
 
@@ -795,14 +803,14 @@ func newExec(t *testing.T) *github.Forge {
 	return f
 }
 
-func TestUnresolvedThreads_ANullCommentBodyPrintsNull(t *testing.T) {
+func TestUnresolvedThreads_ANullLinkPrintsNull(t *testing.T) {
 	t.Parallel()
 
 	f, _ := fixed(t, graph(t, fields{"reviewThreads": fields{"totalCount": 1, "nodes": []fields{
-		thread(false, "p", 1, fields{"author": fields{"login": "u"}, "body": nil}),
+		thread(false, "p", 1, fields{"author": fields{"login": "u"}, "url": nil}),
 	}}}))
 
 	threads, err := f.UnresolvedThreads(context.Background(), 7)
 	require.NoError(t, err)
-	assert.Equal(t, "p:1 u: null", threads[0].Summary())
+	assert.Equal(t, "p:1 u null", threads[0].Where())
 }

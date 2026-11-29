@@ -32,41 +32,20 @@ func TestRun_AForbiddenLineIsNamedByItsNumberAndPatternAndNotQuoted(t *testing.T
 func TestRun_NoLineOfTheResultMatchesTheForbidTextOfTheRequest(t *testing.T) {
 	t.Parallel()
 
-	path, line := "a.go", 3
-	thread := func(body string) []model.ReviewThread {
-		return []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: new(body)}}}
-	}
 	cases := map[string]struct {
-		over    map[string]any
-		threads []model.ReviewThread
-		// forbid is the forbid_text of the request. Nil means the patterns of the example.
-		forbid []string
-		says   string
+		over map[string]any
+		says string
 	}{
-		"a line of the body":       {over: map[string]any{"body": "first\n" + attributionLine}, says: "  line 2 matches pattern 1 of forbid_text"},
-		"a line of a commit body":  {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, "fix", attributionLine)}}, says: "  line 2 matches pattern 1 of forbid_text"},
-		"a commit headline":        {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, attributionLine, "")}}, says: "  line 3 matches pattern 1 of forbid_text"},
-		"the first thread comment": {threads: thread(attributionLine), says: "a.go:3 rev: (the comment is left out: it matches pattern 1 of forbid_text)"},
-		"the second line of a thread comment under an anchored pattern": {
-			threads: thread("looks fine\nCo-Authored-By: Claude"), forbid: []string{"zzz", "^Co-Authored-By"},
-			says: "a.go:3 rev: (the comment is left out: it matches pattern 2 of forbid_text)",
-		},
+		"a line of the body":      {over: map[string]any{"body": "first\n" + attributionLine}, says: "  line 2 matches pattern 1 of forbid_text"},
+		"a line of a commit body": {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, "fix", attributionLine)}}, says: "  line 2 matches pattern 1 of forbid_text"},
+		"a commit headline":       {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, attributionLine, "")}}, says: "  line 3 matches pattern 1 of forbid_text"},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			w := newWorld(t)
-			if one.over != nil {
-				w.set(t, one.over)
-			}
-
-			w.threads = one.threads
+			w := newWorld(t).set(t, one.over)
 			req := request()
-			if one.forbid != nil {
-				req.ForbidText = compiled(one.forbid)
-			}
-
 			result := w.run(req)
 
 			assert.Equal(t, merge.Refused, result.Stop)

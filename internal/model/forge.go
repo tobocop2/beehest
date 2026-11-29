@@ -418,10 +418,10 @@ type Comment struct {
 	AuthorAssociation Association `json:"author_association"`
 }
 
-// ThreadComment is the first comment of a review thread.
+// ThreadComment is the first comment of a review thread: its author and its link. It holds no comment text.
 type ThreadComment struct {
 	Author Account
-	Body   *string
+	URL    string `json:"url"`
 }
 
 // ReviewThread is an unresolved review thread. First is nil when the thread holds no comment.
@@ -431,19 +431,11 @@ type ReviewThread struct {
 	First *ThreadComment
 }
 
-// threadCommentWidth is how many characters of the first comment a thread summary shows.
-const threadCommentWidth = 80
-
 const nullWord = "null"
 
-// Summary returns `<path>:<line> <author>: <comment>`, with null for a missing part, as jq prints it.
-func (t ReviewThread) Summary() string {
-	return t.Where() + ": " + t.Comment()
-}
-
-// Where returns `<path>:<line> <author>`, with null for a missing part.
+// Where returns `<path>:<line> <author> <link>`, with null for a missing part.
 func (t ReviewThread) Where() string {
-	path, line, author := nullWord, nullWord, nullWord
+	path, line, author, link := nullWord, nullWord, nullWord, nullWord
 	if t.Path != nil {
 		path = *t.Path
 	}
@@ -454,26 +446,10 @@ func (t ReviewThread) Where() string {
 
 	if t.First != nil {
 		author = OrNull(t.First.Author.Login)
+		link = OrNull(t.First.URL)
 	}
 
-	return path + ":" + line + " " + author
-}
-
-// Comment returns at most threadCommentWidth characters of the first comment, and null when there is none.
-func (t ReviewThread) Comment() string {
-	if t.First == nil {
-		return nullWord
-	}
-
-	return firstRunes(t.First.Body)
-}
-
-func firstRunes(text *string) string {
-	if text == nil {
-		return nullWord
-	}
-
-	return FirstRunes(*text, threadCommentWidth)
+	return path + ":" + line + " " + author + " " + link
 }
 
 // FirstRunes returns at most limit characters of text, cut at a character and never inside one.

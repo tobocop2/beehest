@@ -212,16 +212,16 @@ func TestReviews_UnreadableReviewsRefuse(t *testing.T) {
 func TestReviews_AnUnresolvedThreadRefusesWithItsLine(t *testing.T) {
 	t.Parallel()
 
-	path, line, text := "a.go", 3, "fix it"
+	path, line := "a.go", 3
 	w := newWorld(t)
-	w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: &text}}, {}}
+	w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, URL: "https://x/c/1"}}, {}}
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, []string{
 		"REFUSE: unresolved review threads on #5 (address each, then resolve the thread):",
-		"a.go:3 rev: fix it",
-		"null:null null: null",
+		"a.go:3 rev https://x/c/1",
+		"null:null null null",
 	}, result.Lines[len(result.Lines)-3:])
 	assert.Empty(t, w.writes)
 }

@@ -2,7 +2,6 @@ package model_test
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,40 +16,27 @@ func TestNotAuthorError_TheTextIsTheReason(t *testing.T) {
 	assert.Equal(t, "its author is \"dev\", not the owner", (&model.NotAuthorError{Reason: "its author is \"dev\", not the owner"}).Error())
 }
 
-func TestReviewThread_Summary(t *testing.T) {
+func TestReviewThread_WhereNamesPathLineAuthorAndLink(t *testing.T) {
 	t.Parallel()
 
-	path, line, fix, x, long := "a.go", 4, "fix", "x", strings.Repeat("é", 81)
+	path, line := "a.go", 4
 
 	tests := []struct {
 		name   string
 		thread model.ReviewThread
 		want   string
 	}{
-		{"all_parts", model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}, Body: &fix}}, "a.go:4 gz: fix"},
-		{"no_parts", model.ReviewThread{}, "null:null null: null"},
-		{"null_body", model.ReviewThread{First: &model.ThreadComment{}}, "null:null null: null"},
-		{"no_author", model.ReviewThread{First: &model.ThreadComment{Body: &x}}, "null:null null: x"},
-		{"long_comment", model.ReviewThread{First: &model.ThreadComment{Body: &long}}, "null:null null: " + strings.Repeat("é", 80)},
+		{"all_parts", model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}, URL: "https://x/c/1"}}, "a.go:4 gz https://x/c/1"},
+		{"no_parts", model.ReviewThread{}, "null:null null null"},
+		{"no_link", model.ReviewThread{First: &model.ThreadComment{Author: model.Account{Login: "gz"}}}, "null:null gz null"},
+		{"no_author", model.ReviewThread{First: &model.ThreadComment{URL: "https://x/c/1"}}, "null:null null https://x/c/1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, tt.thread.Summary())
-			assert.Equal(t, tt.want, tt.thread.Where()+": "+tt.thread.Comment(), "the summary is the place and the comment")
+			assert.Equal(t, tt.want, tt.thread.Where())
 		})
 	}
-}
-
-func TestReviewThread_WhereAndCommentSplitTheSummary(t *testing.T) {
-	t.Parallel()
-
-	path, line, fix := "a.go", 4, "fix: now"
-	thread := model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}, Body: &fix}}
-
-	assert.Equal(t, "a.go:4 gz", thread.Where())
-	assert.Equal(t, "fix: now", thread.Comment())
-	assert.Equal(t, "null", model.ReviewThread{}.Comment())
 }
 
 func TestChangeRequest_ShowsNineCharactersOfTheCommit(t *testing.T) {

@@ -187,7 +187,7 @@ The default mode on GitLab needs external status checks, which is an Ultimate fe
 
 `tobocop2/beehest` is a public repository of a user account on the free plan. GitHub offers a merge queue for public repositories of an organization, or for private repositories on Enterprise Cloud. So this repository cannot use one.
 
-`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads.
+`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads. The refusal for an unresolved thread holds no comment text, because the land step writes the refusal under the credential of the owner and any account can comment on a pull request. The thread query asks the forge for the author and the link of the first comment only, and the refusal names each thread by path, line, author and link.
 
 A project of an organization can use a merge queue instead. That variant is not built. To get one, the owner moves the repository to an organization. That changes the URLs and the repository access of the token, so it is a decision of the owner.
 
