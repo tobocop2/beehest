@@ -30,7 +30,7 @@ func TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline(t *testing.T) {
 
 			started := time.Now()
 
-			require.NoError(t, DryRun(ctx, file, "12", map[string]string{}, &out), out.String())
+			require.NoError(t, DryRun(ctx, flowModules(), file, "12", map[string]string{}, &out), out.String())
 			require.Less(t, time.Since(started), eventTimeout, "the wait ends on its deadline and not at the end of the test")
 		})
 	}

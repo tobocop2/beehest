@@ -127,12 +127,12 @@ func chooseDry(options []DryOption) dryChoice {
 	return chosen
 }
 
-// DryRun takes one item through a workflow file over fakes, in a state folder that it deletes at the end, and prints each step in order with its result.
+// DryRun takes one item through a workflow file over fakes, with the builtins of the step modules that it is given, in a state folder that it deletes at the end, and prints each step in order with its result.
 // The engine gets only the fakes of this file, so no forge, agent, tracker or host is reachable. A step that needs a collaborator the fakes lack fails.
 // A failed run prints the failed step and its error, and returns the error.
 // The dry fakes return fixed values and never reach a real service. The fakes of the tests keep their own knobs and are a separate set.
 // Every gate passes, unless the fixture scripts it.
-func DryRun(ctx context.Context, file, item string, env map[string]string, out io.Writer, options ...DryOption) (err error) {
+func DryRun(ctx context.Context, modules []step.Module, file, item string, env map[string]string, out io.Writer, options ...DryOption) (err error) {
 	chosen := chooseDry(options)
 
 	root, err := os.MkdirTemp("", "beehest-dry-run-")
@@ -142,7 +142,7 @@ func DryRun(ctx context.Context, file, item string, env map[string]string, out i
 
 	defer func() { err = errors.Join(err, os.RemoveAll(root)) }()
 
-	opts := Options{StateDir: filepath.Join(root, "state"), Version: "dry-run", MaxConcurrent: minMaxConcurrent, MaxReviewConcurrent: minMaxConcurrent, MaxSpawnDepth: chosen.spawnDepth, Env: env, Modules: []step.Module{StepModule()}}
+	opts := Options{StateDir: filepath.Join(root, "state"), Version: "dry-run", MaxConcurrent: minMaxConcurrent, MaxReviewConcurrent: minMaxConcurrent, MaxSpawnDepth: chosen.spawnDepth, Env: env, Modules: modules}
 
 	deps, err := dryPrepare(ctx, opts.Modules, root, item, file, chosen)
 	if err != nil {

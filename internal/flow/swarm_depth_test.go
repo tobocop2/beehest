@@ -263,7 +263,7 @@ func TestNestedSpawn_ADryRunWithASpawnDepthOfOneRefusesTheRunAtDepthTwo(t *testi
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, chainFlow("l2")), "12", map[string]string{}, &out, WithSpawnDepth(1))
+	err := DryRun(t.Context(), flowModules(), dryFile(t, chainFlow("l2")), "12", map[string]string{}, &out, WithSpawnDepth(1))
 
 	require.ErrorContains(t, err, "item 23 would run at depth 2, and the project has a cap of 1.")
 }

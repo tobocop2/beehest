@@ -149,7 +149,7 @@ func TestDryRun_APRClosingReadGivesAPullRequestThatClosesNoIssue(t *testing.T) {
 	var out bytes.Buffer
 
 	body := "def main(item):\n    c = pr_closing(name = \"c\")\n    if not c.found or not c.forge or c.issues != []:\n        fail(\"WRONG READ: %r\" % c)\n"
-	require.NoError(t, DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "pr_closing:c#1")
 }
