@@ -1,4 +1,4 @@
-package mutation_test
+package mutation
 
 import (
 	"strings"
@@ -7,17 +7,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
 func TestStepModule_OwnsTheClassAndAnswersADryRunWithAWholeLog(t *testing.T) {
 	t.Parallel()
 
-	registry, err := step.NewRegistry([]step.Module{mutation.StepModule()})
+	registry, err := step.NewRegistry([]step.Module{StepModule()})
 	require.NoError(t, err)
 
-	answer, owned := registry.DryAnswer(mutation.Class)
+	answer, owned := registry.DryAnswer(Class)
 
 	require.True(t, owned, "the module owns the class")
 	assert.Equal(t, 0, answer.RC)
@@ -28,7 +27,7 @@ func TestStepModule_OwnsTheClassAndAnswersADryRunWithAWholeLog(t *testing.T) {
 func TestStepModule_ASecondModuleThatOwnsTheClassIsRefused(t *testing.T) {
 	t.Parallel()
 
-	_, err := step.NewRegistry([]step.Module{mutation.StepModule(), {Name: "counts", Commands: []step.CommandClass{{Class: mutation.Class}}}})
+	_, err := step.NewRegistry([]step.Module{StepModule(), {Name: "counts", Commands: []step.CommandClass{{Class: Class}}}})
 
 	require.ErrorContains(t, err, `both own the command class "mutation"`)
 }
