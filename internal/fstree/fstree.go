@@ -2,6 +2,7 @@
 package fstree
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,4 +28,30 @@ func Remove(path string) error {
 	})
 
 	return os.RemoveAll(path)
+}
+
+// writeBits is the owner, group and other write bits of a file mode.
+const writeBits = 0o222
+
+// ReadOnly takes the write bits from every file and folder of the tree under root, links excluded: a link keeps its target, which can lie outside the tree.
+// The walk and each chmod go through a root opened on the tree, so a link that a process puts in the tree during the walk cannot lead a chmod out of it.
+// The owner can give the bits back, so the mode keeps out a careless write and does not isolate a hostile one.
+func ReadOnly(root string) error {
+	scope, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(fs.WalkDir(scope.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Type()&fs.ModeSymlink != 0 {
+			return err
+		}
+
+		info, err := entry.Info()
+		if err == nil {
+			err = scope.Chmod(name, info.Mode().Perm()&^writeBits)
+		}
+
+		return err
+	}), scope.Close())
 }

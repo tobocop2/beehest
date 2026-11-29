@@ -37,3 +37,41 @@ func TestRemove_AMissingTreeIsNoError(t *testing.T) {
 
 	assert.NoError(t, fstree.Remove(filepath.Join(t.TempDir(), "missing")))
 }
+
+func TestReadOnly_TakesTheWriteBitsFromEveryFileAndFolderAndLeavesTheTargetOfALink(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "tree")
+	sub := filepath.Join(root, "sub")
+	require.NoError(t, os.MkdirAll(sub, 0o700))
+
+	file := filepath.Join(sub, "a.txt")
+	require.NoError(t, os.WriteFile(file, []byte("a"), 0o600))
+
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("o"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "link")))
+
+	require.NoError(t, fstree.ReadOnly(root))
+
+	for _, path := range []string{root, sub, file} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Zero(t, info.Mode().Perm()&0o222, "%s keeps no write bit", path)
+	}
+
+	info, err := os.Stat(outside)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "the target of a link outside the tree keeps its mode")
+	require.NoError(t, fstree.Remove(root), "a read-only tree is still removable")
+}
+
+func TestReadOnly_ARootThatCannotBeOpenedIsAnError(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	require.Error(t, fstree.ReadOnly(filepath.Join(t.TempDir(), "missing")), "a folder that is gone")
+	require.Error(t, fstree.ReadOnly(file), "a path that is a file")
+}
