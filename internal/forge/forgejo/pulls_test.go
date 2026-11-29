@@ -21,7 +21,7 @@ func mergedObj() obj {
 	}
 }
 
-func TestPRView_GivesEveryFieldThatIsAskedFor(t *testing.T) {
+func TestPRView_FieldsAreNamedAsGhNamesThem(t *testing.T) {
 	t.Parallel()
 
 	routes := map[string]http.HandlerFunc{}
@@ -129,7 +129,7 @@ func numbersOf(pulls []model.PullRequest) []int {
 	return numbers
 }
 
-func TestPRList_TranslatesTheFlagsOfGh(t *testing.T) {
+func TestPRList_TranslatesTheGhFlags(t *testing.T) {
 	t.Parallel()
 
 	for _, one := range []struct {
@@ -270,16 +270,26 @@ func TestBranchPullsAndSearchPulls_ListEveryStateWithTheHistoryFields(t *testing
 	require.Error(t, err)
 }
 
-func TestOpenPulls_AnErrorOfTheListIsAnError(t *testing.T) {
+func TestOpenPulls_AListAtTheLimitIsAnError(t *testing.T) {
 	t.Parallel()
 
 	_, f := serve(t, nil)
 
 	_, err := f.OpenPulls(t.Context(), "")
 	require.Error(t, err)
+
+	page := make([]obj, pageSize)
+	for i := range page {
+		page[i] = pullObj(i+1, "t", "", "ann", "b", "main")
+	}
+
+	_, f = serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls": jsonOf(page)})
+
+	_, err = f.OpenPulls(t.Context(), "")
+	require.ErrorIs(t, err, model.ErrMorePages, "a list that never ends is refused, never cut")
 }
 
-func TestPullCounts_ReadsTheTotalAndTheFiles(t *testing.T) {
+func TestPullCounts_ReadsTheTotalHeader(t *testing.T) {
 	t.Parallel()
 
 	inst, f := serve(t, fakeRoutes())

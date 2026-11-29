@@ -19,7 +19,7 @@ func closingRoutes(body string) map[string]http.HandlerFunc {
 	return routes
 }
 
-func TestClosingRefs_ComeFromTheKeywordsOfTheBodyAndTheCommits(t *testing.T) {
+func TestClosingRefs_ParsesBodyAndCommits(t *testing.T) {
 	t.Parallel()
 
 	_, f := serve(t, closingRoutes("Resolves #3 and fixes owner/name#1, closes #3. Mentions #99."))

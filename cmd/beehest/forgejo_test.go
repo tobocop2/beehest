@@ -6,6 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/credential"
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
@@ -22,7 +24,7 @@ func forgejoProject(name model.ForgeName, address string) model.Project {
 	}
 }
 
-func TestForgejoForge_BothNamesBuildTheSameAdapterFromTheBlockAndTheWriterToken(t *testing.T) {
+func TestEntries_ForgejoAndGiteaShareOneAdapter(t *testing.T) {
 	t.Parallel()
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
@@ -37,7 +39,7 @@ func TestForgejoForge_BothNamesBuildTheSameAdapterFromTheBlockAndTheWriterToken(
 	}
 }
 
-func TestForgejoForge_RefusesWhatItCannotBuild(t *testing.T) {
+func TestForgejoForge_NeedsAWriterCredential(t *testing.T) {
 	t.Parallel()
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
@@ -53,10 +55,57 @@ func TestForgejoForge_RefusesWhatItCannotBuild(t *testing.T) {
 
 	_, err = table.forge(forgejoProject(forgejo.Name, "https://git.example"))
 	require.Error(t, err, "a writer that the start did not load")
+}
 
+func TestStart_ForgejoWithSecurityAlertsRefuses(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := writerHome(t)
+	project := cfg.Projects["p"]
+	project.Forge = forgejo.Name
+	project.Credentials = nil
+	project.SecurityAlerts = true
+	cfg.Projects["p"] = project
+
+	built, err := forgejo.New("https://git.example", "o/r", "tok", nil)
+	require.NoError(t, err)
+
+	roles := &writers{forges: func(model.Project) (forge.Forge, error) { return built, nil }}
+
+	err = roles.start(t.Context(), cfg, opts)
+
+	require.ErrorIs(t, err, forge.ErrNoCapability)
+	require.ErrorContains(t, err, "security alerts")
+}
+
+func TestStart_ForgejoCILockedRefusesAsUnknown(t *testing.T) {
+	t.Parallel()
+
+	for _, locked := range []bool{false, true} {
+		roles, cfg, opts := withForge(t, locked, ciForge{answer: model.CIWriteUnknown}, nil)
+		project := cfg.Projects["p"]
+		project.Forge = forgejo.Name
+		cfg.Projects["p"] = project
+
+		err := roles.start(t.Context(), cfg, opts)
+
+		if locked {
+			require.NoError(t, err, "the owner states that the token cannot change CI")
+
+			continue
+		}
+
+		require.ErrorIs(t, err, credential.ErrCIUnstated, "the forge answers unknown, so the start refuses")
+	}
+}
+
+func TestForgejoForge_RefusesABadAddressAndAMissingBlock(t *testing.T) {
+	t.Parallel()
+
+	table := newAdapters(beadstest.NewBd(t), nil, nil)
 	table.writers.byProject = map[string]writerRole{"p": {token: "secret"}}
 
-	_, err = table.forge(forgejoProject(forgejo.Name, "http://git.example"))
+	_, err := table.forge(forgejoProject(forgejo.Name, "http://git.example"))
 	require.ErrorContains(t, err, "https address")
 
 	noBlock := forgejoProject(forgejo.Name, "")

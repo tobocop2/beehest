@@ -29,7 +29,7 @@ func reviewServer(t *testing.T, reviews []obj, comments map[string][]obj) *Forge
 	return f
 }
 
-func TestReviews_NameTheStatesAsGhDoes(t *testing.T) {
+func TestReviews_MapsRequestChangesState(t *testing.T) {
 	t.Parallel()
 
 	dismissed := review(4, "dan", "REQUEST_CHANGES", "2026-01-04T00:00:00Z")
@@ -58,7 +58,7 @@ func TestReviews_NameTheStatesAsGhDoes(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestOpenChangeRequests_OnlyTheLatestVerdictOfEachAccountCounts(t *testing.T) {
+func TestOpenChangeRequests_LatestReviewOfEachUser(t *testing.T) {
 	t.Parallel()
 
 	dismissed := review(5, "eve", "REQUEST_CHANGES", "2026-01-05T00:00:00Z")
@@ -106,7 +106,7 @@ func TestReviewComments_ComeFromEachReview(t *testing.T) {
 	require.Error(t, err, "a failed read of the comments of a review is an error")
 }
 
-func TestUnresolvedThreads_ADropsTheResolvedAndRefusesAnUnsaidState(t *testing.T) {
+func TestUnresolvedThreads_AFieldMissingIsAnError(t *testing.T) {
 	t.Parallel()
 
 	f := reviewServer(t, []obj{review(1, "ann", "COMMENT", "t")}, map[string][]obj{"1": {
@@ -230,7 +230,7 @@ func statusServer(t *testing.T, statuses []obj) *Forge {
 	return f
 }
 
-func TestPRChecks_MapEveryStatusToABucket(t *testing.T) {
+func TestPRChecks_MapsStatesAndFailsWarningClosed(t *testing.T) {
 	t.Parallel()
 
 	f := statusServer(t, []obj{
@@ -340,7 +340,7 @@ func TestCheckNotStarted_ReadsTheRunOfTheLink(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestReadyMarks_OnlyTakingTheDraftPrefixOffCounts(t *testing.T) {
+func TestReadyMarks_ReadsTheTitleChangeEvents(t *testing.T) {
 	t.Parallel()
 
 	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues/5/timeline": jsonOf([]obj{

@@ -143,6 +143,14 @@ func conformanceForge(t *testing.T, broken bool) (forge.Forge, forgetest.Fixture
 	return f, fakeFixture()
 }
 
+func TestEveryMethodFailsOnAFailedCall(t *testing.T) {
+	t.Parallel()
+
+	target, _ := conformanceForge(t, true)
+
+	forgetest.CheckForgeFails(t, target)
+}
+
 func TestForge_ConformsToForge(t *testing.T) {
 	t.Parallel()
 

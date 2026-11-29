@@ -10,21 +10,31 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-func TestMergePR_SendsTheHeadAndMapsAMovedHead(t *testing.T) {
+func TestMergePR_SendsTheHeadCommit(t *testing.T) {
 	t.Parallel()
 
 	inst, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusOK, ``)})
 
 	require.NoError(t, f.MergePR(t.Context(), 5, testTip))
 	assert.JSONEq(t, `{"Do": "merge", "head_commit_id": "`+testTip+`"}`, inst.last(t).body)
+}
+
+func TestMergePR_RefusesAShortPin(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusOK, ``)})
 
 	err := f.MergePR(t.Context(), 5, "abc123")
 	require.ErrorContains(t, err, "full commit id")
-	assert.Len(t, inst.requests(), 1, "a short id sends nothing")
+	assert.Empty(t, inst.requests(), "a short id sends nothing")
+}
 
-	_, f = serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusConflict, `{"message": "moved"}`)})
+func TestMergePR_AConflictAnswerIsAnError(t *testing.T) {
+	t.Parallel()
 
-	err = f.MergePR(t.Context(), 5, testTip)
+	_, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusConflict, `{"message": "moved"}`)})
+
+	err := f.MergePR(t.Context(), 5, testTip)
 	require.ErrorContains(t, err, "its head is no longer "+testTip)
 
 	_, f = serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusForbidden, `{"message": "no"}`)})
@@ -55,7 +65,7 @@ func titleServer(t *testing.T, title string) (*instance, *Forge) {
 	return serve(t, routes)
 }
 
-func TestSetDraft_ChangesTheTitlePrefix(t *testing.T) {
+func TestSetDraft_PrefixesAndStripsTheTitle(t *testing.T) {
 	t.Parallel()
 
 	for _, one := range []struct {
@@ -245,7 +255,7 @@ func TestCreatePR_AFailureAtAnyStepIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "holds no number")
 }
 
-func TestCanWriteCI_ProvesTheTokenWorksThenAnswersUnknown(t *testing.T) {
+func TestCanWriteCI_IsUnknownWhenTheTokenWorks(t *testing.T) {
 	t.Parallel()
 
 	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/user": ok(`{"login": "writer"}`)})
@@ -253,10 +263,14 @@ func TestCanWriteCI_ProvesTheTokenWorksThenAnswersUnknown(t *testing.T) {
 	got, err := f.CanWriteCI(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, model.CIWriteUnknown, got)
+}
 
-	_, f = serve(t, nil)
+func TestCanWriteCI_ABadTokenIsAnError(t *testing.T) {
+	t.Parallel()
 
-	_, err = f.CanWriteCI(t.Context())
+	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/user": answer(http.StatusUnauthorized, `{"message": "bad"}`)})
+
+	_, err := f.CanWriteCI(t.Context())
 	require.Error(t, err)
 }
 
@@ -296,7 +310,7 @@ func TestStackID_IsEmptyForAPullThatExists(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestAssociation_IsDerivedFromTheOwnerAndTwoMembershipReads(t *testing.T) {
+func TestAssociation_OwnerMemberCollaboratorNone(t *testing.T) {
 	t.Parallel()
 
 	issue := func(login string) http.HandlerFunc { return jsonOf(obj{"user": obj{"login": login}}) }

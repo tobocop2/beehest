@@ -72,7 +72,7 @@ func TestCompare_AFailedOrCountlessAnswerIsAnError(t *testing.T) {
 	require.Error(t, err, "the second call fails")
 }
 
-func TestCommitTree_ReadsTheTreeOfACommit(t *testing.T) {
+func TestCommitTree_AndTreeBlobs(t *testing.T) {
 	t.Parallel()
 
 	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "git/commits/" + testTip: ok(`{"commit": {"tree": {"sha": "` + testOther + `"}}}`)})
