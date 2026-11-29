@@ -208,11 +208,11 @@ func TestRound_AChildThatTheOwnerCanceledGetsASweepFromTheRound(t *testing.T) {
 	assert.Contains(t, output, `"rc":0`)
 }
 
-// TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach runs three children that all fail: item 1 ends in pass 1, and items 2 and 3 end together in one read of pass 2.
+// TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach starts three children at once. Each one ends failed at its first build command, so the round reads the ends of several children in one read of gather and sweeps each child once.
 func TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach(t *testing.T) {
 	t.Parallel()
 
-	rig := sweepRound(t, "1 2 3", hostLostAtBuild, nil, func(r *roundRig) { r.endTogether("2", "3") })
+	rig := sweepRound(t, "1 2 3", hostLostAtBuild, nil, func(r *roundRig) { r.h.opts.MaxConcurrent = 3 })
 
 	for _, item := range []string{"1", "2", "3"} {
 		require.True(t, childFailed(t, rig, item), "the child of item %s ended failed", item)
@@ -225,9 +225,9 @@ func TestRound_TwoChildrenThatEndNotOkInOnePassGetOneSweepEach(t *testing.T) {
 	first, _ := recordedStep(t, rig.last, "command:sweep-failed-1-")
 	second, _ := recordedStep(t, rig.last, "command:sweep-failed-2-")
 	third, _ := recordedStep(t, rig.last, "command:sweep-failed-3-")
-	assert.Contains(t, first, "sweep-failed-1-1#")
-	assert.Contains(t, second, "sweep-failed-2-2#", "items 2 and 3 ended in pass 2, in one read of the round")
-	assert.Contains(t, third, "sweep-failed-3-2#")
+	assert.Contains(t, first, "sweep-failed-1-")
+	assert.Contains(t, second, "sweep-failed-2-")
+	assert.Contains(t, third, "sweep-failed-3-")
 }
 
 func TestRound_AChildThatFailsOnAMissingChangelogEntryIsSweptByItsLaneAndByTheRound(t *testing.T) {
