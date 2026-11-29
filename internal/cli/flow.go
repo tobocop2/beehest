@@ -1013,13 +1013,21 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 		line += finishedNote(info)
 	}
 
-	line += notesTail(info, now)
+	return line + notesTail(info, now) + contextTail(info) + itemTail(info)
+}
 
+// contextTail names the other orchestrators of a run and the folder of the worktree that the run kept. It is empty when the run has neither.
+func contextTail(info flow.RunInfo) string {
+	tail := ""
 	if len(info.Others) > 0 {
-		line += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
+		tail += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
 	}
 
-	return line + itemTail(info)
+	if info.Kept != "" {
+		tail += "\tkept worktree: " + info.Kept
+	}
+
+	return tail
 }
 
 // itemTail is the tab and text that names the item of a run and its project. It is empty when the stored input does not read.

@@ -221,19 +221,65 @@ func (e *Engine) makeTree(ctx dbos.Context, in ItemInput) (string, error) {
 		return "", nil
 	}
 
-	start, err := runStep(e, ctx, treeMakeStepName, func(c context.Context) (string, error) {
-		dir, err := e.deps.Trees.Ensure(c, in.Project, in.Item, "", "")
-		if err != nil {
-			return "", err
-		}
-
-		return folderHead(c, e.deps.Trees.Git(dir))
-	})
+	start, err := runStep(e, ctx, treeMakeStepName, func(c context.Context) (string, error) { return e.ensureTree(c, in) })
 	if err != nil {
 		return "", fmt.Errorf("%s of item %s: %w", treeMakeStepName, in.Item, err)
 	}
 
 	return start, nil
+}
+
+// ensureTree is the body of the make worktree step: it makes the worktree of the item, shows the folder that a worktree with work moved to, and returns the
+// head. The event is set in the body of the step, so a replay of the recorded step sets nothing again.
+func (e *Engine) ensureTree(ctx context.Context, in ItemInput) (string, error) {
+	before, err := e.kept(ctx, in)
+	if err != nil {
+		return "", err
+	}
+
+	dir, err := e.deps.Trees.Ensure(ctx, in.Project, in.Item, "", "")
+	if err != nil {
+		return "", err
+	}
+
+	if err := e.showKept(ctx, in, before); err != nil {
+		return "", err
+	}
+
+	return folderHead(ctx, e.deps.Trees.Git(dir))
+}
+
+// kept lists the folders that hold the worktrees that earlier attempts of the item moved away. A build that keeps none lists none.
+func (e *Engine) kept(ctx context.Context, in ItemInput) ([]string, error) {
+	if e.deps.KeptTrees == nil {
+		return nil, nil
+	}
+
+	return e.deps.KeptTrees.Kept(ctx, in.Project, in.Item)
+}
+
+// showKept sets the event that names the folder that this attempt moved the worktree of the item to: the one that before does not list. It sets none when
+// the attempt moved none. ctx is the context that the workflow library gives to the body of a step.
+func (e *Engine) showKept(ctx context.Context, in ItemInput, before []string) error {
+	after, err := e.kept(ctx, in)
+	if err != nil {
+		return err
+	}
+
+	for _, folder := range after {
+		if slices.Contains(before, folder) {
+			continue
+		}
+
+		step, ok := ctx.(dbos.Context)
+		if !ok {
+			return fmt.Errorf("item %s cannot show the folder of its kept worktree %s: the step has no run to hold it", in.Item, folder)
+		}
+
+		return show(step, in.Item, keptKey, folder, "the folder of its kept worktree")
+	}
+
+	return nil
 }
 
 // remember reads the last renewal of the lease of the claim of the owner from the claim store and keeps it with the claim of the run. A read that fails is logged

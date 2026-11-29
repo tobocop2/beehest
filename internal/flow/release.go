@@ -45,7 +45,8 @@ type treeMaker interface {
 }
 
 // placer puts the worktree of an item at the commit head before a fork runs. A round item gets a detached worktree. Any other item gets branch, cut at head,
-// and its own branch stays as it is. A clone that does not hold head, and a worktree with changes or with commits that no remote branch holds, are refused.
+// and its own branch stays as it is. A clone that does not hold head, and a tracker worktree with changes, are refused. A round worktree that holds work
+// moves to the kept folder of the state folder, and a clean worktree takes its place.
 type placer interface {
 	Place(ctx context.Context, project, item, head, branch string) error
 }

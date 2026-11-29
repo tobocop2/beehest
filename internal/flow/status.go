@@ -63,6 +63,8 @@ type RunInfo struct {
 	Asked *Asked `json:"asked,omitempty"`
 	// Others names the other orchestrators that held items when an open run started, one line for each: the owner and its items. It is empty when none did.
 	Others []string `json:"others,omitempty"`
+	// Kept is the folder that the run moved the worktree of its item to, because the worktree held the work of an earlier attempt. It is empty when it moved none.
+	Kept string `json:"kept,omitempty"`
 	// SentBack is why the watch returned the pull request of a finished run to draft. An empty text means it did not.
 	SentBack string `json:"sent_back,omitempty"`
 	// Closed is the text for the owner when the pull request of a finished run was closed with no merge. An empty text means it was not.
@@ -289,7 +291,23 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 		info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
 	}
 
+	if err != nil {
+		return err
+	}
+
+	info.Kept, err = c.keptOf(row.ID)
+
 	return err
+}
+
+// keptOf reads the folder that the run moved the worktree of its item to, open or finished. A run that moved none sets nothing.
+func (c *Client) keptOf(id string) (string, error) {
+	folder, err := dbos.GetEvent[string](c.flow, id, keptKey, questionReadLimit)
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return "", fmt.Errorf("read the kept worktree of %s: %w", id, err)
+	}
+
+	return folder, nil
 }
 
 // settledOf reads the state and the result of a run that the store records as success. The workflow returns a stop as a result, so the result tells a stop from a finish:
