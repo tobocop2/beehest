@@ -1,6 +1,8 @@
 package gitlab_test
 
 import (
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,9 +70,11 @@ func TestPRList_TranslatesEachFlagToTheQueryOfGitLab(t *testing.T) {
 	assert.Equal(t, []model.PullRequest{}, got)
 
 	path := run.Calls[0][1]
-	for _, want := range []string{"source_branch=feat", "target_branch=main", "author_username=alice", "search=adapters", "in=title%2Cdescription", "state=merged"} {
+	for _, want := range []string{"source_branch=feat", "target_branch=main", "author_username=alice", "search=adapters", "in=title%2Cdescription"} {
 		assert.Contains(t, path, want)
 	}
+
+	assert.Equal(t, "merged", queryOf(t, path).Get("state"))
 
 	assert.NotContains(t, path, "in%3Atitle", "the search tail is cut off")
 }
@@ -78,14 +82,27 @@ func TestPRList_TranslatesEachFlagToTheQueryOfGitLab(t *testing.T) {
 func TestPRList_StatesOpenAndClosedAreTranslated(t *testing.T) {
 	t.Parallel()
 
-	for state, want := range map[string]string{"open": "state=opened", "closed": "state=closed", "all": "state=all"} {
+	for state, want := range map[string]string{"open": "opened", "closed": "closed", "all": "all", "merged": "merged"} {
 		run := &fakeGlab{}
 		run.on(`[]`, listPath)
 
 		_, err := newForge(t, run).PRList(t.Context(), 10, "--state", state, "--json", "number")
 		require.NoError(t, err)
-		assert.Contains(t, run.Calls[0][1], want)
+		assert.Equal(t, want, queryOf(t, run.Calls[0][1]).Get("state"))
 	}
+}
+
+// queryOf parses the query of a path that glab api gets.
+func queryOf(t *testing.T, path string) url.Values {
+	t.Helper()
+
+	_, query, found := strings.Cut(path, "?")
+	require.True(t, found, path)
+
+	values, err := url.ParseQuery(query)
+	require.NoError(t, err)
+
+	return values
 }
 
 func TestPRList_RefusesAnArgumentThatItCannotTranslate(t *testing.T) {
