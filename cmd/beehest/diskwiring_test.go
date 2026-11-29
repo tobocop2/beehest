@@ -24,7 +24,7 @@ func lowDf(t *testing.T) {
 	bin := t.TempDir()
 	script := "#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted on'\necho '/dev/x 1000000 999000 1000 99% /'\n"
 	require.NoError(t, exectest.Write(filepath.Join(bin, "df"), script))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+config.ProcessEnv()["PATH"])
 }
 
 func TestLaneStartWiring_NewAgentsRefusesAStepOnALowDisk(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH of the process

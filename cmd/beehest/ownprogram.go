@@ -258,18 +258,23 @@ func (w worktrees) detach(ctx context.Context, project config.Project, name, sha
 			return err
 		}
 
-		if err := absent(dir); err != nil {
-			return err
-		}
-
-		if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
-			return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
-		}
-
-		return w.run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
+		return w.addAt(ctx, clone, dir, name, sha)
 	})
 
 	return dir, err
+}
+
+// addAt adds a detached worktree of the clone at sha, in the absent folder dir.
+func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) error {
+	if err := absent(dir); err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
+		return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
+	}
+
+	return w.run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
 }
 
 // drop removes the worktree dir that detach added.
