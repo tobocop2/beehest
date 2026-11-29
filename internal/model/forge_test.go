@@ -39,6 +39,28 @@ func TestReviewThread_WhereNamesPathLineAuthorAndLink(t *testing.T) {
 	}
 }
 
+func TestReviewThread_LocatorNamesLineAndLinkAndNotPathOrAuthor(t *testing.T) {
+	t.Parallel()
+
+	path, line := "a.go", 4
+
+	tests := []struct {
+		name   string
+		thread model.ReviewThread
+		want   string
+	}{
+		{"all_parts", model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}, URL: "https://x/c/1"}}, "line 4 https://x/c/1"},
+		{"no_parts", model.ReviewThread{}, "line null null"},
+		{"no_link", model.ReviewThread{Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}}}, "line 4 null"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.thread.Locator())
+		})
+	}
+}
+
 func TestChangeRequest_ShowsNineCharactersOfTheCommit(t *testing.T) {
 	t.Parallel()
 

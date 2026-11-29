@@ -127,6 +127,8 @@ func TestTree_ADifferentTreeStillStopsWhenThePathsCannotBeListed(t *testing.T) {
 
 		assert.Equal(t, merge.Refused, result.Stop)
 		assert.Contains(t, last(result), "the paths that differ could not be listed")
+		assert.NotContains(t, last(result), "down", "the error text is not in the refusal")
+		assert.Contains(t, all(result), "down", "the error text is in the lines of the run record")
 	}
 }
 
@@ -141,7 +143,8 @@ func TestTree_ATipWhoseTreeCannotBeReadStops(t *testing.T) {
 	result := e.runWith(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, last(result), "STOP: cannot read the tree of main tip "+tipSHA)
+	assert.Equal(t, "STOP: cannot read the tree of main tip "+tipSHA, last(result))
+	assert.Contains(t, result.Lines, "CommitTree: down", "the error text is in the lines of the run record")
 }
 
 func TestTree_ATipThatCannotBeReadAfterTheMergeStops(t *testing.T) {

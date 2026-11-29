@@ -54,7 +54,7 @@ func (a *attempt) tipTree(tip string) *refusal {
 
 	tree, err := trees.CommitTree(a.ctx, tip)
 	if err != nil {
-		return stopped(fmt.Sprintf("cannot read the tree of %s tip %s: %s", a.req.Base, tip, err))
+		return stopped(fmt.Sprintf("cannot read the tree of %s tip %s", a.req.Base, tip)).detailed(err.Error())
 	}
 
 	return a.compare(trees, tip, tree)
@@ -86,7 +86,7 @@ func (a *attempt) mismatch(trees Trees, tip, tree string) *refusal {
 
 	paths, err := differing(a.ctx, trees, a.req.GatedTree, tree)
 	if err != nil {
-		return stopped(head, indent+"The trees differ, and the paths that differ could not be listed: "+err.Error())
+		return stopped(head, indent+"The trees differ, and the paths that differ could not be listed.").detailed(err.Error())
 	}
 
 	lines := []string{fmt.Sprintf("STOP: %s %d paths differ:", head, len(paths))}
