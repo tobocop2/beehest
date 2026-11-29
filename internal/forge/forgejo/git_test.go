@@ -73,7 +73,9 @@ type gitError struct {
 	cause error
 }
 
-func (e *gitError) Error() string { return "git " + strings.Join(e.args, " ") + ": " + e.cause.Error() + ": " + e.said }
+func (e *gitError) Error() string {
+	return "git " + strings.Join(e.args, " ") + ": " + e.cause.Error() + ": " + e.said
+}
 
 func (e *gitError) Unwrap() error { return e.cause }
 
