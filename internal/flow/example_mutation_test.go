@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/mutation"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 // exampleMutationCommand is the command that the example rig holds as vars.mutation_command.
@@ -366,25 +368,81 @@ func TestEngine_HoldsNoParserOfTheMutationLog(t *testing.T) {
 
 	for _, path := range paths {
 		exempt := ""
-		if path == "../../internal/flow/dryrun.go" {
-			exempt = "dryMutationLog"
+		if path == "../../internal/mutation/module.go" {
+			exempt = "dryLog"
 		}
 
-		assert.Empty(t, mutationLogWordsIn(t, path, string(mustRead(t, path)), exempt), "%s: the workflow of the example is the one reader of the mutation log; only the constant of the dry-run answer, which is data, may print it", path)
+		assert.Empty(t, mutationLogWordsIn(t, path, string(mustRead(t, path)), exempt), "%s: the workflow of the example is the one reader of the mutation log; only the constant of the dry-run answer of the mutation module, which is data, may print it", path)
 	}
+}
+
+// classDeclarationsIn returns the places where the Go source names the type of a slot class or of its dry answer.
+func classDeclarationsIn(t *testing.T, path, source string) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, 0)
+	require.NoError(t, err)
+
+	var found []string
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok {
+			if pkg, isName := selector.X.(*ast.Ident); isName && pkg.Name == "step" && (selector.Sel.Name == "CommandClass" || selector.Sel.Name == "DryAnswer") {
+				found = append(found, pkg.Name+"."+selector.Sel.Name)
+			}
+		}
+
+		return true
+	})
+
+	return found
+}
+
+func TestStepModule_TheFlowPackageDeclaresNoSlotClass(t *testing.T) {
+	t.Parallel()
+
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+
+	read := 0
+
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+
+		read++
+
+		assert.Empty(t, classDeclarationsIn(t, name, string(mustRead(t, name))), "%s: the engine names no slot class; the module that owns the step declares its class", name)
+	}
+
+	assert.Greater(t, read, 50, "the scan reads the Go files of this package")
+	assert.Equal(t, []string{"step.CommandClass", "step.DryAnswer"}, classDeclarationsIn(t, "x.go", `package x; var a = step.Module{Commands: []step.CommandClass{{Class: "c", Dry: step.DryAnswer{}}}}`), "control: the scan sees a declaration")
+}
+
+func TestStepModule_AnotherModuleCanOwnTheMutationClassInPlaceOfTheMutationModule(t *testing.T) {
+	t.Parallel()
+
+	counts := step.Module{Name: "counts", Commands: []step.CommandClass{{Class: mutation.Class}}}
+
+	_, err := step.NewRegistry([]step.Module{StepModule(), counts})
+	require.NoError(t, err, "the flow module owns no class, so a module that owns the mutation class does not clash with it")
+
+	_, err = step.NewRegistry([]step.Module{StepModule(), mutation.StepModule(), counts})
+	require.ErrorContains(t, err, `both own the command class "mutation"`, "the class has one owner")
 }
 
 func TestEngine_TheScanForTheMutationLogSeesWhatAReaderWouldWrite(t *testing.T) {
 	t.Parallel()
 
-	const exempt = "dryMutationLog"
+	const exempt = "dryLog"
 
 	for _, test := range []struct{ name, source string }{
 		{"a plain literal", `package x; var a = "mutation-pr: end"`},
 		{"a literal split by concatenation", `package x; var a = "mutation-" + "pr: end"`},
 		{"a raw literal", "package x; var a = `mutation-pr: end`"},
 		{"a literal inside a call", `package x; func f() bool { return has("mutation-pr: lived ") }`},
-		{"a second literal beside the exempt constant", `package x; const dryMutationLog = "mutation-pr: a"; var b = "mutation-pr: end"`},
+		{"a second literal beside the exempt constant", `package x; const dryLog = "mutation-pr: a"; var b = "mutation-pr: end"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -393,7 +451,7 @@ func TestEngine_TheScanForTheMutationLogSeesWhatAReaderWouldWrite(t *testing.T) 
 		})
 	}
 
-	assert.Empty(t, mutationLogWordsIn(t, "x.go", `package x; const dryMutationLog = "mutation-pr: a" + "\n"`, exempt), "the exempt constant is the one place that may print the log")
+	assert.Empty(t, mutationLogWordsIn(t, "x.go", `package x; const dryLog = "mutation-pr: a" + "\n"`, exempt), "the exempt constant is the one place that may print the log")
 	assert.Empty(t, mutationLogWordsIn(t, "x.go", `package x; var a = "mutation" + 1`, exempt), "control: a file with no word of the log gives nothing")
 }
 

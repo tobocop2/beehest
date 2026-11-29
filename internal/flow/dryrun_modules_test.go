@@ -9,11 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
 
+	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
-// flowModules is the module list of a dry run that needs no module besides the flow module.
-func flowModules() []step.Module { return []step.Module{StepModule()} }
+// flowModules is the module list of a dry run of the example: the flow module and the module that owns the slot class of its mutation step.
+func flowModules() []step.Module { return []step.Module{StepModule(), mutation.StepModule()} }
 
 // polishModule is a second module with one builtin, polish, that the flow module does not know. calls counts its calls.
 func polishModule(calls *atomic.Int32) step.Module {
