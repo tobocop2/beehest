@@ -40,7 +40,7 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 		return 0, err
 	}
 
-	if err := c.stopRound(base); err != nil {
+	if err := c.stopRound(ctx, base); err != nil {
 		return 0, err
 	}
 
@@ -48,8 +48,8 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 }
 
 // stopRound cancels the open run of the round item of the base. A round item with no run, or with no run to cancel, is already stopped.
-func (c *Client) stopRound(base string) error {
-	err := c.Cancel(model.RoundItem(base))
+func (c *Client) stopRound(ctx context.Context, base string) error {
+	err := c.cancelItem(ctx, model.RoundItem(base))
 	if errors.Is(err, errNoRun) || errors.Is(err, ErrWrongState) {
 		return nil
 	}

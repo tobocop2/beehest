@@ -67,7 +67,9 @@ func (f flowCommands) roundCloseCommand() *cobra.Command {
 		Long: "Stop the open run of the round of a base with its children, as beehest cancel does, mark each running item of the round canceled, and close the round. " +
 			"The rows of the round stay in the ledger with the status closed. Run beehest round continue <base> --" + workflowFlag + " <file> to start a new round: its spawn opens the round with the next round number. " +
 			"The command refuses a base with no open round, and a run of the round that another build started.",
-		Args: func(cmd *cobra.Command, args []string) error { return errors.Join(cobra.ExactArgs(1)(cmd, args), baseArgs(cmd, args)) },
+		Args: func(cmd *cobra.Command, args []string) error {
+			return errors.Join(cobra.ExactArgs(1)(cmd, args), baseArgs(cmd, args))
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return f.withClient(cmd, flag, func(client Steering) error { return f.closeRound(cmd, client, args[0]) })
 		},

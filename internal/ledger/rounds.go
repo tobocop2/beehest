@@ -21,7 +21,7 @@ type ItemState string
 
 // The states of an item of a round. A round close marks each running item canceled.
 const (
-	ItemRunning   ItemState = "running"
+	ItemRunning  ItemState = "running"
 	ItemCanceled ItemState = "canceled"
 )
 
