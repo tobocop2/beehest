@@ -210,17 +210,15 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 }
 
 func pullsOf(rows []mergeRequest) ([]model.PullRequest, error) {
-	pulls := make([]model.PullRequest, len(rows))
-
+	views := make([]pullView, len(rows))
 	for i, row := range rows {
-		var err error
-
-		if pulls[i], err = row.view().pullRequest(); err != nil {
-			return nil, err
-		}
+		views[i] = row.view()
 	}
 
-	return pulls, nil
+	pulls := []model.PullRequest{}
+	err := convert(views, &pulls)
+
+	return pulls, err
 }
 
 // PRChecks returns the jobs of the head pipeline of a merge request as checks. A merge request with no pipeline has no checks.

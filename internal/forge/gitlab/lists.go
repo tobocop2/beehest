@@ -87,24 +87,22 @@ func (f *Forge) listPulls(ctx context.Context, query url.Values, base string) ([
 
 func (f *Forge) withAssociations(ctx context.Context, rows []mergeRequest) ([]model.PullRequest, error) {
 	known := associations{forge: f, known: map[int]model.Association{}}
-	pulls := make([]model.PullRequest, len(rows))
+	views := make([]pullView, len(rows))
 
 	for i, row := range rows {
-		view := row.view()
-
 		word, err := known.of(ctx, row.Author.ID)
 		if err != nil {
 			return nil, err
 		}
 
-		view.Association = string(word)
-
-		if pulls[i], err = view.pullRequest(); err != nil {
-			return nil, err
-		}
+		views[i] = row.view()
+		views[i].Association = string(word)
 	}
 
-	return pulls, nil
+	pulls := []model.PullRequest{}
+	err := convert(views, &pulls)
+
+	return pulls, err
 }
 
 // BranchPulls lists the merge requests in every state whose source is the branch, with the association of each author.
@@ -174,18 +172,14 @@ func (f *Forge) openPullsOf(ctx context.Context, rows []mergeRequest) ([]model.O
 }
 
 func (f *Forge) openPull(ctx context.Context, row mergeRequest, known associations) (model.OpenPull, error) {
-	pull, err := row.view().pullRequest()
-	if err != nil {
+	pull, convertErr := row.view().pullRequest()
+	word, err := known.of(ctx, row.Author.ID)
+
+	if err = errors.Join(convertErr, err); err != nil {
 		return model.OpenPull{}, err
 	}
 
 	open := pull.Open()
-
-	word, err := known.of(ctx, row.Author.ID)
-	if err != nil {
-		return model.OpenPull{}, err
-	}
-
 	open.Association = word
 
 	open.ReviewDecision, err = f.decisionOf(ctx, row)

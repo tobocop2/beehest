@@ -202,10 +202,18 @@ func (m mergeRequest) view() pullView {
 
 // pullRequest converts a view to model.PullRequest. The element types of that struct are not exported, so the conversion goes through JSON, and the two shapes agree by their tags.
 func (v pullView) pullRequest() (model.PullRequest, error) {
-	text, encodeErr := json.Marshal(v)
-	out, decodeErr := model.Decode[model.PullRequest]("the view of a merge request", string(text))
+	var out model.PullRequest
 
-	return out, errors.Join(encodeErr, decodeErr)
+	err := convert(v, &out)
+
+	return out, err
+}
+
+// convert writes the first value as JSON and reads it into the second. The error carries both steps, so no caller needs a branch for each.
+func convert(from, into any) error {
+	text, encodeErr := json.Marshal(from)
+
+	return errors.Join(encodeErr, json.Unmarshal(text, into))
 }
 
 // fieldKind says where a field comes from: the merge request itself, or a call of its own.
