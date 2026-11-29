@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/store/beads"
 )
@@ -153,5 +154,5 @@ func TestBuildInfo_PassesTheStepModulesOfTheBinaryToTheCheckAndTheRun(t *testing
 		names = append(names, module.Name)
 	}
 
-	assert.Equal(t, []string{flow.StepModule().Name}, names)
+	assert.Equal(t, []string{flow.StepModule().Name, mutation.StepModule().Name}, names)
 }

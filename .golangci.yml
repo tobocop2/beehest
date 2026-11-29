@@ -438,6 +438,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/step/**"
+            - "**/internal/mutation/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: the step contract imports layers 0 to 2 and its own package only, never the engine (docs/design/packages.md)
@@ -498,6 +499,7 @@ linters:
             - github.com/tobocop2/beehest/internal/preflight
             - github.com/tobocop2/beehest/internal/workflow
             - github.com/tobocop2/beehest/internal/step
+            - github.com/tobocop2/beehest/internal/mutation
             - github.com/tobocop2/beehest/internal/flow
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
@@ -547,6 +549,7 @@ linters:
             - "!**/internal/preflight/**"
             - "!**/internal/workflow/**"
             - "!**/internal/step/**"
+            - "!**/internal/mutation/**"
             - "!**/internal/flow/**"
             - "!**/internal/cli/**"
             - "!**/internal/tui/**"

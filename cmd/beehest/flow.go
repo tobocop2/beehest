@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -169,7 +170,7 @@ func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow
 
 // stepModules lists the step modules that the engine runs.
 func stepModules() []step.Module {
-	return []step.Module{flow.StepModule()}
+	return []step.Module{flow.StepModule(), mutation.StepModule()}
 }
 
 // withModules gives the options the step modules of the binary.

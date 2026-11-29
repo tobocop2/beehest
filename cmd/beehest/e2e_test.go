@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -324,7 +325,7 @@ type e2eCommands struct{ dir string }
 // HostJobs gives no runner: the script answers a call with a host from its file, in one call of Run.
 func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
 
-func (c e2eCommands) Run(_ context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
+func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return flow.CommandOutput{}, err
@@ -351,14 +352,40 @@ func (c e2eCommands) Run(_ context.Context, request flow.CommandRequest) (flow.C
 		return flow.CommandOutput{}, err
 	}
 
-	switch answer {
-	case "lived":
-		return flow.CommandOutput{Stdout: "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n", RC: 1}, nil
-	case "silent":
-		return flow.CommandOutput{RC: 1}, nil
+	return c.answered(ctx, request, answer)
+}
+
+// answered gives the output for an answer. A command on a host runs through the real wrapper of the programs, over a host that ends the job in a state with a log,
+// so the log of a job that succeeded reaches the step as the wrapper gives it. A command with no host gets the output that the job would print.
+func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, answer string) (flow.CommandOutput, error) {
+	const (
+		clean = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
+		lived = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+	)
+
+	hosted := &fakeHost{state: model.JobSucceeded}
+
+	switch {
+	case answer == "lived":
+		hosted = &fakeHost{state: model.JobFailed, log: lived}
+	case answer == "silent":
+		hosted = &fakeHost{state: model.JobFailed}
+	case answer == "clean" || request.SlotClass == "mutation":
+		hosted.log = clean
 	}
 
-	return flow.CommandOutput{}, nil
+	if request.Host != "" {
+		runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+
+		return runs.Run(ctx, request)
+	}
+
+	out := flow.CommandOutput{Stdout: hosted.log}
+	if hosted.state == model.JobFailed {
+		out.RC = 1
+	}
+
+	return out, nil
 }
 
 // callsOf is the number of lines of the log whose command words equal words, on any host and slot class. A log line is "<host> <slot class> <words>".

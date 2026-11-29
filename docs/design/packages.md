@@ -21,6 +21,7 @@ flowchart TD
 
     subgraph L3["Layer 3: durable orchestration"]
         step["step<br/>step module contract"]
+        mutation["mutation<br/>module of the mutation slot class"]
         flow["flow<br/>DBOS workflow per item"]
     end
 
@@ -128,6 +129,8 @@ flowchart TD
     flow --> lockfile
     flow --> step
     main --> step
+    main --> mutation
+    mutation --> step
     step --> model
 
     tui -.-> flow
@@ -163,6 +166,8 @@ File locks come from `github.com/gofrs/flock`. `flow`, `merge` and `store` open 
 `step` sits between policy and the engine. It imports layers 0 to 2 (`model` and `workflow`) and never imports `flow` or DBOS. A module is a plain value: a name, its builtins and the step kinds that it records. A builtin has a name, a signature, its result fields, the keyword that exempts it from the repository check, and a call.
 
 The composition root builds the list of modules and passes it to `flow.NewEngine` in `flow.Options`. The engine builds its builtin map, its table of step kinds and its tables of signatures and results from that list. Two modules that name the same builtin or the same step kind are a start error.
+
+The engine names no slot class. A module declares the classes it owns in `Commands`, with the answer of each class in a dry run. The module `mutation` owns the class `mutation` and answers a dry run with a whole mutation log, so the dry run passes the mutation step of the example. A module that later reads the counts of that log takes over the class from `mutation`: two modules that own one class are a start error.
 
 Today one module, built inside `flow`, holds every builtin. A table in `flow` assigns each recorded step kind to its future module (core, agent, tracker, forge, land, gate, host or round), and each of the eight modules has a version of its recorded steps. The application version holds those eight versions after the build version, such as `+core7.agent12.tracker2.forge6.land9.gate6.host1.round3`. `resume --on-this-build` compares only the modules whose kinds the run recorded. A stored version that ends in the old single version `+star30` stands for every module at version 1.
 

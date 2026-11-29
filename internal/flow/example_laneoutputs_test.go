@@ -41,7 +41,7 @@ func replyToReports(rig *agentRig, outputs ...CommandOutput) {
 
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if len(request.Run) < 2 || request.Run[0] != "remedy" || request.Run[1] != "report" {
-			return CommandOutput{}, nil
+			return answerMutationClean(request)
 		}
 
 		out := outputs[min(next, len(outputs)-1)]

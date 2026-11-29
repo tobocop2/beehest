@@ -533,7 +533,7 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 			return CommandOutput{Stdout: "pr=9 state=OPEN\n"}, nil
 		}
 
-		return CommandOutput{}, nil
+		return answerMutationClean(request)
 	}
 
 	return r

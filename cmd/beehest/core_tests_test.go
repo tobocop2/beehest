@@ -41,6 +41,7 @@ func allowedExampleReaders() []string {
 		"internal/flow/dryrun_void_test.go",
 		"internal/flow/example_batch_test.go",
 		"internal/flow/example_maintenance_test.go",
+		"internal/flow/example_mutation_logs_test.go",
 		"internal/flow/example_pipeline_test.go",
 		"internal/flow/example_planner_test.go",
 		"internal/flow/example_round_test.go",

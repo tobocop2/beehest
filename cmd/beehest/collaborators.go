@@ -988,17 +988,22 @@ func awaitOn(ctx context.Context, h host.Host, request flow.CommandRequest, id m
 	return withLog(ctx, h, id, state)
 }
 
-// withLog maps the end state of a host job as hostOutput does. A failed job also gives the end of its log as stdout, so a workflow reads what the program printed.
-// A log that cannot be read leaves stdout empty: the exit code still says the job failed.
+// withLog maps the end state of a host job as hostOutput does. A job that succeeded or failed also gives the end of its log as stdout, so a workflow reads what the program printed.
+// A log that cannot be read leaves stdout empty and says so on stderr: the exit code still says how the job ended.
 func withLog(ctx context.Context, h host.Host, id model.JobID, state model.JobState) (flow.CommandOutput, error) {
 	out, err := hostOutput(state)
-	if err != nil || state != model.JobFailed {
+	if err != nil {
 		return out, err
 	}
 
-	if log, logErr := h.Log(ctx, id); logErr == nil {
-		out.Stdout = log
+	log, logErr := h.Log(ctx, id)
+	if logErr != nil {
+		out.Stderr = "beehest: the log of the host job could not be read: " + logErr.Error()
+
+		return out, nil
 	}
+
+	out.Stdout = log
 
 	return out, nil
 }

@@ -1,0 +1,13 @@
+Starting...
+Gathering files diff...
+Gathering coverage... go: no module dependencies to download
+done in 255.097714ms
+     SKIPPED ARITHMETIC_BASE at a.go:4:11
+
+Mutation testing completed in 14 milliseconds 257 microseconds
+Killed: 0, Lived: 0, Not covered: 0
+Timed out: 0, Not viable: 0, Skipped: 1
+Test efficacy: 0.00%
+Mutator coverage: 0.00%
+mutation-pr: no candidate: no changed line of a.go holds an operator that gremlins mutates; the report marks all 1 mutant(s) of the changed folders skipped
+mutation-pr: end count=0 printed=0
