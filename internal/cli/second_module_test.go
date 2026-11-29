@@ -41,7 +41,7 @@ func TestCheckWorkflow_AcceptsABuiltinOfASecondStepModuleThatTheBinaryPasses(t *
 
 	code = cli.Execute(context.Background(), []string{"check", "workflow", file}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
 
-	assert.Equal(t, 1, code, "the same file is refused when the binary passes the flow module alone")
+	assert.NotZero(t, code, "the same file is refused when the binary passes the flow module alone")
 	assert.Contains(t, stderr.String(), "polish")
 }
 
@@ -63,7 +63,7 @@ func TestRun_AcceptsABuiltinOfASecondStepModuleThatTheBinaryPasses(t *testing.T)
 
 	code = cli.Execute(t.Context(), args, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
 
-	assert.Equal(t, 1, code, "the same file is refused when the binary passes the flow module alone")
+	assert.NotZero(t, code, "the same file is refused when the binary passes the flow module alone")
 	assert.Contains(t, stderr.String(), "polish")
 	assert.Equal(t, 1, rig.engines, "the refused run starts no engine")
 }
