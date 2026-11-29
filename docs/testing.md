@@ -15,7 +15,7 @@ The time of a test is the larger of its own time and the sum of its direct subte
 `make test` fails in two cases, after the shards end. Both messages name the command `make test-times`.
 
 - A test ran 30 seconds or more and has no line in the file.
-- The tests of one shard took more than 864 seconds, 80 percent of the 18 minute limit of a run.
+- The tests of one shard took more than 864 seconds, 80 percent of the 18 minute limit of a run, in quiet seconds. The check divides the time of each shard by the load of the run. The load is the median, over the shards, of the measured time divided by the recorded time of the tests that ran. A run on a busy host passes. One shard or one test that is off its recorded time fails. With fewer than 3 shards the load is 1.
 
 The pull request that causes the case fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
 
