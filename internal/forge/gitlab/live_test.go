@@ -44,7 +44,7 @@ func liveEnv(t *testing.T, name string) string {
 func liveNumber(t *testing.T, name string) int {
 	t.Helper()
 
-	value, err := strconv.Atoi(liveEnv(t,name))
+	value, err := strconv.Atoi(liveEnv(t, name))
 	require.NoError(t, err, name)
 
 	return value

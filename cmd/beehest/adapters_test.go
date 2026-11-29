@@ -22,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
+	forgegitlab "github.com/tobocop2/beehest/internal/forge/gitlab"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/jobwait"
 	"github.com/tobocop2/beehest/internal/host/link"
@@ -83,11 +84,14 @@ func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T
 		assert.NotNil(t, table.trackers[name].build, "tracker %s has a constructor", name)
 	}
 
-	assert.Contains(t, table.forges, forgegithub.Name)
-	assert.NotNil(t, table.forges[forgegithub.Name].build)
+	forges := []model.ForgeName{forgegithub.Name, forgegitlab.Name}
+	for _, name := range forges {
+		assert.Contains(t, table.forges, name)
+		assert.NotNil(t, table.forges[name].build, "forge %s has a constructor", name)
+	}
 
 	assert.Len(t, table.trackers, len(trackers))
-	assert.Len(t, table.forges, 1)
+	assert.Len(t, table.forges, len(forges))
 }
 
 func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *testing.T) {
