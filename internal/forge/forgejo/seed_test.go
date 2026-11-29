@@ -35,9 +35,9 @@ const (
 	liveOutsider = "fo-outsider"
 )
 
-// instance is a real Forgejo that the acceptance script started. The seed reaches it through the raw REST API and git, never through the adapter,
+// liveHost is a real Forgejo that the acceptance script started. The seed reaches it through the raw REST API and git, never through the adapter,
 // so a bug of the adapter cannot hide in the seed.
-type instance struct {
+type liveHost struct {
 	address string
 	host    string
 	ca      string
@@ -46,7 +46,7 @@ type instance struct {
 }
 
 // liveInstance reads the instance from the environment: its address, the certificate that it serves and the folder that holds one token file for each account.
-func liveInstance(t *testing.T) *instance {
+func liveInstance(t *testing.T) *liveHost {
 	t.Helper()
 
 	address, ca, folder := os.Getenv("BEEHEST_FORGEJO_URL"), os.Getenv("BEEHEST_FORGEJO_CA"), os.Getenv("BEEHEST_FORGEJO_TOKENS")
@@ -63,7 +63,7 @@ func liveInstance(t *testing.T) *instance {
 	pool := x509.NewCertPool()
 	require.True(t, pool.AppendCertsFromPEM(pem), "the certificate holds no pem block")
 
-	in := &instance{
+	in := &liveHost{
 		address: strings.TrimRight(address, "/"), host: strings.ToLower(parsed.Host), ca: ca, tokens: map[string]string{},
 		client: &http.Client{Timeout: time.Minute, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}},
 	}
@@ -79,7 +79,7 @@ func liveInstance(t *testing.T) *instance {
 }
 
 // call sends one request as an account and returns the status and the body.
-func (in *instance) call(t *testing.T, who, method, path string, body any) (int, []byte) {
+func (in *liveHost) call(t *testing.T, who, method, path string, body any) (int, []byte) {
 	t.Helper()
 
 	var reader io.Reader
@@ -109,7 +109,7 @@ func (in *instance) call(t *testing.T, who, method, path string, body any) (int,
 }
 
 // must sends a request that has to succeed and returns the body.
-func (in *instance) must(t *testing.T, who, method, path string, body any) []byte {
+func (in *liveHost) must(t *testing.T, who, method, path string, body any) []byte {
 	t.Helper()
 
 	status, raw := in.call(t, who, method, path, body)
@@ -133,7 +133,7 @@ func numberOf(t *testing.T, raw []byte, key string) int {
 }
 
 // forgeOf is the adapter of a repository for the token of an account.
-func (in *instance) forgeOf(t *testing.T, repo, who string) *Forge {
+func (in *liveHost) forgeOf(t *testing.T, repo, who string) *Forge {
 	t.Helper()
 
 	made, err := New(in.address, repo, in.tokens[who], in.client)
@@ -144,7 +144,7 @@ func (in *instance) forgeOf(t *testing.T, repo, who string) *Forge {
 
 // world is one seeded repository: its name, the local clone that the writer pushes from, and the Fixture that describes it.
 type world struct {
-	in    *instance
+	in    *liveHost
 	repo  string
 	clone *clone
 	fx    forgetest.Fixture
@@ -155,9 +155,15 @@ type world struct {
 
 // rawUser, rawRef and rawLabel are the parts of a pull request that the seed reads from the raw answer.
 type (
-	rawUser  struct{ Login string `json:"login"` }
-	rawRef   struct{ Ref string `json:"ref"` }
-	rawLabel struct{ Name string `json:"name"` }
+	rawUser struct {
+		Login string `json:"login"`
+	}
+	rawRef struct {
+		Ref string `json:"ref"`
+	}
+	rawLabel struct {
+		Name string `json:"name"`
+	}
 )
 
 // rawPull is one pull request as the instance prints it in a list.

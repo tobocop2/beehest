@@ -26,7 +26,7 @@ type clone struct {
 }
 
 // gitEnv is the environment of a git call as one account: the credential helper of the engine, the certificate of the instance and a name for the commits.
-func (in *instance) gitEnv(t *testing.T, who string) []string {
+func (in *liveHost) gitEnv(t *testing.T, who string) []string {
 	t.Helper()
 
 	return gitexec.RoleEnv(in.tokens[who], in.host, map[string]string{"PATH": os.Getenv("PATH"), "HOME": t.TempDir()},
@@ -34,7 +34,7 @@ func (in *instance) gitEnv(t *testing.T, who string) []string {
 }
 
 // cloneOf clones a repository as an account.
-func cloneOf(t *testing.T, in *instance, repo, who string) *clone {
+func cloneOf(t *testing.T, in *liveHost, repo, who string) *clone {
 	t.Helper()
 
 	c := &clone{dir: t.TempDir(), env: in.gitEnv(t, who)}

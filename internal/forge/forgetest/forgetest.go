@@ -286,11 +286,9 @@ func CheckForgeReads(r Reporter, target forge.Forge) {
 	checkForgeReads(r, target, Fake())
 }
 
-// checkForgeReads runs the read rules on a forge that serves fx.
-func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
-	r.Helper()
-
-	c, ctx := check{r: r}, context.Background()
+// checkPullReads checks the reviews, the body and the title of the pull request of fx.
+func checkPullReads(c check, target forge.Forge, fx Fixture) {
+	ctx := context.Background()
 
 	reviews, err := target.Reviews(ctx, fx.Pull)
 	c.noError(err, "Reviews")
@@ -303,7 +301,15 @@ func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
 	view, err := target.PRView(ctx, fx.Pull, "title")
 	c.noError(err, "PRView")
 	c.equal(view.Title, fx.Title, "title")
+}
 
+// checkForgeReads runs the read rules on a forge that serves fx.
+func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
+	r.Helper()
+
+	c := check{r: r}
+
+	checkPullReads(c, target, fx)
 	checkLists(c, target, fx)
 	checkConversation(c, target, fx)
 	checkBranches(c, target, fx)
