@@ -215,7 +215,7 @@ func TestExampleForeign_TheWriteCallsOfTheExampleAreTheOnesThatTheScenariosCover
 	covered := map[string]int{"item_comment": 8, "pr_comment": 2, "item_create": 2, "pr_open": 1, "hold_item": 2}
 
 	for call, count := range covered {
-		found := regexp.MustCompile(`\b` + call + `\(`).FindAllString(string(text), -1)
+		found := regexp.MustCompile(`\b`+call+`\(`).FindAllString(string(text), -1)
 
 		assert.Len(t, found, count, "%s is called %d times in the example: a new call needs a scenario in foreignWriteCases that gives it the marker", call, count)
 	}
