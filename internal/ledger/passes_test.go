@@ -101,7 +101,7 @@ func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 	for _, item := range []RoundItem{
 		{Base: testBase, Round: 1, Item: "22", Attempt: 2, Run: "item-22-r2", State: ItemRunning},
 		{Base: testBase, Round: 1, Item: "21", Attempt: 1, Run: "item-21-r1", State: ItemRunning},
-		{Base: testBase, Round: 1, Item: "23", Attempt: 1, Run: "item-23-r1", State: ItemCanceled},
+		{Base: testBase, Round: 1, Item: "23", Attempt: 1, Run: "item-23-r1", State: ItemState("done")},
 		{Base: testBase, Round: 2, Item: "24", Attempt: 1, Run: "item-24-r1", State: ItemRunning},
 	} {
 		require.NoError(t, held.SetRoundItem(ctx, item))

@@ -10,8 +10,8 @@ import (
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
-// chainFlow runs a round of three runs: the round item run asks for pass 1, and pass 1 asks for pass 2 with the state that it read and changed.
-const chainFlow = `def main(item):
+// passChainFlow runs a round of three runs: the round item run asks for pass 1, and pass 1 asks for pass 2 with the state that it read and changed.
+const passChainFlow = `def main(item):
     p = round_pass()
     if p.pass < 2:
         next_pass(held = "h%d" % p.pass, seen = p.seen + 1, acked = 3, posted = p.posted + ["row%d" % p.pass])
@@ -67,12 +67,12 @@ func TestRoundPass_EachPassRunsUnderItsFixedIdAndReadsTheStateThatThePassBeforeI
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, chainFlow), modeOff())
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, passChainFlow), modeOff())
 	require.NoError(t, err)
 
 	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
 	assert.Equal(t, runDone, stateOfRun(t, client, passID(testRoundBase, 1, 1)))
-	assert.Equal(t, "absent", stateOfRun(t, client, passID(testRoundBase, 1, 3)), "pass 2 asks for no pass")
+	assert.Equal(t, RunState("absent"), stateOfRun(t, client, passID(testRoundBase, 1, 3)), "pass 2 asks for no pass")
 
 	first := passRow(t, engine, 1, 1)
 	assert.Equal(t, ledger.Pass{Base: testRoundBase, Round: 1, Number: 1, Run: passID(testRoundBase, 1, 1), State: ledger.PassState(runDone), Carried: ledger.Carried{Held: "h0", Seen: 1, Acked: 3, Posted: []string{"row0"}}}, first)

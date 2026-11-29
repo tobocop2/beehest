@@ -189,23 +189,19 @@ func pollRunState(t *testing.T, client *Client, id string, want RunState) {
 	waitOn(t, condition(func() bool { return stateOfRun(t, client, id) == want }))
 }
 
-// roundNamed is a workflow that registers under the pass workflow name and ends at once, as a pass run of a round does.
-func roundNamed(_ dbos.Context, in ItemInput) (ItemResult, error) { return ItemResult{}, nil }
-
 func TestRoundRun_StatusListsARunOfTheRoundWorkflowNameBesideTheItemRuns(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	dbos.RegisterWorkflow(engine.ctx, roundNamed, dbos.WithWorkflowName(passName))
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
 	in, err := pinnedInput(moduleChecker(t), testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
 
-	handle, err := dbos.RunWorkflow(engine.ctx, roundNamed, in, dbos.WithWorkflowID(testPassID))
+	handle, err := dbos.RunWorkflow(engine.ctx, engine.pass, in, dbos.WithWorkflowID(testPassID))
 	require.NoError(t, err)
 	_, err = handle.GetResult()
 	require.NoError(t, err)
@@ -261,7 +257,7 @@ func TestRoundRun_CancelRunReportsAStoreThatIsGone(t *testing.T) {
 	require.Error(t, client.CancelRun("item-12-r1"))
 }
 
-// blockedOnText is a workflow under the pass name whose input is not an item input and which stays open until the engine stops.
+// blockedOnText is a workflow of its own name whose input is not an item input and which stays open until the engine stops.
 func blockedOnText(ctx dbos.Context, _ string) (string, error) {
 	hang(ctx.Done())
 
@@ -274,7 +270,7 @@ func TestRoundRun_CancelRunRefusesAnOpenRunWhoseInputIsNotAnItemInput(t *testing
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	dbos.RegisterWorkflow(engine.ctx, blockedOnText, dbos.WithWorkflowName(passName))
+	dbos.RegisterWorkflow(engine.ctx, blockedOnText, dbos.WithWorkflowName("blocked-on-text"))
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
