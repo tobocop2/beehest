@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/forge"
-	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 // rawIDLength is the length of an object id in the tree object of git, in bytes.
@@ -50,9 +50,8 @@ func hashTree(ctx context.Context, commit string, entries []treeEntry) (string, 
 		return "", err
 	}
 
-	runner := proc.NewExecRunner("git", os.TempDir())
+	runner := gitexec.New(os.TempDir(), 0)
 	runner.Stdin = body
-	runner.Env = []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}
 
 	result := runner.Run(ctx, []string{"hash-object", "-t", treeKind, "--stdin"})
 	id := strings.TrimSpace(result.Stdout)
