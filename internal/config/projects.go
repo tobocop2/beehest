@@ -35,7 +35,7 @@ type rawProject struct {
 	Tracker string
 	Claims  string
 	Forge   text
-	// ForgeHost is the host of a forge that runs on a host of its own, such as a GitLab server. Empty means the forge picks its default.
+	// ForgeHost is the host of a forge that runs on a host of its own, such as a self-managed server. Empty means the forge picks its default.
 	ForgeHost text
 	// Blocks are the adapter blocks that the call holds, by block name.
 	Blocks     map[string]*model.Block
@@ -803,7 +803,7 @@ func requireForgeHost(raw rawProject, names adapters) error {
 	}
 
 	if !forgeHostName.MatchString(raw.ForgeHost.Value) {
-		return refuseAt(raw.At, "`forge_host` must be a host name such as gitlab.example.com, with no scheme and no path. Fix the value.")
+		return refuseAt(raw.At, "`forge_host` must be a host name such as git.example.com, with no scheme and no path. Fix the value.")
 	}
 
 	return nil
