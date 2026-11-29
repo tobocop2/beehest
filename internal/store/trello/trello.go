@@ -39,7 +39,7 @@ var (
 	_ store.Writer  = (*Store)(nil)
 )
 
-// Options set the transport. The zero value sends to api.trello.com with a client that has a timeout.
+// Options set the transport. The zero value sends to api.trello.com with a client that has a timeout and follows no redirect.
 type Options struct {
 	Doer    Doer
 	BaseURL string
