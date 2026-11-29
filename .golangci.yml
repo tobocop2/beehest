@@ -324,6 +324,7 @@ linters:
             - "**/internal/closing/**"
             - "**/internal/exectest/**"
             - "**/internal/ifacetest/**"
+            - "**/internal/ghcontract/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -337,6 +338,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
+            - github.com/tobocop2/beehest/internal/ghcontract
         layer-1:
           list-mode: lax
           files:
@@ -365,6 +367,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
+            - github.com/tobocop2/beehest/internal/ghcontract
             - github.com/tobocop2/beehest/internal/credential
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
@@ -467,6 +470,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/flow/**"
+            - "**/internal/realtools/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -479,6 +483,7 @@ linters:
             - github.com/tobocop2/beehest/internal/gotelemetry
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
+            - github.com/tobocop2/beehest/internal/ghcontract
             - github.com/tobocop2/beehest/internal/store
             - github.com/tobocop2/beehest/internal/forge
             - github.com/tobocop2/beehest/internal/proc
@@ -514,6 +519,8 @@ linters:
             - "!**/internal/closing/**"
             - "!**/internal/exectest/**"
             - "!**/internal/ifacetest/**"
+            - "!**/internal/ghcontract/**"
+            - "!**/internal/realtools/**"
             - "!**/internal/store/**"
             - "!**/internal/forge/**"
             - "!**/internal/proc/**"
