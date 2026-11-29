@@ -2,7 +2,9 @@ package gate_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +58,65 @@ rc=$?
 kill "$w" 2>/dev/null
 exit "$rc"
 `
+
+// siteChildOfKilledStep is the base sleep argument of one test that counts sleepers.
+const siteChildOfKilledStep = "4301.01"
+
+// siteGrandchildOfKilledStep is the base sleep argument of one test that counts sleepers.
+const siteGrandchildOfKilledStep = "4302.01"
+
+// siteChildWithGrandchild is the base sleep argument of one test that counts sleepers.
+const siteChildWithGrandchild = "4303.01"
+
+// siteBackgroundChildInTime is the base sleep argument of one test that counts sleepers.
+const siteBackgroundChildInTime = "4304.01"
+
+// siteChildAfterStatus124 is the base sleep argument of one test that counts sleepers.
+const siteChildAfterStatus124 = "4305.01"
+
+// siteChildUnderRunLimit is the base sleep argument of one test that counts sleepers.
+const siteChildUnderRunLimit = "4306.01"
+
+// siteKilledStepLog is the base sleep argument of one test that counts sleepers.
+const siteKilledStepLog = "4307.01"
+
+// outsideSleepers makes one `sleep` command for the base argument of each site. It is the one list of bases: TestMain starts each command, and the guard test reads the argument of each.
+func outsideSleepers(ctx context.Context) []*exec.Cmd {
+	return []*exec.Cmd{
+		exec.CommandContext(ctx, "sleep", siteChildOfKilledStep),
+		exec.CommandContext(ctx, "sleep", siteGrandchildOfKilledStep),
+		exec.CommandContext(ctx, "sleep", siteChildWithGrandchild),
+		exec.CommandContext(ctx, "sleep", siteBackgroundChildInTime),
+		exec.CommandContext(ctx, "sleep", siteChildAfterStatus124),
+		exec.CommandContext(ctx, "sleep", siteChildUnderRunLimit),
+		exec.CommandContext(ctx, "sleep", siteKilledStepLog),
+	}
+}
+
+// uniqueArg is a sleep argument that no other test run on the host uses: the base and the digits of a random number. The counter matches the command line
+// of every process on the host, so a fixed argument also counts the sleeper of a gate that runs at the same time.
+func uniqueArg(t *testing.T, base string) string {
+	t.Helper()
+
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<62))
+	require.NoError(t, err)
+
+	return base + n.String()
+}
+
+// TestMain keeps an outside sleeper alive on the base argument of each site for the whole run. A test that sleeps on a bare base counts that sleeper and fails.
+func TestMain(m *testing.M) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	for _, sleeper := range outsideSleepers(ctx) {
+		if err := sleeper.Start(); err != nil {
+			break
+		}
+	}
+
+	m.Run()
+}
 
 // sleepersOf lists the pids of the processes whose command line is exactly `sleep <arg>`.
 func sleepersOf(t *testing.T, arg string) []int {
@@ -147,7 +208,7 @@ func requireTimeout(t *testing.T) {
 func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4301.01"
+	arg := uniqueArg(t, siteChildOfKilledStep)
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -160,10 +221,21 @@ func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t
 	assert.Empty(t, sleepersOf(t, arg), "the child of the killed step is gone")
 }
 
+func TestHostCommand_EverySleeperSiteHasAnOutsideSleeperAlive(t *testing.T) {
+	t.Parallel()
+
+	for _, sleeper := range outsideSleepers(t.Context()) {
+		base := sleeper.Args[1]
+
+		assert.NotEmpty(t, sleepersOf(t, base), "an outside sleeper runs on %s", base)
+		assert.NotEqual(t, base, uniqueArg(t, base), "the argument of a test is not the bare base")
+	}
+}
+
 func TestHostCommand_AKilledStepLeavesNoGrandchildAliveWhenTimeoutOnlyKillsTheChild(t *testing.T) {
 	t.Parallel()
 
-	const grandchild, child = "4302.01", "4303.01"
+	grandchild, child := uniqueArg(t, siteGrandchildOfKilledStep), uniqueArg(t, siteChildWithGrandchild)
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, grandchild)
@@ -183,7 +255,7 @@ func TestHostCommand_AStepThatEndsInTimeKeepsItsBackgroundChild(t *testing.T) {
 
 	requireTimeout(t)
 
-	const arg = "4304.01"
+	arg := uniqueArg(t, siteBackgroundChildInTime)
 
 	killSleepers(t, arg)
 
@@ -198,7 +270,7 @@ func TestHostCommand_AStepThatEndsInTimeKeepsItsBackgroundChild(t *testing.T) {
 func TestHostCommand_AStepThatTimeoutEndedWithStatus124LeavesNoChildAlive(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4305.01"
+	arg := uniqueArg(t, siteChildAfterStatus124)
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -214,7 +286,7 @@ func TestHostCommand_AStepThatTimeoutEndedWithStatus124LeavesNoChildAlive(t *tes
 func TestHostCommand_TheRunLimitOfTheHostStopsTheStepWhenTimeoutOnlySignalsItsChild(t *testing.T) {
 	t.Parallel()
 
-	const arg = "4306.01"
+	arg := uniqueArg(t, siteChildUnderRunLimit)
 
 	requireCounterSeesASleeper(t)
 	killSleepers(t, arg)
@@ -234,7 +306,7 @@ func TestHostCommand_AKilledStepLogsNoErrorWhenTimeoutAlreadyKilledTheGroup(t *t
 
 	requireTimeout(t)
 
-	const arg = "4307.01"
+	arg := uniqueArg(t, siteKilledStepLog)
 
 	killSleepers(t, arg)
 
@@ -242,6 +314,7 @@ func TestHostCommand_AKilledStepLogsNoErrorWhenTimeoutAlreadyKilledTheGroup(t *t
 
 	assert.Contains(t, out, "beehest-gate-step one rc=137\n")
 	assert.NotContains(t, out, "No such process")
+	assert.Empty(t, sleepersOf(t, arg), "the group of the killed step is gone")
 }
 
 func TestHostCommand_AStepWithATimeoutReadsTheStdinOfTheJob(t *testing.T) {
