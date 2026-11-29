@@ -1,26 +1,23 @@
 package workflow
 
 import (
-	"os"
+	_ "embed" // the fixture file is part of the test binary
 	"strings"
 )
 
-// fixtureFile lists the builtins of the flow module and the Starlark modules json and struct, one for each line: the name, then "repository" for a builtin that
+// fixtureText is the text of the fixture file. It lists the builtins of the flow module and the Starlark modules json and struct, one for each line: the name, then "repository" for a builtin that
 // needs a repository, then the keyword that exempts a call of it. The tests in package workflow cannot import the flow module, so they check against this file,
 // with the signatures and result fields that this package holds for the names. TestFixture_AgreesWithTheFlowModule in package flow fails when the file differs
 // from the flow module.
-const fixtureFile = "testdata/fixture-builtins.txt"
+//
+//go:embed testdata/fixture-builtins.txt
+var fixtureText string
 
 // fixtureRows reads the lines of the fixture file as words.
 func fixtureRows() [][]string {
-	data, err := os.ReadFile(fixtureFile)
-	if err != nil {
-		panic("read the fixture of the builtins: " + err.Error())
-	}
-
 	var rows [][]string
 
-	for line := range strings.SplitSeq(string(data), "\n") {
+	for line := range strings.SplitSeq(fixtureText, "\n") {
 		if words := strings.Fields(line); len(words) > 0 {
 			rows = append(rows, words)
 		}
