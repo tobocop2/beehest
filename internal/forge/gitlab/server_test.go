@@ -96,7 +96,7 @@ func otherListed() fakeMR {
 
 func holeListed() fakeMR {
 	row := otherListed()
-	row.IID, row.SourceBranch, row.TargetBranch, row.Draft = 20, "", forgetest.HoleBase, flag(false)
+	row.SourceBranch, row.TargetBranch = "", forgetest.HoleBase
 
 	return row
 }
@@ -211,7 +211,8 @@ func (s *fakeServer) read(rest string) (string, bool) {
 }
 
 // single answers the reads of one merge request.
-func (s *fakeServer) single(rest string) (string, bool) {
+func (s *fakeServer) single(path string) (string, bool) {
+	rest, _, _ := strings.Cut(path, "?")
 	hole, isHole := holes()[number(rest)]
 
 	switch {
@@ -289,7 +290,7 @@ func (s *fakeServer) list(rest string) string {
 	case strings.Contains(rest, "target_branch=dev"):
 		return s.text([]fakeMR{otherListed()})
 	case strings.Contains(rest, "target_branch="+forgetest.HoleBase):
-		return s.text([]fakeMR{otherListed(), holeListed()})
+		return s.text([]fakeMR{holeListed()})
 	case strings.Contains(rest, "target_branch="):
 		return "[]"
 	}

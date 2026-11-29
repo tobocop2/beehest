@@ -9,7 +9,8 @@ import (
 )
 
 // conformanceForge is the forge over the fake GitLab. A broken fake fails every call.
-func conformanceForge(t *testing.T, broken bool) forge.Forge {	t.Helper()
+func conformanceForge(t *testing.T, broken bool) forge.Forge {
+	t.Helper()
 
 	f, err := gitlab.New(repo, "", newServer(t, broken))
 	if err != nil {
@@ -34,7 +35,9 @@ func TestForge_AnswersEveryHoleOfAFakeAsAnIncompletePull(t *testing.T) {
 func TestForge_DeclaresItsAbilities(t *testing.T) {
 	t.Parallel()
 
-	declared := []forge.Ability{forge.AbilityStatuses, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityLogs, forge.AbilityAlerts}
+	declared := []forge.Ability{
+		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityAncestry, forge.AbilityLogs, forge.AbilityAlerts,
+	}
 
 	forgetest.TestForgeAbilities(t, conformanceForge(t, false), declared)
 }

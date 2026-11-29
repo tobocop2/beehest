@@ -74,8 +74,14 @@ func (f *Forge) Item(ctx context.Context, pr int) (map[string]string, error) {
 	}, nil
 }
 
-// StackID is empty: GitLab has no stack of merge requests.
-func (*Forge) StackID(context.Context, int) (string, error) { return "", nil }
+// StackID is empty: GitLab has no stack of merge requests. The merge request is read first, so a number that GitLab does not know is an error and never an empty stack.
+func (f *Forge) StackID(ctx context.Context, pr int) (string, error) {
+	if _, err := f.getMergeRequest(ctx, pr); err != nil {
+		return "", refuse(err, "cannot read pull request %d", pr)
+	}
+
+	return "", nil
+}
 
 // ExistingReview is not served on GitLab. No step of the engine reads it.
 func (*Forge) ExistingReview(context.Context, int) ([]string, error) {
