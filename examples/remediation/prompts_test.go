@@ -313,30 +313,34 @@ func stackedBranchRules() []rule {
 	}
 }
 
-// paragraph is a line of a prompt that the test pins whole. The lead is the start of the line without its bold marks, and the text is the full line in the same squashed form.
-type paragraph struct {
-	lead string
-	text string
+// block is a run of lines of a prompt that the test pins whole. The lead is the start of its first line without the bold marks, and the lines are the run in the same squashed form, up to the blank line or the heading that ends it.
+type block struct {
+	lead  string
+	lines []string
 }
 
-// laneBoundaryParagraphs lists the lines of the lane boundaries, in full.
-func laneBoundaryParagraphs() []paragraph {
-	return []paragraph{
-		{"Each lane has one item", "Each lane has one item, one worktree, one branch and one pull request. Never take a second item into the tree you were given, however related it looks. Two items in one tree cannot be reviewed, reverted or merged alone. Never touch the worktree of another lane."},
-		{"An item is the scope of one pull request", "An item is the scope of one pull request, not one issue. The scope of the item is fixed at the first review. Until then, fix a defect of the same class that you find on the way on this branch."},
-		{"Never merge, never comment on the forge", "Never merge, never comment on the forge, and never file an issue. The engine and the orchestrator do these."},
+// laneBoundaryBlocks lists the lane boundaries, in full: the three lines under the heading.
+func laneBoundaryBlocks() []block {
+	return []block{
+		{"Each lane has one item", []string{
+			"Each lane has one item, one worktree, one branch and one pull request. Never take a second item into the tree you were given, however related it looks. Two items in one tree cannot be reviewed, reverted or merged alone. Never touch the worktree of another lane.",
+			"An item is the scope of one pull request, not one issue. The scope of the item is fixed at the first review. Until then, fix a defect of the same class that you find on the way on this branch.",
+			"Never merge, never comment on the forge, and never file an issue. The engine and the orchestrator do these.",
+		}},
 	}
 }
 
-// stackedBranchParagraphs lists the line of the stacked branch rule, in full.
-func stackedBranchParagraphs() []paragraph {
-	return []paragraph{
-		{"Do not edit a branch that a pending merge depends on", "Do not edit a branch that a pending merge depends on. File the finding that survives as an issue first."},
+// stackedBranchBlocks lists the stacked branch rule, in full: the one line that the blank line after it ends.
+func stackedBranchBlocks() []block {
+	return []block{
+		{"Do not edit a branch that a pending merge depends on", []string{
+			"Do not edit a branch that a pending merge depends on. File the finding that survives as an issue first.",
+		}},
 	}
 }
 
-// holdParagraphs fails when a line of a prompt differs from its pinned text: a clause added after the phrase turns the check red, which a phrase check cannot do.
-func holdParagraphs(t *testing.T, names []string, pinned []paragraph) {
+// holdBlocks fails when a pinned block of a prompt differs from its text. A block runs from its lead line to the next blank line or heading, so a clause on the pinned line and a line added after it both turn the check red, which a phrase check cannot do.
+func holdBlocks(t *testing.T, names []string, pinned []block) {
 	t.Helper()
 
 	for _, name := range names {
@@ -346,18 +350,30 @@ func holdParagraphs(t *testing.T, names []string, pinned []paragraph) {
 		lines := strings.Split(string(raw), "\n")
 
 		for _, want := range pinned {
-			var found []string
+			start := -1
 
-			for _, line := range lines {
+			for i, line := range lines {
 				if strings.HasPrefix(squash(line), want.lead) {
-					found = append(found, squash(line))
+					require.Equal(t, -1, start, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
+
+					start = i
 				}
 			}
 
-			require.Len(t, found, 1, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
+			require.GreaterOrEqual(t, start, 0, "prompts/%s.md must hold one line that starts with %q", name, want.lead)
 
-			if found[0] != want.text {
-				t.Errorf("prompts/%s.md changed the line that starts with %q:\n got  %q\n want %q", name, want.lead, found[0], want.text)
+			var got []string
+
+			for _, line := range lines[start:] {
+				if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+					break
+				}
+
+				got = append(got, squash(line))
+			}
+
+			if !slices.Equal(got, want.lines) {
+				t.Errorf("prompts/%s.md changed the block that starts with %q:\n got  %q\n want %q", name, want.lead, got, want.lines)
 			}
 		}
 	}
@@ -412,7 +428,7 @@ func holdGroup(t *testing.T, group []rule) {
 func TestPrompts_HoldTheLaneBoundaries(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, laneBoundaryRules())
-	holdParagraphs(t, workLanes(), laneBoundaryParagraphs())
+	holdBlocks(t, workLanes(), laneBoundaryBlocks())
 }
 
 func TestPrompts_HoldTheSkillOrder(t *testing.T) {
@@ -478,7 +494,7 @@ func TestPrompts_HoldTheNeedsUserRule(t *testing.T) {
 func TestPrompts_HoldTheStackedBranchRule(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, stackedBranchRules())
-	holdParagraphs(t, workLanes(), stackedBranchParagraphs())
+	holdBlocks(t, workLanes(), stackedBranchBlocks())
 }
 
 // squash drops the bold marks and joins the words of a text with one space, so that a phrase matches across the line breaks and the bold spans of a prompt.
