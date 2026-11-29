@@ -1,0 +1,294 @@
+package flow
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
+
+	"github.com/tobocop2/beehest/internal/ledger"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
+)
+
+const (
+	// roundPassKind and nextPassKind are the step kinds of the round_pass and next_pass builtins.
+	roundPassKind = "round_pass"
+	nextPassKind  = "next_pass"
+	// passStepKind is the kind of the engine step that ends a pass of a round: it marks the pass done and starts the pass that next_pass asked for.
+	passStepKind = "pass"
+	passEndStep  = passStepKind + ":end"
+	passMarker   = "-p"
+	postedField  = "posted"
+)
+
+// passIDForm reads the round and the pass of a pass run id, round-<base>-r<k>-p<n>.
+var passIDForm = regexp.MustCompile(`^round-.+-r([1-9][0-9]*)-p([1-9][0-9]*)$`)
+
+// errNotARound is returned when a round builtin runs in an item that is no round item.
+var errNotARound = errors.New("the item is no round item")
+
+// errSecondNextPass is returned when a run asks for its next pass twice.
+var errSecondNextPass = errors.New("next_pass runs once in a run")
+
+// passID names pass n of round k of a base: round-<base>-r<k>-p<n>. A second start of the same pass joins the first.
+func passID(base string, round, pass int) string {
+	return passPrefix + base + attemptMarker + strconv.Itoa(round) + passMarker + strconv.Itoa(pass)
+}
+
+// passOfRun returns the round and the pass of a pass run id. isPass is false for any other run id.
+func passOfRun(id string) (round, pass int, isPass bool) {
+	parts := passIDForm.FindStringSubmatch(id)
+	if parts == nil {
+		return 0, 0, false
+	}
+
+	round, _ = strconv.Atoi(parts[1]) // the form holds digits only
+	pass, _ = strconv.Atoi(parts[2])  // the form holds digits only
+
+	return round, pass, true
+}
+
+// pass runs one pass of a round. It is the workflow of an item run under the pass name and a pass id, so a pass claims, plays and releases the round item as a run of it does.
+func (e *Engine) pass(ctx dbos.Context, in ItemInput) (ItemResult, error) {
+	return e.item(ctx, in)
+}
+
+// passRead is what round_pass records: the round and the pass of the run, its id, the state that the pass before it carried, and the open runs of the round.
+type passRead struct {
+	Round   int            `json:"round"`
+	Pass    int            `json:"pass"`
+	ID      string         `json:"id"`
+	Carried ledger.Carried `json:"carried"`
+	Runs    []spawnedRun   `json:"runs"`
+}
+
+// roundBase returns the base of the round item of the run, or errNotARound with the name of the builtin.
+func (s *script) roundBase(builtin string) (string, error) {
+	base, isRound := model.RoundBase(s.in.Item)
+	if !isRound {
+		return "", fmt.Errorf("%w: %s runs in a round item, and %s is none. Call it in the run of round/<base>", errNotARound, builtin, s.in.Item)
+	}
+
+	return base, nil
+}
+
+// roundPass reads the pass of the run and the open runs of its round from the ledger in one recorded step. gather and first_of take the open runs as runs of this run.
+func (s *script) roundPass(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (*starlarkstruct.Struct, error) {
+	var label string
+
+	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label}); err != nil {
+		return nil, err
+	}
+
+	base, err := s.roundBase(roundPassKind)
+	if err != nil {
+		return nil, err
+	}
+
+	read, err := countedStep(s, roundPassKind, label, func(c context.Context) (passRead, error) { return s.e.readPass(c, base, workflowID(s.ctx)) })
+	if err != nil {
+		return nil, err
+	}
+
+	s.adopt(read.Runs)
+
+	return passValue(read), nil
+}
+
+// readPass reads the round of the run, the state that its pass carries and the running items of the round. A run that is no pass is pass 0 of the open round.
+func (e *Engine) readPass(ctx context.Context, base, id string) (passRead, error) {
+	round, number, isPass := passOfRun(id)
+
+	var (
+		pass ledger.Pass
+		err  error
+	)
+
+	if isPass {
+		pass, err = e.ledger.PassOf(ctx, base, round, number)
+	} else {
+		round, err = e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
+	}
+
+	if err != nil {
+		return passRead{}, err
+	}
+
+	open, err := e.ledger.OpenItems(ctx, base, round)
+
+	read := passRead{Round: round, Pass: number, ID: id, Carried: pass.Carried}
+	for _, one := range open {
+		read.Runs = append(read.Runs, spawnedRun{Item: one.Item, Run: one.Run})
+	}
+
+	return read, err
+}
+
+// adopt adds the open runs of the round that no spawn of this run returned to the runs of this run, so gather and first_of wait for them.
+func (s *script) adopt(runs []spawnedRun) {
+	for _, one := range runs {
+		if !s.hasChild(one.Run) {
+			s.spawned = append(s.spawned, one)
+		}
+	}
+}
+
+// hasChild reports whether a spawn of this run, or an earlier round_pass, returned the run.
+func (s *script) hasChild(id string) bool {
+	for _, one := range s.spawned {
+		if one.Run == id {
+			return true
+		}
+	}
+
+	return false
+}
+
+// passValue makes the struct that round_pass returns.
+func passValue(read passRead) *starlarkstruct.Struct {
+	posted := make([]starlark.Value, len(read.Carried.Posted))
+	for i, row := range read.Carried.Posted {
+		posted[i] = starlark.String(row)
+	}
+
+	runs := make([]starlark.Value, len(read.Runs))
+	for i, one := range read.Runs {
+		runs[i] = runValue(one)
+	}
+
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
+		"round": starlark.MakeInt(read.Round), "pass": starlark.MakeInt(read.Pass), "id": starlark.String(read.ID),
+		"held": starlark.String(read.Carried.Held), "seen": starlark.MakeInt(read.Carried.Seen), "acked": starlark.MakeInt(read.Carried.Acked),
+		postedField: starlark.NewList(posted), runsField: starlark.NewList(runs),
+	})
+}
+
+// nextPass records the next pass of the round with the state that it carries, in one recorded step. The engine starts that pass with its fixed id when this run ends with no error.
+func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (*starlarkstruct.Struct, error) {
+	var (
+		carried ledger.Carried
+		posted  starlark.Value = starlark.NewList(nil)
+		label   string
+	)
+
+	if err := unpack(b, args, kwargs, map[string]any{"held": &carried.Held, "seen": &carried.Seen, "acked": &carried.Acked, postedField: &posted, nameKeyword: &label}); err != nil {
+		return nil, err
+	}
+
+	base, err := s.roundBase(nextPassKind)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.nextRun != "" {
+		return nil, fmt.Errorf("%w, and this run asked for %s already", errSecondNextPass, s.nextRun)
+	}
+
+	if carried.Posted, err = workflow.Words(postedField, posted); err != nil {
+		return nil, err
+	}
+
+	id, err := countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, workflowID(s.ctx), carried) })
+	if err != nil {
+		return nil, err
+	}
+
+	s.nextRun = id
+
+	return nextValue(id), nil
+}
+
+// nextValue makes the struct that next_pass returns: the id of the next pass.
+func nextValue(id string) *starlarkstruct.Struct {
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"id": starlark.String(id)})
+}
+
+// queuePass writes the row of the pass after the pass of the run, running, with the state that it carries, and returns its id.
+// A run that is no pass asks for the pass after the last pass of the open round.
+func (e *Engine) queuePass(ctx context.Context, base, self string, carried ledger.Carried) (string, error) {
+	round, number, isPass := passOfRun(self)
+
+	var err error
+
+	if !isPass {
+		round, err = e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
+		if err == nil {
+			number, err = e.ledger.LastPass(ctx, base, round)
+		}
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	id := passID(base, round, number+1)
+
+	return id, e.ledger.SetPass(ctx, ledger.Pass{Base: base, Round: round, Number: number + 1, Run: id, State: ledger.PassState(runRunning), Carried: carried})
+}
+
+// endPass ends a run of a round in one recorded step: a pass run is marked done, then the pass that next_pass asked for starts with its fixed id, as a run of its own and no child.
+// A run that is no pass and asked for no next pass records nothing.
+func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string) error {
+	round, number, isPass := passOfRun(workflowID(ctx))
+	if !isPass && next == "" {
+		return nil
+	}
+
+	_, err := runStep(e, ctx, passEndStep, func(c context.Context) (struct{}, error) {
+		return struct{}{}, e.chainPass(c, in, round, number, next)
+	})
+	if err != nil {
+		return fmt.Errorf("end the pass of %s: %w", in.Item, err)
+	}
+
+	return nil
+}
+
+// chainPass marks pass number of the round done when the run is a pass, then starts the pass next. DBOS keeps one run for one id, so a second start of the same pass starts nothing.
+func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int, next string) error {
+	base, _ := model.RoundBase(in.Item) // only the run of a round item reaches next_pass and the pass workflow
+
+	if number > 0 {
+		if err := e.ledger.SetPassState(ctx, base, round, number, ledger.PassState(runDone)); err != nil {
+			return err
+		}
+	}
+
+	if next == "" {
+		return nil
+	}
+
+	in.Parent, in.Depth = "", 0
+
+	if _, err := dbos.RunWorkflow(e.ctx, e.pass, in, dbos.WithWorkflowID(next)); err != nil {
+		return fmt.Errorf("start pass %s: %w", next, err)
+	}
+
+	return nil
+}
+
+// passDefs lists the builtins that read and chain the passes of a round.
+func passDefs() []builtinDef {
+	return []builtinDef{
+		{name: roundPassKind, call: structOf((*script).roundPass)},
+		{name: nextPassKind, call: structOf((*script).nextPass)},
+	}
+}
+
+// structOf makes the call of a builtin that returns a struct, so a refused call returns no value at all.
+func structOf(call func(*script, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (*starlarkstruct.Struct, error)) scriptCall {
+	return func(s *script, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		value, err := call(s, b, args, kwargs)
+		if err != nil {
+			return nil, err
+		}
+
+		return value, nil
+	}
+}

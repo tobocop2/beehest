@@ -27,6 +27,7 @@ json
 keep_issues
 landing_proof repository
 merge repository
+next_pass
 now
 patched
 paths_outside
@@ -45,6 +46,7 @@ push repository
 recv
 round_cut repository
 round_land repository
+round_pass
 round_sync repository
 run_read
 sandbox

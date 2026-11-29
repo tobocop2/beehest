@@ -34,13 +34,17 @@ func (c *Client) CloseRound(ctx context.Context, base string) (int, error) {
 	return number, errors.Join(err, held.Close())
 }
 
-// closeRound checks that the base has an open round, stops the round run, then closes the round in the ledger.
+// closeRound checks that the base has an open round, stops the round run, marks each running pass of the round canceled, then closes the round in the ledger.
 func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base string) (int, error) {
 	if _, err := held.OpenRound(ctx, base); err != nil {
 		return 0, err
 	}
 
 	if err := c.stopRound(ctx, base); err != nil {
+		return 0, err
+	}
+
+	if err := held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled)); err != nil {
 		return 0, err
 	}
 

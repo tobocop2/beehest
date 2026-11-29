@@ -68,6 +68,8 @@ type ItemResult struct {
 	Stopped *Stopped `json:"stopped,omitempty"`
 	// Value is the JSON text of what the entry function of a run that spawn started returned. It is empty for a run that returned None, and for a run that a user started.
 	Value json.RawMessage `json:"value,omitempty"`
+	// NextPass is the id of the pass of the round that next_pass asked for. The engine starts it after the release. It is empty for a run that asked for none.
+	NextPass string `json:"next_pass,omitempty"`
 }
 
 // StoppedOutputLimit is the most characters of the output of a stopping step that a status line or a queue row shows.
@@ -94,7 +96,11 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 
 		result, workErr := e.workHolding(ctx, a, login, claimTake{owner: owner, took: took})
 
-		return result, e.endItem(ctx, a, in, workErr)
+		if ended := e.endItem(ctx, a, in, workErr); ended != nil {
+			return result, ended
+		}
+
+		return result, e.endPass(ctx, in, result.NextPass)
 	})
 }
 

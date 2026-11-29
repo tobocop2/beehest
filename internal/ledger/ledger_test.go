@@ -46,7 +46,7 @@ func openLedger(t *testing.T, dir string) *Ledger {
 	return got
 }
 
-func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheThreeTables(t *testing.T) {
+func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheFourTables(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -55,7 +55,7 @@ func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheThreeTables(t *testing.T)
 	info, err := os.Stat(filepath.Join(dir, "ledger.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	assert.Equal(t, []string{"round_items", "rounds", "spend"}, tableNames(t, got.DB()))
+	assert.Equal(t, []string{"passes", "round_items", "rounds", "spend"}, tableNames(t, got.DB()))
 }
 
 func TestOpen_SetsModeZeroSixHundredOnALedgerThatExistsWithAWiderMode(t *testing.T) {
