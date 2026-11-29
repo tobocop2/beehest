@@ -165,6 +165,15 @@ func TestJiraProject_StartLoadsTheTrackerTokenOfAProjectThatDeclaresOne(t *testi
 	assert.False(t, found)
 }
 
+func TestJiraProject_StartRefusesAForgeTokenInTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := trackerHome(t)
+	opts.Env["GH_TOKEN"] = "x"
+
+	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "holds GH_TOKEN")
+}
+
 func TestJiraProject_StartRefusesAMissingTrackerCredential(t *testing.T) {
 	t.Parallel()
 
