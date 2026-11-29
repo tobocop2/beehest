@@ -355,6 +355,10 @@ func (g projectGate) cloneURL(project config.Project) (string, error) {
 // shell runs the gate command of the project in dir on this machine and returns its output and exit code. The time limit ends it, and the code is then
 // gate.ExitTimedOut.
 func (g projectGate) shell(ctx context.Context, project, dir, command string) (string, int) {
+	if err := g.programs.disk.check(ctx, project); err != nil {
+		return err.Error() + "\n", 1
+	}
+
 	result := g.programs.local(project, "sh", dir, cmp.Or(g.timeout, gateTimeout)).Run(ctx, []string{"-c", command})
 
 	if result.TimedOut {

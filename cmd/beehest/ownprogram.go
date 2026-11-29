@@ -91,6 +91,10 @@ func (o ownGate) openItems(ctx context.Context) ([]model.Item, error) {
 
 // tip makes the clone of the project when it is missing and reads the commit at the tip of the base branch at the source of the project.
 func (o ownGate) tip(ctx context.Context, base string) (string, error) {
+	if err := o.trees.disk.check(ctx, o.project.Name); err != nil {
+		return "", fmt.Errorf("make the clone of project %s: %w", o.project.Name, err)
+	}
+
 	remote, err := cloneSource(o.project.Project, o.forges)
 	if err != nil {
 		return "", err
@@ -244,6 +248,10 @@ func (o ownGate) post(ctx context.Context, statuses []model.CommitStatus) (strin
 // detach adds a detached worktree of the project at sha, named name, and returns its folder.
 func (w worktrees) detach(ctx context.Context, project config.Project, name, sha string) (string, error) {
 	dir := filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(name))
+
+	if err := w.disk.check(ctx, project.Name); err != nil {
+		return dir, fmt.Errorf("add the worktree %s: %w", name, err)
+	}
 
 	err := cloneLock{repos: w.repos}.hold(ctx, project.Name, func(clone string) error {
 		if err := w.clone(ctx, project, clone); err != nil {
