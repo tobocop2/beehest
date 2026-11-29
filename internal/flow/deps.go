@@ -346,6 +346,9 @@ type CommandOutput struct {
 // commands runs the programs of command calls.
 type commands interface {
 	Run(ctx context.Context, request CommandRequest) (CommandOutput, error)
+	// HostJobs returns the runner that serves a command call with a host as two calls (see HostJobRunner), or nil when the commands run such a call in one call of Run.
+	// Each wrapper of commands must pass HostJobs on, so the compiler finds a wrapper that hides it.
+	HostJobs() HostJobRunner
 }
 
 // waitSource ends the sleeps, waits and receives of a run at once and answers each wait and receive. A nil waitSource means each one takes its real time.

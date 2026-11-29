@@ -46,7 +46,9 @@ DBOS records a step only when the step ends. If the engine stops after the effec
 3. The same value. A repeat sets the value that is set already, and no page states that this is a no-op. The status and comment writes of the `local` tracker use this basis.
 4. The library. DBOS replays the step and not beehest: `spawn`, `wait`, `sleep`, `send` and `recv`.
 
-Four cases are not safe today, and a later change fixes each of them.
+Each step kind has one rerun class in the module table (`stepmodules.go`): read, library, check, key, contract, mark or park. A kind with no class entry is a park, and a test fails the build for a kind with no entry. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
+
+Three cases are not safe today, and a later change fixes each of them.
 
 | Builtin | A repeat after a crash | Why |
 | --- | --- | --- |
@@ -57,7 +59,7 @@ Four cases are not safe today, and a later change fixes each of them.
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
-| `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged reads as a landing that is done. |
+| `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
 | `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. |
 | `board_card` | Safe. | The same card with the same column changes nothing on the board. |
@@ -71,11 +73,11 @@ Four cases are not safe today, and a later change fixes each of them.
 | `wait` | Safe. It rests on the library, and no test in this table stops a wait. | The deadline is the output of a recorded DBOS sleep, and the answer is a durable receive. A resume waits for the same answer. |
 | `sleep` | Safe. It rests on the library. | The wake time is the record of a DBOS sleep. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
 | `write` with `read_back` | Safe. | The read-back runs first and finds a write that is done. |
-| `write` with no `read_back` | Not safe today. The program runs again with the same key. | Neither beehest nor the forge can tell if the outside system dropped the repeat. A later change asks the owner before the repeat. |
+| `write` with no `read_back` | Parks. The run records the step `<name>/begin` before the program. A resume that finds the begin record and no record of the step asks the owner for `rerun`, `done` or `stop`. | Neither beehest nor the forge can tell if the outside system dropped the repeat. `rerun` runs the program with the same key. `done` returns `skipped` true and rc 0, and runs nothing. `stop` fails the run. A write that failed and then resumed does not park: the rewind cuts the begin record. |
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
 | `command` with no `host`, and `gate` with a program on this machine | Runs again. | By design. Put an outside effect in `write`. |
 | `sandbox` | Safe. | The call builds a setting value and changes nothing outside the run. |
-| `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Not safe today. A crash after the host accepts the job and before the record submits a second job. | The job has no key that the host honors. A later change adds one. |
+| `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Safe. | The host job is its own recorded step (`gate:job`, and `command:job` for a command with a host and a slot class). A crash during the wait finds the job id on record and waits for the same job. A crash between the submit and its record sends the job again with the same key, and the host starts no second job for a key it holds. A command with a host and retries, or in a build with no slot classes, stays one step. |
 | `host_up` | Not safe today. If the crash came after the launch, the repeat finds the host up and reports `started` false, so `host_teardown` does not stop it. | The step cannot tell its own launch from a host that was up already. A later change adds a start mark. |
 | `host_teardown` on SkyPilot | Not safe today. If the crash came after the delete, the repeat cannot read the work root of the deleted cluster and reports `down` false with a reason. | The step reads the host before it checks that the host exists. A later change makes a missing host count as down. |
 | `host_teardown` on ssh and Slurm | Safe. | The step banks the work and leaves the machine up. The bank reads first and pushes only what is not banked, so a repeat pushes nothing. A test runs the bank once, and none runs it twice. |
@@ -914,7 +916,7 @@ A `command` step has six settings besides `run`, `timeout`, `host` and `name`: `
 
 The `env` setting of `command` and `write` refuses the name `SSH_AUTH_SOCK` as a key. The check refuses a literal key. The call refuses every other form: a key that the workflow builds, a dict held in a variable and a `**` spread. This refusal is separate from the `env` builtin, which refuses to read the variable.
 
-A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` or `slots` can also submit its host job twice today. A later change fixes this.
+A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job.
 
 #### `slots`
 

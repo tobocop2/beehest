@@ -134,6 +134,10 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Sized":        {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
 	"internal/flow.hostKeeper.Defer":        {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
+	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
+	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},
+	"internal/flow.HostJobRunner.Await":  {Exempt: doesWork},
+
 	// Methods that start, create or record something. The error is the result of the action, not a read that a guard depends on.
 	"internal/cli.Runner.RunFile":       {Exempt: doesWork},
 	"internal/cli.Steering.JoinRun":     {Exempt: doesWork},

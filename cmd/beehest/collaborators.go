@@ -926,17 +926,60 @@ func commandFolder(dir, item string) (string, func(), error) {
 	return scratch, func() { _ = os.RemoveAll(scratch) }, nil
 }
 
+// onHost runs the command on the host in one call: it submits the job and waits for it. The engine calls Submit and Await as two recorded steps instead.
 func (p programs) onHost(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	h, err := p.hosts(request.Project, request.BuildHost)
 	if err != nil {
 		return flow.CommandOutput{}, err
 	}
 
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+	id, err := submitOn(ctx, h, request)
 	if err != nil {
-		return flow.CommandOutput{}, fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
+		return flow.CommandOutput{}, err
 	}
 
+	return awaitOn(ctx, h, request, id)
+}
+
+// HostJobs gives the engine the two calls of a host job. A build with no hosts has none, so the engine runs a call with a host in one call of Run.
+func (p programs) HostJobs() flow.HostJobRunner { //nolint:ireturn // the commands contract of the engine returns the interface
+	if p.hosts == nil {
+		return nil
+	}
+
+	return p
+}
+
+// Submit starts the command of a request on its host and returns the id of the job. The key of the job is the key of the step that calls it.
+func (p programs) Submit(ctx context.Context, request flow.CommandRequest) (model.JobID, error) {
+	h, err := p.hosts(request.Project, request.BuildHost)
+	if err != nil {
+		return "", err
+	}
+
+	return submitOn(ctx, h, request)
+}
+
+// Await waits for the job that Submit started and returns its end as the output of the command.
+func (p programs) Await(ctx context.Context, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
+	h, err := p.hosts(request.Project, request.BuildHost)
+	if err != nil {
+		return flow.CommandOutput{}, err
+	}
+
+	return awaitOn(ctx, h, request, id)
+}
+
+func submitOn(ctx context.Context, h host.Host, request flow.CommandRequest) (model.JobID, error) {
+	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+	if err != nil {
+		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
+	}
+
+	return id, nil
+}
+
+func awaitOn(ctx context.Context, h host.Host, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
 	state, err := host.WaitJob(ctx, h, id)
 	if err != nil {
 		return flow.CommandOutput{}, fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)

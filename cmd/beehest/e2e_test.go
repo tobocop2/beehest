@@ -321,6 +321,9 @@ func (g e2eGate) Key(context.Context, string, string, string, string, string) (f
 // A call with no line for its command is a clean run, so a new step in the workflow moves no answer. A line with no " => " or an unknown answer fails the call.
 type e2eCommands struct{ dir string }
 
+// HostJobs gives no runner: the script answers a call with a host from its file, in one call of Run.
+func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
+
 func (c e2eCommands) Run(_ context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
