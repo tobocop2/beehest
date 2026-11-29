@@ -252,8 +252,8 @@ func looksOf(t *testing.T, engine *Engine, step string) int {
 	return len(slices.DeleteFunc(stepNamesOf(t, engine, testRun), func(name string) bool { return !strings.HasPrefix(name, step+lookSuffix) }))
 }
 
-// deadlineRecorded says whether the run of the test has recorded the step. A failed read of the step list is not a fact about the run: the read repeats until it succeeds or the engine stops, so the hold never skips the look because the store was busy.
-func deadlineRecorded(engine *Engine, step string, readErrors *atomic.Int64) bool {
+// stepRecordedByRetry says whether the run of the test has recorded the step. A failed read of the step list is not a fact about the run: the read repeats until it succeeds or the engine stops, so the hold never skips the look because the store was busy.
+func stepRecordedByRetry(engine *Engine, step string, readErrors *atomic.Int64) bool {
 	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
 	for ; err != nil && engine.ctx.Err() == nil; steps, err = dbos.GetWorkflowSteps(engine.ctx, testRun) {
 		readErrors.Add(1)
@@ -312,7 +312,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 			return now
 		}
 
-		if !deadlineRecorded(engine, deadline, &readErrors) {
+		if !stepRecordedByRetry(engine, deadline, &readErrors) {
 			return now
 		}
 
