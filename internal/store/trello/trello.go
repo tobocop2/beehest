@@ -40,6 +40,7 @@ var (
 )
 
 // Options set the transport. The zero value sends to api.trello.com with a client that has a timeout and follows no redirect.
+// A Doer that the caller passes in gets no redirect protection from the store: the caller must refuse a redirect to keep the key and the token on the API address.
 type Options struct {
 	Doer    Doer
 	BaseURL string
