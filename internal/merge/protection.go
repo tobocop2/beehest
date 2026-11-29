@@ -64,7 +64,7 @@ func (a *attempt) unreadable(err error) *refusal {
 	}
 
 	if err != nil && !errors.Is(err, model.ErrNoCapability) {
-		return transient(fmt.Sprintf("REFUSE: cannot read the protection of the base %s: %v", a.req.Base, err))
+		return transient("REFUSE: cannot read the protection of the base " + a.req.Base).detailed(err.Error())
 	}
 
 	return refuse(

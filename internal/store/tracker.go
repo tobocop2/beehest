@@ -18,13 +18,18 @@ type Tracker interface {
 }
 
 // Reader is a tracker that a workflow can read beyond the fields of Item. It is a separate contract from Tracker, so a tracker with no read of comments
-// or parents stays valid; a caller asks for it with a type assertion and refuses the call when the tracker lacks it.
+// stays valid; a caller asks for it with a type assertion and refuses the call when the tracker lacks it.
 //
 // Comments returns every comment of the item, oldest first, with its text and the association of its author, and with no marker line that a write added.
 // A tracker whose comments come only from the owner gives AssociationOwner to each. An item with no comment gives an empty list.
-// Parent returns the id of the parent item, or an empty text when the item has none. An item that the tracker does not have, and a read that fails, are errors.
 type Reader interface {
 	Comments(ctx context.Context, id string) ([]model.ItemComment, error)
+}
+
+// ParentReader is a tracker whose items have a parent link. A tracker with no such link does not implement it, and a caller refuses a parent read on it.
+//
+// Parent returns the id of the parent item, or an empty text when the item has none. An item that the tracker does not have, and a read that fails, are errors.
+type ParentReader interface {
 	Parent(ctx context.Context, id string) (string, error)
 }
 

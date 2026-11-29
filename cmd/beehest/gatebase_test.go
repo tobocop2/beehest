@@ -63,6 +63,7 @@ func TestWorktrees_AFailedCopyIntoTheCloneCarriesNoHintAboutTheSource(t *testing
 
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
+	rig.config = filepath.Join(trees.repos, "p", ".git", "config")
 	rig.plant(t, "url."+rig.decoy+".insteadOf", rig.remote)
 
 	err := trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip)
@@ -121,6 +122,7 @@ func TestWorktrees_FetchCommitFailsForACommitTheSourceLacksAndForAClonePastTheAl
 	err := trees.FetchCommit(t.Context(), "p", rig.remote, gitOut(t, rig.decoy, "rev-parse", "refs/heads/main"))
 	require.ErrorContains(t, err, "git fetch in", "the source does not hold the commit of the decoy")
 
+	rig.config = filepath.Join(trees.repos, "p", ".git", "config")
 	rig.plant(t, "url."+rig.decoy+".insteadOf", rig.remote)
 
 	err = trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip)
@@ -216,4 +218,21 @@ func TestWorktrees_TheBaseReadAndFetchOfAProjectWithUnloadedCredentialsFailClose
 
 	err = trees.FetchCommit(t.Context(), "p", "https://example.invalid/r.git", anchorOld)
 	require.ErrorContains(t, err, reach.ErrNotLoaded.Error())
+}
+
+func TestWorktrees_FetchCommitCopiesTheCommitIntoEachLaneOfTheProject(t *testing.T) {
+	t.Parallel()
+
+	rig := newFetchRig(t)
+	trees := rig.pulls.trees
+	clone := filepath.Join(trees.repos, "p")
+	lane := laneOf(clone, "bb-1")
+	runGit(t, trees.repos, "clone", "-q", "--local", "--no-checkout", clone, lane)
+
+	assert.Contains(t, plainGit(t, lane, "cat-file", "-t", rig.tip), "fatal", "control: the lane lacks the commit before the fetch")
+
+	require.NoError(t, trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip))
+
+	assert.Equal(t, "commit", gitOut(t, clone, "cat-file", "-t", rig.tip), "the clone of the project holds the commit")
+	assert.Equal(t, "commit", gitOut(t, lane, "cat-file", "-t", rig.tip), "the lane of the item holds the commit, so a gate in the lane reads it")
 }

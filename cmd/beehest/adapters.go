@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/credential"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
@@ -30,7 +31,9 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
+	"github.com/tobocop2/beehest/internal/store/trello"
 )
 
 // adapters is the one place that maps an adapter name to its registration: its constructor, the project keys and programs it needs, and its doctor checks.
@@ -205,7 +208,7 @@ func newAdapters(bd proc.Runner, state func() (string, error), env map[string]st
 	roles := &writers{}
 
 	table := adapters{
-		trackers: trackerEntries(bd, state, roles),
+		trackers: trackerEntries(bd, state, roles, env),
 		claims:   claimsEntries(bd, state),
 		forges:   forgeEntries(roles),
 		agents:   agentEntries(env),
@@ -255,15 +258,40 @@ func forgejoEntry(roles *writers) forgeAdapter {
 	}
 }
 
-// trackerEntries returns the tracker entries.
-func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers) map[model.TrackerName]trackerAdapter {
+// trackerEntries returns the tracker entries. env is the environment of the caller, which the Trello tracker passes to the loader of its credential files.
+func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string) map[model.TrackerName]trackerAdapter {
 	return map[model.TrackerName]trackerAdapter{
-		local.Tracker: localTracker(state),
-		beads.Tracker: {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
+		local.Tracker:  localTracker(state),
+		trello.Tracker: trelloTracker(env),
+		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			return newIssues(roles, project)
 		}},
+		jira.Tracker: jiraTracker(roles),
 	}
+}
+
+// trelloTracker is the entry of the Trello tracker. It keeps its items on Trello and not on disk, a card has no parent link, and a check builds it, so the files of its key and token are read.
+func trelloTracker(env map[string]string) trackerAdapter {
+	return trackerAdapter{
+		registration: registration{Entry: config.Entry{Block: blockOf(trello.Block()), NoParents: true}},
+		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
+			return newTrello(ctx, env, project)
+		},
+	}
+}
+
+func newTrello(ctx context.Context, env map[string]string, project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
+	load := func(file string) (string, error) {
+		return credential.Load(ctx, model.Credential{File: file}, env)
+	}
+
+	tracker, err := trello.New(project.Blocks[trello.BlockName], load, trello.Options{})
+	if err != nil {
+		return nil, err
+	}
+
+	return tracker, nil
 }
 
 // localTracker is the entry of the local tracker: it builds and lists over local.db, and a check opens no file.

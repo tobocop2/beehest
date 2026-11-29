@@ -33,11 +33,11 @@ func (a *attempt) readAlerts() ([]model.Alert, *refusal) {
 
 	found, err := reads.OpenAlerts(a.ctx, a.req.PR, a.req.Gated)
 	if errors.Is(err, model.ErrNoCapability) {
-		return nil, refuse("REFUSE: "+err.Error(), unknown)
+		return nil, refuse("REFUSE: "+model.ErrNoCapability.Error()+": security alerts", unknown).detailed(err.Error())
 	}
 
 	if err != nil {
-		return nil, transient(err.Error(), fmt.Sprintf("REFUSE: the security alerts of #%d could not be read, so an open one cannot be ruled out.", a.req.PR))
+		return nil, transient(fmt.Sprintf("REFUSE: the security alerts of #%d could not be read, so an open one cannot be ruled out.", a.req.PR)).detailed(err.Error())
 	}
 
 	return found, nil
@@ -50,9 +50,14 @@ func (a *attempt) openAlerts(found []model.Alert) *refusal {
 	}
 
 	lines := []string{fmt.Sprintf("REFUSE: #%d has open security alerts at %s. Fix each alert or dismiss it on the forge:", a.req.PR, a.req.Gated)}
+	stop := refuse()
+
 	for _, alert := range found {
 		lines = append(lines, "        "+alert.String())
+		stop.detailed(fmt.Sprintf("alert #%d rule: %s", alert.Number, alert.Rule))
 	}
 
-	return refuse(lines...)
+	stop.lines = lines
+
+	return stop
 }

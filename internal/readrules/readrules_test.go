@@ -120,6 +120,7 @@ var rules = map[string]rule{
 	"internal/flow.reader.Comments":         {Proof: "TestItemRead_AFailedReadFailsTheStep", Needle: "err"},
 	"internal/flow.reader.Parent":           {Proof: "TestItemRead_AFailedReadFailsTheStep", Needle: "err"},
 	"internal/flow.orchestrators.Others":    {Proof: "TestRun_FailsWhenTheOtherOrchestratorsCannotBeListed", Needle: "fakeOthers"},
+	"internal/flow.keptTrees.Kept":          {Proof: "TestKept_AListOfTheKeptFoldersThatFailsEndsTheRunBeforeItsWorkflowFileRuns", Needle: "failAt"},
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
@@ -268,7 +269,8 @@ var rules = map[string]rule{
 	"internal/store.Tracker.Item":                 {NotHeld: inAdapter},
 	"internal/store.Tracker.ItemList":             {NotHeld: inAdapter},
 	"internal/store.Reader.Comments":              {NotHeld: inAdapter},
-	"internal/store.Reader.Parent":                {NotHeld: inAdapter},
+	"internal/store.ParentReader.Parent":          {NotHeld: inAdapter},
+	"internal/store/trello.Doer.Do":               {NotHeld: inAdapter},
 	"internal/store.ClaimRows.HeldRows":           {NotHeld: inAdapter},
 	"internal/store.ClaimRows.Reclaim":            {NotHeld: inAdapter},
 	"cmd/beehest.treeFinder.Path":                 {NotHeld: inAdapter},

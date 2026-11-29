@@ -452,6 +452,20 @@ func (t ReviewThread) Where() string {
 	return path + ":" + line + " " + author + " " + link
 }
 
+// Locator returns `line <line> <link>`, with null for a missing part. The path and the author are text that another account chose, so it leaves them out.
+func (t ReviewThread) Locator() string {
+	line, link := nullWord, nullWord
+	if t.Line != nil {
+		line = strconv.Itoa(*t.Line)
+	}
+
+	if t.First != nil {
+		link = OrNull(t.First.URL)
+	}
+
+	return "line " + line + " " + link
+}
+
 // FirstRunes returns at most limit characters of text, cut at a character and never inside one.
 func FirstRunes(text string, limit int) string {
 	runes := []rune(text)

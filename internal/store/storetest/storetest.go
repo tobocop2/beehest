@@ -34,14 +34,20 @@ type TrackerFactory func(t *testing.T, broken bool) store.Tracker
 // TestTracker runs the conformance suite against the tracker that make returns, as testing/fstest.TestFS does for a file system.
 func TestTracker(t *testing.T, make TrackerFactory) {
 	t.Helper()
+	TestTrackerOf(t, ItemID, make)
+}
+
+// TestTrackerOf runs the conformance suite against a tracker whose fake serves the item id instead of ItemID, for a tracker whose ids have a form of their own.
+func TestTrackerOf(t *testing.T, id string, make TrackerFactory) {
+	t.Helper()
 	t.Run("declares_the_item_fields", func(t *testing.T) {
 		CheckItemFields(t, make(t, false))
 	})
 	t.Run("item_returns_the_declared_fields", func(t *testing.T) {
-		CheckItem(t, make(t, false))
+		CheckItemOf(t, make(t, false), id)
 	})
 	t.Run("item_list_returns_the_items_of_a_label", func(t *testing.T) {
-		CheckItemList(t, make(t, false))
+		CheckItemListOf(t, make(t, false), id)
 	})
 	t.Run("a_failed_command_is_an_error_everywhere", func(t *testing.T) {
 		CheckTrackerFails(t, make(t, true))
@@ -211,7 +217,14 @@ func CheckItemFields(r Reporter, tracker store.Tracker) {
 func CheckItem(r Reporter, tracker store.Tracker) {
 	r.Helper()
 
-	got, err := tracker.Item(context.Background(), ItemID)
+	CheckItemOf(r, tracker, ItemID)
+}
+
+// CheckItemOf is CheckItem for a tracker that serves the item id.
+func CheckItemOf(r Reporter, tracker store.Tracker, id string) {
+	r.Helper()
+
+	got, err := tracker.Item(context.Background(), id)
 	if err != nil {
 		r.Errorf("Item: unexpected error: %v", err)
 
@@ -220,8 +233,8 @@ func CheckItem(r Reporter, tracker store.Tracker) {
 
 	checkDeclared(r, got, tracker.ItemFields())
 
-	if got["id"] != ItemID {
-		r.Errorf("Item: want id %q, got %q", ItemID, got["id"])
+	if got["id"] != id {
+		r.Errorf("Item: want id %q, got %q", id, got["id"])
 	}
 }
 
@@ -250,6 +263,13 @@ const noSuchLabel = "no-item-carries-this-label"
 func CheckItemList(r Reporter, tracker store.Tracker) {
 	r.Helper()
 
+	CheckItemListOf(r, tracker, ItemID)
+}
+
+// CheckItemListOf is CheckItemList for a tracker that serves the item id.
+func CheckItemListOf(r Reporter, tracker store.Tracker, id string) {
+	r.Helper()
+
 	all, err := tracker.ItemList(context.Background(), "")
 	if err != nil {
 		r.Errorf("ItemList: unexpected error: %v", err)
@@ -257,8 +277,8 @@ func CheckItemList(r Reporter, tracker store.Tracker) {
 		return
 	}
 
-	if !slices.Contains(itemIDs(all), ItemID) {
-		r.Errorf("ItemList of no label: want the item %q among %v", ItemID, itemIDs(all))
+	if !slices.Contains(itemIDs(all), id) {
+		r.Errorf("ItemList of no label: want the item %q among %v", id, itemIDs(all))
 	}
 
 	for _, name := range append(labelsOf(all), noSuchLabel) {
@@ -331,26 +351,37 @@ func trackerCalls(tracker store.Tracker) []call {
 	}
 }
 
-// CheckReaderFails runs both methods of a reader whose commands all fail. Each must return an error and never an empty list or an empty parent.
+// CheckReaderFails runs each read of a reader whose commands all fail: Comments, and Parent when the reader is also a store.ParentReader.
+// Each must return an error and never an empty list or an empty parent.
 func CheckReaderFails(r Reporter, reader store.Reader) {
 	r.Helper()
 
-	check{r: r}.allFail(readerCalls(reader))
+	calls := readerCalls(reader)
+	if parents, ok := reader.(store.ParentReader); ok {
+		calls = append(calls, parentCalls(parents)...)
+	}
+
+	check{r: r}.allFail(calls)
 }
 
 func readerCalls(reader store.Reader) []call {
 	return []call{
 		{"Comments", func(ctx context.Context) error { _, err := reader.Comments(ctx, item); return err }},
-		{"Parent", func(ctx context.Context) error { _, err := reader.Parent(ctx, item); return err }},
 	}
 }
 
-// FailedCommandMethods names every method of store.Tracker, store.Reader, store.ClaimRows and store.Writer that the failed-command cases run.
+func parentCalls(parents store.ParentReader) []call {
+	return []call{
+		{"Parent", func(ctx context.Context) error { _, err := parents.Parent(ctx, item); return err }},
+	}
+}
+
+// FailedCommandMethods names every method of store.Tracker, store.Reader, store.ParentReader, store.ClaimRows and store.Writer that the failed-command cases run.
 // A method of those interfaces that is not in the list has no failed-command case.
 func FailedCommandMethods() []string {
 	var names []string
 
-	for _, calls := range [][]call{trackerCalls(nil), readerCalls(nil), rowCalls(nil), writerCalls(nil)} {
+	for _, calls := range [][]call{trackerCalls(nil), readerCalls(nil), parentCalls(nil), rowCalls(nil), writerCalls(nil)} {
 		for _, one := range calls {
 			names = append(names, one.name)
 		}

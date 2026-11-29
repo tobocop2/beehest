@@ -10,7 +10,10 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 )
 
-var _ store.Reader = (*Store)(nil)
+var (
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
+)
 
 // Comments returns the comments of the item in the order they were added. The same key again changed nothing, so each key shows once.
 // The local store holds only the text of the owner, so each comment has AssociationOwner. An id that the project does not have is a refusal.

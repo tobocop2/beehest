@@ -173,6 +173,37 @@ func TestHostJob_ASubmitAfterTheLeaseLapsedWithNoTickSubmitsNothing(t *testing.T
 	assert.Empty(t, jobs.submits, "the submit runs under the claim of the run, so a run that lost it starts no job")
 }
 
+// lapsingSubmitJobs lets the lease of the run lapse when the submit returns, so the claim is lost between the submit and the wait.
+type lapsingSubmitJobs struct {
+	*fakeHostJobs
+	lapse func()
+}
+
+func (l lapsingSubmitJobs) Submit(ctx context.Context, request CommandRequest) (model.JobID, error) {
+	job, err := l.fakeHostJobs.Submit(ctx, request)
+	l.lapse()
+
+	return job, err
+}
+
+func TestHostJob_AWaitAfterTheLeaseLapsedWithNoTickWaitsForNothing(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
+	h.slots = func(string, string, string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
+	// The lease lapses when the submit returns, which is before the wait. No tick runs, so the context of the run stays live and only the read of the claim sees the lapse.
+	jobs := &fakeHostJobs{}
+	h.commands.jobs = lapsingSubmitJobs{fakeHostJobs: jobs, lapse: func() { clk.advance(trustLimit) }}
+	engine := launchedWith(t, h, func(deps *Deps) { clk.install(&deps.Clock) })
+
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(hostCommand)), modeOff())
+
+	require.ErrorIs(t, err, errClaimLost)
+	assert.Equal(t, []string{"x"}, jobs.submits, "the submit ran before the lease lapsed, so the job exists")
+	assert.Empty(t, jobs.awaits, "the wait runs under the claim of the run, so a run that lost it waits for no job")
+}
+
 func TestSplitsHostJob_OnlyACallWithAHostAndACommandsRunnerSplits(t *testing.T) {
 	t.Parallel()
 

@@ -207,11 +207,19 @@ const (
 	Queued
 )
 
-// refusal is a guard that said no. The lines come after the lines the guards already said.
+// refusal is a guard that said no. The lines hold fixed words, counts, values of the request and ids of the forge. The detail holds text that another account wrote, and it never reaches Result.Refusal.
 type refusal struct {
 	stop   Stop
 	reason Reason
 	lines  []string
+	detail []string
+}
+
+// detailed adds lines to the detail of the refusal and returns the refusal.
+func (r *refusal) detailed(texts ...string) *refusal {
+	r.detail = append(r.detail, texts...)
+
+	return r
 }
 
 func refuse(lines ...string) *refusal {
@@ -278,7 +286,8 @@ func (a *attempt) result(stop *refusal) Result {
 	}
 
 	last := withheld(a.req.ForbidText, stop.lines)
-	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(withheld(a.req.ForbidText, a.lines), last...)}
+	said := append(withheld(a.req.ForbidText, a.lines), withheld(a.req.ForbidText, stop.detail)...)
+	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(said, last...)}
 
 	if stop.stop != Done {
 		out.Refusal = last

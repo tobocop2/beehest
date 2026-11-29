@@ -29,7 +29,9 @@ type writerRole struct {
 // writers holds the writer role of each project that declares credentials. The engine fills it once at start, before any step runs, and nothing writes it later.
 type writers struct {
 	byProject map[string]writerRole
-	env       map[string]string
+	// trackers is the tracker token of each project that declares one.
+	trackers map[string]string
+	env      map[string]string
 	// owner is the token of the owner for each https host, for the git calls of the projects that have no writer.
 	owner ownerTokens
 	// forges builds the forge of a project, which answers whether the writer token can change CI.
@@ -44,6 +46,10 @@ func (w *writers) start(ctx context.Context, cfg config.Config, opts flow.Option
 	w.readOwnerTokens(ctx, cfg)
 
 	if err := w.loadWriters(ctx, cfg, opts); err != nil {
+		return err
+	}
+
+	if err := w.loadTrackerTokens(ctx, cfg, opts); err != nil {
 		return err
 	}
 
@@ -161,9 +167,9 @@ func readRoles(ctx context.Context, cfg config.Config, opts flow.Options) (map[s
 	return found, nil
 }
 
-// probe checks the environment that an agent step and a command step get against the forbidden names and the tokens of the roles.
-func probe(roles map[string]writerRole, env map[string]string) error {
-	tokens := make([]string, 0, len(roles))
+// probe checks the environment that an agent step and a command step get against the forbidden names, the tokens of the writer roles and the other tokens that the caller gives.
+func probe(roles map[string]writerRole, env map[string]string, others ...string) error {
+	tokens := slices.Clone(others)
 	for _, role := range roles {
 		tokens = append(tokens, role.token)
 	}

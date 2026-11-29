@@ -199,25 +199,22 @@ func TestRewindPoint_AFailedStepGoesBackToItsBeginStep(t *testing.T) {
 	assert.Equal(t, 7, rewindPoint(steps, dbos.StepInfo{StepID: 7, StepName: "command#1"}), "a step with no begin step keeps its own")
 }
 
-func TestRerunClass_EveryKindHasAClassAndOnlyWriteParks(t *testing.T) {
+func TestKindParks_OnlyWriteParksAndEveryParkKindBelongsToItsModule(t *testing.T) {
 	t.Parallel()
 
 	var parks []string
 
 	for _, module := range moduleTable() {
-		for _, kind := range slices.Concat(module.kinds, module.engine) {
-			class, found := module.classes[kind]
-			assert.True(t, found, "kind %s of module %s has no class in moduleTable", kind, module.name)
-
-			if class == classPark {
-				parks = append(parks, kind)
-			}
+		for _, kind := range module.parks {
+			assert.Contains(t, slices.Concat(module.kinds, module.engine), kind, "the park kind %s is no kind of module %s", kind, module.name)
+			parks = append(parks, kind)
 		}
 	}
 
-	assert.Equal(t, []string{"write"}, parks, "a new kind with no class parks, so a kind added with no class fails here")
-	assert.Equal(t, classPark, rerunClassOf("unknown_kind"), "a kind that no module names parks")
-	assert.Equal(t, classContract, rerunClassOf("command"))
+	assert.Equal(t, []string{"write"}, parks, "a kind parks only when a module lists it, and only write is listed")
+	assert.True(t, kindParks("write"))
+	assert.False(t, kindParks("command"))
+	assert.False(t, kindParks("unknown_kind"))
 }
 
 func TestWritePark_AnAnswerThatIsNotAChoiceFailsTheRunAndRunsNothing(t *testing.T) {
@@ -243,7 +240,7 @@ func TestParkQuestion_NamesTheStepTheTimeTheSubjectAndTheThreeChoices(t *testing
 	assert.Equal(t, []string{answerRerun, answerDone, answerStop}, plan.asked.Choices)
 }
 
-func TestRunByClass_EveryKindOfClassParkGetsABeginStepAndOtherKindsDoNot(t *testing.T) {
+func TestRunByKind_AKindInTheParkSetGetsABeginStepAndOtherKindsDoNot(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -254,12 +251,12 @@ func TestRunByClass_EveryKindOfClassParkGetsABeginStepAndOtherKindsDoNot(t *test
 		p := parked[string]{subject: "x", done: "done"}
 		fn := func(context.Context) (string, error) { return "ran", nil }
 
-		// "unlisted" has no class in the table, so it parks as any new kind does; "command" is of class contract and runs as one step.
-		if _, err := runByClass(s, "unlisted", "unlisted#1", p, fn); err != nil {
+		// "write" is in the park set, so it records its begin step; "command" is not, and runs as one step.
+		if _, err := runByKind(s, "write", "write#1", p, fn); err != nil {
 			return "", err
 		}
 
-		return runByClass(s, "command", "command#1", p, fn)
+		return runByKind(s, "command", "command#1", p, fn)
 	}
 
 	dbos.RegisterWorkflow(engine.ctx, body, dbos.WithWorkflowName(itemName))
@@ -279,5 +276,5 @@ func TestRunByClass_EveryKindOfClassParkGetsABeginStepAndOtherKindsDoNot(t *test
 		names = append(names, step.StepName)
 	}
 
-	assert.Equal(t, []string{"unlisted#1/begin", "unlisted#1", "command#1"}, names)
+	assert.Equal(t, []string{"write#1/begin", "write#1", "command#1"}, names)
 }
