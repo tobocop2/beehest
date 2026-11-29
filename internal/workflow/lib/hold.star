@@ -27,12 +27,13 @@ def _options(note):
             fail("REFUSE: the hold note repeats option %d as option %d. Write options that differ." % (texts.index(text) + 1, n + 1))
     return texts
 
-def hold_item(name, id, raw, forbid_text = []):
+def hold_item(name, id, raw, forbid_text = [], shown = ""):
     """Puts the item on hold with the note that an agent wrote, and returns the text of the note.
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
     with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note, then item_status sets the status hold.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
+    shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
     """
     note = _decode(raw)
     question = _text(note.get("question"), "question")
@@ -44,6 +45,6 @@ def hold_item(name, id, raw, forbid_text = []):
     lines += ["", "Recommendation: " + recommendation]
     text = "\n".join(lines)
 
-    item_comment(name = name + "-note", id = id, key = "hold-note", text = text, forbid_text = forbid_text)
+    item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
     item_status(name = name + "-status", id = id, status = "hold")
     return text
