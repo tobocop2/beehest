@@ -59,44 +59,49 @@ kill "$w" 2>/dev/null
 exit "$rc"
 `
 
-// sleepSite is the base sleep argument of one test that counts sleepers. Every test takes its argument from uniqueArg, and TestMain keeps an outside sleeper alive on each base.
-type sleepSite string
+// siteChildOfKilledStep is the base sleep argument of one test that counts sleepers.
+const siteChildOfKilledStep = "4301.01"
 
-// siteChildOfKilledStep is the base sleep argument of one test.
-const siteChildOfKilledStep sleepSite = "4301.01"
+// siteGrandchildOfKilledStep is the base sleep argument of one test that counts sleepers.
+const siteGrandchildOfKilledStep = "4302.01"
 
-// siteGrandchildOfKilledStep is the base sleep argument of one test.
-const siteGrandchildOfKilledStep sleepSite = "4302.01"
+// siteChildWithGrandchild is the base sleep argument of one test that counts sleepers.
+const siteChildWithGrandchild = "4303.01"
 
-// siteChildWithGrandchild is the base sleep argument of one test.
-const siteChildWithGrandchild sleepSite = "4303.01"
+// siteBackgroundChildInTime is the base sleep argument of one test that counts sleepers.
+const siteBackgroundChildInTime = "4304.01"
 
-// siteBackgroundChildInTime is the base sleep argument of one test.
-const siteBackgroundChildInTime sleepSite = "4304.01"
+// siteChildAfterStatus124 is the base sleep argument of one test that counts sleepers.
+const siteChildAfterStatus124 = "4305.01"
 
-// siteChildAfterStatus124 is the base sleep argument of one test.
-const siteChildAfterStatus124 sleepSite = "4305.01"
+// siteChildUnderRunLimit is the base sleep argument of one test that counts sleepers.
+const siteChildUnderRunLimit = "4306.01"
 
-// siteChildUnderRunLimit is the base sleep argument of one test.
-const siteChildUnderRunLimit sleepSite = "4306.01"
+// siteKilledStepLog is the base sleep argument of one test that counts sleepers.
+const siteKilledStepLog = "4307.01"
 
-// siteKilledStepLog is the base sleep argument of one test.
-const siteKilledStepLog sleepSite = "4307.01"
-
-// sleepSites lists every base sleep argument, so TestMain can keep an outside sleeper alive on each.
-func sleepSites() []sleepSite {
-	return []sleepSite{siteChildOfKilledStep, siteGrandchildOfKilledStep, siteChildWithGrandchild, siteBackgroundChildInTime, siteChildAfterStatus124, siteChildUnderRunLimit, siteKilledStepLog}
+// outsideSleepers makes one `sleep` command for the base argument of each site. It is the one list of bases: TestMain starts each command, and the guard test reads the argument of each.
+func outsideSleepers(ctx context.Context) []*exec.Cmd {
+	return []*exec.Cmd{
+		exec.CommandContext(ctx, "sleep", siteChildOfKilledStep),
+		exec.CommandContext(ctx, "sleep", siteGrandchildOfKilledStep),
+		exec.CommandContext(ctx, "sleep", siteChildWithGrandchild),
+		exec.CommandContext(ctx, "sleep", siteBackgroundChildInTime),
+		exec.CommandContext(ctx, "sleep", siteChildAfterStatus124),
+		exec.CommandContext(ctx, "sleep", siteChildUnderRunLimit),
+		exec.CommandContext(ctx, "sleep", siteKilledStepLog),
+	}
 }
 
 // uniqueArg is a sleep argument that no other test run on the host uses: the base and the digits of a random number. The counter matches the command line
 // of every process on the host, so a fixed argument also counts the sleeper of a gate that runs at the same time.
-func uniqueArg(t *testing.T, site sleepSite) string {
+func uniqueArg(t *testing.T, base string) string {
 	t.Helper()
 
 	n, err := rand.Int(rand.Reader, big.NewInt(1<<62))
 	require.NoError(t, err)
 
-	return string(site) + n.String()
+	return base + n.String()
 }
 
 // TestMain keeps an outside sleeper alive on the base argument of each site for the whole run. A test that sleeps on a bare base counts that sleeper and fails.
@@ -104,8 +109,8 @@ func TestMain(m *testing.M) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 
-	for _, site := range sleepSites() {
-		if err := exec.CommandContext(ctx, "sleep", string(site)).Start(); err != nil {
+	for _, sleeper := range outsideSleepers(ctx) {
+		if err := sleeper.Start(); err != nil {
 			break
 		}
 	}
@@ -219,9 +224,11 @@ func TestHostCommand_AKilledStepLeavesNoChildAliveWhenTimeoutOnlyKillsTheChild(t
 func TestHostCommand_EverySleeperSiteHasAnOutsideSleeperAlive(t *testing.T) {
 	t.Parallel()
 
-	for _, site := range sleepSites() {
-		assert.NotEmpty(t, sleepersOf(t, string(site)), "an outside sleeper runs on %s", site)
-		assert.NotEqual(t, string(site), uniqueArg(t, site), "the argument of a test is not the bare base")
+	for _, sleeper := range outsideSleepers(t.Context()) {
+		base := sleeper.Args[1]
+
+		assert.NotEmpty(t, sleepersOf(t, base), "an outside sleeper runs on %s", base)
+		assert.NotEqual(t, base, uniqueArg(t, base), "the argument of a test is not the bare base")
 	}
 }
 
