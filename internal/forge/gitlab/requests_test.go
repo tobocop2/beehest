@@ -189,7 +189,7 @@ func TestPullRead_CarriesTheLabelsOfTheMergeRequest(t *testing.T) {
 	t.Parallel()
 
 	run := &fakeGlab{}
-	run.on(`{"iid":7,"state":"opened","source_branch":"feat","target_branch":"main","sha":"`+commitA+`","author":{"username":"alice"},"labels":["bug"]}`, mrSeven)
+	run.on(`{"iid":7,"state":"opened","source_branch":"feat","target_branch":"main","sha":"`+commitA+`","author":{"username":"alice"},"labels":["bug"],"draft":false,"assignees":[],"reviewers":[]}`, mrSeven)
 
 	got, err := newForge(t, run).PullRead(t.Context(), 7)
 	require.NoError(t, err)
