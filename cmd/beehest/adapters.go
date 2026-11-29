@@ -29,6 +29,7 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/trello"
 )
@@ -244,6 +245,7 @@ func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			return newIssues(roles, project)
 		}},
+		jira.Tracker: jiraTracker(roles),
 	}
 }
 

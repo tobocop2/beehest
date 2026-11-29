@@ -71,3 +71,24 @@ func TestLoadFolder_ACredentialBlockThatNoCredentialsArgumentHoldsIsRefusedAndNa
 	require.NotEmpty(t, problems)
 	require.Contains(t, problems[0].Error(), "builds a block that no `project` argument holds")
 }
+
+func TestCredentials_AcceptsTheTrackerRole(t *testing.T) {
+	t.Parallel()
+
+	file, problems := loadProjectText(t, call(localProject+`, credentials = {"tracker": credential(file = "~/.config/beehest/credentials/jira.token"), "writer": credential(command = ["pass", "gh"])}`))
+
+	require.Empty(t, problems)
+	require.Equal(t, map[model.Role]model.Credential{
+		model.RoleTracker: {File: "~/.config/beehest/credentials/jira.token"},
+		model.RoleWriter:  {Command: []string{"pass", "gh"}},
+	}, file.Credentials)
+}
+
+func TestCredentials_RefusesCILockedOnTheTrackerRole(t *testing.T) {
+	t.Parallel()
+
+	_, problems := loadProjectText(t, "\n"+call(localProject+`, credentials = {"tracker": credential(file = "a", ci_locked = True)}`))
+
+	require.NotEmpty(t, problems)
+	require.Contains(t, problems[0].Error(), "takes no `ci_locked`")
+}
