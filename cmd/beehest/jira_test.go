@@ -165,13 +165,13 @@ func TestJiraProject_StartLoadsTheTrackerTokenOfAProjectThatDeclaresOne(t *testi
 	assert.False(t, found)
 }
 
-func TestJiraProject_StartRefusesAForgeTokenInTheEnvironment(t *testing.T) {
+func TestJiraProject_StartRefusesTheTrackerTokenInAnEnvironmentThatAnAgentStepGets(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := trackerHome(t)
-	opts.Env["GH_TOKEN"] = "x"
+	opts.Env["PATH"] += ":jira-token-value"
 
-	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "holds GH_TOKEN")
+	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "holds a credential in PATH")
 }
 
 func TestJiraProject_StartRefusesAMissingTrackerCredential(t *testing.T) {

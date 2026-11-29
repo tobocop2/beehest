@@ -189,21 +189,25 @@ func (s *Server) vet(w http.ResponseWriter, r *http.Request) (*openapi3filter.Re
 
 	route, params, err := s.router.FindRoute(r)
 	if err != nil {
-		s.violate("no operation of the document matches %s %s: %v", r.Method, r.URL.Path, err)
-		Reply(w, http.StatusNotFound, failure("no such route"))
+		s.reject(w, r, http.StatusNotFound, "no such route", "no operation of the document matches", err)
 
 		return nil, false
 	}
 
 	input := &openapi3filter.RequestValidationInput{Request: r, PathParams: params, Route: route}
 	if err := openapi3filter.ValidateRequest(r.Context(), input); err != nil {
-		s.violate("the request %s %s breaks the document: %v", r.Method, r.URL.Path, err)
-		Reply(w, http.StatusBadRequest, failure("the request breaks the document"))
+		s.reject(w, r, http.StatusBadRequest, "the request breaks the document", "the request breaks the document:", err)
 
 		return nil, false
 	}
 
 	return input, true
+}
+
+// reject records a violation of the document and answers the call with the status and the text.
+func (s *Server) reject(w http.ResponseWriter, r *http.Request, status int, answer, violation string, err error) {
+	s.violate("%s %s %s: %v", violation, r.Method, r.URL.Path, err)
+	Reply(w, status, failure(answer))
 }
 
 // answer runs the handler of the route and sends its answer when the document allows it.
@@ -229,10 +233,10 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body io.Reader, 
 	fmt.Fprint(w, recorder.Body.String())
 }
 
-// checked returns the body that the check reads. The document lists a JSON body for the empty answer 204, and the check cannot read an empty text as JSON, so it reads null. The answer that the fake sends stays empty.
+// checked returns the body that the check reads. The document lists a JSON body for the empty answer 204, and the check cannot read an empty text as JSON, so it reads an empty object. The answer that the fake sends stays empty.
 func checked(recorder *httptest.ResponseRecorder) []byte {
 	if recorder.Code == http.StatusNoContent {
-		return []byte("null")
+		return []byte("{}")
 	}
 
 	return recorder.Body.Bytes()

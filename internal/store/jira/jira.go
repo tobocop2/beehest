@@ -170,7 +170,7 @@ type Store struct {
 	set    Settings
 	token  string
 	client *httpClient
-	key   *regexp.Regexp
+	key    *regexp.Regexp
 
 	mu      sync.Mutex
 	account string
