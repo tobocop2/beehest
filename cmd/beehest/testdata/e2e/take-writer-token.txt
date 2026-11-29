@@ -1,0 +1,55 @@
+# The step pr_take with step = "take" runs gh with the writer token of a project that declares credentials, in the real binary.
+# The fake gh logs the GH_TOKEN of every call. A call with no token, or with another token, fails the script.
+# No runner is passed in by the test: the call goes through the composition root.
+isolate
+env HOME=$WORK/home
+
+subst fake/gh
+chmod 755 fake/gh
+chmod 600 home/.config/beehest/credentials/w.token
+chmod 700 home/.config/beehest/credentials
+
+exec beehestreal item add pulls-writer take-linked --title 'Take with an issue' --body-file body.txt
+exec beehestreal run take-linked pulls-writer --workflow flow/take-linked.star
+stdout 'item take-linked finished'
+
+# The reads and the writes of the take carry the writer token.
+grep '^token=writer-secret pr view 7 ' gh.log
+grep '^token=writer-secret pr edit 7 --add-assignee reviewer -R o/r$' gh.log
+grep '^token=writer-secret issue edit 33 --add-assignee reviewer -R o/r$' gh.log
+
+# No call of the take runs with no token or with another token.
+! grep '^token=[^w]' gh.log
+
+-- body.txt --
+Take a stale pull request.
+-- home/.config/beehest/credentials/w.token --
+writer-secret
+-- flow/take-linked.star --
+def main(item):
+    pr_take(pr = 7, me = "reviewer", idle = "24", grace = "1", step = "take", name = "take")
+-- config/projects/pulls-writer.star --
+project(
+    repo        = "o/r",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r/*.xml",
+    forge       = "github",
+    credentials = {"writer": credential(file = "~/.config/beehest/credentials/w.token")},
+)
+-- fake/gh --
+#!/bin/sh
+# The stand-in for gh: every call is logged with the token it carries. A pull request view answers a stale pull request of someone else, with a comment of 2020-01-01, our notice
+# ten hours later and our changes-requested review. The closing read of pull request 7 lists issue 33. The auth status answers an account without the workflow scope.
+echo "token=$GH_TOKEN $*" >> "@WORK@/gh.log"
+case "$*" in
+  "auth token"*) echo fake-token ;;
+  "auth status "*) echo '{"hosts":{"github.com":[{"state":"success","error":"","active":true,"scopes":"repo"}]}}' ;;
+  "pr view "*closingIssuesReferences*)
+    echo '{"url":"https://github.com/o/r/pull/7","closingIssuesReferences":[{"number":33,"url":"https://github.com/o/r/issues/33"}]}' ;;
+  "pr view "*) printf '{"number":%s,"state":"OPEN","isDraft":false,"headRefOid":"abc123","author":{"login":"someone"},"assignees":[],"updatedAt":"2020-01-01T10:00:00Z","commits":[],"comments":[{"author":{"login":"someone"},"body":"Working on it.","createdAt":"2020-01-01T00:00:00Z"},{"author":{"login":"reviewer"},"body":"Taking over this pull request in a day.","createdAt":"2020-01-01T10:00:00Z"}],"reviews":[{"author":{"login":"reviewer"},"body":"Please change it.","state":"CHANGES_REQUESTED","submittedAt":"2020-01-01T09:00:00Z"}]}\n' "$3" ;;
+  "api "*) echo '[[]]' ;;
+  "pr edit "*) ;;
+  "issue edit "*) ;;
+  *) echo '[]' ;;
+esac
