@@ -70,7 +70,14 @@ func childStatus(t *testing.T, engine *Engine, item string) dbos.WorkflowStatusT
 func stepNamesOf(t *testing.T, engine *Engine, id string) []string {
 	t.Helper()
 
-	steps, err := dbos.GetWorkflowSteps(engine.ctx, id)
+	return stepNamesIn(t, engine.ctx, id)
+}
+
+// stepNamesIn lists the recorded step names of a run, read through an engine context or a client.
+func stepNamesIn(t *testing.T, reader dbos.Client, id string) []string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(reader, id)
 	require.NoError(t, err)
 
 	names := make([]string, len(steps))
