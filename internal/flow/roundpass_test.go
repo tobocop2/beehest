@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -288,4 +289,17 @@ func TestRoundClose_ACancelledOpenPassIsMarkedCancelledBeforeTheArchive(t *testi
 			assert.Equal(t, "closed", status)
 		})
 	}
+}
+
+func TestDryRun_ARoundThatReadsItsPassAndAsksForTheNextPassShowsBothStepsAndEndsClean(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	file := dryFile(t, "def main(item):\n    p = round_pass(name = \"read\")\n    next_pass(seen = p.seen + 1, name = \"chain\")\n")
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, testRound, map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), "round_pass:read#1")
+	assert.Contains(t, out.String(), "next_pass:chain#1")
+	assert.NotContains(t, out.String(), "FAILED")
 }
