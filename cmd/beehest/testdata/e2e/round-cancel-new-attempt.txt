@@ -34,14 +34,13 @@ stdout 'stray.txt'
 exec beehestreal run round/integration/r1 local --workflow flow/wf.star
 stdout 'item round/integration/r1 finished'
 
-# The worktree of the new attempt is clean, at the round base.
-exec git -C state/trees/local/round_2Fintegration_2Fr1 status --porcelain
+# The new attempt ran in a clean worktree at the round base. The agent wrote what it saw, because the release removes a clean worktree when the run ends.
+exec cat dir.2
+stdout 'state/trees/local/round_2Fintegration_2Fr1$'
+exec cat status.2
 ! stdout .
-! exists state/trees/local/round_2Fintegration_2Fr1/stray.txt
-exec git -C state/trees/local/round_2Fintegration_2Fr1 rev-parse HEAD
-cp stdout newhead
 exec git -C origin rev-parse integration/r1
-cmp stdout newhead
+cmp stdout head.2
 
 # Both old files are kept in a folder of the state folder.
 exec sh keptcheck.sh
@@ -81,5 +80,9 @@ if [ "$n" -eq 1 ]; then
 	echo red > stray.txt
 	echo x > "@WORK@/started"
 	sleep 30
+else
+	pwd > "@WORK@/dir.$n"
+	git status --porcelain > "@WORK@/status.$n"
+	git rev-parse HEAD > "@WORK@/head.$n"
 fi
 echo '{"type":"result","session_id":"s1","result":"done"}'

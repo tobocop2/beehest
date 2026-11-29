@@ -26,12 +26,13 @@ wait
 exec beehestreal run round/integration/r1 local --workflow flow/wf.star
 stdout 'item round/integration/r1 finished'
 
-exec git -C state/trees/local/round_2Fintegration_2Fr1 status --porcelain
+# The new attempt ran in a clean worktree at the round base. The agent wrote what it saw, because the release removes a clean worktree when the run ends.
+exec cat dir.2
+stdout 'state/trees/local/round_2Fintegration_2Fr1$'
+exec cat status.2
 ! stdout .
-exec git -C state/trees/local/round_2Fintegration_2Fr1 rev-parse HEAD
-cp stdout newhead
 exec git -C origin rev-parse integration/r1
-cmp stdout newhead
+cmp stdout head.2
 exec sh keptcheck.sh
 
 -- keptcheck.sh --
@@ -64,5 +65,9 @@ if [ "$n" -eq 1 ]; then
 	git -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m "agent work"
 	echo x > "@WORK@/started"
 	sleep 30
+else
+	pwd > "@WORK@/dir.$n"
+	git status --porcelain > "@WORK@/status.$n"
+	git rev-parse HEAD > "@WORK@/head.$n"
 fi
 echo '{"type":"result","session_id":"s1","result":"done"}'
