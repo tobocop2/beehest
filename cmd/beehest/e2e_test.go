@@ -143,7 +143,9 @@ func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 func (e2eFiles) CheckCredentials(context.Context, string) error { return errNoNoneHost }
 
 // Comments gives an item no comments: the pipeline of the example reads the parent of its item.
-func (e2eFiles) Comments(context.Context, string, string) ([]string, error) { return nil, nil }
+func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
+	return nil, nil
+}
 
 // Parent gives an item no parent.
 func (e2eFiles) Parent(context.Context, string, string) (string, error) { return "", nil }

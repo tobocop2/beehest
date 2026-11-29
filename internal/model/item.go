@@ -54,6 +54,13 @@ type Item struct {
 	Association Association
 }
 
+// ItemComment is one comment of an item with the text of its body and how its author stands to the repository.
+// A tracker with no authors sets AssociationOwner. An empty association counts as foreign.
+type ItemComment struct {
+	Text        string
+	Association Association
+}
+
 // ItemBranch is the branch of the item with id: the engine names the branch of an item for the item.
 func ItemBranch(id string) string { return id }
 

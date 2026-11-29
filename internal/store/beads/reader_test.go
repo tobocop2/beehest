@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
@@ -32,8 +33,23 @@ func TestComments_ReadsTheTextAndDropsTheMarkerLine(t *testing.T) {
 
 	got, err := readerOver(t, run).Comments(t.Context(), "p-1")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"first", "second"}, got)
+	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner}}, got, "beads has no author, so each comment is the owner")
 	assert.Equal(t, [][]string{{"comments", "p-1", "--json"}}, run.Calls)
+}
+
+func TestComments_EveryRowIsTheOwnerWhateverTheBdAnswerHolds(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(`[{"id":1,"text":"a","author":"mallory","author_association":"NONE"},{"id":2,"text":"b"},{"id":3,"text":"c"}]`, "comments", "p-1", "--json")
+
+	got, err := readerOver(t, run).Comments(t.Context(), "p-1")
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+
+	for _, comment := range got {
+		assert.False(t, comment.Association.Foreign(), "beads writes only owner text: %q", comment.Text)
+	}
 }
 
 func TestStore_ConformsToTheFailedReadRulesOfAReader(t *testing.T) {

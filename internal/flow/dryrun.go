@@ -660,7 +660,9 @@ func (i dryItems) Fields(context.Context, string, string) (map[string]string, er
 // dryReader reads nothing from the tracker: an item has no comments and no parent.
 type dryReader struct{}
 
-func (dryReader) Comments(context.Context, string, string) ([]string, error) { return nil, nil }
+func (dryReader) Comments(context.Context, string, string) ([]model.ItemComment, error) {
+	return nil, nil
+}
 
 func (dryReader) Parent(context.Context, string, string) (string, error) { return "", nil }
 

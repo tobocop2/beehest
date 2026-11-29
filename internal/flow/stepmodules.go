@@ -97,7 +97,8 @@ const landVersion = 16
 // trackerVersion is the version of the tracker module. Version 2 retires the kind item_assign, which version 1 recorded. item_create takes an assignee.
 // Version 3 adds the item_stop step. Version 4 adds the item_list step.
 // Version 5 adds the foreign field to each row of item_list and withholds the title of a foreign row.
-const trackerVersion = 5
+// Version 6 changes the comments of item_read to rows with text and foreign, adds the foreign field, and withholds the title and body of a foreign item and the text of a foreign comment.
+const trackerVersion = 6
 
 // forgeVersion is the version of the forge module. Version 2 added the pr_state step. Version 3 retires the kind pr_assign, which version 2 recorded.
 // Version 4 retires the kind board_sync, which version 3 recorded. Version 5 adds the push step. Version 6 adds the pr_history step.

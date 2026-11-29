@@ -28,11 +28,31 @@ func TestComments_ReadsEveryPageAndDropsTheMarkerLine(t *testing.T) {
 	t.Parallel()
 
 	run := &proctest.Scripted{}
-	run.Plan(`[[{"body":"first"}],[{"body":"second\n\nbeehest-key: run-1:note"}]]`, "api", "--paginate", "--slurp", "repos/"+ghRepo+"/issues/3/comments")
+	run.Plan(`[[{"body":"first","author_association":"OWNER"}],[{"body":"second\n\nbeehest-key: run-1:note","author_association":"OWNER"}]]`, "api", "--paginate", "--slurp", "repos/"+ghRepo+"/issues/3/comments")
 
 	got, err := readerOver(t, run).Comments(t.Context(), "3")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"first", "second"}, got)
+	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner}}, got)
+}
+
+func TestComments_CarriesTheAssociationOfEachAuthorAndANoneIsForeign(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(`[[{"body":"a","author_association":"CONTRIBUTOR"},{"body":"b","author_association":"MEMBER"},{"body":"c"},{"body":"d","author_association":"OWNER"}]]`,
+		"api", "--paginate", "--slurp", "repos/"+ghRepo+"/issues/3/comments")
+
+	got, err := readerOver(t, run).Comments(t.Context(), "3")
+	require.NoError(t, err)
+
+	foreign := make([]bool, len(got))
+	for i, comment := range got {
+		foreign[i] = comment.Association.Foreign()
+	}
+
+	assert.Equal(t, model.AssociationContributor, got[0].Association)
+	assert.Equal(t, model.Association(""), got[2].Association, "an answer with no author_association gives an empty association")
+	assert.Equal(t, []bool{true, true, true, false}, foreign, "only the owner is not foreign")
 }
 
 func TestStore_ConformsToTheFailedReadRulesOfAReader(t *testing.T) {

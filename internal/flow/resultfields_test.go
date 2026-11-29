@@ -57,7 +57,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"item_list":       keysOf(itemListOutputs(nil, false)),
 		"pr_list":         keysOf(prListOutputs(nil, false)),
 		"run_read":        keysOf(runReadOutputs(nil, 0)),
-		"item_read":       keysOf(readOutputs(false, "", nil, nil, "")),
+		"item_read":       keysOf(readOutputs(nil, false)),
 		"item_status":     keysOf(statusOutputs("", "")),
 		"host_teardown":   keysOf(teardownOutputs(true, "")),
 		"host_up":         keysOf(upOutputs(true, "")),
