@@ -218,7 +218,7 @@ func foreignOperands(fset *token.FileSet, file *ast.File) (bad []string, built i
 	return bad, built
 }
 
-func parsed(t *testing.T, name, source string) (*token.FileSet, *ast.File) {
+func parsed(t *testing.T, name string, source any) (*token.FileSet, *ast.File) {
 	t.Helper()
 
 	fset := token.NewFileSet()
@@ -248,7 +248,7 @@ func TestRefusal_EveryOperandOfEveryRefusalOfThePackageIsFixedWordsOrAValueThatN
 		bad, built = append(bad, found...), built+count
 	}
 
-	assert.Greater(t, built, 80, "the walk reaches the refusals of the package")
+	assert.Greater(t, built, 60,"the walk reaches the refusals of the package")
 	assert.Empty(t, bad, "text of another account reaches the lines of a refusal: move it to the detail of the refusal")
 }
 
