@@ -33,23 +33,23 @@ const someChecks = `[{"id":1,"name":"everywhere"},{"id":2,"name":"release","prot
 func TestProtection_ReadsWhatAMergeIntoTheBranchRequires(t *testing.T) {
 	t.Parallel()
 
+	none := model.Protection{RequiredStatuses: []string{}}
+	pullOnly := model.Protection{PullRequest: true, RequiredStatuses: []string{}}
+	both := model.Protection{PullRequest: true, RequiredStatuses: []string{"everywhere", "main-only"}}
+	nobody := `[{"name":"main","push_access_levels":[{"access_level":0}]}]`
+
 	cases := []struct {
 		name          string
 		needed        bool
 		rules, checks string
 		want          model.Protection
 	}{
-		{"only a merge request pushes, and the checks apply", true, `[{"name":"main","push_access_levels":[{"access_level":0}]}]`, someChecks,
-			model.Protection{PullRequest: true, RequiredStatuses: []string{"everywhere", "main-only"}}},
-		{"a rule with a wildcard", true, `[{"name":"ma*","push_access_levels":[{"access_level":0}]}]`, `[]`,
-			model.Protection{PullRequest: true, RequiredStatuses: []string{}}},
-		{"a developer can push", false, `[{"name":"main","push_access_levels":[{"access_level":30}]}]`, someChecks,
-			model.Protection{RequiredStatuses: []string{}}},
-		{"a mix of levels", false, `[{"name":"main","push_access_levels":[{"access_level":0},{"access_level":40}]}]`, someChecks,
-			model.Protection{RequiredStatuses: []string{}}},
-		{"a rule with no level", false, `[{"name":"main"}]`, someChecks, model.Protection{RequiredStatuses: []string{}}},
-		{"a rule for another branch", false, `[{"name":"release/*","push_access_levels":[{"access_level":0}]}]`, someChecks,
-			model.Protection{RequiredStatuses: []string{}}},
+		{"only a merge request pushes, and the checks apply", true, nobody, someChecks, both},
+		{"a rule with a wildcard", true, `[{"name":"ma*","push_access_levels":[{"access_level":0}]}]`, `[]`, pullOnly},
+		{"a developer can push", false, `[{"name":"main","push_access_levels":[{"access_level":30}]}]`, someChecks, none},
+		{"a mix of levels", false, `[{"name":"main","push_access_levels":[{"access_level":0},{"access_level":40}]}]`, someChecks, none},
+		{"a rule with no level", false, `[{"name":"main"}]`, someChecks, none},
+		{"a rule for another branch", false, `[{"name":"release/*","push_access_levels":[{"access_level":0}]}]`, someChecks, none},
 	}
 
 	for _, tc := range cases {

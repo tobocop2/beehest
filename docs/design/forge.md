@@ -42,9 +42,23 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 |---|---|---|---|
 | commit statuses | statuses API | external status checks | statuses API |
 | native stacks | `gh stack` | not available | not available |
-| security alerts | code scanning | vulnerability findings of the merge request | not available. `security_alerts` refuses the start. |
+| security alerts | code scanning | security report findings of the head pipeline, read by GraphQL | not available. `security_alerts` refuses the start. |
 
-Only the GitHub backend exists. The other columns record the intended mapping.
+The GitHub backend and the GitLab backend exist. The Forgejo and Gitea column records the intended mapping.
+
+## GitLab
+
+The GitLab backend runs `glab api` through the command runner of the engine. It sets `forge = "gitlab"` in the project. The `repo` key is `group/project`, with any subgroups between: `group/sub/project`. The optional key `forge_host` names the host. It defaults to `gitlab.com`.
+
+The role runner sets `GITLAB_TOKEN`, `GITLAB_HOST` and an own, empty `GLAB_CONFIG_DIR` for each call. No other variable of the engine reaches `glab`, so it never reads the login of the owner.
+
+A status is an answer to an external status check. GitLab has no plain commit status that a merge can require. The check must exist: the owner creates it in the project settings, with the context as its name. The adapter answers the check on each open merge request whose head is the commit. The states `success` map to `passed`, `failure` and `error` to `failed`, and `pending` to `pending`. The description is dropped, because a response has none.
+
+External status checks and the security findings of a pipeline need GitLab Ultimate. On a lower tier the probe answers that the ability is missing, and the start refuses. A merge request that GitLab marks as a draft is a draft by its title prefix `Draft: `.
+
+These abilities do not exist on GitLab: native stacks, sync of a round branch, boards, the merge queue, trees. The start refuses a project that needs one.
+
+An approval carries no commit, so a review read from GitLab has an empty commit id. The read of a review of an old head is not detected on GitLab.
 
 ## CI policy of a forge
 

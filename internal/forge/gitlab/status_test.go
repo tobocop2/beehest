@@ -1,17 +1,34 @@
 package gitlab_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const projectRead = "projects/group%2Fsub%2Fproject"
 
-func TestProbe_StatusesAreMissingWhenTheChecksRouteIsNotFound(t *testing.T) {
+func TestPostStatus_NeverPostsAPlainCommitStatus(t *testing.T) {
+	t.Parallel()
+
+	run := answeringRun()
+
+	require.NoError(t, newForge(t, run).PostStatus(t.Context(), statusOf(model.StatusSuccess)))
+	require.NotEmpty(t, run.Calls)
+
+	for _, call := range run.Calls {
+		line := strings.Join(call, " ")
+		assert.NotContains(t, line, "/statuses/", "a plain commit status cannot be required for a merge")
+		assert.NotContains(t, line, "/statuses ", "a plain commit status cannot be required for a merge")
+	}
+}
+
+func TestProbe_CEHasNoExternalStatusChecks(t *testing.T) {
 	t.Parallel()
 
 	run := &fakeGlab{}

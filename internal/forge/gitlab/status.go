@@ -220,6 +220,7 @@ func onlyNoOne(levels []accessLevel) bool {
 }
 
 // requiredChecks lists the names of the external status checks that apply to the branch, once the project makes a merge wait for them.
+// The project setting only_allow_merge_if_all_status_checks_passed says so. With it off the checks only advise, so the list is empty.
 func (f *Forge) requiredChecks(ctx context.Context, name string) ([]string, error) {
 	answer, err := f.getProject(ctx)
 	if err != nil {
