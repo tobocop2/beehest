@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,9 +49,10 @@ func sweepRound(t *testing.T, items string, endChild childEnd, cleanErr error, t
 	}
 
 	if endChild != nil {
+		children := strings.Fields(items)
 		end := endChild(t, rig)
 		rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
-			if request.Item == testItem {
+			if !slices.Contains(children, request.Item) {
 				return nil
 			}
 
@@ -85,6 +87,8 @@ func hostLostAtBuild(*testing.T, *roundRig) func(context.Context, CommandRequest
 // ownerCancels is the end of a child run that the owner cancels at its first request. Only the first request cancels: the round starts the canceled item again, and that run goes on.
 // The request waits until the cancel reaches its context.
 func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequest) error {
+	t.Helper()
+
 	var once atomic.Bool
 
 	return func(ctx context.Context, _ CommandRequest) error {
@@ -92,7 +96,7 @@ func ownerCancels(t *testing.T, rig *roundRig) func(context.Context, CommandRequ
 			return nil
 		}
 
-		assert.NoError(t, dbos.CancelWorkflow(rig.last.ctx, runID(failedChildItem, 1)))
+		require.NoError(t, dbos.CancelWorkflow(rig.last.ctx, runID(failedChildItem, 1)))
 		<-ctx.Done()
 
 		return ctx.Err()
