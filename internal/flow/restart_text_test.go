@@ -271,6 +271,20 @@ func receivedNames(parsed *syntax.File) map[string]bool {
 	return names
 }
 
+func TestRestartText_ACallOfTheSharedHelperThroughALoadAliasGivesTheSharedSentence(t *testing.T) {
+	t.Parallel()
+
+	aliased := "load(\"../workflow/lib/review_fix.star\", steps = \"restart_steps\")\ndef main(item):\n    fail(\"REFUSE: x. %s\" % steps(item))\n"
+	stops := stopTextsOf(t, "alias.star", aliased)
+	require.Len(t, stops, 1)
+	assert.Contains(t, stops[0].text, restartSentence, "a call through a load alias is a call of the shared helper")
+
+	other := "load(\"../workflow/lib/review_fix.star\", steps = \"other_steps\")\ndef main(item):\n    fail(\"REFUSE: x. Run beehest resume. %s\" % steps(item))\n"
+	stops = stopTextsOf(t, "other.star", other)
+	require.Len(t, stops, 1)
+	assert.NotContains(t, stops[0].text, restartSentence, "a load alias of another function is not the shared helper")
+}
+
 func TestRestartText_AStopTextInASourceFileIsReadFromTheSyntaxTreeNotFromItsLines(t *testing.T) {
 	t.Parallel()
 
