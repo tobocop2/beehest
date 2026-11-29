@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -244,6 +245,21 @@ func TestFirstOf_ATurnThatEndsWithNoEventReadsTheRunsAgain(t *testing.T) {
 	assert.Contains(t, h.commands.ranBy(testItem)[0], "after run 2")
 }
 
+// stepNamesThroughClient lists the recorded step names of a run through a client, which recovers no run.
+func stepNamesThroughClient(t *testing.T, client *Client, id string) []string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(client.flow, id)
+	require.NoError(t, err)
+
+	names := make([]string, len(steps))
+	for i, s := range steps {
+		names[i] = s.StepName
+	}
+
+	return names
+}
+
 // looksOf counts the recorded reads of the first_of step of the test run.
 func looksOf(t *testing.T, engine *Engine, step string) int {
 	t.Helper()
@@ -254,10 +270,63 @@ func looksOf(t *testing.T, engine *Engine, step string) int {
 func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *testing.T) {
 	t.Parallel()
 
-	var skew atomic.Int64
+	var (
+		skew     atomic.Int64
+		first    atomic.Pointer[Engine]
+		released atomic.Bool
+		reached  sync.Once
 
+		readErrors atomic.Int64
+	)
+
+	atLook, hold := make(chan struct{}), make(chan struct{})
+	deadline := "first_of:fan#1" + deadlineSuffix
+	letGo := sync.OnceFunc(func() {
+		released.Store(true)
+		close(hold)
+	})
+
+	t.Cleanup(letGo)
+
+	// The first engine stops at a point that the test controls: the first reading after the deadline is recorded is the one inside the first look, which has not recorded yet.
+	// The hook holds that reading, so the first engine records no look and no wait on the real clock, and the resumed call has no wait to serve.
 	h := newHarness(t)
-	h.reading = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	h.reading = func() time.Time {
+		now := time.Now().Add(time.Duration(skew.Load()))
+
+		engine := first.Load()
+		if engine == nil || released.Load() {
+			return now
+		}
+
+		// A failed read of the step list is not a fact about the run: the reading waits for a list that it can read, so the hold never skips the look because the store was busy.
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+		for ; err != nil && engine.ctx.Err() == nil; steps, err = dbos.GetWorkflowSteps(engine.ctx, testRun) {
+			readErrors.Add(1)
+			time.Sleep(time.Millisecond)
+		}
+
+		if err != nil {
+			return now
+		}
+
+		recorded := false
+
+		for _, step := range steps {
+			recorded = recorded || step.StepName == deadline
+		}
+
+		if !recorded {
+			return now
+		}
+
+		reached.Do(func() {
+			close(atLook)
+			<-hold
+		})
+
+		return now
+	}
 
 	release := holdItems(h, "21", "22", "23")
 
@@ -266,18 +335,35 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	file := writeFlow(t, firstFile(`first_of(runs = runs, timeout = "1h", name = "fan")`))
 
 	stopCtx, stop := context.WithCancel(t.Context())
-	first, err := NewEngine(stopCtx, h.opts, h.deps())
+	firstEngine, err := NewEngine(stopCtx, h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, first.Launch())
 
-	_ = startRun(t, first, file)
-	deadline := "first_of:fan#1" + deadlineSuffix
+	first.Store(firstEngine)
+	require.NoError(t, firstEngine.Launch())
 
-	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return slices.Contains(stepNamesOf(t, first, testRun), deadline) }))
+	_ = startRun(t, firstEngine, file)
+
+	waitOn(t, waiting[struct{}]{what: "the first engine to reach its first look", ch: atLook})
 	stop()
-	require.NoError(t, first.Shutdown())
 
-	// The clock of the second run reads two hours later. The recorded deadline, one hour after the first call began, has passed, so the call returns the timer.
+	// The shutdown cancels the context of the run. The test releases the hold only after that, so the look step ends with a cancelled context and records nothing.
+	shutdown := make(chan error, 1)
+
+	go func() { shutdown <- firstEngine.Shutdown() }()
+
+	waitOn(t, waiting[struct{}]{what: "the shutdown to cancel the first run", ch: firstEngine.ctx.Done()})
+	letGo()
+	require.NoError(t, receive(t, shutdown))
+
+	// The next engine recovers the run that the shutdown left pending, so the list is read through a client, before that engine exists.
+	// The look that the stop cancelled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
+	stopped := stepNamesThroughClient(t, h.client(t, testVersion), testRun)
+	assert.Contains(t, stopped, deadline, "the first engine recorded the deadline of the call")
+	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool {
+		return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == "DBOS.sleep"
+	}), "the first engine stopped before the first look: %v (failed reads of the step list: %d)", stopped, readErrors.Load())
+
+	// The clock of the second run reads two hours later, from the first reading of the recovered run. The recorded deadline, one hour after the first call began, has passed, so the call returns the timer.
 	// A call that made a new deadline would make it three hours after the first call began, and would wait on.
 	skew.Store(int64(2 * time.Hour))
 
