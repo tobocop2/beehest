@@ -255,23 +255,32 @@ func TestCreatePR_AFailureAtAnyStepIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "holds no number")
 }
 
-func TestCanWriteCI_IsUnknownWhenTheTokenWorks(t *testing.T) {
+func TestCanWriteCI_ActionsOnIsYesAndActionsOffIsNo(t *testing.T) {
 	t.Parallel()
 
-	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/user": ok(`{"login": "writer"}`)})
+	for body, want := range map[string]model.CIWrite{`{"has_actions": true}`: model.CIWriteYes, `{"has_actions": false}`: model.CIWriteNo} {
+		inst, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/repos/owner/name": ok(body)})
 
-	got, err := f.CanWriteCI(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, model.CIWriteUnknown, got)
+		got, err := f.CanWriteCI(t.Context())
+		require.NoError(t, err, body)
+		assert.Equal(t, want, got, body)
+		assert.Equal(t, "token "+testToken, inst.last(t).auth, "the writer token reads the switch")
+	}
 }
 
-func TestCanWriteCI_ABadTokenIsAnError(t *testing.T) {
+func TestCanWriteCI_AnAnswerWithNoSwitchOrABadTokenIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/user": answer(http.StatusUnauthorized, `{"message": "bad"}`)})
+	_, f := serve(t, map[string]http.HandlerFunc{"GET /api/v1/repos/owner/name": ok(`{"default_branch": "main"}`)})
 
-	_, err := f.CanWriteCI(t.Context())
-	require.Error(t, err)
+	got, err := f.CanWriteCI(t.Context())
+	require.ErrorContains(t, err, "no has_actions field")
+	assert.Equal(t, model.CIWriteUnknown, got)
+
+	_, f = serve(t, map[string]http.HandlerFunc{"GET /api/v1/repos/owner/name": answer(http.StatusUnauthorized, `{"message": "bad"}`)})
+
+	_, err = f.CanWriteCI(t.Context())
+	require.ErrorContains(t, err, "answered 401")
 }
 
 func TestIssueAssignees_OfThisRepositoryOrAnother(t *testing.T) {

@@ -41,7 +41,7 @@ func fakeFixture() forgetest.Fixture {
 	fx := forgetest.Fake()
 	fx.Label = fx.Hold
 	fx.Run = runLinkOfFake
-	fx.CIWrite = model.CIWriteUnknown
+	fx.CIWrite = model.CIWriteYes
 	fx.Reviewed = []string{fx.Author}
 	fx.Closing = model.ClosingRefs{
 		BaseBranch: fx.Base, DefaultBranch: fx.DefaultBranch,
@@ -100,7 +100,7 @@ func fakeRoutes() map[string]http.HandlerFunc {
 	routes[get+"issues/7/comments"] = jsonOf([]obj{{"user": obj{"login": forgetest.SevenAssignee}, "body": forgetest.SevenComment}})
 	routes[get+"issues"] = jsonOf([]obj{{"number": forgetest.Seven}})
 	routes[get+"issues/{number}"] = issueHandler
-	routes["GET /api/v1/repos/owner/name"] = jsonOf(obj{"default_branch": forgetest.DefaultBranch})
+	routes["GET /api/v1/repos/owner/name"] = jsonOf(obj{"default_branch": forgetest.DefaultBranch, "has_actions": true})
 	routes[get+"branches/"+forgetest.SevenBranch] = jsonOf(obj{"commit": obj{"id": testTip}})
 	routes[get+"branches/"+forgetest.GoneBranch] = answer(http.StatusNotFound, `{"message": "no such branch"}`)
 	routes[get+"commits/"+testTip+"/status"] = jsonOf(obj{"statuses": []obj{{"context": forgetest.SevenCheck, "status": "success"}}})

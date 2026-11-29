@@ -246,7 +246,7 @@ func seed(t *testing.T) *world {
 		State: "OPEN", Base: "main", Branch: "feature", Tip: tip, Draft: true, Hold: "hold", Issue: issue, ClosedIssue: closed,
 		Commits: 2, Files: 3, Comment: forgetest.SevenComment, Inline: forgetest.SevenInline, Check: "build", Run: in.address + "/" + w.repo + "/actions/runs/1",
 		DefaultBranch: "main", GoneBranch: "gone", NewBranch: "next", SearchUser: liveWriter, SearchSince: "2020-01-01",
-		NoClosing: w.plain, Open: w.openPulls(t), EmptyBase: "empty", CIWrite: model.CIWriteUnknown,
+		NoClosing: w.plain, Open: w.openPulls(t), EmptyBase: "empty", CIWrite: model.CIWriteNo,
 		Reviewed: []string{liveReviewer}, Approver: liveReviewer,
 	}
 	w.fx.Closing = model.ClosingRefs{BaseBranch: "main", DefaultBranch: "main", Issues: []int{issue}, Elsewhere: []model.IssueRef{}}

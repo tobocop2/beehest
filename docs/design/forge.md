@@ -60,7 +60,7 @@ The project names the instance in a block:
 forgejo(url = "https://git.example")
 ```
 
-The address is an `https` address with no path. The token is the `writer` credential of the project. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
+The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
 
 The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry and trees. It lacks security alerts, native stacks, syncing a branch, project boards, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
 
@@ -69,7 +69,7 @@ How the backend fills the gaps of the instance:
 - A draft is a title that starts with `WIP:` or `[WIP]`, in any letter case. `SetDraft` adds or takes off the prefix `WIP: `.
 - A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
 - The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
-- The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the hash that `git hash-object -t tree` makes of the top entries of the commit, so it equals the tree id that a gate computes with git. The host needs `git`.
+- The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the id that `git mktree --missing` gives the top entries of the commit, in a new bare repository that the backend removes after, so it equals the tree id that a gate computes with git. The host needs `git`.
 - A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
 - The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.
 - The instance names the rule of a protected branch only to an admin of the repository. A read with another token is an error, not a guess.
@@ -77,12 +77,12 @@ How the backend fills the gaps of the instance:
 - A list that reaches 100 pages is an error. The backend never cuts a list.
 - A merge at a given head sends `head_commit_id`. The instance refuses a moved head and merges nothing.
 - A queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge. So the backend does not claim queued merges. The live test `TestLive_QueuedMergeIgnoresThePin` is the evidence, and it fails the day the instance checks the pin.
-- `CanWriteCI` answers `unknown`, because a Forgejo token has no scope for the files of CI. A project with `ci_locked` on the writer starts. A project without it refuses.
+- A Forgejo token has no permission for the files of CI: a token that can push can change a workflow file. So `CanWriteCI` answers from the `has_actions` field of the repository. Actions on is `yes`, and the start refuses whatever `ci_locked` says. Actions off is `no`, and the engine starts. An answer with no `has_actions` field is an error, and the start refuses.
 - A pull request that the instance prints with no draft flag, no label list or no assignee list is an `IncompletePull`, as on GitHub.
 
 The CI files are the folders `.forgejo/workflows/`, `.gitea/workflows/` and `.github/workflows/`. The backend has no command that gives a token the scope to change them.
 
-The live tests run against a real instance. They have the build tag `forgejolive` and the gate does not compile them. The script `acceptance/1061.sh` of the round starts the instance and runs them. The Actions of that instance are off, so the live suite cannot seed a run. The live suite answers the read of the start of a check itself, and the unit layer covers that read.
+The live tests run against a real instance. They have the build tag `forgejolive` and the gate does not compile them. The script `acceptance/1061.sh` of the round starts the instance and runs them. The Actions of that instance are off, so `CanWriteCI` answers `no` there and the live suite cannot seed a run. The live suite answers the read of the start of a check itself, and the unit layer covers that read.
 
 ## CI policy of a forge
 

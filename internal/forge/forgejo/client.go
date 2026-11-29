@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,6 +34,10 @@ const (
 	maxDetail = 200
 	// requestTimeout is the time that one request takes at most when the caller gives no client.
 	requestTimeout = 30 * time.Second
+	// maxRedirects is the most redirects that one request follows, the limit of the default client of Go.
+	maxRedirects = 10
+	// httpsPort is the port of an https address that names none.
+	httpsPort = "443"
 )
 
 // The methods of the calls. Only this file imports net/http, so a change of transport touches this file alone.
@@ -53,7 +58,7 @@ type Forge struct {
 }
 
 // New returns the forge of repo, written owner/name, on the instance at address. The address is an https address with no path.
-// The token is the one credential of every call. A nil client gets a client with a timeout.
+// The token is the one credential of every call. A nil client gets a client with a timeout. A redirect is followed only to https on the same host and port.
 func New(address, repo, token string, client *http.Client) (*Forge, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || strings.Trim(parsed.Path, "/") != "" || parsed.RawQuery != "" || parsed.User != nil {
@@ -69,11 +74,44 @@ func New(address, repo, token string, client *http.Client) (*Forge, error) {
 		return nil, forge.Refuse("The forgejo forge needs a token.")
 	}
 
-	if client == nil {
-		client = &http.Client{Timeout: requestTimeout}
+	return &Forge{repo: repo, owner: owner, name: name, root: "https://" + parsed.Host, token: token, client: guarded(client, origin(parsed))}, nil
+}
+
+// guarded returns a copy of client, or a client with a timeout when client is nil, whose redirects stay on home. The client of the caller is not changed.
+func guarded(client *http.Client, home string) *http.Client {
+	made := http.Client{Timeout: requestTimeout}
+	if client != nil {
+		made = *client
 	}
 
-	return &Forge{repo: repo, owner: owner, name: name, root: "https://" + parsed.Host, token: token, client: client}, nil
+	made.CheckRedirect = stayOn(home)
+
+	return &made
+}
+
+// origin is the host and port of an https address, with the default port when the address names none.
+func origin(address *url.URL) string {
+	port := address.Port()
+	if port == "" {
+		port = httpsPort
+	}
+
+	return net.JoinHostPort(strings.ToLower(address.Hostname()), port)
+}
+
+// stayOn returns the redirect policy of the forge: it follows a redirect only to https on the host and port home, so the token never leaves the instance.
+func stayOn(home string) func(*http.Request, []*http.Request) error {
+	return func(next *http.Request, via []*http.Request) error {
+		if next.URL.Scheme != "https" || origin(next.URL) != home {
+			return forge.Refuse("the instance sent a redirect to %s://%s, which is not https on %s, so the token is not sent there", next.URL.Scheme, next.URL.Host, home)
+		}
+
+		if len(via) >= maxRedirects {
+			return forge.Refuse("the instance sent more than %d redirects", maxRedirects)
+		}
+
+		return nil
+	}
 }
 
 // CloneURL is the HTTPS address of the repository.

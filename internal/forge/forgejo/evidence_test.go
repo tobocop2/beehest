@@ -2,6 +2,7 @@ package forgejo
 
 import (
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -114,7 +115,7 @@ func TestCommitTree_ATreeWithNoEntryHasTheEmptyTreeId(t *testing.T) {
 	assert.Equal(t, "4b825dc642cb6eb9a060e54bf8d69288fbee4904", tree)
 }
 
-func TestCommitTree_RefusesAShortCommitABadEntryAFailedReadAndAFailedHash(t *testing.T) {
+func TestCommitTree_RefusesAShortCommitABadEntryAFailedReadAndAFailedGit(t *testing.T) {
 	t.Parallel()
 
 	inst, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "git/trees/" + testTip: ok(`{"tree": [{"path": "a", "mode": "100644", "type": "blob", "sha": "not-an-id"}]}`)})
@@ -124,7 +125,7 @@ func TestCommitTree_RefusesAShortCommitABadEntryAFailedReadAndAFailedHash(t *tes
 	assert.Empty(t, inst.requests())
 
 	_, err = f.CommitTree(t.Context(), testTip)
-	require.ErrorContains(t, err, "not an object id")
+	require.ErrorContains(t, err, "cannot make the tree id of commit "+testTip, "git refuses an entry whose id is no object id")
 
 	_, err = f.CommitTree(t.Context(), testOther)
 	require.ErrorContains(t, err, "cannot read the tree "+testOther)
@@ -186,4 +187,18 @@ func TestTreeBlobs_RefusesAShortTreeAndAFailedRead(t *testing.T) {
 
 	_, err = f.TreeBlobs(t.Context(), testTip)
 	require.ErrorContains(t, err, "cannot read the tree "+testTip)
+}
+
+func TestCommitTree_NoTemporaryFolderOrNoGitIsAnError(t *testing.T) {
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "git/trees/" + testTip: ok(topEntries)})
+
+	t.Setenv("PATH", t.TempDir())
+
+	_, err := f.CommitTree(t.Context(), testTip)
+	require.ErrorContains(t, err, "git init gave exit code", "no git on the PATH")
+
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+
+	_, err = f.CommitTree(t.Context(), testTip)
+	require.ErrorContains(t, err, "cannot make the tree id of commit "+testTip, "no temporary folder")
 }

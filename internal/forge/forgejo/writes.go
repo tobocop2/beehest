@@ -219,13 +219,22 @@ func (f *Forge) openPull(ctx context.Context, body newPullBody) (int, error) {
 	return made.Number, nil
 }
 
-// CanWriteCI reads the account of the token to prove that the token works, then answers unknown: a token has no scope for the files of CI.
+// CanWriteCI answers from the Actions switch of the repository: yes when Actions are on and no when they are off. An answer with no switch is an error.
 func (f *Forge) CanWriteCI(ctx context.Context) (model.CIWrite, error) {
-	if _, err := f.Login(ctx); err != nil {
+	repo, err := f.readRepo(ctx)
+	if err != nil {
 		return model.CIWriteUnknown, err
 	}
 
-	return model.CIWriteUnknown, nil
+	if repo.HasActions == nil {
+		return model.CIWriteUnknown, forge.Refuse("cannot read whether the Actions of %s are on: the answer holds no has_actions field", f.repo)
+	}
+
+	if *repo.HasActions {
+		return model.CIWriteYes, nil
+	}
+
+	return model.CIWriteNo, nil
 }
 
 // assigneesRead is the answer of the read of an issue that names its author and assignees.

@@ -2,63 +2,60 @@ package forgejo
 
 import (
 	"context"
-	"encoding/hex"
+	"errors"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
-// rawIDLength is the length of an object id in the tree object of git, in bytes.
-const rawIDLength = 20
+// nul ends each entry of the listing that git mktree reads with -z.
+const nul = "\x00"
 
-// order is the key that git sorts the entries of a tree by: the name, and a folder sorts as if its name ended in a slash.
-func (e treeEntry) order() string {
-	if e.Type == treeKind {
-		return e.Path + "/"
+// treeListing is the entries in the format of git ls-tree -z, which git mktree reads: mode, type, id, a tab and the name, each entry ended by a zero byte.
+func treeListing(entries []treeEntry) string {
+	var listing strings.Builder
+
+	for _, entry := range entries {
+		listing.WriteString(entry.Mode + " " + entry.Type + " " + entry.SHA + "\t" + entry.Path + nul)
 	}
 
-	return e.Path
+	return listing.String()
 }
 
-// treeBody is the body of the tree object of git for the entries of one folder: for each entry in git order, its mode with no leading zero, a space,
-// its name, a zero byte and its raw object id.
-func treeBody(entries []treeEntry) (string, error) {
-	sorted := slices.Clone(entries)
-	slices.SortFunc(sorted, func(a, b treeEntry) int { return strings.Compare(a.order(), b.order()) })
-
-	var body strings.Builder
-
-	for _, entry := range sorted {
-		raw, err := hex.DecodeString(entry.SHA)
-		if err != nil || len(raw) != rawIDLength {
-			return "", forge.Refuse("cannot read a tree: the entry %q has the id %q, which is not an object id", entry.Path, entry.SHA)
-		}
-
-		body.WriteString(strings.TrimLeft(entry.Mode, "0") + " " + entry.Path + "\x00" + string(raw))
-	}
-
-	return body.String(), nil
-}
-
-// hashTree returns the id that git gives the tree of the commit whose top entries are entries. Git itself hashes the body, so the id is the one that git makes.
+// hashTree returns the id that git gives the tree of the commit whose top entries are entries. Git mktree writes the tree in a new bare repository,
+// which is removed after.
 func hashTree(ctx context.Context, commit string, entries []treeEntry) (string, error) {
-	body, err := treeBody(entries)
+	dir, err := os.MkdirTemp("", "beehest-tree-")
 	if err != nil {
+		return "", forge.Refusal("cannot make the tree id of commit "+commit, err)
+	}
+
+	id, err := makeTree(ctx, dir, commit, entries)
+
+	return id, errors.Join(err, os.RemoveAll(dir))
+}
+
+// makeTree makes the bare repository dir and writes the tree of entries in it with git mktree. The objects that the entries name need not exist.
+func makeTree(ctx context.Context, dir, commit string, entries []treeEntry) (string, error) {
+	if _, err := gitIn(ctx, dir, "", commit, "init", "--quiet", "--bare", "--object-format=sha1"); err != nil {
 		return "", err
 	}
 
-	runner := gitexec.New(os.TempDir(), 0)
-	runner.Stdin = body
+	return gitIn(ctx, dir, treeListing(entries), commit, "mktree", "--missing", "-z")
+}
 
-	result := runner.Run(ctx, []string{"hash-object", "-t", treeKind, "--stdin"})
-	id := strings.TrimSpace(result.Stdout)
+// gitIn runs git in the repository dir, which it names to git, so no repository above dir is read. It returns the trimmed output.
+func gitIn(ctx context.Context, dir, stdin, commit string, args ...string) (string, error) {
+	runner := gitexec.New(dir, 0)
+	runner.Env = []string{"GIT_DIR=" + dir}
+	runner.Stdin = stdin
 
-	if result.SetupErr != nil || result.ExitCode != 0 || !isID(id) {
-		return "", forge.Refuse("cannot make the tree id of commit %s: git hash-object gave exit code %d and %q. %s", commit, result.ExitCode, id, strings.TrimSpace(result.Stderr))
+	result := runner.Run(ctx, args)
+	if result.SetupErr != nil || result.ExitCode != 0 {
+		return "", forge.Refuse("cannot make the tree id of commit %s: git %s gave exit code %d. %s", commit, args[0], result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
 
-	return id, nil
+	return strings.TrimSpace(result.Stdout), nil
 }

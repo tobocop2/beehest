@@ -57,12 +57,21 @@ func (f *Forge) Login(ctx context.Context) (string, error) {
 // repoRead is the answer of the repository read.
 type repoRead struct {
 	DefaultBranch string `json:"default_branch"`
+	HasActions    *bool  `json:"has_actions"`
+}
+
+// readRepo reads the repository.
+func (f *Forge) readRepo(ctx context.Context) (repoRead, error) {
+	var repo repoRead
+	err := getJSON(ctx, f, strings.TrimSuffix(f.repoPath(""), "/"), nil, "the repository "+f.repo, &repo)
+
+	return repo, err
 }
 
 // DefaultBranch returns the name of the default branch of the repository.
 func (f *Forge) DefaultBranch(ctx context.Context) (string, error) {
-	var repo repoRead
-	if err := getJSON(ctx, f, strings.TrimSuffix(f.repoPath(""), "/"), nil, "the repository "+f.repo, &repo); err != nil {
+	repo, err := f.readRepo(ctx)
+	if err != nil {
 		return "", err
 	}
 

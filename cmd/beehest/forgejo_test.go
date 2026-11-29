@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -78,24 +81,42 @@ func TestStart_ForgejoWithSecurityAlertsRefuses(t *testing.T) {
 	require.ErrorContains(t, err, "security alerts")
 }
 
-func TestStart_ForgejoCILockedRefusesAsUnknown(t *testing.T) {
+func TestStart_ForgejoActionsOnRefusesWhateverCILockedSaysAndActionsOffStarts(t *testing.T) {
 	t.Parallel()
 
-	for _, locked := range []bool{false, true} {
-		roles, cfg, opts := withForge(t, locked, ciForge{answer: model.CIWriteUnknown}, nil)
-		project := cfg.Projects["p"]
-		project.Forge = forgejo.Name
-		cfg.Projects["p"] = project
+	for _, actions := range []bool{true, false} {
+		instance := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/repos/o/r" {
+				http.NotFound(w, r)
 
-		err := roles.start(t.Context(), cfg, opts)
+				return
+			}
 
-		if locked {
-			require.NoError(t, err, "the owner states that the token cannot change CI")
+			w.Header().Set("Content-Type", "application/json")
+			_, err := fmt.Fprintf(w, `{"default_branch": "main", "has_actions": %t}`, actions)
+			assert.NoError(t, err)
+		}))
+		t.Cleanup(instance.Close)
 
-			continue
+		built, err := forgejo.New(instance.URL, "o/r", "tok", instance.Client())
+		require.NoError(t, err)
+
+		for _, locked := range []bool{false, true} {
+			roles, cfg, opts := withForge(t, locked, built, nil)
+			project := cfg.Projects["p"]
+			project.Forge = forgejo.Name
+			cfg.Projects["p"] = project
+
+			err := roles.start(t.Context(), cfg, opts)
+
+			if actions {
+				require.ErrorIs(t, err, credential.ErrCIWritable, "actions on, ci_locked %t", locked)
+
+				continue
+			}
+
+			require.NoError(t, err, "actions off, ci_locked %t", locked)
 		}
-
-		require.ErrorIs(t, err, credential.ErrCIUnstated, "the forge answers unknown, so the start refuses")
 	}
 }
 

@@ -115,6 +115,7 @@ An unsandboxed `command` step that is left is a limit. Until the sandbox covers 
 The CI of a head runs with the workflow files of that head. A workflow that an agent wrote could ask for `statuses: write` and post `beehest/review` itself. Two rules stop that.
 
 - The `writer` token has no Workflows permission. GitHub refuses a push that creates or updates a workflow file with such a token. The forge enforces this, not beehest.
+- On Forgejo and Gitea, a token has no Workflows permission, so any token that can push can change a workflow file. There the lock is the Actions switch of the repository: with Actions off, the instance runs no workflow. Turn Actions off in the settings of the repository. `ci_locked` changes nothing there.
 - `ci.yaml` has `permissions: contents: read`, so the code that `check` and `test` run cannot post a status.
 
 A lane that must change a workflow file is held for the owner. The owner lands that change by hand. In a project with `credentials`, `merge` refuses a pull request that changes `.github/workflows/` with exit code 3 and reads nothing from the forge.
@@ -122,10 +123,12 @@ A lane that must change a workflow file is held for the owner. The owner lands t
 At start, for each project with a `writer`, the engine asks the forge adapter, as the writer, whether the token can change CI files. The check runs once for `run`, `serve` and the owner command, before any step. A read that fails refuses the start. A project with no forge has no one to ask, so its answer is `unknown`. The answers:
 
 - `no`: the engine starts.
-- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`.
-- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
+- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`. On Forgejo, a repository with Actions on gives `yes`.
+- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token on GitHub gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
 
 On GitHub the answer is the `scopes` field of the active account on github.com in `gh auth status --active --hostname github.com --json hosts`. The engine reads the JSON only, never the text. Scopes that hold `workflow`, in any case, are `yes`, and scopes without it are `no`. GitHub shows scopes only for a classic or an OAuth token, so an account with no scopes is `unknown`. These answers are a read that failed: a failed exit, JSON that the engine cannot read, no active account on github.com, and a login that GitHub did not accept. A gh older than the `--json` flag of `auth status` fails the read. Use gh 2.101 or newer.
+
+On Forgejo and Gitea the answer is the `has_actions` field of the repository read, `GET /api/v1/repos/{owner}/{repo}`, as the writer. `true` is `yes` and `false` is `no`. An answer with no `has_actions` field is a read that failed. The engine reads the switch at each start. If the owner turns Actions on while the engine runs, the lock is off until the next start, which refuses.
 
 ## The forge enforces the merge
 
@@ -179,7 +182,7 @@ Each adapter maps these methods to its forge. A forge that cannot do one returns
 | Post a review | `POST pulls/{n}/reviews` with `commit_id` | approve at the head SHA | `POST pulls/{n}/reviews` with `commit_id` |
 | Read the protection | rules for the branch | approval rules and status checks | branch protection |
 | Login | `gh api user` | `GET /user` | `GET /user` |
-| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `unknown` |
+| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `yes` when the Actions of the repository are on, `no` when they are off |
 | Merge at a given head | `--match-head-commit` | merge with the head SHA | `POST pulls/{n}/merge` with `head_commit_id`. A moved head gives 409 and merges nothing. |
 | Queued merge | merge queue | merge train | not available |
 
