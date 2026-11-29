@@ -101,7 +101,7 @@ func TestKept_AListOfTheKeptFoldersThatFailsEndsTheRunBeforeItsWorkflowFileRuns(
 func TestKept_TheFolderIsShownOnlyFromTheBodyOfAStep(t *testing.T) {
 	t.Parallel()
 
-	engine := &Engine{deps: Deps{Kept: &fakeKept{lists: [][]string{{"/kept/1"}}}}}
+	engine := &Engine{deps: Deps{KeptTrees: &fakeKept{lists: [][]string{{"/kept/1"}}}}}
 
 	err := engine.showKept(context.Background(), ItemInput{Item: testRound}, nil)
 

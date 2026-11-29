@@ -251,11 +251,11 @@ func (e *Engine) ensureTree(ctx context.Context, in ItemInput) (string, error) {
 
 // kept lists the folders that hold the worktrees that earlier attempts of the item moved away. A build that keeps none lists none.
 func (e *Engine) kept(ctx context.Context, in ItemInput) ([]string, error) {
-	if e.deps.Kept == nil {
+	if e.deps.KeptTrees == nil {
 		return nil, nil
 	}
 
-	return e.deps.Kept.Kept(ctx, in.Project, in.Item)
+	return e.deps.KeptTrees.Kept(ctx, in.Project, in.Item)
 }
 
 // showKept sets the event that names the folder that this attempt moved the worktree of the item to: the one that before does not list. It sets none when

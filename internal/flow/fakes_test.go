@@ -818,7 +818,7 @@ func (h *harness) deps() Deps {
 	}
 
 	if h.kept != nil {
-		deps.Kept = h.kept
+		deps.KeptTrees = h.kept
 	}
 
 	deps.Repository = h.repository
