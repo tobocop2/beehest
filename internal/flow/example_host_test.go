@@ -54,7 +54,8 @@ type fakeHosts struct {
 	asked    []string
 	clusters []string // the host that each teardown named
 	ups      []string
-	live     bool // the host was up before the run, so Up starts nothing
+	live     bool   // the host was up before the run, so Up starts nothing
+	chosen   string // the cluster that Up reports as chosen, as a real host_up reports the declared cluster
 }
 
 func (*fakeHosts) Sized(string, string) (bool, error) { return false, nil }
@@ -69,7 +70,7 @@ func (f *fakeHosts) Up(_ context.Context, project, _ string, _ func(string) (int
 
 	f.ups = append(f.ups, project)
 
-	return !f.live, "", nil
+	return !f.live, f.chosen, nil
 }
 
 func (f *fakeHosts) Teardown(ctx context.Context, project, cluster string) error {
