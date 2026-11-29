@@ -503,9 +503,13 @@ func (s shelfTracker) Item(_ context.Context, id string) (map[string]string, err
 	return map[string]string{"id": id, "title": "t", "body": "b"}, nil
 }
 
-func (s shelfTracker) ItemList(context.Context, string) ([]model.Item, error) {
+func (s shelfTracker) ItemList(_ context.Context, label string) ([]model.Item, error) {
 	if s.down {
 		return nil, errDown
+	}
+
+	if label != "" {
+		return nil, nil
 	}
 
 	return []model.Item{{ID: s.serves}}, nil

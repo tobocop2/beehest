@@ -22,7 +22,12 @@ func jiraTracker(roles *writers) trackerAdapter {
 	return trackerAdapter{
 		registration: registration{Entry: config.Entry{Block: blockOf(jira.Block())}},
 		build: func(_ context.Context, project model.Project) (store.Tracker, error) {
-			return newJira(roles, project)
+			built, err := newJira(roles, project)
+			if err != nil {
+				return nil, err
+			}
+
+			return built, nil
 		},
 		check: func(_ context.Context, project model.Project) error { return checkJira(project) },
 	}
@@ -46,7 +51,8 @@ func checkJira(project model.Project) error {
 	return nil
 }
 
-func newJira(roles *writers, project model.Project) (store.Tracker, error) {
+// newJira builds the Jira store of a project from its block and the tracker token that the engine loaded at start.
+func newJira(roles *writers, project model.Project) (*jira.Store, error) {
 	set, err := jira.ParseBlock(project.Blocks[jira.BlockName])
 	if err != nil {
 		return nil, fmt.Errorf("project %s: %w", project.Name, err)
@@ -57,34 +63,14 @@ func newJira(roles *writers, project model.Project) (store.Tracker, error) {
 		return nil, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
 	}
 
-	tracker, err := jira.New(set, token)
-	if err != nil {
-		return nil, err
-	}
-
-	return tracker, nil
+	return jira.New(set, token)
 }
 
 // loadTrackerTokens reads the tracker credential of each project that declares one and runs the start probe on the tokens. A config with none leaves the tokens empty.
 func (w *writers) loadTrackerTokens(ctx context.Context, cfg config.Config, opts flow.Options) error {
-	found := map[string]string{}
-
-	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
-		declared, held := cfg.Projects[name].Credentials[model.RoleTracker]
-		if !held {
-			continue
-		}
-
-		token, err := credential.Load(ctx, declared, opts.Env)
-		if err != nil {
-			return fmt.Errorf("project %s: the tracker credential: %w", name, err)
-		}
-
-		found[name] = token
-	}
-
-	if len(found) == 0 {
-		return nil
+	found, err := readTrackerTokens(ctx, cfg, opts.Env)
+	if err != nil || len(found) == 0 {
+		return err
 	}
 
 	if err := probe(nil, opts.Env, slices.Collect(maps.Values(found))...); err != nil {
@@ -94,6 +80,27 @@ func (w *writers) loadTrackerTokens(ctx context.Context, cfg config.Config, opts
 	w.trackers = found
 
 	return nil
+}
+
+// readTrackerTokens returns the tracker token of each project that declares the tracker credential, by project name.
+func readTrackerTokens(ctx context.Context, cfg config.Config, env map[string]string) (map[string]string, error) {
+	found := map[string]string{}
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		declared, held := cfg.Projects[name].Credentials[model.RoleTracker]
+		if !held {
+			continue
+		}
+
+		token, err := credential.Load(ctx, declared, env)
+		if err != nil {
+			return nil, fmt.Errorf("project %s: the tracker credential: %w", name, err)
+		}
+
+		found[name] = token
+	}
+
+	return found, nil
 }
 
 // trackerToken returns the tracker token of a project. A nil writers holds none.

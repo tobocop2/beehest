@@ -89,8 +89,7 @@ func TestErrors_TheDetailOfAnAnswerIsCut(t *testing.T) {
 	fake.Fault = &jiratest.Fault{Status: http.StatusBadGateway}
 
 	_, err = built.Item(t.Context(), item)
-	require.ErrorContains(t, err, "answered 502")
-	assert.NotContains(t, err.Error(), ": ", "an answer with no text adds no detail")
+	assert.True(t, strings.HasSuffix(err.Error(), "answered 502"), "an answer with no text adds no detail: %v", err)
 }
 
 func TestErrors_A429NamesTheRetryAfterWait(t *testing.T) {

@@ -51,7 +51,7 @@ func (s *Store) keyed(ctx context.Context, key string) (string, error) {
 
 // file creates the issue and returns its key.
 func (s *Store) file(ctx context.Context, key string, item store.NewItem) (string, error) {
-	created, err := fetch[issue](ctx, s, request{method: "POST", path: "/issue", body: s.newIssue(key, item)})
+	created, err := fetch[issue](ctx, s, post("/issue", s.newIssue(key, item)))
 	if err != nil {
 		return "", err
 	}
@@ -59,18 +59,11 @@ func (s *Store) file(ctx context.Context, key string, item store.NewItem) (strin
 	return created.Key, s.checkKey(created.Key)
 }
 
-// newIssue is the body that files the item. The severity and the operator mark are labels, as on GitHub. A parent is the key of the issue, and an assignee is an account id.
+// newIssue is the body that files the item. A parent is the key of the issue, and an assignee is an account id.
 func (s *Store) newIssue(key string, item store.NewItem) newIssue {
 	fields := newFields{
 		Project: keyRef{Key: s.set.Project}, Summary: item.Title, Description: store.WithMarker(item.Body, key), IssueType: nameRef{Name: s.set.IssueType},
-	}
-
-	if item.Severity != "" {
-		fields.Labels = append(fields.Labels, item.Severity)
-	}
-
-	if item.Operator {
-		fields.Labels = append(fields.Labels, store.OperatorLabel)
+		Labels: labelsOf(item),
 	}
 
 	if item.Parent != "" {
@@ -84,6 +77,21 @@ func (s *Store) newIssue(key string, item store.NewItem) newIssue {
 	return newIssue{Fields: fields}
 }
 
+// labelsOf returns the labels of a new item. The severity and the operator mark are labels, as on GitHub.
+func labelsOf(item store.NewItem) []string {
+	var labels []string
+
+	if item.Severity != "" {
+		labels = append(labels, item.Severity)
+	}
+
+	if item.Operator {
+		labels = append(labels, store.OperatorLabel)
+	}
+
+	return labels
+}
+
 // Comment adds a comment to the issue once for each key. It reads the comments first and writes none when one holds the marker line of the key.
 func (s *Store) Comment(ctx context.Context, id, key, text string) error {
 	rows, err := s.commentRows(ctx, id)
@@ -95,7 +103,7 @@ func (s *Store) Comment(ctx context.Context, id, key, text string) error {
 		return nil
 	}
 
-	_, err = s.do(ctx, request{method: "POST", path: "/issue/" + id + "/comment", body: commentBody{Body: store.WithMarker(text, key)}})
+	_, err = s.do(ctx, post("/issue/"+id+"/comment", commentBody{Body: store.WithMarker(text, key)}))
 
 	return err
 }
@@ -103,17 +111,10 @@ func (s *Store) Comment(ctx context.Context, id, key, text string) error {
 // SetStatus sets the status of the issue and does nothing when the issue has it. Jira has transitions and no states, so closed and open run the transition that the project file names.
 // Hold is the label hold, as on GitHub. Open and hold on a closed issue reopen it first.
 func (s *Store) SetStatus(ctx context.Context, id string, status store.Status) error {
-	if err := s.checkKey(id); err != nil {
-		return err
-	}
-
-	now, err := fetch[issue](ctx, s, request{method: "GET", path: "/issue/" + id, query: url.Values{"fields": {"status,labels"}}})
+	done, held, err := s.state(ctx, id)
 	if err != nil {
 		return err
 	}
-
-	done := now.Fields.Status != nil && now.Fields.Status.Category.Key == doneCategory
-	held := slices.Contains(now.Fields.Labels, holdLabel)
 
 	switch status {
 	case store.StatusClosed:
@@ -125,6 +126,22 @@ func (s *Store) SetStatus(ctx context.Context, id string, status store.Status) e
 	}
 
 	return store.Refuse("jira: the status %q is not one of open, closed and hold", status)
+}
+
+// state reads whether the issue is done and whether it carries the label hold.
+func (s *Store) state(ctx context.Context, id string) (bool, bool, error) {
+	if err := s.checkKey(id); err != nil {
+		return false, false, err
+	}
+
+	now, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"status,labels"}}))
+	if err != nil {
+		return false, false, err
+	}
+
+	done := now.Fields.Status != nil && now.Fields.Status.Category.Key == doneCategory
+
+	return done, slices.Contains(now.Fields.Labels, holdLabel), nil
 }
 
 // close runs the closing transition, unless the issue is done.
@@ -178,16 +195,31 @@ func (s *Store) wake(ctx context.Context, id string, done bool) error {
 // move runs the transition of the given name. The names that the issue offers depend on its status, so the call reads them first.
 // No match and two matches are refusals: the adapter never guesses a transition. It sends the id of the transition, which differs between copies of a workflow.
 func (s *Store) move(ctx context.Context, id, name string) error {
-	offered, err := fetch[transitionList](ctx, s, request{method: "GET", path: "/issue/" + id + "/transitions"})
+	offered, err := fetch[transitionList](ctx, s, get("/issue/"+id+"/transitions", nil))
 	if err != nil {
 		return err
 	}
 
+	chosen, err := pick(id, name, offered.Transitions)
+	if err != nil {
+		return err
+	}
+
+	var body transitionBody
+
+	body.Transition.ID = chosen.ID
+	_, err = s.do(ctx, post("/issue/"+id+"/transitions", body))
+
+	return err
+}
+
+// pick returns the one transition of the list that has the name. The match ignores case and the space around the name.
+func pick(id, name string, offered []transition) (transition, error) {
 	var matches []transition
 
-	names := make([]string, len(offered.Transitions))
+	names := make([]string, len(offered))
 
-	for i, one := range offered.Transitions {
+	for i, one := range offered {
 		names[i] = one.Name
 
 		if strings.EqualFold(strings.TrimSpace(one.Name), strings.TrimSpace(name)) {
@@ -196,15 +228,10 @@ func (s *Store) move(ctx context.Context, id, name string) error {
 	}
 
 	if len(matches) != 1 {
-		return store.Refuse("jira: %s offers %d transitions named %q, and the adapter needs one. It offers: %s", id, len(matches), name, strings.Join(names, ", "))
+		return transition{}, store.Refuse("jira: %s offers %d transitions named %q, and the adapter needs one. It offers: %s", id, len(matches), name, strings.Join(names, ", "))
 	}
 
-	var body transitionBody
-
-	body.Transition.ID = matches[0].ID
-	_, err = s.do(ctx, request{method: "POST", path: "/issue/" + id + "/transitions", body: body})
-
-	return err
+	return matches[0], nil
 }
 
 // relabel adds or removes one label.
@@ -212,7 +239,7 @@ func (s *Store) relabel(ctx context.Context, id string, change labelChange) erro
 	var body labelUpdate
 
 	body.Update.Labels = []labelChange{change}
-	_, err := s.do(ctx, request{method: "PUT", path: "/issue/" + id, body: body})
+	_, err := s.do(ctx, put("/issue/"+id, body))
 
 	return err
 }

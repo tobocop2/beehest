@@ -78,17 +78,7 @@ type Server struct {
 func NewServer(t testing.TB, project string) *Server {
 	t.Helper()
 
-	doc, err := openapi3.NewLoader().LoadFromData(subset)
-	if err != nil {
-		t.Fatalf("jiratest: read the subset of the document: %v", err)
-	}
-
-	router, err := legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
-	if err != nil {
-		t.Fatalf("jiratest: build the router of the document: %v", err)
-	}
-
-	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", router: router, issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
+	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", router: documentRouter(t), issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 
 	t.Cleanup(func() {
@@ -100,6 +90,23 @@ func NewServer(t testing.TB, project string) *Server {
 	})
 
 	return fake
+}
+
+// documentRouter returns the router of the operations of the embedded document. The test stops when the document cannot be read.
+func documentRouter(t testing.TB) routers.Router {
+	t.Helper()
+
+	doc, err := openapi3.NewLoader().LoadFromData(subset)
+	if err != nil {
+		t.Fatalf("jiratest: read the subset of the document: %v", err)
+	}
+
+	router, err := legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
+	if err != nil {
+		t.Fatalf("jiratest: build the router of the document: %v", err)
+	}
+
+	return router
 }
 
 // Violations returns the requests and the answers that the document does not allow, and forgets them.
@@ -149,28 +156,47 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	s.log(r, body)
 
-	if fault := s.fault(); fault != nil {
-		copyHeader(w, fault.Header)
-		w.WriteHeader(fault.Status)
-		fmt.Fprint(w, fault.Body)
-
-		return
-	}
-
-	if r.Header.Get("Authorization") != basic() {
-		Reply(w, http.StatusUnauthorized, failure("The credentials are not valid."))
-
+	if s.refused(w, r) {
 		return
 	}
 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
+	input, allowed := s.vet(w, r)
+	if !allowed {
+		return
+	}
+
+	s.answer(w, r, bytes.NewReader(body), input)
+}
+
+// refused answers a call that the fake does not check against the document: the fault of the test, and a call of another account. It reports whether it answered.
+func (s *Server) refused(w http.ResponseWriter, r *http.Request) bool {
+	if fault := s.fault(); fault != nil {
+		copyHeader(w, fault.Header)
+		w.WriteHeader(fault.Status)
+		fmt.Fprint(w, fault.Body)
+
+		return true
+	}
+
+	if r.Header.Get("Authorization") != basic() {
+		Reply(w, http.StatusUnauthorized, failure("The credentials are not valid."))
+
+		return true
+	}
+
+	return false
+}
+
+// vet checks a call against the document. A call that it does not allow is a violation and gets an answer, and vet reports false.
+func (s *Server) vet(w http.ResponseWriter, r *http.Request) (*openapi3filter.RequestValidationInput, bool) {
 	route, params, err := s.router.FindRoute(r)
 	if err != nil {
 		s.violate("no operation of the document matches %s %s: %v", r.Method, r.URL.Path, err)
 		Reply(w, http.StatusNotFound, failure("no such route"))
 
-		return
+		return nil, false
 	}
 
 	input := &openapi3filter.RequestValidationInput{Request: r, PathParams: params, Route: route}
@@ -178,10 +204,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.violate("the request %s %s breaks the document: %v", r.Method, r.URL.Path, err)
 		Reply(w, http.StatusBadRequest, failure("the request breaks the document"))
 
-		return
+		return nil, false
 	}
 
-	s.answer(w, r, bytes.NewReader(body), input)
+	return input, true
 }
 
 // answer runs the handler of the route and sends its answer when the document allows it.
@@ -284,27 +310,32 @@ type route struct {
 	handler http.HandlerFunc
 }
 
+// dispatch makes the handler of a route: the override of the test when there is one, and else the handler of the fake, which runs with the lock held.
+func (s *Server) dispatch(one route) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		replaced := s.overrides[one.pattern]
+		s.mu.Unlock()
+
+		if replaced != nil {
+			replaced(w, r)
+
+			return
+		}
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		one.handler(w, r)
+	}
+}
+
 // routes returns the router of the fake. An override replaces the handler of a pattern.
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	for _, one := range s.table() {
-		mux.HandleFunc(one.pattern, func(w http.ResponseWriter, r *http.Request) {
-			s.mu.Lock()
-			replaced := s.overrides[one.pattern]
-			s.mu.Unlock()
-
-			if replaced != nil {
-				replaced(w, r)
-
-				return
-			}
-
-			s.mu.Lock()
-			defer s.mu.Unlock()
-
-			one.handler(w, r)
-		})
+		mux.HandleFunc(one.pattern, s.dispatch(one))
 	}
 
 	return mux

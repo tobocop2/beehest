@@ -188,7 +188,7 @@ func (s *Server) putIssue(w http.ResponseWriter, r *http.Request, found *Issue) 
 		found.Labels = without(found.Labels, change.Remove)
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	noContent(w)
 }
 
 // without returns the labels with no label of the name. An empty name removes none.
@@ -247,8 +247,8 @@ type commentsOut struct {
 
 // page returns the window of a list that the call asks for, capped by the page size of the fake.
 func (s *Server) page(r *http.Request, total int) (start, end int) {
-	start, _ = strconv.Atoi(r.URL.Query().Get("startAt"))
-	size, _ := strconv.Atoi(r.URL.Query().Get("maxResults"))
+	start = number(r.URL.Query().Get("startAt"))
+	size := number(r.URL.Query().Get("maxResults"))
 
 	if size == 0 || (s.PageSize > 0 && size > s.PageSize) {
 		size = s.PageSize
@@ -337,7 +337,7 @@ func (s *Server) postTransition(w http.ResponseWriter, r *http.Request, found *I
 		found.Done = false
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	noContent(w)
 }
 
 type searchIn struct {
@@ -391,28 +391,49 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 
 	s.jqls = append(s.jqls, body.JQL)
 
-	var rows []issueOut
-
-	for _, key := range s.sortedKeys() {
-		if s.matches(body.JQL, s.issues[key]) {
-			rows = append(rows, s.issues[key].out())
-		}
-	}
-
-	start, _ := strconv.Atoi(strings.TrimPrefix(body.Token, "page-"))
+	rows := s.matching(body.JQL)
+	start := number(strings.TrimPrefix(body.Token, "page-"))
 	size := body.MaxResults
 
 	if s.PageSize > 0 && size > s.PageSize {
 		size = s.PageSize
 	}
 
-	out := searchOut{Issues: []issueOut{}}
 	end := min(start+size, len(rows))
-	out.Issues = append(out.Issues, rows[min(start, len(rows)):end]...)
+	out := searchOut{Issues: append([]issueOut{}, rows[min(start, len(rows)):end]...)}
 
 	if end < len(rows) {
 		out.Next = "page-" + strconv.Itoa(end)
 	}
 
 	Reply(w, http.StatusOK, out)
+}
+
+// matching returns the issues that the query selects, in key order.
+func (s *Server) matching(jql string) []issueOut {
+	var rows []issueOut
+
+	for _, key := range s.sortedKeys() {
+		if s.matches(jql, s.issues[key]) {
+			rows = append(rows, s.issues[key].out())
+		}
+	}
+
+	return rows
+}
+
+// number reads a whole number. Text that is no number is 0, as a call with no paging value starts at the first row.
+func number(text string) int {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		return 0
+	}
+
+	return value
+}
+
+// noContent answers 204. The document lists a media type for the empty answer, so the answer names one.
+func noContent(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -167,7 +166,7 @@ func TestFake_ACutBodyIsAViolation(t *testing.T) {
 
 	fake := NewServer(t, project)
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest("POST", "/rest/api/2/issue", errReader{})
+	request := httptest.NewRequestWithContext(t.Context(), "POST", "/rest/api/2/issue", errReader{})
 
 	fake.serve(recorder, request)
 
@@ -184,9 +183,9 @@ func TestFake_AHandlerRefusesABodyThatIsNotJSON(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 
-	assert.False(t, read(recorder, httptest.NewRequest("POST", "/", strings.NewReader("{")), &struct{}{}))
+	assert.False(t, read(recorder, httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader("{")), &struct{}{}))
 	assert.Equal(t, http.StatusBadRequest, recorder.Code)
-	assert.True(t, read(httptest.NewRecorder(), httptest.NewRequest("POST", "/", strings.NewReader("{}")), &struct{}{}))
+	assert.True(t, read(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "POST", "/", strings.NewReader("{}")), &struct{}{}))
 }
 
 func TestFake_ReplyAnswers500ForABodyThatCannotBeEncoded(t *testing.T) {
@@ -215,7 +214,7 @@ func TestFake_PagesAndFaultsFollowTheirSettings(t *testing.T) {
 	assert.Len(t, page.Comments, 1)
 
 	_, body = call(t, fake, "POST", "/rest/api/2/search/jql", `{"jql":"project = PROJ","maxResults":50}`)
-	assert.Regexp(t, regexp.MustCompile(`"nextPageToken":"page-1"`), body)
+	assert.Regexp(t, `"nextPageToken":"page-1"`, body)
 	assert.Equal(t, []string{"project = PROJ"}, fake.JQLs())
 
 	fake.Fault = &Fault{Status: http.StatusTeapot, Header: http.Header{"X-Why": {"test"}}, Body: "short"}

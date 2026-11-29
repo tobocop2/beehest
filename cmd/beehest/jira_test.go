@@ -1,12 +1,16 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	"github.com/tobocop2/beehest/internal/store/beads/beadstest"
@@ -123,6 +127,58 @@ func TestJiraProject_AJiraItemHasNoIssueNumberForTheGithubReads(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 	assert.Empty(t, state)
+}
+
+// trackerHome makes a home folder with the tracker token file and returns the config of a Jira project that names it and the options of the engine.
+func trackerHome(t *testing.T) (config.Config, flow.Options) {
+	t.Helper()
+
+	home := evaluated(t, t.TempDir())
+	folder := filepath.Join(home, ".config", "beehest", "credentials")
+	require.NoError(t, os.MkdirAll(folder, 0o700))
+	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "jira.token"), []byte("jira-token-value\n"), 0o600))
+
+	opts := flow.Options{StateDir: evaluated(t, t.TempDir()), Env: map[string]string{"HOME": home, "PATH": testPath}}
+
+	return config.Config{Projects: map[string]config.Project{"p": {Project: jiraProject(nil)}, "q": {}}}, opts
+}
+
+func TestJiraProject_StartLoadsTheTrackerTokenOfAProjectThatDeclaresOne(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := trackerHome(t)
+	roles := &writers{}
+
+	require.NoError(t, roles.start(t.Context(), cfg, opts))
+
+	token, found := roles.trackerToken("p")
+	assert.True(t, found)
+	assert.Equal(t, "jira-token-value", token)
+
+	_, found = roles.trackerToken("q")
+	assert.False(t, found)
+
+	var none *writers
+
+	_, found = none.trackerToken("p")
+	assert.False(t, found)
+}
+
+func TestJiraProject_StartRefusesAMissingTrackerCredentialAndATokenInTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := trackerHome(t)
+	missing := cfg.Projects["p"]
+	missing.Credentials = map[model.Role]model.Credential{model.RoleTracker: {File: "~/.config/beehest/credentials/none.token"}}
+	cfg.Projects["p"] = missing
+
+	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "project p: the tracker credential")
+
+	cfg, opts = trackerHome(t)
+	opts.Env["JIRA_API_TOKEN"] = "jira-token-value"
+
+	require.Error(t, (&writers{}).start(t.Context(), cfg, opts))
 }
 
 func TestJiraProject_BuildNeedsTheLoadedTokenAndBuildsTheStore(t *testing.T) {

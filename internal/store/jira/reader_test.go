@@ -213,7 +213,7 @@ func TestItemList_ReadsHoldSeverityAndAssigneeFromTheRow(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, model.Item{
 		ID: "PROJ-1", Severity: model.SeverityP2, Hold: true, Parent: "PROJ-7", Assignee: "acct-9", Title: "held",
-		Labels: []string{"hold", "P2"}, Association: model.AssociationNone,
+		Labels: []string{"hold", "P2"},
 	}, got[0])
 }
 

@@ -2,7 +2,6 @@
 package jira
 
 import (
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -45,10 +44,13 @@ var jqlOrder = regexp.MustCompile(`(?i)\border\s+by\b`)
 
 // Block returns the schema of the Jira block. The site, the project, the email and the name of the closing transition are required.
 func Block() config.Block {
-	return config.Block{Name: BlockName, Args: []config.Arg{
-		{Key: BlockSite}, {Key: BlockProject}, {Key: BlockEmail}, {Key: BlockClosed},
-		{Key: BlockReopen, Optional: true}, {Key: BlockJQL, Optional: true}, {Key: BlockIssueType, Optional: true},
-	}}
+	return config.Block{
+		Name: BlockName,
+		Args: []config.Arg{
+			{Key: BlockSite}, {Key: BlockProject}, {Key: BlockEmail}, {Key: BlockClosed},
+			{Key: BlockReopen, Optional: true}, {Key: BlockJQL, Optional: true}, {Key: BlockIssueType, Optional: true},
+		},
+	}
 }
 
 // Settings is the Jira block of a project, read once at the edge.
@@ -162,8 +164,8 @@ func parseIssueType(block *model.Block, set *Settings) error {
 type Store struct {
 	set    Settings
 	token  string
-	client *http.Client
-	key    *regexp.Regexp
+	client *httpClient
+	key   *regexp.Regexp
 
 	mu      sync.Mutex
 	account string
@@ -176,12 +178,7 @@ func New(set Settings, token string) (*Store, error) {
 		return nil, err
 	}
 
-	client := &http.Client{
-		Timeout:       callTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-
-	return &Store{set: set, token: token, client: client, key: regexp.MustCompile("^" + regexp.QuoteMeta(set.Project) + "-[1-9][0-9]*$")}, nil
+	return &Store{set: set, token: token, client: newClient(), key: regexp.MustCompile("^" + regexp.QuoteMeta(set.Project) + "-[1-9][0-9]*$")}, nil
 }
 
 // checkSettings refuses a blank site, email or token, a site with no host and a project that is not a key.

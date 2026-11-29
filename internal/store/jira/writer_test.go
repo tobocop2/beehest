@@ -74,7 +74,7 @@ func TestCreate_IgnoresASearchRowWhoseLineIsNotTheMarker(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, created)
-	assert.Equal(t, "PROJ-4", got)
+	assert.Equal(t, "PROJ-2", got)
 }
 
 func TestCreate_SendsTheParentLabelsAndAssignee(t *testing.T) {

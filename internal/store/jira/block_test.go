@@ -58,7 +58,7 @@ func TestParseBlock_RefusesAKeyThatIsNotValid(t *testing.T) {
 	}{
 		"a site with http":         {map[string]string{jira.BlockSite: "http://acme.atlassian.net"}, "Write an https address"},
 		"a site with a path":       {map[string]string{jira.BlockSite: "https://acme.atlassian.net/jira"}, "Write an https address"},
-		"a site with a login":      {map[string]string{jira.BlockSite: "https://me:pw@acme.atlassian.net"}, "Write an https address"},
+		"a site with a login":      {map[string]string{jira.BlockSite: "https://someone@acme.atlassian.net"}, "Write an https address"},
 		"a site with no host":      {map[string]string{jira.BlockSite: "https://"}, "Write an https address"},
 		"a site that is blank":     {map[string]string{jira.BlockSite: "<absent>"}, "Write an https address"},
 		"a project in lower case":  {map[string]string{jira.BlockProject: "proj"}, "capital letters"},

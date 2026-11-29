@@ -22,8 +22,10 @@ const (
 	maxPages = 50
 )
 
-// listFields are the fields that the list reads from each row.
-var listFields = []string{"summary", "labels", "assignee", "parent", "creator"}
+// listFields returns the fields that the list reads from each row.
+func listFields() []string {
+	return []string{"summary", "labels", "assignee", "parent", "creator"}
+}
 
 // ItemFields declares the fields that Item returns.
 func (*Store) ItemFields() []string { return model.ItemFields() }
@@ -34,7 +36,7 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 		return nil, err
 	}
 
-	got, err := fetch[issue](ctx, s, request{method: "GET", path: "/issue/" + id, query: url.Values{"fields": {"summary,description,labels"}}})
+	got, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"summary,description,labels"}}))
 	if err != nil {
 		return nil, err
 	}
@@ -71,13 +73,21 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 		return nil, err
 	}
 
-	rows, err := s.search(ctx, jql, listFields)
+	rows, err := s.search(ctx, jql, listFields())
 	if err != nil {
 		return nil, err
 	}
 
+	return s.listAll(rows, caller)
+}
+
+// listAll turns the rows of the list into items.
+func (s *Store) listAll(rows []issue, caller string) ([]model.Item, error) {
 	items := make([]model.Item, len(rows))
+
 	for i, row := range rows {
+		var err error
+
 		if items[i], err = s.listed(row, caller); err != nil {
 			return nil, err
 		}
@@ -97,19 +107,27 @@ func (s *Store) listed(row issue, caller string) (model.Item, error) {
 		return model.Item{}, err
 	}
 
-	item := model.Item{
-		ID: row.Key, Severity: severityOf(row.Fields.Labels), Hold: slices.Contains(row.Fields.Labels, holdLabel),
+	parent, assignee := relations(row.Fields)
+
+	return model.Item{
+		ID: row.Key, Severity: severityOf(row.Fields.Labels), Hold: slices.Contains(row.Fields.Labels, holdLabel), Parent: parent, Assignee: assignee,
 		Title: title, Labels: row.Fields.Labels, Association: association(row.Fields.Creator, caller),
-	}
-	if row.Fields.Parent != nil {
-		item.Parent = row.Fields.Parent.Key
+	}, nil
+}
+
+// relations returns the key of the parent and the account id of the assignee, each empty when the row has none.
+func relations(fields issueFields) (string, string) {
+	var parent, assignee string
+
+	if fields.Parent != nil {
+		parent = fields.Parent.Key
 	}
 
-	if row.Fields.Assignee != nil {
-		item.Assignee = row.Fields.Assignee.ID
+	if fields.Assignee != nil {
+		assignee = fields.Assignee.ID
 	}
 
-	return item, nil
+	return parent, assignee
 }
 
 // search reads every page of a query. A token that repeats, and more pages than the cap, are refusals: the list may be cut, and a cut list is no answer.
@@ -119,24 +137,34 @@ func (s *Store) search(ctx context.Context, jql string, fields []string) ([]issu
 	token := ""
 
 	for range maxPages {
-		page, err := fetch[searchPage](ctx, s, request{method: "POST", path: "/search/jql", body: searchBody{JQL: jql, Fields: fields, MaxResults: pageSize, NextToken: token}})
+		page, err := s.nextPage(ctx, jql, fields, token)
 		if err != nil {
 			return nil, err
 		}
 
 		rows = append(rows, page.Issues...)
-
-		switch page.NextToken {
-		case "":
+		if page.NextToken == "" {
 			return rows, nil
-		case token:
-			return nil, store.Refuse("jira: the search answered the page token %q twice; refusing", token)
 		}
 
 		token = page.NextToken
 	}
 
 	return nil, store.Refuse("jira: the search has more than %d pages; refusing", maxPages)
+}
+
+// nextPage reads the page of a query that follows the token. A page that answers the token it was asked for is a refusal.
+func (s *Store) nextPage(ctx context.Context, jql string, fields []string, token string) (*searchPage, error) {
+	page, err := fetch[searchPage](ctx, s, post("/search/jql", searchBody{JQL: jql, Fields: fields, MaxResults: pageSize, NextToken: token}))
+	if err != nil {
+		return nil, err
+	}
+
+	if page.NextToken != "" && page.NextToken == token {
+		return nil, store.Refuse("jira: the search answered the page token %q twice; refusing", token)
+	}
+
+	return page, nil
 }
 
 // caller returns the account id of the token. It reads it once and keeps it. A failed read, or an answer with no id, is a refusal: the adapter never guesses the owner.
@@ -148,7 +176,7 @@ func (s *Store) caller(ctx context.Context) (string, error) {
 		return s.account, nil
 	}
 
-	me, err := fetch[account](ctx, s, request{method: "GET", path: "/myself"})
+	me, err := fetch[account](ctx, s, get("/myself", nil))
 	if err != nil {
 		return "", err
 	}
@@ -192,9 +220,7 @@ func (s *Store) commentRows(ctx context.Context, id string) ([]commentRow, error
 	var rows []commentRow
 
 	for range maxPages {
-		query := url.Values{"startAt": {strconv.Itoa(len(rows))}, "maxResults": {strconv.Itoa(pageSize)}, "orderBy": {"created"}}
-
-		page, err := fetch[commentPage](ctx, s, request{method: "GET", path: "/issue/" + id + "/comment", query: query})
+		page, err := s.commentPage(ctx, id, len(rows))
 		if err != nil {
 			return nil, err
 		}
@@ -208,6 +234,13 @@ func (s *Store) commentRows(ctx context.Context, id string) ([]commentRow, error
 	return nil, store.Refuse("jira: the comments of %s have more than %d pages; refusing", id, maxPages)
 }
 
+// commentPage reads the page of the comments of the issue that starts after the given number of rows.
+func (s *Store) commentPage(ctx context.Context, id string, start int) (*commentPage, error) {
+	query := url.Values{"startAt": {strconv.Itoa(start)}, "maxResults": {strconv.Itoa(pageSize)}, "orderBy": {"created"}}
+
+	return fetch[commentPage](ctx, s, get("/issue/"+id+"/comment", query))
+}
+
 // Parent returns the key of the parent of the issue, or an empty text for an issue with no parent. The field parent holds the epic of an issue and the parent of a sub-task alike.
 // An issue that does not exist is a refusal.
 func (s *Store) Parent(ctx context.Context, id string) (string, error) {
@@ -215,7 +248,7 @@ func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 
-	got, err := fetch[issue](ctx, s, request{method: "GET", path: "/issue/" + id, query: url.Values{"fields": {"parent"}}})
+	got, err := fetch[issue](ctx, s, get("/issue/"+id, url.Values{"fields": {"parent"}}))
 	if err != nil || got.Fields.Parent == nil {
 		return "", err
 	}
