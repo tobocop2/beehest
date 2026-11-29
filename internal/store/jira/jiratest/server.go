@@ -79,7 +79,10 @@ func NewServer(tb testing.TB, project string) *Server {
 	tb.Helper()
 
 	fake := &Server{Project: project, Close: "Done", Reopen: "Reopen", issues: map[string]*Issue{}, overrides: map[string]http.HandlerFunc{}}
-	fake.loadRouter(tb)
+	if err := fake.loadRouter(subset); err != nil {
+		tb.Fatalf("jiratest: %v", err)
+	}
+
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 
 	tb.Cleanup(func() {
@@ -93,19 +96,18 @@ func NewServer(tb testing.TB, project string) *Server {
 	return fake
 }
 
-// loadRouter builds the router of the operations of the embedded document. The test stops when the document cannot be read.
-func (s *Server) loadRouter(tb testing.TB) {
-	tb.Helper()
-
-	doc, err := openapi3.NewLoader().LoadFromData(subset)
-	if err != nil {
-		tb.Fatalf("jiratest: read the subset of the document: %v", err)
+// loadRouter reads the document and builds the router of its operations.
+func (s *Server) loadRouter(data []byte) error {
+	doc, err := openapi3.NewLoader().LoadFromData(data)
+	if err == nil {
+		s.router, err = legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
 	}
 
-	s.router, err = legacy.NewRouter(doc, openapi3.DisableExamplesValidation(), openapi3.DisableSchemaDefaultsValidation())
 	if err != nil {
-		tb.Fatalf("jiratest: build the router of the document: %v", err)
+		return fmt.Errorf("read the document: %w", err)
 	}
+
+	return nil
 }
 
 // Violations returns the requests and the answers that the document does not allow, and forgets them.

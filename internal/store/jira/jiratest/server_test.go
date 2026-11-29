@@ -223,6 +223,27 @@ func TestFake_PagesAndFaultsFollowTheirSettings(t *testing.T) {
 	assert.Equal(t, "short", body)
 }
 
+func TestFake_ADocumentThatCannotBeReadIsAnError(t *testing.T) {
+	t.Parallel()
+
+	require.ErrorContains(t, (&Server{}).loadRouter([]byte("{")), "read the document")
+}
+
+func TestFake_TheFakeCountsAndFindsItsIssues(t *testing.T) {
+	t.Parallel()
+
+	fake := NewServer(t, project)
+	fake.Add(Issue{Key: "PROJ-1", Summary: "a"})
+
+	found, held := fake.Issue("PROJ-1")
+	assert.True(t, held)
+	assert.Equal(t, "Task", found.Type)
+
+	_, held = fake.Issue("PROJ-9")
+	assert.False(t, held)
+	assert.Equal(t, 1, fake.Count())
+}
+
 func TestFake_TheSubsetRecordsTheSourceAndTheSha256(t *testing.T) {
 	t.Parallel()
 

@@ -185,6 +185,17 @@ func TestJiraProject_StartRefusesAMissingTrackerCredential(t *testing.T) {
 	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "project p: the tracker credential")
 }
 
+func TestJiraProject_TheEntryBuildsTheStoreAndRefusesAProjectWithoutAToken(t *testing.T) {
+	t.Parallel()
+
+	_, err := jiraTracker(nil).build(t.Context(), jiraProject(nil))
+	require.Error(t, err)
+
+	built, err := jiraTracker(&writers{trackers: map[string]string{"p": "tok"}}).build(t.Context(), jiraProject(nil))
+	require.NoError(t, err)
+	assert.NotNil(t, built)
+}
+
 func TestJiraProject_BuildNeedsTheLoadedTokenAndBuildsTheStore(t *testing.T) {
 	t.Parallel()
 
