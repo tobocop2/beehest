@@ -280,7 +280,7 @@ func TestCanWriteCI_AnAnswerWithNoSwitchOrABadTokenIsAnError(t *testing.T) {
 	_, f = serve(t, map[string]http.HandlerFunc{"GET /api/v1/repos/owner/name": answer(http.StatusUnauthorized, `{"message": "bad"}`)})
 
 	_, err = f.CanWriteCI(t.Context())
-	require.ErrorContains(t, err, "answered 401")
+	assert.True(t, answered(err, http.StatusUnauthorized), "the refusal holds the answer 401")
 }
 
 func TestIssueAssignees_OfThisRepositoryOrAnother(t *testing.T) {
