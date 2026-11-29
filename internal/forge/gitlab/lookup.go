@@ -99,7 +99,7 @@ func (f *Forge) Search(ctx context.Context, req model.SearchRequest) ([]int, err
 		kind = "/issues"
 	}
 
-	query := url.Values{"scope": {stateAll}, "state": {stateOpened}, "updated_after": {req.Since}}
+	query := url.Values{queryScope: {stateAll}, queryState: {stateOpened}, "updated_after": {req.Since}}
 
 	rows, err := readAll[mergeRequest](ctx, f, f.projectPath(kind+"?"+query.Encode()))
 	if err != nil {

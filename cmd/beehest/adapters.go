@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
+	forgegitlab "github.com/tobocop2/beehest/internal/forge/gitlab"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/host/skypilot"
@@ -229,6 +230,18 @@ func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
 			registration: githubRegistration(forgegithub.Tool),
 			build:        func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) },
 			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix},
+		},
+		forgegitlab.Name: {
+			registration: registration{Entry: config.Entry{Keys: []string{repoKey}, Tools: []string{forgegitlab.Tool}, Subgroups: true, HostKey: true}},
+			build: func(project model.Project) (forge.Forge, error) {
+				gl, err := newGitlabForge(roles, project)
+				if err != nil {
+					return nil, err
+				}
+
+				return gl, nil
+			},
+			ci:           ciPolicy{paths: []string{forgegitlab.CIFile}},
 		},
 	}
 }
@@ -474,6 +487,16 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 	}
 
 	return gh, nil
+}
+
+// newGitlabForge builds the GitLab forge of a project over the glab runner of its role.
+func newGitlabForge(roles *writers, project model.Project) (*forgegitlab.Forge, error) {
+	runner, err := roles.glabRunner(project)
+	if err != nil {
+		return nil, err
+	}
+
+	return forgegitlab.New(project.Repo, project.ForgeHost, runner)
 }
 
 // tracker builds the tracker the project names.

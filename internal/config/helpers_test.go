@@ -22,7 +22,10 @@ func registry() config.Adapters {
 	return config.Adapters{
 		Trackers: map[model.TrackerName]*config.Entry{"local": {}, "beads": beads(), "github": github()},
 		Claims:   map[model.ClaimsName]*config.Entry{"local": {}, "beads": beads()},
-		Forges:   map[model.ForgeName]*config.Entry{"github": github()},
+		Forges: map[model.ForgeName]*config.Entry{
+			"github": github(),
+			"gitlab": {Keys: []string{"repo"}, Tools: []string{"glab"}, Subgroups: true, HostKey: true},
+		},
 		Hosts: map[model.HostProvider]*config.Entry{
 			"skypilot": {Idle: true, StartsWithOwnerCredentials: true, Block: &config.Block{Name: "skypilot", Args: []config.Arg{{Key: "cloud", Optional: true}, {Key: "region", Optional: true}, {Key: "instance_type", Optional: true}}}},
 			"ssh":      {Block: machineBlock("ssh")},

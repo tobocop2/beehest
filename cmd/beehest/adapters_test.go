@@ -129,8 +129,8 @@ func TestAdapters_RefuseWhatTheyCannotBuild(t *testing.T) {
 	_, err := table.tracker(t.Context(), model.Project{Name: "p", Tracker: "jira"})
 	require.EqualError(t, err, `project p: no tracker adapter named "jira"`)
 
-	_, err = table.forge(model.Project{Name: "p", Forge: "gitlab"})
-	require.EqualError(t, err, `project p: no forge adapter named "gitlab"`)
+	_, err = table.forge(model.Project{Name: "p", Forge: "bitbucket"})
+	require.EqualError(t, err, `project p: no forge adapter named "bitbucket"`)
 
 	tracker, err := table.tracker(t.Context(), model.Project{Name: "p", Tracker: beads.Tracker})
 	require.ErrorContains(t, err, "the beads id prefix is required")
@@ -186,8 +186,8 @@ func TestAdapters_CheckTrackerAndForgeRefusesAProjectWhoseAdapterCannotBeBuilt(t
 	err := table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Tracker: "jira"})
 	require.EqualError(t, err, `project p: no tracker adapter named "jira"`)
 
-	err = table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Repo: "o/n", Tracker: storegithub.Tracker, Forge: "gitlab"})
-	require.EqualError(t, err, `project p: no forge adapter named "gitlab"`)
+	err = table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Repo: "o/n", Tracker: storegithub.Tracker, Forge: "bitbucket"})
+	require.EqualError(t, err, `project p: no forge adapter named "bitbucket"`)
 }
 
 func TestAdapters_CheckBuildsTheTrackerTheForgeAndTheLeaseStoreOfAProject(t *testing.T) {

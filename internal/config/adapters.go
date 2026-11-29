@@ -74,6 +74,10 @@ type Entry struct {
 	Keys []string
 	// Tools are the programs that the adapter needs on the path.
 	Tools []string
+	// Subgroups is true for a forge whose repo has more than two parts: group/subgroup/project.
+	Subgroups bool
+	// HostKey is true for a forge that runs on a host of its own, so the project may set forge_host.
+	HostKey bool
 	// Idle is true for a host provider that beehest deletes after idle_minutes.
 	Idle bool
 	// StartsWithOwnerCredentials is true for a host provider whose own start tool can forward the agent of the owner or copy the cloud credentials of the owner to the machine. Such a provider refuses credentials = "none".

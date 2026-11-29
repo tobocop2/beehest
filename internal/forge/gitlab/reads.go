@@ -181,7 +181,7 @@ func (f *Forge) addFiles(ctx context.Context, pr int, view *pullView) error {
 // PullRead returns the state, head commit, base branch, author, assignees, draft flag, labels, linked issues and reviewers of one merge request.
 // A read with no state, head, base, draft flag, label list or assignee list is refused.
 func (f *Forge) PullRead(ctx context.Context, pr int) (model.PullFacts, error) {
-	view, err := f.PRView(ctx, pr, "number", "state", "headRefOid", "baseRefName", fieldAuthor, "assignees", "isDraft", "labels", "body", "reviewRequests")
+	view, err := f.PRView(ctx, pr, "number", fieldState, "headRefOid", "baseRefName", fieldAuthor, "assignees", "isDraft", "labels", "body", "reviewRequests")
 	if err != nil {
 		return model.PullFacts{}, err
 	}

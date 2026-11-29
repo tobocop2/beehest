@@ -181,7 +181,7 @@ func TestLoadFolder_ABadProjectFileIsRefused(t *testing.T) {
 		{"repo_without_owner_text", call(`repo = "/n", ` + github), "p.star:1:8: `repo` must be written owner/name"},
 		{"repo_without_name", call(`repo = "o/", ` + github), "p.star:1:8: `repo` must be written owner/name"},
 		{"unknown_tracker", call(`repo = "o/n", tracker = "jira", forge = "github", ` + local), "p.star:1:8: `tracker`: unknown tracker \"jira\": use one of beads, github, local"},
-		{"unknown_forge", call(`repo = "o/n", tracker = "github", forge = "gitlab", ` + local), "p.star:1:8: `forge`: unknown forge \"gitlab\": use one of github"},
+		{"unknown_forge", call(`repo = "o/n", tracker = "github", forge = "bitbucket", ` + local), "p.star:1:8: `forge`: unknown forge \"bitbucket\": use one of github, gitlab"},
 		{"beads_without_a_block", call(`repo = "o/n", tracker = "beads", forge = "github", ` + local), "p.star:1:8: the tracker `beads` needs the `beads` block. Write beads(prefix = ...)."},
 		{"beads_claims_without_a_block", call(`repo = "o/n", claims = "beads", ` + github), "p.star:1:8: the claims `beads` needs the `beads` block. Write beads(prefix = ...)."},
 		{"missing_gate", call(`repo = "o/n", tracker = "github", forge = "github", base_branch = "main"`), "`gate` must be a non-empty string"},

@@ -27,7 +27,11 @@ const (
 	stateOpened = "opened"
 	stateClosed = "closed"
 	stateAll    = "all"
+	stateMerged = "merged"
 	fieldAuthor = "author"
+	fieldState  = "state"
+	queryState  = fieldState
+	queryScope  = "scope"
 )
 
 // user is an account in an answer of GitLab.
@@ -163,7 +167,7 @@ func labelViews(names []string) []labelView {
 
 // stateOf writes the state of a merge request as the callers read it. A state that GitLab has not named is nil. A locked merge request is being merged, so it is open.
 func stateOf(state string) *string {
-	words := map[string]string{stateOpened: "OPEN", "locked": "OPEN", "merged": "MERGED", stateClosed: "CLOSED"}
+	words := map[string]string{stateOpened: "OPEN", "locked": "OPEN", stateMerged: "MERGED", stateClosed: "CLOSED"}
 	word, known := words[state]
 
 	if !known {
@@ -218,7 +222,7 @@ const (
 
 func kindOf(field string) fieldKind {
 	switch field {
-	case "number", "title", "body", "state", "mergeable", "isDraft", "baseRefName", "headRefName", "headRefOid", "mergedAt", "closedAt", "updatedAt", fieldAuthor, "assignees", "labels", "reviewRequests":
+	case "number", "title", "body", fieldState, "mergeable", "isDraft", "baseRefName", "headRefName", "headRefOid", "mergedAt", "closedAt", "updatedAt", fieldAuthor, "assignees", "labels", "reviewRequests":
 		return kindInline
 	case "reviews":
 		return kindReviews
@@ -259,12 +263,12 @@ type listParams struct {
 
 // states maps the --state words of the callers to the state words of GitLab.
 func states() map[string]string {
-	return map[string]string{"open": stateOpened, "merged": "merged", stateClosed: stateClosed, stateAll: stateAll}
+	return map[string]string{"open": stateOpened, "merged": stateMerged, stateClosed: stateClosed, stateAll: stateAll}
 }
 
 // translateList turns the flags of a list into the query of GitLab. A flag outside the closed set, a flag with no value, a state that GitLab lacks and a call with no --json are refused.
 func translateList(args []string) (listParams, error) {
-	params := listParams{query: url.Values{"state": {stateOpened}}}
+	params := listParams{query: url.Values{queryState: {stateOpened}}}
 
 	for i := 0; i < len(args); i += 2 {
 		if i+1 == len(args) {
@@ -325,7 +329,7 @@ func (p *listParams) setState(value string) error {
 		return forge.Refuse("GitLab cannot list pull requests in the state %q.", value)
 	}
 
-	p.query.Set("state", word)
+	p.query.Set(queryState, word)
 
 	return nil
 }

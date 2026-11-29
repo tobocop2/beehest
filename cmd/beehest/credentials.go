@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
+	forgegitlab "github.com/tobocop2/beehest/internal/forge/gitlab"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
@@ -217,12 +219,36 @@ func (w *writers) runner(project model.Project) (proc.ExecRunner, error) {
 		return proc.NewExecRunner(forgegithub.Tool, ""), nil
 	}
 
-	role, found := w.of(project.Name)
-	if !found {
-		return proc.ExecRunner{}, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
+	role, err := w.loaded(project)
+	if err != nil {
+		return proc.ExecRunner{}, err
 	}
 
 	return forgegithub.RoleRunner(role.token, role.configDir, w.env), nil
+}
+
+// glabRunner returns the glab runner of a project, as runner returns the gh runner. The host is forge_host, or gitlab.com.
+func (w *writers) glabRunner(project model.Project) (proc.ExecRunner, error) {
+	if !project.HasWriter() {
+		return proc.NewExecRunner(forgegitlab.Tool, ""), nil
+	}
+
+	role, err := w.loaded(project)
+	if err != nil {
+		return proc.ExecRunner{}, err
+	}
+
+	return forgegitlab.RoleRunner(role.token, cmp.Or(project.ForgeHost, forgegitlab.DefaultHost), role.configDir, w.env), nil
+}
+
+// loaded returns the writer role of a project that declares credentials, and fails when the credentials are not loaded.
+func (w *writers) loaded(project model.Project) (writerRole, error) {
+	role, found := w.of(project.Name)
+	if !found {
+		return writerRole{}, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
+	}
+
+	return role, nil
 }
 
 // git returns the git runner for a call in dir that reaches the address remote of a project, for the engine and for the client alike. owner is the runner of

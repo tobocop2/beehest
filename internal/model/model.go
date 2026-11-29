@@ -23,6 +23,8 @@ type Project struct {
 	Tracker TrackerName
 	Claims  ClaimsName
 	Forge   ForgeName
+	// ForgeHost is the host of a forge that runs on a host of its own. Empty means the forge uses its default host.
+	ForgeHost string
 	// Blocks are the config blocks of the tracker, the claim store and the forge that the project names, by block name. An adapter that declares a block reads its own by that name.
 	// The block of the build host adapter is in Host.Block.
 	Blocks map[string]*Block

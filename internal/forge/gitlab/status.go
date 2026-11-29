@@ -165,13 +165,9 @@ func matches(rule, branch string) bool {
 func (f *Forge) Protection(ctx context.Context, name string) (model.Protection, error) {
 	none := model.Protection{RequiredStatuses: []string{}}
 
-	info, err := read[protectedFlag](ctx, f, f.projectPath("/repository/branches/"+url.PathEscape(name)))
-	if err != nil {
-		return none, refuse(err, "cannot read the protection of the branch %s", name)
-	}
-
-	if !info.Protected {
-		return none, nil
+	protected, err := f.isProtected(ctx, name)
+	if err != nil || !protected {
+		return none, err
 	}
 
 	rules, err := readAll[protectedRule](ctx, f, f.projectPath("/protected_branches"))
@@ -185,6 +181,16 @@ func (f *Forge) Protection(ctx context.Context, name string) (model.Protection, 
 	}
 
 	return model.Protection{PullRequest: needsPull(rules, name), RequiredStatuses: required}, nil
+}
+
+// isProtected reads whether a rule protects the branch.
+func (f *Forge) isProtected(ctx context.Context, name string) (bool, error) {
+	info, err := read[protectedFlag](ctx, f, f.projectPath("/repository/branches/"+url.PathEscape(name)))
+	if err != nil {
+		return false, refuse(err, "cannot read the protection of the branch %s", name)
+	}
+
+	return info.Protected, nil
 }
 
 // protectedFlag is the part of the branch read that tells whether a rule protects it.

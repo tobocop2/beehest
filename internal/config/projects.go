@@ -35,6 +35,8 @@ type rawProject struct {
 	Tracker string
 	Claims  string
 	Forge   text
+	// ForgeHost is the host of a forge that runs on a host of its own, such as a GitLab server. Empty means the forge picks its default.
+	ForgeHost text
 	// Blocks are the adapter blocks that the call holds, by block name.
 	Blocks     map[string]*model.Block
 	BaseBranch string
@@ -95,7 +97,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "forge_host?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -162,7 +164,7 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 
 	host, held := nested[rawHost]{want: hostSpecName}, holders(declared)
 	dests := []any{
-		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
+		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.ForgeHost, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
 		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
@@ -192,7 +194,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
-		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
+		Forge: names.forge, ForgeHost: raw.ForgeHost.Value, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
 		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
@@ -653,14 +655,15 @@ func requiredKeys(raw rawProject, names adapters) error {
 	required := names.union(func(entry *Entry) []string { return entry.Keys })
 
 	if required[repoKey] || raw.Repo.Set {
-		if err := requireRepo(raw); err != nil {
+		subgroups := slices.ContainsFunc(names.entries, func(entry *Entry) bool { return entry.Subgroups })
+		if err := requireRepo(raw, subgroups); err != nil {
 			return err
 		}
 	}
 
 	delete(required, repoKey)
 
-	return requireOtherKeys(raw, required)
+	return errors.Join(requireOtherKeys(raw, required), requireForgeHost(raw, names))
 }
 
 // requireOtherKeys refuses the required keys besides repo: no check reads one, so an adapter that requires one is wrongly registered.
@@ -768,14 +771,39 @@ func toolsOf(names adapters) []string {
 	return append([]string{model.ToolGit}, slices.Sorted(maps.Keys(needed))...)
 }
 
-func requireRepo(raw rawProject) error {
+// requireRepo checks the repo key. It is owner/name, or, for a forge that has subgroups, group/project with any subgroups between.
+func requireRepo(raw rawProject, subgroups bool) error {
 	if err := requireText(raw.At, "repo", raw.Repo.Value); err != nil {
 		return err
 	}
 
 	owner, name, found := strings.Cut(raw.Repo.Value, "/")
-	if !found || owner == "" || name == "" || strings.Contains(name, "/") {
+	if !found || owner == "" || name == "" || (!subgroups && strings.Contains(name, "/")) {
 		return refuseAt(raw.At, "`repo` must be written owner/name. Fix the value.")
+	}
+
+	if slices.Contains(strings.Split(raw.Repo.Value, "/"), "") {
+		return refuseAt(raw.At, "`repo` must be written group/project, with any subgroups between, and no empty part. Fix the value.")
+	}
+
+	return nil
+}
+
+// forgeHostName matches a host name: letters, digits, dots and hyphens, with an optional port.
+var forgeHostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
+
+// requireForgeHost checks forge_host. Only a forge that runs on a host of its own takes it, and the value is a host name with no scheme and no path.
+func requireForgeHost(raw rawProject, names adapters) error {
+	if !raw.ForgeHost.Set {
+		return nil
+	}
+
+	if !slices.ContainsFunc(names.entries, func(entry *Entry) bool { return entry.HostKey }) {
+		return refuseAt(raw.At, "`forge_host` is set, and the forge of the project does not take it. Remove `forge_host`.")
+	}
+
+	if !forgeHostName.MatchString(raw.ForgeHost.Value) {
+		return refuseAt(raw.At, "`forge_host` must be a host name such as gitlab.example.com, with no scheme and no path. Fix the value.")
 	}
 
 	return nil
