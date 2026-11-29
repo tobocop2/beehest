@@ -68,10 +68,10 @@ func liveRow(t *testing.T, id string) {
 func seeded(t *testing.T) live {
 	t.Helper()
 
-	text, err := os.ReadFile(liveEnv(t,"GITLAB_LIVE_FIXTURE"))
+	text, err := os.ReadFile(liveEnv(t, "GITLAB_LIVE_FIXTURE"))
 	require.NoError(t, err)
 
-	got := live{host: liveEnv(t,"GITLAB_LIVE_HOST"), project: liveEnv(t,"GITLAB_LIVE_PROJECT"), token: liveEnv(t,"GITLAB_LIVE_TOKEN"), edition: os.Getenv("GITLAB_LIVE_EDITION")}
+	got := live{host: liveEnv(t, "GITLAB_LIVE_HOST"), project: liveEnv(t, "GITLAB_LIVE_PROJECT"), token: liveEnv(t, "GITLAB_LIVE_TOKEN"), edition: os.Getenv("GITLAB_LIVE_EDITION")}
 	require.NoError(t, json.Unmarshal(text, &got.fixture))
 
 	return got
@@ -169,7 +169,7 @@ func TestLive_L4_MergePinsTheHead(t *testing.T) {
 
 	l := seeded(t)
 	f := l.forgeFor(t, l.token)
-	pr, sha := liveNumber(t, "GITLAB_LIVE_MERGE_MR"), liveEnv(t,"GITLAB_LIVE_MERGE_SHA")
+	pr, sha := liveNumber(t, "GITLAB_LIVE_MERGE_MR"), liveEnv(t, "GITLAB_LIVE_MERGE_SHA")
 
 	require.Error(t, f.MergePR(t.Context(), pr, strings.Repeat("a", 40)), "a moved head is refused")
 	require.NoError(t, f.MergePR(t.Context(), pr, sha))
@@ -186,7 +186,7 @@ func TestLive_L5_DraftPrefixAndHeadLookup(t *testing.T) {
 	l := seeded(t)
 	f := l.forgeFor(t, l.token)
 
-	pr, err := f.CreatePR(t.Context(), model.NewPull{Head: liveEnv(t,"GITLAB_LIVE_NEW_BRANCH"), Base: l.fixture.DefaultBranch, Title: "live draft", Body: "live"})
+	pr, err := f.CreatePR(t.Context(), model.NewPull{Head: liveEnv(t, "GITLAB_LIVE_NEW_BRANCH"), Base: l.fixture.DefaultBranch, Title: "live draft", Body: "live"})
 	require.NoError(t, err)
 
 	view, err := f.PRView(t.Context(), pr, "isDraft", "headRefOid")
@@ -241,7 +241,7 @@ func TestLive_L9_ProtectionOfAWildcardAndAnExactRule(t *testing.T) {
 	l := seeded(t)
 	f := l.forgeFor(t, l.token)
 
-	wild, err := f.Protection(t.Context(), liveEnv(t,"GITLAB_LIVE_WILDCARD_BRANCH"))
+	wild, err := f.Protection(t.Context(), liveEnv(t, "GITLAB_LIVE_WILDCARD_BRANCH"))
 	require.NoError(t, err)
 	assert.True(t, wild.PullRequest, "the rule integration/* lets no account push")
 
@@ -312,7 +312,7 @@ func TestLive_L13_ForcePushWithLeaseOverHTTP(t *testing.T) {
 	liveRow(t, "L13")
 
 	l := seeded(t)
-	url := liveEnv(t,"GITLAB_LIVE_PUSH_URL")
+	url := liveEnv(t, "GITLAB_LIVE_PUSH_URL")
 	dir := t.TempDir()
 
 	git := func(args ...string) string {
