@@ -122,6 +122,18 @@ func (r Registry) Names() []string {
 	return slices.Sorted(maps.Keys(r.builtins))
 }
 
+// Table is the table of the builtins for the static check. It holds the names, the signatures and the result fields of every module, and no call of a module.
+func (r Registry) Table() workflow.Table {
+	decls := make([]workflow.Decl, 0, len(r.builtins))
+
+	for _, name := range r.Names() {
+		builtin := r.builtins[name]
+		decls = append(decls, workflow.Decl{Name: builtin.Name, Params: builtin.Params, Results: builtin.Results, NeedsRepository: builtin.NeedsRepository, ExemptKeyword: builtin.ExemptKeyword})
+	}
+
+	return workflow.NewTable(decls)
+}
+
 // Kinds lists the counted step kinds of all modules, sorted.
 func (r Registry) Kinds() []string {
 	return slices.Clone(r.kinds)

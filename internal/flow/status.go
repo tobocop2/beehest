@@ -18,6 +18,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // errNoRunID is returned when no run has the run id that --run names.
@@ -89,6 +91,10 @@ type Client struct {
 	version string
 	// maxRunBudget is Options.MaxRunBudget, the cap that the status shows the spent sum against.
 	maxRunBudget float64
+	// registry holds the builtins of the step modules, so the client groups the steps of a run by the builtins that the engine runs.
+	registry step.Registry
+	// checker pins a workflow file against the table of the registry.
+	checker workflow.Checker
 	// reviewPoll is Options.ReviewPoll, so the status can say that the poll is off.
 	reviewPoll time.Duration
 	// concurrency, perLogin and maxConcurrent are Options.Concurrency, the floor and the ceiling of the agents queue, for the line of the status.
@@ -108,12 +114,17 @@ type Client struct {
 // OpenClient opens the state folder for the status, answer, resume and cancel commands.
 // give releases the item of a run that cancel stops while no engine runs.
 func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, error) {
+	registry, err := buildRegistry(opts.Modules)
+	if err != nil {
+		return nil, err
+	}
+
 	state, err := openStore(opts)
 	if err != nil {
 		return nil, err
 	}
 
-	client := &Client{version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %w", err), state.log.Close())
 	}

@@ -26,7 +26,7 @@ var errNoReader = &absentError{
 func (s *script) itemRead(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	of, label := "self", ""
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{ofKeyword: &of, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{ofKeyword: &of, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

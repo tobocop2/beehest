@@ -22,7 +22,7 @@ func unpackPosting(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 
 	into[forbidKeyword] = &forbid
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, into); err != nil {
+	if err := unpack(b, args, kwargs, into); err != nil {
 		return nil, err
 	}
 

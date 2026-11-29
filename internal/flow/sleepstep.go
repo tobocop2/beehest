@@ -57,7 +57,7 @@ func (s *script) pause(length time.Duration) (time.Duration, error) {
 func sleepArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (label string, length time.Duration, err error) {
 	var duration string
 
-	if err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{"duration": &duration, nameKeyword: &label}); err != nil {
+	if err = unpack(b, args, kwargs, map[string]any{"duration": &duration, nameKeyword: &label}); err != nil {
 		return "", 0, err
 	}
 

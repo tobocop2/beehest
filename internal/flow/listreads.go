@@ -142,7 +142,7 @@ func runReadOutputs(views []runView, free int) map[string]any {
 func (s *script) itemList(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var label, name string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"label": &label, nameKeyword: &name}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{"label": &label, nameKeyword: &name}); err != nil {
 		return nil, err
 	}
 
@@ -162,7 +162,7 @@ func (s *script) itemList(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 func (s *script) prList(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var base, name string
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{baseKeyword: &base, nameKeyword: &name}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{baseKeyword: &base, nameKeyword: &name}); err != nil {
 		return nil, err
 	}
 
@@ -185,7 +185,7 @@ func (s *script) runRead(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 		name   string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{workflow.ItemsKeyword: &listed, nameKeyword: &name}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{workflow.ItemsKeyword: &listed, nameKeyword: &name}); err != nil {
 		return nil, err
 	}
 

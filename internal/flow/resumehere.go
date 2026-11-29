@@ -118,7 +118,7 @@ func (c *Client) requireUnchanged(item string, last run) error {
 // A move with a new file reads the workflow file now, and returns no pin when it is the pin that the run replays against.
 func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedFile, error) {
 	if !file {
-		return nil, requirePinned(item, last)
+		return nil, requirePinned(c.checker, item, last)
 	}
 
 	in, err := last.input()
@@ -126,7 +126,7 @@ func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedF
 		return nil, err
 	}
 
-	now, err := workflow.Pin(in.File)
+	now, err := c.checker.Pin(in.File)
 	if err != nil {
 		return nil, fmt.Errorf("%s was not moved onto the workflow file: %w", last.Status.ID, err)
 	}
@@ -271,7 +271,7 @@ func (c *Client) requireMovable(ctx context.Context, item string, last run) erro
 		return err
 	}
 
-	return requirePinned(item, last)
+	return requirePinned(c.checker, item, last)
 }
 
 // requireMovableRun is requireMovable for a move that checks no file: a move onto the new workflow file reads the file itself.
@@ -437,7 +437,7 @@ func (c *Client) leaseOf(ctx context.Context, last run) (owner string, ends time
 
 // requirePinned refuses a run whose workflow file or pinned file changed since the run started, and names the file. The refusal also counts the command
 // calls whose script is not known before the run, which a run does not pin.
-func requirePinned(item string, last run) error {
+func requirePinned(checker workflow.Checker, item string, last run) error {
 	in, readErr := last.input()
 	pin, pinErr := pinOf(last.Status, in)
 	_, openErr := workflow.Open(in.File, pin)
@@ -445,7 +445,7 @@ func requirePinned(item string, last run) error {
 	if err := errors.Join(readErr, pinErr, openErr); err != nil {
 		text := fmt.Sprintf("%s was not moved to this build: %v. To keep its finished steps and run the changed file, run beehest resume %s --on-this-build --on-this-file", last.Status.ID, err, item)
 
-		if dynamic := workflow.DynamicCommands(in.File); dynamic > 0 {
+		if dynamic := checker.DynamicCommands(in.File); dynamic > 0 {
 			text += fmt.Sprintf(". %d command calls have a run list that is not a literal, so their scripts are not pinned", dynamic)
 		}
 
