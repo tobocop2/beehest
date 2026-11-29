@@ -195,6 +195,6 @@ func TestClient_NeverSendsTheKeyAndTokenToARedirectTarget(t *testing.T) {
 
 	_, err = got.Item(t.Context(), first)
 
-	require.ErrorContains(t, err, "HTTP 302")
 	assert.Zero(t, followed.Load(), "the default client does not follow a redirect")
+	assert.ErrorContains(t, err, "HTTP 302")
 }
