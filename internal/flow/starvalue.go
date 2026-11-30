@@ -107,6 +107,9 @@ type script struct {
 
 	// hostChosen is the cluster that host_up recorded. host_teardown stops that cluster when the call names none.
 	hostChosen string
+
+	// nextRun is the id of the pass that next_pass recorded. The engine starts it when the run ends with no error.
+	nextRun string
 }
 
 // name returns the name of the DBOS step of one call: `<builtin>:<label>#<n>`, or `<builtin>#<n>` for a call with no label.

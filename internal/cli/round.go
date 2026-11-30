@@ -15,22 +15,24 @@ import (
 // maxContinueArgs is the base and the optional project.
 const maxContinueArgs = 2
 
-// Rounding reads and closes the rounds that the ledger holds, by base.
+// Rounding reads, restarts and closes the rounds that the ledger holds, by base.
 type Rounding interface {
 	// OpenRound returns the number of the open round of the base. A base with no open round gives an error that wraps ledger.ErrNoRound.
 	OpenRound(ctx context.Context, base string) (int, error)
 	// CloseRound stops the open run of the round with its children and each open run of an item, gives each item the end state of its run, and closes the round. The rows stay.
 	CloseRound(ctx context.Context, base string) (int, error)
+	// RestartRound stops the open run of the round with its children when another build started it. The round stays open. A base with no open round gives an error that wraps ledger.ErrNoRound.
+	RestartRound(ctx context.Context, base string) error
 }
 
-// roundGroup is the round command: continue and close a round by its base. Continue needs the engine, so a build with no engine leaves it out.
+// roundGroup is the round command: continue, restart and close a round by its base. Continue and restart need the engine, so a build with no engine leaves them out.
 func (f flowCommands) roundGroup() *cobra.Command {
 	// The group takes no argument, so a command that it does not have is refused as unknown and not answered with the help.
-	group := &cobra.Command{Use: "round", Short: "Continue or close the round of a base branch", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
+	group := &cobra.Command{Use: "round", Short: "Continue, restart or close the round of a base branch", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
 	group.AddCommand(f.roundCloseCommand())
 
 	if f.factory.Engine != nil {
-		group.AddCommand(f.roundContinueCommand())
+		group.AddCommand(f.roundContinueCommand(), f.roundRestartCommand())
 	}
 
 	return group
@@ -127,7 +129,42 @@ func (f flowCommands) continueRound(cmd *cobra.Command, args []string, flag, wor
 		}
 	}
 
-	run := append([]string{model.RoundItem(base)}, args[1:]...)
+	return f.runRoundItem(cmd, args, flag, workflowFile)
+}
+
+// runRoundItem runs the round item of the base, the first argument, as beehest run does: an open run is joined.
+func (f flowCommands) runRoundItem(cmd *cobra.Command, args []string, flag, workflowFile string) error {
+	run := append([]string{model.RoundItem(args[0])}, args[1:]...)
 
 	return f.run(cmd, run, flag, workflowFile, startOptions{onOpen: string(workflow.OnOpenJoin)}, false)
+}
+
+func (f flowCommands) roundRestartCommand() *cobra.Command {
+	var flag, workflowFile string
+
+	command := &cobra.Command{
+		Use:   "restart <base> [project]",
+		Short: "Start the open round of a base again on this build",
+		Long: "Cancel the open run of the round of a base with its children when another build started it, as after an update of beehest that this build cannot replay. " +
+			"Then take the round item round/<base> on as beehest round continue does: the round starts a new run on the file that --" + workflowFlag + " names, else on " + defaultWorkflowFile + " in the current folder. " +
+			"An open run of this build is not canceled: the command joins it. The round stays open in the ledger, and its spawn records each item that it starts. The command refuses a base with no open round and names the base.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			return errors.Join(cobra.RangeArgs(1, maxContinueArgs)(cmd, args), baseArgs(cmd, args))
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return f.restartRound(cmd, args, flag, workflowFile) },
+	}
+	addConfigFlag(command, &flag)
+	command.Flags().StringVar(&workflowFile, workflowFlag, "", "the workflow file of the new run of the round (default: the file that an open run of this build pinned)")
+
+	return command
+}
+
+// restartRound stops the run of the round of the base that another build started, then runs the round item of the base on this build.
+func (f flowCommands) restartRound(cmd *cobra.Command, args []string, flag, workflowFile string) error {
+	err := f.withClient(cmd, flag, func(client Steering) error { return client.RestartRound(f.ctx, args[0]) })
+	if err != nil {
+		return noRoundHint(args[0], err)
+	}
+
+	return f.runRoundItem(cmd, args, flag, workflowFile)
 }

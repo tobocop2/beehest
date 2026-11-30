@@ -111,6 +111,9 @@ func TestResultFields_TheStructsOfTheSwarmBuiltinsAreTheFieldsOfTheTable(t *test
 		"gather":   gathered.AttrNames(),
 		"spawn":    runsValue([]spawnedRun{{}}).AttrNames(),
 		"stream":   streamValue(streamRead{}).AttrNames(),
+
+		"round_pass": passValue(passRead{}).AttrNames(),
+		"next_pass":  nextValue("").AttrNames(),
 	}
 
 	for builtin, names := range got {

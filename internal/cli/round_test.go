@@ -30,7 +30,7 @@ func (rig *flowRig) bare(t *testing.T, args ...string) (int, string, string) {
 func TestRound_TheGroupAndEachCommandShowTheirHelp(t *testing.T) {
 	t.Parallel()
 
-	for _, args := range [][]string{{"round"}, {"round", "--help"}, {"round", "continue", "--help"}, {"round", "close", "--help"}} {
+	for _, args := range [][]string{{"round"}, {"round", "--help"}, {"round", "continue", "--help"}, {"round", "close", "--help"}, {"round", "restart", "--help"}} {
 		code, stdout, stderr := newRig(t).bare(t, args...)
 		require.Equal(t, 0, code, stderr)
 		assert.Contains(t, stdout, "beehest round", "the help of %v", args)
@@ -55,6 +55,7 @@ func TestRound_ABaseThatIsNoBranchNameIsRefusedBeforeTheStateFolderOpens(t *test
 	for name, args := range map[string][]string{
 		"close bad base":    {"round", "close", "bad base"},
 		"continue bad base": {"round", "continue", "bad base"},
+		"restart bad base":  {"round", "restart", "bad base"},
 		"close no base":     {"round", "close"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -148,6 +149,46 @@ func TestRoundContinue_AWorkflowFileStartsTheRoundOfAProjectWithoutAnOpenRound(t
 	assert.Equal(t, "item round/integration/r2 finished\n", stdout)
 	assert.Equal(t, []string{"round/integration/r2@q"}, rig.runner.items)
 	assert.NotContains(t, rig.steering.calls, "open-round "+roundTestBase, "a named file starts the round without the ledger read")
+}
+
+func TestRoundRestart_ABaseWithNoOpenRoundIsRefusedNamedAndRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = noOpenRound()
+
+	code, _, stderr := rig.execute(t.Context(), "round", "restart", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "no open round on the base integration/r2. Start a round with beehest round continue integration/r2 --workflow <file>")
+	assert.Equal(t, []string{"restart-round " + roundTestBase}, rig.steering.calls)
+	assert.Empty(t, rig.runner.items)
+	assert.Zero(t, rig.engines)
+}
+
+func TestRoundRestart_AStopThatFailsRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = errFake
+
+	code, _, stderr := rig.execute(t.Context(), "round", "restart", roundTestBase)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, errFake.Error())
+	assert.NotContains(t, stderr, "Start a round", "only a base with no open round gets the start command")
+	assert.Empty(t, rig.runner.items)
+}
+
+func TestRoundRestart_AsksTheClientToStopTheStrandedRunThenRunsTheRoundItemOnTheNamedFile(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 1
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "restart", roundTestBase, "p", "--workflow", rig.file)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item round/integration/r2 finished\n", stdout)
+	assert.Equal(t, []string{"round/integration/r2@p"}, rig.runner.items)
+	assert.Equal(t, "restart-round "+roundTestBase, rig.steering.calls[0], "the command stops the stranded run before it runs the item")
 }
 
 func TestRound_ABuildWithNoEngineHasCloseAndNoContinue(t *testing.T) {

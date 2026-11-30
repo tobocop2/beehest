@@ -129,11 +129,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gather` | `-` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
-| `gather` | `fail` | unchanged | 5: `examples/desk/eval.star`, `examples/desk/workflow.star` and 3 more |
-| `gather` | `name` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
+| `gather` | `-` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `gather` | `fail` | unchanged | 6: `examples/desk/eval.star`, `examples/desk/workflow.star` and 4 more |
+| `gather` | `name` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `gather` | `on_timeout` | #593: new, `cancel` or `return` for the runs still open at the deadline | 1: `examples/planner/workflow.star` |
-| `gather` | `runs` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
+| `gather` | `runs` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `gather` | `timeout` | #593: new, the deadline of the group | 1: `examples/planner/workflow.star` |
 | `hand_off` | `-` | #503: new, marks the pull requests ready and waits for the owner to merge them. It is the hand-off of `merge` with its own name | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `base` | #503: new | 1: `examples/remediation/workflow.star` |
@@ -150,7 +150,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
-| `integration_pull` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `pr` | #381: new; #383: 0 in a round item takes the pull request that the round recorded | 1: `examples/remediation/workflow.star` |
 | `issue_assignees` | `-` | #499: new, returns the logins that hold an issue, on the repository of the link | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `number` | #499: new | 1: `internal/workflow/lib/claims.star` |
@@ -209,6 +209,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `merge` | `name` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `own` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `repo` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
+| `next_pass` | `-` | #383: new, records the next pass of the round with the loop state that it carries; the engine starts it under its fixed id when the run ends | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `acked` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `held` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `posted` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `seen` | #383: new | 1: `examples/round-passes/workflow.star` |
 | `now` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` |
 | `paths_outside` | `-` | #586: new, lists the changed paths outside an allowed set | 1: `internal/workflow/lib/review_fix.star` |
 | `paths_outside` | `allow` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
@@ -296,6 +302,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
+| `round_pass` | `-` | #383: new, reads the round, the pass number, the carried loop state and the open runs of the round | 1: `examples/round-passes/workflow.star` |
+| `round_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
 | `round_sync` | `-` | #381: new, the engine merges the trunk into the round branch through a sync branch, as the writer | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
