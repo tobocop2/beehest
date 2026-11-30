@@ -205,10 +205,11 @@ coverage:  ## Enforce the coverage gate on coverage.out and the flow profiles (r
 	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]
 	go-test-coverage --config=.go-test-coverage.yml --profile=$(FLOW_PROFILES)
 
-smoke: build remedy  ## Run the built binary: --version prints and exits 0, and the upload-pack helper of the push answers
+smoke: build remedy  ## Run the built binary: --version prints and exits 0, the upload-pack helper of the push answers, and the sandbox smoke gives the right verdict on generated transcripts
 	$(BIN) --version | grep -q '^beehest '
 	$(BIN) --beehest-upload-pack nope / / 2>&1 | grep -q '^beehest upload-pack: '
 	$(REMEDY) --help | grep -q '^usage: remedy '
+	sh scripts/smoke-sandbox-shapes.sh
 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
