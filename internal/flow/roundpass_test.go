@@ -2,6 +2,7 @@ package flow
 
 import (
 	"bytes"
+	"path/filepath"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -110,23 +111,26 @@ func TestRoundPass_ASecondStartOfAPassIdStartsNoSecondRun(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, engine.chainPass(t.Context(), in, 0, 0, first), "the replay of the end step of the round item run")
 
-	rows, err := engine.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix), dbos.WithFilterName(passName))
+	rows, err := engine.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix), dbos.WithFilterName(itemName))
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "DBOS keeps one run for one pass id")
+	require.Len(t, rows, 1, "DBOS keeps one run for one pass id, and the pass is an item run")
 	assert.Equal(t, dbos.WorkflowStatusSuccess, rows[0].Status, "the second start joined the run that ended")
 }
+
+// takenPass is a workflow of another name that holds a pass id.
+func takenPass(_ dbos.Context, _ ItemInput) (ItemResult, error) { return ItemResult{}, nil }
 
 func TestRoundPass_AStartOfAPassIdThatAnotherWorkflowHoldsFailsTheEndOfTheRun(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-	engine := h.engine(t)
+	engine := h.engineWith(t, func(e *Engine) { dbos.RegisterWorkflow(e.ctx, takenPass, dbos.WithWorkflowName("taken-pass")) })
 
 	in, err := pinnedInput(moduleChecker(t), testRound, testProject, writeFlow(t, "def main(item):\n    pass\n"), modeOff())
 	require.NoError(t, err)
 
 	taken := passID(testRoundBase, 1, 1)
-	handle, err := dbos.RunWorkflow(engine.ctx, engine.item, in, dbos.WithWorkflowID(taken))
+	handle, err := dbos.RunWorkflow(engine.ctx, takenPass, in, dbos.WithWorkflowID(taken))
 	require.NoError(t, err)
 	_, err = handle.GetResult()
 	require.NoError(t, err)
@@ -312,9 +316,7 @@ func TestDryRun_ARoundThatReadsItsPassAndAsksForTheNextPassShowsBothStepsAndEnds
 func TestRoundPass_TheEngineOfADryRunRecordsTheNextPassAndStartsNoRunOfIt(t *testing.T) {
 	t.Parallel()
 
-	h := roundOfNoRepository(t)
-	engine := h.engine(t)
-	engine.walksOneRun = true
+	engine := roundOfNoRepository(t).engineWith(t, func(e *Engine) { e.walksOneRun = true })
 
 	_, err := engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.NoError(t, err)
@@ -323,4 +325,17 @@ func TestRoundPass_TheEngineOfADryRunRecordsTheNextPassAndStartsNoRunOfIt(t *tes
 	require.NoError(t, err)
 	assert.Empty(t, rows, "the end step returned before any start, so no pass run exists")
 	assert.Equal(t, ledger.PassState(runRunning), passRow(t, engine, 1, 1).State, "next_pass recorded the pass")
+}
+
+func TestDryRun_TheRoundPassesExampleWalksTheRunOfTheRoundItemAndEndsClean(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	file := filepath.Join("..", "..", "examples", "round-passes", "workflow.star")
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "round/main", map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), "round_pass:read#1")
+	assert.Contains(t, out.String(), "next_pass:next#1")
+	assert.NotContains(t, out.String(), "gather:open#1", "the run of the round item finds no open run")
 }

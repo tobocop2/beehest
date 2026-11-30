@@ -481,7 +481,6 @@ func (e *Engine) register(opts Options) error {
 	dbos.RegisterWorkflow(e.ctx, e.exclusive, dbos.WithWorkflowName(exclusiveName))
 	dbos.RegisterWorkflow(e.ctx, e.hostJob, dbos.WithWorkflowName(hostJobName))
 	dbos.RegisterWorkflow(e.ctx, e.poll, dbos.WithWorkflowName(pollName))
-	dbos.RegisterWorkflow(e.ctx, e.pass, dbos.WithWorkflowName(passName))
 
 	// An adaptive engine registers the agents queue at the floor, so no burst runs before the controller writes the floor at Launch.
 	agentsLimit := maxConcurrent

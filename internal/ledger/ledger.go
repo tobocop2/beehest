@@ -14,7 +14,7 @@ const (
 	// FileName is the name of the ledger file in the state folder.
 	FileName = "ledger.db"
 
-	schemaVersion = 2
+	schemaVersion = 1
 	busyTimeoutMs = 30000
 )
 
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS passes (
 	carried TEXT NOT NULL,
 	PRIMARY KEY (base, round, pass)
 );
-PRAGMA user_version = 2;
+PRAGMA user_version = 1;
 `
 
 // Ledger is the open ledger.db of one state folder.

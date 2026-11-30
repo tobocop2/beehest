@@ -189,7 +189,7 @@ func pollRunState(t *testing.T, client *Client, id string, want RunState) {
 	waitOn(t, condition(func() bool { return stateOfRun(t, client, id) == want }))
 }
 
-func TestRoundRun_StatusListsARunOfTheRoundWorkflowNameBesideTheItemRuns(t *testing.T) {
+func TestRoundRun_StatusListsAPassRunOfTheRoundItemBesideTheItemRuns(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -201,7 +201,7 @@ func TestRoundRun_StatusListsARunOfTheRoundWorkflowNameBesideTheItemRuns(t *test
 	in, err := pinnedInput(moduleChecker(t), testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
 
-	handle, err := dbos.RunWorkflow(engine.ctx, engine.pass, in, dbos.WithWorkflowID(testPassID))
+	handle, err := dbos.RunWorkflow(engine.ctx, engine.item, in, dbos.WithWorkflowID(testPassID))
 	require.NoError(t, err)
 	_, err = handle.GetResult()
 	require.NoError(t, err)

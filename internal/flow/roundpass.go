@@ -36,7 +36,7 @@ var errNotARound = errors.New("the item is no round item")
 // errSecondNextPass is returned when a run asks for its next pass twice.
 var errSecondNextPass = errors.New("next_pass runs once in a run")
 
-// passID names pass n of round k of a base: round-<base>-r<k>-p<n>. A second start of the same pass joins the first.
+// passID names pass n of round k of a base: round-<base>-r<k>-p<n>, the id of an item run of the round item. A second start of the same pass joins the first.
 func passID(base string, round, pass int) string {
 	return passPrefix + base + attemptMarker + strconv.Itoa(round) + passMarker + strconv.Itoa(pass)
 }
@@ -52,11 +52,6 @@ func passOfRun(id string) (round, pass int, isPass bool) {
 	pass, passErr := strconv.Atoi(parts[2])
 
 	return round, pass, roundErr == nil && passErr == nil
-}
-
-// pass runs one pass of a round. It is the workflow of an item run under the pass name and a pass id, so a pass claims, plays and releases the round item as a run of it does.
-func (e *Engine) pass(ctx dbos.Context, in ItemInput) (ItemResult, error) {
-	return e.item(ctx, in)
 }
 
 // passRead is what round_pass records: the round and the pass of the run, its id, the state that the pass before it carried, and the open runs of the round.
@@ -218,8 +213,7 @@ func nextValue(id string) *starlarkstruct.Struct {
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"id": starlark.String(id)})
 }
 
-// queuePass writes the row of the pass after the pass of the run, running, with the state that it carries, and returns its id.
-// A run that is no pass asks for the pass after the last pass of the open round.
+// queuePass writes the row of the pass after the pass of the run (after the last pass of the open round for a run that is no pass), running, with the state that it carries, and returns its id.
 func (e *Engine) queuePass(ctx context.Context, base, self string, carried ledger.Carried) (string, error) {
 	round, number, isPass := passOfRun(self)
 
@@ -241,8 +235,7 @@ func (e *Engine) queuePass(ctx context.Context, base, self string, carried ledge
 	return id, e.ledger.SetPass(ctx, ledger.Pass{Base: base, Round: round, Number: number + 1, Run: id, State: ledger.PassState(runRunning), Carried: carried})
 }
 
-// endPass ends a run of a round in one recorded step: a pass run is marked done, then the pass that next_pass asked for starts with its fixed id, as a run of its own and no child.
-// A run that is no pass and asked for no next pass records nothing.
+// endPass ends a run of a round in one recorded step that marks a pass run done and starts the pass that next_pass asked for; a run that is no pass and asked for none records nothing.
 func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string) error {
 	round, number, isPass := passOfRun(workflowID(ctx))
 	if !isPass && next == "" {
@@ -259,10 +252,9 @@ func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string) error {
 	return nil
 }
 
-// chainPass marks pass number of the round done when the run is a pass, then starts the pass next. DBOS keeps one run for one id, so a second start of the same pass starts nothing.
-// The engine of a dry run starts no pass: the dry run checks the one run that it walks.
+// chainPass marks pass number of the round done when the run is a pass, then starts the pass next as an item run under its fixed id, which DBOS keeps to one run; a dry engine starts none.
 func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int, next string) error {
-	base, _ := model.RoundBase(in.Item) // only the run of a round item reaches next_pass and the pass workflow
+	base, _ := model.RoundBase(in.Item) // only the run of a round item reaches next_pass
 
 	if number > 0 {
 		if err := e.ledger.SetPassState(ctx, base, round, number, ledger.PassState(runDone)); err != nil {
@@ -276,7 +268,7 @@ func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int,
 
 	in.Parent, in.Depth = "", 0
 
-	if _, err := dbos.RunWorkflow(e.ctx, e.pass, in, dbos.WithWorkflowID(next)); err != nil {
+	if _, err := dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(next)); err != nil {
 		return fmt.Errorf("start pass %s: %w", next, err)
 	}
 

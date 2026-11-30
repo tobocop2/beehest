@@ -1026,7 +1026,7 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 
 ### The passes of a round
 
-A round can run as a chain of short pass runs. Pass n of round k of a base runs under the fixed id `round-<base>-r<k>-p<n>` and the workflow name `round`. It claims, plays and releases the round item `round/<base>` as a run of the item does.
+A round can run as a chain of short pass runs. Pass n of round k of a base is an item run of the round item `round/<base>` under the fixed id `round-<base>-r<k>-p<n>`. It claims, plays and releases the round item as any run of the item does. `beehest status`, `beehest steps`, the caps and the retention read it as an item run. `beehest fork` refuses it: fork the run of the round item.
 
 - `round_pass(name)` reads, in one recorded step, the `round`, the pass `number` (`pass` is a word of the Starlark language, so the field has another name), the `id` of the run, the loop state that the pass before it carried (`held`, `seen`, `acked`, `posted`) and the open runs of the round (`runs`). The open runs are the `round_items` rows of the round in the state `running`. `gather` and `first_of` take each of them as a run of this pass, by its run id, so a pass waits for the children that an earlier pass spawned. The run of the round item itself is pass 0.
 - `next_pass(held, seen, acked, posted, name)` writes the row of the next pass to the `passes` table of `ledger.db`, in the state `running`, with the loop state, in one recorded step, and returns its `id`. A run calls it once.
