@@ -316,6 +316,6 @@ type markerRun struct {
 	canceled bool
 	// open is true when the run has not ended.
 	open bool
-	// superseded is true when the item has a run with a higher attempt number.
+	// superseded is true when the item has a newer run: a higher attempt, or a run of the round that started after a pass.
 	superseded bool
 }

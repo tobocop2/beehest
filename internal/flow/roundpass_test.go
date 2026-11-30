@@ -25,8 +25,8 @@ const oneHopFlow = `def main(item):
         next_pass()
 `
 
-// waitingPassFlow runs a round whose round item run asks for pass 1, and pass 1 waits for the owner.
-const waitingPassFlow = `def main(item):
+// waitingHopFlow runs a round whose round item run asks for pass 1, and pass 1 waits for the owner.
+const waitingHopFlow = `def main(item):
     if round_pass().number == 0:
         next_pass()
         return None
@@ -383,7 +383,7 @@ func TestRoundClose_AnOpenPassIsTheRunOfTheRoundThatTheCloseCancels(t *testing.T
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, waitingPassFlow), modeOff())
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, waitingHopFlow), modeOff())
 	require.NoError(t, err, "the run of the round item asks for pass 1 and ends")
 
 	pass := passID(testRoundBase, 1, 1)
