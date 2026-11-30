@@ -257,7 +257,7 @@ func TestTeardown_BanksOnTheHeadNodeThenDeletesTheCluster(t *testing.T) {
 
 	require.NoError(t, h.Teardown(t.Context()))
 	assert.True(t, run.ssh.Called("lane-host", "git", "-C", "/home/lane/repo", "worktree", "list", "--porcelain"), "git runs on the head node")
-	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json"}}, run.sky.Calls, "the delete is followed by a read of the status")
+	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json", "lane-host"}}, run.sky.Calls, "the delete is followed by a read of the status that names the cluster")
 }
 
 func TestTeardown_KeepsTheClusterWhileTheHeadNodeHoldsUnbankedWork(t *testing.T) {
