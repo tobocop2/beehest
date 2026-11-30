@@ -63,8 +63,9 @@ func TestLaneStartWiring_TheEngineRefusesEveryLocalStartOnALowDisk(t *testing.T)
 	require.True(t, ok, "the engine builds agents")
 	assert.Contains(t, built.diskNote(t.Context(), "p"), "free-space floor")
 
-	trees, ok := deps.Trees.(worktrees)
+	engine, ok := deps.Trees.(engineTrees)
 	require.True(t, ok, "the engine builds worktrees")
+	trees := engine.worktrees
 	require.ErrorIs(t, trees.disk.check(t.Context(), "p"), host.ErrDiskLow)
 }
 

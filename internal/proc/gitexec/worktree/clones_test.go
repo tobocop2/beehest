@@ -240,6 +240,7 @@ func TestClones_FetchBranchIsAnErrorWhenAStepFails(t *testing.T) {
 
 			r := newCloneRig(t)
 			r.cloned(t)
+			r.advance(t, "late")
 			test.change(r)
 
 			err := r.clones.FetchBranch(t.Context(), r.project, r.clone, "late")
@@ -305,10 +306,17 @@ func TestClones_BaseTipIsTheCommitThatTheBranchNamesAtTheRemote(t *testing.T) {
 	t.Parallel()
 
 	r := newCloneRig(t)
+	main := out(t, r.remote, "rev-parse", "main")
+	late := r.advance(t, "late")
+	require.NotEqual(t, main, late)
 
 	got, err := r.clones.BaseTip(t.Context(), "p", r.remote, "main")
 	require.NoError(t, err)
-	assert.Equal(t, out(t, r.remote, "rev-parse", "main"), got)
+	assert.Equal(t, main, got)
+
+	got, err = r.clones.BaseTip(t.Context(), "p", r.remote, "late")
+	require.NoError(t, err)
+	assert.Equal(t, late, got, "the tip is the one of the branch that is named")
 }
 
 func TestClones_BaseTipIsAnErrorWhenAStepFails(t *testing.T) {

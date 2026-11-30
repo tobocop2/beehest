@@ -21,8 +21,9 @@ func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *t
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Repo: "owner/name", Forge: forgegithub.Name}}}
 	deps := releaseDeps(config.Config{Projects: projects}, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
 
-	trees, ok := deps.Trees.(worktrees) // the client passes the worktrees of the engine
+	engine, ok := deps.Trees.(engineTrees) // the client passes the worktrees of the engine
 	require.True(t, ok)
+	trees := engine.worktrees
 
 	remote, err := worktree.CloneSource(trees.projects["p"].Project, trees.forge)
 
