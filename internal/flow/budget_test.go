@@ -71,10 +71,10 @@ func TestAgentStep_ARecordedStepReadsBackItsTokenCountsAsANumberOrAsZero(t *test
 	t.Parallel()
 
 	read := tokensOf(map[string]any{
-		inputCountField: float64(7), cachedCountField: json.Number("3"), outputCountField: "many",
+		inputCountField: float64(7), cachedCountField: json.Number("3"), outputCountField: "many", reasoningCountField: int64(2),
 	})
 
-	assert.Equal(t, agent.Tokens{Input: 7, CachedInput: 3}, read, "a count that is text, and a count that is missing, read as 0")
+	assert.Equal(t, agent.Tokens{Input: 7, CachedInput: 3, Reasoning: 2}, read, "a count that is text, and a count that is missing, read as 0")
 }
 
 func TestAgentStep_ARecordedSpendKeepsItsTokenCounts(t *testing.T) {
