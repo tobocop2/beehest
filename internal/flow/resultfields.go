@@ -211,11 +211,11 @@ func spendOutputs(spend agent.Spend) map[string]any {
 
 // tokensOf reads the token counts that the outputs of an agent call hold. A count that is missing or is no number reads as 0, as a record made before the counts did.
 func tokensOf(outputs map[string]any) agent.Tokens {
-	return agent.Tokens{Input: countOf(outputs[inputCountField]), CachedInput: countOf(outputs[cachedCountField]), Output: countOf(outputs[outputCountField]), Reasoning: countOf(outputs[reasoningCountField])}
+	return agent.Tokens{Input: recordedTokenCount(outputs[inputCountField]), CachedInput: recordedTokenCount(outputs[cachedCountField]), Output: recordedTokenCount(outputs[outputCountField]), Reasoning: recordedTokenCount(outputs[reasoningCountField])}
 }
 
-// countOf reads a token count that is an int64 on a first run and a float64 or a json.Number on a replay. A value that is no number reads as 0.
-func countOf(v any) int64 {
+// recordedTokenCount reads a token count that is an int64 on a first run and a float64 or a json.Number on a replay. A value that is no number reads as 0.
+func recordedTokenCount(v any) int64 {
 	if n, ok := v.(int64); ok {
 		return n
 	}
