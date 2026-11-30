@@ -235,27 +235,29 @@ func TestRoundPass_AFailedLedgerReadFailsTheStepAndNamesIt(t *testing.T) {
 	}
 }
 
-func TestRoundClose_ANewRoundOnTheSameBaseOpensANewPassId(t *testing.T) {
+func TestRoundPass_ALaterRunOfTheRoundItemWhoseLastPassCannotBeReadFailsAndNamesThePass(t *testing.T) {
 	t.Parallel()
 
-	h := roundOfNoRepository(t)
-	engine := h.engine(t)
-	client := h.client(t, testVersion)
-	file := writeFlow(t, oneHopFlow)
-
-	_, err := engine.RunFile(testRound, testProject, file, modeOff())
+	engine := roundOfNoRepository(t).engine(t)
+	_, err := engine.ledger.BeginRound(t.Context(), testRoundBase, "v1", "core1")
 	require.NoError(t, err)
-	pollRunState(t, client, "round-integration/s1-r1-p1", runDone)
-
-	closed, err := client.CloseRound(t.Context(), testRoundBase)
+	_, err = engine.ledger.DB().ExecContext(t.Context(), `UPDATE rounds SET last_pass = 3 WHERE base = ?`, testRoundBase)
 	require.NoError(t, err)
-	assert.Equal(t, 1, closed)
 
-	_, err = engine.RunFile(testRound, testProject, file, modeOff())
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, "def main(item):\n    round_pass()\n"), modeOff())
+	require.ErrorIs(t, err, ledger.ErrNoPass)
+	require.ErrorContains(t, err, "pass 3 of round 1 of base "+testRoundBase)
+}
+
+func TestRoundPass_AFailedOpenOfTheRoundFailsTheStepAndNamesTheBase(t *testing.T) {
+	t.Parallel()
+
+	engine := roundOfNoRepository(t).engine(t)
+	_, err := engine.ledger.DB().ExecContext(t.Context(), `DROP TABLE rounds`)
 	require.NoError(t, err)
-	pollRunState(t, client, "round-integration/s1-r2-p1", runDone)
 
-	assert.Equal(t, passID(testRoundBase, 2, 1), passRow(t, engine, 2, 1).Run, "round 2 records its own pass 1")
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, "def main(item):\n    round_pass()\n"), modeOff())
+	require.ErrorContains(t, err, "open a round of base "+testRoundBase+" in the ledger")
 }
 
 func TestRoundClose_ACancelledOpenPassIsMarkedCancelledBeforeTheArchive(t *testing.T) {

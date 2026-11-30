@@ -342,10 +342,36 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 	}
 
 	return s.durable(roundIntegrationKind, label, func(ctx context.Context, name string) (stepResult, error) {
-		result, err := s.writes().Integrate(ctx, s.in.Project, req)
+		result, err := s.integrate(ctx, req)
 
 		return s.ended(ctx, name, stepResult{Outputs: map[string]any{numberField: result.PR, stateField: result.State}}, err)
 	})
+}
+
+// integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,
+// a round with none takes an open one only, because a merged one is of an earlier round on the branch, and the round records the result.
+func (s *script) integrate(ctx context.Context, req roundintegration.Request) (roundintegration.Result, error) {
+	base, isRound := model.RoundBase(s.in.Item)
+	if !isRound {
+		return s.writes().Integrate(ctx, s.in.Project, req)
+	}
+
+	round, err := s.e.ledger.BeginRound(ctx, base, buildVersion(s.e.version), stepListOf(s.e.version))
+	if err == nil && req.PR == 0 {
+		req.PR, err = s.e.ledger.IntegrationPR(ctx, base, round)
+		req.OpenOnly = req.PR == 0
+	}
+
+	if err != nil {
+		return roundintegration.Result{}, err
+	}
+
+	result, err := s.writes().Integrate(ctx, s.in.Project, req)
+	if err != nil {
+		return result, err
+	}
+
+	return result, s.e.ledger.SetIntegrationPR(ctx, base, round, result.PR)
 }
 
 // errCardArguments says that a board_card call names the card by exactly one of pr and issue.

@@ -118,18 +118,35 @@ func (e *Engine) readPass(ctx context.Context, base, id string) (passRead, error
 	return read, err
 }
 
-// passOf reads the round, the pass and the carried state of the run. A run that is no pass is pass 0 of the open round, and carries nothing.
+// passOf reads the round, the pass and the carried state of the run. A run that is no pass is pass 0 of the open round, and carries the state of the last pass of the round.
 func (e *Engine) passOf(ctx context.Context, base, id string) (passRead, error) {
 	round, number, isPass := passOfRun(id)
 	if !isPass {
 		open, err := e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
+		if err != nil {
+			return passRead{}, err
+		}
 
-		return passRead{Round: open, ID: id}, err
+		carried, err := e.lastCarried(ctx, base, open)
+
+		return passRead{Round: open, ID: id, Carried: carried}, err
 	}
 
 	pass, err := e.ledger.PassOf(ctx, base, round, number)
 
 	return passRead{Round: round, Number: number, ID: id, Carried: pass.Carried}, err
+}
+
+// lastCarried returns the state that the last pass of the round carries, so a later run of the round item, on any build, goes on from the record. A round with no pass carries nothing.
+func (e *Engine) lastCarried(ctx context.Context, base string, round int) (ledger.Carried, error) {
+	last, err := e.ledger.LastPass(ctx, base, round)
+	if err != nil || last == 0 {
+		return ledger.Carried{}, err
+	}
+
+	pass, err := e.ledger.PassOf(ctx, base, round, last)
+
+	return pass.Carried, err
 }
 
 // adopt adds the open runs of the round that no spawn of this run returned to the runs of this run, so gather and first_of wait for them.

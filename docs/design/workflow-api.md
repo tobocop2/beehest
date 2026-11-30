@@ -150,7 +150,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
-| `integration_pull` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `pr` | #381: new; #383: 0 in a round item takes the pull request that the round recorded | 1: `examples/remediation/workflow.star` |
 | `issue_assignees` | `-` | #499: new, returns the logins that hold an issue, on the repository of the link | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `number` | #499: new | 1: `internal/workflow/lib/claims.star` |
