@@ -63,6 +63,9 @@ The job id, job state, disk reading and host status types live in `model`, so la
 
 - No slot job holds the cluster, because nothing deletes an idle cluster.
 - `host.max_run` goes to `sbatch` as `--time`. Slurm ends a job at the limit as `timed_out`.
+- The keys `host.slurm.cpus`, `host.slurm.memory` and `host.slurm.scratch` go to `sbatch` as `--cpus-per-task`, `--mem` and `--tmp`, each as a separate argument. A key that is not set sends no flag, and Slurm uses the default of its partition. There is no key for free-form `sbatch` options.
+- `cpus` is a whole number from 1 to 4096. `memory` and `scratch` are a whole number above zero with an optional unit `K`, `M`, `G` or `T`, such as `16G`. A plain number is mebibytes, as for `sbatch`. A key of the wrong kind (text for `cpus`, a number for `memory` or `scratch`) is refused when the project loads. A value of the right kind that `sbatch` cannot read, or that is out of range, is refused when the host is built, in `beehest check config` and in a run. The refusal names the key and its position.
+- The `skypilot` provider does not read these keys: its Slurm queue sends `--time` only.
 - Jobs run in the login folder of the head node, so the key `host.slurm.work_root` is refused for this provider.
 
 ### The ssh provider
@@ -312,7 +315,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 | Block | Keys |
 |---|---|
 | `skypilot` | `cloud`, `region` (needs `cloud`), `instance_type`, `instance_sizes`, `disk_size_gb` (a whole number from 10 to 65536; the default is the disk size that SkyPilot picks), `spot` (`True` or `False`; the default is `False`; any other value is refused). The cluster name is `build_host`. |
-| `slurm` | The keys of the `ssh` block. `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
+| `slurm` | The keys of the `ssh` block, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
 | `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
 
 #### Size by queue length

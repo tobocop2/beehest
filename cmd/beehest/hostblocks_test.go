@@ -152,7 +152,7 @@ func TestHostBlocks_AProviderThatCannotSizeAHostRefusesTheSizeTableAtLoad(t *tes
 func TestHostBlocks_TheSlurmBlockRoundTripsItsKeysAndTheHostRefusesTheWorkRootWithAReason(t *testing.T) {
 	t.Parallel()
 
-	values := map[string]string{"address": "head.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new"}
+	values := map[string]string{"address": "head.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new", "cpus": "8", "memory": "16G", "scratch": "100G"}
 
 	project, problems := loadHostProject(t, hostProjectTail+fmt.Sprintf(`, host = host(provider = "slurm", disk_floor_gb = 50, slurm = slurm(%s))`, everyKey(slurm.Block(), values)))
 
@@ -252,4 +252,32 @@ func TestHostBlocks_TheRegistryDeclaresOneBlockForEachHostAdapter(t *testing.T) 
 	assert.Equal(t, skypilot.Block(), *registered.Hosts[skypilot.Name].Block)
 	assert.Equal(t, ssh.Block(), *registered.Hosts[ssh.Name].Block)
 	assert.Equal(t, slurm.Block(), *registered.Hosts[slurm.Name].Block)
+}
+
+func TestHostBlocks_ASlurmResourceKeyThatSbatchCannotReadIsRefusedWhenTheCheckBuildsTheHost(t *testing.T) {
+	t.Parallel()
+
+	for name, keys := range map[string]string{"cpus": `cpus = 0`, "memory": `memory = "lots"`, "scratch": `scratch = "--wrap=x"`} {
+		project, problems := loadHostProject(t, hostProjectTail+fmt.Sprintf(`, host = host(provider = "slurm", disk_floor_gb = 50, slurm = slurm(%s))`, keys))
+		require.Empty(t, problems, name+": the loader holds the value and the host judges it")
+
+		err := newAdapters(nil, nil, nil).check(t.Context(), project.Project)
+
+		require.ErrorContains(t, err, "host.slurm."+name, name)
+	}
+}
+
+func TestHostBlocks_ASlurmResourceKeyOfTheWrongKindIsRefusedAtLoad(t *testing.T) {
+	t.Parallel()
+
+	for name, keys := range map[string]string{
+		"cpus as text":        `cpus = "8"`,
+		"memory as a number":  `memory = 16`,
+		"scratch as a number": `scratch = 100`,
+	} {
+		_, problems := loadHostProject(t, hostProjectTail+fmt.Sprintf(`, host = host(provider = "slurm", disk_floor_gb = 50, slurm = slurm(%s))`, keys))
+
+		require.NotEmpty(t, problems, name)
+		assert.Contains(t, fmt.Sprint(problems), strings.Fields(name)[0], name)
+	}
 }
