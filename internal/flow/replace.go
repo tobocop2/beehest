@@ -110,5 +110,5 @@ func (c *Client) replaceHeld(item, project string, debounced bool) error {
 		return nil
 	}
 
-	return c.cancelHeld(item, last)
+	return c.cancelHeld(context.Background(), item, last)
 }

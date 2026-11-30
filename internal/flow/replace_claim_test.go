@@ -219,7 +219,7 @@ func TestReplace_TwoStartsWithNoOptionAfterTheCancelMakeOneNewRun(t *testing.T) 
 	last, found, err := latestRun(client.store(), testItem)
 	require.NoError(t, err)
 	require.True(t, found)
-	require.NoError(t, client.cancelRun(testItem, last))
+	require.NoError(t, client.cancelRun(t.Context(), testItem, last))
 
 	startWith(engine, testItem, testProject, workflow.OnOpenJoin)
 	startWith(engine, testItem, testProject, workflow.OnOpenJoin)
@@ -347,7 +347,7 @@ func TestReplace_TheLateReleaseOfAttemptOneKeepsTheWorktreeOfAttemptTwo(t *testi
 
 	one := &attempt{id: runID(testItem, 1), in: ItemInput{Item: testItem, Project: testProject}, owner: testOwner + testItem}
 
-	require.NoError(t, client.giveBack(one))
+	require.NoError(t, client.giveBack(t.Context(), one))
 	assert.DirExists(t, r.tree, "the release of attempt 1 removed the worktree of the item while attempt 2 is open")
 	assert.Equal(t, []string{testOwner + testItem}, h.life.releasedBy(), "the release still gives back the claim of attempt 1")
 }

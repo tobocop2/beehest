@@ -180,6 +180,9 @@ type fakeSteering struct {
 	joinBlock bool
 	// closeErr is what Close returns.
 	closeErr error
+	// round and roundErr are what OpenRound and CloseRound return.
+	round    int
+	roundErr error
 	// followed are the entries that Follow emits, and followErr is what it returns.
 	followed  []flow.FollowedEntry
 	followErr error
@@ -356,6 +359,18 @@ func (s *fakeSteering) CancelRun(runID string) error {
 	s.calls = append(s.calls, "cancel-run "+runID)
 
 	return s.err
+}
+
+func (s *fakeSteering) OpenRound(_ context.Context, base string) (int, error) {
+	s.calls = append(s.calls, "open-round "+base)
+
+	return s.round, s.roundErr
+}
+
+func (s *fakeSteering) CloseRound(_ context.Context, base string) (int, error) {
+	s.calls = append(s.calls, "close-round "+base)
+
+	return s.round, s.roundErr
 }
 
 func (s *fakeSteering) SetGatePriority(item, level string) error {
