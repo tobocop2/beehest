@@ -19,7 +19,8 @@ func TestStatuses_ConformsToTheStatusesRules(t *testing.T) {
 
 	rules := toJSON(t, []any{[]fields{
 		{"type": "deletion"},
-		{"type": "pull_request", "parameters": fields{"required_approving_review_count": 0}},
+		{"type": "pull_request", "parameters": fields{"required_approving_review_count": 1, "required_review_thread_resolution": false, "dismiss_stale_reviews_on_push": false}},
+		{"type": "pull_request", "parameters": fields{"required_approving_review_count": forgetest.StatusApprovals, "required_review_thread_resolution": true, "dismiss_stale_reviews_on_push": true}},
 		{"type": "required_status_checks", "parameters": fields{"required_status_checks": []fields{{"context": forgetest.StatusGate}, {"context": forgetest.StatusReview}}}},
 		{"type": "required_status_checks", "parameters": fields{"required_status_checks": []fields{{"context": forgetest.StatusGate}}}},
 	}})
@@ -112,4 +113,56 @@ func TestProtection_AnAnswerThatIsNotAListOfRulesIsARefusalNeverAnEmptyProtectio
 
 	_, err := f.Protection(context.Background(), "main")
 	require.ErrorContains(t, err, "cannot read the rules of the branch main")
+}
+
+func TestProtection_ReadsTheApprovalCountTheThreadRuleAndTheStaleRuleOfAPullRequestRule(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"pull_request","parameters":{"required_approving_review_count":3,"required_review_thread_resolution":true,"dismiss_stale_reviews_on_push":true}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 3, ThreadResolution: true, DismissStale: true}, got)
+}
+
+func TestProtection_AFieldOfAPullRequestRuleThatIsOffOrAbsentStaysOff(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"pull_request","parameters":{"required_approving_review_count":0}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}}, got)
+}
+
+func TestProtection_TwoPullRequestRulesTakeTheLargerCountAndEitherFlag(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"pull_request","parameters":{"required_approving_review_count":2,"dismiss_stale_reviews_on_push":true}},`+
+		`{"type":"pull_request","parameters":{"required_approving_review_count":1,"required_review_thread_resolution":true}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 2, ThreadResolution: true, DismissStale: true}, got)
+}
+
+func TestProtection_AnApprovalCountOnAnotherRuleIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"deletion","parameters":{"required_approving_review_count":5,"dismiss_stale_reviews_on_push":true}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{RequiredStatuses: []string{}}, got)
+}
+
+func TestProtection_AFlagOfTheFirstPullRequestRuleSurvivesALaterRuleThatLeavesItOff(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"pull_request","parameters":{"required_approving_review_count":1,"required_review_thread_resolution":true,"dismiss_stale_reviews_on_push":true}},`+
+		`{"type":"pull_request","parameters":{"required_approving_review_count":0}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 1, ThreadResolution: true, DismissStale: true}, got)
 }

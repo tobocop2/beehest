@@ -6,6 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,11 +24,14 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/landing"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/review"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
-// dryRoundFile is the file of the example as it is. A dry run of it runs the round, which ends at the read of the queue.
+// dryRoundFile is the file of the example as it is. A dry run of it runs the round over the empty dry queue.
 var dryRoundFile = filepath.Join("..", "..", "examples", "remediation", "workflow.star")
 
 // dryPipeline starts a dry run at the entry pipeline of the example, so that it walks the gate, the review and the fix round of one item.
@@ -132,31 +140,14 @@ func TestDryRun_APushIsShownAndReturnsTheHeadWithNoPush(t *testing.T) {
 func TestDryRun_AStepThatTheDryRunDoesNotFakeIsNotRunAndIsNotAnError(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct{ body, want string }{
-		"host":    {body: "host_teardown(name = \"stop\")", want: "not run in a dry run: stop the build host"},
-		"items":   {body: "item_list(name = \"q\")", want: "not run in a dry run: read the open items of the project"},
-		"pulls":   {body: "pr_list(name = \"q\")", want: "not run in a dry run: read the open pull requests of the project"},
-		"state":   {body: "pr_state(pr = 41, name = \"s\")", want: "not run in a dry run: read the state of a pull request"},
-		"issue":   {body: "issue_state(number = 7, name = \"i\")", want: "not run in a dry run: read the state of an issue"},
-		"tip":     {body: "base_tip(base = \"main\", name = \"t\")", want: "not run in a dry run: read the tip of a base"},
-		"proof":   {body: "landing_proof(base = \"main\", start = struct(commit = \"c\", tree = \"t\"), end = struct(commit = \"c\", tree = \"t\"), landed = [], name = \"p\")", want: "not run in a dry run: prove a landing"},
-		"closing": {body: "pr_closing(pr = 41, name = \"c\")", want: "not run in a dry run: read the issues that a pull request closes"},
-		"one":     {body: "merge(members = [struct(item = \"1\", head = \"h\", closes = [])], base = \"main\", repo = \"o/r\", name = \"b\")", want: "not run in a dry run: merge a batch of pull requests"},
-		"hand":    {body: "hand_off(prs = [struct(item = \"1\", head = \"h\", closes = [])], base = \"main\", repo = \"o/r\", name = \"b\")", want: "not run in a dry run: merge a batch of pull requests"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	var out bytes.Buffer
 
-			var out bytes.Buffer
+	err := DryRun(t.Context(), flowModules(), sendFlow(t, "item:30"), "12", map[string]string{}, &out)
+	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 
-			err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    "+strings.ReplaceAll(strings.TrimSpace(tc.body), "\n", "\n    ")+"\n"), "12", map[string]string{}, &out)
-			require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
-
-			assert.Contains(t, out.String(), tc.want)
-			assert.Contains(t, out.String(), "\nthe dry run ended early at a step it does not fake: ")
-			assert.NotContains(t, out.String(), "this build cannot")
-		})
-	}
+	assert.Contains(t, out.String(), "not run in a dry run: send a message to an item")
+	assert.Contains(t, out.String(), "\nthe dry run ended early at a step it does not fake: ")
+	assert.NotContains(t, out.String(), "this build cannot")
 }
 
 func TestDryRun_RemovesTheTemporaryFolderAfterAFailedRun(t *testing.T) {
@@ -361,7 +352,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -385,7 +376,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -460,11 +451,11 @@ func TestDryRun_ARunThatEndsAtAStepItDoesNotFakeNamesTheStepOnTheLastLine(t *tes
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    host_teardown(name = \"stop\")\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), sendFlow(t, "item:30"), "12", map[string]string{}, &out)
 	require.ErrorIs(t, err, ErrDryRunEndedEarly)
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	assert.Equal(t, "the dry run ended early at a step it does not fake: stop the build host; the steps after it were not checked", lines[len(lines)-1])
+	assert.Equal(t, "the dry run ended early at a step it does not fake: send a message to an item; the steps after it were not checked", lines[len(lines)-1])
 }
 
 func TestDryRun_AFullRunDoesNotReturnTheEndedEarlyError(t *testing.T) {
@@ -555,19 +546,26 @@ func TestDryDeps_EveryCollaboratorIsADryOne(t *testing.T) {
 
 	deps := dryDeps("/t", "h", "12", dryChoice{})
 
-	for name, held := range map[string]any{
-		"Agents": deps.Agents, "Gate": deps.Gate, "Logins": deps.Logins, "Lifecycle": deps.Lifecycle, "Forge": deps.Forge,
-		"Trees": deps.Trees, "Beats": deps.Beats, "Commands": deps.Commands, "Items": deps.Items, "Writer": deps.Writer, "Reader": deps.Reader, "Preflight": deps.Preflight,
-	} {
-		assert.Contains(t, fmt.Sprintf("%T", held), "flow.dry", name)
-	}
+	assert.IsType(t, dryAgents{}, deps.Agents)
+	assert.IsType(t, dryGate{}, deps.Gate)
+	assert.IsType(t, dryLogins{}, deps.Logins)
+	assert.IsType(t, dryLifecycle{}, deps.Lifecycle)
+	assert.IsType(t, dryForge{}, deps.Forge)
+	assert.IsType(t, dryTrees{}, deps.Trees)
+	assert.IsType(t, dryBeats{}, deps.Beats)
+	assert.IsType(t, dryCommands{}, deps.Commands)
+	assert.IsType(t, dryItems{}, deps.Items)
+	assert.IsType(t, dryWriter{}, deps.Writer)
+	assert.IsType(t, dryReader{}, deps.Reader)
+	assert.IsType(t, dryPreflight{}, deps.Preflight)
+	assert.IsType(t, dryMerger{}, deps.Merge)
+	assert.IsType(t, dryBatch{}, deps.Batch)
+	assert.IsType(t, dryQueue{}, deps.Queue)
+	assert.IsType(t, dryHosts{}, deps.Hosts)
 
 	assert.Empty(t, deps.Kept)
-	assert.Nil(t, deps.Merge)
-	assert.Nil(t, deps.Batch)
-	assert.Nil(t, deps.Queue)
 	assert.Nil(t, deps.Poll)
-	assert.Nil(t, deps.Hosts)
+	assert.Equal(t, dryWait, deps.Clock.Watch, "a hand-off watch never sleeps real time in a dry run")
 }
 
 func TestDryLine_ShowsTheErrorOrTheResultOnOneLine(t *testing.T) {
@@ -627,6 +625,25 @@ func TestDryGate_ASubmitWithABasePointsTheRemoteBranchOfTheBaseAtTheParentOfTheH
 
 	_, err = newDryGate(dir, "no-such-commit", nil).Submit(t.Context(), "p", "i", "", "integration", "", "", model.Slot{})
 	require.ErrorContains(t, err, "git exited")
+}
+
+func TestDryGate_TheTreeOfAResultIsTheTreeOfTheHeadOrAFixedTextWhenTheHeadIsNotInTheRepository(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	head, err := dryRepo(t.Context(), dir, t.TempDir())
+	require.NoError(t, err)
+
+	tree, err := dryGit(t.Context(), dir, []string{"rev-parse", head + "^{tree}"})
+	require.NoError(t, err)
+
+	result, err := newDryGate(dir, head, nil).Run(t.Context(), "p", "i", "", GateJob{})
+	require.NoError(t, err)
+	assert.Equal(t, tree, result.Tree)
+
+	result, err = newDryGate(dir, "no-such-commit", nil).Run(t.Context(), "p", "i", "", GateJob{})
+	require.NoError(t, err)
+	assert.Equal(t, dryTree, result.Tree)
 }
 
 func TestDryRun_FailsWhenTheTemporaryFolderCannotBeMade(t *testing.T) {
@@ -740,45 +757,265 @@ func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
 	}
 }
 
-func TestDryRun_ARoundRunsWithNoEnvironmentVariables(t *testing.T) {
+func TestDryRun_ARoundRunsWithNoEnvironmentVariablesToTheEndOverTheEmptyDryQueue(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
 
-	// The round reads every setting from the project vars, so the run has no environment at all. It ends early at the read of the queue, which the dry run does not fake.
-	// The queue audit judges the rows of that read, so it comes after it and the dry run does not reach it.
-	err := DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound)
+	// The round reads every setting from the project vars, so the run has no environment at all.
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound), out.String())
 
-	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 	assert.Contains(t, out.String(), "host_up:round-host#1")
-	assert.Contains(t, out.String(), "not run in a dry run: read the open items of the project")
-	assert.NotContains(t, out.String(), "agent:queue-audit-1#1")
+	assert.Contains(t, out.String(), "agent:queue-audit-1#1")
+	assert.Contains(t, out.String(), "integration_pull:round-integration#1")
+	assert.Contains(t, out.String(), "host_teardown:round-teardown#1")
+	assert.NotContains(t, out.String(), "not run in a dry run")
 	assert.NotContains(t, out.String(), "FAILED")
 	assert.NotContains(t, out.String(), "env:")
 }
 
-func TestDryRun_TheSwarmExampleFilesItsBacklogAndChecksTheStopFileThenEndsEarlyAtTheReadOfTheOpenWork(t *testing.T) {
+func TestDryRun_TheSwarmExampleFilesItsBacklogAndChecksTheStopFileThenReadsTheEmptyOpenWorkToTheEnd(t *testing.T) {
 	t.Parallel()
 
 	env := map[string]string{"SWARM": "s1", "REPO": "o/r", "BASE": "integration", "OWNER_LOGIN": "owner", "OWNER_EMAIL": "owner@example.com"}
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out)
-	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out), out.String())
 
-	assert.Contains(t, out.String(), "item_create:create-1")
-	assert.Contains(t, out.String(), "command:stop-0")
-	assert.Contains(t, out.String(), "not run in a dry run: read the open items of the project")
+	for _, step := range []string{"item_create:create-1#1", "command:stop-0#1", "item_list:q-0-items#1", "pr_list:q-0-pulls#1", "run_read:q-0-runs#1", "item_comment:report#1"} {
+		assert.Contains(t, out.String(), step)
+	}
 }
 
-func TestDryRun_TheQueueExampleEndsEarlyAtTheReadOfTheOpenWork(t *testing.T) {
+func TestDryRun_TheQueueExampleReadsTheOpenWorkOverTheEmptyDryQueueToTheEnd(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out)
-	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out), out.String())
+
+	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "run_read:q-0-runs#1"} {
+		assert.Contains(t, out.String(), step)
+	}
+}
+
+// absentSteps reads the source files of the package, type-checks them, and returns the step text of every absent-collaborator error that the engine can return.
+// A literal whose step the type checker cannot read as a constant text fails the test, so no form of the literal hides from the scan.
+func absentSteps(t *testing.T) []string {
+	t.Helper()
+
+	names, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+
+	fset := token.NewFileSet()
+
+	var files []*ast.File
+
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+
+		parsed, parseErr := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, parseErr)
+
+		files = append(files, parsed)
+	}
+
+	steps, unreadable, checkErr := scanAbsentSteps(fset, files)
+	require.Error(t, checkErr, "control: the type check meets the imports that the scan refuses")
+	assert.Empty(t, unreadable, "an absentError literal has a step that the scan cannot read as a constant text")
+
+	return steps
+}
+
+// onlyThisPackage is the importer of the scan. It refuses every import: the step of an absentError is a constant of the package itself, so the scan needs no other package.
+type onlyThisPackage struct{}
+
+func (onlyThisPackage) Import(path string) (*types.Package, error) {
+	return nil, errors.New("the scan reads one package only, not " + path)
+}
+
+// scanAbsentSteps type-checks the files and returns the step text of each absentError literal, with the positions of the literals whose step is not a constant text.
+// The checker reports an error for each use of an imported name. The scan ignores them, because the literals and their constants do not use an imported name.
+// It also returns the first error of the checker, which the caller asserts: the importer refuses every import, so a check of a real file has one.
+func scanAbsentSteps(fset *token.FileSet, files []*ast.File) (steps, unreadable []string, checkErr error) {
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	conf := types.Config{Importer: onlyThisPackage{}, Error: func(error) {}}
+	_, checkErr = conf.Check("flow", fset, files, info)
+
+	for _, file := range files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.CompositeLit)
+			if !ok {
+				return true
+			}
+
+			named, isNamed := info.TypeOf(lit).(*types.Named)
+			if !isNamed || named.Obj().Name() != "absentError" {
+				return true
+			}
+
+			if text, read := absentStepOf(info, named, lit); read {
+				steps = append(steps, text)
+			} else {
+				unreadable = append(unreadable, fset.Position(lit.Pos()).String())
+			}
+
+			return true
+		})
+	}
+
+	return steps, unreadable, checkErr
+}
+
+// absentStepOf returns the step text of one absentError literal, keyed or positional, when the step is a constant text.
+func absentStepOf(info *types.Info, named *types.Named, lit *ast.CompositeLit) (string, bool) {
+	fields, isStruct := named.Underlying().(*types.Struct)
+	if !isStruct {
+		return "", false
+	}
+
+	for i, element := range lit.Elts {
+		value := element
+
+		if pair, keyed := element.(*ast.KeyValueExpr); keyed {
+			key, isKey := pair.Key.(*ast.Ident)
+			if !isKey || key.Name != "step" {
+				continue
+			}
+
+			value = pair.Value
+		} else if i >= fields.NumFields() || fields.Field(i).Name() != "step" {
+			continue
+		}
+
+		known := info.Types[value].Value
+		if known == nil || known.Kind() != constant.String {
+			return "", false
+		}
+
+		return constant.StringVal(known), true
+	}
+
+	return "", false
+}
+
+// dryBody is a workflow body that reaches one absent-collaborator error, and the step row that the body must record. A body that becomes a no-op records no row.
+type dryBody struct{ body, row string }
+
+// dryWalked maps the step of each absent-collaborator error to a body that reaches it. A dry run must walk each body to the end.
+// A new absent-collaborator error has no row here, so the test below fails until the dry run serves it or dryUnserved says why it does not.
+var dryWalked = map[string]dryBody{
+	"merge the pull requests":                     {`merge(members = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "merge:b"},
+	"merge a batch of pull requests":              {`hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "batch:b"},
+	"prove a landing":                             {`landing_proof(base = "main", start = struct(commit = "c", tree = "t"), end = struct(commit = "c", tree = "t"), landed = [], name = "p")`, "landing_proof:p"},
+	"write the forge for a round":                 {`round_sync(base = "round-i", trunk = "main", name = "rs")`, "round_sync:rs"},
+	"stop the build host":                         {"host_up(name = \"up\")\nhost_teardown(name = \"stop\")", "host_teardown:stop"},
+	"read the issues that a pull request closes":  {`pr_closing(pr = 41, name = "c")`, "pr_closing:c"},
+	"read the tip of a base":                      {`base_tip(base = "main", name = "t")`, "base_tip:t"},
+	"read the open items of the project":          {`item_list(name = "q")`, "item_list:q"},
+	"read the open pull requests of the project":  {`pr_list(name = "q")`, "pr_list:q"},
+	"read the state of an issue":                  {`issue_state(number = 7, name = "i")`, "issue_state:i"},
+	"read the state of a pull request":            {`pr_state(pr = 41, name = "s")`, "pr_state:s"},
+	"read the comments and the parent of an item": {`item_read(name = "r")`, "item_read:r"},
+}
+
+// dryHead is the start of a workflow body that holds the head of the dry repository: the head of the dry gate.
+const dryHead = "g = gate(name = \"g\")\nmembers = [struct(item = \"1\", head = g.head, closes = [])]\n"
+
+// dryUnserved lists the steps that the dry run leaves out on purpose, with the reason.
+var dryUnserved = map[string]string{
+	"send a message to an item": "no other run exists in a dry run, so there is nobody to send to",
+}
+
+func TestDryRun_EveryAbsentCollaboratorErrorOfTheEngineIsWalkedOrNamedAsLeftOut(t *testing.T) {
+	t.Parallel()
+
+	steps := absentSteps(t)
+	require.NotEmpty(t, steps, "control: the scan finds the absent-collaborator errors")
+
+	for _, step := range steps {
+		_, walked := dryWalked[step]
+		_, unserved := dryUnserved[step]
+
+		assert.NotEqual(t, walked, unserved, "the absent-collaborator error %q has no row in dryWalked or dryUnserved, or has both", step)
+	}
+
+	assert.Contains(t, steps, "merge a batch of pull requests", "control: the scan reads the error of the batch merge")
+}
+
+func TestDryRun_EveryWalkedAbsentCollaboratorErrorRunsToTheEndInADryRun(t *testing.T) {
+	t.Parallel()
+
+	for step, walk := range dryWalked {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    "+strings.ReplaceAll(walk.body, "\n", "\n    ")+"\n"), "12", map[string]string{}, &out)
+
+			require.NoError(t, err, out.String())
+			assert.NotContains(t, out.String(), "not run in a dry run")
+			assert.Contains(t, out.String(), walk.row, "the body records its own step row")
+		})
+	}
+}
+
+// dryHeadRun runs a body over the dry head and returns the text of the run.
+func dryHeadRun(t *testing.T, body string, options ...DryOption) string {
+	t.Helper()
+
+	var out bytes.Buffer
+
+	file := dryFile(t, "def main(item):\n    "+strings.ReplaceAll(dryHead+body, "\n", "\n    ")+"\n")
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out, options...), out.String())
+
+	return out.String()
+}
+
+const dryMergeOver = "out = merge(members = members, base = \"main\", repo = \"o/r\", name = \"b\", gate = g)\n"
+
+func TestDryRun_AGreenGateOverAMergeOfTheDryHeadLandsTheItem(t *testing.T) {
+	t.Parallel()
+
+	text := dryHeadRun(t, dryMergeOver+"if out.merged != [\"1\"]:\n    fail(\"the member is not merged: \" + str(out.merged))\nif len(out.rejected) != 0:\n    fail(\"a member is rejected\")\n")
+
+	assert.Contains(t, text, "merge:b")
+	assert.NotContains(t, text, "not run in a dry run")
+}
+
+func TestDryRun_ARedGateOverAMergeOfTheDryHeadLandsNoItemAndRejectsIt(t *testing.T) {
+	t.Parallel()
+
+	text := dryHeadRun(t, dryMergeOver+"if len(out.merged) != 0:\n    fail(\"a red gate merged a member\")\nif len(out.rejected) != 1:\n    fail(\"the member is not rejected: \" + str(out.rejected))\n",
+		WithFixture(fixtureOf(t, `{"gate:g": [{"passed": false}]}`)))
+
+	assert.Contains(t, text, "merge:b")
+	assert.NotContains(t, text, "not run in a dry run")
+}
+
+func TestDryRun_AHandOffOfTheDryHeadEndsAtItsFirstReadWithTheItemMerged(t *testing.T) {
+	t.Parallel()
+
+	text := dryHeadRun(t, "out = hand_off(prs = members, base = \"main\", repo = \"o/r\", name = \"h\")\nif out.merged != [\"1\"]:\n    fail(\"the member is not merged: \" + str(out.merged))\n")
+
+	assert.Contains(t, text, "batch:h")
+}
+
+func TestDryRun_AMergeOrAHandOffOverAHeadThatTheDryRepositoryLacksMergesNoMemberAndWalksOn(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "def main(item):\n    members = [struct(item = \"1\", head = \"h\", closes = [])]\n    g = gate(name = \"g\")\n" +
+		"    out = merge(members = members, base = \"main\", repo = \"o/r\", name = \"b\", gate = g)\n" +
+		"    if len(out.merged) != 0:\n        fail(\"a member that is not in the repository is merged\")\n"
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), "merge:b")
 }
 
 func TestDryFakes_AnswerWithoutTouchingAnything(t *testing.T) {
@@ -937,4 +1174,148 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 
 	require.ErrorContains(t, err, "runner oc of step implement has no line that loads a skill before the first turn", out.String())
 	assert.NotContains(t, out.String(), "agent:", "no agent step ran")
+}
+
+func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	items, err := dryQueue{}.ItemList(ctx, "p", "")
+	require.NoError(t, err)
+	assert.Empty(t, items)
+
+	pulls, err := dryQueue{}.OpenPulls(ctx, "p", "main")
+	require.NoError(t, err)
+	assert.Empty(t, pulls)
+
+	state, err := dryQueue{}.PullState(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.Equal(t, "OPEN", state)
+
+	issue, found, err := dryQueue{}.IssueState(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "OPEN", issue)
+
+	closing, err := dryQueue{}.PullClosing(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.Empty(t, closing)
+
+	started, chosen, err := dryHosts{}.Up(ctx, "p", "c", nil)
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.Equal(t, "c", chosen)
+
+	sized, err := dryHosts{}.Sized("p", "c")
+	require.NoError(t, err)
+	assert.False(t, sized)
+
+	deferred, chosen, err := dryHosts{}.Defer(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.False(t, deferred)
+	assert.Equal(t, "c", chosen)
+
+	require.NoError(t, dryHosts{}.Teardown(ctx, "p", "c"))
+
+	proof, err := dryHosts{}.LostProof(ctx, "p", "c", "j")
+	require.NoError(t, err)
+	assert.Empty(t, proof.Kind)
+	assert.Equal(t, noHostReader, proof.Note)
+
+	ready, err := dryHosts{}.Ready(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.True(t, ready)
+
+	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
+
+	merged, err := dryMerger{}.Merge(ctx, "p", "1", "h", MergeSettings{})
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, merged.Stop)
+	assert.Equal(t, []string{dryMergeLine}, merged.Lines)
+
+	polled, err := dryMerger{}.Poll(ctx, "p", "1", "h", MergeSettings{}, true)
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, polled.Stop)
+	assert.Equal(t, []string{dryMergeLine}, polled.Lines)
+
+	require.NoError(t, dryMerger{}.Disarm(ctx, "p", "1", "h", MergeSettings{}))
+
+	dir := filepath.Join(t.TempDir(), "tree")
+	head, err := dryRepo(ctx, dir, filepath.Join(t.TempDir(), "origin.git"))
+	require.NoError(t, err)
+
+	batch := dryBatch{tree: dir, head: head}
+
+	proved, err := batch.Prove(ctx, "p", "main", landing.Tip{}, landing.Tip{}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, proved)
+
+	base, err := dryGit(ctx, dir, []string{"rev-parse", head + "~1"})
+	require.NoError(t, err)
+
+	tree, err := dryGit(ctx, dir, []string{"rev-parse", base + "^{tree}"})
+	require.NoError(t, err)
+
+	tip, err := batch.Tip(ctx, "p", "1", "main")
+	require.NoError(t, err)
+	assert.Equal(t, landing.Tip{Commit: base, Tree: tree}, tip, "the tip is the base commit with its own tree")
+	assert.NotEqual(t, head, tip.Commit, "the tip is not the dry head")
+
+	_, err = dryBatch{tree: t.TempDir(), head: head}.Tip(ctx, "p", "1", "main")
+	require.Error(t, err, "a folder that is no repository has no tip")
+
+	_, err = dryBatch{tree: dir, head: "no-such-commit"}.Tip(ctx, "p", "1", "main")
+	require.Error(t, err, "a head that the repository lacks has no tip")
+
+	now := time.Date(2030, time.January, 2, 3, 4, 5, 0, time.UTC)
+
+	intent, err := batch.Intent(ctx, "p", "1", "o/r", "main", "tree", now)
+	require.NoError(t, err)
+	assert.Equal(t, merge.Intent{PR: dryPull, Head: head, Base: "main", BaseTipTree: "tree", State: issueOpen, Time: now}, intent)
+
+	standing, err := batch.Pull(ctx, "p", "1", "o/r", "")
+	require.NoError(t, err)
+	assert.Equal(t, review.Standing{Number: dryPull, Head: head, Merged: true}, standing)
+
+	require.NoError(t, batch.SetDraft(ctx, "p", "1", "o/r", true))
+
+	skipped, err := batch.Post(ctx, "p", "1", "o/r", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "a dry run posts no status", skipped)
+
+	git, err := batch.Git(ctx, "p", "1")
+	require.NoError(t, err)
+	assert.NotNil(t, git.Exec)
+}
+
+func TestDryRun_TheScanReadsEveryFormOfAnAbsentCollaboratorErrorAndNamesTheOnesItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	const source = `package flow
+
+type absentError struct{ message, step string }
+
+const named = "step three"
+
+var (
+	keyed      = &absentError{message: "m", step: "step one"}
+	positional = &absentError{"m", "step two"}
+	constant   = &absentError{message: "m", step: named}
+	joined     = &absentError{"m", "step " + "four"}
+	computed   = &absentError{"m", compute()}
+	missing    = absentError{message: "m"}
+)
+`
+
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "probe.go", source, 0)
+	require.NoError(t, err)
+
+	steps, unreadable, checkErr := scanAbsentSteps(fset, []*ast.File{file})
+
+	require.Error(t, checkErr, "control: the undefined call of the source is a checker error")
+
+	assert.ElementsMatch(t, []string{"step one", "step two", "step three", "step four"}, steps)
+	assert.Len(t, unreadable, 2, "a step that is computed or missing is named, not skipped")
 }
