@@ -337,7 +337,7 @@ func signatures() map[string][]Param {
 // agentParams holds the keywords of the agent builtin.
 func agentParams() []Param {
 	return []Param{
-		req("prompt", KindText), req("model", KindText), opt("runner", KindText), ruled("inputs", KindDict, inputsRule), words("outputs"),
+		req("prompt", KindText), req("model", KindText), opt("runner", KindText), ruled("inputs", KindDict, inputsRule), ruled(outputsKeyword, KindAny, outputsRule),
 		opt("pin", KindText), opt("resume", KindText),
 		{Name: "forbid_commands", Kind: KindList, Each: ForbidKinds()},
 		ruled("allow_paths", KindList, allowRule), words("protect_paths"), ruled("output_tries", KindInt, triesRule),

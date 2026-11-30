@@ -1053,8 +1053,8 @@ func peopleTail(asked *flow.Asked) string {
 	return text
 }
 
-// askedTail describes the people and the choices of a wait: who is asked, how many must answer, who did, and the texts an answer may be.
-// It is empty for a wait that names neither.
+// askedTail describes the people, the choices and the schema of a wait: who is asked, how many must answer, who did, the texts an answer may be, and the JSON Schema it must fit.
+// It is empty for a wait that sets none of them.
 func askedTail(asked *flow.Asked) string {
 	if asked == nil {
 		return ""
@@ -1068,6 +1068,10 @@ func askedTail(asked *flow.Asked) string {
 
 	if len(asked.Choices) > 0 {
 		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
+	}
+
+	if len(asked.Schema) > 0 {
+		parts = append(parts, "schema "+string(asked.Schema))
 	}
 
 	if !asked.NextRemind.IsZero() {
@@ -1288,7 +1292,8 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that names people takes an answer only from them. Add --as <name> to say who answers.\n" +
-	"A wait that sets choices takes only those texts. beehest status shows the people, the choices and who answered.\n" +
+	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
+	"beehest status shows the people, the choices, the schema and who answered.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +

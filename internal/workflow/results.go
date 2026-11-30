@@ -414,7 +414,7 @@ func members(value syntax.Expr) ([]syntax.Expr, bool) {
 }
 
 // declaredOutputs lists the literal names in the outputs of an agent call. It is false when the call passes *args or **kwargs, or when
-// outputs is anything but a list or a tuple of text literals.
+// outputs is anything but a list or a tuple of text literals, or a dict with text literal keys.
 func declaredOutputs(call *syntax.CallExpr) ([]string, bool) {
 	if splat(call) {
 		return nil, false
@@ -429,10 +429,33 @@ func declaredOutputs(call *syntax.CallExpr) ([]string, bool) {
 
 	items, ok := members(value)
 	if !ok {
+		items, ok = dictKeys(value)
+	}
+
+	if !ok {
 		return nil, false
 	}
 
 	return texts(items)
+}
+
+// dictKeys returns the keys of a dict expression, with the parentheses removed. It is false for any other expression.
+func dictKeys(value syntax.Expr) ([]syntax.Expr, bool) {
+	for paren, ok := value.(*syntax.ParenExpr); ok; paren, ok = value.(*syntax.ParenExpr) {
+		value = paren.X
+	}
+
+	dict, isDict := value.(*syntax.DictExpr)
+	if !isDict {
+		return nil, false
+	}
+
+	keys := make([]syntax.Expr, len(dict.List))
+	for i, entry := range dict.List {
+		keys[i] = entry.(*syntax.DictEntry).Key //nolint:errcheck,forcetypeassert // the entries of a dict expression are dict entries
+	}
+
+	return keys, true
 }
 
 // texts reads each expression as a text literal. It is false when one is not.

@@ -490,6 +490,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `to = ["ana", "bo"]` | The people the wait asks. |
 | `quorum = 2` | The number of them that must answer. The default is 1. |
 | `choices = ["yes", "no"]` | The closed set of answers. |
+| `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
@@ -498,6 +499,7 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A missing name when `to` is set.
 - A name when the wait sets no `to`.
 - A text that is not in `choices`.
+- A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
 The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
 
@@ -528,7 +530,7 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - `remind` with no `timeout` or no `to`.
 - A share outside the range, out of order or twice.
 
-`beehest status` shows the people, how many of the quorum answered and who, and the choices.
+`beehest status` shows the people, how many of the quorum answered and who, the choices and the schema.
 
 #### Answer many waits: `beehest answer --all`
 
@@ -810,7 +812,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 

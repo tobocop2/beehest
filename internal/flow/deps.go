@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -47,6 +48,8 @@ type AgentRequest struct {
 	// OutputFile is the file where the agent writes its declared outputs as a JSON object. Outputs names them. Outputs is empty for a call that declares none.
 	OutputFile string
 	Outputs    []string
+	// Shapes holds the JSON Schema of each typed output, by name. Only the dry run reads it. It is empty for a call with no typed output.
+	Shapes map[string]json.RawMessage
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
