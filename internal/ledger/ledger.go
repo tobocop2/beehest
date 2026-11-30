@@ -14,11 +14,11 @@ const (
 	// FileName is the name of the ledger file in the state folder.
 	FileName = "ledger.db"
 
-	schemaVersion = 1
+	schemaVersion = 2
 	busyTimeoutMs = 30000
 )
 
-// schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
+// schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
 // A NULL cost means the cost is unknown. The index rounds_one_open lets a base hold at most one open round.
 const schema = `
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS spend (
 	cost         REAL,
 	at           INTEGER NOT NULL
 );
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 `
 
 // Ledger is the open ledger.db of one state folder.
