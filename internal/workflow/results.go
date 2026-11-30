@@ -427,16 +427,21 @@ func declaredOutputs(call *syntax.CallExpr) ([]string, bool) {
 		return nil, true
 	}
 
-	items, ok := members(value)
-	if !ok {
-		items, ok = dictKeys(value)
-	}
-
+	items, ok := outputItems(value)
 	if !ok {
 		return nil, false
 	}
 
 	return texts(items)
+}
+
+// outputItems returns the expressions that name the outputs: the members of a list or a tuple, or the keys of a dict.
+func outputItems(value syntax.Expr) ([]syntax.Expr, bool) {
+	if items, ok := members(value); ok {
+		return items, true
+	}
+
+	return dictKeys(value)
 }
 
 // dictKeys returns the keys of a dict expression, with the parentheses removed. It is false for any other expression.

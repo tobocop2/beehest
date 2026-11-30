@@ -1066,6 +1066,19 @@ func askedTail(asked *flow.Asked) string {
 		parts = append(parts, peopleTail(asked))
 	}
 
+	parts = append(parts, answerTail(asked)...)
+
+	if !asked.NextRemind.IsZero() {
+		parts = append(parts, fmt.Sprintf("next reminder %s (%d of %d sent)", asked.NextRemind.UTC().Format(time.RFC3339), asked.Reminded, asked.Reminders))
+	}
+
+	return "\t" + model.OneLine(strings.Join(parts, "; "))
+}
+
+// answerTail lists the limits on an answer: the texts it may be and the JSON Schema it must fit. It is empty for a wait with neither.
+func answerTail(asked *flow.Asked) []string {
+	var parts []string
+
 	if len(asked.Choices) > 0 {
 		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
 	}
@@ -1074,11 +1087,7 @@ func askedTail(asked *flow.Asked) string {
 		parts = append(parts, "schema "+string(asked.Schema))
 	}
 
-	if !asked.NextRemind.IsZero() {
-		parts = append(parts, fmt.Sprintf("next reminder %s (%d of %d sent)", asked.NextRemind.UTC().Format(time.RFC3339), asked.Reminded, asked.Reminders))
-	}
-
-	return "\t" + model.OneLine(strings.Join(parts, "; "))
+	return parts
 }
 
 // notesTail is the tab-separated progress notes of a run: its cost, step, wait deadline, gate and rounds. It is empty for a run with none.

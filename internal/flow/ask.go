@@ -111,6 +111,16 @@ func (a Asked) refusesText(text string) error {
 		return fmt.Errorf("%w: the schema of the wait is not valid: %w", errRefusedAnswer, err)
 	}
 
+	if misfit := misfitOf(compiled, text); misfit != nil {
+		return fmt.Errorf("%w: %q does not fit the schema of the wait: %w", errRefusedAnswer, text, misfit)
+	}
+
+	return nil
+}
+
+// misfitOf reads the text as one JSON document and as the JSON string of the text. It returns nil when either fits, else the misfit of the reading that the text suits:
+// the document reading for a text that is JSON, the string reading for any other text.
+func misfitOf(compiled *schema.Schema, text string) error {
 	asDocument := compiled.Check([]byte(text))
 	asString := compiled.CheckText(text)
 
@@ -119,10 +129,10 @@ func (a Asked) refusesText(text string) error {
 	}
 
 	if json.Valid([]byte(text)) {
-		asString = asDocument
+		return asDocument
 	}
 
-	return fmt.Errorf("%w: %q does not fit the schema of the wait: %w", errRefusedAnswer, text, asString)
+	return asString
 }
 
 // tally holds the counted answers of a wait with people. A second answer of one person replaces the first and counts once.
