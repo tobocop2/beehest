@@ -487,7 +487,7 @@ func (g dryGate) Submit(ctx context.Context, _, _, _, base, _, _ string, _ model
 	return GateJob{Plan: gatepkg.Plan{Base: base}}, nil
 }
 
-func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult, error) {
+func (g dryGate) Run(ctx context.Context, _, _, _ string, job GateJob) (GateResult, error) {
 	run := int(g.runs.Add(1))
 
 	passed, err := g.script.gatePassed(job.Call)
@@ -495,7 +495,7 @@ func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult
 		return GateResult{}, err
 	}
 
-	result := GateResult{Head: g.head, Tree: dryTree}
+	result := GateResult{Head: g.head, Tree: g.tree(ctx)}
 	result.Passed, result.Steps = dryVerdict(passed, run <= g.void)
 
 	if job.Plan.Base != "" {
@@ -503,6 +503,17 @@ func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult
 	}
 
 	return result, nil
+}
+
+// tree is the tree that the gate ran on: the tree of the head in the dry repository, so the fold of a merge makes the tree that the gate recorded.
+// A head that the repository lacks has no tree, and the gate gives a fixed text.
+func (g dryGate) tree(ctx context.Context) string {
+	tree, err := dryGit(ctx, g.dir, []string{revParse, g.head + "^{tree}"})
+	if err != nil {
+		return dryTree
+	}
+
+	return tree
 }
 
 // dryVerdict is the verdict and the steps of one fake gate run. A void run gives no verdict, so its step is unknown. Any other run that does not pass fails its step.

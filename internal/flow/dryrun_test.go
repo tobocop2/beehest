@@ -627,6 +627,25 @@ func TestDryGate_ASubmitWithABasePointsTheRemoteBranchOfTheBaseAtTheParentOfTheH
 	require.ErrorContains(t, err, "git exited")
 }
 
+func TestDryGate_TheTreeOfAResultIsTheTreeOfTheHeadOrAFixedTextWhenTheHeadIsNotInTheRepository(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	head, err := dryRepo(t.Context(), dir, t.TempDir())
+	require.NoError(t, err)
+
+	tree, err := dryGit(t.Context(), dir, []string{"rev-parse", head + "^{tree}"})
+	require.NoError(t, err)
+
+	result, err := newDryGate(dir, head, nil).Run(t.Context(), "p", "i", "", GateJob{})
+	require.NoError(t, err)
+	assert.Equal(t, tree, result.Tree)
+
+	result, err = newDryGate(dir, "no-such-commit", nil).Run(t.Context(), "p", "i", "", GateJob{})
+	require.NoError(t, err)
+	assert.Equal(t, dryTree, result.Tree)
+}
+
 func TestDryRun_FailsWhenTheTemporaryFolderCannotBeMade(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))
 
