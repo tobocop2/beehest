@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// passChainFlow runs a round whose round item run and its pass 1 each ask for the next pass, and whose pass 2 ends the chain.
-const passChainFlow = `def main(item):
+// chainOfThreeFlow runs a round whose round item run and its pass 1 each ask for the next pass, and whose pass 2 ends the chain.
+const chainOfThreeFlow = `def main(item):
     if round_pass().number < 2:
         next_pass()
 `
@@ -106,7 +106,7 @@ func TestRoundPass_AReplayOfNextPassInAPassRunQueuesTheSamePass(t *testing.T) {
 	first := passID(testRoundBase, 1, 1)
 	refuseNextPassRecord(t, h, first)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, passChainFlow), modeOff())
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, chainOfThreeFlow), modeOff())
 	require.NoError(t, err)
 	pollRunState(t, client, first, runFailed)
 	require.Equal(t, []string{"1:running", "2:running"}, passRowsOf(t, engine), "the row of pass 2 was written before the store refused the record")
