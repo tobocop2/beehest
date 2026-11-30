@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"go.starlark.net/starlark"
@@ -61,13 +62,18 @@ func typedOutputs(dict *starlark.Dict) ([]Output, error) {
 	return declared, nil
 }
 
-// WaitSchema reads the schema keyword of wait: a JSON Schema dict for the answer. None and an absent keyword give nil.
-func WaitSchema(v starlark.Value) (*schema.Schema, error) {
+// WaitSchema reads the schema keyword of wait: a JSON Schema dict for the answer. It returns the JSON text of the schema, and no text for None and an absent keyword.
+func WaitSchema(v starlark.Value) (json.RawMessage, error) {
 	if v == nil || v == starlark.None {
-		return nil, nil //nolint:nilnil // nil is the answer for a wait with no schema
+		return nil, nil
 	}
 
-	return compileSchema(schemaKeyword, v)
+	compiled, err := compileSchema(schemaKeyword, v)
+	if err != nil {
+		return nil, err
+	}
+
+	return compiled.JSON(), nil
 }
 
 // compileSchema compiles one JSON Schema that a workflow file wrote as a dict. what names it in the error.

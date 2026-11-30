@@ -100,6 +100,14 @@ func TestCheck_RefusesText(t *testing.T) {
 	require.ErrorContains(t, err, "the value is not JSON")
 }
 
+func TestCheckText_TestsTheTextAsAJSONString(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, compile(t, `{"type": "string"}`).CheckText("500"))
+	require.NoError(t, compile(t, `{"type": "string", "minLength": 2}`).CheckText("ab"))
+	require.ErrorContains(t, compile(t, `{"type": "integer"}`).CheckText("500"), "integer")
+}
+
 func TestCheck_FollowsTheTypeRuleOfJSONSchema(t *testing.T) {
 	t.Parallel()
 

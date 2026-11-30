@@ -605,10 +605,8 @@ func (p *waitPlan) ask(kw waitKeywords, quorumGiven bool) error {
 
 // answerSchema reads the schema keyword of a wait: the schema that an answer must fit. A wait that sets none checks no answer.
 func (p *waitPlan) answerSchema(v starlark.Value) error {
-	compiled, err := workflow.WaitSchema(v)
-	if compiled != nil {
-		p.asked.Schema = compiled.JSON()
-	}
+	text, err := workflow.WaitSchema(v)
+	p.asked.Schema = text
 
 	return err
 }

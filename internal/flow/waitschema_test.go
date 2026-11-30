@@ -150,7 +150,7 @@ func TestDryRun_AFixtureAnswerIsCheckedAgainstTheSchemaAndNotAgainstTheChoices(t
 	require.NoError(t, err, out, "7 is no choice and the dry run does not check choices")
 
 	out, err = dryWithFixture(t, text, `{"wait:w": {"answer": "1"}}`)
-	assert.Contains(t, dryFailure(t, out, err), "does not fit the schema of the wait")
+	assert.Contains(t, failureText(t, out, err), "does not fit the schema of the wait")
 
 	out, err = dryWithFixture(t, text, `{"wait:w": {"timed_out": true}}`)
 	require.NoError(t, err, out, "a wait that timed out has no answer to check")

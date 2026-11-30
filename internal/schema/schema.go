@@ -81,7 +81,17 @@ func (s *Schema) Check(value []byte) error {
 		return &Misfit{Reason: "the value is not JSON: " + err.Error()}
 	}
 
-	err = s.compiled.Validate(doc)
+	return s.validate(doc)
+}
+
+// CheckText tests a text as the JSON string of that text. It returns nil when the string fits, and a *Misfit when it does not.
+func (s *Schema) CheckText(text string) error {
+	return s.validate(text)
+}
+
+// validate tests a decoded JSON value.
+func (s *Schema) validate(doc any) error {
+	err := s.compiled.Validate(doc)
 	if err == nil {
 		return nil
 	}

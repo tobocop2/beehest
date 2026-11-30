@@ -450,9 +450,12 @@ func dictKeys(value syntax.Expr) ([]syntax.Expr, bool) {
 		return nil, false
 	}
 
-	keys := make([]syntax.Expr, len(dict.List))
-	for i, entry := range dict.List {
-		keys[i] = entry.(*syntax.DictEntry).Key //nolint:errcheck,forcetypeassert // the entries of a dict expression are dict entries
+	keys := make([]syntax.Expr, 0, len(dict.List))
+
+	for _, expr := range dict.List {
+		if entry, isEntry := expr.(*syntax.DictEntry); isEntry {
+			keys = append(keys, entry.Key)
+		}
 	}
 
 	return keys, true

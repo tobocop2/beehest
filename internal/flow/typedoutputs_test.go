@@ -19,7 +19,7 @@ func typedFlow(shape, want string, tries int) string {
 	return "def main(item):\n    r = agent(name = \"t\", prompt = \"p.md\", model = \"sonnet\", outputs = {\"v\": " + shape + "}, output_tries = " + strconv.Itoa(tries) + ")\n    if type(r.v) != \"" + want + "\":\n        fail(\"TYPE:\" + type(r.v))\n"
 }
 
-func dryFailure(t *testing.T, out string, err error) string {
+func failureText(t *testing.T, out string, err error) string {
 	t.Helper()
 
 	require.Error(t, err)
@@ -55,7 +55,7 @@ func TestDryRun_AnOutputThatMissesItsSchemaFailsTheStepAndNamesTheOutput(t *test
 
 	out, err := dryWithFixture(t, typedFlow(`{"type": "integer"}`, "int", 1), `{"agent:t": {"outputs": {"v": "3"}}}`)
 
-	got := dryFailure(t, out, err)
+	got := failureText(t, out, err)
 
 	assert.Contains(t, got, `the output "v" does not fit its schema`)
 	assert.Contains(t, got, "want integer")
@@ -66,7 +66,7 @@ func TestDryRun_ANestedMisfitNamesItsPath(t *testing.T) {
 
 	out, err := dryWithFixture(t, typedFlow(`{"type": "array", "items": {"type": "string"}}`, "list", 1), `{"agent:t": {"outputs": {"v": ["a", 2]}}}`)
 
-	assert.Contains(t, dryFailure(t, out, err), "at /1:")
+	assert.Contains(t, failureText(t, out, err), "at /1:")
 }
 
 func TestDryRun_OutputTriesRunsTheStepAgainAfterAMisfit(t *testing.T) {
@@ -82,7 +82,7 @@ func TestDryRun_TwoMisfitsEndTheStepWithTheLastOne(t *testing.T) {
 
 	out, err := dryWithFixture(t, typedFlow(`{"type": "integer"}`, "int", 2), `{"agent:t": [{"outputs": {"v": "x"}}, {"outputs": {"v": true}}]}`)
 
-	assert.Contains(t, dryFailure(t, out, err), `the output "v" does not fit its schema`)
+	assert.Contains(t, failureText(t, out, err), `the output "v" does not fit its schema`)
 }
 
 func TestDryRun_ATypedOutputWithNoFixtureValueGetsTheExampleOfItsSchema(t *testing.T) {
@@ -105,7 +105,7 @@ func TestDryRun_AListOutputStaysTextAndRefusesAJSONNumber(t *testing.T) {
 	require.NoError(t, err, out)
 
 	out, err = dryWithFixture(t, list, `{"agent:t": {"outputs": {"n": 7}}}`)
-	assert.Contains(t, dryFailure(t, out, err), `the output "n" must be a string`)
+	assert.Contains(t, failureText(t, out, err), `the output "n" must be a string`)
 }
 
 func TestDryAgents_AShapeThatDoesNotCompileFailsTheRun(t *testing.T) {

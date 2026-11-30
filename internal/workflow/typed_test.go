@@ -87,14 +87,14 @@ func TestWaitSchema_ReadsADictAndRefusesAnythingElse(t *testing.T) {
 	t.Parallel()
 
 	for _, none := range []starlark.Value{nil, starlark.None} {
-		compiled, err := workflow.WaitSchema(none)
+		text, err := workflow.WaitSchema(none)
 		require.NoError(t, err)
-		assert.Nil(t, compiled)
+		assert.Empty(t, text)
 	}
 
-	compiled, err := workflow.WaitSchema(schemaDict(t, "type", starlark.String("integer")))
+	text, err := workflow.WaitSchema(schemaDict(t, "type", starlark.String("integer")))
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"type":"integer"}`, string(compiled.JSON()))
+	assert.JSONEq(t, `{"type":"integer"}`, string(text))
 
 	_, err = workflow.WaitSchema(starlark.String("integer"))
 	require.ErrorContains(t, err, "schema must be a JSON Schema dict")

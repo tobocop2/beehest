@@ -439,9 +439,7 @@ func (dryAgents) outputs(request AgentRequest, set map[string]json.RawMessage) (
 		fields[name] = value
 	}
 
-	raw, _ := json.Marshal(fields) //nolint:errcheck // each value is a JSON text that the fixture loader or the schema package made
-
-	return raw, nil
+	return json.Marshal(fields)
 }
 
 // dryValue is the value of one declared output in a dry run. shape is the schema of a typed output, and empty for a name of the list form.

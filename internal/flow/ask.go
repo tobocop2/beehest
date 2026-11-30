@@ -112,8 +112,7 @@ func (a Asked) refusesText(text string) error {
 	}
 
 	asDocument := compiled.Check([]byte(text))
-	quoted, _ := json.Marshal(text) //nolint:errcheck // text always encodes
-	asString := compiled.Check(quoted)
+	asString := compiled.CheckText(text)
 
 	if asDocument == nil || asString == nil {
 		return nil
