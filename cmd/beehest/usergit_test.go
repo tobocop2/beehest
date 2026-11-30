@@ -95,7 +95,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
 	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
-	pushes := pulls{projects: projects, forge: built, trees: trees, copier: newHeadCopy()}
+	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
 	runs := programs{local: localRunner(projects, gitexec.NewRepositories(trees.repos))}
 
 	ran := plantedFsmonitor(t)

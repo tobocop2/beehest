@@ -145,7 +145,7 @@ func TestPulls_PushRunsNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			hostile.plant(t, rig, marker, decoy)
 
-			require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+			require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 			assert.Equal(t, rig.head, rig.remoteHead(t), "the push lands on the remote that the engine read")
 			assert.False(t, hostile.took(t, ran, decoy), "the setting in the clone config took no effect on the engine push")
 

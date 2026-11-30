@@ -555,52 +555,6 @@ func (w worktrees) refresh(ctx context.Context, project config.Project, clone, i
 	return "origin/" + base, clonesOf(w).FetchBranch(ctx, project, clone, base)
 }
 
-// inPush runs fn with the clone and the push repository of the project, under the lock of the clone.
-func (w worktrees) inPush(ctx context.Context, project, remote string, fn func(clone string, repo pushRepo) error) error {
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error {
-		repo, err := w.openPush(ctx, project, remote)
-		if err != nil {
-			return err
-		}
-
-		return fn(clone, repo)
-	})
-}
-
-// openPushLocked makes the push repository of the project under the lock of the clone, and gives the lock back before the caller reaches the remote.
-// A call that only reads the remote does not touch the clone or the objects of the push repository, so it needs no lock.
-func (w worktrees) openPushLocked(ctx context.Context, project, remote string) (repo pushRepo, err error) {
-	err = cloneLock{repos: w.repos}.hold(ctx, project, func(string) error {
-		repo, err = w.openPush(ctx, project, remote)
-
-		return err
-	})
-
-	return repo, err
-}
-
-// pushRepo is the push repository dir of a project, with the git that runs the calls that reach the remote.
-type pushRepo struct {
-	git proc.Runner
-	dir string
-}
-
-// openPush makes the push repository of the project when it is missing and returns it. The caller holds the lock of the clone, which also covers the
-// push repository.
-func (w worktrees) openPush(ctx context.Context, project, remote string) (pushRepo, error) {
-	root, dir := pushRepository(w.repos, project)
-	repo := pushRepo{git: checkedPush{git: clonesOf(w).Reach(project, dir, remote), dir: dir, check: w.pushCheck}, dir: dir}
-
-	return repo, openPushRepository(ctx, repo.git, root, dir)
-}
-
-// run runs git with args in the repository and returns what git printed. --git-dir names the repository, so git reads no other repository and its config.
-func (p pushRepo) run(ctx context.Context, args ...string) (string, error) {
-	out := p.git.Run(ctx, append([]string{"--git-dir=" + p.dir}, args...))
-
-	return out.Stdout, worktree.GitExit(args[0], p.dir, out)
-}
-
 // holds checks that the clone has the commit that the worktree of a round item was first made at. A clone that was made again, or a commit that git pruned
 // after a push rewrote the base, gives an error that says so and how to go on.
 func (w worktrees) holds(ctx context.Context, project config.Project, clone, item, start string) error {
@@ -674,40 +628,22 @@ func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string
 // clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
 func clonesOf(w worktrees) worktree.Clones {
 	return worktree.Clones{
-		Repos:      w.repos,
-		Local:      w.git,
-		Reach:      reachOf(w),
-		Project:    w.project,
-		Forge:      w.forge,
-		Hold:       cloneLock{repos: w.repos}.hold,
-		Open:       openOf(w.openPush),
-		OpenLocked: openOf(w.openPushLocked),
-		InPush:     inPushOf(w),
-		SyncLanes:  w.syncLanes,
-		EachLane:   w.eachLane,
+		Repos:     w.repos,
+		Local:     w.git,
+		Reach:     reachOf(w),
+		Project:   w.project,
+		Forge:     w.forge,
+		Hold:      cloneLock{repos: w.repos}.hold,
+		PushCheck: w.pushCheck,
+		SyncLanes: w.syncLanes,
+		EachLane:  w.eachLane,
 	}
 }
 
 // reachOf returns the runner of w for the calls that reach the remote of a project.
 func reachOf(w worktrees) func(project, dir, remote string) proc.Runner {
 	return func(project, dir, remote string) proc.Runner {
-		return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv})
-	}
-}
-
-// openOf adapts a call that opens the push repository of a project to the push repository of the clones.
-func openOf(open func(ctx context.Context, project, remote string) (pushRepo, error)) func(ctx context.Context, project, remote string) (worktree.Push, error) {
-	return func(ctx context.Context, project, remote string) (worktree.Push, error) {
-		repo, err := open(ctx, project, remote)
-
-		return worktree.Push{Dir: repo.dir, Run: repo.run}, err
-	}
-}
-
-// inPushOf adapts the call of w that runs a function in the clone and the push repository of a project.
-func inPushOf(w worktrees) func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
-	return func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
-		return w.inPush(ctx, project, remote, func(clone string, repo pushRepo) error { return fn(clone, worktree.Push{Dir: repo.dir, Run: repo.run}) })
+		return w.roles.git(w.projects, project, dir, remote, w.remote, []string{worktree.NoPromptEnv})
 	}
 }
 
@@ -1054,7 +990,7 @@ const pullListLimit = 5
 const namedListLimit = 50
 
 // pulls reads and changes the pull request of an item. The pull request is the one on the branch that is named for the item.
-// trees finds the clone that a push copies the head from, and copier runs the copy.
+// trees finds the clone that a push copies the head from, and the Pusher runs the push (see pushing).
 type pulls struct {
 	projects map[string]config.Project
 	forge    func(model.Project) (forge.Forge, error)
@@ -1064,9 +1000,9 @@ type pulls struct {
 	issues  func(model.Project) (forge.Forge, error)
 	runners []string
 	trees   worktrees
-	copier  headCopy
 	// writers gives the push of a project the writer role of that project. A project with none pushes with the login of the owner.
 	writers *writers
+	worktree.Pusher
 }
 
 // opened is the forge of one project. It passes the optional reads of the merge (trees and failed logs) to the forge when the forge has them:
