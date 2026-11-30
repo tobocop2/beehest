@@ -1,8 +1,17 @@
 #!/bin/sh
-# Fake systemd-run: --version prints a version. Any other call runs its last argument with sh -c, in an empty environment
+# Fake systemd-run: a --user call fails without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS, like the real bus. --version prints a version. Any other call runs its last argument with sh -c, in an empty environment
 # that is the environment of the user manager, as fake-unit-env builds it from the environment.d folders.
 # The unit also gets the log, the folder of the fakes and the FAKE_METADATA_ knobs of the test, which a real unit reads from the machine.
 printf 'systemd-run %s\n' "$*" >>"$FAKE_LOG"
+case " $* " in
+*' --user '*)
+	printf 'env-seen systemd-run XDG=%s DBUS=%s\n' "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" >>"$FAKE_LOG"
+	if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+		echo 'Failed to connect to bus: No medium found' >&2
+		exit 1
+	fi
+	;;
+esac
 if [ "$1" = --version ]; then
 	echo "systemd ${FAKE_SYSTEMD:-255} (255.4-1ubuntu8)"
 	exit 0

@@ -13,15 +13,17 @@
 # job user gets no answer from the metadata server on ports 80 and 443 over IPv4 and IPv6. The last line of a pass is HOST-SETUP-DONE.
 #
 # It touches no heartbeat. The root stage deletes nothing outside /usr/local/go, /usr/local/go.new, /usr/local/go.old and its own temporary folder.
-# The job stage refuses a work root that is not its canonical path, a system folder, and an existing work root that the job user does not own.
-# It makes the last folder of a missing work root only, as the job user, in a folder that the job user owns. It never changes the owner or the mode of a folder.
+# Both stages refuse a work root that is not its canonical path, a system folder, and an existing work root that the owner of the stage does not own.
+# The job stage makes the last folder of a missing work root only, as the job user, in a folder that the job user owns. It never changes the owner or the mode of a folder.
+# The root stage takes an optional --work-root. It makes a missing work root for the job user with install -d, only when no user other than root and
+# the admin can change a folder above it, and it leaves an existing work root as it is. A work root in a folder of the job user is left to the job stage.
 #
-# Usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file>
+# Usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file> [--work-root <absolute path>]
 #        sh scripts/host-setup.sh --stage job --work-root <absolute path> --watchdog <systemd unit>
 # HOST_SETUP_SYSROOT is a folder that stands for / in the tests of the script, and the top of the walk of the root stage. It is empty on a host.
 set -eu
 
-usage='usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file>  |  sh scripts/host-setup.sh --stage job --work-root <absolute path> --watchdog <systemd unit>'
+usage='usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file> [--work-root <absolute path>]  |  sh scripts/host-setup.sh --stage job --work-root <absolute path> --watchdog <systemd unit>'
 min_systemd=240
 landlock_major=6
 landlock_minor=7
@@ -66,7 +68,7 @@ read_args() {
 	done
 
 	case $stage in
-	root) [ -z "$work_root" ] || fail "--work-root is an argument of the job stage. $usage" ;;
+	root) ;;
 	job) [ -z "$job_key" ] || fail "--job-key is an argument of the root stage. $usage" ;;
 	'') fail "--stage is required. $usage" ;;
 	*) fail "the stage $stage is not root or job. $usage" ;;
@@ -76,7 +78,7 @@ read_args() {
 # check_work_root refuses a path that the adapter refuses: systemd expands a percent sign, and a dollar sign is no path.
 # It also refuses a single quote. The by-hand command of check_work_root_folder puts the path in single quotes, and a control
 # character includes a newline, so the printed command runs nothing but the mkdir and the chown when the owner pastes it.
-check_work_root() {
+check_work_root_text() {
 	case $work_root in
 	'') fail "--work-root is required. $usage" ;;
 	*[%\$]*) fail "the work root $work_root must not hold a percent or dollar sign, which systemd and the shell would expand" ;;
@@ -85,7 +87,12 @@ check_work_root() {
 	/*) ;;
 	*) fail "the work root $work_root must be an absolute path" ;;
 	esac
-	check_work_root_folder
+}
+
+# check_work_root is the whole check of the job stage: the text, the path, and the folder of the login user.
+check_work_root() {
+	check_work_root_text
+	check_work_root_folder "$(id -u)" login
 }
 
 is_system_folder() {
@@ -95,30 +102,49 @@ is_system_folder() {
 	return 1
 }
 
-# check_work_root_folder refuses a work root that is not its canonical path, a system folder, and an existing work root that is not a
-# folder of the login user. A canonical path has no . or .. part, no doubled or trailing slash and no link, so the path names exactly
-# the folder that the script reads or makes. A missing work root needs a parent folder that exists and that the login user owns.
-check_work_root_folder() {
+# check_work_root_path refuses a work root that is not its canonical path and a system folder. A canonical path has no . or .. part,
+# no doubled or trailing slash and no link, so the path names exactly the folder that the script reads or makes.
+check_work_root_path() {
 	canonical=$(realpath -m -- "$work_root") || fail "the work root $work_root cannot be read"
 	[ "$canonical" = "$work_root" ] ||
 		fail "the work root $work_root is not a canonical path: it names $canonical. Name the folder with no . or .. part, no doubled or trailing slash and no link"
 	if is_system_folder "$work_root"; then
 		fail "the work root $work_root is a system folder. Name a folder of its own, such as /home/<user>/jobs"
 	fi
+}
+
+# check_work_root_folder <owner user id> <login|root>: run the path check, then refuse an existing work root that is not a folder of the owner.
+# A missing work root needs a parent folder that exists. The job stage (login) needs a parent that the login user owns. The root stage needs
+# a parent that the job user owns, or a parent with no folder above it that a user other than root and the admin can change: then
+# install -d cannot meet a link that such a user put at the path between the check and the make.
+check_work_root_folder() {
+	want_owner=$1
+	whose=$2
+	check_work_root_path
 
 	if [ -e "$work_root" ] || [ -L "$work_root" ]; then
 		[ -d "$work_root" ] || fail "the work root $work_root is not a folder"
-		[ "$(stat -c %u -- "$work_root")" = "$(id -u)" ] ||
-			fail "the work root $work_root is not owned by the login user. Name a folder of the login user, or a folder that does not exist yet"
-		[ -w "$work_root" ] || fail "the login user cannot write to the work root $work_root"
+		if [ "$whose" = login ]; then
+			[ "$(stat -c %u -- "$work_root")" = "$want_owner" ] ||
+				fail "the work root $work_root is not owned by the login user. Name a folder of the login user, or a folder that does not exist yet"
+			[ -w "$work_root" ] || fail "the login user cannot write to the work root $work_root"
+		else
+			[ "$(stat -c %u -- "$work_root")" = "$want_owner" ] ||
+				fail "the work root $work_root is not owned by the job user $job_user. Name a folder of the job user, or a folder that does not exist yet"
+		fi
 		return 0
 	fi
 
 	parent=$(dirname -- "$work_root")
 	[ -d "$parent" ] ||
 		fail "the work root $work_root is missing, and its parent $parent is not a folder. Make the parent folder first, or name a work root whose parent exists"
-	[ "$(stat -c %u -- "$parent")" = "$(id -u)" ] ||
+	[ "$(stat -c %u -- "$parent")" != "$want_owner" ] || return 0
+	if [ "$whose" = login ]; then
 		fail "the parent $parent of the work root $work_root is not owned by the login user, so the script does not make the work root. The owner of $parent makes it by hand: sudo mkdir -m 0755 -- '$work_root' && sudo chown $(id -un):$(id -gn) -- '$work_root'"
+	fi
+	unsafe=$(changeable_up "$parent")
+	[ -z "$unsafe" ] ||
+		fail "$unsafe can be written by a user other than root and the admin, so the root stage does not make the work root $work_root below it. Remove the write access of other users, or name a work root in a folder of the job user $job_user"
 }
 
 check_watchdog_name() {
@@ -166,6 +192,10 @@ refuse_root() {
 	check_root_paths
 	check_watchdog_name
 	check_job_key
+	if [ -n "$work_root" ]; then
+		check_work_root_text
+		check_work_root_path
+	fi
 }
 
 # refuse_job stops the job stage before any change, and before any code of the clone runs.
@@ -312,6 +342,19 @@ wait_user_manager() {
 	fail 'the user manager of the login user did not start within 60 seconds. Read systemctl --user status for the cause'
 }
 
+# set_session_environment gives the job stage the variables that a login gives a user manager session. sudo -u and ssh start no
+# session, so systemctl --user and systemd-run --user fail with no bus. A value that the caller sets is not changed.
+set_session_environment() {
+	if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+		run_uid=$(id -u)
+		[ -d "$sysroot/run/user/$run_uid" ] ||
+			fail "the folder /run/user/$run_uid does not exist, so linger is not active for the user $(id -un). Run the root stage first: it turns linger on for the job user"
+		XDG_RUNTIME_DIR=/run/user/$run_uid
+	fi
+	[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+	export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+}
+
 # check_linger fails when the root stage did not turn linger on for the user. Linger keeps the user manager, which runs the jobs, after logout.
 check_linger() {
 	[ "$(loginctl show-user "$user" -p Linger)" = Linger=yes ] || fail "linger is off for $user. Run the root stage first: it turns linger on for the job user"
@@ -352,12 +395,25 @@ check_unit_path() {
 	esac
 }
 
+# make_job_work_root makes a missing work root for the job user, in the root stage. It runs after make_job_user, so the owner exists.
+# It runs the check right before the call, and it calls install -d only for a work root that does not exist, in a folder that the job user does
+# not own: install -d sets the owner and the mode of a folder that exists, and the root stage never changes either.
+make_job_work_root() {
+	[ -n "$work_root" ] || return 0
+	job_uid=$(id -u "$job_user")
+	check_work_root_folder "$job_uid" root
+	[ ! -e "$work_root" ] || return 0
+	[ "$(stat -c %u -- "$(dirname -- "$work_root")")" != "$job_uid" ] || return 0
+	say "making the work root $work_root for $job_user"
+	sudo install -d -m 0755 -o "$job_user" -- "$work_root"
+}
+
 # make_work_root makes a missing work root as the login user. It reads the folder again first, and it leaves an existing one as it is.
 # It uses no sudo and no chown, so it can make a folder only where the login user can, and it changes no owner.
 # It makes the last folder only, with mkdir and no -p. mkdir fails on a path that exists, so a folder or a link that appears there
 # between the check and the mkdir makes the step fail instead of taking it over.
 make_work_root() {
-	check_work_root_folder
+	check_work_root_folder "$(id -u)" login
 	if [ ! -e "$work_root" ]; then
 		say "making the work root $work_root"
 		mkdir -m 0755 -- "$work_root"
@@ -623,6 +679,7 @@ root_stage() {
 	sh "$root/scripts/host-tools.sh" system
 	install_guard
 	make_job_user
+	make_job_work_root
 	install_job_key
 	enable_job_linger
 	check_guard_root
@@ -632,6 +689,7 @@ root_stage() {
 
 job_stage() {
 	refuse_job
+	set_session_environment
 	check_watchdog
 	user=$(id -un)
 	sh "$root/scripts/host-tools.sh" user

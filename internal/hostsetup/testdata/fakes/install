@@ -2,6 +2,7 @@
 # Fake install: log the call and run the three forms of the script, and nothing else.
 #   install -D -m MODE <source> <destination>   copy a file and make the parent folders
 #   install -d -m MODE <folder>                 make a folder
+#   install -d -m 0755 -o beehest-jobs -- <folder>   make a folder for the job user: the fake stat then reports the user id 1001 as its owner
 #   install -m MODE <source> <destination>      copy a file
 # It refuses a path outside the folder of the test.
 printf 'install %s\n' "$*" >>"$FAKE_LOG"
@@ -17,6 +18,15 @@ case "$1 $#" in
 '-d 4')
 	"$FAKE_BIN/fake-path-guard" install "$4" || exit 1
 	/bin/mkdir -p "$4"
+	;;
+'-d 7')
+	[ "$2 $3 $4 $5 $6" = '-m 0755 -o beehest-jobs --' ] || {
+		echo "fake install: unexpected $*" >&2
+		exit 1
+	}
+	"$FAKE_BIN/fake-path-guard" install "$7" || exit 1
+	/bin/mkdir -p "$7"
+	printf '1001 %s\n' "$7" >>"$FAKE_STATE/owners"
 	;;
 '-m 4')
 	"$FAKE_BIN/fake-path-guard" install "$4" || exit 1
