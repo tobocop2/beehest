@@ -674,9 +674,11 @@ func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string
 // clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
 func clonesOf(w worktrees) worktree.Clones {
 	return worktree.Clones{
-		Repos:   w.repos,
-		Local:   w.git,
-		Reach:   func(project, dir, remote string) proc.Runner { return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv}) },
+		Repos: w.repos,
+		Local: w.git,
+		Reach: func(project, dir, remote string) proc.Runner {
+			return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv})
+		},
 		Project: w.project,
 		Forge:   w.forge,
 		Hold:    cloneLock{repos: w.repos}.hold,
