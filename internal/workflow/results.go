@@ -45,6 +45,7 @@ const (
 	issueStateName       = "issue_state"
 	prClosingName        = "pr_closing"
 	prCommentName        = "pr_comment"
+	prReviewName         = "pr_review"
 	prOpenName           = "pr_open"
 	prStateName          = "pr_state"
 	pushName             = "push"
@@ -58,6 +59,8 @@ const (
 	roundLandName        = "round_land"
 	roundCutName         = "round_cut"
 	roundIntegrationName = "integration_pull"
+	roundPassName        = "round_pass"
+	nextPassName         = "next_pass"
 	revertField          = "revert"
 	numberField          = "number"
 	statusField          = "status"
@@ -139,6 +142,7 @@ func trackerResultFields() map[string][]string {
 		itemStatusName:     {"id", statusField},
 		prClosingName:      {foundField, "issues", "forge", errorField},
 		prCommentName:      {numberField, errorField},
+		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
 		pushName:           {headField},
@@ -150,7 +154,7 @@ func trackerResultFields() map[string][]string {
 }
 
 // roundResultFields holds the fields of the builtins that write the forge for a round: the sync of the trunk, the landing of a sync, the cut of the next round,
-// the integration pull request, a project card and the take of a pull request.
+// the integration pull request, a project card and the take of a pull request, and of the builtins that read and chain the passes of a round.
 func roundResultFields() map[string][]string {
 	sync := []string{stateField, "branch", "source", numberField, headField, "base_tip", reasonField}
 
@@ -161,6 +165,8 @@ func roundResultFields() map[string][]string {
 		roundIntegrationName: {numberField, stateField},
 		boardCardName:        {statusField},
 		prTakeName:           {"code", "lines"},
+		roundPassName:        {"round", numberField, "id", "held", "seen", "acked", "posted", runsResult},
+		nextPassName:         {"id"},
 	}
 }
 
@@ -414,7 +420,7 @@ func members(value syntax.Expr) ([]syntax.Expr, bool) {
 }
 
 // declaredOutputs lists the literal names in the outputs of an agent call. It is false when the call passes *args or **kwargs, or when
-// outputs is anything but a list or a tuple of text literals.
+// outputs is anything but a list or a tuple of text literals, or a dict with text literal keys.
 func declaredOutputs(call *syntax.CallExpr) ([]string, bool) {
 	if splat(call) {
 		return nil, false
@@ -427,12 +433,43 @@ func declaredOutputs(call *syntax.CallExpr) ([]string, bool) {
 		return nil, true
 	}
 
-	items, ok := members(value)
+	items, ok := outputItems(value)
 	if !ok {
 		return nil, false
 	}
 
 	return texts(items)
+}
+
+// outputItems returns the expressions that name the outputs: the members of a list or a tuple, or the keys of a dict.
+func outputItems(value syntax.Expr) ([]syntax.Expr, bool) {
+	if items, ok := members(value); ok {
+		return items, true
+	}
+
+	return dictKeys(value)
+}
+
+// dictKeys returns the keys of a dict expression, with the parentheses removed. It is false for any other expression.
+func dictKeys(value syntax.Expr) ([]syntax.Expr, bool) {
+	for paren, ok := value.(*syntax.ParenExpr); ok; paren, ok = value.(*syntax.ParenExpr) {
+		value = paren.X
+	}
+
+	dict, isDict := value.(*syntax.DictExpr)
+	if !isDict {
+		return nil, false
+	}
+
+	keys := make([]syntax.Expr, 0, len(dict.List))
+
+	for _, expr := range dict.List {
+		if entry, isEntry := expr.(*syntax.DictEntry); isEntry {
+			keys = append(keys, entry.Key)
+		}
+	}
+
+	return keys, true
 }
 
 // texts reads each expression as a text literal. It is false when one is not.

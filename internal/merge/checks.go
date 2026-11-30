@@ -60,7 +60,7 @@ func (b *buckets) add(row model.Check) {
 	default:
 		b.bad = append(b.bad, row.Name+"="+string(row.Bucket))
 
-		if slices.Contains(required(), row.Name) {
+		if slices.Contains(model.RequiredContexts(), row.Name) {
 			b.owned = append(b.owned, row.Name+"="+string(row.Bucket))
 		}
 	}

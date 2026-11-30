@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *testing.T) {
@@ -20,10 +21,11 @@ func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *t
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Repo: "owner/name", Forge: forgegithub.Name}}}
 	deps := releaseDeps(config.Config{Projects: projects}, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
 
-	trees, ok := deps.Trees.(worktrees) // the client passes the worktrees of the engine
+	engine, ok := deps.Trees.(engineTrees) // the client passes the worktrees of the engine
 	require.True(t, ok)
+	trees := engine.worktrees
 
-	remote, err := cloneSource(trees.projects["p"].Project, trees.forge)
+	remote, err := worktree.CloneSource(trees.projects["p"].Project, trees.forge)
 
 	require.NoError(t, err)
 	assert.Equal(t, "https://github.com/owner/name.git", remote, "the release reads the branches at the clone address of the forge")

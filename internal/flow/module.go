@@ -63,7 +63,7 @@ func recordsCountedStep(builtin string) bool {
 
 // stepDefs lists the builtins of this package.
 func stepDefs() []builtinDef {
-	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs())
+	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs(), passDefs())
 }
 
 // repositoryDefs lists the builtins that read git or a forge. The engine refuses a call of one of them in a project with no repository.
@@ -73,6 +73,7 @@ func repositoryDefs() []builtinDef {
 		{name: "merge", call: (*script).mergeCall, repository: true},
 		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
 		{name: kindPRComment, call: (*script).prComment, repository: true},
+		{name: kindPRReview, call: (*script).prReview, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},
 		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},

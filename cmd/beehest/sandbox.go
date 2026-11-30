@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // sandboxPlan makes the plan for the sandbox of one run, or returns the reason why the step cannot start with it.
@@ -34,7 +35,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 
 	project := a.projects[request.Project]
 	deny, read := withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]), expandAll(project.SandboxRead, home)
-	git := gitOf(a.projects, request.Project, a.repos).Runner(dir, proc.DefaultTimeout)
+	git := worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos).Runner(dir, proc.DefaultTimeout)
 	closed, err := closedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 

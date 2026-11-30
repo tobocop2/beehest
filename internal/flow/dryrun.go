@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"github.com/tobocop2/beehest/internal/roundcut"
 	"github.com/tobocop2/beehest/internal/roundintegration"
 	"github.com/tobocop2/beehest/internal/roundsync"
+	"github.com/tobocop2/beehest/internal/schema"
 	"github.com/tobocop2/beehest/internal/step"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/takeover"
@@ -214,6 +216,8 @@ func dryWalk(ctx context.Context, opts Options, deps Deps, item, file, entry str
 		return err
 	}
 
+	engine.walksOneRun = true
+
 	err = engine.Launch() //nolint:contextcheck // the engine owns the context of its runs
 	if err == nil {
 		_, err = engine.runEntry(item, dryProject, file, entry, RunSandbox(sandbox)) //nolint:contextcheck // the engine owns the context of its runs
@@ -270,11 +274,11 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 		Waits:  dryWaits{script: chosen.script},
 		Agents: agents, Gate: gate, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
 		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry}, Items: dryItems{item: item},
-		Writer: dryWriter{}, Reader: dryReader{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
+		Writer: dryWriter{}, Reader: dryReader{}, Merge: dryMerger{}, Batch: dryBatch{tree: tree, head: head}, Queue: dryQueue{}, Hosts: dryHosts{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
-		Clock: clock{Poll: dryPoll, Settle: dryWait, Reading: dryReading()},
+		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Reading: dryReading()},
 	}
 }
 
@@ -410,7 +414,10 @@ func (a dryAgents) Run(_ context.Context, request AgentRequest) (agent.Result, e
 	}
 
 	if len(request.Outputs) > 0 {
-		raw := a.outputs(request.Outputs, set)
+		raw, err := a.outputs(request, set)
+		if err != nil {
+			return agent.Result{}, err
+		}
 
 		if err := errors.Join(os.MkdirAll(filepath.Dir(request.OutputFile), dryDirMode), os.WriteFile(request.OutputFile, raw, dryFileMode)); err != nil {
 			return agent.Result{}, fmt.Errorf("write the fake outputs: %w", err)
@@ -420,20 +427,48 @@ func (a dryAgents) Run(_ context.Context, request AgentRequest) (agent.Result, e
 	return agent.Result{Outcome: agent.OutcomeExited, Session: "dry-session", Transcript: "/dry.jsonl", Text: "dry run: no agent ran", Skills: a.skills}, nil
 }
 
-// outputs is the content of the output file: one string for each declared output, the one that the fixture set or else the base value.
-func (dryAgents) outputs(declared []string, set map[string]string) []byte {
-	fields := make([]string, 0, len(declared))
+// outputs is the content of the output file: one value for each declared output. It is the value that the fixture set, else for a typed output the example of its schema,
+// else the base text of the dry run.
+func (dryAgents) outputs(request AgentRequest, set map[string]json.RawMessage) ([]byte, error) {
+	fields := make(map[string]json.RawMessage, len(request.Outputs))
 
-	for _, name := range declared {
-		value, named := set[name]
-		if !named {
-			value = dryOutput(name)
+	for _, name := range request.Outputs {
+		value, err := dryValue(name, request.Shapes[name], set)
+		if err != nil {
+			return nil, err
 		}
 
-		fields = append(fields, strconv.Quote(name)+":"+strconv.Quote(value))
+		fields[name] = value
 	}
 
-	return []byte("{" + strings.Join(fields, ",") + "}")
+	return json.Marshal(fields)
+}
+
+// dryValue is the value of one declared output in a dry run. shape is the schema of a typed output, and empty for a name of the list form.
+func dryValue(name string, shape json.RawMessage, set map[string]json.RawMessage) (json.RawMessage, error) {
+	if value, named := set[name]; named {
+		return emptyForNull(value, shape), nil
+	}
+
+	if len(shape) == 0 {
+		return json.RawMessage(strconv.Quote(dryOutput(name))), nil
+	}
+
+	compiled, err := schema.Compile(shape)
+	if err != nil {
+		return nil, fmt.Errorf("the schema of the output %q: %w", name, err)
+	}
+
+	return compiled.Example(), nil
+}
+
+// emptyForNull gives the empty text for a null fixture value of an output of the list form, as a dry run did when every value was text. A typed output keeps its null.
+func emptyForNull(value, shape json.RawMessage) json.RawMessage {
+	if len(shape) == 0 && string(value) == "null" {
+		return json.RawMessage(`""`)
+	}
+
+	return value
 }
 
 // dryOutput is the fixed value of a declared output in a dry run: a review approves with no open finding, a lane asks the owner nothing (an empty hold note), the reds a lane did not cause and the outputs of the review ledger are an empty list, and any other output holds the text 0.
@@ -487,7 +522,7 @@ func (g dryGate) Submit(ctx context.Context, _, _, _, base, _, _ string, _ model
 	return GateJob{Plan: gatepkg.Plan{Base: base}}, nil
 }
 
-func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult, error) {
+func (g dryGate) Run(ctx context.Context, _, _, _ string, job GateJob) (GateResult, error) {
 	run := int(g.runs.Add(1))
 
 	passed, err := g.script.gatePassed(job.Call)
@@ -495,7 +530,7 @@ func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult
 		return GateResult{}, err
 	}
 
-	result := GateResult{Head: g.head, Tree: dryTree}
+	result := GateResult{Head: g.head, Tree: g.tree(ctx)}
 	result.Passed, result.Steps = dryVerdict(passed, run <= g.void)
 
 	if job.Plan.Base != "" {
@@ -503,6 +538,17 @@ func (g dryGate) Run(_ context.Context, _, _, _ string, job GateJob) (GateResult
 	}
 
 	return result, nil
+}
+
+// tree is the tree that the gate ran on: the tree of the head in the dry repository, so the fold of a merge makes the tree that the gate recorded.
+// A head that the repository lacks has no tree, and the gate gives a fixed text.
+func (g dryGate) tree(ctx context.Context) string {
+	tree, err := dryGit(ctx, g.dir, []string{revParse, g.head + "^{tree}"})
+	if err != nil {
+		return dryTree
+	}
+
+	return tree
 }
 
 // dryVerdict is the verdict and the steps of one fake gate run. A void run gives no verdict, so its step is unknown. Any other run that does not pass fails its step.
@@ -568,6 +614,11 @@ func (dryForge) ClosingIssues(context.Context, string, string) ([]model.IssueRef
 
 // Comment shows a comment as posted on the dry-run pull request.
 func (dryForge) Comment(context.Context, string, string, int, string, string) (int, error) {
+	return dryPull, nil
+}
+
+// Review shows a review as posted on the dry-run pull request. The dry run reads no head, so it never shows a head that moved.
+func (dryForge) Review(context.Context, string, string, int, ReviewRequest) (int, error) {
 	return dryPull, nil
 }
 

@@ -233,7 +233,7 @@ func TestWorktrees_HeadsReadsNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			hostile.plant(t, rig, marker)
 
-			heads, err := rig.pulls.trees.Heads(t.Context(), "p")
+			heads, err := clonesOf(rig.pulls.trees).Heads(t.Context(), "p")
 			require.NoError(t, err, "the release reads the remote that the engine read")
 			assert.Contains(t, heads, rig.tip+"\trefs/heads/main", "the release lists the tip of the remote that the engine read")
 			assert.NoFileExists(t, ran, "the setting in the clone config runs no program in the read of the release")
@@ -269,7 +269,7 @@ func TestBatchHost_TipFetchesNoSettingThatTheCloneConfigHolds(t *testing.T) {
 			host := batchHost{
 				pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
 				programs: programs{trees: rig.pulls.trees, local: localRunner(repositoryProject(), gitexec.NewRepositories(rig.pulls.trees.repos))},
-				base:     rig.pulls.trees,
+				base:     clonesOf(rig.pulls.trees),
 			}
 
 			tip, err := host.Tip(t.Context(), "p", pushItem, "main")
@@ -308,7 +308,7 @@ func TestBatchHost_TipFetchesEveryBranchAndTheTagsOfTheRemote(t *testing.T) {
 	host := batchHost{
 		pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
 		programs: programs{trees: rig.pulls.trees, local: localRunner(repositoryProject(), gitexec.NewRepositories(rig.pulls.trees.repos))},
-		base:     rig.pulls.trees,
+		base:     clonesOf(rig.pulls.trees),
 	}
 
 	_, err := host.Tip(t.Context(), "p", pushItem, "main")
@@ -398,7 +398,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 
 		trees, _, _ := ensureFixture(t)
 
-		_, err := trees.Heads(t.Context(), "nope")
+		_, err := clonesOf(trees).Heads(t.Context(), "nope")
 
 		require.ErrorIs(t, err, errUnknownProject)
 	})
@@ -409,7 +409,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		trees, git, _ := ensureFixture(t)
 		trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorIs(t, err, errFake)
 		assert.Empty(t, git.calls, "no git call runs with no address of the remote")
@@ -421,7 +421,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		trees, _, state := ensureFixture(t)
 		trees.remote = (&fakeGit{fail: "init"}).runner
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorContains(t, err, "git init in "+filepath.Join(state, "push", "p.git"))
 	})
@@ -433,7 +433,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		git := &fakeGit{fail: "ls-remote"}
 		trees.remote = git.runner
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorContains(t, err, "git ls-remote in "+filepath.Join(state, "push", "p.git"))
 		assert.Contains(t, git.calls, filepath.Join(state, "push", "p.git")+": --git-dir="+filepath.Join(state, "push", "p.git")+" ls-remote --heads https://example.test/owner/name.git",

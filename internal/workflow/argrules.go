@@ -37,6 +37,38 @@ func filled(name string) Param {
 	return Param{Name: name, Kind: KindText, Required: true, Rule: filledRule(name)}
 }
 
+// fullCommitID matches a full commit id: 40 lower-case hexadecimal digits.
+var fullCommitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// FullCommitID returns an error that names the argument when its value is not a full 40-character commit id.
+func FullCommitID(name, value string) error {
+	if !fullCommitID.MatchString(value) {
+		return fmt.Errorf("%s must be a full 40-character commit id of lower-case hexadecimal digits", name)
+	}
+
+	return nil
+}
+
+// fullCommit is a required text keyword that must be a full commit id.
+func fullCommit(name string) Param {
+	return Param{Name: name, Kind: KindText, Required: true, Rule: func(v starlark.Value) error {
+		text, _ := starlark.AsString(v) // the unpack check has refused a value that is not text
+
+		return FullCommitID(name, text)
+	}}
+}
+
+// ReviewEventWords lists the values of the event argument of a pr_review call.
+func ReviewEventWords() []string {
+	var words []string
+
+	for _, event := range model.ReviewEvents() {
+		words = append(words, string(event))
+	}
+
+	return words
+}
+
 // EnvAssignments reads the env dict of a command or write call as NAME=value pairs, sorted by name. An absent dict is empty.
 func EnvAssignments(v starlark.Value) ([]string, error) {
 	dict, ok := Optional[*starlark.Dict](v)

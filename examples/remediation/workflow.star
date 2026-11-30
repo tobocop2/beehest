@@ -1151,21 +1151,27 @@ def host_hold(seen, acked):
 
     return ""
 
-def round_question(reason, seen, idle):
-    """The question of round-wait: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move."""
+def round_question(reason, seen, idle, pr):
+    """The question of round-wait: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
+    `pr` is the integration pull request of the round. With 0 the question says that the round has no integration pull request."""
+    empty = "" if pr != 0 else " The round branch has no commit that the trunk lacks, so there is no integration pull request."
     if reason == "":
-        return "The round has no item it can move. %s Then answer CONTINUE to check the queue again, or STOP to end the round." % idle
+        return "The round has no item it can move. %s%s Then answer CONTINUE to check the queue again, or STOP to end the round." % (idle, empty)
 
     if reason == "host-loss":
-        return "The engine counted %d host losses in this round. %s Then answer CONTINUE to go on. The round asks again after a newer loss." % (seen, SYNC_REASONS[reason])
+        return "The engine counted %d host losses in this round. %s%s Then answer CONTINUE to go on. The round asks again after a newer loss." % (seen, SYNC_REASONS[reason], empty)
 
-    return "The round did not merge the trunk into the round branch: %s. %s Then answer CONTINUE to check the trunk again." % (reason, SYNC_REASONS[reason])
+    return "The round did not merge the trunk into the round branch: %s. %s%s Then answer CONTINUE to check the trunk again." % (reason, SYNC_REASONS[reason], empty)
 
 def round_integration(project, round_settings, name = "round-integration"):
-    """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and state. `name` is the name of the step.
+    """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
+    A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
     The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
     out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]))
+    if out.number == 0 and out.state == "EMPTY":
+        return struct(pr = 0, merged = False)
+
     if out.number <= 0:
         fail("REFUSE: the step %s gave no pull request number. The state is %r" % (name, out.state))
 
@@ -1361,7 +1367,7 @@ def round(item):
         # No ready row can move and no child run of this round is open.
         integration = round_integration(project, round_settings)
         answer = wait(
-            round_question(held, seen, idle_reason(q, round_settings) if held == "" else ""),
+            round_question(held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr),
             name = "round-wait",
             timeout = "%dh" % round_settings["wait_hours"],
             to = [round_settings["owner"]],
@@ -1711,5 +1717,19 @@ def _lane(item, project, round_settings):
             ),
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
+
+        # A foreign pull request also gets a review at the head that the gate ran on, with the fixed sentence and no agent text. The review is a comment: no approval is posted until the reviewer credential exists.
+        # The step posts nothing, and its failure is returned, when the head of the pull request is no longer the gated head.
+        if foreign:
+            pr_review(
+                name = "approved-review",
+                key = "approved-review",
+                pr = draft.number,
+                head = loop.gate.head,
+                event = "comment",
+                text = foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+                forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+                failure = "return",
+            )
 
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))

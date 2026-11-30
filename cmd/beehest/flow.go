@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
 	"github.com/tobocop2/beehest/internal/step"
 )
@@ -207,16 +208,17 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, folders)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: trees, KeptTrees: trees, Beats: life, Others: life,
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
 		Commands: commands, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
-		Batch: batchHost{pulls: life.pulls, programs: commands, base: trees},
+		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
 		Hosts: hostStop{programs: commands, credentials: noneHostsOf(cfg, table)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
 		Kept:  table.hostErrors(),
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
+		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}
@@ -288,7 +290,7 @@ func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.Rele
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: trees, Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.
@@ -301,7 +303,7 @@ func newLife(cfg config.Config, table adapters, trees worktrees) itemLife {
 
 	return itemLife{
 		leases: leases{projects: cfg.Projects, rows: table.leases, owner: ownerToken},
-		pulls:  pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, copier: newHeadCopy(), writers: table.writers},
+		pulls:  pushing(pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, writers: table.writers}),
 	}
 }
 
@@ -320,20 +322,28 @@ func newWorktrees(projects map[string]config.Project, opts flow.Options, forges 
 	}
 }
 
+// engineTrees is the trees contract of the engine: the worktrees of the items, and git in the clones that hold them.
+type engineTrees struct {
+	worktrees
+	worktree.Clones
+}
+
+// treesOf returns the trees contract of the engine over w.
+func treesOf(w worktrees) engineTrees {
+	return engineTrees{worktrees: w, Clones: clonesOf(w)}
+}
+
 // reposFolder returns the folder of the clones of the projects in the state folder.
 func reposFolder(stateDir string) string {
 	return filepath.Join(stateDir, "repos")
 }
 
-// noPromptEnv is the git setting that fails a call that would ask for a password.
-const noPromptEnv = "GIT_TERMINAL_PROMPT=0"
-
 // localRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,
-// with the git of the project (see gitOf), and it is local (see gitexec).
+// with the git of the project (see worktree.GitOf), and it is local (see gitexec).
 func localRunner(projects map[string]config.Project, found gitexec.Repositories) func(project, binary, dir string, timeout time.Duration) proc.Runner {
 	return func(project, binary, dir string, timeout time.Duration) proc.Runner {
 		if gitexec.IsGit(binary) {
-			return gitOf(projects, project, found).Runner(dir, timeout)
+			return worktree.GitOf(repositoryOf(projects), project, found).Runner(dir, timeout)
 		}
 
 		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}

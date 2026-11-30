@@ -202,6 +202,8 @@ type Engine struct {
 	checker workflow.Checker
 	// ledger is the open ledger.db of the state folder. The retention of the runs never touches it.
 	ledger *ledger.Ledger
+	// walksOneRun is true for the engine of a dry run: the end of a round run records the pass that next_pass asked for and starts no run of it.
+	walksOneRun bool
 	// queue is the agents queue: the steps of the kind implement.
 	queue dbos.Queue
 	// reviewQueue is the queue of the steps of the kind review.
@@ -861,7 +863,7 @@ func (e *Engine) planAndStart(in ItemInput) (dbos.WorkflowHandle[ItemResult], er
 		return nil, err
 	}
 
-	plan, err := planOf(last, found, in, e.version, found && e.resumedByLaunch(last))
+	plan, err := e.asClient().startPlan(last, found, in, found && e.resumedByLaunch(last))
 	if err != nil {
 		return nil, err
 	}

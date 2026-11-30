@@ -92,6 +92,35 @@ func (f *Forge) DisableAutoMergePR(ctx context.Context, pr int) error {
 	return nil
 }
 
+// reviewEvents maps the events of a review to the words of the REST API.
+func reviewEvents() map[model.ReviewEvent]string {
+	return map[model.ReviewEvent]string{
+		model.ReviewEventApprove:        "APPROVE",
+		model.ReviewEventRequestChanges: "REQUEST_CHANGES",
+		model.ReviewEventComment:        "COMMENT",
+	}
+}
+
+// PostReview posts a review on a pull request and attaches it to the commit that review.SHA names, a full 40-character commit id. A short commit id and an event of no review are refused before gh runs.
+// https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request
+func (f *Forge) PostReview(ctx context.Context, review model.NewReview) error {
+	event, known := reviewEvents()[review.Event]
+
+	switch {
+	case !commitID.MatchString(review.SHA):
+		return forge.Refuse("cannot review pull request %d without the full commit id of its head", review.PR)
+	case !known:
+		return forge.Refuse("cannot review pull request %d: %q is not an event of a review", review.PR, review.Event)
+	}
+
+	done := f.run.Run(ctx, []string{argAPI, "-X", argPost, "repos/" + f.repo + "/pulls/" + strconv.Itoa(review.PR) + "/reviews", "-f", "commit_id=" + review.SHA, "-f", "event=" + event, "-f", "body=" + review.Body})
+	if done.ExitCode != 0 {
+		return refused(done, "cannot review pull request %d", review.PR)
+	}
+
+	return nil
+}
+
 // CanWriteCI answers from the scopes of the active account on github.com, read as JSON: yes when they hold the workflow scope, in any case, and no when
 // they do not. gh leaves the scopes out when GitHub shows none, as for a fine-grained token, so that is unknown. Any answer it cannot read is an error.
 func (f *Forge) CanWriteCI(ctx context.Context) (model.CIWrite, error) {

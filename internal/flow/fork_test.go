@@ -274,9 +274,10 @@ func TestFork_ARunThatBeehestRunDidNotStartAsARootIsRefused(t *testing.T) {
 
 	var seen atomic.Int32
 
-	w.client.flow = &forkFault{Client: w.client.flow, list: func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
+	plain := w.client.flow
+	w.client.flow = &forkFault{Client: plain, list: func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
 		if seen.Add(1) == 1 {
-			rows[0].Name = passName
+			rows[0].Name = phaseName
 		}
 
 		return rows, err
@@ -293,6 +294,15 @@ func TestFork_ARunThatBeehestRunDidNotStartAsARootIsRefused(t *testing.T) {
 
 	_, err = w.client.Fork(ForkRequest{Run: testRun, Step: "command:two#2"})
 	require.ErrorContains(t, err, "Fork the root run", "a spawn child is refused too")
+
+	w.client.flow = &forkFault{Client: plain, list: func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
+		rows[0].ID = testPassID
+
+		return rows, err
+	}}
+
+	_, err = w.client.Fork(ForkRequest{Run: testRun, Step: "command:two#2"})
+	require.ErrorContains(t, err, "is a pass run or a child run", "a pass run of a round is an item run and is refused by its id")
 }
 
 func TestFork_AnOpenRunOfTheItemRefusesTheForkOfItselfAndOfAnEarlierRun(t *testing.T) {

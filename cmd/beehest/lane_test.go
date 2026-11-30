@@ -113,7 +113,7 @@ func TestWorktrees_FetchCopiesTheNewBranchesIntoEachLaneOfTheProject(t *testing.
 
 	tip := commitOn(t, rig.origin, "late-branch")
 
-	require.NoError(t, rig.trees.Fetch(t.Context(), "p"))
+	require.NoError(t, clonesOf(rig.trees).Fetch(t.Context(), "p"))
 
 	for _, item := range []string{"bb-1", "bb-2"} {
 		assert.Equal(t, tip, gitOut(t, laneOf(rig.clone(), item), "rev-parse", "refs/remotes/origin/late-branch"), "the lane of "+item+" sees the branch that the fetch brought")
@@ -143,7 +143,7 @@ func TestWorktrees_SyncLanesNamesTheFolderThatFails(t *testing.T) {
 		require.NoError(t, err)
 
 		tip := commitOn(t, rig.origin, "late-branch")
-		require.NoError(t, rig.trees.Fetch(t.Context(), "p"), "the lane that is no repository does not fail the fetch of the project")
+		require.NoError(t, clonesOf(rig.trees).Fetch(t.Context(), "p"), "the lane that is no repository does not fail the fetch of the project")
 		assert.Equal(t, tip, gitOut(t, laneOf(rig.clone(), "bb-1"), "rev-parse", "refs/remotes/origin/late-branch"))
 	})
 

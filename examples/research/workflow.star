@@ -107,7 +107,7 @@ def main(item):
             name = "review",
             prompt = "prompts/review.md",
             model = "opus",
-            outputs = ["verdict", "open"],
+            outputs = {"verdict": {"enum": ["approve", "changes"]}, "open": {"type": "string"}},
             output_tries = 2,
             edits = False,
             inputs = {"item": item, "summary": summary},

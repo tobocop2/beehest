@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"go.starlark.net/starlark"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -51,6 +54,55 @@ func commentArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 	case err != nil:
 	case call.pr < 0:
 		err = fmt.Errorf("pr_comment: pr is %d. Give the number of a pull request, or leave pr out to comment on the pull request of the item", call.pr)
+	}
+
+	return call, err
+}
+
+// prReview posts a review on the pull request of the item, or on the pull request pr, at the head that the workflow read. The key makes the call safe to repeat.
+// The forge posts nothing when the pull request is not open or its head is not head, and the cause is ErrHeadMoved. With failure "return" the cause is the field error.
+func (s *script) prReview(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	call, err := reviewArguments(b, args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.durableWith("pr_review", call.label, map[string]any{errorField: ""}, func(ctx context.Context, _ string) (stepResult, error) {
+		number, err := s.writes().PRReview(ctx, s.in.Project, s.in.Item, call.pr, ReviewRequest{Head: call.head, Event: model.ReviewEvent(call.event), Key: s.scoped(call.key), Text: call.text})
+		if err != nil && call.failure == string(workflow.FailureReturn) {
+			return stepResult{Outputs: prReviewOutputs(0, s.e.redact(err.Error()))}, nil
+		}
+
+		return stepResult{Outputs: prReviewOutputs(number, "")}, err
+	})
+}
+
+// reviewCall is a pr_review call after its arguments passed the checks. failure is a mode of workflow.FailureModes and event a word of workflow.ReviewEventWords.
+type reviewCall struct {
+	head, event, text, key, label, failure string
+	pr                                     int
+}
+
+// reviewArguments unpacks the arguments of a pr_review call and refuses a head that is not a full commit id, an unknown event, a text that is empty or matches forbid_text,
+// a pull request number below 0 and an unknown failure mode.
+func reviewArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (reviewCall, error) {
+	call := reviewCall{failure: string(workflow.FailureRaise)}
+
+	rules, err := unpackPosting(b, args, kwargs, map[string]any{
+		headKeyword: &call.head, eventKeyword: &call.event, textKeyword: &call.text, keyKeyword: &call.key, nameKeyword: &call.label, prKeyword: &call.pr, failureKeyword: &call.failure,
+	})
+	if err != nil {
+		return reviewCall{}, err
+	}
+
+	err = errors.Join(workflow.FullCommitID(headKeyword, call.head), workflow.NotEmpty(textKeyword, call.text), workflow.NotEmpty(keyKeyword, call.key), rules.refuse(postedText{textKeyword, call.text}))
+
+	switch {
+	case err != nil:
+	case !slices.Contains(workflow.ReviewEventWords(), call.event):
+		err = fmt.Errorf("pr_review: event is %q. Use one of: %s", call.event, strings.Join(workflow.ReviewEventWords(), ", "))
+	case call.pr < 0:
+		err = fmt.Errorf("pr_review: pr is %d. Give the number of a pull request, or leave pr out to review the pull request of the item", call.pr)
 	}
 
 	return call, err

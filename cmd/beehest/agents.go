@@ -25,6 +25,7 @@ import (
 	"github.com/tobocop2/beehest/internal/gomod"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // snippetRunes is the longest command text in one violation line.
@@ -269,7 +270,7 @@ func (a agents) reviewCheckout(ctx context.Context, request flow.AgentRequest, d
 		return dir, func() {}, nil
 	}
 
-	clone := gateClone{hold: a.clones.of(request.Project), git: gitOf(a.projects, request.Project, a.repos)}
+	clone := gateClone{hold: a.clones.of(request.Project), git: worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos)}
 
 	tmp, err := a.emptyReviewFolder(ctx, request, dir, clone)
 	if err != nil {

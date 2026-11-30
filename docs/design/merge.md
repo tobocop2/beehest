@@ -17,7 +17,7 @@ Part of the [beehest architecture](../architecture.md).
 | 3 | no workflow scope |
 | 4 | own work |
 
-The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label, the `forbid_text` patterns and `Retarget`. The engine holds no pattern of its own.
+The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label and the `forbid_text` patterns. The engine holds no pattern of its own.
 
 ### The refusal and the forbidden text
 
@@ -139,8 +139,6 @@ A child is an open pull request whose base is the branch of the pull request. A 
 
 - `AllowOrphans` lets the merge go on and says that this is a stated decision.
 - A list of 1000 pull requests is refused as cut off.
-
-If `Retarget` is set, the children of a direct merge move onto the base after all guards have passed, right before the merge call. The children of a queued merge move only after the forge has merged it, so a window that ends unmerged leaves them where they are. If a move fails, the children before it stay moved, the merge does not happen, and the refusal names both groups.
 
 #### Checks
 
@@ -278,7 +276,7 @@ A gate that failed a step on a call of one member posts `beehest/gate` with the 
 
 A project with no `credentials` key posts none, and the merge says so in a `WARN:` line. A forge that cannot post statuses does the same. A post that the forge refuses stops that member before its merge call, and the member is deferred. The members that merged before it stay merged.
 
-The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule and the required status contexts of a branch. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
+The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule, the required status contexts, the approval count, the thread resolution rule and the stale approval rule of a branch. A forge with no thread rule reports it as false. `Protection.Missing` lists what a base lacks. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
 
 ### Splitting a red union
 

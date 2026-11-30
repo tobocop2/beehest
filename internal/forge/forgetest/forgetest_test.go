@@ -569,11 +569,11 @@ func TestCheckForgeFails_RunsEveryMethodOfTheForgeThatTakesArguments(t *testing.
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which no forge interface has", name)
 	}
 
-	writers, err := ifacetest.Methods([]string{"../forge.go"}, "Opener", "Stacker")
+	writers, err := ifacetest.Methods([]string{"../forge.go"}, "Opener", "Stacker", "Reviewer")
 	require.NoError(t, err)
 
 	for _, name := range writers {
-		assert.False(t, ran[name], "Opener and Stacker only write and are left out, but %s has a case", name)
+		assert.False(t, ran[name], "Opener, Stacker and Reviewer only write and are left out, but %s has a case", name)
 	}
 }
 
@@ -733,6 +733,18 @@ func (m memStatuses) PostStatus(context.Context, model.CommitStatus) error {
 	return nil
 }
 
+func (m memStatuses) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	if m.down {
+		return nil, errDown
+	}
+
+	if m.wrong {
+		return nil, nil
+	}
+
+	return []model.PostedStatus{{CommitStatus: model.CommitStatus{State: model.StatusSuccess, Description: "the gate passed"}}}, nil
+}
+
 func (m memStatuses) Protection(context.Context, string) (model.Protection, error) {
 	if m.down {
 		return model.Protection{}, errDown
@@ -742,7 +754,9 @@ func (m memStatuses) Protection(context.Context, string) (model.Protection, erro
 		return model.Protection{}, nil
 	}
 
-	return model.Protection{PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}}, nil
+	return model.Protection{
+		PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}, Approvals: forgetest.StatusApprovals, ThreadResolution: true, DismissStale: true,
+	}, nil
 }
 
 func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {
@@ -754,11 +768,13 @@ func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {
 
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{wrong: true})
-	assert.Contains(t, r.failures, "protection: got {false []}, want {true [beehest/gate beehest/review]}")
+	assert.Contains(t, r.failures, "statuses of the gate: got [], want [success the gate passed]")
+	assert.Contains(t, r.failures, "protection: got {false [] 0 false false}, want {true [beehest/gate beehest/review] 2 true true}")
 
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{down: true})
 	assert.Contains(t, r.failures, "PostStatus: unexpected error: down")
+	assert.Contains(t, r.failures, "ReadStatuses: unexpected error: down")
 	assert.Contains(t, r.failures, "Protection: unexpected error: down")
 }
 
@@ -772,6 +788,7 @@ func TestCheckStatusesFails_AcceptsAStatusesThatErrorsEverywhereAndFailsOneThatD
 	r = &recorder{}
 	forgetest.CheckStatusesFails(r, memStatuses{})
 	assert.Contains(t, r.failures, "PostStatus: want an error from a failed command, got none")
+	assert.Contains(t, r.failures, "ReadStatuses: want an error from a failed command, got none")
 	assert.Contains(t, r.failures, "Protection: want an error from a failed command, got none")
 }
 

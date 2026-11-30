@@ -229,7 +229,7 @@ func (s *script) landStatuses(call landCall) ([]model.CommitStatus, error) {
 		return nil, fmt.Errorf("the gate of the step %s did not pass on the head %s, so the landing posts no status and merges nothing. Gate the head that the landing merges", step, call.req.Head)
 	}
 
-	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: "The gate passed on this head."}}
+	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(record.Key)}}
 	if call.approved {
 		statuses = append(statuses, model.CommitStatus{SHA: call.req.Head, Context: model.ContextReview, State: model.StatusSuccess, Description: "The review approved this head."})
 	}
@@ -342,10 +342,44 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 	}
 
 	return s.durable(roundIntegrationKind, label, func(ctx context.Context, name string) (stepResult, error) {
-		result, err := s.writes().Integrate(ctx, s.in.Project, req)
+		result, err := s.integrate(ctx, req)
 
 		return s.ended(ctx, name, stepResult{Outputs: map[string]any{numberField: result.PR, stateField: result.State}}, err)
 	})
+}
+
+// integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,
+// a round with none takes an open one only, because a merged one is of an earlier round on the branch, and the round records the result.
+func (s *script) integrate(ctx context.Context, req roundintegration.Request) (roundintegration.Result, error) {
+	base, isRound := model.RoundBase(s.in.Item)
+	if !isRound {
+		return s.writes().Integrate(ctx, s.in.Project, req)
+	}
+
+	round, req, err := s.roundRequest(ctx, base, req)
+	if err != nil {
+		return roundintegration.Result{}, err
+	}
+
+	result, err := s.writes().Integrate(ctx, s.in.Project, req)
+	if err != nil {
+		return result, err
+	}
+
+	return result, s.e.ledger.SetIntegrationPR(ctx, base, round, result.PR)
+}
+
+// roundRequest opens or reads the round of the base. A request with no number takes the pull request that the round recorded, or an open one only when the round has none.
+func (s *script) roundRequest(ctx context.Context, base string, req roundintegration.Request) (int, roundintegration.Request, error) {
+	round, err := s.e.ledger.BeginRound(ctx, base, buildVersion(s.e.version), stepListOf(s.e.version))
+	if err != nil || req.PR != 0 {
+		return round, req, err
+	}
+
+	req.PR, err = s.e.ledger.IntegrationPR(ctx, base, round)
+	req.OpenOnly = req.PR == 0
+
+	return round, req, err
 }
 
 // errCardArguments says that a board_card call names the card by exactly one of pr and issue.

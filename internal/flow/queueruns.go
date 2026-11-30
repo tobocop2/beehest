@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -53,7 +54,7 @@ func (e *Engine) pullsOf(ctx context.Context, project, base string) ([]model.Ope
 
 // lastRuns reads the free slots, then the last run of each item. The slots come first: a run that ended before the slots were read shows as not running in the runs,
 // so a caller can tell a slot that is free from a slot that a run left a moment ago. In the other order, a run could end between the two reads and show as running with a free slot.
-// It reads the last run with latestRun, as spawn does, so the queue and spawn agree on what is open, failed and done.
+// It reads the last run of an item with lastRunOf. For a round item that is the run of the round, so an open pass reads as running.
 func (e *Engine) lastRuns(ids []string) ([]runView, int, error) {
 	return readRuns(ids, e.freeSlots, e.runOf)
 }
@@ -88,7 +89,7 @@ func readRuns(ids []string, slots func() (int, error), runOf func(string) (runVi
 
 // runOf reads the last run of one item. A run that is open is running, one that ended with an error is failed, one that ended with success is stopped or done, and any other has no state to settle.
 func (e *Engine) runOf(item string) (runView, error) {
-	last, found, err := latestRun(e.store(), item)
+	last, found, err := e.lastRunOf(item)
 	if err != nil {
 		return runView{}, err
 	}
@@ -105,6 +106,21 @@ func (e *Engine) runOf(item string) (runView, error) {
 	}
 
 	return view, err
+}
+
+// lastRunOf returns the last run of an item as the queue reads it: the run of the round for a round item, which can be a pass, and the newest attempt for any other item.
+func (e *Engine) lastRunOf(item string) (run, bool, error) {
+	base, isRound := model.RoundBase(item)
+	if !isRound {
+		return latestRun(e.store(), item)
+	}
+
+	last, err := roundRunOf(e.store(), base)
+	if errors.Is(err, errNoRun) {
+		return run{}, false, nil
+	}
+
+	return last, err == nil, err
 }
 
 // settle reads the result of a run that ended with success: stopped when the result records a stop, else done with its value.

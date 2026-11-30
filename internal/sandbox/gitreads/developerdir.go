@@ -1,4 +1,4 @@
-package main
+package gitreads
 
 import (
 	"path/filepath"
@@ -13,9 +13,9 @@ const (
 	bundleSuffix = ".app"
 )
 
-// developerReads returns the paths that a plan opens for the developer folder: the folder, the .app bundle that holds it (Xcode) and the preferences
+// DeveloperReads returns the paths that a plan opens for the developer folder: the folder, the .app bundle that holds it (Xcode) and the preferences
 // file. It returns nothing when folder is empty.
-func developerReads(folder string) []string {
+func DeveloperReads(folder string) []string {
 	if folder == "" {
 		return nil
 	}
@@ -33,9 +33,9 @@ func developerReads(folder string) []string {
 	return append(reads, xcodePreferences)
 }
 
-// developerEnv returns the variables that make the shims of Apple use the developer folder and keep the cache of xcrun in tmp, so that no write outside the
+// DeveloperEnv returns the variables that make the shims of Apple use the developer folder and keep the cache of xcrun in tmp, so that no write outside the
 // plan is needed. It returns nothing when folder is empty.
-func developerEnv(folder, tmp string) []string {
+func DeveloperEnv(folder, tmp string) []string {
 	if folder == "" {
 		return nil
 	}

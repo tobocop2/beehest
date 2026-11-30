@@ -17,6 +17,8 @@ project(
     # visibility = "private",  # optional; "public" or "private". A project that leaves it out counts as public. For a public repository, beehest refuses to copy files from this machine to a build host: the host clones the repository from the forge, and data moves only through a private bucket
     # pr_label = "made-by-beehest",  # optional; the label of every item pull request that the engine opens. The default is "made-by-beehest". An empty value is refused. The forge creates the label when the repository has none.
     # max_spawn_depth = 3,  # optional; the deepest level below the run a user started at which spawn may start a run. The default is 3. Set 1 to let a run spawn but stop its children from spawning. A value below 1 is refused.
+    # notify = ["ntfy", "publish", "beehest"],  # optional; the program and its arguments. When a wait for the owner opens, beehest runs it once in a new empty folder and adds the item id and the question as two arguments. There is no shell. A program that fails or hangs gets a log line and never fails the wait. The default is no notice.
+    # notify_timeout = "30s",  # optional; how long the notify program may run, from "1s" to "10m". The default is "30s". A project that sets it must also set `notify`.
     # security_alerts = False,  # optional; True makes a merge refuse a pull request with an open security alert at the gated head. The start refuses a forge that cannot read security alerts. The default is False.
     # pin_file =".tool-versions",  # optional; a relative path with no `..`. beehest reads the file at origin/<base_branch>, not in the work tree of the lane, one tool and its exact version on each line ("1.27.3", not "1.27"). Before a local gate runs, beehest asks each tool for its version by name, in the directory and the environment of the gate. A gate that sets its own PATH or runs the tool through a wrapper is not checked. A tool at another version, or one that gives no version, voids the gate: every step is unknown and the gate command does not run. A gate on a build host runs the same check on the host
     # gate_program = ["scripts/", ".golangci.yml"],  # optional; the repository paths that hold the program of the gate, with no `..` and no glob. A directory ends in `/`. An empty list changes nothing. The config adds the files that the gate tools (`make`, `golangci-lint` and `gitleaks`) read to a list that is not empty, such as `Makefile`, whatever the gate says. A path that the base branch lacks is legal and means the path must stay absent. A project with no `source` and no `forge` refuses it
@@ -120,6 +122,9 @@ project(
     #         address = "head.example.org", # the name or IP of the head node; the default is the ssh alias in build_host
     #         user = "ci",
     #         known_hosts = "strict",
+    #         cpus = 16,                    # optional: cores for each job, sbatch --cpus-per-task (1 to 4096); the default is the partition default
+    #         memory = "64G",               # optional: memory for each job, sbatch --mem; a whole number with an optional unit K, M, G or T; a plain number is mebibytes
+    #         scratch = "200G",             # optional: scratch disk on the node for each job, sbatch --tmp; the same format as memory
     #     ),
     # ),
 )

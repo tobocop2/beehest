@@ -15,8 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // foreignStore is a repository outside the clone, with a blob that only it holds, in one pack.
@@ -119,13 +121,13 @@ func TestPulls_APushCarriesNoObjectThatTheCloneReachesOnlyThroughALink(t *testin
 
 			rig := newPushRig(t)
 			store := newForeignStore(t)
-			require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, "clean", rig.head, ""), "control: a commit of the clone pushes")
+			require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, "clean", rig.head, ""), "control: a commit of the clone pushes")
 
 			git := filepath.Join(rig.opts.StateDir, "repos", "p", ".git")
 			head := plant(t, rig, store, git)
 			runGit(t, rig.tree, "--git-dir="+git, "cat-file", "-e", store.blob) // control: a reader with the rights of the engine reaches the blob
 
-			require.ErrorContains(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, head, ""), "copy "+head+" from the clone")
+			require.ErrorContains(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, head, ""), "copy "+head+" from the clone")
 			assert.Empty(t, gitOut(t, rig.remote, "branch", "--list", pushItem), "the remote has no branch of the item")
 			assert.Error(t, exec.CommandContext(t.Context(), "git", "-C", rig.remote, "cat-file", "-e", store.blob).Run(), "the remote never got the foreign blob") //nolint:gosec // a test runs git on its own temporary folder
 		})
@@ -210,7 +212,7 @@ func TestPulls_APushCarriesNoObjectOfAPackInASystemFolder(t *testing.T) {
 	head := commitNaming(t, rig.tree, store.blob)
 	runGit(t, rig.tree, "--git-dir="+git, "cat-file", "-e", store.blob) // control: a reader with the rights of the engine reaches the blob
 
-	require.ErrorContains(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, head, ""), "copy "+head+" from the clone")
+	require.ErrorContains(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, head, ""), "copy "+head+" from the clone")
 	assert.Error(t, exec.CommandContext(t.Context(), "git", "-C", rig.remote, "cat-file", "-e", store.blob).Run(), "the remote never got the blob") //nolint:gosec // a test runs git on its own temporary folder
 }
 
@@ -250,28 +252,29 @@ func TestPulls_TheCopyOfTheHeadReadsOnlyTheCloneFolderWithNoWriteAndNoNetwork(t 
 
 	rig := newPushRig(t)
 	fake := &recorded{name: "fake"}
-	rig.pulls.copier.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
+	pushes := pushing(rig.pulls)
+	pushes.Enforcer = func(string) (string, error) { return fake.Name(), nil }
 
-	folder, program, err := rig.pulls.copySource("p", pushItem)
+	folder, program, err := pushes.CopySource("p", pushItem)
 	require.NoError(t, err)
 	assert.Equal(t, evaluated(t, laneOf(filepath.Join(rig.opts.StateDir, "repos", "p"), pushItem)), folder, "the read folder is the lane folder, not its git folder")
 
 	args := shellWords(t, program+" "+folder)
 	self, err := os.Executable()
 	require.NoError(t, err)
-	require.Equal(t, []string{self, uploadPackArg, "fake", folder, folder}, args)
+	require.Equal(t, []string{self, gitreads.UploadPackArg, "fake", folder, folder}, args)
 
 	chosen, searched := "", ""
 	stdin, stdout := strings.NewReader("want"), &bytes.Buffer{}
-	tools := copyTools{
-		choose: func(name string) (sandbox.Enforcer, error) { chosen = name; return fake, nil },
-		git: func(_ context.Context, paths string) (gitProgram, error) {
+	tools := gitreads.CopyTools{
+		Choose: func(name string) (sandbox.Enforcer, error) { chosen = name; return fake, nil },
+		Git: func(_ context.Context, paths string) (gitreads.GitProgram, error) {
 			searched = paths
-			return gitProgram{binary: "/g/bin/git", reads: []string{"/g/bin/git", "/g/core", "/g/lib/libz.so"}}, nil
+			return gitreads.GitProgram{Binary: "/g/bin/git", Reads: []string{"/g/bin/git", "/g/core", "/g/lib/libz.so"}}, nil
 		},
 	}
 
-	code, helper := runUploadPack(t.Context(), args, map[string]string{"PATH": "/bin"}, tools, helperIO{stdin: stdin, stdout: stdout, stderr: &bytes.Buffer{}})
+	code, helper := gitreads.RunUploadPack(t.Context(), args, map[string]string{"PATH": "/bin"}, tools, gitreads.HelperIO{Stdin: stdin, Stdout: stdout, Stderr: &bytes.Buffer{}})
 	assert.True(t, helper)
 	assert.Equal(t, 3, code, "the exit code of upload-pack passes through")
 	assert.Equal(t, "fake", chosen)
@@ -284,55 +287,9 @@ func TestPulls_TheCopyOfTheHeadReadsOnlyTheCloneFolderWithNoWriteAndNoNetwork(t 
 	}
 
 	assert.Equal(t, []string{"/g/bin/git", "-c", "uploadpack.allowAnySHA1InWant=true", "upload-pack", folder}, fake.command.Argv)
-	assert.Equal(t, []string{"PATH=/bin", noSystemConfig}, fake.command.Env, "the environment of upload-pack is the search path and no system config")
+	assert.Equal(t, []string{"PATH=/bin", "GIT_CONFIG_NOSYSTEM=1"}, fake.command.Env, "the environment of upload-pack is the search path and no system config")
 	assert.Same(t, stdin, fake.command.Stdin)
 	assert.Same(t, stdout, fake.command.Stdout)
-}
-
-func TestUploadPackProgram_KeepsEachWordWholeForTheShell(t *testing.T) {
-	t.Parallel()
-
-	program := uploadPackProgram("/a b/beehest", "seat'belt", "/c $d/e")
-	assert.Equal(t, []string{"/a b/beehest", uploadPackArg, "seat'belt", "/c $d/e", "/x"}, shellWords(t, program+" /x"))
-}
-
-func TestRunUploadPack_LeavesAnotherCallAlone(t *testing.T) {
-	t.Parallel()
-
-	for _, args := range [][]string{{"beehest", "version"}, {"beehest", "--other", "a", "b", "c"}, {"beehest", uploadPackArg, "a", "b"}} {
-		code, helper := runUploadPack(t.Context(), args, nil, copyTools{}, helperIO{})
-		assert.False(t, helper, "%q", args)
-		assert.Zero(t, code)
-	}
-}
-
-func TestRunUploadPack_AnEnforcerOrAGitThatCannotRunOrStartStopsTheCopyAndSaysWhy(t *testing.T) {
-	t.Parallel()
-
-	found := func(context.Context, string) (gitProgram, error) { return gitProgram{binary: "/g/git"}, nil }
-	cases := map[string]copyTools{
-		"no enforcer": {choose: func(string) (sandbox.Enforcer, error) {
-			return nil, fmt.Errorf("%w: none here", sandbox.ErrUnavailable)
-		}, git: found},
-		"a start that fails": {choose: func(string) (sandbox.Enforcer, error) { return &recorded{runErr: errors.New("none here")}, nil }, git: found},
-		"a git whose read set cannot be found": {choose: func(string) (sandbox.Enforcer, error) { return &recorded{}, nil }, git: func(context.Context, string) (gitProgram, error) {
-			return gitProgram{}, errors.New("none here")
-		}},
-	}
-
-	for name, tools := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var stderr bytes.Buffer
-
-			code, helper := runUploadPack(t.Context(), []string{"beehest", uploadPackArg, "x", "/c", "/c"}, nil, tools, helperIO{stderr: &stderr})
-			assert.True(t, helper)
-			assert.Equal(t, uploadPackFailed, code)
-			assert.Contains(t, stderr.String(), "none here")
-			assert.Contains(t, stderr.String(), "did not start")
-		})
-	}
 }
 
 // countObjects returns the number of objects in packs and the number of loose objects of the bare repository dir.
@@ -362,7 +319,7 @@ func TestPulls_ASecondPushCopiesOnlyTheNewObjects(t *testing.T) {
 
 	rig := newPushRig(t)
 	rig.pulls.trees.pushCheck = noPushCheck
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
 	repo := filepath.Join(rig.opts.StateDir, "push", "p.git")
 	runGit(t, repo, "config", "fetch.unpackLimit", "1")
@@ -373,7 +330,7 @@ func TestPulls_ASecondPushCopiesOnlyTheNewObjects(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(rig.tree, "new"), []byte("new\n"), 0o600))
 	runGit(t, rig.tree, "add", "new")
 	next := commitIn(t, rig.tree, "two")
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, next, rig.head))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, next, rig.head))
 	assert.Equal(t, next, rig.remoteHead(t))
 
 	after, _ := countObjects(t, repo)
@@ -389,11 +346,12 @@ func TestPulls_APushWithNoEnforcerIsRefusedAndNamesWhy(t *testing.T) {
 	t.Parallel()
 
 	rig := newPushRig(t)
-	rig.pulls.copier.enforcer = func(string) (sandbox.Enforcer, error) {
-		return nil, fmt.Errorf("%w: this kernel does not run Landlock", sandbox.ErrUnavailable)
+	pushes := pushing(rig.pulls)
+	pushes.Enforcer = func(string) (string, error) {
+		return "", fmt.Errorf("%w: this kernel does not run Landlock", sandbox.ErrUnavailable)
 	}
 
-	err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
+	err := pushes.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
 
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
 	require.ErrorContains(t, err, "this kernel does not run Landlock")
@@ -406,9 +364,10 @@ func TestPulls_APushWhoseProgramPathIsUnknownIsRefused(t *testing.T) {
 	t.Parallel()
 
 	rig := newPushRig(t)
-	rig.pulls.copier.executable = func() (string, error) { return "", errors.New("no path") }
+	pushes := pushing(rig.pulls)
+	pushes.Program = func(string, string) (string, error) { return "", errors.New("no path") }
 
-	err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
+	err := pushes.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
 
 	require.ErrorContains(t, err, "no path")
 	assert.Empty(t, gitOut(t, rig.remote, "branch", "--list", pushItem), "the remote has no branch of the item")
@@ -447,10 +406,50 @@ func TestPulls_APushWhoseRepositoryCannotBeMadeIsRefused(t *testing.T) {
 			require.NoError(t, os.RemoveAll(root))
 			c.plant(t, root)
 
-			err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
+			err := pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
 
 			require.ErrorContains(t, err, c.want)
 			assert.Empty(t, gitOut(t, rig.remote, "branch", "--list", pushItem), "the remote has no branch of the item")
 		})
 	}
 }
+
+func TestPushEnforcerOf_NamesTheEnforcerThatTheProjectChoosesAndPassesOnTheReasonWhenNoneRuns(t *testing.T) {
+	t.Parallel()
+
+	var asked string
+
+	named := pushEnforcerOf(pulls{projects: map[string]config.Project{"p": {SandboxEnforcer: "seat"}}}, func(name string) (sandbox.Enforcer, error) {
+		asked = name
+
+		return &recorded{name: "chosen"}, nil
+	})
+	got, err := named("p")
+
+	require.NoError(t, err)
+	assert.Equal(t, "chosen", got)
+	assert.Equal(t, "seat", asked, "the project names the enforcer")
+
+	none := pushEnforcerOf(pulls{}, func(string) (sandbox.Enforcer, error) { return nil, errNoEnforcer })
+	_, err = none("p")
+
+	require.ErrorIs(t, err, errNoEnforcer)
+}
+
+func TestPushProgramOf_RunsTheProgramThatTheExecutableNamesAndIsAnErrorWhenItHasNoPath(t *testing.T) {
+	t.Parallel()
+
+	got, err := pushProgramOf(func() (string, error) { return "/a/beehest", nil })("seat", "/c")
+
+	require.NoError(t, err)
+	assert.Equal(t, gitreads.UploadPackProgram("/a/beehest", "seat", "/c"), got)
+
+	_, err = pushProgramOf(func() (string, error) { return "", errNoPath })("seat", "/c")
+
+	require.ErrorIs(t, err, errNoPath)
+}
+
+var (
+	errNoEnforcer = errors.New("no enforcer runs here")
+	errNoPath     = errors.New("no path")
+)

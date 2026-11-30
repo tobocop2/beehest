@@ -155,7 +155,7 @@ func (c *Client) Close() error {
 
 // Status lists every run of every item, oldest first.
 func (c *Client) Status() ([]RunInfo, error) {
-	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName, passName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return nil, fmt.Errorf("list the runs: %w", err)
 	}
@@ -618,6 +618,11 @@ func (c *Client) cancelTarget(ctx context.Context, target run) error {
 		return nothingToCancel(target)
 	}
 
+	return c.cancelOpen(ctx, target)
+}
+
+// cancelOpen cancels an open run with its children by the item that its input names. It checks neither the build that started the run nor whether the run can be canceled.
+func (c *Client) cancelOpen(ctx context.Context, target run) error {
 	in, err := target.input()
 	if err != nil {
 		return err
@@ -856,6 +861,27 @@ func latestOf(client storeView, version, item string) (run, error) {
 		return run{}, err
 	}
 
+	return notStranded(last, version)
+}
+
+// reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
+// It refuses a run that a build of another version started.
+func reachOf(client storeView, version, item string) (run, error) {
+	base, isRound := model.RoundBase(item)
+	if !isRound {
+		return latestOf(client, version, item)
+	}
+
+	last, err := roundRunOf(client, base)
+	if err != nil {
+		return run{}, err
+	}
+
+	return notStranded(last, version)
+}
+
+// notStranded returns the run, or the stranded error when a build of another version started it and it is open.
+func notStranded(last run, version string) (run, error) {
 	if last.Status.ApplicationVersion != version && !last.terminal() {
 		return run{}, strandedError(last, version)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // promisorRig is a push rig whose clone config names a promisor remote. The worktree has HEAD at a commit whose tree only the promisor holds, and the
@@ -98,7 +99,7 @@ var promisorReads = map[string]promisorRead{
 	},
 	"the read of the status by the worktrees": {
 		read: func(ctx context.Context, rig promisorRig) error {
-			return gitExit("status", rig.tree, rig.pulls.trees.git(rig.tree).Run(ctx, []string{"status", "--porcelain"}))
+			return worktree.GitExit("status", rig.tree, rig.pulls.trees.git(rig.tree).Run(ctx, []string{"status", "--porcelain"}))
 		},
 		control: func(promisorRig) []string { return []string{"status", "--porcelain"} },
 		wanted:  func(rig promisorRig) string { return rig.missing },

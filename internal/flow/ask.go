@@ -15,6 +15,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/schema"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -37,6 +38,7 @@ var errRefusedAnswer = errors.New("the wait refuses this answer")
 
 // Asked is what an open wait asks of people. It is shown by status and read by beehest answer.
 // From names the people who answer, and Quorum is how many of them must. Choices is the closed set of texts an answer may be.
+// Schema is the JSON Schema that an answer must fit, as its text.
 // Heard lists the people who answered so far, in the order of their first answer.
 type Asked struct {
 	Wait     string   `json:"wait,omitempty"`
@@ -44,7 +46,9 @@ type Asked struct {
 	From     []string `json:"from,omitempty"`
 	Quorum   int      `json:"quorum,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
-	Heard    []string `json:"heard,omitempty"`
+	// Schema is left out of the event of a wait that sets none.
+	Schema json.RawMessage `json:"schema,omitempty"`
+	Heard  []string        `json:"heard,omitempty"`
 	// Reminders is how many reminders the wait declares, and Reminded how many it sent. NextRemind is the moment of the next one, and is zero once all are sent.
 	Reminders  int       `json:"reminders,omitempty"`
 	Reminded   int       `json:"reminded,omitempty"`
@@ -68,10 +72,13 @@ type waitPlan struct {
 	asked    Asked
 }
 
-// addressed is true when the wait names people or sets choices. Such a wait receives voices; any other wait receives plain text.
-func (p waitPlan) addressed() bool { return len(p.asked.From) > 0 || len(p.asked.Choices) > 0 }
+// addressed is true when the wait names people or sets choices or a schema. Such a wait receives voices; any other wait receives plain text.
+func (p waitPlan) addressed() bool { return p.asked.restricts() }
 
-// accepts reports whether a voice fits the wait: a named person, and a text in the choices when the wait sets them.
+// restricts is true when the wait names people, or sets choices or a schema.
+func (a Asked) restricts() bool { return len(a.From) > 0 || len(a.Choices) > 0 || len(a.Schema) > 0 }
+
+// accepts reports whether a voice fits the wait: a named person, a text in the choices when the wait sets them, and a text that fits the schema when it sets one.
 func (a Asked) accepts(v voice) bool {
 	return a.refuses(v.From, v.Text) == nil
 }
@@ -89,7 +96,43 @@ func (a Asked) refuses(from, text string) error {
 		return fmt.Errorf("%w: %q is not one of the choices: %s", errRefusedAnswer, text, strings.Join(a.Choices, ", "))
 	}
 
+	return a.refusesText(text)
+}
+
+// refusesText returns the reason that the text of an answer does not fit the schema of the wait, or nil. The text fits when it fits as one JSON document,
+// or as the JSON string of the text, so 500 fits an integer and a string. A text that is JSON gives the reason of its first reading.
+func (a Asked) refusesText(text string) error {
+	if len(a.Schema) == 0 {
+		return nil
+	}
+
+	compiled, err := schema.Compile(a.Schema)
+	if err != nil {
+		return fmt.Errorf("%w: the schema of the wait is not valid: %w", errRefusedAnswer, err)
+	}
+
+	if misfit := misfitOf(compiled, text); misfit != nil {
+		return fmt.Errorf("%w: %q does not fit the schema of the wait: %w", errRefusedAnswer, text, misfit)
+	}
+
 	return nil
+}
+
+// misfitOf reads the text as one JSON document and as the JSON string of the text. It returns nil when either fits, else the misfit of the reading that the text suits:
+// the document reading for a text that is JSON, the string reading for any other text.
+func misfitOf(compiled *schema.Schema, text string) error {
+	asDocument := compiled.Check([]byte(text))
+	asString := compiled.CheckText(text)
+
+	if asDocument == nil || asString == nil {
+		return nil
+	}
+
+	if json.Valid([]byte(text)) {
+		return asDocument
+	}
+
+	return asString
 }
 
 // tally holds the counted answers of a wait with people. A second answer of one person replaces the first and counts once.
@@ -451,7 +494,7 @@ func (c *Client) Reply(item string, reply Reply) error {
 		return err
 	}
 
-	last, err := c.latest(item)
+	last, err := reachOf(c.store(), c.version, item)
 	if err != nil {
 		return err
 	}
@@ -511,7 +554,7 @@ func (c *Client) askedOf(id string) (*Asked, error) {
 		return nil, fmt.Errorf("read who %s asks: %w", id, err)
 	}
 
-	if len(asked.From) == 0 && len(asked.Choices) == 0 {
+	if !asked.restricts() {
 		return nil, nil //nolint:nilnil // nil is the answer for a wait that asks no one by name
 	}
 

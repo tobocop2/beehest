@@ -79,7 +79,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	require.Error(t, plain.Run(), "control: a plain commit asks the planted signer to sign, and the signer fails")
 	require.Equal(t, 1, monitorRuns(t, ran), "control: a plain commit runs the planted signer")
 
-	git := trees.Git(tree)
+	git := clonesOf(trees).Git(tree)
 	require.Zero(t, git.Run(t.Context(), []string{"add", "new.txt"}).ExitCode)
 	out := git.Run(t.Context(), []string{"-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-q", "-m", "x"})
 
@@ -95,7 +95,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
 	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
-	pushes := pulls{projects: projects, forge: built, trees: trees, copier: newHeadCopy()}
+	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
 	runs := programs{local: localRunner(projects, gitexec.NewRepositories(trees.repos))}
 
 	ran := plantedFsmonitor(t)
@@ -123,7 +123,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 		}},
 		{"commit", func() {
 			require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
-			git := trees.Git(tree)
+			git := clonesOf(trees).Git(tree)
 			require.Zero(t, git.Run(t.Context(), []string{"add", "new.txt"}).ExitCode)
 			out := git.Run(t.Context(), []string{"-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-q", "-m", "x"})
 			require.Zero(t, out.ExitCode, out.Stderr)
@@ -139,7 +139,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.Empty(t, unpushed, "the commit that moveTo placed holds no work of the item")
 		}},
 		{"fetch the head by its id", func() {
-			require.NoError(t, trees.FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
+			require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
 		}},
 		{"add and remove a detached worktree", func() {
 			dir, err := trees.detach(t.Context(), projects["p"], "copy", head)

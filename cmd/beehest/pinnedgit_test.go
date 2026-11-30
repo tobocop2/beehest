@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -58,7 +59,7 @@ func TestWorktrees_EngineCallsStartNoProgramThatTheCloneConfigNames(t *testing.T
 		"the fetch of the project": {project: true, run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			return rig.pulls.trees.Fetch(t.Context(), "p")
+			return clonesOf(rig.pulls.trees).Fetch(t.Context(), "p")
 		}},
 		"the list of the worktrees": {run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
@@ -102,7 +103,7 @@ func TestWorktrees_AProgramInTheConfigOfOneLaneDoesNotStopTheOtherItemsOrRunInTh
 	_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
 	require.NoError(t, err, "a new item gets a lane of its own, whose config holds no setting")
 
-	require.NoError(t, rig.pulls.trees.Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
+	require.NoError(t, clonesOf(rig.pulls.trees).Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
 
 	_, err = rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
 	require.ErrorContains(t, err, "holds core.fsmonitor, which beehest does not allow", "the item of the lane meets the refusal")
@@ -121,7 +122,7 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 
 	pointAt(t, rig.tree, decoy)
 
-	git := rig.pulls.trees.Git(rig.tree)
+	git := clonesOf(rig.pulls.trees).Git(rig.tree)
 	head := git.Run(t.Context(), []string{"rev-parse", "HEAD"})
 	status := git.Run(t.Context(), []string{"status", "--porcelain", "--untracked-files=no"})
 
@@ -141,7 +142,7 @@ func TestGateSandbox_APlanForARefusedCloneRunsNoGate(t *testing.T) {
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo)
 
-	git := gitOf(box.projects, "p", gitexec.NewRepositories(box.clones.repos))
+	git := worktree.GitOf(repositoryOf(box.projects), "p", gitexec.NewRepositories(box.clones.repos))
 	plan, note := box.plan(t.Context(), box.projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
 
 	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")

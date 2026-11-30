@@ -892,10 +892,12 @@ const (
 	StatusGate   = "beehest/gate"
 	StatusReview = "beehest/review"
 	StatusCommit = "fedcba9876543210fedcba9876543210fedcba98"
+	// StatusApprovals is the approval count that the fake protection of StatusBranch requires.
+	StatusApprovals = 2
 )
 
-// CheckStatuses runs the rules of a Statuses whose fake accepts a status on StatusCommit and serves a protection of StatusBranch that requires a pull request
-// and the statuses StatusGate and StatusReview.
+// CheckStatuses runs the rules of a Statuses whose fake accepts a status on StatusCommit, lists it back for StatusGate and serves a protection of StatusBranch that requires a pull request
+// and the statuses StatusGate and StatusReview, StatusApprovals approvals, resolved threads and the dismissal of stale approvals.
 func CheckStatuses(r Reporter, target forge.Statuses) {
 	r.Helper()
 
@@ -903,12 +905,18 @@ func CheckStatuses(r Reporter, target forge.Statuses) {
 
 	c.noError(target.PostStatus(ctx, model.CommitStatus{SHA: StatusCommit, Context: StatusGate, State: model.StatusSuccess, Description: "the gate passed"}), "PostStatus")
 
+	posted, err := target.ReadStatuses(ctx, StatusCommit, StatusGate)
+	c.noError(err, "ReadStatuses")
+	c.equal(pick(posted, func(s model.PostedStatus) string { return string(s.State) + " " + s.Description }), []string{"success the gate passed"}, "statuses of the gate")
+
 	got, err := target.Protection(ctx, StatusBranch)
 	c.noError(err, "Protection")
-	c.equal(got, model.Protection{PullRequest: true, RequiredStatuses: []string{StatusGate, StatusReview}}, "protection")
+	c.equal(got, model.Protection{
+		PullRequest: true, RequiredStatuses: []string{StatusGate, StatusReview}, Approvals: StatusApprovals, ThreadResolution: true, DismissStale: true,
+	}, "protection")
 }
 
-// CheckStatusesFails runs both methods of a Statuses whose commands all fail. Each must return an error and never a guess.
+// CheckStatusesFails runs each method of a Statuses whose commands all fail. Each must return an error and never a guess.
 func CheckStatusesFails(r Reporter, target forge.Statuses) {
 	r.Helper()
 
@@ -919,6 +927,11 @@ func statusCalls(target forge.Statuses) []call {
 	return []call{
 		{"PostStatus", func(ctx context.Context) error {
 			return target.PostStatus(ctx, model.CommitStatus{SHA: StatusCommit, Context: StatusGate, State: model.StatusSuccess})
+		}},
+		{"ReadStatuses", func(ctx context.Context) error {
+			_, err := target.ReadStatuses(ctx, StatusCommit, StatusGate)
+
+			return err
 		}},
 		{"Protection", func(ctx context.Context) error { _, err := target.Protection(ctx, StatusBranch); return err }},
 	}

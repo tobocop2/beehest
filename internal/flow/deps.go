@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -47,6 +48,8 @@ type AgentRequest struct {
 	// OutputFile is the file where the agent writes its declared outputs as a JSON object. Outputs names them. Outputs is empty for a call that declares none.
 	OutputFile string
 	Outputs    []string
+	// Shapes holds the JSON Schema of each typed output, by name. Only the dry run reads it. It is empty for a call with no typed output.
+	Shapes map[string]json.RawMessage
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
@@ -338,6 +341,8 @@ type CommandRequest struct {
 	TreeStart string
 	// Sandbox is the sandbox keyword of a command call. A program on this machine with a Sandbox runs under the enforcer of its project, with the network list of the Sandbox. It is nil for a call with no sandbox.
 	Sandbox *model.Sandbox
+	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
+	EmptyFolder bool
 }
 
 // CommandOutput is what a program printed and its exit code. A non-zero RC is data, not an error.
@@ -411,6 +416,8 @@ type Deps struct {
 	Queue queueReader
 	// Others lists the other orchestrators at the start of a run. A nil Others means the build cannot list them: the run lists none.
 	Others orchestrators
+	// GateStatus reads the beehest/gate status of a head on the forge, so a green status stands in for a gate. A nil GateStatus means the build reads none: every gate runs.
+	GateStatus gateStatuses
 	// Poll serves the scheduled review poll. A nil Poll means the build cannot read the forges: the engine sets no poll schedule.
 	Poll pollReader
 	// Hosts serves host_up and host_teardown. A nil Hosts means the build cannot start or stop a host: both calls fail.

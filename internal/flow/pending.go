@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/atomicfile"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const cancelsDir = "canceled"
@@ -249,27 +251,63 @@ func attemptOf(id, prefix string) (attempt int, ok bool) {
 	return attempt, err == nil
 }
 
-// markerState reads the runs of the item that a cancel marker names. canceled is true when the store marks that run as canceled.
-// superseded is true when the item has a run with a higher attempt number.
+// markerState reads the runs of the item that a cancel marker names, with the passes of a round item. canceled is true when the store marks that run as canceled.
+// superseded is true when the item has a newer run.
 func (e *Engine) markerState(id, item string) (state markerRun, err error) {
-	prefix := runPrefix + item + attemptMarker
-
-	rows, err := e.store().List(dbos.WithFilterWorkflowIDPrefix(prefix), dbos.WithFilterName(itemName))
+	rows, err := e.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefixes(item)...), dbos.WithFilterName(itemName))
 	if err != nil {
 		return markerRun{}, err
 	}
 
-	own, _ := attemptOf(id, prefix) // A name with no number counts as attempt 0, so every other attempt is newer.
+	newer := newerThan(id, item, rows)
 
 	for _, row := range rows {
-		attempt, numbered := attemptOf(row.ID, prefix)
-
 		state.canceled = state.canceled || (row.ID == id && row.Status == dbos.WorkflowStatusCancelled)
 		state.open = state.open || (row.ID == id && !run{Status: row}.terminal())
-		state.superseded = state.superseded || (numbered && attempt > own)
+		state.superseded = state.superseded || newer(row)
 	}
 
 	return state, nil
+}
+
+// newerThan returns the test of a newer run of the item than the run with the id. For an attempt it is an attempt with a higher number; a name with no number counts as attempt 0.
+// For a pass of a round it is an attempt of the round item or a pass of its base that started after the pass.
+func newerThan(id, item string, rows []dbos.WorkflowStatus) func(dbos.WorkflowStatus) bool {
+	prefix := runPrefix + item + attemptMarker
+	own, _ := attemptOf(id, prefix)
+	base, _ := model.RoundBase(item)
+	started := startOf(rows, id)
+	_, _, isPass := passOfRun(id)
+
+	return func(row dbos.WorkflowStatus) bool {
+		attempt, numbered := attemptOf(row.ID, prefix)
+		if isPass {
+			return (numbered || passOfBase(base, row.ID)) && row.CreatedAt.After(started)
+		}
+
+		return numbered && attempt > own
+	}
+}
+
+// runPrefixes lists the prefixes of the run ids of an item: its attempts, and the passes of a round item.
+func runPrefixes(item string) []string {
+	prefixes := []string{runPrefix + item + attemptMarker}
+	if base, isRound := model.RoundBase(item); isRound {
+		prefixes = append(prefixes, passPrefix+base+attemptMarker)
+	}
+
+	return prefixes
+}
+
+// startOf returns the time that the run with the id started, or the zero time when no row has the id.
+func startOf(rows []dbos.WorkflowStatus, id string) time.Time {
+	for _, row := range rows {
+		if row.ID == id {
+			return row.CreatedAt
+		}
+	}
+
+	return time.Time{}
 }
 
 // markerRun is what the store says about the run of a cancel marker.
@@ -278,6 +316,6 @@ type markerRun struct {
 	canceled bool
 	// open is true when the run has not ended.
 	open bool
-	// superseded is true when the item has a run with a higher attempt number.
+	// superseded is true when the item has a newer run: a higher attempt, or a run of the round that started after a pass.
 	superseded bool
 }

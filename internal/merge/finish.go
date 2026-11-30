@@ -6,18 +6,12 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// conclude readies a draft the owner allowed, reads the head and the base tip once more, moves the children, then merges pinned to the gated head and shows the tip.
+// conclude readies a draft the owner allowed, reads the head and the base tip once more, then merges pinned to the gated head and shows the tip.
 // The head and the tip are read again because a push can land between the guards and the merge. The merge call pins the head on the forge side.
 // A pull request that the intent shows merged by an earlier run of this step skips all of that and goes to the tree proof.
-// The children move last: a pull request that any guard refuses leaves its children where they are.
-// A pull request in a native stack is queued on the forge and returns Queued: its children move in Poll, after the forge has merged it.
-// A replay of a merge that the forge made moves the children that are still on the branch, then goes to the proofs.
+// A pull request in a native stack is queued on the forge and returns Queued: Poll reads it after the forge has merged it.
 func (a *attempt) conclude() *refusal {
 	if a.replayed() {
-		if stop := a.retargetMerged(); stop != nil {
-			return stop
-		}
-
 		return a.landed(a.merged())
 	}
 
@@ -49,14 +43,10 @@ func (a *attempt) post() *refusal {
 	return nil
 }
 
-// mergeNow queues the merge of a pull request in a native stack and returns Queued, which ends the run. Any other pull request moves its children, then merges directly.
+// mergeNow queues the merge of a pull request in a native stack and returns Queued, which ends the run. Any other pull request merges directly.
 func (a *attempt) mergeNow() *refusal {
 	if a.queue != nil {
 		return a.queued()
-	}
-
-	if stop := a.retarget(); stop != nil {
-		return stop
 	}
 
 	return a.mergeCall()
