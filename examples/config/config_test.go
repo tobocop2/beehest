@@ -16,9 +16,10 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/local"
 )
 
-// registry is the adapter registry that the example config names: GitHub issues and forge, beads claims and the Claude agent.
+// registry is the adapter registry that the example config names: GitHub issues and forge, beads and local claims and the Claude agent.
 func registry() config.Adapters {
 	beadsEntry := func() *config.Entry {
 		block := beads.Block()
@@ -29,7 +30,7 @@ func registry() config.Adapters {
 
 	return config.Adapters{
 		Trackers: map[model.TrackerName]*config.Entry{beads.Tracker: beadsEntry(), storegithub.Tracker: githubEntry()},
-		Claims:   map[model.ClaimsName]*config.Entry{beads.Claims: beadsEntry()},
+		Claims:   map[model.ClaimsName]*config.Entry{beads.Claims: beadsEntry(), local.Claims: {}},
 		Forges:   map[model.ForgeName]*config.Entry{forgegithub.Name: githubEntry()},
 		Agents:   map[model.Agent]*config.Entry{claude.Name: {Windows: claude.New(nil).Profile().Windows}},
 	}
