@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // The batch scripts run batch_merge of the workflow library in a real beehest process over a real git repository (the folder "tree" of the work folder) and a forge that lives in files.
@@ -48,7 +49,7 @@ func (t workTree) Ensure(ctx context.Context, project, item, _, _ string) (strin
 func (t workTree) Fetch(ctx context.Context, _ string) error {
 	dir := filepath.Join(t.dir, "tree")
 
-	return gitExit("fetch", dir, proc.ExecRunner{Binary: "git", Dir: dir, Timeout: batchGitTimeout}.Run(ctx, []string{"fetch", "-q", "origin"}))
+	return worktree.GitExit("fetch", dir, proc.ExecRunner{Binary: "git", Dir: dir, Timeout: batchGitTimeout}.Run(ctx, []string{"fetch", "-q", "origin"}))
 }
 
 // e2eBatch returns the merger, the batch host and the command runner of the batch scripts, or false when the script made no forge folder.

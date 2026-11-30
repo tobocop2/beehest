@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/ownprogram"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // ownTreeLength is the number of characters of the head that name the worktree of an owner gate.
@@ -75,7 +76,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	return ownGate{
 		project: found, forges: table.forge, forge: built, trees: trees,
 		items: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}},
-		gate:  projectGate{projects: programless, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit},
+		gate:  projectGate{projects: programless, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit},
 	}, nil
 }
 
@@ -95,16 +96,16 @@ func (o ownGate) tip(ctx context.Context, base string) (string, error) {
 		return "", fmt.Errorf("make the clone of project %s: %w", o.project.Name, err)
 	}
 
-	remote, err := cloneSource(o.project.Project, o.forges)
+	remote, err := worktree.CloneSource(o.project.Project, o.forges)
 	if err != nil {
 		return "", err
 	}
 
-	if err := (cloneLock{repos: o.trees.repos}).hold(ctx, o.project.Name, func(clone string) error { return o.trees.clone(ctx, o.project, clone) }); err != nil {
+	if err := (cloneLock{repos: o.trees.repos}).hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
 		return "", err
 	}
 
-	tip, err := o.trees.BaseTip(ctx, o.project.Name, remote, base)
+	tip, err := clonesOf(o.trees).BaseTip(ctx, o.project.Name, remote, base)
 	if err != nil {
 		return "", fmt.Errorf("read the base branch %q: %w", base, err)
 	}
@@ -128,7 +129,7 @@ func (o ownGate) changed(ctx context.Context, tip, head string) ([]string, error
 	raw := git.Run(ctx, []string{"diff", "--no-renames", "--raw", "-z", tip + "..." + head})
 	paths, err := rawPaths(raw.Stdout)
 
-	return paths, errors.Join(gitExit("diff", o.project.Name, raw), err)
+	return paths, errors.Join(worktree.GitExit("diff", o.project.Name, raw), err)
 }
 
 // diff is the text of the change of head against tip, the tip of the base branch.
@@ -140,23 +141,23 @@ func (o ownGate) diff(ctx context.Context, tip, head string) (string, error) {
 
 	text := git.Run(ctx, []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
 
-	return text.Stdout, gitExit("diff", o.project.Name, text)
+	return text.Stdout, worktree.GitExit("diff", o.project.Name, text)
 }
 
 // read fetches the head and the tip from the source of the project into its clone, and returns the runner of the clone.
 func (o ownGate) read(ctx context.Context, tip, head string) (proc.Runner, error) { //nolint:ireturn // the trees contract of the engine returns the runner interface
-	remote, err := cloneSource(o.project.Project, o.forges)
+	remote, err := worktree.CloneSource(o.project.Project, o.forges)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, sha := range []string{head, tip} {
-		if err := o.trees.FetchCommit(ctx, o.project.Name, remote, sha); err != nil {
+		if err := clonesOf(o.trees).FetchCommit(ctx, o.project.Name, remote, sha); err != nil {
 			return nil, fmt.Errorf("fetch the commit %s: %w", sha, err)
 		}
 	}
 
-	return o.trees.Git(filepath.Join(o.trees.repos, model.SafeName(o.project.Name))), nil
+	return clonesOf(o.trees).Git(filepath.Join(o.trees.repos, model.SafeName(o.project.Name))), nil
 }
 
 // contains refuses a head that does not contain the tip. A head behind the base was never gated over the code that the base has now.
@@ -166,7 +167,7 @@ func (o ownGate) contains(ctx context.Context, git proc.Runner, tip, head string
 		return fmt.Errorf("%w: update the branch with the base branch, then run the command again", ownprogram.ErrBehindBase)
 	}
 
-	return gitExit("merge-base", o.project.Name, out)
+	return worktree.GitExit("merge-base", o.project.Name, out)
 }
 
 // gitlinkMode is the mode that git gives to a submodule entry.
@@ -254,7 +255,7 @@ func (w worktrees) detach(ctx context.Context, project config.Project, name, sha
 	}
 
 	err := cloneLock{repos: w.repos}.hold(ctx, project.Name, func(clone string) error {
-		if err := w.clone(ctx, project, clone); err != nil {
+		if err := clonesOf(w).Clone(ctx, project, clone); err != nil {
 			return err
 		}
 
@@ -274,12 +275,12 @@ func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) erro
 		return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
 	}
 
-	return w.run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
+	return clonesOf(w).Run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
 }
 
 // drop removes the worktree dir that detach added.
 func (w worktrees) drop(ctx context.Context, project, dir string) error {
 	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error {
-		return w.run(ctx, clone, gitWorktree, "remove", "--force", dir)
+		return clonesOf(w).Run(ctx, clone, gitWorktree, "remove", "--force", dir)
 	})
 }

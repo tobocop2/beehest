@@ -280,18 +280,18 @@ func TestWorktrees_AGitCallToTheRemoteRunsAsTheWriterOnlyForAProjectWithCredenti
 	loaded := &writers{byProject: map[string]writerRole{"p": {token: writerToken}}, env: map[string]string{"PATH": testPath, "HOME": "/owner"}}
 	trees := worktrees{remote: owner, roles: loaded}
 
-	_ = trees.reach("p", "/clone", "https://github.com/o/r.git")
+	_ = clonesOf(trees).Reach("p", "/clone", "https://github.com/o/r.git")
 	assert.Zero(t, chosen, "a project with credentials reaches its remote through the writer runner, never the runner of the owner")
 
-	out := trees.reach("p", "/clone", "git@github.com:o/r.git").Run(t.Context(), []string{"fetch"})
+	out := clonesOf(trees).Reach("p", "/clone", "git@github.com:o/r.git").Run(t.Context(), []string{"fetch"})
 	assert.Equal(t, 1, out.ExitCode, "a remote that is not https is refused for the writer")
 	assert.Contains(t, out.Stderr, "project p: the writer credential is a token for https")
 	assert.Zero(t, chosen, "a refused call never falls back to the runner of the owner")
 
-	_ = trees.reach("q", "/clone", "https://github.com/o/r.git")
+	_ = clonesOf(trees).Reach("q", "/clone", "https://github.com/o/r.git")
 	assert.Equal(t, 1, chosen, "a project with no credentials keeps the runner of the owner")
 
-	_ = worktrees{remote: owner}.reach("p", "/clone", "/srv/repo")
+	_ = clonesOf(worktrees{remote: owner}).Reach("p", "/clone", "/srv/repo")
 	assert.Equal(t, 2, chosen, "a table with no writers keeps the runner of the owner for a project with no credentials")
 }
 
@@ -304,10 +304,11 @@ func TestWorktrees_AClientThatHoldsNoWriterRefusesTheRemoteCallOfAProjectWithCre
 	cfg.Projects["p"] = project
 
 	deps := releaseDeps(cfg, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
-	trees, ok := deps.Trees.(worktrees)
+	engine, ok := deps.Trees.(engineTrees)
 	require.True(t, ok)
+	trees := engine.worktrees
 
-	_, err := trees.Heads(t.Context(), "p")
+	_, err := clonesOf(trees).Heads(t.Context(), "p")
 	require.ErrorContains(t, err, "the credentials of the project are not loaded")
 }
 
@@ -323,7 +324,7 @@ func TestWorktrees_TheCloneOfAProjectWithCredentialsRunsThroughTheWriterRunnerAn
 	project.Source = "https://nothing.test/o/r.git" // the reserved .test domain never resolves, so git fails and no network is reached
 	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
-	err := trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
+	err := clonesOf(trees).Clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
 	require.ErrorContains(t, err, "git clone in "+trees.repos+" exited with code")
 }
 
@@ -335,7 +336,7 @@ func TestWorktrees_TheReadOfTheBranchesOfAProjectWithCredentialsRunsAsTheWriter(
 	trees.roles = rig.pulls.writers
 	trees.remote = func(string) proc.Runner { panic("the read used the runner of the owner") }
 
-	heads, err := trees.Heads(t.Context(), "p")
+	heads, err := clonesOf(trees).Heads(t.Context(), "p")
 	require.NoError(t, err)
 	assert.Contains(t, heads, "refs/heads/main")
 }
