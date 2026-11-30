@@ -338,6 +338,8 @@ type CommandRequest struct {
 	TreeStart string
 	// Sandbox is the sandbox keyword of a command call. A program on this machine with a Sandbox runs under the enforcer of its project, with the network list of the Sandbox. It is nil for a call with no sandbox.
 	Sandbox *model.Sandbox
+	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
+	EmptyFolder bool
 }
 
 // CommandOutput is what a program printed and its exit code. A non-zero RC is data, not an error.

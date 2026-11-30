@@ -1,19 +1,19 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 const (
 	// notifyStep is the recorded step that runs the notify command of the project once for each wait. A replay reads the record and runs nothing.
 	notifyStep = "wait:notify"
-	// notifyTimeout bounds the notify command. The runner kills a command that passes it.
-	notifyTimeout = 30 * time.Second
 )
 
 // announce runs the notify command of the project when a wait opens: the configured list, then the item id and the question, each as one argument.
@@ -29,12 +29,14 @@ func (e *Engine) announce(ctx dbos.Context, project, item, question string) {
 
 // tell runs the notify command of the project once, with no step. It serves a notice that a cancel cannot stop, so it takes a context that the cancel does not reach.
 func (e *Engine) tell(ctx context.Context, project, item, text string) {
-	notify := e.facts(project).Notify
-	if len(notify) == 0 {
+	facts := e.facts(project)
+	if len(facts.Notify) == 0 {
 		return
 	}
 
-	e.warnNotify(ctx, item, CommandRequest{Project: project, Item: item, Run: append(slices.Clone(notify), item, e.redact(text)), Timeout: notifyTimeout})
+	// The command runs in a new empty folder, never in the worktree of the item, so its folder does not depend on the worktree lookup.
+	request := CommandRequest{Project: project, Item: item, Run: append(slices.Clone(facts.Notify), item, e.redact(text)), Timeout: cmp.Or(facts.NotifyTimeout, config.DefaultNotifyTimeout), EmptyFolder: true}
+	e.warnNotify(ctx, item, request)
 }
 
 // warnNotify runs the notify request and logs a command that did not run or exited non-zero.
