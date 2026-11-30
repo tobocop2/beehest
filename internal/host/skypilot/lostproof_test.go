@@ -101,3 +101,16 @@ func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testin
 		})
 	}
 }
+
+func TestStatus_NamesTheClusterInTheSkyCallSoAClusterOfAnotherUserIsListed(t *testing.T) {
+	t.Parallel()
+
+	h, _, sky, _ := newHost(t, hostConfig(placement()))
+	sky.Plan(`[]`, "status")
+
+	status, err := h.Status(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, model.HostAbsent, status.State)
+	assert.True(t, sky.Called("status", "-r", "-o", "json", clusterName), "an unnamed call lists only the clusters of the current user")
+}
