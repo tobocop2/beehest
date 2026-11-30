@@ -334,6 +334,11 @@ func (h *Host) clusterProof(ctx context.Context, id model.JobID) (model.LostProo
 		return model.LostProof{Kind: model.LostGone, Note: fmt.Sprintf("cluster %s: SkyPilot answers an empty list for that name, so job %s ended with it", h.cluster, id)}, false
 	}
 
+	return h.listedProof(id, out)
+}
+
+// listedProof reads a non-empty answer of the named call. Only a cluster that is listed and up leaves the proof to the queue.
+func (h *Host) listedProof(id model.JobID, out string) (model.LostProof, bool) {
 	found, err := parseCluster(out, h.cluster)
 
 	switch {
