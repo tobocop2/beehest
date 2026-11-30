@@ -342,7 +342,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A `pr` below 1 is refused before any read. So is a project with no repository.
 - The read is a recorded step, so a resumed run replays the first state.
 - A read that fails ends the step with an error. A project with no forge cannot show a state, which is an error too.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `issue_state`
 
@@ -353,7 +353,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - The read is a recorded step named `issue_state:<name>#<n>`, so a resumed run replays the first state.
 - A read that fails returns `found` False, an empty `state`, and the cause in `error`. An issue that does not exist is a failed read. So is an answer that is neither `OPEN` nor `CLOSED`. The call never gives a guessed state, and the caller decides: `issue_audit` of the batch library makes it a finding.
 - A read that the end of the run stops ends the step with an error.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `base_tip`
 
@@ -363,7 +363,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `base` is refused before any read.
 - The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip.
 - A read that fails ends the step with an error. A branch that is not there is a failed read, and so is a tip with no commit. The call never gives an empty tip.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `landing_proof`
 
@@ -374,7 +374,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `landed` list reads nothing and returns an empty `unproven` list.
 - The read is a recorded step named `landing_proof:<name>#<n>`, so a resumed run replays the first answer.
 - A read that fails ends the step with an error. A tip or a member that is not a struct with its text fields fails before any read.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `push`
 
@@ -583,7 +583,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 - A `label` keeps the items that carry that tracker label. The tracker applies the label. An empty `label` keeps every open item.
 - The read is a recorded step. A replay returns the first answer.
-- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `pr_list`
 

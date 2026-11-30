@@ -912,17 +912,25 @@ const stepKillGrace = "3"
 // on descriptor 3 and gives it back. A TERM that stops the wrap, such as the run limit of the host, goes on to the group of the step, because
 // the wrap is the only process that the run limit signals. The kill commands write no error: after a `timeout` that killed the group
 // itself, the group is already empty.
+// A shell with no job control ignores INT and QUIT for a background command, and a program that starts a child leaves an ignored signal ignored.
+// GNU `timeout` and uutils `timeout` before 0.10 reset them; uutils `timeout` 0.10 and later do not. So the wrap starts `timeout` under
+// `env --default-signal`, which gives them back to the step. An `env` without that option (GNU before 8.31, uutils before 0.6, busybox, BSD) would
+// stop every timed step with status 125, so the wrap probes the option once and starts `timeout` bare when it is missing. Every `timeout` that
+// keeps ignored signals comes with a uutils `env` that has the option.
 func stepLimited(spec model.GateSpec, command string) string {
 	if spec.Timeout <= 0 {
 		return command
 	}
 
-	limit := "timeout --kill-after=" + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
+	limit := "$reset timeout --kill-after=" + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
 	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; kill -s KILL -- "-$p" 2>/dev/null; exit 143' TERM; `
 
-	return "sh -c " + model.ShellQuote(`p=; `+forward+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
+	return "sh -c " + model.ShellQuote(`p=; `+forward+resetProbe+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
 		hostTimeoutCode+"|"+hostKilledCode+` ) kill -s KILL -- "-$p" 2>/dev/null ;; esac; exit "$rc"`)
 }
+
+// resetProbe sets `reset` to the `env` prefix that gives INT and QUIT their default handling, or to nothing when `env` lacks the option.
+const resetProbe = `reset=; if env --default-signal=INT,QUIT true >/dev/null 2>&1; then reset="env --default-signal=INT,QUIT"; fi; `
 
 // The exit statuses that `timeout` gives for a step that it killed: 124 after TERM, and 137 (128 plus KILL) when it had to send KILL.
 const (
