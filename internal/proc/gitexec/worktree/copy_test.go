@@ -298,3 +298,21 @@ func TestEveryGitCallOfTheCopyRunsWithTheHooksOff(t *testing.T) { //nolint:paral
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "git ran with %q", data)
 }
+
+func TestDisposableTree_ForgetsTheRecordOfACopyThatAnEarlierGateLeftBeforeItAddsItsOwn(t *testing.T) {
+	t.Parallel()
+
+	dir := repoWithCommit(t)
+	root := t.TempDir()
+	stale := filepath.Join(root, "gate-1", "work")
+	runGit(t, dir, "worktree", "add", "--detach", "--quiet", stale, "HEAD")
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "gate-1")))
+	require.Equal(t, 1, worktreeRecords(t, dir))
+
+	_, release, err := DisposableTree(t.Context(), dir, filepath.Join(root, "gate-2"), sourceFor(dir, free))
+	require.NoError(t, err)
+
+	defer release()
+
+	assert.Equal(t, 1, worktreeRecords(t, dir), "the record of the killed gate is gone and the record of this copy is the only one")
+}
