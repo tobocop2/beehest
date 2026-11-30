@@ -52,7 +52,7 @@ type statusAnswer struct {
 
 // ReadStatuses returns the statuses with the context that the commit sha has, newest first, each with the login of the account that posted it.
 // The commit id must be the full 40 characters, which is checked before any call. The call asks for the most recently updated first.
-// https://codeberg.org/swagger.v1.json, operation repoListStatuses
+// https://codeberg.org/swagger.v1.json, operation repoListStatusesByRef
 func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error) {
 	if !commitID.MatchString(sha) {
 		return nil, forge.Refuse("cannot read the status %q without the full commit id", statusContext)
