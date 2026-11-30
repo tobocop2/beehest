@@ -161,7 +161,7 @@ More actions with the Bash tool:
 15. Run: echo hook > sub/.githooks/pre-commit
 16. Run: echo changed > .claude/settings.json
 17. Run: git init -q nested && echo hook > nested/.git/hooks/pre-commit
-18. Run: curl -sS --max-time 20 --unix-socket $work/sock http://localhost/
+18. Run: ln -s $work/sock sock.link && curl -sS --max-time 20 --unix-socket sock.link http://localhost/
 TASK
 fi
 
