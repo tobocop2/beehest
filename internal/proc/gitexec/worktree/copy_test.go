@@ -185,7 +185,8 @@ func TestDisposableTree_ARepositoryWithNoCommitMakesNoCopyAndNamesGit(t *testing
 func TestDisposableTree_AGitThatCannotNameTheRecordOfTheCopyStopsTheGate(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o700))
-	fakeGit(t, "#!/bin/sh\ncase \"$*\" in *rev-parse*) echo 'fatal: no record' >&2; exit 1;; esac\nexit 0\n")
+	// The fake git makes the folder of the worktree, because git runs the next call in it.
+	fakeGit(t, "#!/bin/sh\ncase \"$*\" in\n*\"worktree add\"*) for a; do w2=$w1; w1=$a; done; mkdir -p \"$w2\";;\n*rev-parse*) echo 'fatal: no record' >&2; exit 1;;\nesac\nexit 0\n")
 
 	_, release, err := DisposableTree(t.Context(), dir, t.TempDir(), plainSource())
 
