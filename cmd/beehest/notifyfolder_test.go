@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -54,46 +56,99 @@ func TestPrograms_AProgramThatHangsIsStoppedAtTheTimeoutOfTheRequest(t *testing.
 	assert.Less(t, time.Since(started), 30*time.Second, "the program did not run its 60 seconds")
 }
 
-func TestPrograms_TheEmptyFolderIsRemovedWhenTheProgramFailsOrHangs(t *testing.T) {
-	t.Parallel()
-
-	for name, test := range map[string]struct {
-		script  string
-		limit   time.Duration
-		wantRC  int
-		message string
-	}{
-		"the_program_exits_non_zero": {"pwd -P; exit 1", time.Minute, 1, "a failed program leaves no folder"},
-
-		"the_program_hangs_past_the_limit": {"pwd -P; sleep 60", 500 * time.Millisecond, 124, "a stopped program leaves no folder"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			runs := programs{exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
-
-			got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", test.script}, Timeout: test.limit, EmptyFolder: true})
-			require.NoError(t, err)
-			assert.Equal(t, test.wantRC, got.RC)
-
-			folder := strings.TrimSpace(got.Stdout)
-			require.Contains(t, folder, "beehest-command-", "the program printed the folder it ran in")
-			assert.NoDirExists(t, folder, test.message)
-		})
-	}
-}
-
-func TestPrograms_AProgramThatStartsAChildLeavesNoChildAfterTheLimit(t *testing.T) {
+func TestPrograms_TheEmptyFolderIsRemovedWhenTheProgramFails(t *testing.T) {
 	t.Parallel()
 
 	runs := programs{exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
 
-	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", "sleep 60 & echo $!; wait"}, Timeout: 500 * time.Millisecond, EmptyFolder: true})
+	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", "pwd -P; exit 1"}, Timeout: time.Minute, EmptyFolder: true})
 	require.NoError(t, err)
-	assert.Equal(t, 124, got.RC)
+	assert.Equal(t, 1, got.RC)
 
-	pid, err := strconv.Atoi(strings.TrimSpace(got.Stdout))
-	require.NoError(t, err, "the program printed the pid of its child")
+	folder := strings.TrimSpace(got.Stdout)
+	require.Contains(t, folder, "beehest-command-", "the program printed the folder it ran in")
+	assert.NoDirExists(t, folder, "a failed program leaves no folder")
+}
+
+func TestPrograms_TheEmptyFolderIsRemovedWhenTheRunStopsWhileTheProgramRuns(t *testing.T) {
+	t.Parallel()
+
+	ready := filepath.Join(t.TempDir(), "folder")
+
+	got, folder := runUntilStarted(t, ready, `pwd -P > "$1"; exec sleep 60`)
+
+	assert.NotZero(t, got.RC, "a stopped program does not exit 0")
+	require.Contains(t, folder, "beehest-command-", "the program wrote the folder it ran in before the run stopped")
+	assert.NoDirExists(t, folder, "a stopped program leaves no folder")
+}
+
+func TestPrograms_AProgramThatStartsAChildLeavesNoChildWhenTheRunStops(t *testing.T) {
+	t.Parallel()
+
+	ready := filepath.Join(t.TempDir(), "child")
+
+	_, line := runUntilStarted(t, ready, `sleep 60 & echo $! > "$1"; wait`)
+
+	pid, err := strconv.Atoi(line)
+	require.NoError(t, err, "the program wrote the pid of its child")
 
 	assert.Eventually(t, func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH }, 10*time.Second, 50*time.Millisecond, "the child of the program is stopped with it")
+}
+
+// finished is the end of one run of a program.
+type finished struct {
+	out flow.CommandOutput
+	err error
+}
+
+// runUntilStarted runs the shell script with the path ready as its first argument. It waits until the script has written one full line to ready,
+// then stops the run and returns the output and that line. The stop never comes before the script has started, so the test does not race the start of the program.
+func runUntilStarted(t *testing.T, ready, script string) (flow.CommandOutput, string) {
+	t.Helper()
+
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	done := make(chan finished, 1)
+
+	go func() {
+		runs := programs{exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+		out, err := runs.Run(ctx, flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", script, "sh", ready}, Timeout: time.Minute, EmptyFolder: true})
+		done <- finished{out, err}
+	}()
+
+	line := waitForLine(t, ready)
+
+	stop()
+
+	select {
+	case end := <-done:
+		require.NoError(t, end.err)
+
+		return end.out, line
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the run did not end after it was stopped")
+
+		return flow.CommandOutput{}, ""
+	}
+}
+
+// waitForLine returns the first line of the file at path once the file holds one full line.
+func waitForLine(t *testing.T, path string) string {
+	t.Helper()
+
+	var line string
+
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(path)
+		if err != nil || !strings.HasSuffix(string(data), "\n") {
+			return false
+		}
+
+		line = strings.TrimSpace(string(data))
+
+		return true
+	}, 30*time.Second, 20*time.Millisecond, "the program never wrote its line")
+
+	return line
 }
