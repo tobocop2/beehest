@@ -413,6 +413,8 @@ type Deps struct {
 	Queue queueReader
 	// Others lists the other orchestrators at the start of a run. A nil Others means the build cannot list them: the run lists none.
 	Others orchestrators
+	// GateStatus reads the beehest/gate status of a head on the forge, so a green status stands in for a gate. A nil GateStatus means the build reads none: every gate runs.
+	GateStatus gateStatuses
 	// Poll serves the scheduled review poll. A nil Poll means the build cannot read the forges: the engine sets no poll schedule.
 	Poll pollReader
 	// Hosts serves host_up and host_teardown. A nil Hosts means the build cannot start or stop a host: both calls fail.

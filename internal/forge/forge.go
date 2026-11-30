@@ -53,9 +53,12 @@ type Syncer interface {
 
 // Statuses is the optional side of a forge that posts commit statuses and reads what a branch requires. A forge that lacks it cannot post beehest/review or beehest/gate.
 // PostStatus sets one status on the commit that status.SHA names, a full 40-character commit id. The same status again changes nothing, and a later state replaces an earlier one.
+// ReadStatuses returns the statuses with the given context that the commit sha has, newest first, each with the login of the account that posted it. A commit with none gives an empty list.
+// A failed read is an error, never an empty list.
 // Protection reads the pull request rule and the required status contexts that apply to a branch. A failed read is an error, never an empty protection.
 type Statuses interface {
 	PostStatus(ctx context.Context, status model.CommitStatus) error
+	ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error)
 	Protection(ctx context.Context, branch string) (model.Protection, error)
 }
 

@@ -23,6 +23,8 @@ type gateRecord struct {
 	Head   string     `json:"head"`
 	Tree   string     `json:"tree"`
 	Steps  []GateStep `json:"steps"`
+	// Key is the digest of the gate key that the gate ran with. It is empty for a gate that has no key.
+	Key string `json:"gate_key,omitempty"`
 }
 
 // decodeGate reads the record of a gate from the outputs of its step.

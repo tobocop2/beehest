@@ -128,6 +128,112 @@ func TestProtection_AFailedReadIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "names no rule")
 }
 
+func TestReadStatuses_ReturnsTheStatusesOfTheContextWithTheirCreators(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": ok(`[
+		{"status": "failure", "context": "beehest/gate", "description": "later", "creator": {"login": "writer"}},
+		{"status": "success", "context": "ci/other", "description": "x", "creator": {"login": "someone"}},
+		{"status": "success", "context": "beehest/gate", "description": "first", "creator": {"login": "intruder"}}]`)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PostedStatus{
+		{CommitStatus: model.CommitStatus{SHA: testTip, Context: "beehest/gate", State: model.StatusFailure, Description: "later"}, Creator: "writer"},
+		{CommitStatus: model.CommitStatus{SHA: testTip, Context: "beehest/gate", State: model.StatusSuccess, Description: "first"}, Creator: "intruder"},
+	}, got)
+	assert.Equal(t, apiRoot+"commits/"+testTip+"/statuses", inst.last(t).path)
+	assert.Contains(t, inst.last(t).query, "sort=recentupdate", "the newest status comes first")
+}
+
+func TestReadStatuses_ACommitWithNoStatusGivesAnEmptyList(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": ok(`[]`)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestReadStatuses_RefusesAShortCommitIdBeforeAnyCall(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, nil)
+
+	_, err := f.ReadStatuses(t.Context(), "abc", "beehest/gate")
+
+	require.Error(t, err)
+	assert.Empty(t, inst.requests())
+}
+
+func TestReadStatuses_AFailedCallIsAnError(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, nil)
+
+	_, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.ErrorContains(t, err, "beehest/gate")
+}
+
+// statusPages serves the statuses of a commit in pages of the page size: the rows of page one, then the rows of page two. A page that holds fewer rows than the page size is the last.
+func statusPages(first, second string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body := second
+		if r.URL.Query().Get("page") == "1" {
+			body = first
+		}
+
+		ok(body)(w, r)
+	}
+}
+
+// fullPage is a page of the page size that holds the row as its first row and rows of another context after it.
+func fullPage(row string) string {
+	filler := `{"status": "success", "context": "ci/other", "description": "x", "creator": {"login": "someone"}}`
+	rows := []string{row}
+
+	for len(rows) < pageSize {
+		rows = append(rows, filler)
+	}
+
+	return "[" + strings.Join(rows, ",") + "]"
+}
+
+func TestReadStatuses_AStatusOnTheSecondPageIsRead(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": statusPages(
+		fullPage(`{"status": "success", "context": "ci/other", "description": "x", "creator": {"login": "someone"}}`),
+		`[{"status": "success", "context": "beehest/gate", "description": "deciding", "creator": {"login": "writer"}}]`,
+	)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "deciding", got[0].Description)
+	assert.Equal(t, "writer", got[0].Creator)
+}
+
+func TestReadStatuses_ANewerStatusOnPageOneComesBeforeAnOlderOneOnPageTwo(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": statusPages(
+		fullPage(`{"status": "failure", "context": "beehest/gate", "description": "newer", "creator": {"login": "writer"}}`),
+		`[{"status": "success", "context": "beehest/gate", "description": "older", "creator": {"login": "writer"}}]`,
+	)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{"newer", "older"}, []string{got[0].Description, got[1].Description})
+}
+
 func TestProtection_ReadsTheApprovalCountAndTheStaleRuleAndReportsNoThreadRule(t *testing.T) {
 	t.Parallel()
 

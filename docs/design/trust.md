@@ -229,7 +229,11 @@ The key `credentials = "none"` is the statement of the owner that the host holds
 
 ## The gate result comes from the forge
 
-After the candidate gate passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that names the gate key and the run id. A red gate posts `failure`. A void gate posts nothing.
+After a project gate with no `base` passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that holds the digest of the gate key. A red gate posts nothing. A void gate posts nothing. A gate with a `base` posts nothing.
+
+The engine posts this status when the gate passes, before any landing. So `beehest/gate` is green earlier than the landing. `beehest/review` still blocks the merge. The owner can rule that the status is posted at the landing only.
+
+A later gate with the same key reads the status. It reuses the pass only when the newest `beehest/gate` status of the head from the account of the engine is a success with the same digest. A status of another account, a status with another digest and a status with no digest are never reused. A GitHub App installation token cannot read the account endpoint, so the engine cannot tell its login, and the gate always runs for that token.
 
 The review step posts `beehest/review` the same way, with the run id in the description.
 

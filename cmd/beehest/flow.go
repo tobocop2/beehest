@@ -217,6 +217,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		Kept:  table.hostErrors(),
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
+		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}

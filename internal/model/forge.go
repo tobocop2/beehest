@@ -576,6 +576,12 @@ type CommitStatus struct {
 	Description string      `json:"description"`
 }
 
+// PostedStatus is a commit status as the forge holds it: the status, and the login of the account that posted it.
+type PostedStatus struct {
+	CommitStatus
+	Creator string `json:"creator"`
+}
+
 // Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, the contexts of the statuses,
 // the count of approvals, whether every review thread must be resolved, and whether a push dismisses the approvals of an older head.
 // A forge that has no rule for threads reports ThreadResolution as false.

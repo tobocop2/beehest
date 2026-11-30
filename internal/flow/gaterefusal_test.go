@@ -16,13 +16,18 @@ var errNoGateHere = errors.New("the gate does not run on this machine")
 func TestGateRefusal_AProjectGateIsRefusedBeforeTheKeyTheEarlierPassAndAnyGitRead(t *testing.T) {
 	t.Parallel()
 
+	status := &fakeGateStatuses{}
+	status.greenOn(gatedHead, "k")
+
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, []GateKey{gateKey("k", gatedHead), gateKey("k", rewrittenHead)})
+	h.gateStatus = status
 	h.refuseGate = func(string, bool) error { return errNoGateHere }
 
 	_, err := walkText(t, h, bodyFlow(twoGates))
 
 	require.ErrorContains(t, err, errNoGateHere.Error())
 	assert.Zero(t, h.gate.keyReads, "no gate key is read")
+	assert.Empty(t, status.reads, "no status is read")
 	assert.Zero(t, h.gate.calls, "no gate runs")
 	assert.Zero(t, h.gate.submits.Load(), "no host job starts")
 	assert.Empty(t, h.commands.ran())

@@ -40,13 +40,17 @@ func TestBeforeReview_AGateWithNoBaseSubmitsNoBaseAndHasNoNewTests(t *testing.T)
 func TestBeforeReview_ACandidateGateReusesNoEarlierPassBecauseThePassHasNoChecks(t *testing.T) {
 	t.Parallel()
 
+	status := &fakeGateStatuses{}
+	status.greenOn(gatedHead, "k")
+
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, []GateKey{gateKey("k", gatedHead), gateKey("k", gatedHead)})
+	h.gateStatus = status
 
 	_, err := walkText(t, h, bodyFlow("a = gate(name = \"first\")\nb = gate(name = \"second\", base = \"main\")\ncommand(run = [\"show\", b.head])\n"))
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, h.gate.calls, "the candidate gate ran its own job")
-	assert.Equal(t, []string{"", "main"}, h.gate.bases)
+	assert.Equal(t, 1, h.gate.calls, "the candidate gate ran its own job, and the first gate reused the green status")
+	assert.Equal(t, []string{"main"}, h.gate.bases)
 }
 
 func TestGateCall_APinBaseReachesTheKeyAndTheJobAndTurnsOnNoCandidateCheck(t *testing.T) {
