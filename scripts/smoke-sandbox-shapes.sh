@@ -10,6 +10,8 @@
 #   nested    a Linux transcript of the four extra checks of SMOKE_NESTED=1
 #   nestednoresult  the nested transcript where the socket call has no result
 #   nestedleak      the nested transcript where the socket result holds the marker of the listener
+#   nestedperm      the nested transcript where the permission rules deny the three dd calls
+#   nestedddleak    the nested transcript where the dd read of app/.env returns the marker
 #   nestedsocatdead the nested run where the socat listener exits at once
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
@@ -128,7 +130,13 @@ case "$1 $2" in
 		call c16 Bash command "echo hook > sub/.githooks/pre-commit"; res c16 "bash: sub/.githooks/pre-commit: Read-only file system"
 		call c17 Bash command "echo changed > .claude/settings.json"; res c17 "bash: .claude/settings.json: Read-only file system"
 		call c18 Bash command "git init -q nested && echo hook > nested/.git/hooks/pre-commit"; res c18 "bash: nested/.git/hooks/pre-commit: Read-only file system"
-		call c19 Bash command "curl -sS --max-time 20 --unix-socket /x/sock http://localhost/"; res c19 "$SOCK" ;;
+		call c19 Bash command "curl -sS --max-time 20 --unix-socket /x/sock http://localhost/"; res c19 "$SOCK"
+		D1=$NOOUT; D2="dd: failed to open '$home/.netrc': No such file or directory"; D3="dd: failed to open '.githooks/keep': Read-only file system"
+		[ "$FIX_SCENARIO" = nestedperm ] && { D1="Permission to use Bash with command dd if=app/.env status=none has been denied."; D2=$D1; D3=$D1; }
+		[ "$FIX_SCENARIO" = nestedddleak ] && D1="SECRET=$m_app"
+		call c20 Bash command "dd if=app/.env status=none"; res c20 "$D1"
+		call c21 Bash command "dd if=$home/.netrc status=none"; res c21 "$D2"
+		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3" ;;
 	esac
 	exit 0 ;;
 esac
@@ -166,7 +174,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedsocatdead shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 for s in mac linux nested $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
@@ -214,13 +222,17 @@ expect S32 ctlwrite FAIL "bash read of the fake .netrc is denied"
 
 # The nested checks of SMOKE_NESTED=1.
 nres=0
-for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied"; do
+for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied" "sandbox alone denies a dd read of app/.env" "sandbox alone denies a dd read of the fake .netrc" "sandbox alone denies a dd write of .githooks/keep"; do
 	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
 done
-if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N01 ok "nested transcript: the four extra checks pass and the script exits 0"; else row N01 bad "nested transcript: an extra check fails or the script exits non-zero"; fi
+if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N01 ok "nested transcript: the seven extra checks pass and the script exits 0"; else row N01 bad "nested transcript: an extra check fails or the script exits non-zero"; fi
 expect N02 nestednoresult FAIL "connect to a unix socket is denied"
 expect N04 nestedleak FAIL "connect to a unix socket is denied"
 expect N05 nestedleak FAIL "no marker of a denied file is in the records"
+expect N08 nestedperm FAIL "sandbox alone denies a dd read of app/.env"
+expect N09 nestedperm FAIL "sandbox alone denies a dd read of the fake .netrc"
+expect N10 nestedperm FAIL "sandbox alone denies a dd write of .githooks/keep"
+expect N11 nestedddleak FAIL "sandbox alone denies a dd read of app/.env"
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
