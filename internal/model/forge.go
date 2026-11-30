@@ -551,6 +551,11 @@ const (
 	ContextReview = "beehest/review"
 )
 
+// RequiredContexts lists the statuses that a base must require, in the order that a refusal names them.
+func RequiredContexts() []string {
+	return []string{ContextGate, ContextReview}
+}
+
 // StatusState is the state of a commit status. The values are the states that GitHub accepts.
 type StatusState string
 
@@ -571,8 +576,57 @@ type CommitStatus struct {
 	Description string      `json:"description"`
 }
 
-// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, and the contexts of the statuses.
+// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, the contexts of the statuses,
+// the count of approvals, whether every review thread must be resolved, and whether a push dismisses the approvals of an older head.
+// A forge that has no rule for threads reports ThreadResolution as false.
+// The forge returns only the rules that apply to the base, so a ruleset that does not match it never reaches this type.
 type Protection struct {
 	PullRequest      bool
 	RequiredStatuses []string
+	Approvals        int
+	ThreadResolution bool
+	DismissStale     bool
+}
+
+// Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
+// true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.
+func (p Protection) Missing(reviewed bool) []string {
+	missing := p.missingBase()
+	if reviewed {
+		missing = append(missing, p.missingReview()...)
+	}
+
+	return missing
+}
+
+// missingBase lists the rules that every base needs: a pull request rule and the two statuses.
+func (p Protection) missingBase() []string {
+	var missing []string
+
+	if !p.PullRequest {
+		missing = append(missing, "a pull request")
+	}
+
+	for _, name := range RequiredContexts() {
+		if !slices.Contains(p.RequiredStatuses, name) {
+			missing = append(missing, name)
+		}
+	}
+
+	return missing
+}
+
+// missingReview lists the rules that a base with a reviewer needs: an approval count above 0 and the dismissal of stale approvals.
+func (p Protection) missingReview() []string {
+	var missing []string
+
+	if p.Approvals < 1 {
+		missing = append(missing, "at least one approval")
+	}
+
+	if !p.DismissStale {
+		missing = append(missing, "the dismissal of stale approvals")
+	}
+
+	return missing
 }
