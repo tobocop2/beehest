@@ -149,10 +149,16 @@ func lintRCs(codes ...int) func(CommandRequest) (CommandOutput, error) {
 func writeFlow(t *testing.T, text string) string {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "workflow.star")
-	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	dir := t.TempDir()
 
-	return path
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+
+	require.NoError(t, root.WriteFile("workflow.star", []byte(text), 0o600))
+
+	return filepath.Join(dir, "workflow.star")
 }
 
 // bodyFlow wraps the statements in the main function of a workflow file, so a test writes only the steps.
