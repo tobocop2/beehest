@@ -68,7 +68,6 @@ func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
 	require.Equal(t, "main", lilbee.BaseBranch)
 	require.Empty(t, lilbee.Gate)
 	require.Equal(t, []string{"lint", "license-check", "format-check", "typecheck", "test", "test-presets", "test-shell"}, gateNames(lilbee.GateSteps))
-	require.Equal(t, "reports/*.xml", lilbee.TestReport)
 }
 
 // gateNames lists the step names in the order the gate runs them.

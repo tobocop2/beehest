@@ -15,5 +15,5 @@ project(
         "test-presets": "make test-presets",
         "test-shell": "make test-shell",
     },
-    test_report = "reports/*.xml",  # the JUnit glob that the lilbee pull request for its report sets
+    test_report = "reports/*.xml",  # the loader requires it; set the JUnit glob of the lilbee gate when the gate writes a report
 )
