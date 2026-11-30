@@ -269,7 +269,7 @@ func TestBatchHost_TipFetchesNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			host := batchHost{
 				pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-				programs: program.Programs{Trees: rig.pulls.trees, Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+				programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
 				base:     clonesOf(rig.pulls.trees),
 			}
 
@@ -308,7 +308,7 @@ func TestBatchHost_TipFetchesEveryBranchAndTheTagsOfTheRemote(t *testing.T) {
 
 	host := batchHost{
 		pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-		programs: program.Programs{Trees: rig.pulls.trees, Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+		programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
 		base:     clonesOf(rig.pulls.trees),
 	}
 

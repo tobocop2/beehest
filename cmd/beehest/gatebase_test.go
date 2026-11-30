@@ -32,7 +32,7 @@ func realGate(rig fetchRig, source string) projectGate {
 
 	return projectGate{
 		projects: projects,
-		programs: program.Programs{Trees: trees, Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
+		programs: program.Programs{Trees: treesOf(trees), Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
 		tip:      clonesOf(trees).BaseTip,
 		fetch:    clonesOf(trees).FetchCommit,
 	}
