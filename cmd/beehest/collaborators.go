@@ -674,29 +674,40 @@ func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string
 // clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
 func clonesOf(w worktrees) worktree.Clones {
 	return worktree.Clones{
-		Repos: w.repos,
-		Local: w.git,
-		Reach: func(project, dir, remote string) proc.Runner {
-			return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv})
-		},
-		Project: w.project,
-		Forge:   w.forge,
-		Hold:    cloneLock{repos: w.repos}.hold,
-		Open: func(ctx context.Context, project, remote string) (worktree.Push, error) {
-			repo, err := w.openPush(ctx, project, remote)
+		Repos:      w.repos,
+		Local:      w.git,
+		Reach:      reachOf(w),
+		Project:    w.project,
+		Forge:      w.forge,
+		Hold:       cloneLock{repos: w.repos}.hold,
+		Open:       openOf(w.openPush),
+		OpenLocked: openOf(w.openPushLocked),
+		InPush:     inPushOf(w),
+		SyncLanes:  w.syncLanes,
+		EachLane:   w.eachLane,
+	}
+}
 
-			return worktree.Push{Dir: repo.dir, Run: repo.run}, err
-		},
-		OpenLocked: func(ctx context.Context, project, remote string) (worktree.Push, error) {
-			repo, err := w.openPushLocked(ctx, project, remote)
+// reachOf returns the runner of w for the calls that reach the remote of a project.
+func reachOf(w worktrees) func(project, dir, remote string) proc.Runner {
+	return func(project, dir, remote string) proc.Runner {
+		return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv})
+	}
+}
 
-			return worktree.Push{Dir: repo.dir, Run: repo.run}, err
-		},
-		InPush: func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
-			return w.inPush(ctx, project, remote, func(clone string, repo pushRepo) error { return fn(clone, worktree.Push{Dir: repo.dir, Run: repo.run}) })
-		},
-		SyncLanes: w.syncLanes,
-		EachLane:  w.eachLane,
+// openOf adapts a call that opens the push repository of a project to the push repository of the clones.
+func openOf(open func(ctx context.Context, project, remote string) (pushRepo, error)) func(ctx context.Context, project, remote string) (worktree.Push, error) {
+	return func(ctx context.Context, project, remote string) (worktree.Push, error) {
+		repo, err := open(ctx, project, remote)
+
+		return worktree.Push{Dir: repo.dir, Run: repo.run}, err
+	}
+}
+
+// inPushOf adapts the call of w that runs a function in the clone and the push repository of a project.
+func inPushOf(w worktrees) func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
+	return func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
+		return w.inPush(ctx, project, remote, func(clone string, repo pushRepo) error { return fn(clone, worktree.Push{Dir: repo.dir, Run: repo.run}) })
 	}
 }
 
