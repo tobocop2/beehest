@@ -339,3 +339,31 @@ func TestDryRun_TheRoundPassesExampleWalksTheRunOfTheRoundItemAndEndsClean(t *te
 	assert.Contains(t, out.String(), "next_pass:next#1")
 	assert.NotContains(t, out.String(), "gather:open#1", "the run of the round item finds no open run")
 }
+
+func TestRoundPass_TheSweepReadsACancelledPassAsCancelledAndANewerRunOfTheRoundItemSupersedesIt(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, "def main(item):\n    pass\n"), modeOff())
+	require.NoError(t, err, "the run of the round item ends first")
+
+	pass := passID(testRoundBase, 1, 1)
+	h.flowIs(t, waitFlow)
+	startUnder(t, h, engine, testRound, pass)
+	pollRunState(t, client, pass, runRunning)
+	require.NoError(t, client.CancelRun(pass))
+	pollRunState(t, client, pass, runCancelled)
+
+	state, err := engine.markerState(pass, testRound)
+	require.NoError(t, err)
+	assert.Equal(t, markerRun{canceled: true}, state, "the run of the round item started before the pass, so it is no newer run")
+
+	startUnder(t, h, engine, testRound, runID(testRound, 2))
+
+	state, err = engine.markerState(pass, testRound)
+	require.NoError(t, err)
+	assert.True(t, state.superseded, "a run of the round item that started after the pass supersedes it, so the give-back cannot stop the newer run")
+}
