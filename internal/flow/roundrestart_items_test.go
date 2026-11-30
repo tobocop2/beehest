@@ -85,3 +85,32 @@ func TestRoundRestart_AJoinedItemRunOfThisBuildStaysOpen(t *testing.T) {
 	assert.Equal(t, runRunning, stateOfRun(t, client, joinedItemRun), "the item run of this build is left to run")
 	assert.Equal(t, string(ledger.ItemRunning), itemStateInLedger(t, h))
 }
+
+// ledgerExec runs one statement on the ledger of the round, as a fault that the ledger refuses a write.
+func ledgerExec(t *testing.T, h *harness, statement string) {
+	t.Helper()
+
+	held, err := ledger.Open(t.Context(), h.opts.StateDir)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, held.Close()) }()
+
+	_, err = held.DB().ExecContext(t.Context(), statement)
+	require.NoError(t, err)
+}
+
+func TestRoundRestart_ALedgerThatRefusesToEndThePassesFailsTheRestartAndStopsNoItemRun(t *testing.T) {
+	t.Parallel()
+
+	h, engine := openJoinedItem(t)
+	require.NoError(t, engine.Shutdown())
+
+	ledgerExec(t, h, "CREATE TRIGGER refuse_end_passes BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'the ledger refused the write'); END")
+
+	client := h.client(t, otherVersion)
+	err := client.RestartRound(t.Context(), testRoundBase)
+
+	require.ErrorContains(t, err, "end the running passes of round 1 of base "+testRoundBase)
+	assert.Equal(t, runRunning, stateOfRun(t, client, joinedItemRun), "the item run is not stopped when the pass rows stay open")
+	assert.Equal(t, string(ledger.ItemRunning), itemStateInLedger(t, h))
+}

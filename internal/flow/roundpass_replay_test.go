@@ -15,6 +15,11 @@ const chainOfThreeFlow = `def main(item):
         next_pass()
 `
 
+// nextAtOnceFlow asks for the next pass before it reads the pass, so the call of next_pass is the first to open the round.
+const nextAtOnceFlow = `def main(item):
+    next_pass()
+`
+
 // refuseNextPassRecord makes the store refuse the record of the step next_pass#1 of the run, as the crash between the write of the row and the record of the step does.
 func refuseNextPassRecord(t *testing.T, h *harness, run string) {
 	t.Helper()
@@ -133,4 +138,17 @@ func TestRoundPass_ARefusedRecordOfTheSlotStepFailsTheRunAndWritesNoRow(t *testi
 	_, err = engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.Error(t, err)
 	assert.Empty(t, passRowsOf(t, engine), "the row is written after the slot is recorded")
+}
+
+func TestRoundPass_ALedgerThatRefusesToOpenTheRoundFailsTheRunAndWritesNoRow(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	ledgerExec(t, h, "CREATE TRIGGER refuse_round BEFORE INSERT ON rounds BEGIN SELECT RAISE(ABORT, 'the ledger refused the write'); END")
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, nextAtOnceFlow), modeOff())
+
+	require.ErrorContains(t, err, "open a round of base "+testRoundBase)
+	assert.Empty(t, passRowsOf(t, engine), "no pass row is written when the round does not open")
 }
