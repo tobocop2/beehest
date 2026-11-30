@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 )
 
-// recordedFrom feeds a recorded output stream of a CLI through the tap and returns the JSON of the spend that the phase record stores.
+// recordedFrom reads a recorded output stream of a CLI from a fixture folder, feeds it through the tap and returns the JSON of the spend that the phase record stores.
 func recordedFrom(t *testing.T, adapter agent.Adapter, dir, name string) string {
 	t.Helper()
 
@@ -24,7 +25,7 @@ func recordedFrom(t *testing.T, adapter agent.Adapter, dir, name string) string 
 
 	t.Cleanup(func() { require.NoError(t, fixtures.Close()) })
 
-	raw, err := fixtures.ReadFile(name)
+	raw, err := fs.ReadFile(fixtures.FS(), name)
 	require.NoError(t, err)
 
 	tap := newSessionTap(adapter, agent.Prices{}, nil)
