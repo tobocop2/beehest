@@ -50,7 +50,7 @@ flowchart TD
         sandbox["sandbox<br/>enforcer contract, allow-list proxy, Landlock enforcer"]
         credential["credential<br/>forge token loader, role environment, start probe"]
         reach["proc/gitexec/reach<br/>the git runner of a call that reaches a remote"]
-        worktree["proc/gitexec/worktree<br/>finds the git worktree of an item"]
+        worktree["proc/gitexec/worktree<br/>finds the git worktree of an item, and fetches into its clone"]
     end
 
     subgraph L0["Layer 0: foundation"]
@@ -112,6 +112,8 @@ flowchart TD
     reach --> proc
     main --> reach
     worktree --> model
+    worktree --> config
+    worktree --> forge
     worktree --> proc
     main --> worktree
     store --> model

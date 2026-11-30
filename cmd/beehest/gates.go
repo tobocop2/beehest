@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // gateTimeout is the time that the gate command of a project may run on this machine.
@@ -91,7 +92,7 @@ func (g projectGate) anchor(ctx context.Context, project model.Project, dir, bra
 		return "", nil
 	}
 
-	remote, err := cloneSource(project, g.forge)
+	remote, err := worktree.CloneSource(project, g.forge)
 	if err != nil {
 		return "", fmt.Errorf("find the repository of project %s: %w", project.Name, err)
 	}
@@ -344,7 +345,7 @@ func (g projectGate) cloneURL(project config.Project) (string, error) {
 		return "", nil
 	}
 
-	url, err := cloneSource(project.Project, g.forge)
+	url, err := worktree.CloneSource(project.Project, g.forge)
 	if err != nil {
 		return "", fmt.Errorf("find the repository of project %s: %w", project.Name, err)
 	}

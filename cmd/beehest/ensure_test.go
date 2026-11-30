@@ -358,7 +358,7 @@ func TestWorktrees_FetchRefusesAProjectTheConfigLacksAndRunsNoGit(t *testing.T) 
 
 	trees, git, _ := ensureFixture(t)
 
-	err := trees.Fetch(t.Context(), "nope")
+	err := clonesOf(trees).Fetch(t.Context(), "nope")
 
 	require.ErrorIs(t, err, errUnknownProject)
 	assert.Empty(t, git.calls)
@@ -373,7 +373,7 @@ func TestWorktrees_FetchNamesTheGitCallThatFailed(t *testing.T) {
 		trees, git, _ := ensureFixture(t)
 		trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-		err := trees.Fetch(t.Context(), "p")
+		err := clonesOf(trees).Fetch(t.Context(), "p")
 
 		require.ErrorIs(t, err, errFake)
 		assert.Empty(t, git.calls, "no git call runs with no address of the remote")
@@ -395,7 +395,7 @@ func TestWorktrees_FetchNamesTheGitCallThatFailed(t *testing.T) {
 			remote, local := &fakeGit{fail: c.remote}, &fakeGit{fail: c.clone}
 			trees.remote, trees.git = remote.runner, local.runner
 
-			err := trees.Fetch(t.Context(), "p")
+			err := clonesOf(trees).Fetch(t.Context(), "p")
 
 			if c.clone == "" {
 				require.ErrorContains(t, err, "git "+c.remote+" in "+filepath.Join(state, "push", "p.git")+" exited with code 128")
