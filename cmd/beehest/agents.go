@@ -769,7 +769,7 @@ type sessionTap struct {
 	usage agent.Tokens
 	// counted is true when a line carried a token count, even 0.
 	counted bool
-	prices agent.Prices
+	prices  agent.Prices
 	// named receives each new session id at the line that holds it, or is nil.
 	named func(session string)
 	// said receives each message text and tool call at the line that holds it, or is nil.

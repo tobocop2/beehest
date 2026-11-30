@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,10 +113,29 @@ func addedFolder(args []string) string {
 	return folder
 }
 
+// makeFolder makes the folder at an absolute path and every missing folder above it. It goes through a root of the file system, so no path is taken as a raw argument.
 func makeFolder(path string) {
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	if err := makeFolderErr(path, false); err != nil {
 		panic(err)
 	}
+}
+
+// makeFolderErr makes the folder at an absolute path. With last set, the last folder must be new and the folders above it must exist.
+func makeFolderErr(path string, last bool) error {
+	fsRoot, err := os.OpenRoot(string(filepath.Separator))
+	if err != nil {
+		return err
+	}
+
+	rel := strings.TrimPrefix(filepath.Clean(path), string(filepath.Separator))
+
+	if last {
+		err = fsRoot.Mkdir(rel, 0o700)
+	} else {
+		err = fsRoot.MkdirAll(rel, 0o700)
+	}
+
+	return errors.Join(err, fsRoot.Close())
 }
 
 func ensureFixture(t *testing.T) (worktrees, *fakeGit, string) {
