@@ -46,7 +46,8 @@ func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
 	}{
 		{"no usage object", `{"type":"result","subtype":"success"}`, agent.Tokens{}, false},
 		{"a usage object of zeros", `{"type":"result","usage":{"input_tokens":0,"output_tokens":0}}`, agent.Tokens{}, true},
-		{"an empty usage object", `{"type":"result","usage":{}}`, agent.Tokens{}, true},
+		{"an empty usage object", `{"type":"result","usage":{}}`, agent.Tokens{}, false},
+		{"a usage object of an unknown shape", `{"type":"result","usage":{"tokens_in":5,"tokens_out":2}}`, agent.Tokens{}, false},
 		{"a usage that is no object", `{"type":"result","usage":"many"}`, agent.Tokens{}, false},
 		{"a negative count reads as zero", `{"type":"result","usage":{"input_tokens":-5,"cache_read_input_tokens":7,"output_tokens":-1}}`, agent.Tokens{Input: 7, CachedInput: 7}, true},
 		{"a count that is no number reads as zero", `{"type":"result","usage":{"input_tokens":"many","output_tokens":4}}`, agent.Tokens{Output: 4}, true},

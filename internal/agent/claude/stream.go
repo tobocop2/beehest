@@ -298,16 +298,26 @@ func runTokens(value any) agent.Tokens {
 	}
 }
 
-// hasUsage is true for a result line that holds a usage object, even when every count in it is 0.
+// hasUsage is true for a result line whose usage object holds at least one of the four counts, even when every count in it is 0. A usage object with none of them
+// has a shape that this reader does not know, so it reports no counts and not counts of 0.
 func hasUsage(value any) bool {
 	if lineType(value) != resultType {
 		return false
 	}
 
 	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
-	_, ok := line["usage"].(map[string]any)
+	usage, ok := line["usage"].(map[string]any)
+	if !ok {
+		return false
+	}
 
-	return ok
+	for _, field := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"} {
+		if _, found := usage[field]; found {
+			return true
+		}
+	}
+
+	return false
 }
 
 // maxCount is the largest token count that a usage object can give: a JSON number above it loses its units in a float64, and a sum of three of them fits an int64.
