@@ -90,8 +90,12 @@ func TestNotifyTimeout_ARefusedValueNamesTheKeyAndTheRange(t *testing.T) {
 func TestNotifyTimeout_TheRangeEndsAreAccepted(t *testing.T) {
 	t.Parallel()
 
-	for _, value := range []string{"1s", "10m"} {
-		_, problems := loadProjectText(t, call(localProject+`, notify_timeout = "`+value+`"`))
-		require.Empty(t, problems, value)
+	for name, value := range map[string]string{"lowest": "1s", "highest": "10m"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, problems := loadProjectText(t, call(localProject+`, notify_timeout = "`+value+`"`))
+			require.Empty(t, problems)
+		})
 	}
 }
