@@ -29,8 +29,8 @@ var errRoundForge = errors.New("the forge answered 502")
 type roundForge struct {
 	forge.Forge
 
-	err    error
-	ahead  int
+	err   error
+	ahead int
 
 	// created holds each pull request that a call opened.
 	created []model.NewPull
