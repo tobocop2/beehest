@@ -167,7 +167,7 @@ func TestRound_AStepsVersionUpdateInTheMiddleOfARoundContinuesFromTheRecord(t *t
 		}
 	}
 
-	assert.Equal(t, []string{stranded + " " + string(dbos.WorkflowStatusCancelled)}, oldPasses, "one pass of the old build is stranded, and the restart cancelled it")
+	assert.Equal(t, []string{stranded + " " + string(dbos.WorkflowStatusCancelled)}, oldPasses, "one pass of the old build is stranded, and the restart canceled it")
 }
 
 func TestRoundClose_ANewRoundOnTheSameBaseOpensANewPassIdAndANewIntegrationPullRequest(t *testing.T) {

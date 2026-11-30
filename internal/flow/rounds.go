@@ -356,12 +356,7 @@ func (s *script) integrate(ctx context.Context, req roundintegration.Request) (r
 		return s.writes().Integrate(ctx, s.in.Project, req)
 	}
 
-	round, err := s.e.ledger.BeginRound(ctx, base, buildVersion(s.e.version), stepListOf(s.e.version))
-	if err == nil && req.PR == 0 {
-		req.PR, err = s.e.ledger.IntegrationPR(ctx, base, round)
-		req.OpenOnly = req.PR == 0
-	}
-
+	round, req, err := s.roundRequest(ctx, base, req)
 	if err != nil {
 		return roundintegration.Result{}, err
 	}
@@ -372,6 +367,19 @@ func (s *script) integrate(ctx context.Context, req roundintegration.Request) (r
 	}
 
 	return result, s.e.ledger.SetIntegrationPR(ctx, base, round, result.PR)
+}
+
+// roundRequest opens or reads the round of the base. A request with no number takes the pull request that the round recorded, or an open one only when the round has none.
+func (s *script) roundRequest(ctx context.Context, base string, req roundintegration.Request) (int, roundintegration.Request, error) {
+	round, err := s.e.ledger.BeginRound(ctx, base, buildVersion(s.e.version), stepListOf(s.e.version))
+	if err != nil || req.PR != 0 {
+		return round, req, err
+	}
+
+	req.PR, err = s.e.ledger.IntegrationPR(ctx, base, round)
+	req.OpenOnly = req.PR == 0
+
+	return round, req, err
 }
 
 // errCardArguments says that a board_card call names the card by exactly one of pr and issue.
