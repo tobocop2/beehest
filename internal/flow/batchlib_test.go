@@ -313,6 +313,39 @@ func TestBatchLibrary_ABaseThatMovesAfterTheGateStopsTheBatchAndDefersEveryMembe
 	assert.Empty(t, rig.merger.landed(), "nothing merges on a tip that the gate did not see")
 }
 
+func TestBatchLibrary_ARedMemberAloneOnABaseThatMovedAfterTheGateStopsTheBatchWithTheMovedReasonAndPostsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	moved := rig.branchOn(t, "other", map[string]string{"other.txt": "other\n"})
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if !request.Gate {
+			return nil
+		}
+
+		if res := rig.repo.Run(ctx, []string{"update-ref", "refs/heads/main", moved}); res.ExitCode != 0 {
+			return errors.New(res.Stderr)
+		}
+
+		return nil
+	}
+
+	inner := rig.h.commands.reply
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Gate {
+			return CommandOutput{RC: 1}, nil
+		}
+
+		return inner(request)
+	}
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("1", `gate_run = ["check"], `)))
+
+	assert.Equal(t, "report   1:"+reasonMoved+" 1  "+noLandingNote, rig.libReport(t), "the member is deferred with the moved reason, not rejected as red")
+	assert.Empty(t, rig.host.posts(), "a gate on a base that moved judged nothing on the new tip, so it posts no failure")
+	assert.Empty(t, rig.merger.landed())
+}
+
 func TestBatchLibrary_AProgramGateReplacesTheProjectGate(t *testing.T) {
 	t.Parallel()
 

@@ -188,10 +188,15 @@ def _merge(st, members, g, red = None):
 def _post_red(st, m, g):
     """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
     A gate with no failed step judged no code red, so it posts nothing.
+    A base that moved after the gate stops the batch with the moved reason, and the member stays undecided.
     Returns why the post was skipped, for example a project with no writer, or an empty text."""
     if "fail" not in [s["status"] for s in g.steps]:
         return ""
-    note = _merge(st, [m], g, red = m).rejected[0].reason
+    out = _merge(st, [m], g, red = m)
+    if out.moved or len(out.rejected) == 0:
+        _stop(st, REASON_MOVED)
+        return ""
+    note = out.rejected[0].reason
     red = "the gate failed on the union commit %s." % g.head
     return note[len(red):].strip() if note.startswith(red) else note
 
@@ -206,6 +211,8 @@ def _step(st, members):
         return _land_union(st, u, seen.gate)
     if len(u.included) == 1:
         skipped = _post_red(st, u.included[0], seen.gate)
+        if st["stopped"]:
+            return []
         reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
         _reject(st, u.included[0].item, reason + " " + skipped if skipped else reason)
         return []
