@@ -1,4 +1,4 @@
-package main
+package gitreads
 
 import (
 	"path/filepath"
@@ -19,13 +19,17 @@ func TestFindGit_GivesTheProgramItsExecPathAndItsLibraries(t *testing.T) {
 
 	git, err := findGit(t.Context(), config.ProcessEnv()["PATH"])
 	require.NoError(t, err)
-	t.Logf("the read set of git on this machine: %q", git.reads)
+	t.Logf("the read set of git on this machine: %q", git.Reads)
 
-	require.GreaterOrEqual(t, len(git.reads), 2)
-	assert.Equal(t, git.binary, git.reads[0])
-	assert.FileExists(t, filepath.Join(git.reads[1], "git-upload-pack"), "the second path is the exec path")
+	require.GreaterOrEqual(t, len(git.Reads), 2)
+	assert.Equal(t, git.Binary, git.Reads[0])
+	assert.FileExists(t, filepath.Join(git.Reads[1], "git-upload-pack"), "the second path is the exec path")
 
-	for _, path := range git.reads {
+	libraries, err := gitLibraries(t.Context(), git.Binary)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, libraries, git.Reads[2:], "the libraries that git loads follow its exec path")
+
+	for _, path := range git.Reads {
 		assert.True(t, filepath.IsAbs(path), path)
 		assert.Equal(t, evaluated(t, path), path, "the links of %s are resolved", path)
 		assert.NotContains(t, sandbox.SystemRead(), path, "no system folder whole")

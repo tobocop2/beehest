@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 var errNoCloneToPush = errors.New("the project has no clone to push from")
@@ -86,7 +87,7 @@ type headCopy struct {
 }
 
 // newHeadCopy returns the copy with the enforcers of this machine and this program.
-func newHeadCopy() headCopy { return headCopy{enforcer: chooseEnforcer, executable: os.Executable} }
+func newHeadCopy() headCopy { return headCopy{enforcer: gitreads.ChooseEnforcer, executable: os.Executable} }
 
 // copyHead fetches head from the lane of the item onto refs/heads/branch of the push repository of the project, under the lock of the clone, and
 // returns the repository. The repository is made on the first copy and kept, so a later copy fetches only the new objects.
@@ -122,7 +123,7 @@ func (p pulls) copySource(project, item string) (folder, program string, err err
 		return "", "", fmt.Errorf("find the beehest program, which copies the head from the clone: %w", err)
 	}
 
-	return folder, uploadPackProgram(self, enforcer.Name(), folder), nil
+	return folder, gitreads.UploadPackProgram(self, enforcer.Name(), folder), nil
 }
 
 // pushRepository returns the owner-only folder of the push repositories, beside the repos folder, and the push repository of the project in it.

@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
@@ -23,8 +24,8 @@ const privateUmask = 0o077
 
 func main() {
 	// A copy of beehest that git starts as upload-pack runs it under the sandbox enforcer and exits.
-	std := helperIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr}
-	if code, helper := runUploadPack(context.Background(), os.Args, config.ProcessEnv(), machineTools(), std); helper {
+	std := gitreads.HelperIO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	if code, helper := gitreads.RunUploadPack(context.Background(), os.Args, config.ProcessEnv(), gitreads.MachineTools(), std); helper {
 		os.Exit(code)
 	}
 

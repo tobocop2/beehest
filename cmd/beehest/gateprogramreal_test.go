@@ -22,13 +22,13 @@ import (
 func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) {
 	t.Helper()
 
-	enforcer, err := chooseEnforcer("")
+	enforcer, err := gitreads.ChooseEnforcer("")
 	if err != nil {
 		t.Skipf("the job is not run under the real enforcer, because this machine has none: %v", err)
 	}
 
 	box := sandboxFor(t, enforcer, nil)
-	box.enforcer = chooseEnforcer
+	box.enforcer = gitreads.ChooseEnforcer
 	box.environ = model.EnvPairs(config.ProcessEnv())
 	box.projects = programGateProject("", []string{"scripts/"})
 	box.clones = cloneLock{repos: filepath.Dir(repo)}
