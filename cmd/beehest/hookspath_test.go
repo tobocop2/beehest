@@ -1,0 +1,47 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls")
+	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), "#!/bin/sh\necho \"$@\" >> "+log+"\n"))
+	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
+
+	// The folder is a clone in the engine layout, so each path pins its repository. The read of the clone settings comes first and runs no hook.
+	state := t.TempDir()
+	repos := filepath.Join(state, "repos")
+	dir := filepath.Join(repos, "p")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
+
+	paths := map[string]func() model.CommandResult{
+		"the item worktrees": func() model.CommandResult {
+			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
+		},
+		"the batch and gate": func() model.CommandResult {
+			return newPrograms(config.Config{Projects: repositoryProject()}, nil, cloneLock{repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
+		},
+	}
+
+	for name, run := range paths {
+		require.NoError(t, os.WriteFile(log, nil, 0o600))
+		assert.NoError(t, run().SetupErr, name)
+		data, err := os.ReadFile(log) //nolint:gosec // a file of the test
+		require.NoError(t, err, name)
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
+	}
+}

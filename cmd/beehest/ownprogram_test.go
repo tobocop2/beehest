@@ -397,7 +397,7 @@ func TestOwnProgram_ASourceThatCannotBeClonedOrNamedIsAnError(t *testing.T) {
 	fresh, _ := ownRig(t, repo, false)
 	fresh.project.Source = filepath.Join(repo.src, "missing")
 
-	_, err = fresh.trees.detach(t.Context(), fresh.project, "own-x", repo.head)
+	_, err = detachedOf(fresh.trees).Detach(t.Context(), fresh.project, "own-x", repo.head)
 	require.Error(t, err, "a worktree needs a clone of the source")
 }
 
@@ -447,7 +447,7 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 	_, err := own.run(t.Context(), "own-missing")
 	require.ErrorIs(t, err, errNoGateFolder)
 
-	dir, err := own.trees.detach(t.Context(), own.project, "own-dirty", repo.head)
+	dir, err := detachedOf(own.trees).Detach(t.Context(), own.project, "own-dirty", repo.head)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
 
@@ -457,7 +457,7 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 	require.NoError(t, os.RemoveAll(filepath.Join(own.trees.root, "p")))
 	require.NoError(t, os.WriteFile(filepath.Join(own.trees.root, "p"), []byte("a file, not a folder"), 0o600))
 
-	_, err = own.trees.detach(t.Context(), own.project, "own-blocked", repo.head)
+	_, err = detachedOf(own.trees).Detach(t.Context(), own.project, "own-blocked", repo.head)
 	require.ErrorContains(t, err, "make the folder for the worktree")
 }
 

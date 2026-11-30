@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -143,54 +142,23 @@ func (g gateSandbox) runAt(ctx context.Context, project string, at folder, argv,
 		return notStarted(fmt.Sprintf("make the temporary folder: %v", err))
 	}
 
-	clone := gateClone{hold: g.clones.of(project), git: worktree.GitOf(repositoryOf(g.projects), project, gitexec.NewRepositories(g.clones.repos))}
+	clone := sourceOf(g.clones.of(project), worktree.GitOf(repositoryOf(g.projects), project, gitexec.NewRepositories(g.clones.repos)))
 
-	defer func() { out += discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
+	defer func() { out += worktree.Discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
 	return g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
 }
 
-// gateClone is the clone whose worktree a gate copies: its lock, and the git of the project that runs each git call of the copy.
-type gateClone struct {
-	hold underLock
-	git  worktree.ProjectGit
-}
-
-// underLock runs fn under the lock of the clone whose worktree a gate copies.
-type underLock func(ctx context.Context, fn func() error) error
-
-// of returns the lock of the clone of the project as an underLock.
-func (l cloneLock) of(project string) underLock {
+// of returns the lock of the clone of the project as an UnderLock.
+func (l cloneLock) of(project string) worktree.UnderLock {
 	return func(ctx context.Context, fn func() error) error {
 		return l.hold(ctx, project, func(string) error { return fn() })
 	}
 }
 
-// discard removes the copy of a gate, also when the context is done, and then tells the repository in dir to forget the records of gate copies whose folder
-// is gone. That covers the record that the gate could not name. It returns a line for the output when the copy stays.
-func discard(ctx context.Context, tmp, dir string, clone gateClone) string {
-	note := ""
-	if err := fstree.Remove(tmp); err != nil {
-		note = fmt.Sprintf("beehest sandbox: the copy of the gate stays at %s: %v\n", tmp, err)
-	}
-
-	if isRepository(dir) {
-		//nolint:errcheck // a lock that fails leaves the records, and the next gate tries again
-		_ = clone.hold(ctx, func() error {
-			forgetCopies(ctx, clone.git.Runner(dir, 0), filepath.Dir(tmp))
-
-			return nil
-		})
-	}
-
-	return note
-}
-
-// isRepository says whether dir holds a .git entry, so git commands in dir act on a repository.
-func isRepository(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, ".git"))
-
-	return err == nil
+// sourceOf returns the clone that a disposable copy is made from, with its lock and the git of its project.
+func sourceOf(hold worktree.UnderLock, git worktree.ProjectGit) worktree.Source {
+	return worktree.Source{Hold: hold, Git: git, Paths: worktree.PathReader{RealPath: shell.RealPath, Inside: nameInside}}
 }
 
 // ownerOnly is the mode of the folders that beehest makes for gate copies.
@@ -201,118 +169,13 @@ func (g gateSandbox) gateTemp() (string, error) {
 	return g.folders.Make(filepath.Join(os.TempDir(), fmt.Sprintf("beehest-gate-%d", os.Getuid())))
 }
 
-// forgetCopies tells the repository of git to forget the worktrees of gate copies whose folder is gone. A gate copy is a worktree whose path lies under root,
-// the folder that beehest owns for them. Each record goes by its path, so the record of a worktree that the owner made, and whose folder is away (an
-// unmounted disk), stays. It does nothing for a folder that is not a repository.
-func forgetCopies(ctx context.Context, git gitexec.Runner, root string) {
-	ctx, cancel := context.WithTimeout(ctx, forgetLimit)
-	defer cancel()
-
-	out, err := gitIn(ctx, git, "worktree", "list", "--porcelain")
-	if err != nil {
-		return
-	}
-
-	// Git prints the real path of a worktree, and root may reach it through a link.
-	roots := []string{root, shell.RealPath(root)}
-
-	for _, path := range worktree.Paths(out) {
-		if !underAny(roots, path) {
-			continue
-		}
-
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			_, _ = gitIn(ctx, git, "worktree", "remove", "--force", path) //nolint:errcheck // a record that stays is tried again by the next gate
-		}
-	}
-}
-
-// underAny says whether path lies inside one of the folders, and is not the folder itself.
-func underAny(roots []string, path string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool {
-		return nameInside(root, path) && filepath.Clean(path) != filepath.Clean(root)
-	})
-}
-
-// forgetLimit bounds the git calls that forget the worktrees of gates that ended.
-const forgetLimit = 30 * time.Second
-
-// disposableTree returns the folder that the gate command works in. When dir is a git work tree, that is a detached worktree of its head, made under tmp,
-// and the function that removes the record of the worktree from the repository. The command then writes a copy that beehest throws away: the real git
-// folder (its hooks, its config and the folder that core.hooksPath names) and the real work folder (.husky, .claude) are outside the plan, so a gate
-// cannot plant a hook or an agent setting that runs later as the owner. A folder with no .git holds no hooks and is the work folder itself. The repository
-// that it returns names the work folder in WorkTree, and the git folders of the copy when there is one.
-func disposableTree(ctx context.Context, dir, tmp string, clone gateClone) (gitexec.Repository, func(), error) {
-	if !isRepository(dir) {
-		return gitexec.Repository{WorkTree: dir}, func() {}, nil
-	}
-
-	work := filepath.Join(tmp, "work")
-
-	if err := clone.hold(ctx, func() error { return addCopy(ctx, clone, dir, tmp, work) }); err != nil {
-		return gitexec.Repository{}, nil, err
-	}
-
-	// The record of the worktree is forgotten after the removal of the copy, so a rev-parse that fails leaks nothing.
-	// The record is read before the gate command starts, so the command cannot move it.
-	record, err := clone.git.CopyRecord(ctx, work)
-	if err != nil {
-		return gitexec.Repository{}, nil, fmt.Errorf("find the git record of the worktree for the gate: %w", err)
-	}
-
-	record.WorkTree = work
-
-	return record, func() {
-		//nolint:errcheck // a record that stays is forgotten by the discard of the copy, or by the next gate
-		_ = clone.hold(context.WithoutCancel(ctx), func() error { return os.RemoveAll(record.GitDir) })
-	}, nil
-}
-
-// addCopy adds the worktree work for a gate in the repository of dir. Records of copies that an earlier gate left, because it was killed, go first.
-func addCopy(ctx context.Context, clone gateClone, dir, tmp, work string) error {
-	forgetCopies(ctx, clone.git.Runner(dir, 0), filepath.Dir(tmp))
-
-	if out, err := gitIn(ctx, clone.git.Runner(dir, 0), "worktree", "add", "--detach", "--quiet", work, "HEAD"); err != nil {
-		return fmt.Errorf("make the worktree for the gate: %w: %s", err, out)
-	}
-
-	return nil
-}
-
-// gitIn runs git with the runner git and returns what it printed. A canceled context kills the process group of git, and a child that holds the output open
-// does not keep the call past the grace period of the runner.
-func gitIn(ctx context.Context, git gitexec.Runner, args ...string) (string, error) {
-	result := git.Run(ctx, args)
-	out := result.Stdout + result.Stderr
-
-	if result.ExitCode != 0 {
-		return out, fmt.Errorf("git %s: %s", gitFailure(ctx, result), strings.TrimSpace(result.Stderr))
-	}
-
-	return out, nil
-}
-
-// gitFailure names why a git call failed: it did not start, the time ran out, the context was canceled, or it exited with a code.
-func gitFailure(ctx context.Context, result model.CommandResult) string {
-	switch {
-	case result.SetupErr != nil:
-		return fmt.Sprintf("could not start (%v)", result.SetupErr)
-	case result.TimedOut || errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "timed out"
-	case errors.Is(ctx.Err(), context.Canceled):
-		return "was canceled"
-	default:
-		return fmt.Sprintf("exited with code %d", result.ExitCode)
-	}
-}
-
 // runIn makes the disposable work folder of dir under the temporary folder tmp, makes the plan for it and runs the command there.
-func (g gateSandbox) runIn(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, tmp string, at folder, clone gateClone, argv, env []string,
+func (g gateSandbox) runIn(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, tmp string, at folder, clone worktree.Source, argv, env []string,
 	limit time.Duration,
 ) (string, int) {
 	dir := at.path
 
-	copied, release, err := disposableTree(ctx, dir, tmp, clone)
+	copied, release, err := worktree.DisposableTree(ctx, dir, tmp, clone)
 	if err != nil {
 		return notStarted(err.Error())
 	}
@@ -323,26 +186,26 @@ func (g gateSandbox) runIn(ctx context.Context, enforcer sandbox.Enforcer, proje
 }
 
 // runCopied makes the plan for the work folder copied, runs the command there, and carries the test report back to the real folder of at.
-func (g gateSandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, tmp string, at folder, copied gitexec.Repository, clone gateClone,
+func (g gateSandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, tmp string, at folder, copied gitexec.Repository, clone worktree.Source,
 	argv, env []string, limit time.Duration,
 ) (string, int) {
 	dir := at.path
 
 	// A folder with no .git has no copy. The plan then never grants it for writing, unless beehest made it for the command: a write there would change the
 	// real folder, where a planted hook folder or agent setting runs later as the owner. A project with no repository still writes through gate_allow_write.
-	plan, note := g.plan(ctx, project, cmp.Or(at.readFrom, dir), copied, tmp, clone.git, copied.WorkTree == dir && !at.own)
+	plan, note := g.plan(ctx, project, cmp.Or(at.readFrom, dir), copied, tmp, clone.Git, copied.WorkTree == dir && !at.own)
 	if note != "" {
 		return notStarted(note)
 	}
 
-	plan.Read = append(plan.Read, at.readable(project, clone.git)...)
+	plan.Read = append(plan.Read, at.readable(project, clone.Git)...)
 
 	reports, err := startCarry(at.report, copied.WorkTree, dir)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
 
-	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, clone.git.Runner(dir, proc.DefaultTimeout))}
+	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, clone.Git.Runner(dir, proc.DefaultTimeout))}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
 	return reports.settle(execute(ctx, enforcer, plan, command, limit))
