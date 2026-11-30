@@ -61,8 +61,9 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 }
 
 // RestartRound cancels the open run of the round of the base with its children, an attempt of the round item or a pass, when another build started it, so the caller can run the round item again on this build.
-// It then marks each running pass canceled: the canceled pass, and a pass that next_pass recorded and no run started, and stops each open item run of the round that another build started.
-// A run of this build, a run that ended and no run are left alone.
+// When it cancels that run, it marks each running pass canceled: the canceled pass, and a pass that next_pass recorded and no run started.
+// Whether or not it canceled a run now, it stops each open item run of the round that another build started, so a restart that failed part-way, or that a build without this fix ran, is finished by the next one.
+// A run of this build, a run that ended with its ledger row, and no run are left alone.
 // The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) RestartRound(ctx context.Context, base string) error {
 	held, err := ledger.Open(ctx, c.dir)
@@ -73,7 +74,7 @@ func (c *Client) RestartRound(ctx context.Context, base string) error {
 	return errors.Join(c.restartRound(ctx, held, base), held.Close())
 }
 
-// restartRound checks that the base has an open round, stops the run of the round when another build started it, marks each running pass canceled, then stops the open item runs of the round that another build started.
+// restartRound checks that the base has an open round, stops the run of the round when another build started it and then marks each running pass canceled, then stops the open item runs of the round that another build started.
 func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base string) error {
 	number, err := held.OpenRound(ctx, base)
 	if err != nil {
@@ -81,20 +82,22 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 	}
 
 	stopped, err := c.stopStranded(ctx, base)
-	if err != nil || !stopped {
+	if err != nil {
 		return err
 	}
 
-	if err := held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled)); err != nil {
-		return err
+	if stopped {
+		if err := held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled)); err != nil {
+			return err
+		}
 	}
 
 	return c.settleItems(ctx, held, base, number, c.restartStop())
 }
 
-// openHere reports whether a run is open under this build, so a restart leaves it to run.
-func (c *Client) openHere(open run) bool {
-	return !open.terminal() && open.Status.ApplicationVersion == c.version
+// keepsRow reports whether a restart leaves a run and the ledger row of its item as they are: a run that ended, and a run of this build.
+func (c *Client) keepsRow(one run) bool {
+	return one.terminal() || one.Status.ApplicationVersion == c.version
 }
 
 // itemStop says how settleItems ends the open item runs of a round: which runs it leaves open, and how it cancels the others.
@@ -110,7 +113,7 @@ func (c *Client) closeStop() itemStop {
 
 // restartStop is the stop of a round restart: it leaves the runs of this build open and cancels the runs that another build started, which no build of this version can finish.
 func (c *Client) restartStop() itemStop {
-	return itemStop{spare: c.openHere, cancel: c.cancelOpen}
+	return itemStop{spare: c.keepsRow, cancel: c.cancelOpen}
 }
 
 // stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.

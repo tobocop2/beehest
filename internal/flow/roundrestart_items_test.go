@@ -3,6 +3,7 @@ package flow
 import (
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -113,4 +114,40 @@ func TestRoundRestart_ALedgerThatRefusesToEndThePassesFailsTheRestartAndStopsNoI
 	require.ErrorContains(t, err, "end the running passes of round 1 of base "+testRoundBase)
 	assert.Equal(t, runRunning, stateOfRun(t, client, joinedItemRun), "the item run is not stopped when the pass rows stay open")
 	assert.Equal(t, string(ledger.ItemRunning), itemStateInLedger(t, h))
+}
+
+func TestRoundRestart_ASecondRestartEndsTheItemRunThatAFailedRestartLeft(t *testing.T) {
+	t.Parallel()
+
+	h, engine := openJoinedItem(t)
+	require.NoError(t, engine.Shutdown())
+
+	ledgerExec(t, h, "CREATE TRIGGER refuse_end_passes BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'the ledger refused the write'); END")
+
+	client := h.client(t, otherVersion)
+	require.Error(t, client.RestartRound(t.Context(), testRoundBase), "the first restart cancels the pass and fails at its rows")
+	require.Equal(t, runCancelled, stateOfRun(t, client, passID(testRoundBase, 1, 1)))
+	require.Equal(t, runRunning, stateOfRun(t, client, joinedItemRun))
+
+	ledgerExec(t, h, "DROP TRIGGER refuse_end_passes")
+	require.NoError(t, client.RestartRound(t.Context(), testRoundBase), "the round run is canceled already, and the second restart still settles the item runs")
+
+	assert.Equal(t, runCancelled, stateOfRun(t, client, joinedItemRun))
+	assert.Equal(t, string(ledger.ItemCancelled), itemStateInLedger(t, h))
+}
+
+func TestRoundRestart_ARowOfAnItemRunThatEndedKeepsItsState(t *testing.T) {
+	t.Parallel()
+
+	h, engine := openJoinedItem(t)
+	require.NoError(t, engine.Shutdown())
+
+	_, err := sqlOf(t, h).ExecContext(t.Context(), `UPDATE workflow_status SET status = ? WHERE workflow_uuid = ?`, string(dbos.WorkflowStatusSuccess), joinedItemRun)
+	require.NoError(t, err)
+
+	client := h.client(t, otherVersion)
+	require.NoError(t, client.RestartRound(t.Context(), testRoundBase))
+
+	assert.Equal(t, runDone, stateOfRun(t, client, joinedItemRun))
+	assert.Equal(t, string(ledger.ItemRunning), itemStateInLedger(t, h), "a restart settles the rows of the open runs only")
 }
