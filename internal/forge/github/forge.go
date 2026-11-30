@@ -22,6 +22,7 @@ const (
 	argRepo        = "--repo"
 	argBody        = "--body"
 	argJSON        = "--json"
+	argLimit       = "--limit"
 	argPaginate    = "--paginate"
 	argSlurp       = "--slurp"
 	argGraphQL     = "graphql"

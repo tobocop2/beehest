@@ -97,7 +97,7 @@ func (f *Fake) putCard(r *http.Request) (int, any) {
 	return http.StatusOK, f.cardJSON(card, "")
 }
 
-func (f *Fake) listCards(*http.Request) (int, any) {
+func (f *Fake) boardCards(*http.Request) (int, any) {
 	rows := make([]map[string]any, len(f.cards))
 	for index, card := range f.cards {
 		rows[index] = f.cardJSON(card, "")
