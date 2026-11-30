@@ -192,20 +192,6 @@ func TestScript_C19_AChildWithTheHeadAsBaseBlocksTheMerge(t *testing.T) {
 	assert.Empty(t, w.writes)
 }
 
-func TestScript_C19_RetargetMovesEachChildOntoTheBaseBeforeTheMerge(t *testing.T) {
-	t.Parallel()
-
-	w := newWorld(t)
-	w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}), pullJSON(t, map[string]any{"number": 8, "baseRefName": "feat"}))
-	req := request()
-	req.Retarget = true
-	result := w.run(req)
-
-	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
-	assert.Equal(t, []string{"SetBase 7 main", "SetBase 8 main", "MergePR 5 " + sha}, w.writes)
-	assert.Contains(t, result.Lines, "retargeted #7 onto main before the merge of #5")
-}
-
 func TestScript_C18_ABaseThatMovesBetweenTheTwoReadsRefusesBeforeTheMergeCall(t *testing.T) {
 	t.Parallel()
 
@@ -246,68 +232,4 @@ func TestScript_C18_ABaseThatCannotBeReadRefusesAtEitherRead(t *testing.T) {
 		assert.Contains(t, last(result), "cannot read the tip of main", name)
 		assert.Empty(t, w.writes, name)
 	}
-}
-
-// twoChildren is a world where the pull request has two children and the request retargets them.
-func twoChildren(t *testing.T) (*world, merge.Request) {
-	t.Helper()
-
-	w := newWorld(t)
-	w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}), pullJSON(t, map[string]any{"number": 8, "baseRefName": "feat"}))
-	req := request()
-	req.Retarget = true
-
-	return w, req
-}
-
-func TestScript_C19_WhenTheSecondMoveFailsTheFirstChildStaysMovedAndTheMergeDoesNotHappen(t *testing.T) {
-	t.Parallel()
-
-	w, req := twoChildren(t)
-	w.failBase = map[int]bool{8: true}
-	result := w.run(req)
-
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, []string{"SetBase 7 main", "SetBase 8 main"}, w.writes, "no merge call")
-	assert.Contains(t, result.Lines, "retargeted #7 onto main before the merge of #5")
-	assert.Equal(t, "REFUSE: cannot move #8 onto main. Moved: #7. Not moved: #8. #5 is not merged. Move #8 by hand, then run the merge again.", last(result))
-	assert.Contains(t, result.Lines, "SetBase 8: down", "the error text is in the lines of the run record")
-}
-
-func TestScript_C19_ARefusalOfAnyLaterGuardMovesNoChild(t *testing.T) {
-	t.Parallel()
-
-	later := pullJSON(t, map[string]any{"headRefOid": moved})
-	body := map[string]any{"body": "Generated with [Claude Code]"}
-
-	for name, set := range map[string]func(*world){
-		"attribution":    func(w *world) { w.set(t, body) },
-		"change request": func(w *world) { w.requests = []model.ChangeRequest{{Login: "rev", Commit: sha}} },
-		"head moved":     func(w *world) { w.later = &later },
-		"base moved":     func(w *world) { w.tipReads = []tipRead{{sha: tipSHA, found: true}, {sha: moved, found: true}} },
-		"native stack":   func(w *world) { w.stackQueue = []string{"", "S1"} },
-	} {
-		w, req := twoChildren(t)
-		set(w)
-		result := w.run(req)
-
-		assert.Equal(t, merge.Refused, result.Stop, name+"\n"+strings.Join(result.Lines, "\n"))
-		assert.Empty(t, w.writes, name)
-	}
-}
-
-func TestScript_C19_AChildThatCannotBeMovedRefusesTheMerge(t *testing.T) {
-	t.Parallel()
-
-	w := newWorld(t)
-	w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}))
-	w.fails["SetBase"] = true
-	req := request()
-	req.Retarget = true
-	result := w.run(req)
-
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, last(result), "cannot move #7 onto main")
-	assert.Contains(t, last(result), "Moved: none. Not moved: #7.")
-	assert.Empty(t, merges(w))
 }

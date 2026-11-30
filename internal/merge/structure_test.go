@@ -23,7 +23,7 @@ func vouched() map[string]bool {
 			"a.baseTip()", "a.forge.StackID(a.ctx, a.req.PR)", "a.history.Compare(a.ctx, a.req.Gated, a.req.Base)",
 		},
 		"a value of the request, or a word of the guard": {
-			"path", "a.ciPath()", "a.mergeWord()", "intent.PR", "intent.Head", "intent.Base", "indent", "key.name",
+			"path", "a.ciPath()", "intent.PR", "intent.Head", "intent.Base", "indent", "key.name",
 		},
 		"a count that the forge reports": {
 			"a.files", "commits", "a.forge.PullCounts(a.ctx, a.req.PR)",
@@ -59,7 +59,7 @@ func vouched() map[string]bool {
 // sealed are the helpers whose result holds fixed words, numbers and ids only. The test does not read their bodies.
 func sealed(name string) bool {
 	switch name {
-	case "len", "min", "notGreen", "listed", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "approvedCommits", "owner":
+	case "len", "min", "notGreen", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "approvedCommits", "owner":
 		return true
 	}
 

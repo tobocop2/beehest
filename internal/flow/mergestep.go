@@ -24,7 +24,6 @@ type MergeSettings struct {
 	Approved   bool
 	// OwnDraft is the number of the draft that the run opened for the member. The draft guard of the merge accepts that pull request.
 	OwnDraft int
-	Retarget bool
 	// Closes are the issues that the pull request must close, and no others. Empty means it closes none.
 	Closes []int
 	// GatedTree is the tree id that the gate recorded for the head. When it is set, the merge compares the tree of the base tip with it.
