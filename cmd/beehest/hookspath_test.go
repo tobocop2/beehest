@@ -15,7 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), "#!/bin/sh\necho \"$@\" >> "+log+"\n"))
