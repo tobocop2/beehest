@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -76,7 +77,7 @@ func (p pulls) pushRemote(project string) (string, error) {
 		return "", err
 	}
 
-	return cloneSource(found.Project, p.forge)
+	return worktree.CloneSource(found.Project, p.forge)
 }
 
 // headCopy is what the copy of a head needs: the enforcer that a sandbox_enforcer value names, and the path of this program, which git runs as upload-pack.
@@ -142,7 +143,7 @@ func openPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 		return fmt.Errorf("the folder of the push repositories: %w", err)
 	}
 
-	return gitExit("init", dir, git.Run(ctx, []string{"init", "-q", "--bare", "--template=", dir}))
+	return worktree.GitExit("init", dir, git.Run(ctx, []string{"init", "-q", "--bare", "--template=", dir}))
 }
 
 // fetchHead opens the push repository dir in root and fetches head from the clone folder onto refs/heads/branch with program as git upload-pack.

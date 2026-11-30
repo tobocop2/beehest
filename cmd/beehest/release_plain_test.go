@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *testing.T) {
@@ -23,7 +24,7 @@ func TestReleaseDeps_TheWorktreesOfTheClientReadTheAddressThatTheForgeNames(t *t
 	trees, ok := deps.Trees.(worktrees) // the client passes the worktrees of the engine
 	require.True(t, ok)
 
-	remote, err := cloneSource(trees.projects["p"].Project, trees.forge)
+	remote, err := worktree.CloneSource(trees.projects["p"].Project, trees.forge)
 
 	require.NoError(t, err)
 	assert.Equal(t, "https://github.com/owner/name.git", remote, "the release reads the branches at the clone address of the forge")

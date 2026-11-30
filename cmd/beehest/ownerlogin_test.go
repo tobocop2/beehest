@@ -101,7 +101,7 @@ func TestOwnerLogin_ASshCommandInTheGlobalConfigRunsOnNoCloneAndNoFetchOfTheEngi
 	project.Source = remote
 	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
-	require.Error(t, trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone")))
+	require.Error(t, clonesOf(trees).Clone(t.Context(), project, filepath.Join(t.TempDir(), "clone")))
 	assert.Zero(t, runs(t, planted.sshRuns), "the clone of the engine ran the ssh command of the global config")
 
 	repo, err := trees.openPush(t.Context(), "p", remote)

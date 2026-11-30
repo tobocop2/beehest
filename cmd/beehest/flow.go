@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
 	"github.com/tobocop2/beehest/internal/step"
 )
@@ -207,10 +208,10 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, folders)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: trees, KeptTrees: trees, Beats: life, Others: life,
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
 		Commands: commands, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
-		Batch: batchHost{pulls: life.pulls, programs: commands, base: trees},
+		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
 		Hosts: hostStop{programs: commands, credentials: noneHostsOf(cfg, table)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
@@ -289,7 +290,7 @@ func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.Rele
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: trees, Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.
@@ -319,6 +320,17 @@ func newWorktrees(projects map[string]config.Project, opts flow.Options, forges 
 		root: filepath.Join(opts.StateDir, "trees"), repos: repos, projects: projects, forge: forges, roles: roles, disk: newLocalDisk(projects, opts.StateDir),
 		git: func(dir string) proc.Runner { return found.Runner(dir, proc.DefaultTimeout) },
 	}
+}
+
+// engineTrees is the trees contract of the engine: the worktrees of the items, and git in the clones that hold them.
+type engineTrees struct {
+	worktrees
+	worktree.Clones
+}
+
+// treesOf returns the trees contract of the engine over w.
+func treesOf(w worktrees) engineTrees {
+	return engineTrees{worktrees: w, Clones: clonesOf(w)}
 }
 
 // reposFolder returns the folder of the clones of the projects in the state folder.

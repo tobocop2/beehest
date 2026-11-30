@@ -25,7 +25,6 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
-	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -132,7 +131,7 @@ func (w worktrees) ensureLocked(ctx context.Context, project config.Project, clo
 func (w worktrees) moveToTip(ctx context.Context, project config.Project, clone, dir, base, item string) error {
 	lane := laneOf(clone, item)
 
-	if err := w.fetchBase(ctx, project, clone, base, item); err != nil {
+	if err := clonesOf(w).FetchBase(ctx, project, clone, base, item); err != nil {
 		return err
 	}
 
@@ -163,7 +162,7 @@ func (w worktrees) Place(ctx context.Context, project, item, head, branch string
 func (w worktrees) placeLocked(ctx context.Context, project config.Project, clone, item, head, branch string) error {
 	lane := laneOf(clone, item)
 
-	if err := w.run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
+	if err := clonesOf(w).Run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
 	}
 
@@ -199,12 +198,12 @@ func (w worktrees) placeNew(ctx context.Context, lane, dir, item, head, branch s
 		return err
 	}
 
-	return w.run(ctx, lane, gitWorktree, gitAdd, "-B", branch, dir, head)
+	return clonesOf(w).Run(ctx, lane, gitWorktree, gitAdd, "-B", branch, dir, head)
 }
 
 // prune drops the records of the worktrees whose folder is gone, so that no such record holds a branch. A branch that a live worktree holds stays held.
 func (w worktrees) prune(ctx context.Context, lane string) error {
-	return w.run(ctx, lane, gitWorktree, "prune")
+	return clonesOf(w).Run(ctx, lane, gitWorktree, "prune")
 }
 
 // placeKept moves the kept worktree of the item to head. A tracker item with changes is refused. A round worktree that holds work moves to the kept folder
@@ -223,7 +222,7 @@ func (w worktrees) placeKept(ctx context.Context, project, lane, dir, item, head
 		return keptTree(lane, dir, item, changes)
 	}
 
-	return w.run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
+	return clonesOf(w).Run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
 }
 
 // reuse puts the kept round worktree dir at revision. A worktree that holds work (see held) moves whole to a new folder of the kept folder with git worktree
@@ -259,7 +258,7 @@ func (w worktrees) shelve(ctx context.Context, project, lane, dir, item, holds s
 		return err
 	}
 
-	if err := w.run(ctx, lane, gitWorktree, "move", dir, target); err != nil {
+	if err := clonesOf(w).Run(ctx, lane, gitWorktree, "move", dir, target); err != nil {
 		return fmt.Errorf("%w. The move to %s failed: %w", keptTree(lane, dir, item, holds), target, err)
 	}
 
@@ -324,7 +323,7 @@ func (w worktrees) held(ctx context.Context, dir string, keep ...string) (string
 // changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
 func (w worktrees) changes(ctx context.Context, dir, left string) (string, error) {
 	status := w.git(dir).Run(ctx, []string{"status", "--porcelain"})
-	if err := gitExit("status", dir, status); err != nil {
+	if err := worktree.GitExit("status", dir, status); err != nil {
 		return "", err
 	}
 
@@ -337,7 +336,7 @@ func (w worktrees) changes(ctx context.Context, dir, left string) (string, error
 
 // moveTo checks the worktree out detached at revision and marks that commit as the one that beehest placed the worktree at.
 func (w worktrees) moveTo(ctx context.Context, dir, revision string) error {
-	if err := w.run(ctx, dir, "checkout", "--quiet", "--detach", revision); err != nil {
+	if err := clonesOf(w).Run(ctx, dir, "checkout", "--quiet", "--detach", revision); err != nil {
 		return err
 	}
 
@@ -346,7 +345,7 @@ func (w worktrees) moveTo(ctx context.Context, dir, revision string) error {
 
 // markPlaced marks the commit at HEAD of the worktree as the one that beehest placed it at.
 func (w worktrees) markPlaced(ctx context.Context, dir string) error {
-	return w.run(ctx, dir, "update-ref", placedMark, "HEAD")
+	return clonesOf(w).Run(ctx, dir, "update-ref", placedMark, "HEAD")
 }
 
 // unpushed names the commits of the worktree that no remote branch holds. It is empty when there are none.
@@ -356,7 +355,7 @@ func (w worktrees) unpushed(ctx context.Context, dir string, keep ...string) (st
 	args := append([]string{"log", "--format=%h %s", "HEAD", "--not"}, keep...)
 
 	found := w.git(dir).Run(ctx, append(args, "--remotes", "--glob="+placedMarks))
-	if err := gitExit("log", dir, found); err != nil {
+	if err := worktree.GitExit("log", dir, found); err != nil {
 		return "", err
 	}
 
@@ -473,7 +472,7 @@ func (w worktrees) addLocked(ctx context.Context, project config.Project, clone,
 func (w worktrees) lane(ctx context.Context, project config.Project, clone, item string) (string, error) {
 	lane := laneOf(clone, item)
 
-	remote, err := cloneSource(project.Project, w.forge)
+	remote, err := worktree.CloneSource(project.Project, w.forge)
 	if err != nil {
 		return "", err
 	}
@@ -482,7 +481,7 @@ func (w worktrees) lane(ctx context.Context, project config.Project, clone, item
 		return "", err
 	}
 
-	if err := w.run(ctx, lane, "remote", "set-url", "origin", remote); err != nil {
+	if err := clonesOf(w).Run(ctx, lane, "remote", "set-url", "origin", remote); err != nil {
 		return "", err
 	}
 
@@ -500,13 +499,13 @@ func (w worktrees) cut(ctx context.Context, project, clone, lane string) error {
 		return fmt.Errorf("read the clone %s: %w", lane, err)
 	}
 
-	return gitExit("clone", w.repos, w.reach(project, w.repos, clone).Run(ctx, []string{"clone", "-q", "--local", "--no-checkout", clone, lane}))
+	return worktree.GitExit("clone", w.repos, clonesOf(w).Reach(project, w.repos, clone).Run(ctx, []string{"clone", "-q", "--local", "--no-checkout", clone, lane}))
 }
 
 // syncLane copies the remote branches and the tags of the clone of the project into the lane over the file transport. The symbolic ref origin/HEAD stays out,
 // because it names a branch that the same fetch updates.
 func (w worktrees) syncLane(ctx context.Context, clone, lane string) error {
-	return w.run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+remoteRefs+":"+remoteRefs, "+refs/tags/*:refs/tags/*", "^"+remoteHead)
+	return clonesOf(w).Run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+worktree.RemoteRefs+":"+worktree.RemoteRefs, "+refs/tags/*:refs/tags/*", "^"+worktree.RemoteHead)
 }
 
 // syncLanes copies the remote branches and the tags of the clone of the project into each lane of the project.
@@ -536,7 +535,7 @@ func (w worktrees) eachLane(clone string, fn func(lane string) error) error {
 // The branch is the base of a round item, else base when it is not empty, else the base branch of the project. A base that the remote lacks gives an error that names it.
 // A round item with a start fetches nothing and returns start: the clone holds the commit that the worktree was first made at.
 func (w worktrees) refresh(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
-	if err := w.clone(ctx, project, clone); err != nil {
+	if err := clonesOf(w).Clone(ctx, project, clone); err != nil {
 		return "", err
 	}
 
@@ -546,160 +545,14 @@ func (w worktrees) refresh(ctx context.Context, project config.Project, clone, i
 	}
 
 	if round {
-		return "origin/" + branch, w.fetchBase(ctx, project, clone, branch, item)
+		return "origin/" + branch, clonesOf(w).FetchBase(ctx, project, clone, branch, item)
 	}
 
 	if base == "" {
 		base = project.BaseBranch
 	}
 
-	return "origin/" + base, w.fetchBranch(ctx, project, clone, base)
-}
-
-// Fetch fetches every branch of the remote of the project onto refs/remotes/origin of its clone, and the tags that point into them, as git fetch
-// origin does. It runs under the lock of the clone, and the fetch from the remote runs in the push repository.
-func (w worktrees) Fetch(ctx context.Context, project string) error {
-	found, err := w.project(project)
-	if err != nil {
-		return err
-	}
-
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error { return w.fetchAll(ctx, found, clone) })
-}
-
-// fetchAll fetches every branch from the address of the project into the push repository, then copies the branches into the clone over the file
-// transport. Git follows the tags that point into the branches in both fetches, as it does in git fetch origin.
-func (w worktrees) fetchAll(ctx context.Context, project config.Project, clone string) error {
-	remote, err := cloneSource(project.Project, w.forge)
-	if err != nil {
-		return err
-	}
-
-	repo, err := w.openPush(ctx, project.Name, remote)
-	if err != nil {
-		return err
-	}
-
-	if _, err := repo.run(ctx, "fetch", "-q", "--no-write-fetch-head", remote, "+refs/heads/*:"+remoteRefs); err != nil {
-		return err
-	}
-
-	if err := w.run(ctx, clone, "fetch", "-q", "--no-write-fetch-head", repo.dir, "+"+remoteRefs+":"+remoteRefs); err != nil {
-		return err
-	}
-
-	return w.syncLanes(ctx, clone)
-}
-
-// remoteRefs are the refs of the branches of the remote, in the push repository, the clone and each lane. remoteHead is the symbolic ref that a clone makes for the remote head.
-const (
-	remoteRefs = "refs/remotes/origin/*"
-	remoteHead = "refs/remotes/origin/HEAD"
-)
-
-// fetchBase fetches the base branch of a round item into the clone. A base that the remote lacks gives an error that names it.
-func (w worktrees) fetchBase(ctx context.Context, project config.Project, clone, base, item string) error {
-	if err := w.fetchBranch(ctx, project, clone, base); err != nil {
-		return fmt.Errorf("fetch the base branch %q of round item %s. Push the base branch to the remote, then run the item again: %w", base, item, err)
-	}
-
-	return nil
-}
-
-// fetchBranch fetches branch from the address of the project into the push repository, which reads no setting of the clone config, and sets
-// refs/remotes/origin/<branch> of the clone to the tip that it fetched. The clone takes the objects from the push repository over the file transport
-// only, so no git call in the clone reaches the network. The caller holds the lock of the clone, which also covers the push repository.
-func (w worktrees) fetchBranch(ctx context.Context, project config.Project, clone, branch string) error {
-	remote, err := cloneSource(project.Project, w.forge)
-	if err != nil {
-		return err
-	}
-
-	ref := "refs/remotes/origin/" + branch
-
-	dir, tip, err := w.fetchRemote(ctx, project.Name, remote, branch, ref)
-	if err != nil {
-		return err
-	}
-
-	if err := w.run(ctx, clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", dir, ref); err != nil {
-		return err
-	}
-
-	return w.run(ctx, clone, "update-ref", ref, tip)
-}
-
-// fetchRemote fetches branch from remote onto ref of the push repository of the project, and returns the repository and the commit that ref then names.
-func (w worktrees) fetchRemote(ctx context.Context, project, remote, branch, ref string) (dir, tip string, err error) {
-	repo, err := w.openPush(ctx, project, remote)
-	if err != nil {
-		return "", "", err
-	}
-
-	if _, err := repo.run(ctx, "fetch", "-q", "--no-tags", "--no-write-fetch-head", remote, "+refs/heads/"+branch+":"+ref); err != nil {
-		return "", "", err
-	}
-
-	tip, err = repo.run(ctx, "rev-parse", "--verify", ref+"^{commit}")
-
-	return repo.dir, strings.TrimSpace(tip), err
-}
-
-// Heads returns the lines of git ls-remote --heads for the address of the project, which the engine reads from the project file or the forge. The call
-// runs in the push repository of the project, so no setting of the clone config reaches it. The caller holds the lock of the clone, as WithTree does.
-func (w worktrees) Heads(ctx context.Context, project string) (string, error) {
-	found, err := w.project(project)
-	if err != nil {
-		return "", err
-	}
-
-	remote, err := cloneSource(found.Project, w.forge)
-	if err != nil {
-		return "", err
-	}
-
-	repo, err := w.openPush(ctx, project, remote)
-	if err != nil {
-		return "", err
-	}
-
-	return repo.run(ctx, "ls-remote", "--heads", remote)
-}
-
-// BaseTip reads the commit that branch names at remote, the address of the project, with git ls-remote in the push repository. The runner is the one
-// that reach picks, so no setting of the clone config reaches the read, and a project with credentials reads as its writer.
-// The read holds no lock, so the gates of one project do not wait on each other for the latency of the source.
-func (w worktrees) BaseTip(ctx context.Context, project, remote, branch string) (string, error) {
-	repo, err := w.openPushLocked(ctx, project, remote)
-	if err != nil {
-		return "", err
-	}
-
-	listing, err := repo.run(ctx, "ls-remote", "--", remote, gitexec.TipRef(branch))
-	if err != nil {
-		return "", err
-	}
-
-	return gitexec.TipOf(listing, remote, branch)
-}
-
-// FetchCommit fetches the commit sha by its id from remote into the push repository, then copies it into the clone over the file transport, as
-// fetchBranch does. A source that speaks protocol version 2 serves any commit it holds by its id.
-func (w worktrees) FetchCommit(ctx context.Context, project, remote, sha string) error {
-	return w.inPush(ctx, project, remote, func(clone string, repo pushRepo) error {
-		if _, err := repo.run(ctx, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", remote, sha); err != nil {
-			return fmt.Errorf("a fetch by id needs a source that serves a commit by its id (git protocol version 2); if the base moved since the read, run again: %w", err)
-		}
-
-		if err := w.run(ctx, clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.dir, sha); err != nil {
-			return err
-		}
-
-		// A gate reads the commit in the lane of its item, so each lane takes it too.
-		return w.eachLane(clone, func(lane string) error {
-			return w.run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.dir, sha)
-		})
-	})
+	return "origin/" + base, clonesOf(w).FetchBranch(ctx, project, clone, base)
 }
 
 // inPush runs fn with the clone and the push repository of the project, under the lock of the clone.
@@ -736,7 +589,7 @@ type pushRepo struct {
 // push repository.
 func (w worktrees) openPush(ctx context.Context, project, remote string) (pushRepo, error) {
 	root, dir := pushRepository(w.repos, project)
-	repo := pushRepo{git: checkedPush{git: w.reach(project, dir, remote), dir: dir, check: w.pushCheck}, dir: dir}
+	repo := pushRepo{git: checkedPush{git: clonesOf(w).Reach(project, dir, remote), dir: dir, check: w.pushCheck}, dir: dir}
 
 	return repo, openPushRepository(ctx, repo.git, root, dir)
 }
@@ -745,13 +598,13 @@ func (w worktrees) openPush(ctx context.Context, project, remote string) (pushRe
 func (p pushRepo) run(ctx context.Context, args ...string) (string, error) {
 	out := p.git.Run(ctx, append([]string{"--git-dir=" + p.dir}, args...))
 
-	return out.Stdout, gitExit(args[0], p.dir, out)
+	return out.Stdout, worktree.GitExit(args[0], p.dir, out)
 }
 
 // holds checks that the clone has the commit that the worktree of a round item was first made at. A clone that was made again, or a commit that git pruned
 // after a push rewrote the base, gives an error that says so and how to go on.
 func (w worktrees) holds(ctx context.Context, project config.Project, clone, item, start string) error {
-	if err := w.run(ctx, clone, "cat-file", "-e", start+"^{commit}"); err != nil {
+	if err := clonesOf(w).Run(ctx, clone, "cat-file", "-e", start+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of project %s does not hold the commit %s that the worktree of item %s was made at, so the worktree cannot be made again. "+
 			"End the failed run first: beehest cancel %s. Start the item again: beehest run %s: %w", project.Name, start, item, item, item, err)
 	}
@@ -791,7 +644,7 @@ func (w worktrees) add(ctx context.Context, lane, dir, item, revision string) (s
 		return "", err
 	}
 
-	if err := w.run(ctx, lane, args...); err != nil {
+	if err := clonesOf(w).Run(ctx, lane, args...); err != nil {
 		return "", err
 	}
 
@@ -818,64 +671,31 @@ func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
 }
 
-// clone makes the clone of the repository of the project in dir, unless it is there. The clone comes from the source of the project, or else from its forge.
-func (w worktrees) clone(ctx context.Context, project config.Project, dir string) error {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
-	if err == nil {
-		return nil
+// clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
+func clonesOf(w worktrees) worktree.Clones {
+	return worktree.Clones{
+		Repos:   w.repos,
+		Local:   w.git,
+		Reach:   func(project, dir, remote string) proc.Runner { return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv}) },
+		Project: w.project,
+		Forge:   w.forge,
+		Hold:    cloneLock{repos: w.repos}.hold,
+		Open: func(ctx context.Context, project, remote string) (worktree.Push, error) {
+			repo, err := w.openPush(ctx, project, remote)
+
+			return worktree.Push{Dir: repo.dir, Run: repo.run}, err
+		},
+		OpenLocked: func(ctx context.Context, project, remote string) (worktree.Push, error) {
+			repo, err := w.openPushLocked(ctx, project, remote)
+
+			return worktree.Push{Dir: repo.dir, Run: repo.run}, err
+		},
+		InPush: func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
+			return w.inPush(ctx, project, remote, func(clone string, repo pushRepo) error { return fn(clone, worktree.Push{Dir: repo.dir, Run: repo.run}) })
+		},
+		SyncLanes: w.syncLanes,
+		EachLane:  w.eachLane,
 	}
-
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read the clone of project %s: %w", project.Name, err)
-	}
-
-	remote, err := cloneSource(project.Project, w.forge)
-	if err != nil {
-		return err
-	}
-
-	return gitExit("clone", w.repos, w.reach(project.Name, w.repos, remote).Run(ctx, []string{"clone", remote, dir}))
-}
-
-// reach returns the git runner for a call in dir that reaches the address remote of the project. Every call of the worktrees to a remote picks its runner
-// here, so the engine and the client both run it as the writer of a project that has credentials (see writers.git).
-func (w worktrees) reach(project, dir, remote string) proc.Runner { //nolint:ireturn // both runners are the interface of the worktrees
-	return w.roles.git(w.projects, project, dir, remote, w.remote, []string{noPromptEnv})
-}
-
-// cloneSource returns what git clones the repository of the project from: its source when the project sets one, else the clone URL of its forge.
-// A project with neither gets the error of the forge, which matches forge.ErrNoForge.
-func cloneSource(project model.Project, forges func(model.Project) (forge.Forge, error)) (string, error) {
-	if project.Source != "" {
-		return project.Source, nil
-	}
-
-	remote, err := forges(project)
-	if err != nil {
-		return "", err
-	}
-
-	return remote.CloneURL(), nil
-}
-
-// run runs git with args in dir and returns an error that carries what git printed when it fails.
-func (w worktrees) run(ctx context.Context, dir string, args ...string) error {
-	out := w.git(dir).Run(ctx, args)
-	return gitExit(args[0], dir, out)
-}
-
-// gitExit returns nil when git exited with code 0, and an error that carries what git printed when it did not.
-func gitExit(name, dir string, out model.CommandResult) error {
-	if out.ExitCode != 0 {
-		return fmt.Errorf("git %s in %s exited with code %d: %s", name, dir, out.ExitCode, strings.TrimSpace(out.Stderr))
-	}
-
-	return nil
-}
-
-// Git returns the runner of the engine for git in a clone or a worktree, pinned to the repository that the records of the clones name.
-func (w worktrees) Git(dir string) proc.Runner { //nolint:ireturn // the trees contract of the engine returns the interface
-	return w.git(dir)
 }
 
 // finderOf returns the finder of the worktrees of w. Its lock is the clone lock of w.
