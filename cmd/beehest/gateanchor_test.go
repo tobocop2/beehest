@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -83,7 +84,7 @@ func newAnchorRig(t *testing.T) *anchorRig {
 
 	rig.gate = projectGate{
 		projects: projects,
-		programs: programs{trees: treeAt("/tree"), local: local},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: local},
 		tip: func(_ context.Context, _, remote, branch string) (string, error) {
 			rig.tips = append(rig.tips, remote+" "+branch)
 

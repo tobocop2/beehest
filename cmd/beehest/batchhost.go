@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -27,7 +28,7 @@ func batchIdentity() []string {
 // batchHost serves merge: git in the worktree of the item, the base tip on the forge, and the intent of a member merge.
 type batchHost struct {
 	pulls    pulls
-	programs programs
+	programs program.Programs
 	base     baseFetcher
 }
 
@@ -49,7 +50,7 @@ func (s signed) Run(ctx context.Context, args []string) model.CommandResult {
 // folder returns the worktree of the item. An item with no worktree is an error: git with no folder runs in the folder of the beehest process,
 // which is the checkout of the owner.
 func (h batchHost) folder(ctx context.Context, project, item string) (string, error) {
-	dir, err := h.programs.trees.Path(ctx, project, item)
+	dir, err := h.programs.Trees.Path(ctx, project, item)
 	if err != nil {
 		return "", fmt.Errorf("find the folder of item %s: %w", item, err)
 	}
@@ -68,12 +69,12 @@ func (h batchHost) Git(ctx context.Context, project, item string) (landing.GitCL
 		return landing.GitCLI{}, err
 	}
 
-	return landing.GitCLI{Exec: signed{run: h.programs.local(project, "git", dir, batchGitTimeout).Run}}, nil
+	return landing.GitCLI{Exec: signed{run: h.programs.Local(project, "git", dir, batchGitTimeout).Run}}, nil
 }
 
 // tree reads the tree id of a commit in dir of the project.
 func (h batchHost) tree(ctx context.Context, project, dir, commit string) (string, error) {
-	return h.programs.git(ctx, project, dir, batchGitTimeout, "git rev-parse of "+commit, "rev-parse", commit+"^{tree}")
+	return h.programs.Git(ctx, project, dir, batchGitTimeout, "git rev-parse of "+commit, "rev-parse", commit+"^{tree}")
 }
 
 // Tip reads the tip of the base on the forge, fetches the branches of the remote into the clone, and returns the tip with its tree id.

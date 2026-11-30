@@ -79,7 +79,7 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	require.True(t, ok)
 	trees := engine.worktrees
 
-	commands, ok := deps.Commands.(programs)
+	gates, ok := deps.Gate.(projectGate)
 	require.True(t, ok)
 
 	held, done := make(chan struct{}), make(chan struct{})
@@ -99,7 +99,7 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	bounded, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 
-	err := commands.sandbox.clones.of("p")(bounded, func() error { return nil })
+	err := gates.sandbox.clones.of("p")(bounded, func() error { return nil })
 
 	close(done)
 	require.NoError(t, <-finished)

@@ -285,7 +285,10 @@ var rules = map[string]rule{
 	"internal/store.ClaimRows.HeldRows":           {NotHeld: inAdapter},
 	"internal/store.ClaimRows.Reclaim":            {NotHeld: inAdapter},
 	"cmd/beehest.treeFinder.Path":                 {NotHeld: inAdapter},
-	"cmd/beehest.programTrees.Ensure":             {Exempt: doesWork},
+	"internal/host/program.Trees.Ensure":          {Exempt: doesWork},
+	"internal/host/program.Trees.Path":            {Proof: "TestRun_RefuseAnEmptyProgramAndAFailedTreeLookup", Needle: "treeFails"},
+	"internal/host/program.HostJobRunner.Submit":  {Exempt: doesWork},
+	"internal/host/program.HostJobRunner.Await":   {Exempt: doesWork},
 	"cmd/beehest.loginReader.Login":               {NotHeld: noEngine},
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
@@ -96,7 +97,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
 	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
-	runs := programs{local: localRunner(projects, gitexec.NewRepositories(trees.repos))}
+	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))}
 
 	ran := plantedFsmonitor(t)
 
@@ -118,7 +119,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.NoError(t, err)
 		}},
 		{"read the status", func() {
-			_, err := runs.git(t.Context(), "p", tree, time.Minute, "git status", "status", "--porcelain")
+			_, err := runs.Git(t.Context(), "p", tree, time.Minute, "git status", "status", "--porcelain")
 			require.NoError(t, err)
 		}},
 		{"commit", func() {
