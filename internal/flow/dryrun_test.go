@@ -22,11 +22,13 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/landing"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
-// dryRoundFile is the file of the example as it is. A dry run of it runs the round, which ends at the read of the queue.
+// dryRoundFile is the file of the example as it is. A dry run of it runs the round over the empty dry queue.
 var dryRoundFile = filepath.Join("..", "..", "examples", "remediation", "workflow.star")
 
 // dryPipeline starts a dry run at the entry pipeline of the example, so that it walks the gate, the review and the fix round of one item.
@@ -1038,4 +1040,96 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 
 	require.ErrorContains(t, err, "runner oc of step implement has no line that loads a skill before the first turn", out.String())
 	assert.NotContains(t, out.String(), "agent:", "no agent step ran")
+}
+
+func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	items, err := dryQueue{}.ItemList(ctx, "p", "")
+	require.NoError(t, err)
+	assert.Empty(t, items)
+
+	pulls, err := dryQueue{}.OpenPulls(ctx, "p", "main")
+	require.NoError(t, err)
+	assert.Empty(t, pulls)
+
+	state, err := dryQueue{}.PullState(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.Equal(t, "OPEN", state)
+
+	issue, found, err := dryQueue{}.IssueState(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "OPEN", issue)
+
+	closing, err := dryQueue{}.PullClosing(ctx, "p", 3)
+	require.NoError(t, err)
+	assert.Empty(t, closing)
+
+	started, chosen, err := dryHosts{}.Up(ctx, "p", "c", nil)
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.Equal(t, "c", chosen)
+
+	sized, err := dryHosts{}.Sized("p", "c")
+	require.NoError(t, err)
+	assert.False(t, sized)
+
+	deferred, chosen, err := dryHosts{}.Defer(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.False(t, deferred)
+	assert.Equal(t, "c", chosen)
+
+	require.NoError(t, dryHosts{}.Teardown(ctx, "p", "c"))
+
+	proof, err := dryHosts{}.LostProof(ctx, "p", "c", "j")
+	require.NoError(t, err)
+	assert.Empty(t, proof.Kind)
+	assert.Equal(t, noHostReader, proof.Note)
+
+	ready, err := dryHosts{}.Ready(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.True(t, ready)
+
+	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
+
+	merged, err := dryMerger{}.Merge(ctx, "p", "1", "h", MergeSettings{})
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, merged.Stop)
+
+	polled, err := dryMerger{}.Poll(ctx, "p", "1", "h", MergeSettings{}, true)
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, polled.Stop)
+
+	require.NoError(t, dryMerger{}.Disarm(ctx, "p", "1", "h", MergeSettings{}))
+
+	batch := dryBatch{tree: t.TempDir(), head: "h"}
+
+	proved, err := batch.Prove(ctx, "p", "main", landing.Tip{}, landing.Tip{}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, proved)
+
+	tip, err := batch.Tip(ctx, "p", "1", "main")
+	require.NoError(t, err)
+	assert.Equal(t, landing.Tip{Commit: "h", Tree: dryTree}, tip)
+
+	intent, err := batch.Intent(ctx, "p", "1", "o/r", "main", "tree", time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, "OPEN", intent.State)
+
+	standing, err := batch.Pull(ctx, "p", "1", "o/r", "")
+	require.NoError(t, err)
+	assert.Equal(t, "h", standing.Head)
+
+	require.NoError(t, batch.SetDraft(ctx, "p", "1", "o/r", true))
+
+	skipped, err := batch.Post(ctx, "p", "1", "o/r", nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, skipped)
+
+	git, err := batch.Git(ctx, "p", "1")
+	require.NoError(t, err)
+	assert.NotNil(t, git.Exec)
 }
