@@ -226,12 +226,21 @@ func TestCalls_AStepFinishWithNoCostFieldIsNotPriced(t *testing.T) {
 	assert.True(t, seen.Result)
 }
 
+func TestCalls_AStepFinishKeepsTheCacheWriteApartAndReportsNoRunTotal(t *testing.T) {
+	t.Parallel()
+
+	seen := opencode.New().Calls(`{"type":"step_finish","sessionID":"s","part":{"reason":"stop","tokens":{"input":100,"output":20,"reasoning":3,"cache":{"read":7,"write":5}}}}`)
+
+	assert.Equal(t, int64(5), seen.Usage.CacheWrite)
+	assert.Zero(t, seen.Total, "the tap sums the usage of each step, so a total would count twice")
+}
+
 func TestCalls_AStepFinishCountsTheCachedAndTheReasoningTokensInInputAndOutput(t *testing.T) {
 	t.Parallel()
 
 	seen := opencode.New().Calls(`{"type":"step_finish","sessionID":"s","part":{"reason":"stop","tokens":{"input":100,"output":20,"reasoning":3,"cache":{"read":7,"write":5}}}}`)
 
-	assert.Equal(t, agent.Tokens{Input: 112, CachedInput: 7, Output: 23, Reasoning: 3}, seen.Usage)
+	assert.Equal(t, agent.Tokens{Input: 112, CachedInput: 7, CacheWrite: 5, Output: 23, Reasoning: 3}, seen.Usage)
 }
 
 func TestCalls_AZeroCostIsPricedAndSpendsNothing(t *testing.T) {

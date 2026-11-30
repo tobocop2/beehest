@@ -53,7 +53,7 @@ The Change column says how the pair differs from the contract that the five piec
 <!-- contract:target -->
 | Builtin | Keyword | Change | Use |
 |---|---|---|---|
-| `agent` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `-` | #455: the result has the token counts `input_tokens`, `output_tokens`, `cache_read_tokens` and `cache_write_tokens` | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `edits` | #497: also picks the review queue | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |

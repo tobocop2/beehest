@@ -13,7 +13,7 @@ func TestCheck_ReportsAFieldThatTheResultOfABuiltinDoesNotHave(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct{ name, call, want string }{
-		{"agent", `agent("p", "m")`, "3:11 haed is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, rewrote, committed, skills, commit_subject, commit_body."},
+		{"agent", `agent("p", "m")`, "3:11 haed is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, rewrote, committed, skills, commit_subject, commit_body."},
 		{"merge", `merge(name = "n", members = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of merge. It has: merged, rejected, deferred, rest, moved, reason, tip."},
 		{"hand_off", `hand_off(name = "n", prs = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of hand_off. It has: merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss, host_losses."},
 		{"command", `command(["a"])`, "3:11 haed is not a field of the result of command. It has: stdout, stderr, rc, attempts, error."},
@@ -82,7 +82,7 @@ func TestCheck_AnAgentWithLiteralOutputsHasThemAsFields(t *testing.T) {
 	got := checkText(t, "def main(item):\n    out = agent(\"p\", \"m\", outputs = [\"verdict\"])\n    command([out.verdikt])\n    command([out.verdict])\n")
 
 	require.Len(t, got, 1)
-	assert.Contains(t, got[0], "3:18 verdikt is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, rewrote, committed, skills, commit_subject, commit_body, verdict.")
+	assert.Contains(t, got[0], "3:18 verdikt is not a field of the result of agent. It has: text, session, transcript, head_sha, violations, stop, cost_usd, cost_estimated, cost_unknown, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, rewrote, committed, skills, commit_subject, commit_body, verdict.")
 }
 
 func TestCheck_AnAgentWhoseOutputsAreNotLiteralHasItsOwnFieldsLeftToTheRun(t *testing.T) {

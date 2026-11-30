@@ -60,7 +60,7 @@ func (Adapter) Calls(line string) agent.Seen {
 	limit, denied := refusalOf(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Total: totalOf(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
 		Limit: limit, Denied: denied, Said: saidOf(value),
 	}
@@ -277,6 +277,30 @@ func costOf(value any) float64 {
 	}
 
 	return cost
+}
+
+// totalOf returns the tokens of the whole run that a result line reports in its usage, or zero for any other line. Input holds the cache read and the cache write too.
+// A count that is missing, is no number or is negative reads as 0. The assistant lines repeat the usage of their message, so no other line is read.
+func totalOf(value any) agent.Tokens {
+	if lineType(value) != resultType {
+		return agent.Tokens{}
+	}
+
+	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	usage := object(line, "usage")
+	read, written := countOf(usage, "cache_read_input_tokens"), countOf(usage, "cache_creation_input_tokens")
+
+	return agent.Tokens{Input: countOf(usage, "input_tokens") + read + written, CachedInput: read, CacheWrite: written, Output: countOf(usage, "output_tokens")}
+}
+
+// countOf returns the token count at field, or 0 for a count that is missing, is no number or is negative.
+func countOf(usage map[string]any, field string) int64 {
+	count, _ := usage[field].(float64) //nolint:errcheck // a missing or ill-typed count reads as 0
+	if !(count > 0) || count >= math.MaxInt64 { // the negated form also refuses NaN
+		return 0
+	}
+
+	return int64(count)
 }
 
 // contextOf returns the tokens in the context of the main agent after the turn of an assistant line: input_tokens, cache_read_input_tokens and

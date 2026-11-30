@@ -30,7 +30,7 @@ func TestLimit_NameNamesTheKindAndTheWindowOnlyWhenTheCLIGivesOne(t *testing.T) 
 func TestTokens_AddSumsEveryCount(t *testing.T) {
 	t.Parallel()
 
-	got := agent.Tokens{Input: 1, CachedInput: 2, Output: 3, Reasoning: 4}.Add(agent.Tokens{Input: 10, CachedInput: 20, Output: 30, Reasoning: 40})
+	got := agent.Tokens{Input: 1, CachedInput: 2, CacheWrite: 5, Output: 3, Reasoning: 4}.Add(agent.Tokens{Input: 10, CachedInput: 20, CacheWrite: 50, Output: 30, Reasoning: 40})
 
-	assert.Equal(t, agent.Tokens{Input: 11, CachedInput: 22, Output: 33, Reasoning: 44}, got)
+	assert.Equal(t, agent.Tokens{Input: 11, CachedInput: 22, CacheWrite: 55, Output: 33, Reasoning: 44}, got)
 }

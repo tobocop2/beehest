@@ -196,11 +196,12 @@ func toolSeen(p part) agent.Seen {
 	return seen
 }
 
-// usageOf returns the tokens of a step. Input holds the cached tokens too, and Output the reasoning tokens.
+// usageOf returns the tokens of a step. Input holds the cached tokens too (the cache write included), and Output the reasoning tokens.
 func usageOf(t tokens) agent.Tokens {
 	return agent.Tokens{
 		Input:       t.Input + t.Cache.Read + t.Cache.Write,
 		CachedInput: t.Cache.Read,
+		CacheWrite:  t.Cache.Write,
 		Output:      t.Output + t.Reasoning,
 		Reasoning:   t.Reasoning,
 	}

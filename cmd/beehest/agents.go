@@ -765,8 +765,10 @@ type sessionTap struct {
 	denied string
 	// cost is the total cost in dollars of the last result line that reported one.
 	cost float64
-	// usage is the sum of the tokens that the lines reported.
-	usage  agent.Tokens
+	// usage is the sum of the tokens that the lines reported, which the price estimate reads.
+	usage agent.Tokens
+	// total is the tokens of the whole run, from the last line that reported them. The price estimate never reads it.
+	total  agent.Tokens
 	prices agent.Prices
 	// named receives each new session id at the line that holds it, or is nil.
 	named func(session string)
@@ -899,6 +901,10 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 func (t *sessionTap) addCost(seen agent.Seen) {
 	t.cost = cmp.Or(seen.Cost, t.cost)
 	t.usage = t.usage.Add(seen.Usage)
+
+	if seen.Total != (agent.Tokens{}) {
+		t.total = seen.Total
+	}
 }
 
 // shellCalls returns the command of each shell call that ran. A call that the CLI refused before it ran is left out.
@@ -963,6 +969,11 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	return t.pricedRun(modelName, streamed).WithTokens(t.usage.Add(t.total))
+}
+
+// pricedRun returns the cost of the run with its marks and no token count. The caller holds the lock.
+func (t *sessionTap) pricedRun(modelName string, streamed float64) agent.Spend {
 	switch dollars, estimated := t.prices.Estimate(modelName, t.usage); {
 	case t.cost > 0:
 		return agent.Spend{Cost: t.cost}

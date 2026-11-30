@@ -236,7 +236,16 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 | The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model in the table `internal/agent/prices.json`. `cost_estimated` is true. |
 | The model is not in the price table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
-The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
+The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost, and the four token counts travel with it. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
+
+Every agent call also returns the four token counts of the run: `input_tokens`, `output_tokens`, `cache_read_tokens` and `cache_write_tokens`. The counts do not overlap. `input_tokens` is the input that no cache served. `cache_read_tokens` and `cache_write_tokens` are the cached input. `output_tokens` is every output token, thinking and reasoning included. A run that reports no tokens records 0 for each count.
+
+| CLI | Source of the counts |
+|---|---|
+| `claude` | The `usage` of the result line, read once. The assistant lines repeat the usage of their message, so no sum of them is made. A run with no result line records 0. |
+| `opencode` | The sum of the `tokens` of each `step_finish` line. The cache write is kept apart from the input. |
+
+The counts never change `cost_usd` or its marks: a result line with a cost of 0 and tokens is a cost of 0, not an unknown cost. The step lines, the cost record of a failed run and the sums of a run and of a day carry the counts, and a record from an older version reads as 0 tokens. The ledger and the text line of the status hold no counts.
 
 When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
 
@@ -781,7 +790,7 @@ Every value is read from the step records, the events and the options of the cli
 
 `beehest status <run id> --json` carries the same figures as these fields:
 
-- `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`)
+- `spent` (`cost_usd`, `cost_estimated`, `cost_unknown`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`)
 - `cap_usd`
 - `cap_stop` and `limit_wait`, while a cap or a provider limit holds a step
 - `now`

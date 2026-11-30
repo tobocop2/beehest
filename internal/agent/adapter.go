@@ -160,17 +160,18 @@ type Launch struct {
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
-// CachedInput and Reasoning say how much of Input and Output they are.
+// CachedInput, CacheWrite and Reasoning say how much of Input and Output they are: CachedInput is the cache read, CacheWrite the tokens written to the cache.
 type Tokens struct {
 	Input       int64
 	CachedInput int64
+	CacheWrite  int64
 	Output      int64
 	Reasoning   int64
 }
 
 // Add returns the sum of two counts.
 func (t Tokens) Add(o Tokens) Tokens {
-	return Tokens{t.Input + o.Input, t.CachedInput + o.CachedInput, t.Output + o.Output, t.Reasoning + o.Reasoning}
+	return Tokens{t.Input + o.Input, t.CachedInput + o.CachedInput, t.CacheWrite + o.CacheWrite, t.Output + o.Output, t.Reasoning + o.Reasoning}
 }
 
 // Call is one shell call: the id that the CLI gave the call, and its command. The id is empty when the line has none.
@@ -205,6 +206,9 @@ type Denial struct {
 // A line with Spent above 0 counts as priced without it. A capped run of a profile with StreamsCost ends as a budget cap only when no line was priced.
 // A CLI that reports a run total in Cost does not also set Spent for the same dollars.
 // Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines.
+// The price estimate reads Usage.
+// Total is the tokens that the line reports for the whole run, or zero when it reports none; the caller keeps the last Total that is not zero. The price
+// estimate never reads it, so a run that reports its tokens in Total keeps the cost that the CLI reported.
 // Limit is the provider limit that the line reports as the reason the CLI refused more work, or nil when it reports none. A line that only warns that
 // a limit is near reports none.
 // Denied is the reason why the provider refused more work in a way that no wait cures, such as usage credits that the account does not have or a pause of
@@ -216,6 +220,7 @@ type Seen struct {
 	Cost      float64
 	Spent     float64
 	Usage     Tokens
+	Total     Tokens
 	Context   int64
 	Stop      Stop
 	Failed    string

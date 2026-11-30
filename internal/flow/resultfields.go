@@ -3,6 +3,7 @@ package flow
 import (
 	"cmp"
 	"encoding/json"
+	"math"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/landing"
@@ -176,6 +177,7 @@ func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"reco
 // cost_usd is the total cost in dollars that the agent CLI reported for the run, or 0 when it reported none.
 // cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, and false when the agent CLI reported the cost.
 // cost_unknown is true when the run used tokens of a model that has no price, so cost_usd holds no dollars for it.
+// input_tokens, output_tokens, cache_read_tokens and cache_write_tokens are the token counts that the agent CLI reported for the run, or 0 when it reported none.
 // rewrote is true when the commit the run started on is not in the history of the commit it ended on.
 // skills lists the skills that the agent called, in the order of the calls. It is an empty list, never null, for a run that called none.
 // committed is true when the commit the run ended on is not the commit it started on.
@@ -199,9 +201,31 @@ const (
 	unknownField   = "cost_unknown"
 )
 
-// spendOutputs are the outputs that hold a cost: the dollars and both marks.
+// The outputs of an agent call that hold its token counts.
+const (
+	inputTokensField      = "input_tokens"
+	outputTokensField     = "output_tokens"
+	cacheReadTokensField  = "cache_read_tokens"
+	cacheWriteTokensField = "cache_write_tokens"
+)
+
+// spendOutputs are the outputs that hold a cost and the token counts: the dollars, both marks and the four counts.
 func spendOutputs(spend agent.Spend) map[string]any {
-	return map[string]any{costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown}
+	return map[string]any{
+		costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown,
+		inputTokensField: spend.InputTokens, outputTokensField: spend.OutputTokens,
+		cacheReadTokensField: spend.CacheReadTokens, cacheWriteTokensField: spend.CacheWriteTokens,
+	}
+}
+
+// tokensOf reads the token count at field. A count that is missing, is no number or is negative reads as 0: a count feeds no cap, so it never marks the cost.
+func tokensOf(outputs map[string]any, field string) int64 {
+	count, readable := costOf(outputs[field]) // costOf reads a number of either form
+	if !readable || !(count > 0) || count >= math.MaxInt64 { // the negated form also refuses NaN
+		return 0
+	}
+
+	return int64(count)
 }
 
 // spendOf reads the cost that the outputs of an agent call hold. A cost that is missing reads as no cost and no mark, as a run that cost nothing does.
@@ -223,7 +247,11 @@ func spendOf(outputs map[string]any) agent.Spend {
 
 	estimated, _ := outputs[estimatedField].(bool) //nolint:errcheck // a missing mark reads as false
 
-	return agent.Spend{Cost: cost, Estimated: estimated, Unknown: unknown || unreadable, Unreadable: unreadable}
+	return agent.Spend{
+		Cost: cost, Estimated: estimated, Unknown: unknown || unreadable, Unreadable: unreadable,
+		InputTokens: tokensOf(outputs, inputTokensField), OutputTokens: tokensOf(outputs, outputTokensField),
+		CacheReadTokens: tokensOf(outputs, cacheReadTokensField), CacheWriteTokens: tokensOf(outputs, cacheWriteTokensField),
+	}
 }
 
 // recordedSpend reads the cost of the recorded output of an agent step through spendOf, the reader of the run cap. An output that is not text, or is not
@@ -264,7 +292,7 @@ func costOf(v any) (float64, bool) {
 // floatBits is the bit size of a dollar amount.
 const floatBits = 64
 
-// agentFields are the fields that every agent call returns, as the view of a run reads them, except the cost, which only spendOf reads.
+// agentFields are the fields that every agent call returns, as the view of a run reads them, except the cost and the token counts, which only spendOf reads.
 // A test decodes agentOutputs into it. The output verdict is declared by the call, so a reader takes it by its name.
 type agentFields struct {
 	Text       string `json:"text"`
