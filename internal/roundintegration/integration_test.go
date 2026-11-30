@@ -334,6 +334,18 @@ func TestRun_AFullListOfMergedPullRequestsIsARefusalAndWritesNothing(t *testing.
 	assert.Empty(t, w.bodies)
 }
 
+func TestRun_AFailedListOfMergedPullRequestsBeforeANewPullRequestOpensNothing(t *testing.T) {
+	t.Parallel()
+
+	w := &world{failMerged: errForge}
+
+	_, err := roundintegration.Run(t.Context(), w, request())
+
+	require.ErrorIs(t, err, errForge)
+	assert.Empty(t, w.created, "no pull request is opened when the list of merged pull requests is not known")
+	assert.Len(t, w.compared, 1, "the branch held commits, so the failure came from the merged list")
+}
+
 func TestRun_AFailedCallIsAnErrorAndWritesNothing(t *testing.T) {
 	t.Parallel()
 
