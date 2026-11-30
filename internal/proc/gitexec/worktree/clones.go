@@ -30,21 +30,20 @@ type Push struct {
 // Clones runs git in the clones of the projects under Repos, and fetches from the remote of a project into them.
 // Local returns the runner of git for a folder, with the file transport only. Reach returns the runner of a call in a folder that reaches the address of a remote.
 // Project returns the config of a named project. Forge builds the forge of a project, which names the clone URL.
-// Hold runs a function while it holds the lock of the clone of a project. Open makes the push repository of a project, and the caller holds the lock.
-// OpenLocked makes it under the lock and gives the lock back. InPush runs a function with the clone and the push repository, under the lock.
+// Hold runs a function while it holds the lock of the clone of a project. PushCheck checks the config of the push repository before each call that reaches a
+// remote; nil means the allow list. Open makes the push repository of a project, and the caller holds the lock. OpenLocked makes it under the lock and gives the
+// lock back. InPush runs a function with the clone and the push repository, under the lock.
 // SyncLanes copies the branches of a clone into each lane of it. EachLane runs a function for each lane of a clone.
 type Clones struct {
-	Repos      string
-	Local      func(dir string) proc.Runner
-	Reach      func(project, dir, remote string) proc.Runner
-	Project    func(name string) (config.Project, error)
-	Forge      func(model.Project) (forge.Forge, error)
-	Hold       func(ctx context.Context, project string, fn func(clone string) error) error
-	Open       func(ctx context.Context, project, remote string) (Push, error)
-	OpenLocked func(ctx context.Context, project, remote string) (Push, error)
-	InPush     func(ctx context.Context, project, remote string, fn func(clone string, repo Push) error) error
-	SyncLanes  func(ctx context.Context, clone string) error
-	EachLane   func(clone string, fn func(lane string) error) error
+	Repos     string
+	Local     func(dir string) proc.Runner
+	Reach     func(project, dir, remote string) proc.Runner
+	Project   func(name string) (config.Project, error)
+	Forge     func(model.Project) (forge.Forge, error)
+	Hold      func(ctx context.Context, project string, fn func(clone string) error) error
+	PushCheck func(ctx context.Context, dir string) error
+	SyncLanes func(ctx context.Context, clone string) error
+	EachLane  func(clone string, fn func(lane string) error) error
 }
 
 // Fetch fetches every branch of the remote of the project onto refs/remotes/origin of its clone, and the tags that point into them, as git fetch

@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // repositoryProject returns the project p with a source, so the engine keeps a clone of it and pins its git calls to the records of the clones.
@@ -34,20 +35,6 @@ func ownerGlobal(t *testing.T, text string) {
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 }
 
-func TestProjectGit_AProjectWithARepositoryRefusesAFolderNoCloneKnowsAndAPlainProjectRunsThere(t *testing.T) {
-	t.Parallel()
-
-	dir := repoWithCommit(t)
-	found := gitexec.NewRepositories(t.TempDir())
-
-	pinned := gitOf(repositoryProject(), "p", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
-	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone or its worktree")
-
-	plain := gitOf(plainProject(), "p", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
-	require.Zero(t, plain.ExitCode, plain.Stderr)
-	assert.NotEmpty(t, plain.Stdout)
-}
-
 func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKnows(t *testing.T) {
 	t.Parallel()
 
@@ -55,7 +42,7 @@ func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKno
 	found := gitexec.NewRepositories(t.TempDir())
 
 	for name, projects := range map[string]map[string]config.Project{"no config": nil, "another project": plainProject()} {
-		got := gitOf(projects, "ghost", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
+		got := worktree.GitOf(repositoryOf(projects), "ghost", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 		require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "%s: a project the config does not hold counts as one with a repository", name)
 	}
 
@@ -102,22 +89,6 @@ func TestProjectGit_TheCopyOfAPlainGitFolderNamesItsRecordAndTheCommonFolder(t *
 	require.Zero(t, code)
 	assert.Contains(t, fake.plan.Read, filepath.Join(dir, ".git"), "the gate in the copy reads the objects of the folder, as git reads them")
 	assert.NoDirExists(t, filepath.Join(dir, ".git", "worktrees", "work"), "the record of the copy goes when the gate ends")
-}
-
-func TestProjectGit_ACopyRecordThatGitCannotReadIsAnError(t *testing.T) {
-	t.Parallel()
-
-	_, err := gitOf(plainProject(), "p", gitexec.NewRepositories(t.TempDir())).copyRecord(t.Context(), t.TempDir())
-
-	require.ErrorContains(t, err, "git rev-parse in")
-}
-
-func TestProjectGit_ACopyRecordOfOneLineIsAnError(t *testing.T) { //nolint:paralleltest // t.Setenv puts the fake git on the path
-	putGitOnPath(t, "#!/bin/sh\necho /one/line\n")
-
-	_, err := gitOf(plainProject(), "p", gitexec.NewRepositories(t.TempDir())).copyRecord(t.Context(), t.TempDir())
-
-	require.ErrorContains(t, err, "not a git dir and a common dir")
 }
 
 func TestSandboxPlan_AStepOfAPlainProjectCarriesTheOwnerGlobalIdentity(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process

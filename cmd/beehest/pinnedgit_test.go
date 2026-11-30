@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -141,7 +142,7 @@ func TestGateSandbox_APlanForARefusedCloneRunsNoGate(t *testing.T) {
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo)
 
-	git := gitOf(box.projects, "p", gitexec.NewRepositories(box.clones.repos))
+	git := worktree.GitOf(repositoryOf(box.projects), "p", gitexec.NewRepositories(box.clones.repos))
 	plan, note := box.plan(t.Context(), box.projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
 
 	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")
