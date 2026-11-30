@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge17.land16.gate8.host1.round9", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge17.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent17.tracker6.forge17.land16.gate8.host1.round9", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent17.tracker6.forge17.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
@@ -97,10 +97,11 @@ func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
 		"and a write with no read_back records the step <name>/begin before its program, and the host job of a command call is the step command:job, at core22")
 }
 
-func TestStepModules_TheAgentModuleIsAtVersionSixteen(t *testing.T) {
+func TestStepModules_TheAgentModuleIsAtVersionSeventeen(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent16", "the cost of a failed agent run comes from the record of the failed phase at agent16, and the cost event of agent15 is gone")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent17", "the cost of a failed agent run comes from the record of the failed phase at agent16, and the cost event of agent15 is gone, "+
+		"and the result of an agent call holds the four token counts at agent17")
 }
 
 func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {

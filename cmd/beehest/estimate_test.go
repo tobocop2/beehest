@@ -235,7 +235,7 @@ func TestSessionTap_TheTokensOfTheRunTotalAreRecordedAndNeverMakeTheCostAnEstima
 	}{
 		{"a reported cost of 0", "total=100,7\ncost=0\n", agent.Spend{}},
 		{"no cost field", "total=100,7\n", agent.Spend{}},
-		{"a reported cost", "total=100,7\ncost=0.5\n", agent.Spend{Cost: 0.5}},
+		{"a reported cost", "total=100,7\ncost=3\n", agent.Spend{Cost: 3}},
 	} {
 		tap := tapWithPrices(t)
 
