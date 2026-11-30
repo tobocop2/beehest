@@ -296,7 +296,9 @@ func totalOf(value any) agent.Tokens {
 // countOf returns the token count at field, or 0 for a count that is missing, is no number or is negative.
 func countOf(usage map[string]any, field string) int64 {
 	count, _ := usage[field].(float64) //nolint:errcheck // a missing or ill-typed count reads as 0
-	if !(count > 0) || count >= math.MaxInt64 { // the negated form also refuses NaN
+
+	// The negated form also refuses NaN.
+	if !(count > 0) || count >= math.MaxInt64 {
 		return 0
 	}
 

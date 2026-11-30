@@ -203,25 +203,28 @@ const (
 
 // The outputs of an agent call that hold its token counts.
 const (
-	inputTokensField      = "input_tokens"
-	outputTokensField     = "output_tokens"
-	cacheReadTokensField  = "cache_read_tokens"
-	cacheWriteTokensField = "cache_write_tokens"
+	inputCountField      = "input_tokens"
+	outputCountField     = "output_tokens"
+	cacheReadCountField  = "cache_read_tokens"
+	cacheWriteCountField = "cache_write_tokens"
 )
 
 // spendOutputs are the outputs that hold a cost and the token counts: the dollars, both marks and the four counts.
 func spendOutputs(spend agent.Spend) map[string]any {
 	return map[string]any{
 		costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown,
-		inputTokensField: spend.InputTokens, outputTokensField: spend.OutputTokens,
-		cacheReadTokensField: spend.CacheReadTokens, cacheWriteTokensField: spend.CacheWriteTokens,
+		inputCountField: spend.InputTokens, outputCountField: spend.OutputTokens,
+		cacheReadCountField: spend.CacheReadTokens, cacheWriteCountField: spend.CacheWriteTokens,
 	}
 }
 
 // tokensOf reads the token count at field. A count that is missing, is no number or is negative reads as 0: a count feeds no cap, so it never marks the cost.
 func tokensOf(outputs map[string]any, field string) int64 {
-	count, readable := costOf(outputs[field]) // costOf reads a number of either form
-	if !readable || !(count > 0) || count >= math.MaxInt64 { // the negated form also refuses NaN
+	// costOf reads a number of either form.
+	count, readable := costOf(outputs[field])
+
+	// The negated form also refuses NaN.
+	if !readable || !(count > 0) || count >= math.MaxInt64 {
 		return 0
 	}
 
@@ -249,8 +252,8 @@ func spendOf(outputs map[string]any) agent.Spend {
 
 	return agent.Spend{
 		Cost: cost, Estimated: estimated, Unknown: unknown || unreadable, Unreadable: unreadable,
-		InputTokens: tokensOf(outputs, inputTokensField), OutputTokens: tokensOf(outputs, outputTokensField),
-		CacheReadTokens: tokensOf(outputs, cacheReadTokensField), CacheWriteTokens: tokensOf(outputs, cacheWriteTokensField),
+		InputTokens: tokensOf(outputs, inputCountField), OutputTokens: tokensOf(outputs, outputCountField),
+		CacheReadTokens: tokensOf(outputs, cacheReadCountField), CacheWriteTokens: tokensOf(outputs, cacheWriteCountField),
 	}
 }
 

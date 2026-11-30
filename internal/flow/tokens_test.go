@@ -15,18 +15,18 @@ var countedSpend = agent.Spend{Cost: 1.25, InputTokens: 11, OutputTokens: 22, Ca
 func TestSpendOutputs_AlwaysHoldTheFourTokenCountsAsTheyHoldTheCost(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, int64(11), spendOutputs(countedSpend)[inputTokensField])
-	assert.Equal(t, int64(22), spendOutputs(countedSpend)[outputTokensField])
-	assert.Equal(t, int64(33), spendOutputs(countedSpend)[cacheReadTokensField])
-	assert.Equal(t, int64(44), spendOutputs(countedSpend)[cacheWriteTokensField])
+	assert.Equal(t, int64(11), spendOutputs(countedSpend)[inputCountField])
+	assert.Equal(t, int64(22), spendOutputs(countedSpend)[outputCountField])
+	assert.Equal(t, int64(33), spendOutputs(countedSpend)[cacheReadCountField])
+	assert.Equal(t, int64(44), spendOutputs(countedSpend)[cacheWriteCountField])
 
 	empty := spendOutputs(agent.Spend{})
-	for _, key := range []string{inputTokensField, outputTokensField, cacheReadTokensField, cacheWriteTokensField} {
+	for _, key := range []string{inputCountField, outputCountField, cacheReadCountField, cacheWriteCountField} {
 		assert.Equal(t, int64(0), empty[key], key+" of a run with no tokens")
 	}
 
 	all := agentOutputs("t", "s", "tr", "h", "", "", countedSpend, false, false, nil)
-	assert.Equal(t, int64(44), all[cacheWriteTokensField], "the outputs of the whole call hold the counts")
+	assert.Equal(t, int64(44), all[cacheWriteCountField], "the outputs of the whole call hold the counts")
 }
 
 func TestSpendOf_ReadsTheCountsOfARecordAndAnOlderRecordReadsAsNoTokens(t *testing.T) {
@@ -52,7 +52,7 @@ func TestSpendOf_ACountThatIsNoNumberOrIsNegativeReadsAsZeroAndLeavesTheCostMark
 		"null":     nil,
 		"a flag":   true,
 	} {
-		got := spendOf(map[string]any{costField: 1.25, cacheReadTokensField: count, inputTokensField: json.Number("7")})
+		got := spendOf(map[string]any{costField: 1.25, cacheReadCountField: count, inputCountField: json.Number("7")})
 
 		assert.Equal(t, agent.Spend{Cost: 1.25, InputTokens: 7}, got, name)
 	}
