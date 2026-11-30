@@ -25,9 +25,6 @@ type builtinDef struct {
 	// repository is true for a builtin that reads git or a forge. exempt is the keyword that exempts a call that names its own program.
 	repository bool
 	exempt     string
-	// needs is set for a builtin that fails with an absent-collaborator error when the build lacks a collaborator. It says whether the deps hold every one that the builtin needs.
-	// A dry run must hold each of them, so that it walks the builtin and does not end early at it.
-	needs func(Deps) bool
 }
 
 // StepModule is the module of the builtins that live in this package. The composition root passes it to the engine in Options.Modules.
@@ -73,18 +70,18 @@ func stepDefs() []builtinDef {
 func repositoryDefs() []builtinDef {
 	return []builtinDef{
 		{name: "gate", call: (*script).gate, repository: true, exempt: "run"},
-		{name: "merge", call: (*script).mergeCall, repository: true, needs: needsBatchAndMerge},
-		{name: handOffKeyword, call: (*script).handOffCall, repository: true, needs: needsBatchAndMerge},
+		{name: "merge", call: (*script).mergeCall, repository: true},
+		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
 		{name: kindPRComment, call: (*script).prComment, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},
 		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},
-		{name: prStateKind, call: (*script).prState, repository: true, needs: needsQueue},
+		{name: prStateKind, call: (*script).prState, repository: true},
 		{name: issueAssigneesKind, call: (*script).issueAssignees, repository: true},
-		{name: issueStateKind, call: (*script).issueState, repository: true, needs: needsQueue},
-		{name: baseTipKind, call: (*script).baseTip, repository: true, needs: needsBatch},
-		{name: landingProofKind, call: (*script).landingProof, repository: true, needs: needsBatch},
-		{name: prClosingKind, call: (*script).prClosing, repository: true, needs: needsQueue},
+		{name: issueStateKind, call: (*script).issueState, repository: true},
+		{name: baseTipKind, call: (*script).baseTip, repository: true},
+		{name: landingProofKind, call: (*script).landingProof, repository: true},
+		{name: prClosingKind, call: (*script).prClosing, repository: true},
 		{name: "preflight", call: (*script).preflight, repository: true},
 		{name: "push", call: (*script).push, repository: true},
 	}
@@ -121,7 +118,7 @@ func runDefs() []builtinDef {
 		{name: earlierReadsKind, call: (*script).earlierReads},
 		{name: "env", call: (*script).env},
 		{name: kindFacts, call: (*script).facts},
-		{name: kindHostTeardown, call: (*script).hostTeardown, needs: needsHosts},
+		{name: kindHostTeardown, call: (*script).hostTeardown},
 		{name: kindHostUp, call: (*script).hostUp},
 		{name: kindNow, call: (*script).now},
 		{name: "paths_outside", call: pathsOutside},
@@ -169,11 +166,3 @@ func (s *script) Project() model.Project {
 
 // Item is the id of the item of the run.
 func (s *script) Item() string { return s.in.Item }
-
-func needsBatch(d Deps) bool { return d.Batch != nil }
-
-func needsBatchAndMerge(d Deps) bool { return d.Batch != nil && d.Merge != nil }
-
-func needsQueue(d Deps) bool { return d.Queue != nil }
-
-func needsHosts(d Deps) bool { return d.Hosts != nil }
