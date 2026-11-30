@@ -59,6 +59,15 @@ kill "$w" 2>/dev/null
 exit "$rc"
 `
 
+// passThroughTimeout models a `timeout` that leaves the signal handling of its parent alone and runs the command in its own process, as uutils `timeout` does.
+// GNU `timeout` installs handlers for INT and QUIT, so its child gets the default handling again.
+const passThroughTimeout = leaderPrelude + `case "$1" in
+--kill-after=*) shift ;;
+esac
+shift
+exec "$@"
+`
+
 // siteChildOfKilledStep is the base sleep argument of one test that counts sleepers.
 const siteChildOfKilledStep = "4301.01"
 
@@ -333,13 +342,22 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 
 	requireTimeout(t)
 
-	for _, signal := range []string{"INT", "QUIT"} {
-		t.Run(signal, func(t *testing.T) {
-			t.Parallel()
+	timeouts := map[string]string{"system timeout": "", "timeout that keeps ignored signals": fakeTimeoutDir(t, passThroughTimeout)}
 
-			_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), nil, "SHIM_HEAD="+headA)
+	for model, dir := range timeouts {
+		for _, signal := range []string{"INT", "QUIT"} {
+			t.Run(model+"/"+signal, func(t *testing.T) {
+				t.Parallel()
 
-			assert.NotContains(t, out, "survived-"+signal, "the step dies of the signal, as it does with no timeout")
-		})
+				var first []string
+				if dir != "" {
+					first = []string{dir}
+				}
+
+				_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), first, "SHIM_HEAD="+headA)
+
+				assert.NotContains(t, out, "survived-"+signal, "the step dies of the signal, as it does with no timeout")
+			})
+		}
 	}
 }

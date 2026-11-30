@@ -911,13 +911,14 @@ const stepKillGrace = "3"
 // The wrap runs `timeout` in the background to learn that pid. A background command of a shell gets no stdin, so the wrap saves its own stdin
 // on descriptor 3 and gives it back. A TERM that stops the wrap, such as the run limit of the host, goes on to the group of the step, because
 // the wrap is the only process that the run limit signals. The kill commands write no error: after a `timeout` that killed the group
-// itself, the group is already empty.
+// itself, the group is already empty. A shell with no job control ignores INT and QUIT for a background command, and a program that starts a
+// child leaves an ignored signal ignored (GNU `timeout` resets them, uutils `timeout` does not), so `env --default-signal` gives them back to the step.
 func stepLimited(spec model.GateSpec, command string) string {
 	if spec.Timeout <= 0 {
 		return command
 	}
 
-	limit := "timeout --kill-after=" + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
+	limit := "env --default-signal=INT,QUIT timeout --kill-after=" + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
 	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; kill -s KILL -- "-$p" 2>/dev/null; exit 143' TERM; `
 
 	return "sh -c " + model.ShellQuote(`p=; `+forward+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
