@@ -278,7 +278,12 @@ func (h *Host) infra() string {
 // Status reports whether the cluster exists, whether the queue drains its nodes, and its free disk space.
 // A cluster that is in the list but not up, and any answer that beehest does not recognize, is an error.
 func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
-	exists, err := h.exists(ctx)
+	out, err := h.skyStatus(ctx)
+	if err != nil {
+		return model.HostStatus{}, err
+	}
+
+	exists, err := parseCluster(out, h.cluster)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -290,14 +295,9 @@ func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
 	return h.Readings(ctx)
 }
 
-// exists reads the cluster list with `sky status -r`. It returns false when the cluster is not in the list, and an error when the call fails, the answer is not recognized or the cluster is not up.
-func (h *Host) exists(ctx context.Context) (bool, error) {
-	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json"})
-	if err != nil {
-		return false, err
-	}
-
-	return parseCluster(out, h.cluster)
+// skyStatus runs `sky status -r -o json` with the cluster name. Without a name, SkyPilot lists only the clusters of the current user, so a live cluster of another user is missing from the list.
+func (h *Host) skyStatus(ctx context.Context) (string, error) {
+	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json", h.cluster})
 }
 
 // Down deletes the cluster. A caller stops a host with host.Teardown, which banks the work first.
@@ -307,20 +307,53 @@ func (h *Host) Down(ctx context.Context) error {
 	return err
 }
 
-// LostProof reads the cluster with `sky status -r` before it asks the queue. A cluster that the list does not hold is the proof that the job no longer runs (LostGone).
-// A cluster that is up is no proof by itself, so the queue on the head node gives the proof, as the Slurm host does. A `sky status` that fails, an answer that is not recognized
-// and a cluster that is not up (starting or stopped) are no proof, and the note says which; the queue is not asked then.
+// LostProof reads the cluster with `sky status -r`, named, before it asks the queue. An empty answer to the named call is the proof that the job no longer runs (LostGone).
+// A cluster that is up is no proof by itself, so the queue on the head node gives the proof, as the Slurm host does. A call that fails, an answer that is not recognized,
+// an answer that lists other clusters and not this one, and a cluster that is not up (starting or stopped) are no proof, and the note says which; the queue is not asked then.
 func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, error) {
-	exists, err := h.exists(ctx)
-
-	switch {
-	case err != nil:
-		return model.LostProof{Note: fmt.Sprintf("cluster %s: the state cannot be read, so job %s may still run (%v)", h.cluster, id, err)}, nil
-	case !exists:
-		return model.LostProof{Kind: model.LostGone, Note: fmt.Sprintf("cluster %s: SkyPilot lists no cluster of that name, so job %s ended with it", h.cluster, id)}, nil
+	if proof, ask := h.clusterProof(ctx, id); !ask {
+		return proof, nil
 	}
 
 	return h.Queue.LostProof(ctx, id)
+}
+
+// clusterProof reads the cluster. It returns the proof of the cluster state and false, or an empty proof and true when only the queue can tell.
+func (h *Host) clusterProof(ctx context.Context, id model.JobID) (model.LostProof, bool) {
+	out, err := h.skyStatus(ctx)
+	if err != nil {
+		return h.unproven(id, "the state cannot be read", err), false
+	}
+
+	records, err := decodeClusters(out)
+	if err != nil {
+		return h.unproven(id, "the state cannot be read", err), false
+	}
+
+	if len(records) == 0 {
+		return model.LostProof{Kind: model.LostGone, Note: fmt.Sprintf("cluster %s: SkyPilot answers an empty list for that name, so job %s ended with it", h.cluster, id)}, false
+	}
+
+	found, err := parseCluster(out, h.cluster)
+
+	switch {
+	case err != nil:
+		return h.unproven(id, "the cluster is not up", err), false
+	case !found:
+		return h.unproven(id, "the answer lists other clusters and not this one", nil), false
+	}
+
+	return model.LostProof{}, true
+}
+
+// unproven is the proof of a read that proves nothing: the note says why and that the job may still run.
+func (h *Host) unproven(id model.JobID, why string, err error) model.LostProof {
+	note := fmt.Sprintf("cluster %s: %s, so job %s may still run", h.cluster, why, id)
+	if err != nil {
+		note += fmt.Sprintf(" (%v)", err)
+	}
+
+	return model.LostProof{Note: note}
 }
 
 // Teardown banks the work of the head node to `host.private_remote` and then deletes the cluster. It is host.Teardown with git and find on the head node.

@@ -12,18 +12,18 @@ import (
 
 const upList = `[{"name": "lane-host", "status": "UP"}, {"name": "other", "status": "UP"}]`
 
-func TestHost_ALostJobOnAClusterThatSkyNoLongerListsIsProvedGone(t *testing.T) {
+func TestHost_ALostJobOnAClusterThatSkyAnswersAnEmptyListForIsProvedGone(t *testing.T) {
 	t.Parallel()
 
 	h, queue, sky, ssh := newHost(t, hostConfig(placement()))
-	sky.Plan(`[{"name": "other", "status": "UP"}]`, "status")
+	sky.Plan(`[]`, "status")
 
 	proof, err := h.LostProof(t.Context(), "1")
 
 	require.NoError(t, err)
-	assert.Equal(t, model.LostGone, proof.Kind, "a cluster that SkyPilot does not list runs no job")
+	assert.Equal(t, model.LostGone, proof.Kind, "the named call answers an empty list for a cluster that is gone")
 	assert.Contains(t, proof.Note, clusterName)
-	assert.True(t, sky.Called("status", "-r"), "the read refreshes the state of the cloud")
+	assert.True(t, sky.Called("status", "-r", "-o", "json", clusterName), "the call names the cluster: an unnamed call lists only the clusters of the current user")
 	assert.Zero(t, queue.lostCalls, "the queue is not asked about a machine that is gone")
 	assert.Empty(t, ssh.Calls, "nothing is sent to a machine that is gone")
 }
@@ -51,16 +51,37 @@ func TestHost_ALostJobOnAClusterThatIsUpIsProvedByTheQueueAndNotBySky(t *testing
 	assert.Equal(t, "still runs", proof.Note)
 }
 
+func TestHost_AnAnswerThatListsOtherClustersAndNotThisOneIsNoProofOfALostJob(t *testing.T) {
+	t.Parallel()
+
+	h, queue, sky, _ := newHost(t, hostConfig(placement()))
+	sky.Plan(`[{"name": "other", "status": "UP"}]`, "status")
+
+	proof, err := h.LostProof(t.Context(), "1")
+
+	require.NoError(t, err)
+	assert.Empty(t, proof.Kind, "a list that does not hold the cluster is not an answer for its name: the cluster can belong to another user")
+	assert.Contains(t, proof.Note, "other clusters")
+	assert.Zero(t, queue.lostCalls)
+}
+
 func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testing.T) {
 	t.Parallel()
 
-	for name, plan := range map[string]func(sky *proctest.Scripted){
-		"sky cannot be reached":    func(sky *proctest.Scripted) { sky.PlanFail("sky: no api server", "status") },
-		"sky answers an odd text":  func(sky *proctest.Scripted) { sky.Plan("not a list", "status") },
-		"the cluster is starting":  func(sky *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "INIT"}]`, "status") },
-		"the cluster is stopped":   func(sky *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "STOPPED"}]`, "status") },
-		"sky lists nothing at all": func(sky *proctest.Scripted) { sky.Plan("null", "status") },
-		"sky has no answer":        func(*proctest.Scripted) {},
+	row := func(status string) string { return `[{"name": "lane-host", "status": "` + status + `"}]` }
+
+	for name, tc := range map[string]struct {
+		plan func(sky *proctest.Scripted)
+		note string
+	}{
+		"sky cannot be reached":   {func(sky *proctest.Scripted) { sky.PlanFail("sky: no api server", "status") }, "cannot be read"},
+		"sky answers an odd text": {func(sky *proctest.Scripted) { sky.Plan("not a list", "status") }, "cannot be read"},
+		"sky answers null":        {func(sky *proctest.Scripted) { sky.Plan("null", "status") }, "cannot be read"},
+		"sky has no answer":       {func(*proctest.Scripted) {}, "cannot be read"},
+		"the cluster is starting": {func(sky *proctest.Scripted) { sky.Plan(row("INIT"), "status") }, "is not up"},
+		"the cluster is stopped":  {func(sky *proctest.Scripted) { sky.Plan(row("STOPPED"), "status") }, "is not up"},
+		"the cluster is stopping": {func(sky *proctest.Scripted) { sky.Plan(row("AUTOSTOPPING"), "status") }, "is not up"},
+		"the cluster is pending":  {func(sky *proctest.Scripted) { sky.Plan(row("PENDING"), "status") }, "is not up"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -68,13 +89,13 @@ func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testin
 			h, queue, sky, _ := newHost(t, hostConfig(placement()))
 			queue.lost = model.LostProof{Kind: model.LostEnded, Note: "the queue would prove it"}
 
-			plan(sky)
+			tc.plan(sky)
 
 			proof, err := h.LostProof(t.Context(), "1")
 
 			require.NoError(t, err, "no proof is not an error")
 			assert.Empty(t, proof.Kind, "a read that failed is no proof")
-			assert.Contains(t, proof.Note, "cannot be read")
+			assert.Contains(t, proof.Note, tc.note)
 			assert.Contains(t, proof.Note, "may still run")
 			assert.Zero(t, queue.lostCalls, "the queue is not asked while the state of the cluster is unknown")
 		})
