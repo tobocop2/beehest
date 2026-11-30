@@ -294,6 +294,21 @@ func TestQueued_ACrashAfterTheQueueThenAResumeThatFindsMergedLandsThroughTheInte
 	assert.Empty(t, q.writes, "the forge's merge counts as ours and the queue is not called again")
 }
 
+func TestQueued_AReplayOfAMergeThatDidNotLandOnTheBaseIsRefused(t *testing.T) {
+	t.Parallel()
+
+	q := queued(t, "OPEN")
+	q.set(t, map[string]any{"state": "MERGED", "mergeable": "UNKNOWN", "mergedAt": intentTime.Add(time.Minute).Format(time.RFC3339)})
+	q.behind = true
+	req := queuing()
+	req.Intent = intentFor()
+	result := q.run(req)
+
+	assert.Equal(t, merge.Refused, result.Stop, result.Lines)
+	assert.Contains(t, result.Lines[len(result.Lines)-1], "did not land")
+	assert.Empty(t, q.writes)
+}
+
 func TestQueued_WithoutAnIntentAMergedPullRequestStillRefuses(t *testing.T) {
 	t.Parallel()
 
