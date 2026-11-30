@@ -1,6 +1,6 @@
 //go:build !darwin
 
-package main
+package gitreads
 
 import (
 	"testing"
@@ -11,5 +11,5 @@ import (
 func TestDeveloperFolder_IsEmptyOnASystemWithNoDeveloperFolderOfApple(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, developerFolder([]string{"DEVELOPER_DIR=/d"}))
+	assert.Empty(t, DeveloperFolder([]string{"DEVELOPER_DIR=/d"}))
 }

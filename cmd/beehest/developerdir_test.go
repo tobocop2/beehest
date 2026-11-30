@@ -7,27 +7,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
-
-// A folder inside an .app bundle opens the bundle too, and every folder opens the preferences file.
-func TestDeveloperReads_AFolderInABundleOpensTheBundleAndEveryFolderOpensThePreferences(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []string{"/Applications/Xcode.app/Contents/Developer", "/Applications/Xcode.app", xcodePreferences},
-		developerReads("/Applications/Xcode.app/Contents/Developer"))
-	assert.Equal(t, []string{"/Library/Developer/CommandLineTools", xcodePreferences}, developerReads("/Library/Developer/CommandLineTools"))
-	assert.Equal(t, []string{"/opt/Xcode.appx/Developer", xcodePreferences}, developerReads("/opt/Xcode.appx/Developer"), "a name that only holds .app is no bundle")
-	assert.Equal(t, []string{"/a.app/Contents/Developer", "/a.app", xcodePreferences}, developerReads("/a.app/Contents/Developer"), "the nearest bundle above the folder")
-	assert.Nil(t, developerReads(""), "no developer folder opens nothing")
-}
-
-// The command env names the developer folder and keeps the cache of xcrun inside the temporary folder.
-func TestDeveloperEnv_NamesTheFolderAndKeepsTheCacheInTheTemporaryFolder(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []string{"DEVELOPER_DIR=/d", "xcrun_db=" + filepath.Join("/t", "xcrun_db")}, developerEnv("/d", "/t"))
-	assert.Nil(t, developerEnv("", "/t"))
-}
 
 // The plan records the developer folder, so the enforcer knows that a shim of Apple may run.
 func TestPlanOf_RecordsTheDeveloperFolder(t *testing.T) {
@@ -50,14 +32,14 @@ func TestGateSandbox_ADeveloperFolderIsReadOnlyInThePlanAndAnEnvInTheRequestCann
 	require.Zero(t, code)
 
 	assert.Equal(t, box.developer, fake.plan.Developer)
-	assert.Subset(t, fake.plan.Read, developerReads(box.developer))
+	assert.Subset(t, fake.plan.Read, gitreads.DeveloperReads(box.developer))
 	assert.NotContains(t, fake.plan.Write, box.developer)
 	assert.NotContains(t, fake.plan.Write, "/Applications/Xcode.app")
 
 	assert.Equal(t, box.developer, lastValue(fake.env, "DEVELOPER_DIR"), "the engine value comes after the request value, so it wins")
 
 	cache := lastValue(fake.env, "xcrun_db")
-	assert.Equal(t, xcrunCache, filepath.Base(cache))
+	assert.Equal(t, "xcrun_db", filepath.Base(cache))
 	assert.Contains(t, fake.plan.Write, filepath.Dir(cache), "the cache lies in a folder that the plan already writes")
 }
 
@@ -85,7 +67,7 @@ func TestGateSandbox_NoDeveloperFolderAddsNothingToThePlanOrTheEnv(t *testing.T)
 	require.Zero(t, code)
 
 	assert.Empty(t, fake.plan.Developer)
-	assert.NotContains(t, fake.plan.Read, xcodePreferences)
+	assert.NotContains(t, fake.plan.Read, "/Library/Preferences/com.apple.dt.Xcode.plist")
 
 	for _, pair := range fake.env {
 		assert.NotContains(t, pair, "DEVELOPER_DIR")
