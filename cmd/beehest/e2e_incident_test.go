@@ -34,7 +34,7 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 	work := ts.Getenv("WORK")
 	keys := filepath.Join(work, "keys")
 
-	if err := mkdirAllAt(keys, e2eFolderMode); err != nil {
+	if err := os.MkdirAll(keys, e2eFolderMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 
@@ -48,7 +48,7 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 			ts.Fatalf("approvalskeys: ssh-keygen: %v: %s", err, out)
 		}
 
-		public, err := readFileAt(filepath.Clean(path + ".pub"))
+		public, err := os.ReadFile(filepath.Clean(path + ".pub"))
 		if err != nil {
 			ts.Fatalf("approvalskeys: %v", err)
 		}
@@ -61,11 +61,11 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 	}
 
 	desk := filepath.Join(work, "home", ".approval")
-	if err := mkdirAllAt(desk, e2eFolderMode); err != nil {
+	if err := os.MkdirAll(desk, e2eFolderMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 
-	if err := writeFileAt(filepath.Join(desk, "allowed_signers"), []byte(signers.String()), e2eFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(desk, "allowed_signers"), []byte(signers.String()), e2eFileMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 }
@@ -98,11 +98,11 @@ func initExample(ts *testscript.TestScript, command, example string) {
 		ts.Fatalf("%s: %v", command, err)
 	}
 
-	if err := removeAllAt(filepath.Join(ops, "tests")); err != nil {
+	if err := os.RemoveAll(filepath.Join(ops, "tests")); err != nil {
 		ts.Fatalf("%s: %v", command, err)
 	}
 
-	if err := renameAt(filepath.Join(ops, "config"), filepath.Join(work, "config-"+example)); err != nil {
+	if err := os.Rename(filepath.Join(ops, "config"), filepath.Join(work, "config-"+example)); err != nil {
 		ts.Fatalf("%s: %v", command, err)
 	}
 

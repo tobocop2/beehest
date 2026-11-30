@@ -35,20 +35,20 @@ func plantConfigAt(t *testing.T, extra, file string) plant {
 
 	root := evaluated(t, t.TempDir())
 	found := plant{home: filepath.Join(root, "home"), decoy: filepath.Join(root, "decoy"), sshRuns: filepath.Join(root, "ssh-runs"), hookRuns: filepath.Join(root, "hook-runs")}
-	require.NoError(t, mkdirAllAt(found.home, 0o700))
-	require.NoError(t, mkdirAllAt(found.decoy, 0o700))
+	require.NoError(t, os.MkdirAll(found.home, 0o700))
+	require.NoError(t, os.MkdirAll(found.decoy, 0o700))
 
 	ssh := filepath.Join(root, "ssh")
 	require.NoError(t, exectest.Write(ssh, "#!/bin/sh\necho ran >> "+found.sshRuns+"\nexit 1\n"))
 
 	hooks := filepath.Join(root, "hooks")
-	require.NoError(t, mkdirAllAt(hooks, 0o700))
+	require.NoError(t, os.MkdirAll(hooks, 0o700))
 	require.NoError(t, exectest.Write(filepath.Join(hooks, "pre-receive"), "#!/bin/sh\necho ran >> "+found.hookRuns+"\nexit 0\n"))
 	runGit(t, found.decoy, "init", "-q", "--bare", "r.git")
 
 	text := "[core]\n\tsshCommand = " + ssh + "\n\thooksPath = " + hooks + "\n[url \"file://" + found.decoy + "/\"]\n\tinsteadOf = https://example.test/o/\n" + extra
-	require.NoError(t, mkdirAllAt(filepath.Dir(filepath.Join(found.home, file)), 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(found.home, file), []byte(text), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(found.home, file)), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(found.home, file), []byte(text), 0o600))
 	t.Setenv("HOME", found.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(found.home, ".config"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1") // the control calls read no system config of the host
@@ -62,7 +62,7 @@ func plantConfigAt(t *testing.T, extra, file string) plant {
 func runs(t *testing.T, counter string) int {
 	t.Helper()
 
-	data, err := readFileAt(counter)
+	data, err := os.ReadFile(counter) //nolint:gosec // a file of the test
 	if os.IsNotExist(err) {
 		return 0
 	}
@@ -99,7 +99,7 @@ func TestOwnerLogin_ASshCommandInTheGlobalConfigRunsOnNoCloneAndNoFetchOfTheEngi
 	trees.roles = startOwnerLogin(t)
 	project := rig.pulls.projects["p"]
 	project.Source = remote
-	require.NoError(t, mkdirAllAt(trees.repos, 0o700))
+	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
 	require.Error(t, trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone")))
 	assert.Zero(t, runs(t, planted.sshRuns), "the clone of the engine ran the ssh command of the global config")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -112,7 +113,7 @@ func addedFolder(args []string) string {
 }
 
 func makeFolder(path string) {
-	if err := mkdirAllAt(path, 0o700); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		panic(err)
 	}
 }
@@ -224,8 +225,8 @@ func TestWorktrees_EnsureFailsOnAFolderThatGitDoesNotListAndDeletesNothing(t *te
 
 	trees, git, state := ensureFixture(t)
 	stray := filepath.Join(state, "trees", "p", "bb-1")
-	require.NoError(t, mkdirAllAt(stray, 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(stray, "keep.txt"), []byte("x"), 0o600))
+	require.NoError(t, os.MkdirAll(stray, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(stray, "keep.txt"), []byte("x"), 0o600))
 
 	got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -454,8 +455,8 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		t.Parallel()
 
 		trees, _, _ := ensureFixture(t)
-		require.NoError(t, mkdirAllAt(trees.root, 0o700))
-		require.NoError(t, writeFileAt(filepath.Join(trees.root, "p"), nil, 0o600))
+		require.NoError(t, os.MkdirAll(trees.root, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(trees.root, "p"), nil, 0o600))
 
 		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -466,8 +467,8 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		t.Parallel()
 
 		trees, _, _ := ensureFixture(t)
-		require.NoError(t, mkdirAllAt(trees.repos, 0o700))
-		require.NoError(t, writeFileAt(filepath.Join(trees.repos, "p"), nil, 0o600))
+		require.NoError(t, os.MkdirAll(trees.repos, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(trees.repos, "p"), nil, 0o600))
 
 		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -478,7 +479,7 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		t.Parallel()
 
 		trees, _, state := ensureFixture(t)
-		require.NoError(t, symlinkAt(filepath.Join(state, "gone"), trees.repos))
+		require.NoError(t, os.Symlink(filepath.Join(state, "gone"), trees.repos))
 
 		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -489,8 +490,8 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		t.Parallel()
 
 		trees, _, state := ensureFixture(t)
-		require.NoError(t, mkdirAllAt(trees.root, 0o700))
-		require.NoError(t, symlinkAt(filepath.Join(state, "gone"), filepath.Join(trees.root, "p")))
+		require.NoError(t, os.MkdirAll(trees.root, 0o700))
+		require.NoError(t, os.Symlink(filepath.Join(state, "gone"), filepath.Join(trees.root, "p")))
 
 		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ func realPolicyBackend(t *testing.T) policyBackend {
 	root := t.TempDir()
 	port := beadstest.StartDolt(t, root, "dolt")
 	database := filepath.Join(root, "db")
-	require.NoError(t, mkdirAt(database, 0o750))
+	require.NoError(t, os.Mkdir(database, 0o750))
 
 	inner := proc.NewExecRunner("env", database)
 	run := beadstest.EnvRunner{Inner: inner, Env: beadstest.BeadsEnv(root, port), Binary: binary}

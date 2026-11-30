@@ -101,7 +101,7 @@ func (f swarmForgeAt) path(name string) string { return filepath.Join(f.dir, nam
 
 // base is the branch that every pull request targets: the first line of the file base in the forge folder, or main when the script made none.
 func (f swarmForgeAt) base() string {
-	text, err := readFileAt(f.path("base"))
+	text, err := os.ReadFile(f.path("base"))
 	if err != nil || strings.TrimSpace(string(text)) == "" {
 		return "main"
 	}
@@ -111,7 +111,7 @@ func (f swarmForgeAt) base() string {
 
 // opensOnCreate is true when the script made the file open-on-create in the forge folder. A pushed branch is then no pull request until a CreatePR call names it.
 func (f swarmForgeAt) opensOnCreate() bool {
-	_, err := statAt(f.path("open-on-create"))
+	_, err := os.Stat(f.path("open-on-create"))
 
 	return err == nil
 }
@@ -127,7 +127,7 @@ func (f swarmForgeAt) branches(ctx context.Context) ([]string, error) {
 
 // branchesLocked is branches for a caller that holds swarmLock.
 func (f swarmForgeAt) branchesLocked(ctx context.Context) ([]string, error) {
-	text, err := readFileAt(f.path("prs"))
+	text, err := os.ReadFile(f.path("prs"))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -149,11 +149,11 @@ func (f swarmForgeAt) branchesLocked(ctx context.Context) ([]string, error) {
 }
 
 func (f swarmForgeAt) writeBranches(known []string) error {
-	return writeFileAt(f.path("prs"), []byte(strings.Join(known, "\n")+"\n"), e2eFileMode)
+	return os.WriteFile(f.path("prs"), []byte(strings.Join(known, "\n")+"\n"), e2eFileMode) //nolint:gosec // a test writes into its own temporary folder
 }
 
 func (f swarmForgeAt) mergedAt(pr int) (string, bool) {
-	text, err := readFileAt(f.path("merged-" + strconv.Itoa(pr)))
+	text, err := os.ReadFile(f.path("merged-" + strconv.Itoa(pr)))
 
 	return strings.TrimSpace(string(text)), err == nil
 }
@@ -330,7 +330,7 @@ func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, err
 		return 0, fmt.Errorf("no branch %s", req.Head)
 	}
 
-	return number + 1, writeFileAt(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode)
+	return number + 1, os.WriteFile(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode)
 }
 
 // Comments reads the comments of a pull request from the files <number>-<n> of the folder comments in the forge folder, in the order of n.
@@ -346,7 +346,7 @@ func (f swarmForgeAt) Comments(_ context.Context, pr int) ([]model.Comment, erro
 	rows := make([]model.Comment, 0, len(names))
 
 	for _, name := range names {
-		text, err := readFileAt(name)
+		text, err := os.ReadFile(name) //nolint:gosec // G304: a test reads a file of the folder of its own script
 		if err != nil {
 			return nil, err
 		}
@@ -362,7 +362,7 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 	swarmLock.Lock()
 	defer swarmLock.Unlock()
 
-	if err := mkdirAllAt(f.path("comments"), e2eFolderMode); err != nil {
+	if err := os.MkdirAll(f.path("comments"), e2eFolderMode); err != nil {
 		return err
 	}
 
@@ -371,7 +371,7 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 		return err
 	}
 
-	return writeFileAt(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
+	return os.WriteFile(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
 }
 
 func (swarmForgeAt) LinkStack(context.Context, int, int, string) error { return nil }
@@ -408,7 +408,7 @@ func (f swarmForgeAt) BranchRef(ctx context.Context, branch string) (string, boo
 	tip, err := f.git(ctx, "rev-parse", "refs/heads/"+branch)
 
 	// If the file force-pushed exists in the forge folder, each branch except main reads as pushed again after the fold.
-	if _, statErr := statAt(f.path("force-pushed")); statErr == nil && branch != "main" {
+	if _, statErr := os.Stat(f.path("force-pushed")); statErr == nil && branch != "main" {
 		return strings.Repeat("f", len(tip)), true, nil
 	}
 
@@ -462,11 +462,11 @@ func (f swarmForgeAt) MergePR(ctx context.Context, pr int, sha string) error {
 		return err
 	}
 
-	if err := writeFileAt(f.path("merged-"+strconv.Itoa(pr)), []byte("2026-01-01T00:00:00Z"), e2eFileMode); err != nil {
+	if err := os.WriteFile(f.path("merged-"+strconv.Itoa(pr)), []byte("2026-01-01T00:00:00Z"), e2eFileMode); err != nil {
 		return err
 	}
 
-	log, err := openFileAt(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := os.OpenFile(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return err
 	}
@@ -482,17 +482,17 @@ func (f swarmForgeAt) MergePR(ctx context.Context, pr int, sha string) error {
 // failsMerge is the stand-in of a landing that the forge defers. If the file fail-merge exists in the forge folder, a merge fails while a task runs,
 // and adds the line "MergeFail <pr>" to calls.log. The cause goes away by itself when the tasks end, as a transient cause does (checks that still run).
 func (f swarmForgeAt) failsMerge(pr int) bool {
-	if _, err := statAt(f.path("fail-merge")); err != nil {
+	if _, err := os.Stat(f.path("fail-merge")); err != nil {
 		return false
 	}
 
 	// A task of the fake claude holds a marker in the folder running while it runs.
-	running, err := readDirAt(filepath.Join(f.dir, "..", "running"))
+	running, err := os.ReadDir(filepath.Join(f.dir, "..", "running"))
 	if err != nil || len(running) == 0 {
 		return false
 	}
 
-	log, err := openFileAt(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := os.OpenFile(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return false
 	}
@@ -508,7 +508,7 @@ func (f swarmForgeAt) failsMerge(pr int) bool {
 // so the run ends at the moment when the landing goes on, and a script can end a run in the middle of a landing on every run, and not only under load.
 // It waits for that file. It ends when the file is there (nil), when the context of the merge ends (the error of ctx), or at bound (errBarrierClosed).
 func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) error {
-	named, err := readFileAt(f.path("pause-after-merge"))
+	named, err := os.ReadFile(f.path("pause-after-merge"))
 	if err != nil {
 		return nil //nolint:nilerr // no barrier file: the merge goes on at once
 	}
@@ -517,7 +517,7 @@ func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) 
 	opened := true
 
 	waitOn(func(string, ...any) { opened = false }, e2eWaiting{what: "the end of the task " + id, ended: ctx.Done(), bound: bound, found: func() bool {
-		_, err := statAt(filepath.Join(f.dir, "..", "ended-"+id))
+		_, err := os.Stat(filepath.Join(f.dir, "..", "ended-"+id)) //nolint:gosec // G703: a test reads a file of the folder of its own script
 
 		return err == nil
 	}})
@@ -542,7 +542,7 @@ func cmdSwarmFakes(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("usage: swarmfakes")
 	}
 
-	text, err := readFileAt(filepath.Join("testdata", swarmClaude))
+	text, err := os.ReadFile(filepath.Join("testdata", swarmClaude))
 	if err != nil {
 		ts.Fatalf("swarmfakes: %v", err)
 	}

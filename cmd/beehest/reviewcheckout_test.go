@@ -44,7 +44,7 @@ func TestWorktrees_ReviewCheckoutIsFreshAtThePin(t *testing.T) {
 
 	r := newSandboxRig(t)
 	pin := gitOut(t, r.work, "rev-parse", "HEAD")
-	require.NoError(t, writeFileAt(filepath.Join(r.work, "stray.txt"), []byte("left by an earlier step"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(r.work, "stray.txt"), []byte("left by an earlier step"), 0o600))
 
 	var seen, head string
 
@@ -56,7 +56,7 @@ func TestWorktrees_ReviewCheckoutIsFreshAtThePin(t *testing.T) {
 		require.NoError(t, err)
 
 		seen, head = spec.Dir, strings.TrimSpace(string(out))
-		_, err = statAt(filepath.Join(spec.Dir, "stray.txt"))
+		_, err = os.Stat(filepath.Join(spec.Dir, "stray.txt"))
 		stray = err == nil
 
 		return inner(ctx, spec)
@@ -85,7 +85,7 @@ func TestAgents_ReviewCheckoutHasTheSamePathOnARerun(t *testing.T) {
 	inner := r.f.agents.run
 	r.f.agents.run = func(ctx context.Context, spec agent.Spec) agent.Result {
 		dirs = append(dirs, spec.Dir)
-		require.NoError(t, writeFileAt(filepath.Join(spec.Dir, "left.txt"), []byte("a first run"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(spec.Dir, "left.txt"), []byte("a first run"), 0o600))
 
 		return inner(ctx, spec)
 	}
@@ -151,7 +151,7 @@ func TestWorktrees_ReviewCheckoutStopsTheStepWhenAnotherUserCanWriteTheFolderOfT
 
 	r := newSandboxRig(t)
 	open := filepath.Join(t.TempDir(), "open")
-	require.NoError(t, mkdirAt(open, 0o700))
+	require.NoError(t, os.Mkdir(open, 0o700))
 	chmodTest(t, open, 0o777)
 	r.f.agents.checkouts = open
 
@@ -175,7 +175,7 @@ func TestWorktrees_ReviewCheckoutMakesTheFolderOfTheCheckoutsForTheOwnerAloneWha
 		_, err := r.f.agents.Run(t.Context(), req)
 		require.NoError(t, err, "umask %03o", mask)
 
-		info, err := statAt(r.f.agents.checkouts)
+		info, err := os.Stat(r.f.agents.checkouts)
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(ownerOnly), info.Mode().Perm(), "umask %03o", mask)
 	}
@@ -186,7 +186,7 @@ func TestWorktrees_ReviewCheckoutStopsTheStepWhenTheFolderOfTheCheckoutsCannotBe
 
 	r := newSandboxRig(t)
 	blocker := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, writeFileAt(blocker, nil, 0o600))
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 	r.f.agents.checkouts = filepath.Join(blocker, "checkouts")
 
 	req := request()
@@ -202,11 +202,11 @@ func TestWorktrees_ReviewCheckoutStopsTheStepWhenTheFolderOfTheStepCannotBeMade(
 
 	r := newSandboxRig(t)
 	root := filepath.Join(t.TempDir(), "checkouts")
-	require.NoError(t, mkdirAt(root, 0o700))
+	require.NoError(t, os.Mkdir(root, 0o700))
 
 	req := request()
 	req.NoEdits = true
-	require.NoError(t, writeFileAt(filepath.Join(root, model.SafeName(req.Project)), nil, 0o600), "a file where the folder of the project belongs")
+	require.NoError(t, os.WriteFile(filepath.Join(root, model.SafeName(req.Project)), nil, 0o600), "a file where the folder of the project belongs")
 	r.f.agents.checkouts = root
 
 	_, err := r.f.agents.Run(t.Context(), req)

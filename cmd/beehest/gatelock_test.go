@@ -34,7 +34,7 @@ func recordingLock(t *testing.T, dir string, spans *[]lockSpan) underLock {
 func worktreeRecords(t *testing.T, dir string) int {
 	t.Helper()
 
-	entries, err := readDirAt(filepath.Join(dir, ".git", "worktrees"))
+	entries, err := os.ReadDir(filepath.Join(dir, ".git", "worktrees"))
 	if os.IsNotExist(err) {
 		return 0
 	}

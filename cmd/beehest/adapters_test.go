@@ -247,7 +247,7 @@ func TestAdapters_TheLocalTrackerOpensLocalDbInTheStateFolderAndRefusesAnUnknown
 	require.True(t, ok, "a local tracker holds a file, so it closes")
 	t.Cleanup(func() { require.NoError(t, closer.Close()) })
 
-	info, err := statAt(filepath.Join(state, "local.db"))
+	info, err := os.Stat(filepath.Join(state, "local.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
@@ -299,7 +299,7 @@ func TestAdapters_ALocalStoreThatCannotOpenIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, errFake)
 
 	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, writeFileAt(file, nil, 0o600))
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
 	_, err = newAdapters(nil, stateAt(filepath.Join(file, "state")), nil).tracker(t.Context(), localProjectNamed("p"))
 	require.Error(t, err)
@@ -314,7 +314,7 @@ func TestAdapters_ALocalProjectNeedsNoBdAndCheckBuildsNothingOnDisk(t *testing.T
 
 	require.NoError(t, table.check(t.Context(), project))
 
-	_, err := statAt(state)
+	_, err := os.Stat(state)
 	require.ErrorIs(t, err, os.ErrNotExist, "check leaves the state folder alone")
 }
 
@@ -429,8 +429,8 @@ func TestAdapters_ANewAdapterNeedsOnlyAnEntryOfTheTable(t *testing.T) {
 	table.trackers["ticket"] = trackerAdapter{registration: registration{Entry: config.Entry{Keys: []string{"repo"}, Tools: []string{"tk"}}}}
 
 	dir := t.TempDir()
-	require.NoError(t, mkdirAllAt(filepath.Join(dir, "projects"), 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(dir, "projects", "p.star"), []byte("project(repo = \"o/n\", tracker = \"ticket\", base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte("project(repo = \"o/n\", tracker = \"ticket\", base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"), 0o600))
 
 	cfg, problems := config.LoadFolder(dir, map[string]string{}, table.registry())
 

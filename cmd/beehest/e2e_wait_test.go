@@ -125,11 +125,11 @@ func recordRun(tmp string, args []string) error {
 	}
 
 	folder := e2eRunsFolder(tmp)
-	if err := mkdirAllAt(folder, e2eFolderMode); err != nil {
+	if err := os.MkdirAll(folder, e2eFolderMode); err != nil {
 		return err
 	}
 
-	return writeFileAt(filepath.Join(folder, strconv.Itoa(os.Getpid())), nil, e2eFileMode)
+	return os.WriteFile(filepath.Join(folder, strconv.Itoa(os.Getpid())), nil, e2eFileMode)
 }
 
 // runRecords reads the records of the folder. It returns the names of the records whose process is gone, and whether a process of a record is left.
@@ -137,7 +137,7 @@ func recordRun(tmp string, args []string) error {
 func runRecords(folder string) (gone map[string]bool, live bool) {
 	gone = map[string]bool{}
 
-	entries, err := readDirAt(folder)
+	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return gone, false
 	}
@@ -178,7 +178,7 @@ func e2eStatus(ts *testscript.TestScript) (string, error) {
 	var binary string
 
 	for _, folder := range filepath.SplitList(ts.Getenv("PATH")) {
-		if _, err := statAt(filepath.Join(folder, "beehest")); err == nil {
+		if _, err := os.Stat(filepath.Join(folder, "beehest")); err == nil {
 			binary = filepath.Join(folder, "beehest")
 
 			break

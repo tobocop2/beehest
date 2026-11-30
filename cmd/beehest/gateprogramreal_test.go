@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -66,19 +67,19 @@ func gitHead(t *testing.T, repo, rev string) string {
 // overlay, the gate command and the final compare. A fake enforcer reads no path, so only this test can find a path that the plan leaves out.
 func TestGateSandbox_TheJobOfAGateProgramRunsUnderTheRealEnforcer(t *testing.T) { //nolint:paralleltest // the test starts the real enforcer
 	repo := repoWithCommit(t)
-	require.NoError(t, mkdirAllAt(filepath.Join(repo, "scripts"), 0o750))
-	require.NoError(t, writeFileAt(filepath.Join(repo, "scripts", "check.sh"), []byte("exit 0\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "scripts"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "scripts", "check.sh"), []byte("exit 0\n"), 0o600))
 	runGit(t, repo, "add", "scripts")
 	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
 
 	runGit(t, repo, "checkout", "-q", "-b", "good")
-	require.NoError(t, writeFileAt(filepath.Join(repo, "code.txt"), []byte("new\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "code.txt"), []byte("new\n"), 0o600))
 	runGit(t, repo, "add", "code.txt")
 	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "good")
 
 	good := gitHead(t, repo, "HEAD")
 	runGit(t, repo, "checkout", "-q", "-b", "weak", "main")
-	require.NoError(t, writeFileAt(filepath.Join(repo, "scripts", "check.sh"), []byte("exit 0 # weaker\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "scripts", "check.sh"), []byte("exit 0 # weaker\n"), 0o600))
 	runGit(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-a", "-m", "weak")
 
 	weak := gitHead(t, repo, "HEAD")

@@ -42,7 +42,7 @@ func newFolderRig(t *testing.T) *sandboxRig {
 	t.Helper()
 
 	home, work := t.TempDir(), filepath.Join(t.TempDir(), "repos", "p")
-	require.NoError(t, mkdirAllAt(work, 0o700))
+	require.NoError(t, os.MkdirAll(work, 0o700))
 	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
 	f.agents.trees = treeAt(work)
 	f.agents.repos = gitexec.NewRepositories(filepath.Dir(work))
@@ -61,7 +61,7 @@ func rigIdentity() agent.GitIdentity {
 
 func TestSandboxPlan_TheIdentityIsTheGitIdentityOfTheEngineAtTheWorktree(t *testing.T) {
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	require.NoError(t, writeFileAt(global, []byte("[user]\n\tname = Global Owner\n\temail = global@example.com\n"), 0o600))
+	require.NoError(t, os.WriteFile(global, []byte("[user]\n\tname = Global Owner\n\temail = global@example.com\n"), 0o600))
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 
@@ -102,8 +102,8 @@ func TestSandboxPlan_ASocketThatIsALinkIsDeniedWithItsTarget(t *testing.T) {
 	r := newSandboxRig(t)
 	folder := evaluated(t, t.TempDir())
 	target, link := filepath.Join(folder, "real.sock"), filepath.Join(folder, "link.sock")
-	require.NoError(t, writeFileAt(target, nil, 0o600))
-	require.NoError(t, symlinkAt(target, link))
+	require.NoError(t, os.WriteFile(target, nil, 0o600))
+	require.NoError(t, os.Symlink(target, link))
 	r.f.agents.env = map[string]string{"SSH_AUTH_SOCK": link}
 	req := request()
 	req.Sandbox = &model.Sandbox{}
@@ -158,8 +158,8 @@ func TestSandboxPlan_AStepWithNoGitIdentityDoesNotStartAndNamesTheGitConfigComma
 
 func (r *sandboxRig) touch(t *testing.T, path string) {
 	t.Helper()
-	require.NoError(t, mkdirAllAt(filepath.Dir(path), 0o700))
-	require.NoError(t, writeFileAt(path, nil, 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
 }
 
 // writeNote resolves one path as a write path against the protected paths of the rig: the credential paths and the closed paths of the work folder.
@@ -322,7 +322,7 @@ func TestSandboxPlan_ACloneWhoseGitConfigCannotBeReadStartsNoStepAndTheNoteNames
 	}
 
 	r := newSandboxRig(t)
-	require.NoError(t, chmodAt(filepath.Join(r.work, ".git", "config"), 0))
+	require.NoError(t, os.Chmod(filepath.Join(r.work, ".git", "config"), 0))
 
 	resolved, err := filepath.EvalSymlinks(r.work)
 	require.NoError(t, err)
@@ -344,7 +344,7 @@ func TestSandboxPlan_AGitFileOfALinkedWorkTreeIsNotInTheWriteDenyList(t *testing
 
 	r := newFolderRig(t)
 	main := filepath.Join(filepath.Dir(r.work), "main")
-	require.NoError(t, mkdirAt(main, 0o700))
+	require.NoError(t, os.Mkdir(main, 0o700))
 	runGit(t, main, "init", "-q", "-b", "main")
 	commitIn(t, main, "start")
 	runGit(t, main, "worktree", "add", "-q", "--detach", r.work, "HEAD")
@@ -363,10 +363,10 @@ func TestSandboxPlan_APathIsComparedWithoutCaseAndAfterSymlinksAreResolved(t *te
 	t.Parallel()
 
 	r := newSandboxRig(t)
-	require.NoError(t, mkdirAt(filepath.Join(r.home, ".ssh"), 0o700))
-	require.NoError(t, symlinkAt(filepath.Join(r.work, ".git"), filepath.Join(r.work, "lnk")))
-	require.NoError(t, symlinkAt(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "sshlnk")))
-	require.NoError(t, symlinkAt(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "shared")))
+	require.NoError(t, os.Mkdir(filepath.Join(r.home, ".ssh"), 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(r.work, ".git"), filepath.Join(r.work, "lnk")))
+	require.NoError(t, os.Symlink(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "sshlnk")))
+	require.NoError(t, os.Symlink(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "shared")))
 
 	req := request()
 

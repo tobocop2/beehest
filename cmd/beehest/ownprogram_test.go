@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -58,8 +59,8 @@ func newOwnRepo(t *testing.T, headEdits ...string) ownRepo {
 
 	src := evaluated(t, t.TempDir())
 	write := func(name, text string) {
-		require.NoError(t, mkdirAllAt(filepath.Dir(filepath.Join(src, name)), 0o700))
-		require.NoError(t, writeFileAt(filepath.Join(src, name), []byte(text), 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(src, name)), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(src, name), []byte(text), 0o600))
 	}
 	commit := func(message string) {
 		runGit(t, src, "add", "-A")
@@ -208,7 +209,7 @@ func TestOwnProgram_AHeadBehindTheBaseBranchIsRefusedAndAHeadThatMergedTheBaseIs
 
 	repo := newOwnRepo(t)
 	runGit(t, repo.src, "checkout", "-q", "main")
-	require.NoError(t, writeFileAt(filepath.Join(repo.src, "code.txt"), []byte("moved\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo.src, "code.txt"), []byte("moved\n"), 0o600))
 	runGit(t, repo.src, "add", "code.txt")
 	repo.ownCommit(t, "base moves")
 	runGit(t, repo.src, "checkout", "-q", "gate-change")
@@ -444,13 +445,13 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 
 	dir, err := own.trees.detach(t.Context(), own.project, "own-dirty", repo.head)
 	require.NoError(t, err)
-	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
 
 	_, err = own.run(t.Context(), "own-dirty")
 	require.ErrorIs(t, err, gate.ErrTreeChanged)
 
-	require.NoError(t, removeAllAt(filepath.Join(own.trees.root, "p")))
-	require.NoError(t, writeFileAt(filepath.Join(own.trees.root, "p"), []byte("a file, not a folder"), 0o600))
+	require.NoError(t, os.RemoveAll(filepath.Join(own.trees.root, "p")))
+	require.NoError(t, os.WriteFile(filepath.Join(own.trees.root, "p"), []byte("a file, not a folder"), 0o600))
 
 	_, err = own.trees.detach(t.Context(), own.project, "own-blocked", repo.head)
 	require.ErrorContains(t, err, "make the folder for the worktree")
@@ -521,7 +522,7 @@ func moveBase(t *testing.T, repo ownRepo) {
 	t.Helper()
 
 	runGit(t, repo.src, "checkout", "-q", "main")
-	require.NoError(t, writeFileAt(filepath.Join(repo.src, "code.txt"), []byte("moved while the gate ran\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo.src, "code.txt"), []byte("moved while the gate ran\n"), 0o600))
 	runGit(t, repo.src, "add", "code.txt")
 	repo.ownCommit(t, "base moves")
 	runGit(t, repo.src, "checkout", "-q", "gate-change")
@@ -555,7 +556,7 @@ func TestOwnProgram_AGateThatCannotKeepItsFolderOrReadItsKeyStopsTheCommand(t *t
 
 	// A worktree folder that is already there makes the add refuse.
 	dir := filepath.Join(own.trees.root, "p", "own-"+repo.head[:ownTreeLength])
-	require.NoError(t, mkdirAllAt(dir, 0o700))
+	require.NoError(t, os.MkdirAll(dir, 0o700))
 
 	_, err := own.judge(t.Context(), repo.head)
 

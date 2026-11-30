@@ -29,7 +29,7 @@ func envGit(t *testing.T) string {
 func envCalls(t *testing.T, log string) []string {
 	t.Helper()
 
-	data, err := readFileAt(log)
+	data, err := os.ReadFile(log) //nolint:gosec // a file of this test
 	require.NoError(t, err)
 
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
@@ -38,7 +38,7 @@ func envCalls(t *testing.T, log string) []string {
 func TestFetchHead_EveryGitCallOfTheCopyHasTheFileTransportOnlyAndNoPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	log := envGit(t)
 	root := filepath.Join(t.TempDir(), "push")
-	require.NoError(t, mkdirAt(root, 0o700))
+	require.NoError(t, os.Mkdir(root, 0o700))
 	dir := filepath.Join(root, "p.git")
 
 	require.NoError(t, fetchHead(t.Context(), root, dir, "/clone", "/program", "fix-7", "abc"))

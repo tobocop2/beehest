@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -214,7 +215,7 @@ func shipping(t *testing.T, over map[string]any) (pulls, *shipForge, flow.MergeS
 func exampleForbidText(t *testing.T) []string {
 	t.Helper()
 
-	text, err := readFileAt("../../examples/remediation/workflow.star")
+	text, err := os.ReadFile("../../examples/remediation/workflow.star")
 	require.NoError(t, err)
 
 	patterns, err := workflowtest.Constant("workflow.star", text, "ATTRIBUTION")
@@ -238,7 +239,7 @@ func walkExampleMerge(t *testing.T, visit func(map[string]syntax.Expr)) {
 		{"../../examples/remediation/workflow.star", "batch_merge"},
 		{"../../internal/workflow/lib/batch.star", "merge"},
 	} {
-		text, err := readFileAt(site.path)
+		text, err := os.ReadFile(site.path)
 		require.NoError(t, err)
 
 		calls, err := workflowtest.CallsTo(filepath.Base(site.path), text, site.function)

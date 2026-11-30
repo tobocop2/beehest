@@ -31,7 +31,7 @@ func newForeignStore(t *testing.T) foreignStore {
 	t.Helper()
 
 	repo := repoWithCommit(t)
-	require.NoError(t, writeFileAt(filepath.Join(repo, "secret"), []byte("secret of "+t.Name()+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "secret"), []byte("secret of "+t.Name()+"\n"), 0o600))
 	runGit(t, repo, "add", "secret")
 	commit := commitIn(t, repo, "secret")
 	runGit(t, repo, "repack", "-adq")
@@ -72,7 +72,7 @@ var attacks = map[string]attack{
 	"a list of other object stores": func(t *testing.T, rig pushRig, store foreignStore, git string) string {
 		t.Helper()
 
-		require.NoError(t, writeFileAt(filepath.Join(git, "objects", "info", "alternates"), []byte(filepath.Join(store.gitDir, "objects")+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(git, "objects", "info", "alternates"), []byte(filepath.Join(store.gitDir, "objects")+"\n"), 0o600))
 
 		return commitNaming(t, rig.tree, store.blob)
 	},
@@ -81,11 +81,11 @@ var attacks = map[string]attack{
 
 		head := commitNaming(t, rig.tree, store.blob)
 		stage := filepath.Join(git, "stage")
-		require.NoError(t, mkdirAllAt(filepath.Join(stage, "info"), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Join(stage, "info"), 0o700))
 		list := filepath.Join(git, "objects.old") + "\n" + filepath.Join(store.gitDir, "objects") + "\n"
-		require.NoError(t, writeFileAt(filepath.Join(stage, "info", "alternates"), []byte(list), 0o600))
-		require.NoError(t, renameAt(filepath.Join(git, "objects"), filepath.Join(git, "objects.old")))
-		require.NoError(t, renameAt(stage, filepath.Join(git, "objects")))
+		require.NoError(t, os.WriteFile(filepath.Join(stage, "info", "alternates"), []byte(list), 0o600))
+		require.NoError(t, os.Rename(filepath.Join(git, "objects"), filepath.Join(git, "objects.old")))
+		require.NoError(t, os.Rename(stage, filepath.Join(git, "objects")))
 
 		return head
 	},
@@ -93,7 +93,7 @@ var attacks = map[string]attack{
 		t.Helper()
 
 		for _, ext := range []string{".idx", ".pack"} {
-			require.NoError(t, symlinkAt(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
+			require.NoError(t, os.Symlink(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
 		}
 
 		return commitNaming(t, rig.tree, store.blob)
@@ -101,8 +101,8 @@ var attacks = map[string]attack{
 	"the git folder replaced by a link to a foreign one": func(t *testing.T, _ pushRig, store foreignStore, git string) string {
 		t.Helper()
 
-		require.NoError(t, renameAt(git, filepath.Join(t.TempDir(), "moved")))
-		require.NoError(t, symlinkAt(store.gitDir, git))
+		require.NoError(t, os.Rename(git, filepath.Join(t.TempDir(), "moved")))
+		require.NoError(t, os.Symlink(store.gitDir, git))
 
 		return store.commit
 	},
@@ -137,12 +137,12 @@ func TestPulls_APushCarriesNoObjectThatTheCloneReachesOnlyThroughALink(t *testin
 func systemStore(t *testing.T) foreignStore {
 	t.Helper()
 
-	if info, err := statAt("/dev/shm"); err == nil && info.IsDir() {
+	if info, err := os.Stat("/dev/shm"); err == nil && info.IsDir() {
 		dir, err := os.MkdirTemp("/dev/shm", "beehest-store-")
 		require.NoError(t, err)
-		t.Cleanup(func() { assert.NoError(t, removeAllAt(dir)) })
+		t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
 		runGit(t, dir, "init", "-q")
-		require.NoError(t, writeFileAt(filepath.Join(dir, "secret"), []byte("secret of "+t.Name()+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "secret"), []byte("secret of "+t.Name()+"\n"), 0o600))
 		runGit(t, dir, "add", "secret")
 		runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "secret")
 		runGit(t, dir, "repack", "-adq")
@@ -172,7 +172,7 @@ func systemStore(t *testing.T) foreignStore {
 func blobOfPack(t *testing.T, gitDir, pack string) foreignStore {
 	t.Helper()
 
-	index, err := readFileAt(pack + ".idx")
+	index, err := os.ReadFile(pack + ".idx") //nolint:gosec // a test reads the index of a pack that it chose
 	require.NoError(t, err)
 
 	var ids strings.Builder
@@ -204,7 +204,7 @@ func TestPulls_APushCarriesNoObjectOfAPackInASystemFolder(t *testing.T) {
 	git := filepath.Join(rig.opts.StateDir, "repos", "p", ".git")
 
 	for _, ext := range []string{".idx", ".pack"} {
-		require.NoError(t, symlinkAt(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
+		require.NoError(t, os.Symlink(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
 	}
 
 	head := commitNaming(t, rig.tree, store.blob)
@@ -370,7 +370,7 @@ func TestPulls_ASecondPushCopiesOnlyTheNewObjects(t *testing.T) {
 	packed, loose := countObjects(t, repo)
 	require.Greater(t, packed+loose, 3, "control: a full copy would send more objects than the new ones")
 
-	require.NoError(t, writeFileAt(filepath.Join(rig.tree, "new"), []byte("new\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(rig.tree, "new"), []byte("new\n"), 0o600))
 	runGit(t, rig.tree, "add", "new")
 	next := commitIn(t, rig.tree, "two")
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, next, rig.head))
@@ -379,7 +379,7 @@ func TestPulls_ASecondPushCopiesOnlyTheNewObjects(t *testing.T) {
 	after, _ := countObjects(t, repo)
 	assert.Equal(t, packed+3, after, "the copy sent the commit, its tree and the new blob")
 
-	entries, err := readDirAt(filepath.Join(rig.opts.StateDir, "push"))
+	entries, err := os.ReadDir(filepath.Join(rig.opts.StateDir, "push"))
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "one push repository for the project")
 	assert.Equal(t, "p.git", entries[0].Name())
@@ -423,16 +423,16 @@ func TestPulls_APushWhoseRepositoryCannotBeMadeIsRefused(t *testing.T) {
 	}{
 		"the folder is a file": {func(t *testing.T, root string) {
 			t.Helper()
-			require.NoError(t, writeFileAt(root, nil, 0o600))
+			require.NoError(t, os.WriteFile(root, nil, 0o600))
 		}, "make the push repository"},
 		"another user can write the folder": {func(t *testing.T, root string) {
 			t.Helper()
-			require.NoError(t, mkdirAllAt(root, 0o700))
+			require.NoError(t, os.MkdirAll(root, 0o700))
 			require.NoError(t, exectest.ChmodFolder(root, 0o777))
 		}, "can be written by another user"},
 		"git cannot write the repository": {func(t *testing.T, root string) {
 			t.Helper()
-			require.NoError(t, mkdirAllAt(filepath.Join(root, "p.git"), 0o700))
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "p.git"), 0o700))
 			require.NoError(t, exectest.ChmodFolder(filepath.Join(root, "p.git"), 0o500))
 		}, "git init"},
 	}
@@ -444,7 +444,7 @@ func TestPulls_APushWhoseRepositoryCannotBeMadeIsRefused(t *testing.T) {
 			rig := newPushRig(t)
 			root := filepath.Join(rig.opts.StateDir, "push")
 			// The fetch that made the worktree of the rig made the folder; each case plants its own.
-			require.NoError(t, removeAllAt(root))
+			require.NoError(t, os.RemoveAll(root))
 			c.plant(t, root)
 
 			err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")

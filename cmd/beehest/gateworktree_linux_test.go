@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestGateSandbox_TheLandlockEnforcerLetsAGateMakeAnyNewEntryAndNeverReachesT
 		"a hook folder of the real work":     filepath.Join(dir, ".husky", "pre-commit"),
 		"the settings of the real work":      filepath.Join(dir, ".claude", "settings.json"),
 	} {
-		require.NoError(t, mkdirAllAt(filepath.Dir(hook), 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
 
 		out, code = box.run(t.Context(), "p", dir, []string{"sh", "-c", "echo 'touch /tmp/planted' > " + hook}, env, 0)
 		assert.NotZero(t, code, "%s: %s", name, out)

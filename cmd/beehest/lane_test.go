@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestWorktrees_AFolderThatCannotBeReadIsNoLane(t *testing.T) {
 	clone := rig.clone()
 	long := strings.Repeat("a", 300)
 
-	require.NoError(t, mkdirAllAt(rig.trees.repos, 0o700))
+	require.NoError(t, os.MkdirAll(rig.trees.repos, 0o700))
 
 	t.Run("the lane of a worktree", func(t *testing.T) {
 		t.Parallel()
@@ -136,7 +137,7 @@ func TestWorktrees_SyncLanesNamesTheFolderThatFails(t *testing.T) {
 		t.Parallel()
 
 		rig := newRoundRig(t)
-		require.NoError(t, mkdirAllAt(laneOf(rig.clone(), "a-broken"), 0o700))
+		require.NoError(t, os.MkdirAll(laneOf(rig.clone(), "a-broken"), 0o700))
 
 		_, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 		require.NoError(t, err)
@@ -150,8 +151,8 @@ func TestWorktrees_SyncLanesNamesTheFolderThatFails(t *testing.T) {
 		t.Parallel()
 
 		rig := newRoundRig(t)
-		require.NoError(t, mkdirAllAt(filepath.Join(rig.trees.repos, "other.lane.x"), 0o700))
-		require.NoError(t, writeFileAt(laneOf(rig.clone(), "file"), nil, 0o600))
+		require.NoError(t, os.MkdirAll(filepath.Join(rig.trees.repos, "other.lane.x"), 0o700))
+		require.NoError(t, os.WriteFile(laneOf(rig.clone(), "file"), nil, 0o600))
 
 		require.NoError(t, rig.trees.syncLanes(t.Context(), rig.clone()))
 
@@ -166,7 +167,7 @@ func TestWorktrees_SyncLanesNamesTheFolderThatFails(t *testing.T) {
 		require.NoError(t, rig.trees.eachLane(rig.clone(), visit))
 		assert.Empty(t, seen, "neither the folder of another project nor the file with the name of a lane is visited")
 
-		require.NoError(t, mkdirAllAt(laneOf(rig.clone(), "real"), 0o700))
+		require.NoError(t, os.MkdirAll(laneOf(rig.clone(), "real"), 0o700))
 		require.NoError(t, rig.trees.eachLane(rig.clone(), visit))
 		assert.Equal(t, []string{filepath.Base(laneOf(rig.clone(), "real"))}, seen, "control: a folder named like a lane of the project is visited")
 	})
@@ -183,8 +184,8 @@ func TestWorktrees_EnsureStopsWhenTheLaneCannotTakeTheNewTipOfTheBase(t *testing
 
 	lane := laneOf(rig.clone(), roundItem)
 	refs := filepath.Join(lane, ".git", "refs", "remotes", "origin", "integration")
-	require.NoError(t, mkdirAllAt(refs, 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(refs, "r1.lock"), nil, 0o600), "a lock on the ref that the copy into the lane moves")
+	require.NoError(t, os.MkdirAll(refs, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(refs, "r1.lock"), nil, 0o600), "a lock on the ref that the copy into the lane moves")
 
 	_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 

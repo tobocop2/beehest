@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestReleaseDeps_TheClientKnowsAProjectWithNoRepositoryAndFindsItsFolderWith
 
 	state := t.TempDir()
 	dir := filepath.Join(state, "trees", "p", "bb-1")
-	require.NoError(t, mkdirAllAt(dir, 0o700))
+	require.NoError(t, os.MkdirAll(dir, 0o700))
 
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}
 	deps := releaseDeps(config.Config{Projects: projects}, flow.Options{StateDir: state}, newAdapters(nil, nil, nil))

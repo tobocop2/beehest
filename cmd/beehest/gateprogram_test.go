@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -148,7 +149,7 @@ func TestResolveGateTools_TakesShasumWhenThereIsNoSha256sumAndRefusesWhenThereIs
 		dir := t.TempDir()
 
 		for name, target := range links {
-			require.NoError(t, symlinkAt(target, filepath.Join(dir, name)))
+			require.NoError(t, os.Symlink(target, filepath.Join(dir, name)))
 		}
 
 		return dir

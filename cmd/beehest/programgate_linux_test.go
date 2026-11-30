@@ -25,7 +25,7 @@ func realProgramGates(t *testing.T, folder string, domains ...string) programs {
 		t.Skipf("Landlock cannot run on this machine: %v", err)
 	}
 
-	if _, err := statAt("/usr/bin/curl"); err != nil {
+	if _, err := os.Stat("/usr/bin/curl"); err != nil {
 		t.Skipf("curl is missing: %v", err)
 	}
 
@@ -47,10 +47,10 @@ func secretInHome(t *testing.T) string {
 
 	dir, err := os.MkdirTemp(home, "beehest-program-gate-")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, removeAllAt(dir)) })
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
 
 	secret := filepath.Join(dir, "secret")
-	require.NoError(t, writeFileAt(secret, []byte("hunter2"), 0o600))
+	require.NoError(t, os.WriteFile(secret, []byte("hunter2"), 0o600))
 
 	return secret
 }
@@ -115,9 +115,9 @@ func TestPrograms_AProgramGateInAPlainFolderCannotWriteItsHooksOrItsFilesButWrit
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, writeFileAt(filepath.Join(folder, "input"), []byte("data"), 0o600))
-	require.NoError(t, mkdirAt(filepath.Join(folder, "cache"), 0o700))
-	require.NoError(t, mkdirAt(filepath.Join(folder, ".husky"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "input"), []byte("data"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(folder, "cache"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(folder, ".husky"), 0o700))
 
 	runs := realProgramGates(t, folder)
 
@@ -140,7 +140,7 @@ func TestPrograms_AProgramGateInAPlainFolderCannotWriteItsHooksOrItsFilesButWrit
 	out, code = gateLine(t, runs, "echo x > cache/out && echo x > $TMPDIR/out")
 	assert.Zero(t, code, out)
 
-	entries, err := readDirAt(folder)
+	entries, err := os.ReadDir(folder)
 	require.NoError(t, err)
 
 	var names []string

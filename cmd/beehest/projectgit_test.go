@@ -29,7 +29,7 @@ func ownerGlobal(t *testing.T, text string) {
 	t.Helper()
 
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	require.NoError(t, writeFileAt(global, []byte(text), 0o600))
+	require.NoError(t, os.WriteFile(global, []byte(text), 0o600))
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 }

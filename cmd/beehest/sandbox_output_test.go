@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -208,7 +209,7 @@ func TestSandboxPlan_AWorkFolderWhosePathHoldsAGlobCharacterStopsAStepThatMayEdi
 	for _, folder := range []string{"w*b", "w?b", "w[ab]", `w\b`} {
 		r := newSandboxRig(t)
 		work := filepath.Join(filepath.Dir(r.work), folder)
-		require.NoError(t, mkdirAllAt(work, 0o700))
+		require.NoError(t, os.MkdirAll(work, 0o700))
 		runGit(t, work, "init", "-q")
 		commitIn(t, work, "start")
 		r.f.agents.trees = treeAt(work)
@@ -251,7 +252,7 @@ func TestAgents_ARefusedEditThatADenyRuleOfTheSandboxCoversIsMarkedClosed(t *tes
 	r.f.agents.adapter = func(model.Agent) agent.Adapter { return claude.New(nil) }
 	r.f.agents.run = agent.Runner{}.Run
 	r.f.agents.env = map[string]string{"PATH": bin + ":/bin:/usr/bin"}
-	require.NoError(t, mkdirAt(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(r.home, "login"), 0o700))
 
 	req := request()
 	req.Sandbox, req.Resume = &model.Sandbox{}, ""
@@ -342,9 +343,9 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 		result := agent.Runner{}.Run(ctx, spec)
 
 		for _, name := range []string{"settings.json", "writes.log"} {
-			data, err := readFileAt(filepath.Join(spec.Dir, name))
+			data, err := os.ReadFile(filepath.Join(spec.Dir, name)) //nolint:gosec // a file of the fake agent in the folder of the test
 			require.NoError(t, err)
-			require.NoError(t, writeFileAt(filepath.Join(kept, name), data, 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(kept, name), data, 0o600)) //nolint:gosec // G703: the path is in the temporary folder of this test
 		}
 
 		return result
@@ -352,12 +353,12 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 	r.f.agents.env = map[string]string{"PATH": bin + ":/bin:/usr/bin"}
 
 	outputs := filepath.Join(r.home, "state", "outputs")
-	require.NoError(t, mkdirAllAt(outputs, 0o700))
-	require.NoError(t, mkdirAt(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, os.MkdirAll(outputs, 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(r.home, "login"), 0o700))
 
 	file, sibling := filepath.Join(outputs, "1.agent_3Async-review-1_231", "output.json"), filepath.Join(outputs, "1.agent_3Aimplement_231", "output.json")
-	require.NoError(t, mkdirAt(filepath.Dir(file), 0o700))
-	require.NoError(t, mkdirAt(filepath.Dir(sibling), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Dir(file), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Dir(sibling), 0o700))
 	req := outputRequest(file)
 	req.Prompt = "write=" + file + "\nsibling=" + sibling + "\n"
 
@@ -365,15 +366,15 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 	require.NoError(t, err)
 	require.Empty(t, result.Note)
 
-	settings, err := readFileAt(filepath.Join(kept, "settings.json"))
+	settings, err := os.ReadFile(filepath.Join(kept, "settings.json")) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assertOnlyWriteGrant(t, decodeOutputSettings(t, string(settings)), file, sibling, outputs, r.work)
 
-	written, err := readFileAt(file)
+	written, err := os.ReadFile(file) //nolint:gosec // the output file of the test
 	require.NoError(t, err, "the agent wrote its output file")
 	assert.JSONEq(t, `{"verdict":"approve"}`, string(written))
 
-	log, err := readFileAt(filepath.Join(kept, "writes.log"))
+	log, err := os.ReadFile(filepath.Join(kept, "writes.log")) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assert.Equal(t, "shell wrote "+file+"\ntool wrote "+file+"\nshell refused "+sibling+"\ntool refused "+sibling+"\n", string(log))
 	assert.NoFileExists(t, sibling)

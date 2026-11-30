@@ -56,7 +56,7 @@ func newBasicServer(t *testing.T, secure bool) *basicServer {
 	t.Cleanup(found.Close)
 
 	cert := filepath.Join(t.TempDir(), "ca.pem")
-	require.NoError(t, writeFileAt(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: found.Certificate().Raw}), 0o600))
+	require.NoError(t, os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: found.Certificate().Raw}), 0o600))
 	found.cert = cert
 
 	return found
@@ -123,7 +123,7 @@ func fakeGH(t *testing.T, token string) string {
 func ghCalls(t *testing.T, log string) []string {
 	t.Helper()
 
-	data, err := readFileAt(log)
+	data, err := os.ReadFile(log) //nolint:gosec // a file of the test
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -146,9 +146,9 @@ func TestOwnerLogin_AnHttpsCallTakesTheTokenOfGhAndNoHelperOfAConfigThatAnAgentW
 	require.NoError(t, (&writers{}).start(t.Context(), config.Config{}, opts), "the first start of the owner")
 
 	gitconfig := filepath.Join(planted.home, ".gitconfig")
-	text, err := readFileAt(gitconfig)
+	text, err := os.ReadFile(gitconfig) //nolint:gosec // a file of the test
 	require.NoError(t, err)
-	require.NoError(t, writeFileAt(gitconfig, append(text, []byte(helper)...), 0o600))
+	require.NoError(t, os.WriteFile(gitconfig, append(text, []byte(helper)...), 0o600)) //nolint:gosec // a file of the test
 
 	reachServer(t, rig, startOwnerLoginWith(t, server.env()), server)
 
@@ -273,7 +273,7 @@ func TestOwnerLogin_ASshRemoteKeepsTheAgentSocketAndTheCallReadsNoGitConfig(t *t
 	_, err = repo.run(t.Context(), "ls-remote", remote)
 	require.Error(t, err)
 
-	data, err := readFileAt(seen)
+	data, err := os.ReadFile(seen) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "ran /agent.sock", "ssh got the agent socket of the engine")
 	assert.Zero(t, runs(t, planted.sshRuns), "the planted ssh command of the global config ran")
@@ -329,7 +329,7 @@ func TestOwnerLogin_ASshCommandInTheXdgConfigRunsOnNoCloneAndNoFetchOfTheEngine(
 	trees.roles = startOwnerLogin(t)
 	project := rig.pulls.projects["p"]
 	project.Source = remote
-	require.NoError(t, mkdirAllAt(trees.repos, 0o700))
+	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
 	require.Error(t, trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone")))
 	assert.Zero(t, runs(t, planted.sshRuns), "the clone of the engine ran the ssh command of the XDG config")

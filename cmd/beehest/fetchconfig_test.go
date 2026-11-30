@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync/atomic"
@@ -62,7 +63,7 @@ var fetchHostiles = map[string]fetchHostile{
 			t.Helper()
 
 			hooks := t.TempDir()
-			require.NoError(t, symlinkAt(marker, filepath.Join(hooks, "reference-transaction")))
+			require.NoError(t, os.Symlink(marker, filepath.Join(hooks, "reference-transaction")))
 			rig.plant(t, "core.hooksPath", hooks)
 		},
 	},
@@ -111,7 +112,7 @@ var fetchHostiles = map[string]fetchHostile{
 			t.Helper()
 
 			included := filepath.Join(filepath.Dir(rig.cloneConfig(t)), "included")
-			require.NoError(t, writeFileAt(included, []byte("[url \""+rig.decoy+"\"]\n\tinsteadOf = "+rig.remote+"\n"), 0o600))
+			require.NoError(t, os.WriteFile(included, []byte("[url \""+rig.decoy+"\"]\n\tinsteadOf = "+rig.remote+"\n"), 0o600))
 			rig.plant(t, "include.path", included)
 		},
 		steers: true,

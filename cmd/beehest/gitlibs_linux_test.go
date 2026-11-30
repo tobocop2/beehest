@@ -22,10 +22,10 @@ func TestLddLibraries_GivesTheFileOfEachLibraryWithItsLinksResolvedAndTheCache(t
 	lib, linker, cache := filepath.Join(dir, "libz.so.1.3"), filepath.Join(dir, "ld.so"), filepath.Join(dir, "ld.so.cache")
 
 	for _, path := range []string{lib, linker, cache} {
-		require.NoError(t, writeFileAt(path, nil, 0o600))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
 	}
 
-	require.NoError(t, symlinkAt(lib, filepath.Join(dir, "libz.so.1")))
+	require.NoError(t, os.Symlink(lib, filepath.Join(dir, "libz.so.1")))
 
 	out := "\tlinux-vdso.so.1 (0x00007ffd)\n\tlibz.so.1 => " + filepath.Join(dir, "libz.so.1") + " (0x00007f00)\n\t" + linker + " (0x00007f01)\n"
 
@@ -57,7 +57,7 @@ func TestGitLibraries_AStaticGitReadsNoLibraryAndAFileThatIsNoProgramIsAnError(t
 
 	dir := t.TempDir()
 	source, static := filepath.Join(dir, "main.go"), filepath.Join(dir, "static")
-	require.NoError(t, writeFileAt(source, []byte("package main\n\nfunc main() {}\n"), 0o600))
+	require.NoError(t, os.WriteFile(source, []byte("package main\n\nfunc main() {}\n"), 0o600))
 
 	// A program that links no C code is static whatever CGO_ENABLED says.
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", static, source) //nolint:gosec // the paths are the temporary folder of the test
@@ -87,7 +87,7 @@ func TestLddLibraries_ACacheThatCannotBeStatedIsAnError(t *testing.T) {
 	t.Parallel()
 
 	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, writeFileAt(file, nil, 0o600))
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
 	_, err := lddLibraries("", filepath.Join(file, "ld.so.cache"))
 	assert.ErrorContains(t, err, "read the cache of the linker")
@@ -122,7 +122,7 @@ func TestGitLibraries_ASearchPathWithNoLddFindsTheLibraries(t *testing.T) {
 func withInterpreter(t *testing.T, interpreter string) string {
 	t.Helper()
 
-	data, err := readFileAt("/bin/sh")
+	data, err := os.ReadFile("/bin/sh")
 	require.NoError(t, err)
 
 	file, err := elf.Open("/bin/sh")
@@ -151,7 +151,7 @@ func shortDir(t *testing.T) string {
 
 	dir, err := os.MkdirTemp("/tmp", "b")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, removeAllAt(dir)) })
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 
 	return dir
 }
@@ -164,7 +164,7 @@ func TestGitLibraries_ALinkerNamedByALinkIsReadAsItsFile(t *testing.T) {
 	require.NoError(t, err)
 
 	link := filepath.Join(shortDir(t), "ld")
-	require.NoError(t, symlinkAt(real, link))
+	require.NoError(t, os.Symlink(real, link))
 
 	found, err := gitLibraries(t.Context(), withInterpreter(t, link))
 	require.NoError(t, err)

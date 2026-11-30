@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -36,8 +37,8 @@ func reportGate(t *testing.T, pattern string, write func(dir string)) (gate.Gate
 func writeReport(t *testing.T, dir, name, text string) {
 	t.Helper()
 
-	require.NoError(t, mkdirAllAt(filepath.Dir(filepath.Join(dir, name)), 0o750))
-	require.NoError(t, writeFileAt(filepath.Join(dir, name), []byte(text), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
 }
 
 func TestGateSandbox_ASandboxedGateThatWritesItsTestReportPassesWhenTheTestsPass(t *testing.T) {
@@ -157,7 +158,7 @@ func TestGateSandbox_AReportThatTheCommandLeftUnchangedIsNotCarried(t *testing.T
 func evaluatedTime(t *testing.T, file string) string {
 	t.Helper()
 
-	info, err := statAt(file)
+	info, err := os.Stat(file)
 	require.NoError(t, err)
 
 	return info.ModTime().String()
@@ -171,8 +172,8 @@ func TestGateSandbox_ALinkInTheCopyThatPointsOutsideIsNotFollowed(t *testing.T) 
 
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
-		require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
-		require.NoError(t, symlinkAt(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "link.xml")))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "link.xml")))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
@@ -190,8 +191,8 @@ func TestGateSandbox_AHardLinkInTheCopyToAFileOutsideIsNotCarried(t *testing.T) 
 
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
-		require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
-		require.NoError(t, linkAt(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "a.xml")))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+		require.NoError(t, os.Link(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "a.xml")))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
@@ -208,7 +209,7 @@ func TestGateSandbox_AReportBelowALinkToAFolderInTheCopyIsNotCarried(t *testing.
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
 		writeReport(t, dir, "real/a.xml", passingReport)
-		require.NoError(t, symlinkAt(filepath.Join(dir, "real"), filepath.Join(dir, "reports")))
+		require.NoError(t, os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "reports")))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
@@ -226,12 +227,12 @@ func TestGateSandbox_AReportThatIsALinkInsideTheCopyOrAFolderIsNotCarried(t *tes
 		"a link to a file in the copy": func(t *testing.T, dir string) {
 			t.Helper()
 			writeReport(t, dir, "real/x.xml", passingReport)
-			require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
-			require.NoError(t, symlinkAt(filepath.Join(dir, "real", "x.xml"), filepath.Join(dir, "reports", "a.xml")))
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+			require.NoError(t, os.Symlink(filepath.Join(dir, "real", "x.xml"), filepath.Join(dir, "reports", "a.xml")))
 		},
 		"a folder that the glob matches": func(t *testing.T, dir string) {
 			t.Helper()
-			require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports", "a.xml"), 0o750))
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports", "a.xml"), 0o750))
 		},
 	}
 
@@ -267,7 +268,7 @@ func TestGateSandbox_ATrackedFileThatTheGlobMatchesIsNeverRewrittenInTheRealFold
 	require.NoError(t, err)
 	assert.False(t, result.Passed, "a tracked file is no report")
 
-	data, err := readFileAt(filepath.Join(repo, "package.json"))
+	data, err := os.ReadFile(filepath.Join(repo, "package.json")) //nolint:gosec // the path is in the folder of the test
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"name":"x"}`, string(data))
 }
@@ -304,7 +305,7 @@ func TestGateSandbox_AFolderLinkInTheCopyThatPointsOutsideIsNotFollowed(t *testi
 
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
-		require.NoError(t, symlinkAt(outside, filepath.Join(dir, "reports")))
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "reports")))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
@@ -335,7 +336,7 @@ func TestGateSandbox_ACopyThatTheCommandRemovedFailsTheGateAndSaysWhy(t *testing
 	t.Parallel()
 
 	repo := repoWithCommit(t)
-	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) { require.NoError(t, removeAllAt(dir)) })
+	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) { require.NoError(t, os.RemoveAll(dir)) })
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
 
@@ -350,7 +351,7 @@ func TestGateSandbox_ARealFolderThatIsGoneFailsTheGateAndSaysWhy(t *testing.T) {
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
 		writeReport(t, dir, "reports/junit.xml", passingReport)
-		require.NoError(t, renameAt(repo, repo+"-moved"))
+		require.NoError(t, os.Rename(repo, repo+"-moved"))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
@@ -367,7 +368,7 @@ func TestGateSandbox_AReportThatCannotBeReadInTheCopyFailsTheGateAndSaysWhy(t *t
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
 		writeReport(t, dir, "reports/junit.xml", passingReport)
-		require.NoError(t, chmodAt(filepath.Join(dir, "reports", "junit.xml"), 0o000))
+		require.NoError(t, os.Chmod(filepath.Join(dir, "reports", "junit.xml"), 0o000))
 	})
 
 	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})

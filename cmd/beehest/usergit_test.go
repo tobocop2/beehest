@@ -29,7 +29,7 @@ func plantedFsmonitor(t *testing.T) string {
 	ran := filepath.Join(evaluated(t, t.TempDir()), "ran")
 	command := filepath.Join(home, "fsmonitor")
 	require.NoError(t, exectest.Write(command, "#!/bin/sh\necho run >> "+ran+"\n"))
-	require.NoError(t, writeFileAt(filepath.Join(home, ".gitconfig"), []byte("[core]\n\tfsmonitor = "+command+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\tfsmonitor = "+command+"\n"), 0o600))
 
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
@@ -42,7 +42,7 @@ func plantedFsmonitor(t *testing.T) string {
 func monitorRuns(t *testing.T, ran string) int {
 	t.Helper()
 
-	data, err := readFileAt(ran)
+	data, err := os.ReadFile(ran) //nolint:gosec // a file of the test
 	if os.IsNotExist(err) {
 		return 0
 	}
@@ -65,7 +65,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	ran := filepath.Join(evaluated(t, t.TempDir()), "signed")
 	signer := filepath.Join(home, "signer")
 	require.NoError(t, exectest.Write(signer, "#!/bin/sh\necho run >> "+ran+"\nexit 1\n"))
-	require.NoError(t, writeFileAt(filepath.Join(home, ".gitconfig"), []byte("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = "+signer+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = "+signer+"\n"), 0o600))
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -73,7 +73,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 
 	tree, err := trees.Ensure(t.Context(), "p", pushItem, "", "")
 	require.NoError(t, err)
-	require.NoError(t, writeFileAt(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
 
 	plain := exec.CommandContext(t.Context(), "git", "-C", tree, "-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "--allow-empty", "-q", "-m", "x") //nolint:gosec // a test runs git on its own temporary folder
 	require.Error(t, plain.Run(), "control: a plain commit asks the planted signer to sign, and the signer fails")
@@ -122,7 +122,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.NoError(t, err)
 		}},
 		{"commit", func() {
-			require.NoError(t, writeFileAt(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
 			git := trees.Git(tree)
 			require.Zero(t, git.Run(t.Context(), []string{"add", "new.txt"}).ExitCode)
 			out := git.Run(t.Context(), []string{"-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-q", "-m", "x"})

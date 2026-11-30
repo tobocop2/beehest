@@ -47,7 +47,7 @@ func commitOn(t *testing.T, origin, branch string) string {
 		runGit(t, origin, "checkout", "-q", branch)
 	}
 
-	require.NoError(t, writeFileAt(filepath.Join(origin, "TIP"), []byte(branch+t.Name()+gitOut(t, origin, "rev-parse", "HEAD")), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(origin, "TIP"), []byte(branch+t.Name()+gitOut(t, origin, "rev-parse", "HEAD")), 0o600))
 	runGit(t, origin, "add", "TIP")
 	runGit(t, origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "tip of "+branch)
 
@@ -149,8 +149,8 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, writeFileAt(filepath.Join(dir, "TIP"), []byte("changed"), 0o600))
-	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "TIP"), []byte("changed"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	tip := commitOn(t, rig.origin, "integration/r1")
 
 	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
@@ -180,7 +180,7 @@ func TestWorktrees_EnsureWithNoStartMovesASecondKeptRoundWorktreeToTheNextAbsent
 	for range 2 {
 		dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 		require.NoError(t, err)
-		require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	}
 
 	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
@@ -212,7 +212,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithCommitsOnNoRemote
 
 			for i := range test.commits {
 				file := "work-" + strconv.Itoa(i) + ".txt"
-				require.NoError(t, writeFileAt(filepath.Join(dir, file), []byte("work"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("work"), 0o600))
 				runGit(t, dir, "add", file)
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work "+strconv.Itoa(i))
 			}
@@ -255,7 +255,7 @@ func TestWorktrees_EnsureWithNoStartKeepsOnlyTheWorkOfTheItemAfterAForcePushOfIt
 			require.Equal(t, old, gitOut(t, dir, "rev-parse", "HEAD"))
 
 			if local {
-				require.NoError(t, writeFileAt(filepath.Join(dir, "work.txt"), []byte("work"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "work.txt"), []byte("work"), 0o600))
 				runGit(t, dir, "add", "work.txt")
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work")
 			}
@@ -287,7 +287,7 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeThatGitCannotMoveAndLeavesItWh
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	runGit(t, laneOf(rig.clone(), roundItem), "worktree", "lock", dir)
 	commitOn(t, rig.origin, "integration/r1")
 
@@ -308,7 +308,7 @@ func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *t
 	rig := newRoundRig(t)
 	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
-	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 
 	rig.trees.disk = lowDisk(t)
 
@@ -322,18 +322,18 @@ func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *t
 func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadOrMade(t *testing.T) {
 	t.Parallel()
 
-	for name, block := range map[string]func(t *testing.T, base *os.Root, kept string){
-		"read": func(t *testing.T, base *os.Root, kept string) {
+	for name, block := range map[string]func(t *testing.T, kept string){
+		"read": func(t *testing.T, kept string) {
 			t.Helper()
-			require.NoError(t, base.MkdirAll(filepath.Dir(kept), 0o700))
-			require.NoError(t, base.WriteFile(kept, nil, 0o600))
+			require.NoError(t, os.MkdirAll(filepath.Dir(kept), 0o700))
+			require.NoError(t, os.WriteFile(kept, nil, 0o600))
 		},
-		"make": func(t *testing.T, base *os.Root, kept string) {
+		"make": func(t *testing.T, kept string) {
 			t.Helper()
 			top := filepath.Dir(filepath.Dir(kept))
-			require.NoError(t, base.MkdirAll(top, 0o700))
-			chmodTest(t, filepath.Join(base.Name(), top), 0o500)
-			t.Cleanup(func() { chmodTest(t, filepath.Join(base.Name(), top), 0o700) })
+			require.NoError(t, os.MkdirAll(top, 0o700))
+			chmodTest(t, top, 0o500)
+			t.Cleanup(func() { chmodTest(t, top, 0o700) })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -342,16 +342,8 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadO
 			rig := newRoundRig(t)
 			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
-			require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
-
-			base, err := os.OpenRoot(filepath.Dir(rig.trees.root))
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, base.Close()) })
-
-			kept, err := filepath.Rel(base.Name(), filepath.Dir(rig.keptTreeOf(1)))
-			require.NoError(t, err)
-
-			block(t, base, kept)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+			block(t, filepath.Dir(rig.keptTreeOf(1)))
 
 			_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 
@@ -476,7 +468,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainThatSomeoneRemovedAtTheRecorded
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(dir))
 
 	tip := commitOn(t, rig.origin, "integration/r1")
 	require.NotEqual(t, start, tip, "the base moved")
@@ -498,7 +490,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainWithNoFetchSoABaseThatIsGoneDoe
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(dir))
 	runGit(t, rig.origin, "branch", "-D", "integration/r1")
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
@@ -536,8 +528,8 @@ func TestWorktrees_EnsureStopsWithAPlainErrorWhenTheCloneMadeAgainLacksTheStartC
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(dir))
-	require.NoError(t, removeAllAt(rig.clone()))
+	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, os.RemoveAll(rig.clone()))
 
 	// A push rewrites the base, and git prunes the commit that the worktree started at.
 	runGit(t, rig.origin, "branch", "-f", "integration/r1", "main")
@@ -561,8 +553,8 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainAtItsStartWhenTheCloneIsGoneAnd
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(dir))
-	require.NoError(t, removeAllAt(rig.clone()))
+	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, os.RemoveAll(rig.clone()))
 	commitOn(t, rig.origin, "integration/r1")
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
@@ -580,7 +572,7 @@ func TestWorktrees_EnsureForManyCallersOfARemovedRoundWorktreeAtOnceGivesEveryCa
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(dir))
 
 	const callers = 4
 
@@ -637,8 +629,8 @@ func TestWorktrees_EnsureMakesARemovedRoundWorktreeAgainAndKeepsTheRecordOfARemo
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, removeAllAt(sibling))
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(sibling))
+	require.NoError(t, os.RemoveAll(dir))
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
 
@@ -656,7 +648,7 @@ func TestWorktrees_EnsureMakesATrackerWorktreeAgainThatSomeoneRemovedOnTheBranch
 	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(dir))
 
 	again, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -689,7 +681,7 @@ func TestWorktrees_EnsureRefusesATrackerWorktreeWhenGitCannotDropTheRecordOfARem
 	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
-	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, os.RemoveAll(dir))
 
 	real := rig.trees.git
 	rig.trees.git = func(folder string) proc.Runner { return pruneRefused{Runner: real(folder)} }

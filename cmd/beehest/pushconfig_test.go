@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -41,7 +42,7 @@ func (r pushRig) plant(t *testing.T, key, value string) {
 }
 
 func markerRan(_ *testing.T, ran, _ string) bool {
-	_, err := statAt(ran)
+	_, err := os.Stat(ran)
 
 	return err == nil
 }
@@ -71,7 +72,7 @@ var hostileConfigs = map[string]hostileConfig{
 			t.Helper()
 
 			hooks := t.TempDir()
-			require.NoError(t, symlinkAt(marker, filepath.Join(hooks, "pre-push")))
+			require.NoError(t, os.Symlink(marker, filepath.Join(hooks, "pre-push")))
 			rig.plant(t, "core.hooksPath", hooks)
 		},
 		took: markerRan,
@@ -116,7 +117,7 @@ var hostileConfigs = map[string]hostileConfig{
 
 			// The file sits in the git folder of the clone, where an agent can write and the copy of the head can read.
 			included := filepath.Join(filepath.Dir(rig.cloneConfig(t)), "included")
-			require.NoError(t, writeFileAt(included, []byte("[remote \"origin\"]\n\tpushurl = "+decoy+"\n"), 0o600))
+			require.NoError(t, os.WriteFile(included, []byte("[remote \"origin\"]\n\tpushurl = "+decoy+"\n"), 0o600))
 			rig.plant(t, "include.path", included)
 		},
 		took: decoyHasTheBranch,

@@ -35,7 +35,7 @@ const (
 func loosen(t *testing.T, home string) {
 	t.Helper()
 
-	require.NoError(t, chmodAt(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644))
+	require.NoError(t, os.Chmod(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644)) //nolint:gosec // the test makes a loose file, which the loader refuses
 }
 
 // writerHome makes a home folder with the writer token file and returns the options of an engine that runs with it and the config of a project that names the file.
@@ -44,9 +44,9 @@ func writerHome(t *testing.T) (config.Config, flow.Options) {
 
 	home := evaluated(t, t.TempDir())
 	folder := filepath.Join(home, ".config", "beehest", "credentials")
-	require.NoError(t, mkdirAllAt(folder, 0o700))
+	require.NoError(t, os.MkdirAll(folder, 0o700))
 	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(folder, "writer.token"), []byte(writerToken+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "writer.token"), []byte(writerToken+"\n"), 0o600))
 
 	// The project has no forge to ask whether the token can change CI, so the owner states it.
 	project := model.Project{Name: "p", Repo: "o/r", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "~/.config/beehest/credentials/writer.token", CILocked: true}}}
@@ -69,13 +69,13 @@ func TestWritersStart_ReadsTheWriterTokenOnceAndMakesAnEmptyGhConfigFolder(t *te
 	assert.Equal(t, filepath.Join(opts.StateDir, "roles", "p", "gh"), role.configDir)
 	assert.NoDirExists(t, filepath.Join(opts.StateDir, "roles", "q"))
 
-	entries, err := readDirAt(role.configDir)
+	entries, err := os.ReadDir(role.configDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 
-	require.NoError(t, writeFileAt(filepath.Join(role.configDir, "hosts.yml"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(role.configDir, "hosts.yml"), []byte("x"), 0o600))
 	require.NoError(t, roles.start(t.Context(), cfg, opts))
-	entries, err = readDirAt(role.configDir)
+	entries, err = os.ReadDir(role.configDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "a new start empties the folder that a call filled")
 }
@@ -113,7 +113,7 @@ func TestWritersStart_AStateFolderThatCannotHoldTheConfigFolderStopsTheStart(t *
 
 	cfg, opts := writerHome(t)
 	opts.StateDir = filepath.Join(opts.StateDir, "file")
-	require.NoError(t, writeFileAt(opts.StateDir, []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(opts.StateDir, []byte("x"), 0o600))
 
 	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "project p: make the gh config folder")
 }
@@ -218,7 +218,7 @@ func pushAsTheWriter(t *testing.T, rig pushRig) {
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := readFileAt(seen)
+	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
 	assert.Equal(t, "/dev/null|unset|unset|unset|"+writerToken, strings.TrimSpace(string(got)))
 	assert.Equal(t, rig.head, rig.remoteHead(t))
@@ -321,7 +321,7 @@ func TestWorktrees_TheCloneOfAProjectWithCredentialsRunsThroughTheWriterRunnerAn
 
 	project := rig.pulls.projects["p"]
 	project.Source = "https://nothing.test/o/r.git" // the reserved .test domain never resolves, so git fails and no network is reached
-	require.NoError(t, mkdirAllAt(trees.repos, 0o700))
+	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
 	err := trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
 	require.ErrorContains(t, err, "git clone in "+trees.repos+" exited with code")
@@ -371,7 +371,7 @@ func TestPushLocal_RunsGitInTheNamedRepositoryWithTheFileTransportOnlyAndNoPromp
 	dir := t.TempDir()
 	pushLocal(dir).Run(t.Context(), []string{"fetch"})
 
-	got, err := readFileAt(log)
+	got, err := os.ReadFile(log) //nolint:gosec // a file of this test
 	require.NoError(t, err)
 	assert.Equal(t, "dir="+dir+" prompt=0 allow=file", strings.TrimSpace(string(got)))
 }
@@ -574,7 +574,7 @@ func TestPulls_PushOfAProjectWithNoCredentialsKeepsNoTokenOfTheEnvironmentOfTheO
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := readFileAt(seen)
+	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
 	assert.Equal(t, "unset", strings.TrimSpace(string(got)), "a hook of the remote sees no token of the process")
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestWorktrees_EnsureForAPlainFolderFailsWhenTheFolderCannotBeMade(t *testin
 
 	trees, _, _ := ensureFixture(t)
 	trees.projects = map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}
-	require.NoError(t, writeFileAt(trees.root, []byte("a file"), 0o600))
+	require.NoError(t, os.WriteFile(trees.root, []byte("a file"), 0o600))
 
 	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -47,7 +48,7 @@ func TestWorktrees_AResumeOfAPlainFolderFindsItAgainAndKeepsItsFiles(t *testing.
 
 	first, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
-	require.NoError(t, writeFileAt(filepath.Join(first, "notes.md"), []byte("kept"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(first, "notes.md"), []byte("kept"), 0o600))
 
 	path, err := trees.Path(t.Context(), "p", "bb-1")
 	require.NoError(t, err)

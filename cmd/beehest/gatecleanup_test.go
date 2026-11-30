@@ -37,8 +37,8 @@ func notRoot(t *testing.T) {
 func readOnlyFolder(t *testing.T, path string) {
 	t.Helper()
 
-	require.NoError(t, mkdirAllAt(filepath.Join(path, "sub"), 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(path, "sub", "f"), []byte("x"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(path, "sub"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(path, "sub", "f"), []byte("x"), 0o600))
 	require.NoError(t, exectest.ChmodFolder(filepath.Join(path, "sub"), 0o500))
 	require.NoError(t, exectest.ChmodFolder(path, 0o500))
 }
@@ -46,7 +46,7 @@ func readOnlyFolder(t *testing.T, path string) {
 func entriesOf(t *testing.T, dir string) []string {
 	t.Helper()
 
-	list, err := readDirAt(dir)
+	list, err := os.ReadDir(dir)
 	require.NoError(t, err)
 
 	names := make([]string, 0, len(list))
@@ -96,16 +96,16 @@ func TestGateSandbox_TheNextGateReclaimsTheCopyOfAGateThatWasKilled(t *testing.T
 
 	// The copy of a gate whose process is gone, with its record in the repository and a read-only folder in it.
 	dead := filepath.Join(root, "999999999-dead")
-	require.NoError(t, mkdirAllAt(root, 0o700))
-	require.NoError(t, mkdirAt(dead, 0o700))
+	require.NoError(t, os.MkdirAll(root, 0o700))
+	require.NoError(t, os.Mkdir(dead, 0o700))
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", filepath.Join(dead, "work"), "HEAD")
 	readOnlyFolder(t, filepath.Join(dead, "work", "cache"))
 	require.Len(t, worktreesOf(t, repo), 2)
 
 	// The copy of a gate that still runs, and a folder that beehest did not name.
 	live := filepath.Join(root, strconv.Itoa(os.Getppid())+"-live") // the parent process runs, and is not this process
-	require.NoError(t, mkdirAt(live, 0o700))
-	require.NoError(t, mkdirAt(filepath.Join(root, "stray"), 0o700))
+	require.NoError(t, os.Mkdir(live, 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "stray"), 0o700))
 
 	_, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code)
@@ -116,7 +116,7 @@ func TestGateSandbox_TheNextGateReclaimsTheCopyOfAGateThatWasKilled(t *testing.T
 
 func TestGateSandbox_AFolderOfGatesThatIsALinkIsRefused(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
 	root := ownTemp(t)
-	require.NoError(t, symlinkAt(t.TempDir(), root))
+	require.NoError(t, os.Symlink(t.TempDir(), root))
 
 	out, code := sandboxFor(t, &fakeEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
@@ -131,7 +131,7 @@ func TestGateSandbox_AGateKeepsTheRecordOfAnOwnerWorktreeWhoseFolderIsAway(t *te
 	// The owner's worktree on a disk that is not mounted: its record stays and its folder is gone.
 	away := filepath.Join(t.TempDir(), "away")
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", away, "HEAD")
-	require.NoError(t, removeAllAt(away))
+	require.NoError(t, os.RemoveAll(away))
 
 	_, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code)
@@ -143,7 +143,7 @@ func TestGateSandbox_AFolderOfGatesThatAnotherUserCanWriteRunsNoCommand(t *testi
 	notRoot(t)
 
 	root := ownTemp(t)
-	require.NoError(t, mkdirAllAt(root, 0o700))
+	require.NoError(t, os.MkdirAll(root, 0o700))
 
 	for _, mode := range []os.FileMode{0o770, 0o707, 0o777} {
 		require.NoError(t, exectest.ChmodFolder(root, mode))
@@ -163,7 +163,7 @@ func TestGateSandbox_AFolderOfGatesThatCannotBeListedOrWrittenRunsNoCommand(t *t
 
 	for name, mode := range map[string]os.FileMode{"list": 0o300, "write": 0o500} {
 		root := ownTemp(t)
-		require.NoError(t, mkdirAllAt(root, 0o700))
+		require.NoError(t, os.MkdirAll(root, 0o700))
 		require.NoError(t, exectest.ChmodFolder(root, mode))
 		t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(root, 0o700)) })
 
@@ -182,7 +182,7 @@ func TestForgetCopies_AListThatFailsRemovesNoRecord(t *testing.T) { //nolint:par
 
 	forgetCopies(t.Context(), gitexec.New(t.TempDir(), 0), root)
 
-	text, err := readFileAt(calls)
+	text, err := os.ReadFile(calls) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
 	require.Len(t, lines, 1, "git ran the listing and nothing else")

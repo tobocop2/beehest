@@ -178,7 +178,7 @@ func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostPr
 }
 
 func (f e2eFiles) event(name, item string) error {
-	log, err := openFileAt(filepath.Join(f.dir, "events.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := os.OpenFile(filepath.Join(f.dir, "events.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return err
 	}
@@ -326,7 +326,7 @@ type e2eCommands struct{ dir string }
 func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
 
 func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
-	log, err := openFileAt(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
+	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return flow.CommandOutput{}, err
 	}
@@ -337,12 +337,12 @@ func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow
 		return flow.CommandOutput{}, errJoin(err, log.Close())
 	}
 
-	text, err := readFileAt(log.Name())
+	text, err := os.ReadFile(log.Name())
 	if err := errJoin(err, log.Close()); err != nil {
 		return flow.CommandOutput{}, err
 	}
 
-	answers, err := readFileAt(filepath.Join(c.dir, "mutations"))
+	answers, err := os.ReadFile(filepath.Join(c.dir, "mutations"))
 	if err != nil && !os.IsNotExist(err) {
 		return flow.CommandOutput{}, err
 	}
@@ -670,7 +670,7 @@ type e2eFile struct {
 func writeE2EFiles(work string, files map[string]e2eFile) error {
 	for name, file := range files {
 		path := filepath.Join(work, name)
-		if err := mkdirAllAt(filepath.Dir(path), e2eFolderMode); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), e2eFolderMode); err != nil {
 			return err
 		}
 
@@ -687,14 +687,14 @@ func writeE2EFile(path string, file e2eFile) error {
 		return exectest.Write(path, file.text)
 	}
 
-	return writeFileAt(path, []byte(file.text), e2eFileMode)
+	return os.WriteFile(path, []byte(file.text), e2eFileMode)
 }
 
 // e2eSetup writes the config folder and the fake claude into the work folder of a script.
 func e2eSetup(env *testscript.Env) error {
 	work := env.WorkDir
 
-	example, err := readFileAt(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 	if err != nil {
 		return err
 	}
@@ -725,7 +725,7 @@ func e2eSetup(env *testscript.Env) error {
 	}
 
 	tree := filepath.Join(work, "tree")
-	if err := mkdirAllAt(tree, e2eFolderMode); err != nil {
+	if err := os.MkdirAll(tree, e2eFolderMode); err != nil {
 		return err
 	}
 
@@ -756,7 +756,7 @@ func cmdWaitFile(ts *testscript.TestScript, neg bool, args []string) {
 
 	path := ts.MkAbs(args[0])
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, path, func() bool {
-		_, err := statAt(path)
+		_, err := os.Stat(path)
 
 		return err == nil
 	}))
@@ -770,7 +770,7 @@ func cmdWaitSession(ts *testscript.TestScript, neg bool, args []string) {
 	}
 
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, "the engine to save the session "+args[0], func() bool {
-		text, err := readFileAt(filepath.Join(ts.Getenv("BEEHEST_STATE_DIR"), "flow.log"))
+		text, err := os.ReadFile(filepath.Join(ts.Getenv("BEEHEST_STATE_DIR"), "flow.log"))
 
 		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool {
 			return strings.Contains(line, `msg="saved the session of the agent"`) && strings.HasSuffix(line, " session="+args[0])
@@ -787,7 +787,7 @@ func cmdWaitLine(ts *testscript.TestScript, neg bool, args []string) {
 
 	path := ts.MkAbs(args[0])
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, "a line of "+path+" to hold "+args[1], func() bool {
-		text, err := readFileAt(filepath.Clean(path))
+		text, err := os.ReadFile(filepath.Clean(path))
 
 		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool { return strings.Contains(line, args[1]) })
 	}))
@@ -809,7 +809,7 @@ func cmdWaitStatus(ts *testscript.TestScript, neg bool, args []string) {
 func TestE2E_TheOneItemCopyHasOneMain(t *testing.T) {
 	t.Parallel()
 
-	example, err := readFileAt(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 	require.NoError(t, err)
 
 	copied, err := oneItemCopy(string(example))
@@ -833,7 +833,7 @@ func TestE2ECommands_CountsTheCallsOfTheSameWordsAcrossHosts(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\nsh m.sh => clean\n"), e2eFileMode))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\nsh m.sh => clean\n"), e2eFileMode))
 
 	first, err := e2eCommandCall(t, dir, "build", "mutation", "sh", "m.sh")
 	require.NoError(t, err)
@@ -848,7 +848,7 @@ func TestE2ECommands_AKeyThatIsAPrefixMatchesNothing(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\ngit => silent\n"), e2eFileMode))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\ngit => silent\n"), e2eFileMode))
 
 	longer, err := e2eCommandCall(t, dir, "", "", "sh", "m.sh", "origin/integration")
 	require.NoError(t, err)
@@ -871,7 +871,7 @@ func TestE2ECommands_RefusesAMutationsLineThatIsNotAnAnswer(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte(test.text), e2eFileMode))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte(test.text), e2eFileMode))
 
 			_, err := e2eCommandCall(t, dir, "", "", "git", "status")
 

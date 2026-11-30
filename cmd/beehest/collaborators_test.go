@@ -59,10 +59,10 @@ func TestWorktrees_PathIsTheFolderThatGitListsAsAWorktree(t *testing.T) {
 
 	root := t.TempDir()
 	dir := filepath.Join(root, "p", "bb-1")
-	require.NoError(t, mkdirAllAt(dir, 0o700))
+	require.NoError(t, os.MkdirAll(dir, 0o700))
 
 	other := filepath.Join(root, "p", "bb-2")
-	require.NoError(t, mkdirAllAt(other, 0o700))
+	require.NoError(t, os.MkdirAll(other, 0o700))
 
 	tests := []struct {
 		name    string
@@ -102,7 +102,7 @@ func TestWorktrees_AskGitToListTheWorktreesInTheItemFolder(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	require.NoError(t, mkdirAllAt(filepath.Join(root, "p", "1_2E5"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "p", "1_2E5"), 0o700))
 
 	var (
 		asked []string
@@ -130,7 +130,7 @@ func TestWorktrees_TheFolderOfAnItemHoldsOnlyLettersDigitsAndFewMarks(t *testing
 	var inDir string
 
 	folder := filepath.Join(root, "p", model.SafeName(item))
-	require.NoError(t, mkdirAllAt(folder, 0o700))
+	require.NoError(t, os.MkdirAll(folder, 0o700))
 
 	trees := worktrees{root: root, repos: t.TempDir(), git: func(dir string) proc.Runner {
 		inDir = dir
@@ -151,7 +151,7 @@ func TestWorktrees_AFolderThatCannotBeReadIsAnError(t *testing.T) {
 
 	root := t.TempDir()
 	// A file where the project folder should be makes the item folder unreadable (ENOTDIR).
-	require.NoError(t, writeFileAt(filepath.Join(root, "p"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "p"), nil, 0o600))
 
 	_, err := worktrees{root: root}.Path(t.Context(), "p", "1")
 	require.ErrorContains(t, err, "read the folder")
@@ -161,8 +161,8 @@ func TestWorktrees_ALinkThatCannotBeFollowedIsAnError(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	require.NoError(t, mkdirAllAt(filepath.Join(root, "p"), 0o700))
-	require.NoError(t, symlinkAt(filepath.Join(root, "gone"), filepath.Join(root, "p", "1")))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "p"), 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "p", "1")))
 
 	// os.Stat follows the link and reports a missing target, which is no worktree.
 	got, err := worktrees{root: root}.Path(t.Context(), "p", "1")
@@ -216,7 +216,7 @@ func TestPrograms_ARequestWhoseContextIsDoneStartsNoProgram(t *testing.T) {
 			_, err := runs.Run(ctx, flow.CommandRequest{Project: "p", Item: "1", Run: []string{"touch", marker}, Timeout: time.Minute})
 			require.NoError(t, err)
 
-			_, statErr := statAt(marker)
+			_, statErr := os.Stat(marker)
 			assert.Equal(t, done, os.IsNotExist(statErr), "the real runner starts the program only under a live context")
 		})
 	}
@@ -553,7 +553,7 @@ func TestNewWorktrees_RunGitInTheFolderAndKeepTheTreesUnderTheStateFolder(t *tes
 	assert.Equal(t, filepath.Join(state, "trees"), trees.root)
 	assert.Equal(t, filepath.Join(state, "repos"), trees.repos)
 	clone := filepath.Join(state, "repos", "p")
-	require.NoError(t, mkdirAllAt(clone, 0o700))
+	require.NoError(t, os.MkdirAll(clone, 0o700))
 	runGit(t, clone, "init", "-q")
 	assert.Equal(t, 0, trees.git(clone).Run(t.Context(), []string{"--version"}).ExitCode, "a clone of the repos folder runs git")
 	assert.Equal(t, 128, trees.git(t.TempDir()).Run(t.Context(), []string{"--version"}).ExitCode, "a folder outside the state folder runs no git")
@@ -562,7 +562,7 @@ func TestNewWorktrees_RunGitInTheFolderAndKeepTheTreesUnderTheStateFolder(t *tes
 func TestNewWorktrees_EveryGitCallRefusesToPromptForCredentials(t *testing.T) {
 	state := evaluated(t, t.TempDir())
 	clone := filepath.Join(state, "repos", "p")
-	require.NoError(t, mkdirAllAt(filepath.Join(clone, ".git"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(clone, ".git"), 0o700))
 
 	bin := t.TempDir()
 	seen := filepath.Join(bin, "seen")
@@ -571,7 +571,7 @@ func TestNewWorktrees_EveryGitCallRefusesToPromptForCredentials(t *testing.T) {
 
 	newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(clone).Run(t.Context(), []string{"status"})
 
-	data, err := readFileAt(seen)
+	data, err := os.ReadFile(seen) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	assert.Equal(t, "prompt=0\nprompt=0\n", string(data), "the listing of the settings and the call")
 }

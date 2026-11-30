@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,8 +28,8 @@ func loadHostProject(t *testing.T, call string) (config.Project, config.Problems
 	t.Helper()
 
 	dir := t.TempDir()
-	require.NoError(t, mkdirAllAt(filepath.Join(dir, "projects"), 0o700))
-	require.NoError(t, writeFileAt(filepath.Join(dir, "projects", "p.star"), []byte("project("+call+")\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte("project("+call+")\n"), 0o600))
 
 	cfg, problems := config.LoadFolder(dir, nil, newAdapters(beadstest.NewBd(t), nil, nil).registry())
 

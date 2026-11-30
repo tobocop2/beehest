@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestNewSkyPilotHost_TheSetupCommandRunsInACloneOfTheSourceAtTheBaseBranchOn
 	require.NoError(t, err)
 	require.NoError(t, h.Up(t.Context()))
 
-	task, err := readFileAt(filepath.Clean(seen))
+	task, err := os.ReadFile(filepath.Clean(seen))
 	require.NoError(t, err)
 	assert.Contains(t, string(task), "git clone --branch main https://example.test/o/n.git p")
 	assert.Contains(t, string(task), "make setup")
@@ -65,7 +66,7 @@ func TestNewSkyPilotHost_ASetupCommandOfAProjectWithNoSourceTakesTheCloneURLOfIt
 	require.NoError(t, err)
 	require.NoError(t, h.Up(t.Context()))
 
-	task, err := readFileAt(filepath.Clean(seen))
+	task, err := os.ReadFile(filepath.Clean(seen))
 	require.NoError(t, err)
 	assert.Contains(t, string(task), " https://example.test/forge/n.git p")
 }

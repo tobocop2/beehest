@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -27,11 +28,11 @@ func trelloHome(t *testing.T) map[string]string {
 	require.NoError(t, err)
 
 	folder := filepath.Join(home, ".config", "beehest", "credentials")
-	require.NoError(t, mkdirAllAt(folder, 0o700))
+	require.NoError(t, os.MkdirAll(folder, 0o700))
 	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
 
 	for name, text := range map[string]string{"trello-key": "the-key\n", "trello-token": "the-token\n"} {
-		require.NoError(t, writeFileAt(filepath.Join(folder, name), []byte(text), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600))
 	}
 
 	return map[string]string{"HOME": home, "PATH": "/usr/bin:/bin", "USER": "u"}
@@ -73,11 +74,11 @@ func TestTrelloTracker_RefusesAProjectWithABlockOfAnotherTracker(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, mkdirAllAt(filepath.Join(dir, "projects"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects"), 0o700))
 
 	source := `project(source = "/srv/repo", tracker = "local", base_branch = "main", gate = "make check", test_report = "r.xml", ` +
 		`trello = trello(board = "b1", closed_list = "Done", key_file = "~/k", token_file = "~/t"))` + "\n"
-	require.NoError(t, writeFileAt(filepath.Join(dir, "projects", "p.star"), []byte(source), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte(source), 0o600))
 
 	registry := newAdapters(nil, nil, nil).registry()
 	_, problems := config.LoadFolder(dir, map[string]string{}, registry)
@@ -85,7 +86,7 @@ func TestTrelloTracker_RefusesAProjectWithABlockOfAnotherTracker(t *testing.T) {
 	require.Len(t, problems, 1)
 	require.ErrorContains(t, problems[0], "the project holds the `trello` block, and the adapters it names")
 
-	require.NoError(t, writeFileAt(filepath.Join(dir, "projects", "p.star"), []byte(`project(source = "/srv/repo", tracker = "trello", base_branch = "main", gate = "make check", test_report = "r.xml", `+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte(`project(source = "/srv/repo", tracker = "trello", base_branch = "main", gate = "make check", test_report = "r.xml", `+
 		`trello = trello(board = "b1", closed_list = "Done", key_file = "~/k", token_file = "~/t"))`+"\n"), 0o600))
 
 	cfg, problems := config.LoadFolder(dir, map[string]string{}, registry)

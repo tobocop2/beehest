@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -18,7 +19,7 @@ func cmdFakeClaude(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("usage: fakeclaude")
 	}
 
-	text, err := readFileAt(filepath.Join("testdata", "research-claude.sh"))
+	text, err := os.ReadFile(filepath.Join("testdata", "research-claude.sh"))
 	if err != nil {
 		ts.Fatalf("fakeclaude: %v", err)
 	}
@@ -54,7 +55,7 @@ func cmdServe(ts *testscript.TestScript, _ bool, args []string) {
 	}))
 	ts.Defer(server.Close)
 
-	if err := writeFileAt(filepath.Join(ts.Getenv("WORK"), serverFile), []byte(server.URL), e2eFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(ts.Getenv("WORK"), serverFile), []byte(server.URL), e2eFileMode); err != nil {
 		ts.Fatalf("serve: %v", err)
 	}
 }

@@ -146,7 +146,7 @@ func TestLaneStart_AnUnsandboxedGateCommandDoesNotRunUnderTheFloor(t *testing.T)
 func mustRead(t *testing.T, folder string) []os.DirEntry {
 	t.Helper()
 
-	entries, err := readDirAt(folder)
+	entries, err := os.ReadDir(folder)
 	require.NoError(t, err)
 
 	return entries

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -39,7 +40,7 @@ func TestMakefile_SetupInstallsGremlinsAtThePinnedVersion(t *testing.T) {
 func TestMakefile_EveryPhonyNameIsATargetAndTheVersionChecksAreAmongThem(t *testing.T) {
 	t.Parallel()
 
-	raw, err := readFileAt(makefile(t))
+	raw, err := os.ReadFile(makefile(t))
 	require.NoError(t, err)
 
 	var phony []string
@@ -86,7 +87,7 @@ func TestMakefile_MutationLeavesTheWorkerCountToTheGremlinsConfig(t *testing.T) 
 	out, err := command.CombinedOutput()
 	require.NoError(t, err, string(out))
 
-	got, err := readFileAt(args)
+	got, err := os.ReadFile(args) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assert.Equal(t, "unleash ./internal/cli\n", string(got), "the Makefile must leave the worker count to .gremlins.yaml")
 }
@@ -94,7 +95,7 @@ func TestMakefile_MutationLeavesTheWorkerCountToTheGremlinsConfig(t *testing.T) 
 func TestGremlinsConfig_SetsFourWorkers(t *testing.T) {
 	t.Parallel()
 
-	config, err := openAt(filepath.Join("..", "..", ".gremlins.yaml"))
+	config, err := os.Open(filepath.Join("..", "..", ".gremlins.yaml"))
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, config.Close()) }()

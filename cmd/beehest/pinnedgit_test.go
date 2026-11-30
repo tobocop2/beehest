@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func (g gateSandbox) cloneOf(dir string) gateSandbox {
 func pointAt(t *testing.T, tree, decoy string) {
 	t.Helper()
 
-	require.NoError(t, writeFileAt(filepath.Join(tree, ".git"), []byte("gitdir: "+filepath.Join(decoy, ".git")+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+filepath.Join(decoy, ".git")+"\n"), 0o600))
 }
 
 // Each call of the worktrees runs git in the clone or in a worktree of it. The clone config names a program that a status or a checkout starts; no
@@ -116,7 +117,7 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 	rig := newPushRig(t)
 	decoy := repoWithCommit(t)
 	commitIn(t, decoy, "decoy")
-	require.NoError(t, writeFileAt(filepath.Join(decoy, "untracked"), []byte("x"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(decoy, "untracked"), []byte("x"), 0o600))
 
 	pointAt(t, rig.tree, decoy)
 
@@ -155,7 +156,7 @@ func TestSandboxPlan_ALinkedWorktreeGetsTheCommonFolderThatItsCloneRecords(t *te
 
 	r := newFolderRig(t)
 	main := filepath.Join(filepath.Dir(r.work), "main")
-	require.NoError(t, mkdirAt(main, 0o700))
+	require.NoError(t, os.Mkdir(main, 0o700))
 	runGit(t, main, "init", "-q", "-b", "main")
 	commitIn(t, main, "start")
 	runGit(t, main, "worktree", "add", "-q", "--detach", r.work, "HEAD")

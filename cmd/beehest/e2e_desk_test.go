@@ -32,11 +32,11 @@ func cmdDeskInit(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("deskinit: %v", err)
 	}
 
-	if err := removeAllAt(filepath.Join(desk, "tests")); err != nil {
+	if err := os.RemoveAll(filepath.Join(desk, "tests")); err != nil {
 		ts.Fatalf("deskinit: %v", err)
 	}
 
-	if err := renameAt(filepath.Join(desk, "config"), filepath.Join(work, "config-desk")); err != nil {
+	if err := os.Rename(filepath.Join(desk, "config"), filepath.Join(work, "config-desk")); err != nil {
 		ts.Fatalf("deskinit: %v", err)
 	}
 

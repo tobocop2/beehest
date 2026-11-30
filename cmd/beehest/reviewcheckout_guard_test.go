@@ -69,7 +69,7 @@ func TestWorktrees_ReviewCheckoutOfAStepWithNoSandboxHasNoWriteBitAndTheResultSa
 		dir, modes = spec.Dir, nil
 
 		for _, path := range []string{spec.Dir, filepath.Join(spec.Dir, ".git")} {
-			info, err := statAt(path)
+			info, err := os.Stat(path)
 			require.NoError(t, err)
 
 			modes = append(modes, info.Mode().Perm())
@@ -118,14 +118,14 @@ func TestWorktrees_ReviewCheckoutDiscardsTheCheckoutThatAKilledRunLeft(t *testin
 	require.NoError(t, err)
 
 	stale := filepath.Join(folder, "work", "stale.txt")
-	require.NoError(t, mkdirAllAt(filepath.Dir(stale), 0o700))
-	require.NoError(t, writeFileAt(stale, []byte("left by a killed run"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(stale), 0o700))
+	require.NoError(t, os.WriteFile(stale, []byte("left by a killed run"), 0o600))
 
 	var seen bool
 
 	inner := r.f.agents.run
 	r.f.agents.run = func(ctx context.Context, spec agent.Spec) agent.Result {
-		_, statErr := statAt(filepath.Join(spec.Dir, "stale.txt"))
+		_, statErr := os.Stat(filepath.Join(spec.Dir, "stale.txt"))
 		seen = statErr == nil
 
 		return inner(ctx, spec)

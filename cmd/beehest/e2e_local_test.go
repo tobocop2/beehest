@@ -219,12 +219,12 @@ func sandboxHome(ts *testscript.TestScript) {
 	home, login := filepath.Join(work, "home"), filepath.Join(work, "login")
 
 	for _, folder := range []string{home, login} {
-		if err := mkdirAllAt(folder, e2eFolderMode); err != nil {
+		if err := os.MkdirAll(folder, e2eFolderMode); err != nil {
 			ts.Fatalf("sandbox home: %v", err)
 		}
 	}
 
-	if err := writeFileAt(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), e2eFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), e2eFileMode); err != nil {
 		ts.Fatalf("sandbox home: %v", err)
 	}
 
@@ -304,7 +304,7 @@ func cmdIsolate(ts *testscript.TestScript, tools string) {
 	var commands string
 
 	for _, folder := range filepath.SplitList(ts.Getenv("PATH")) {
-		if _, err := statAt(filepath.Join(folder, "beehestreal")); err == nil {
+		if _, err := os.Stat(filepath.Join(folder, "beehestreal")); err == nil {
 			commands = folder
 
 			break
@@ -383,7 +383,7 @@ func cmdMode(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("mode: %v", err)
 	}
 
-	info, err := statAt(ts.MkAbs(args[0]))
+	info, err := os.Stat(ts.MkAbs(args[0]))
 	if err != nil {
 		ts.Fatalf("mode: %v", err)
 	}

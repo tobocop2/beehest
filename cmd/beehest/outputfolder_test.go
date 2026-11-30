@@ -70,7 +70,7 @@ func TestAgents_ASandboxedCallWritesItsEmptyOutputFileWithTheWriteToolAndCannotR
 	r.f.agents.run = func(ctx context.Context, spec agent.Spec) agent.Result { return agent.Runner{}.Run(ctx, spec) }
 	r.f.agents.env = map[string]string{"PATH": tools + string(os.PathListSeparator) + "/bin" + string(os.PathListSeparator) + "/usr/bin"}
 	r.f.agents.runners = []model.Runner{{Name: "main", Agent: claude.Name, ConfigDir: filepath.Join(r.home, "login")}}
-	require.NoError(t, mkdirAllAt(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(r.home, "login"), 0o700))
 
 	req := request()
 	req.Resume, req.Model = "", ""
@@ -81,7 +81,7 @@ func TestAgents_ASandboxedCallWritesItsEmptyOutputFileWithTheWriteToolAndCannotR
 	require.NoError(t, err)
 	require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 
-	written, err := readFileAt(file)
+	written, err := os.ReadFile(file) //nolint:gosec // the output file of the test
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"regressions":"0"}`, string(written), "the Write lands after the Read of the file in its own working directory")
 	assert.Equal(t, []agent.Denial{{Tool: "Read", Target: other}}, result.Denials, "the output file of another call stays outside the working directories")

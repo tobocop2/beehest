@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,9 +29,9 @@ func TestSandboxPlan_AnAllowWriteLinkToAMissingTargetInsideAClosedPathIsRefused(
 	t.Parallel()
 
 	r := newSandboxRig(t)
-	require.NoError(t, mkdirAllAt(filepath.Join(r.work, ".git", "hooks"), 0o700))
-	require.NoError(t, symlinkAt(filepath.Join(r.work, ".git", "hooks", "pre-commit"), filepath.Join(r.work, "abs")))
-	require.NoError(t, symlinkAt(filepath.Join(".husky", "pre-push"), filepath.Join(r.work, "rel")))
+	require.NoError(t, os.MkdirAll(filepath.Join(r.work, ".git", "hooks"), 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(r.work, ".git", "hooks", "pre-commit"), filepath.Join(r.work, "abs")))
+	require.NoError(t, os.Symlink(filepath.Join(".husky", "pre-push"), filepath.Join(r.work, "rel")))
 
 	for _, bad := range []string{"abs", "rel", "rel/more"} {
 		_, note := r.writeNote(t, bad)
