@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // foreignStore is a repository outside the clone, with a blob that only it holds, in one pack.
@@ -261,19 +262,19 @@ func TestPulls_TheCopyOfTheHeadReadsOnlyTheCloneFolderWithNoWriteAndNoNetwork(t 
 	args := shellWords(t, program+" "+folder)
 	self, err := os.Executable()
 	require.NoError(t, err)
-	require.Equal(t, []string{self, uploadPackArg, "fake", folder, folder}, args)
+	require.Equal(t, []string{self, gitreads.UploadPackArg, "fake", folder, folder}, args)
 
 	chosen, searched := "", ""
 	stdin, stdout := strings.NewReader("want"), &bytes.Buffer{}
-	tools := copyTools{
-		choose: func(name string) (sandbox.Enforcer, error) { chosen = name; return fake, nil },
-		git: func(_ context.Context, paths string) (gitProgram, error) {
+	tools := gitreads.CopyTools{
+		Choose: func(name string) (sandbox.Enforcer, error) { chosen = name; return fake, nil },
+		Git: func(_ context.Context, paths string) (gitreads.GitProgram, error) {
 			searched = paths
-			return gitProgram{binary: "/g/bin/git", reads: []string{"/g/bin/git", "/g/core", "/g/lib/libz.so"}}, nil
+			return gitreads.GitProgram{Binary: "/g/bin/git", Reads: []string{"/g/bin/git", "/g/core", "/g/lib/libz.so"}}, nil
 		},
 	}
 
-	code, helper := runUploadPack(t.Context(), args, map[string]string{"PATH": "/bin"}, tools, helperIO{stdin: stdin, stdout: stdout, stderr: &bytes.Buffer{}})
+	code, helper := gitreads.RunUploadPack(t.Context(), args, map[string]string{"PATH": "/bin"}, tools, gitreads.HelperIO{Stdin: stdin, Stdout: stdout, Stderr: &bytes.Buffer{}})
 	assert.True(t, helper)
 	assert.Equal(t, 3, code, "the exit code of upload-pack passes through")
 	assert.Equal(t, "fake", chosen)
@@ -286,55 +287,9 @@ func TestPulls_TheCopyOfTheHeadReadsOnlyTheCloneFolderWithNoWriteAndNoNetwork(t 
 	}
 
 	assert.Equal(t, []string{"/g/bin/git", "-c", "uploadpack.allowAnySHA1InWant=true", "upload-pack", folder}, fake.command.Argv)
-	assert.Equal(t, []string{"PATH=/bin", noSystemConfig}, fake.command.Env, "the environment of upload-pack is the search path and no system config")
+	assert.Equal(t, []string{"PATH=/bin", "GIT_CONFIG_NOSYSTEM=1"}, fake.command.Env, "the environment of upload-pack is the search path and no system config")
 	assert.Same(t, stdin, fake.command.Stdin)
 	assert.Same(t, stdout, fake.command.Stdout)
-}
-
-func TestUploadPackProgram_KeepsEachWordWholeForTheShell(t *testing.T) {
-	t.Parallel()
-
-	program := uploadPackProgram("/a b/beehest", "seat'belt", "/c $d/e")
-	assert.Equal(t, []string{"/a b/beehest", uploadPackArg, "seat'belt", "/c $d/e", "/x"}, shellWords(t, program+" /x"))
-}
-
-func TestRunUploadPack_LeavesAnotherCallAlone(t *testing.T) {
-	t.Parallel()
-
-	for _, args := range [][]string{{"beehest", "version"}, {"beehest", "--other", "a", "b", "c"}, {"beehest", uploadPackArg, "a", "b"}} {
-		code, helper := runUploadPack(t.Context(), args, nil, copyTools{}, helperIO{})
-		assert.False(t, helper, "%q", args)
-		assert.Zero(t, code)
-	}
-}
-
-func TestRunUploadPack_AnEnforcerOrAGitThatCannotRunOrStartStopsTheCopyAndSaysWhy(t *testing.T) {
-	t.Parallel()
-
-	found := func(context.Context, string) (gitProgram, error) { return gitProgram{binary: "/g/git"}, nil }
-	cases := map[string]copyTools{
-		"no enforcer": {choose: func(string) (sandbox.Enforcer, error) {
-			return nil, fmt.Errorf("%w: none here", sandbox.ErrUnavailable)
-		}, git: found},
-		"a start that fails": {choose: func(string) (sandbox.Enforcer, error) { return &recorded{runErr: errors.New("none here")}, nil }, git: found},
-		"a git whose read set cannot be found": {choose: func(string) (sandbox.Enforcer, error) { return &recorded{}, nil }, git: func(context.Context, string) (gitProgram, error) {
-			return gitProgram{}, errors.New("none here")
-		}},
-	}
-
-	for name, tools := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var stderr bytes.Buffer
-
-			code, helper := runUploadPack(t.Context(), []string{"beehest", uploadPackArg, "x", "/c", "/c"}, nil, tools, helperIO{stderr: &stderr})
-			assert.True(t, helper)
-			assert.Equal(t, uploadPackFailed, code)
-			assert.Contains(t, stderr.String(), "none here")
-			assert.Contains(t, stderr.String(), "did not start")
-		})
-	}
 }
 
 // countObjects returns the number of objects in packs and the number of loose objects of the bare repository dir.
@@ -487,7 +442,7 @@ func TestPushProgramOf_RunsTheProgramThatTheExecutableNamesAndIsAnErrorWhenItHas
 	got, err := pushProgramOf(func() (string, error) { return "/a/beehest", nil })("seat", "/c")
 
 	require.NoError(t, err)
-	assert.Equal(t, uploadPackProgram("/a/beehest", "seat", "/c"), got)
+	assert.Equal(t, gitreads.UploadPackProgram("/a/beehest", "seat", "/c"), got)
 
 	_, err = pushProgramOf(func() (string, error) { return "", errNoPath })("seat", "/c")
 

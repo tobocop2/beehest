@@ -25,6 +25,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // sandboxFailed is the exit code of a gate that the sandbox could not start. The gate command ran no code.
@@ -52,7 +53,7 @@ func newGateSandbox(projects map[string]config.Project, clones cloneLock, folder
 	environ := model.EnvPairs(config.ProcessEnv())
 
 	return gateSandbox{
-		projects: projects, enforcer: chooseEnforcer, home: os.UserHomeDir, environ: environ, clones: clones, folders: folders, developer: developerFolder(environ),
+		projects: projects, enforcer: gitreads.ChooseEnforcer, home: os.UserHomeDir, environ: environ, clones: clones, folders: folders, developer: gitreads.DeveloperFolder(environ),
 	}
 }
 
@@ -354,7 +355,7 @@ func (g gateSandbox) commandEnv(ctx context.Context, env []string, tmp string, g
 		run = append(run, gitVariables(gitIdentity(ctx, git))...)
 	}
 
-	return append(run, developerEnv(g.developer, tmp)...)
+	return append(run, gitreads.DeveloperEnv(g.developer, tmp)...)
 }
 
 // gitVariables returns the variables that give git the identity of the engine and no config file of the owner: the plan closes ~/.gitconfig, so git would fail
@@ -448,7 +449,7 @@ func (g gateSandbox) plan(ctx context.Context, project config.Project, dir strin
 		return sandbox.Plan{}, strings.Replace(note, " The step did not start.", "", 1) + " The gate did not run."
 	}
 
-	return planOf(project.GateNetwork, copied.WorkTree, tmp, slices.Concat(commonOf(copied), read, developerReads(g.developer)), write, readOnly, g.developer), ""
+	return planOf(project.GateNetwork, copied.WorkTree, tmp, slices.Concat(commonOf(copied), read, gitreads.DeveloperReads(g.developer)), write, readOnly, g.developer), ""
 }
 
 // protected returns the paths that no gate_allow_write path may reach: the credential paths deny, the closed paths of dir and its shared git folders.

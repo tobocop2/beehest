@@ -1,4 +1,4 @@
-package main
+package gitreads
 
 import (
 	"path/filepath"
@@ -26,7 +26,7 @@ func TestDeveloperFolder_ReturnsTheFolderThatXcodeSelectNames(t *testing.T) { //
 	folder := t.TempDir()
 	fakeXcodeSelect(t, "echo "+folder)
 
-	assert.Equal(t, folder, developerFolder(nil))
+	assert.Equal(t, folder, DeveloperFolder(nil))
 }
 
 // The fake prints the DEVELOPER_DIR that it got, the way xcode-select honors it.
@@ -35,7 +35,7 @@ func TestDeveloperFolder_UsesTheEnvironmentOfTheEngineAndNotTheOneOfTheProcessOf
 	fakeXcodeSelect(t, `echo "$DEVELOPER_DIR"`)
 	t.Setenv("DEVELOPER_DIR", other)
 
-	assert.Equal(t, owner, developerFolder([]string{"DEVELOPER_DIR=" + owner}))
+	assert.Equal(t, owner, DeveloperFolder([]string{"DEVELOPER_DIR=" + owner}))
 }
 
 func TestDeveloperFolder_ReturnsNothingWhenXcodeSelectFailsOrNamesNoFolder(t *testing.T) { //nolint:paralleltest // the test sets PATH
@@ -50,7 +50,7 @@ func TestDeveloperFolder_ReturnsNothingWhenXcodeSelectFailsOrNamesNoFolder(t *te
 		"prints empty": "true",
 	} {
 		fakeXcodeSelect(t, script)
-		assert.Empty(t, developerFolder(nil), name)
+		assert.Empty(t, DeveloperFolder(nil), name)
 	}
 }
 
@@ -67,5 +67,5 @@ func TestDeveloperFolder_ReturnsNothingWhenXcodeSelectOutlastsTheLimit(t *testin
 func TestDeveloperFolder_ReturnsNothingWithNoXcodeSelectOnThePath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
-	assert.Empty(t, developerFolder(nil))
+	assert.Empty(t, DeveloperFolder(nil))
 }

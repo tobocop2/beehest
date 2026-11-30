@@ -6,6 +6,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // pushing returns p with the pusher of its projects: it copies a head from the lane of an item under the enforcer of the project, and pushes from the push repository with the writer of the project when it has credentials, else as the owner (see writers.git).
@@ -14,7 +15,7 @@ func pushing(p pulls) pulls {
 	clones.Project = p.projectOf
 	clones.Forge = p.forge
 
-	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, chooseEnforcer), Program: pushProgramOf(os.Executable), Lane: laneOf}
+	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: laneOf}
 
 	return p
 }
@@ -46,6 +47,6 @@ func pushProgramOf(executable func() (string, error)) func(enforcer, folder stri
 			return "", err
 		}
 
-		return uploadPackProgram(self, enforcer, folder), nil
+		return gitreads.UploadPackProgram(self, enforcer, folder), nil
 	}
 }

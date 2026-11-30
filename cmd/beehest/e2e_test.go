@@ -29,6 +29,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/review"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
@@ -48,8 +49,8 @@ const (
 
 func TestMain(m *testing.M) {
 	// The test binary acts as the upload-pack helper of the push, as beehest does in main.
-	std := helperIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr}
-	if code, helper := runUploadPack(context.Background(), os.Args, config.ProcessEnv(), machineTools(), std); helper {
+	std := gitreads.HelperIO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	if code, helper := gitreads.RunUploadPack(context.Background(), os.Args, config.ProcessEnv(), gitreads.MachineTools(), std); helper {
 		os.Exit(code)
 	}
 

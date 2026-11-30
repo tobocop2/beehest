@@ -1,4 +1,4 @@
-package main
+package gitreads
 
 import (
 	"os"
@@ -11,13 +11,13 @@ import (
 // developerLookup is the time that xcode-select has to name the developer folder.
 const developerLookup = 10 * time.Second
 
-// developerFolder returns the developer folder that xcode-select names for environ, the environment of the engine, or "" when it names none that exists.
+// DeveloperFolder returns the developer folder that xcode-select names for environ, the environment of the engine, or "" when it names none that exists.
 // DEVELOPER_DIR in environ wins, as xcode-select documents. The engine calls it once at start, before any head code runs.
-func developerFolder(environ []string) string {
+func DeveloperFolder(environ []string) string {
 	return developerFolderWithin(environ, developerLookup)
 }
 
-// developerFolderWithin is developerFolder with a limit on the time that xcode-select runs.
+// developerFolderWithin is DeveloperFolder with a limit on the time that xcode-select runs.
 func developerFolderWithin(environ []string, limit time.Duration) string {
 	program, err := exec.LookPath("xcode-select")
 	if err != nil {
