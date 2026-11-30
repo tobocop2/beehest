@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -265,4 +266,25 @@ func TestSessionTap_TheLastRunTotalWinsAndTheTokensOfTheStepsStillAddUp(t *testi
 	require.NoError(t, err)
 
 	assert.Equal(t, agent.Spend{Cost: steps.spent("m", 0).Cost, Estimated: true, InputTokens: 30, OutputTokens: 3}, steps.spent("m", 0))
+}
+
+func TestSessionTap_AClaudeResultWithTokensAndNoCostStaysACostOfZeroWithNoMark(t *testing.T) {
+	t.Parallel()
+
+	prices, err := agent.ParsePrices([]byte(`{"models":{"m":{"input":1,"output":10}}}`))
+	require.NoError(t, err)
+
+	for name, line := range map[string]string{
+		"no cost field": `{"type":"result","subtype":"success","usage":{"input_tokens":1000000,"output_tokens":100000}}`,
+		"a cost of 0":   `{"type":"result","subtype":"success","total_cost_usd":0,"usage":{"input_tokens":1000000,"output_tokens":100000}}`,
+	} {
+		for _, modelName := range []string{"m", "unpriced"} {
+			tap := newSessionTap(claude.New(nil), prices, nil)
+
+			_, err := tap.Write([]byte(line + "\n"))
+			require.NoError(t, err)
+
+			assert.Equal(t, agent.Spend{InputTokens: 1000000, OutputTokens: 100000}, tap.spent(modelName, 0), name+", model "+modelName+": the tokens never make the cost an estimate or unknown")
+		}
+	}
 }
