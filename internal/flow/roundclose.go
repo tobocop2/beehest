@@ -53,7 +53,7 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 		return 0, err
 	}
 
-	if err := c.settleItems(ctx, held, base, number, spareNone); err != nil {
+	if err := c.settleItems(ctx, held, base, number, c.closeStop()); err != nil {
 		return 0, err
 	}
 
@@ -89,7 +89,7 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 		return err
 	}
 
-	return c.settleItems(ctx, held, base, number, c.openHere)
+	return c.settleItems(ctx, held, base, number, c.restartStop())
 }
 
 // openHere reports whether a run is open under this build, so a restart leaves it to run.
@@ -97,8 +97,21 @@ func (c *Client) openHere(open run) bool {
 	return !open.terminal() && open.Status.ApplicationVersion == c.version
 }
 
-// spareNone is the spare of a close: no run is left open.
-func spareNone(run) bool { return false }
+// itemStop says how settleItems ends the open item runs of a round: which runs it leaves open, and how it cancels the others.
+type itemStop struct {
+	spare  func(run) bool
+	cancel func(context.Context, run) error
+}
+
+// closeStop is the stop of a round close: it cancels every open item run, and refuses a run that another build started.
+func (c *Client) closeStop() itemStop {
+	return itemStop{spare: func(run) bool { return false }, cancel: c.cancelTarget}
+}
+
+// restartStop is the stop of a round restart: it leaves the runs of this build open and cancels the runs that another build started, which no build of this version can finish.
+func (c *Client) restartStop() itemStop {
+	return itemStop{spare: c.openHere, cancel: c.cancelOpen}
+}
 
 // stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.
 func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
@@ -118,15 +131,15 @@ func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 	return true, c.cancelRun(ctx, model.RoundItem(base), last)
 }
 
-// settleItems stops each open run of the running items of the round, except the runs that spare names, and gives each item the end state of its run, in the words of RunState.
-// An item whose run is gone, or that spare names, stays running.
-func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base string, number int, spare func(run) bool) error {
+// settleItems stops each open run of the running items of the round, except the runs that stop.spare names, and gives each item the end state of its run, in the words of RunState.
+// An item whose run is gone, or that stop.spare names, stays running.
+func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base string, number int, stop itemStop) error {
 	items, err := held.RunningItems(ctx, base, number)
 	if err != nil || len(items) == 0 {
 		return err
 	}
 
-	ended, err := c.endRuns(ctx, items, spare)
+	ended, err := c.endRuns(ctx, items, stop)
 	if err != nil {
 		return fmt.Errorf("stop the runs of round %d of base %s: %w", number, base, err)
 	}
@@ -143,9 +156,9 @@ func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base stri
 	return nil
 }
 
-// endRuns cancels each open run of the items through the cancel chain, as beehest cancel does with a run id, and returns the end state of each run by run id. A run that spare names is left alone and has no end state.
+// endRuns cancels each open run of the items through the cancel chain, as beehest cancel does with a run id, and returns the end state of each run by run id. A run that stop.spare names is left alone and has no end state.
 // A run that a spawn joined is no child of the round run, so only this cancel stops it.
-func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem, spare func(run) bool) (map[string]RunState, error) {
+func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem, stop itemStop) (map[string]RunState, error) {
 	ids := make([]string, len(items))
 	for i, item := range items {
 		ids[i] = item.Run
@@ -158,8 +171,8 @@ func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem, spare fu
 
 	ended := map[string]RunState{}
 
-	for _, row := range unspared(rows, spare) {
-		if ended[row.ID], err = c.endRun(ctx, run{Status: row}); err != nil {
+	for _, row := range unspared(rows, stop.spare) {
+		if ended[row.ID], err = c.endRun(ctx, run{Status: row}, stop.cancel); err != nil {
 			return nil, err
 		}
 	}
@@ -173,12 +186,12 @@ func unspared(rows []dbos.WorkflowStatus, spare func(run) bool) []dbos.WorkflowS
 }
 
 // endRun returns the state of a run that has ended, and cancels an open run, whose state is then runCancelled.
-func (c *Client) endRun(ctx context.Context, target run) (RunState, error) {
+func (c *Client) endRun(ctx context.Context, target run, cancel func(context.Context, run) error) (RunState, error) {
 	if target.terminal() {
 		return stateOf(target.Status.Status), nil
 	}
 
-	return runCancelled, c.cancelTarget(ctx, target)
+	return runCancelled, cancel(ctx, target)
 }
 
 // stopRound cancels the open run of the round of the base. A round item with no run, or with no run to cancel, is already stopped. A run of another build is refused.

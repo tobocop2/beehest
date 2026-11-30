@@ -618,6 +618,11 @@ func (c *Client) cancelTarget(ctx context.Context, target run) error {
 		return nothingToCancel(target)
 	}
 
+	return c.cancelOpen(ctx, target)
+}
+
+// cancelOpen cancels an open run with its children by the item that its input names. It checks neither the build that started the run nor whether the run can be canceled.
+func (c *Client) cancelOpen(ctx context.Context, target run) error {
 	in, err := target.input()
 	if err != nil {
 		return err
