@@ -41,7 +41,6 @@ const (
 	associationHeld = "the github adapter test TestAssociation_RefusesAnAnswerThatNamesNoKnownAuthor goes red when the read maps a failed command or an unknown value to an author; this package cannot drive the adapter"
 	historyHeld     = "the github adapter fails each history read under a failed command in TestForge_ConformsToForge (CheckForgeFails) and refuses a cut or unreadable list in TestListReads_RefuseAFailedCutOrUnreadableList; the history of cmd/beehest returns the failure in TestPulls_AHistoryReadThatFailsIsAnError, and pr_history stops the step in TestPRHistory_AFailedReadStopsTheStep; this package cannot drive the adapter"
 	readyHeld       = "the github adapter test TestOptionalReads_ConformToTheFailedReadRules goes red when the read maps a failed command to an empty list; this package cannot drive the adapter"
-	cardHeld        = "the github adapter test TestBoarder_ConformsToTheFailedCommandRules goes red when the read maps a failed command to an empty status; this package cannot drive the adapter"
 	ancestryHeld    = "the merge test TestRun_AnAncestryThatCannotBeReadFailsTheItem goes red when a failed compare is read as a landing; this package cannot drive the merge"
 	treesHeld       = "the merge tests TestTree_ATipWhoseTreeCannotBeReadStops and TestTree_ADifferentTreeStillStopsWhenThePathsCannotBeListed go red when a failed tree read passes; this package cannot drive the merge"
 	alertsHeld      = "the github adapter test TestOpenAlerts_AFailedReadIsAnError goes red when the read maps a failed command to an empty list, and TestMerge_AlertsOnAndTheReadFailsRefuses covers the merge; this package cannot drive either"
@@ -228,7 +227,6 @@ var rules = map[string]rule{
 	"internal/flow.forge.Comment":                 {NotHeld: inAdapter},
 	"internal/flow.forge.Open":                    {NotHeld: inAdapter},
 	"internal/flow.forge.History":                 {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
-	"internal/forge.Boarder.CardStatus":           {NotHeld: cardHeld},
 	"internal/forge.Syncer.CommitsAhead":          {NotHeld: inAdapter},
 	"internal/forge.Statuses.Protection":          {NotHeld: inAdapter},
 	"internal/forge.ItemReads.Item":               {NotHeld: inAdapter},

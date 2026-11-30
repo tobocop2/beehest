@@ -257,7 +257,7 @@ func (f *Fake) routes() http.Handler {
 	mux.HandleFunc("PUT "+basePath+"/cards/{id}", f.serve(f.putCard))
 	mux.HandleFunc("GET "+basePath+"/cards/{id}/actions", f.serve(f.cardActions))
 	mux.HandleFunc("POST "+basePath+"/cards/{id}/actions/comments", f.serve(f.postComment))
-	mux.HandleFunc("GET "+basePath+"/boards/{id}/cards", f.serve(f.boardCards))
+	mux.HandleFunc("GET "+basePath+"/boards/{id}/cards", f.serve(f.listCards))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/lists", f.serve(f.boardLists))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/members", f.serve(f.boardMembers))
 	mux.HandleFunc("GET "+basePath+"/boards/{id}/labels", f.serve(f.boardLabels))

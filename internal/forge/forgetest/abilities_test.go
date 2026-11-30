@@ -40,9 +40,9 @@ func TestCheckAbilities_AcceptsTheDeclaredSetAndFailsAWrongOne(t *testing.T) {
 	assert.Contains(t, r.failures[0], "security alerts")
 
 	r = &recorder{}
-	forgetest.CheckAbilities(r, target, []forge.Ability{forge.AbilityAlerts, forge.AbilityAssignees, forge.AbilityReadyMarks, forge.AbilityBoards})
+	forgetest.CheckAbilities(r, target, []forge.Ability{forge.AbilityAlerts, forge.AbilityAssignees, forge.AbilityReadyMarks, forge.AbilityQueue})
 	require.Len(t, r.failures, 1, "an ability that the set lists and the forge lacks")
-	assert.Contains(t, r.failures[0], "project boards")
+	assert.Contains(t, r.failures[0], "queued merges")
 }
 
 func TestCheckAbilities_ABareForgeHasNoOptionalAbility(t *testing.T) {

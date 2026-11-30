@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge15.land16.gate8.host1.round7", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge15.land16.gate7.host1.round7", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent16.tracker6.forge16.land16.gate8.host1.round7", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent16.tracker6.forge16.land16.gate7.host1.round7", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
@@ -246,6 +246,7 @@ func TestUnreplayableStep_IsTheFirstStepThatThisBuildDoesNotRecordWithTheModuleO
 		"the builtin item_assign":    {[]string{"item_assign:a#1"}, "item_assign:a#1", moduleTracker},
 		"the builtin pr_assign":      {[]string{"pr_assign:a#1"}, "pr_assign:a#1", moduleForge},
 		"the builtin board_sync":     {[]string{"board_sync:a#1"}, "board_sync:a#1", moduleForge},
+		"the builtin board_card":     {[]string{"board_card:a#1"}, "board_card:a#1", moduleForge},
 		"the owner merge wait":       {[]string{"DBOS.sleep", "watch"}, "watch", moduleCore},
 	}
 

@@ -14,6 +14,7 @@ func TestCheck_ABuiltinThatTheAPIRemovedIsRefusedAsAnUndefinedNameAndNamed(t *te
 		"item_assign": `item_assign(id = "1", assignee = "alice")`,
 		"pr_assign":   `pr_assign(assignee = "alice", linked = True)`,
 		"board_sync":  `board_sync(board = 3, status = "Done")`,
+		"board_card":  `board_card(board = 3, status = "Done", pr = 7)`,
 	}
 
 	for removed, call := range tests {

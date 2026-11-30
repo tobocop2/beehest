@@ -266,7 +266,7 @@ def _round_selector(block, got):
 def settings(project):
     """Returns the settings of the round as a dict, with the default of each key that the project vars leave out.
     The engine reads no setting. This function is the one check of them: it refuses project vars with no `round`, a missing key, a key of the wrong type, a value out of range and a key that is no setting,
-    and it refuses a method setting of the vars (the lists, the dicts, the gate map, the changelog and the board) of the wrong type or form, each with a message that names the key and the fix. `project` is the value of facts(). Every entry of the file is a round or a child of one, so every entry reads them."""
+    and it refuses a method setting of the vars (the lists, the dicts, the gate map and the changelog) of the wrong type or form, each with a message that names the key and the fix. `project` is the value of facts(). Every entry of the file is a round or a child of one, so every entry reads them."""
     if "round" not in project.vars:
         fail("REFUSE: the project vars hold no round. Add the settings of the round to the project file: vars = {\"round\": {\"base\": \"integration/r2\", \"owner\": \"your-login\", \"lane_cap\": 4, \"fix_rounds\": 5, \"label\": \"beehest-round\"}}.")
 
@@ -324,7 +324,6 @@ def _leaves_project(path):
 # The method settings of the project vars that the example and its prompts read. Each key is optional. The lists hold text, the dicts map text to text.
 METHOD_LISTS = ["gate_files", "conventions", "brief_rules", "stacked_rules", "limits", "traps", "token_rules"]
 METHOD_DICTS = ["people", "epics"]
-BOARD_KEYS = ["number", "started", "merged", "owner"]
 
 def _vars_refuse(key, why):
     fail("REFUSE: vars.%s %s" % (key, why))
@@ -334,7 +333,7 @@ def _is_text(value):
 
 def _method_vars(vars):
     """Refuses a method setting of the project vars that has the wrong type or a blank entry, before any step runs. The engine keeps vars a free map, so this function is the one check of these keys.
-    The keys are the lists and dicts of facts, the gate map, the changelog path and the board. A key that the project leaves out passes. Each refusal names the key and the fix."""
+    The keys are the lists and dicts of facts, the gate map and the changelog path. A key that the project leaves out passes. Each refusal names the key and the fix."""
     for key in METHOD_LISTS:
         if key in vars:
             _method_list(key, vars[key])
@@ -348,9 +347,6 @@ def _method_vars(vars):
 
     if "changelog" in vars:
         _method_changelog(vars["changelog"])
-
-    if "board" in vars:
-        _method_board(vars["board"])
 
     if "clean_command" in vars:
         _method_words("clean_command", vars["clean_command"])
@@ -394,28 +390,6 @@ def _method_changelog(value):
 
     if value.startswith("/") or value.startswith("./") or value.endswith("/") or ".." in value.split("/"):
         _vars_refuse("changelog", "is %r. The changelog is a file of the repository, and the check compares it with the paths that git prints. Use a relative path to a file, with no `..`, no leading `/` or `./` and no trailing `/`." % (value,))
-
-def _method_board(value):
-    if type(value) != "dict":
-        _vars_refuse("board", "is %r, of type %s. Write a dict, for example {\"number\": 3, \"started\": \"In Progress\", \"merged\": \"Done\"}; \"owner\" is optional." % (value, type(value)))
-
-    for key in value:
-        if key not in BOARD_KEYS:
-            _vars_refuse("board." + key, "is not a board setting. The settings are: %s." % ", ".join(BOARD_KEYS))
-
-    for key in ["number", "started", "merged"]:
-        if key not in value:
-            _vars_refuse("board", "has no %s. Write vars = {\"board\": {\"number\": 3, \"started\": \"In Progress\", \"merged\": \"Done\"}}; \"owner\" is optional." % key)
-
-    if type(value["number"]) != "int" or value["number"] <= 0:
-        _vars_refuse("board.number", "is %r. Write the number of the GitHub Project, a whole number above 0." % (value["number"],))
-
-    for key in ["started", "merged"]:
-        if not _is_text(value[key]):
-            _vars_refuse("board." + key, "is %r. Write the name of the column, text that is not blank." % (value[key],))
-
-    if "owner" in value and type(value["owner"]) != "string":
-        _vars_refuse("board.owner", "is %r. Write the login of the owner of the project as text, or leave the key out." % (value["owner"],))
 
 def regressions(value):
     """Returns the regression count that the output `regressions` of a report holds, or None when the count is unknown.
@@ -826,10 +800,8 @@ def land(approved, project, round_settings, n, run):
         item_comment(name = "no-" + rejected.item, id = rejected.item, key = "rejected", text = rejected.reason, forbid_text = ATTRIBUTION)
         item_status(name = "hold-" + rejected.item, id = rejected.item, status = "hold")
 
-    # Each merged item moves its card to the merged column, as the pipeline of one item does. The item ids of a project with a board are issue numbers.
     heads = {entry.item: entry.head for entry in approved}
     for landed in out.merged:
-        _move_card(project, "merged", issue = int(landed))
         record_merge(landed, heads[landed], base)
 
     # The read of the issues after the batch. A note means the read did not run, which is not a pass: the round prints it in the run record, because the round has no item issue for a comment.
@@ -1396,22 +1368,6 @@ def finish(item):
     if not stop.down:
         print("the build host stays up: " + stop.reason)
 
-def _move_card(project, stage, pr = 0, issue = 0):
-    """Moves the card to the column that `vars.board` of the project names for `stage` ("started" or "merged"), and reads it back.
-    `issue` names the issue card of a landed item, and `pr` the pull request of the item of the run. A project with no `vars.board` makes no call.
-    The engine step board_card, run as the writer, puts the card on the board, sets the column and reads the card back. A read-back that shows another column stops the run."""
-    board = project.vars.get("board")
-    if board == None:
-        return
-
-    owner = board.get("owner", "")
-    name = "board-" + stage + ("-" + str(issue) if issue != 0 else "")
-
-    if issue != 0:
-        board_card(name = name, board = int(board["number"]), status = board[stage], owner = owner, issue = issue)
-    else:
-        board_card(name = name, board = int(board["number"]), status = board[stage], owner = owner, pr = pr)
-
 def item_value(item, head, approved, reason, host_losses, pr = 0, closes = []):
     """The value that a child run returns to the round: the item, the head it reached, whether the review approved it, why not when it did not,
     the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), and the issues that the body of the draft closes."""
@@ -1577,10 +1533,6 @@ def _lane(item, project, round_settings):
         parent = parent.id,
         forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
     )
-
-    # The board is a project choice: the key `board` of the project vars. With none, the run makes no board call.
-    # With one, the card of the item moves to the started column now and to the merged column after the merge, and each call reads the card back.
-    _move_card(project, "started", pr = draft.number)
 
     # The first review fixes the scope: the issues that the pull request closes now. The merge of the round holds a pull request that closes another issue at the landing.
     # A run of the item that follows an earlier run keeps the scope of the first one. A project with no forge has no scope, and the check is off.

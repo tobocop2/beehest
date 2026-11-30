@@ -53,7 +53,6 @@ const (
 	issueAssigneesName   = "issue_assignees"
 	itemStopName         = "item_stop"
 	prTakeName           = "pr_take"
-	boardCardName        = "board_card"
 	roundSyncName        = "round_sync"
 	roundLandName        = "round_land"
 	roundCutName         = "round_cut"
@@ -150,7 +149,7 @@ func trackerResultFields() map[string][]string {
 }
 
 // roundResultFields holds the fields of the builtins that write the forge for a round: the sync of the trunk, the landing of a sync, the cut of the next round,
-// the integration pull request, a project card and the take of a pull request.
+// the integration pull request and the take of a pull request.
 func roundResultFields() map[string][]string {
 	sync := []string{stateField, "branch", "source", numberField, headField, "base_tip", reasonField}
 
@@ -159,7 +158,6 @@ func roundResultFields() map[string][]string {
 		roundLandName:        sync,
 		roundCutName:         {"lines"},
 		roundIntegrationName: {numberField, stateField},
-		boardCardName:        {statusField},
 		prTakeName:           {"code", "lines"},
 	}
 }

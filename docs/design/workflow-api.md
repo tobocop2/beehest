@@ -33,7 +33,7 @@ A call uses a keyword when it names the keyword, when it passes the value at the
 | `runners` | The runners that the project allows. |
 | `source` | The local checkout of the repository. |
 | `tracker` | The tracker adapter. |
-| `vars` | The dict of the project settings: the people, the rules, the limits, the board and the settings of a round. |
+| `vars` | The dict of the project settings: the people, the rules, the limits and the settings of a round. |
 
 ## The fields of a member of `merge`
 
@@ -78,13 +78,6 @@ The Change column says how the pair differs from the contract that the five piec
 | `base_tip` | `-` | #503: new, reads the tip commit of a base on the forge and its tree | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `base` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `name` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
-| `board_card` | `-` | #381: new, the engine puts a pull request or an issue on the project board and reads the column back, as the writer | 1: `examples/remediation/workflow.star` |
-| `board_card` | `board` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `issue` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `owner` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `status` | #381: new | 1: `examples/remediation/workflow.star` |
 | `cancel` | `-` | #593: new, cancels one run that spawn returned, with its children | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `name` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `run` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |

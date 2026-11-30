@@ -11,7 +11,6 @@ import (
 var movedSettings = map[string]string{ //nolint:gosec // G101: token_rules is the name of a setting, not a credential
 	"people": `{"owner": "ann"}`, "epics": `{"bugs": "E-1"}`, "gate_files": `["ci.yml"]`, "conventions": `["AGENTS.md"]`, "brief_rules": `["a rule"]`,
 	"stacked_rules": `["a rule"]`, "limits": `["a limit"]`, "traps": `["a trap"]`, "token_rules": `["a rule"]`, "changelog": `"CHANGELOG.md"`,
-	"board": `{"number": 3, "started": "In Progress", "merged": "Done"}`,
 }
 
 func TestLoadFolder_AMethodSettingAtTheTopOfAProjectIsRefusedAndSaysToMoveItUnderVars(t *testing.T) {
@@ -42,6 +41,16 @@ func TestLoadFolder_AProjectThatSetsSchedulesIsRefusedAndNamesTheKey(t *testing.
 	}
 }
 
+func TestLoadFolder_ABoardAtTheTopOfAProjectIsAnUnknownArgumentAndNotAMovedSetting(t *testing.T) {
+	t.Parallel()
+
+	_, problems := loadProjectText(t, "\n"+call(localProject+`, board = {"number": 3}`))
+
+	require.Len(t, problems, 1)
+	require.Contains(t, problems[0].Error(), "board")
+	require.NotContains(t, problems[0].Error(), "Move it into")
+}
+
 func TestLoadFolder_TheBoardBlockCallIsNoLongerDefined(t *testing.T) {
 	t.Parallel()
 
@@ -54,10 +63,10 @@ func TestLoadFolder_TheBoardBlockCallIsNoLongerDefined(t *testing.T) {
 func TestLoadFolder_TheMethodSettingsUnderVarsReachTheProfileAsWritten(t *testing.T) {
 	t.Parallel()
 
-	project, problems := loadProjectText(t, call(localProject+`, vars = {"traps": ["a trap"], "changelog": "CHANGELOG.md", "board": {"number": 3, "started": "In Progress", "merged": "Done"}}`))
+	project, problems := loadProjectText(t, call(localProject+`, vars = {"traps": ["a trap"], "changelog": "CHANGELOG.md", "lanes": {"number": 3}}`))
 
 	require.Empty(t, problems)
 	require.Equal(t, map[string]any{
-		"traps": []any{"a trap"}, "changelog": "CHANGELOG.md", "board": map[string]any{"number": json.Number("3"), "started": "In Progress", "merged": "Done"},
+		"traps": []any{"a trap"}, "changelog": "CHANGELOG.md", "lanes": map[string]any{"number": json.Number("3")},
 	}, project.Vars)
 }

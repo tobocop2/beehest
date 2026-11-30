@@ -585,7 +585,7 @@ func (dryForge) History(context.Context, string, string) ([]model.PriorPull, err
 }
 
 // dryRounds shows every forge write of a round as done and writes nothing: the trunk is current, a landing lands, a cut is done, the integration pull request is the open dry-run
-// pull request, a card shows the column that was asked for and a take passes.
+// pull request and a take passes.
 type dryRounds struct{}
 
 func (dryRounds) Sync(context.Context, string, roundsync.Request) (roundsync.Result, error) {
@@ -602,10 +602,6 @@ func (dryRounds) Cut(context.Context, string, roundcut.Request) (roundcut.Result
 
 func (dryRounds) Integrate(context.Context, string, roundintegration.Request) (roundintegration.Result, error) {
 	return roundintegration.Result{PR: dryPull, State: roundintegration.StateOpen}, nil
-}
-
-func (dryRounds) Place(_ context.Context, _ string, card model.Card) (string, error) {
-	return card.Status, nil
 }
 
 func (dryRounds) Take(context.Context, string, TakeRequest) (takeover.Result, error) {

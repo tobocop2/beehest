@@ -416,7 +416,7 @@ func TestClient_ResumeOnThisBuildRefusesARunWithTheSingleMergeOfAnOlderLandModul
 func TestClient_ResumeOnThisBuildRefusesARunThatRecordedARetiredAssignStepAndNamesItsModule(t *testing.T) {
 	t.Parallel()
 
-	// Tracker module 1 recorded item_assign, forge module 2 recorded pr_assign and forge module 3 recorded board_sync. This build retired all three.
+	// Tracker module 1 recorded item_assign, forge module 2 recorded pr_assign and forge module 3 recorded board_sync and forge module 15 recorded board_card. This build retired all four.
 	tests := map[string]struct {
 		module, step string
 		version      int
@@ -424,6 +424,7 @@ func TestClient_ResumeOnThisBuildRefusesARunThatRecordedARetiredAssignStepAndNam
 		"item_assign": {moduleTracker, "item_assign:a#1", 1},
 		"pr_assign":   {moduleForge, "pr_assign:a#1", 2},
 		"board_sync":  {moduleForge, "board_sync:a#1", 3},
+		"board_card":  {moduleForge, "board_card:a#1", 15},
 	}
 
 	for name, test := range tests {
