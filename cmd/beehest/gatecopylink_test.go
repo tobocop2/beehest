@@ -10,25 +10,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGateSandbox_AGateForgetsTheStaleRecordOfACopyFolderThatIsReachedThroughALink(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+func TestGateSandbox_AGateForgetsTheStaleRecordOfACopyFolderThatIsReachedThroughALink(t *testing.T) {
 	repo := repoWithCommit(t)
 
 	// The temporary folder is a link to a real folder, so the gate names its root through the link.
-	real := evaluated(t, t.TempDir())
+	realTemp := evaluated(t, t.TempDir())
 	link := filepath.Join(t.TempDir(), "tmp-link")
-	require.NoError(t, os.Symlink(real, link))
+	require.NoError(t, os.Symlink(realTemp, link))
 	t.Setenv("TMPDIR", link)
 
 	// The record of a killed gate names the real path, and the folder of its copy is gone.
 	owned := "beehest-gate-" + strconv.Itoa(os.Getuid())
 	// The root is made as the gate makes it: git would make it with the group-write bit of the umask, and the gate refuses that.
-	root := filepath.Join(real, owned)
+	root := filepath.Join(realTemp, owned)
 	require.NoError(t, os.Mkdir(root, 0o700))
 
 	deadFolder := filepath.Join(root, "999999999-dead")
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", filepath.Join(deadFolder, "work"), "HEAD")
 	require.NoError(t, os.RemoveAll(deadFolder))
-	require.NoError(t, os.Chmod(root, 0o700))
 
 	_, err := os.Lstat(filepath.Join(link, owned))
 	require.NoError(t, err, "the root of the gate copies is reached through the link")
