@@ -35,11 +35,11 @@ func TestFSRoot_AnAbsolutePathOpensAsItselfAndAMissingOneIsNotExist(t *testing.T
 	_, err = readFileAt(missing)
 	require.Error(t, err)
 	assert.True(t, os.IsNotExist(err), "a caller that tests the error with os.IsNotExist sees a missing file")
-	assert.ErrorIs(t, err, fs.ErrNotExist)
+	require.ErrorIs(t, err, fs.ErrNotExist)
 
 	var pathErr *fs.PathError
 
-	assert.ErrorAs(t, err, &pathErr, "the error is the path error of the call, not a joined error")
+	require.ErrorAs(t, err, &pathErr, "the error is the path error of the call, not a joined error")
 
 	_, err = readDirAt(missing)
 	assert.True(t, os.IsNotExist(err))
