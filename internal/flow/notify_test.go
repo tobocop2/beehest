@@ -205,7 +205,7 @@ func TestNotify_TheRequestCarriesTheBoundOfThirtySecondsAndNoShell(t *testing.T)
 	require.NotContains(t, strings.Join(got[0].Run, " "), "sh -c")
 }
 
-func TestNotify_TheRequestRunsInAnEmptyFolderWhateverWorktreeTheItemHas(t *testing.T) {
+func TestNotify_TheRequestAsksTheRunnerForAnEmptyFolder(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)

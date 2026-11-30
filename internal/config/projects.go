@@ -233,8 +233,13 @@ func testPaths(raw rawProject) error {
 }
 
 // notifyCommand refuses a notify that is set and names no program: an empty list, or a first item with no text. An unset notify is allowed: the project then sends no notice.
+// It also refuses a notify_timeout with no notify, because the limit would apply to no program.
 func notifyCommand(raw rawProject) error {
 	if !raw.Notify.Set {
+		if raw.NotifyTimeout.Set {
+			return refuseAt(raw.At, "`notify_timeout` is set, and `notify` is not. Set `notify` to the program that sends the notice, or remove `notify_timeout`.")
+		}
+
 		return nil
 	}
 
