@@ -185,7 +185,7 @@ func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
 	for name, want := range map[string][]string{
 		plan:      {"Build-versus-buy rows. For each component the plan adds, write one row", "put the rows in that text, one line for each component"},
 		implement: {"Do not hand-roll a component that its row marks `replace` or `delete`", "The plan: " + rows},
-		review:    {"Build-versus-buy rows. Read the diff and list each component that it adds"},
+		review:    {"Build-versus-buy rows. Read the diff and list each component that it adds", "so judge from the diff alone"},
 		"design":  {"These three words judge a whole mechanism"},
 	} {
 		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
