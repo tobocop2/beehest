@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -153,7 +154,7 @@ func TestPrograms_AGateProgramOfASandboxedProjectRunsUnderTheEnforcerAndAnotherP
 
 	fake := &fakeEnforcer{code: 4}
 	dir := t.TempDir()
-	runs := programs{trees: treeAt(dir), sandbox: sandboxFor(t, fake, nil)}
+	runs := commandsOver(program.Programs{Trees: treeAt(dir)}, sandboxFor(t, fake, nil))
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"make", "check"}, Gate: true})
 	require.NoError(t, err)
@@ -166,7 +167,7 @@ func TestPrograms_AGateProgramOfASandboxedProjectRunsUnderTheEnforcerAndAnotherP
 func TestPrograms_AGateProgramWhoseFolderCannotBeMadeIsAnError(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
 
-	runs := programs{trees: treeAt(""), sandbox: sandboxFor(t, &fakeEnforcer{}, nil)}
+	runs := commandsOver(program.Programs{Trees: treeAt("")}, sandboxFor(t, &fakeEnforcer{}, nil))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"make"}, Gate: true})
 	require.Error(t, err)
@@ -177,7 +178,7 @@ func TestProjectGate_ASandboxedProjectGateRunsTheCommandUnderTheEnforcer(t *test
 
 	fake := &fakeEnforcer{code: 5}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box}}
+	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{}}
 
 	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 

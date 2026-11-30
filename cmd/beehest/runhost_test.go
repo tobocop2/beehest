@@ -10,6 +10,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -51,10 +52,10 @@ func TestProjectGate_AGateOfARunThatChoseAHostSubmitsAndWaitsOnThatHost(t *testi
 	asked := &clusterNames{}
 	gate := projectGate{
 		projects: twoHostProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: asked.host(hosted),
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: asked.host(hosted),
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -75,10 +76,10 @@ func TestProjectGate_AGateOfARunThatChoseNoHostUsesTheDefaultAndAnUndeclaredHost
 	asked := &clusterNames{}
 	gate := projectGate{
 		projects: twoHostProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: asked.host(hosted),
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: asked.host(hosted),
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -102,10 +103,10 @@ func TestProjectGate_AResumedRunWhoseRecordedHostLeftTheProjectFileIsRefusedAndS
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Gate: "make check", BuildHost: "gpu", Host: loaderHost()}}}
 	gate := projectGate{
 		projects: projects,
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: asked.host(hosted),
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: asked.host(hosted),
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -122,7 +123,7 @@ func TestProjectGate_AResumedRunWhoseRecordedHostLeftTheProjectFileIsRefusedAndS
 func TestProjectGate_AWorkflowThatNamesTheLocalHostWorksOnAProjectThatBuildsHere(t *testing.T) {
 	t.Parallel()
 
-	_, err := declaredHostOf(config.Config{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", BuildHost: "local"}}}}, "p", "local")
+	_, err := program.DeclaredHostOf(config.Config{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", BuildHost: "local"}}}}, "p", "local")
 	require.NoError(t, err, "BUILD_HOST=local is the host of a project with no cluster")
 }
 
@@ -131,9 +132,9 @@ func TestProjectGate_TheKeyOfAGateIsTheSameOnEveryHostTheProjectDeclares(t *test
 
 	gate := projectGate{
 		projects: twoHostProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -162,7 +163,7 @@ func TestPrograms_ACommandOnTheHostRunsOnTheHostThatTheRunChose(t *testing.T) {
 
 	hosted := &fakeHost{state: model.JobSucceeded}
 	asked := &clusterNames{}
-	runs := programs{trees: treeAt("/tree"), hosts: asked.host(hosted)}
+	runs := engineCommands{run: program.Programs{Trees: treeAt("/tree"), Hosts: asked.host(hosted)}}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"make", "x"}, Host: "build", BuildHost: "gpu-b"})
 	require.NoError(t, err)

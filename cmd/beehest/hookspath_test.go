@@ -12,7 +12,9 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
@@ -27,12 +29,16 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 	dir := filepath.Join(repos, "p")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
 
+	cfg := config.Config{Projects: repositoryProject()}
+	trees := newWorktrees(cfg.Projects, flow.Options{StateDir: state}, nil, nil)
+	require.Equal(t, repos, trees.repos)
+
 	paths := map[string]func() model.CommandResult{
 		"the item worktrees": func() model.CommandResult {
 			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
 		},
 		"the batch and gate": func() model.CommandResult {
-			return newPrograms(config.Config{Projects: repositoryProject()}, nil, cloneLock{repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
+			return program.New(cfg, wiringOf(cfg, trees, sandboxFor(t, &fakeEnforcer{}, nil), newAdapters(nil, nil, nil))).Local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
 		},
 	}
 
@@ -44,4 +50,16 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
 	}
+}
+
+func TestTheLocalRunnerOfTheWiringPinsGitOfAProjectWithARepositoryToItsClones(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{Projects: repositoryProject()}
+	trees := newWorktrees(cfg.Projects, flow.Options{StateDir: t.TempDir()}, nil, nil)
+	local := program.New(cfg, wiringOf(cfg, trees, sandboxFor(t, &fakeEnforcer{}, nil), newAdapters(nil, nil, nil))).Local
+
+	got := local("p", "git", t.TempDir(), 0).Run(t.Context(), []string{"status"})
+
+	require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "a folder that is no clone of the project is refused")
 }

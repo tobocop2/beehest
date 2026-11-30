@@ -9,6 +9,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -17,7 +18,7 @@ func TestProjectGate_TheGateCommandOfAPlainFolderRunsWithTheFolderReadOnly(t *te
 
 	fake := &fakeEnforcer{}
 	dir := t.TempDir()
-	gate := projectGate{projects: sandboxedProject(model.SandboxOn, config.LocalHost), programs: programs{sandbox: sandboxFor(t, fake, nil)}}
+	gate := projectGate{projects: sandboxedProject(model.SandboxOn, config.LocalHost), sandbox: sandboxFor(t, fake, nil)}
 
 	_, code := gate.shellFor("p")(t.Context(), dir, "make check")
 
@@ -62,7 +63,7 @@ func TestPrograms_AProgramGateOfAnItemWithNoFolderWorksInAFolderOfItsOwn(t *test
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
-	runs := programs{trees: treeAt(""), sandbox: sandboxFor(t, fake, nil)}
+	runs := commandsOver(program.Programs{Trees: treeAt("")}, sandboxFor(t, fake, nil))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
 	require.NoError(t, err)
@@ -74,7 +75,7 @@ func TestPrograms_AProgramGateOfAGitProjectWritesTheCopyAndNotTheFolder(t *testi
 
 	fake := &fakeEnforcer{}
 	dir := repoWithCommit(t)
-	runs := programs{trees: treeAt(dir), sandbox: sandboxFor(t, fake, nil)}
+	runs := commandsOver(program.Programs{Trees: treeAt(dir)}, sandboxFor(t, fake, nil))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
 	require.NoError(t, err)
