@@ -278,7 +278,7 @@ func (s *script) postRed(base *batchBase, record *gateRecord) (unionOutcome, err
 }
 
 // blameNone rejects each member of a red union of several, with no status posted, because the gate cannot say which member failed.
-func blameNone(members []batchMember, record *gateRecord) unionOutcome {
+func blameNone(members []workflow.PullRequest, record *gateRecord) unionOutcome {
 	var out unionOutcome
 
 	for _, m := range members {
@@ -289,7 +289,7 @@ func blameNone(members []batchMember, record *gateRecord) unionOutcome {
 }
 
 // postFailure posts beehest/gate as a failure on the head of the one member of a red union, in its own recorded step, and rejects the member.
-func (s *script) postFailure(base *batchBase, record *gateRecord, m batchMember) (unionOutcome, error) {
+func (s *script) postFailure(base *batchBase, record *gateRecord, m workflow.PullRequest) (unionOutcome, error) {
 	var out unionOutcome
 
 	skipped, err := runStep(s.e, s.ctx, base.stepName("red", m.Item), func(ctx context.Context) (string, error) {
