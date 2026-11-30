@@ -571,8 +571,39 @@ type CommitStatus struct {
 	Description string      `json:"description"`
 }
 
-// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, and the contexts of the statuses.
+// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, the contexts of the statuses,
+// the count of approvals, whether every review thread must be resolved, and whether a push dismisses the approvals of an older head.
+// A forge that has no rule for threads reports ThreadResolution as false.
 type Protection struct {
 	PullRequest      bool
 	RequiredStatuses []string
+	Approvals        int
+	ThreadResolution bool
+	DismissStale     bool
+}
+
+// Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
+// true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.
+func (p Protection) Missing(reviewed bool) []string {
+	var missing []string
+
+	if !p.PullRequest {
+		missing = append(missing, "a pull request")
+	}
+
+	for _, name := range []string{ContextGate, ContextReview} {
+		if !slices.Contains(p.RequiredStatuses, name) {
+			missing = append(missing, name)
+		}
+	}
+
+	if reviewed && p.Approvals < 1 {
+		missing = append(missing, "at least one approval")
+	}
+
+	if reviewed && !p.DismissStale {
+		missing = append(missing, "the dismissal of stale approvals")
+	}
+
+	return missing
 }

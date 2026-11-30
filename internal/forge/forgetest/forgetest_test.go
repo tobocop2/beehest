@@ -742,7 +742,9 @@ func (m memStatuses) Protection(context.Context, string) (model.Protection, erro
 		return model.Protection{}, nil
 	}
 
-	return model.Protection{PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}}, nil
+	return model.Protection{
+		PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}, Approvals: forgetest.StatusApprovals, ThreadResolution: true, DismissStale: true,
+	}, nil
 }
 
 func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {

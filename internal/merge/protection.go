@@ -44,7 +44,7 @@ func (a *attempt) protected() *refusal {
 
 // incomplete refuses a base whose protection lacks a pull request rule or a required status. The refusal names the base, the missing pieces and the fix.
 func (a *attempt) incomplete(protection model.Protection) *refusal {
-	missing := missingOf(protection)
+	missing := protection.Missing(false)
 	if len(missing) == 0 {
 		return nil
 	}
@@ -88,21 +88,4 @@ func (a *attempt) needsCredentials(protection model.Protection) *refusal {
 	}
 
 	return nil
-}
-
-// missingOf lists what the protection lacks: a pull request rule, and each required context.
-func missingOf(protection model.Protection) []string {
-	var missing []string
-
-	if !protection.PullRequest {
-		missing = append(missing, "a pull request")
-	}
-
-	for _, name := range required() {
-		if !slices.Contains(protection.RequiredStatuses, name) {
-			missing = append(missing, name)
-		}
-	}
-
-	return missing
 }

@@ -127,3 +127,14 @@ func TestProtection_AFailedReadIsAnError(t *testing.T) {
 	_, err = f.Protection(t.Context(), "integration/round")
 	require.ErrorContains(t, err, "names no rule")
 }
+
+func TestProtection_ReadsTheApprovalCountAndTheStaleRuleAndReportsNoThreadRule(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, protectionRoutes(`{"enable_push": false, "required_approvals": 2, "dismiss_stale_approvals": true}`))
+
+	got, err := f.Protection(t.Context(), "integration/round")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 2, DismissStale: true}, got)
+	assert.False(t, got.ThreadResolution, "the instance has no rule for resolved threads, so it is never reported as satisfied")
+}
