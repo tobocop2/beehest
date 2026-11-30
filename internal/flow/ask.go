@@ -494,7 +494,7 @@ func (c *Client) Reply(item string, reply Reply) error {
 		return err
 	}
 
-	last, err := c.latest(item)
+	last, err := reachOf(c.store(), c.version, item)
 	if err != nil {
 		return err
 	}
