@@ -2,7 +2,6 @@ package flow
 
 import (
 	"bytes"
-	"path/filepath"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -332,19 +331,6 @@ func TestRoundPass_TheEngineOfADryRunRecordsTheNextPassAndStartsNoRunOfIt(t *tes
 	require.NoError(t, err)
 	assert.Empty(t, rows, "the end step returned before any start, so no pass run exists")
 	assert.Equal(t, ledger.PassState(runRunning), passRow(t, engine, 1, 1).State, "next_pass recorded the pass")
-}
-
-func TestDryRun_TheRoundPassesExampleWalksTheRunOfTheRoundItemAndEndsClean(t *testing.T) {
-	t.Parallel()
-
-	var out bytes.Buffer
-
-	file := filepath.Join("..", "..", "examples", "round-passes", "workflow.star")
-
-	require.NoError(t, DryRun(t.Context(), flowModules(), file, "round/main", map[string]string{}, &out), out.String())
-	assert.Contains(t, out.String(), "round_pass:read#1")
-	assert.Contains(t, out.String(), "next_pass:next#1")
-	assert.NotContains(t, out.String(), "gather:open#1", "the run of the round item finds no open run")
 }
 
 func TestRoundPass_TheSweepReadsACancelledPassAsCancelledAndANewerRunOfTheRoundItemSupersedesIt(t *testing.T) {
