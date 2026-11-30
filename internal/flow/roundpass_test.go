@@ -446,3 +446,25 @@ func TestRoundClose_ARunOfTheRoundThatACancelStoppedClosesWithNothingMoreToStop(
 	require.NoError(t, err)
 	assert.Equal(t, 1, number)
 }
+
+// spawnThenReadFlow spawns a child of the round, then reads the pass, whose open runs hold that child already.
+const spawnThenReadFlow = `def worker(item):
+    command(name = "w", run = ["w"])
+
+def main(item):
+    spawn(items = ["21"], entry = "worker", name = "fan")
+    p = round_pass(name = "read")
+    gather(p.runs, name = "fan")
+`
+
+func TestRoundPass_AReadOfThePassAfterASpawnTakesTheSpawnedChildOnceAndGathersIt(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+
+	result, err := engine.RunFile(testRound, testProject, writeFlow(t, spawnThenReadFlow), modeOff())
+	require.NoError(t, err, "the open runs of the round hold the child that this run spawned, and gather takes it as a run of this run")
+	assert.Empty(t, result.NextPass)
+	assert.Equal(t, []string{"w"}, h.commands.ran(), "the child ran once")
+}
