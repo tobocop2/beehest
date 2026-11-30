@@ -637,8 +637,8 @@ func TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity(t *testing.T
 
 	walkExampleMerge(t, func(ship map[string]syntax.Expr) {
 		if ship["members"] != nil {
-			// The merge call of the batch library lands one gated union with the base, the repository and the guards that batch_merge was given,
-			// each read from the state of the call under its own name, and it takes no integration pull request.
+			// The one merge call of the batch library lands a green union, or posts the failure of a red member, with the base, the repository and the
+			// guards that batch_merge was given, each read from the state of the call under its own name, and it takes no integration pull request.
 			unions++
 
 			for _, name := range []string{"base", "repo", "hold", "own", "forbid_text"} {

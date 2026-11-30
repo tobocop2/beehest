@@ -51,6 +51,8 @@ type batchHost interface {
 	// Both serve a hand-off and write nothing else.
 	Pull(ctx context.Context, project, item, repo, reviewed string) (review.Standing, error)
 	SetDraft(ctx context.Context, project, item, repo string, draft bool) error
+	// Post posts the statuses on the pull request of an item through the status poster of the merge, and returns why it posted none, for example a project with no writer.
+	Post(ctx context.Context, project, item, repo string, statuses []model.CommitStatus) (skipped string, err error)
 }
 
 // batchCall are the arguments of a merge or a hand_off call after the checks.

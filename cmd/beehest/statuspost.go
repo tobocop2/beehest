@@ -22,7 +22,7 @@ type statusPost struct {
 	statuses []model.CommitStatus
 }
 
-// posting is the poster of a merge request, or nil when the merge posts no status.
+// posting is the poster of a merge request or of the landing of a sync, or nil when it posts no status.
 func posting(project model.Project, built forge.Forge, statuses []model.CommitStatus) merge.Poster { //nolint:ireturn // the request holds the poster as its interface
 	if len(statuses) == 0 {
 		return nil

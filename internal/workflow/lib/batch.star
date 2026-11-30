@@ -139,9 +139,9 @@ def _gate_once(st, u):
             ))
 
 def _verdict(st, u):
-    """Gates a union, unless a union with the same tree was red before. The gate must report the tree of the union."""
+    """Gates a union, unless a union with the same tree was red before: then the verdict carries the gate of that union. The gate must report the tree of the union."""
     if u.tree in st["red"]:
-        return struct(passed = False, gate = None)
+        return struct(passed = False, gate = st["red"][u.tree])
     st["gates"] += 1
     ran = _gate_once(st, u)
     if ran.void != "":
@@ -151,23 +151,14 @@ def _verdict(st, u):
         fail("batch %s: the gate ran on tree %s, and the union is tree %s" % (st["name"], g.tree, u.tree))
     passed = g.passed and len(g.steps) > 0 and [s for s in g.steps if s["status"] != "pass"] == []
     if not passed:
-        st["red"][u.tree] = True
+        st["red"][u.tree] = g
     return struct(passed = passed, gate = g)
 
 def _land_union(st, u, g):
     """Merges the members of a green union in one merge call. A refused member is rejected and the members after it come back to be gated again.
     A base that moved, or a member that the forge cannot settle, stops the batch."""
     st["merges"] += 1
-    out = merge(
-        name = "%s.merge#%d" % (st["name"], st["merges"]),
-        members = u.included,
-        base = st["base"],
-        repo = st["repo"],
-        gate = g,
-        hold = st["hold"],
-        own = st["own"],
-        forbid_text = st["forbid_text"],
-    )
+    out = _merge(st, u.included, g)
     st["tip"] = out.tip
     for item in out.merged:
         st["merged"].append(item)
@@ -180,6 +171,35 @@ def _land_union(st, u, g):
         _stop(st, out.deferred[0].reason)
     return [[m for m in u.included if m.item in out.rest]]
 
+def _merge(st, members, g, red = None):
+    """The one merge call of the library: the members, the gate of their union, and the base, the repository and the guards that batch_merge was given.
+    With red, the red member that a gate judged alone, the call posts its failure and merges nothing."""
+    return merge(
+        name = "%s.red-%s" % (st["name"], red.item) if red else "%s.merge#%d" % (st["name"], st["merges"]),
+        members = members,
+        base = st["base"],
+        repo = st["repo"],
+        gate = g,
+        hold = st["hold"],
+        own = st["own"],
+        forbid_text = st["forbid_text"],
+    )
+
+def _post_red(st, m, g):
+    """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
+    A gate with no failed step judged no code red, so it posts nothing.
+    A base that moved after the gate stops the batch with the moved reason, and the member stays undecided.
+    Returns why the post was skipped, for example a project with no writer, or an empty text."""
+    if "fail" not in [s["status"] for s in g.steps]:
+        return ""
+    out = _merge(st, [m], g, red = m)
+    if out.moved or len(out.rejected) == 0:
+        _stop(st, REASON_MOVED)
+        return ""
+    note = out.rejected[0].reason
+    red = "the gate failed on the union commit %s." % g.head
+    return note[len(red):].strip() if note.startswith(red) else note
+
 def _step(st, members):
     """Gates one set and lands it, or splits it in halves when the gate is red. Returns the sets to land next, in order."""
     u = _union(st, members)
@@ -190,7 +210,11 @@ def _step(st, members):
     if seen.passed:
         return _land_union(st, u, seen.gate)
     if len(u.included) == 1:
-        _reject(st, u.included[0].item, REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED)
+        skipped = _post_red(st, u.included[0], seen.gate)
+        if st["stopped"]:
+            return []
+        reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
+        _reject(st, u.included[0].item, reason + " " + skipped if skipped else reason)
         return []
     half = (len(u.included) + 1) // 2
     return [u.included[:half], u.included[half:]]
