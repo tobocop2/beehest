@@ -84,7 +84,8 @@ const coreVersion = 22
 // Version 14 adds the skills output of the render step and the skills field of the phase input, and removes the skills list from the recorded sandbox: the prompt declares the skills.
 // Version 15 adds the start mark step of an editing call, and the commit step after its read step, in a project with a repository.
 // Version 16 removes the event that carried the cost of a failed run to the queuing run: the cost is read from the record of the failed phase.
-const agentVersion = 16
+// Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
+const agentVersion = 17
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.

@@ -957,12 +957,21 @@ func (t *sessionTap) skillCalls() []string {
 
 // spent returns the cost of the run: the dollars that the result line reported, else streamed (the sum of the dollars that single lines reported, which the
 // runner read, Result.Streamed), or 0 when it reported none and no tokens. The tap does not read the dollars of a line itself.
+// The Tokens of the spend are the sum of the tokens that the lines reported.
 // A run whose CLI reported no cost but did report tokens gets an estimate for the model from the price table, marked Estimated.
 // If the model has no price, the cost is marked Unknown, which is not the same as a cost of 0.
 func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	spend := t.priced(modelName, streamed)
+	spend.Tokens = t.usage
+
+	return spend
+}
+
+// priced returns the dollars and the marks of the run. The caller holds the lock.
+func (t *sessionTap) priced(modelName string, streamed float64) agent.Spend {
 	switch dollars, estimated := t.prices.Estimate(modelName, t.usage); {
 	case t.cost > 0:
 		return agent.Spend{Cost: t.cost}

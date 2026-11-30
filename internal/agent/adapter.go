@@ -162,10 +162,10 @@ type Launch struct {
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
 // CachedInput and Reasoning say how much of Input and Output they are.
 type Tokens struct {
-	Input       int64
-	CachedInput int64
-	Output      int64
-	Reasoning   int64
+	Input       int64 `json:"input_tokens,omitempty"`
+	CachedInput int64 `json:"cached_input_tokens,omitempty"`
+	Output      int64 `json:"output_tokens,omitempty"`
+	Reasoning   int64 `json:"reasoning_tokens,omitempty"`
 }
 
 // Add returns the sum of two counts.

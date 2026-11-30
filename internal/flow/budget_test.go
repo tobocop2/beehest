@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,6 +35,54 @@ func TestAgentStep_TheCostOfTheRunIsTheOutputCostUSD(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"show 1.25"}, rig.h.commands.ran())
+}
+
+var tokensFlow = bodyFlow(`a = agent(model = "m", prompt = "prompts/a.md", name = "a")
+command(run = ["show", str(a.input_tokens), str(a.cached_input_tokens), str(a.output_tokens), str(a.reasoning_tokens)])
+`)
+
+func TestAgentStep_TheTokenCountsOfTheRunAreOutputsNextToTheCost(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	done := costing(1.25)
+	done.Tokens = agent.Tokens{Input: 1000, CachedInput: 400, Output: 200, Reasoning: 50}
+	rig.reply("", done)
+
+	_, err := rig.run(t, tokensFlow, "x")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"show 1000 400 200 50"}, rig.h.commands.ran())
+}
+
+func TestAgentStep_ARunWithNoReportedTokensHasTheCountsZero(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", exited)
+
+	_, err := rig.run(t, tokensFlow, "x")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"show 0 0 0 0"}, rig.h.commands.ran())
+}
+
+func TestAgentStep_ARecordedStepReadsBackItsTokenCountsAsANumberOrAsZero(t *testing.T) {
+	t.Parallel()
+
+	read := tokensOf(map[string]any{
+		inputTokensField: float64(7), cachedInputTokensField: json.Number("3"), outputTokensField: "many",
+	})
+
+	assert.Equal(t, agent.Tokens{Input: 7, CachedInput: 3}, read, "a count that is text, and a count that is missing, read as 0")
+}
+
+func TestAgentStep_ARecordedSpendKeepsItsTokenCounts(t *testing.T) {
+	t.Parallel()
+
+	spend := agent.Spend{Cost: 2, Tokens: agent.Tokens{Input: 10, CachedInput: 4, Output: 5, Reasoning: 1}}
+
+	assert.Equal(t, spend, spendOf(spendOutputs(spend)))
 }
 
 func TestAgentStep_ARunWithNoReportedCostHasTheCostZero(t *testing.T) {

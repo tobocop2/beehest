@@ -73,7 +73,7 @@ const (
 // come in addition to the fields listed here.
 func resultFields() map[string][]string {
 	fields := map[string][]string{
-		agentName:        {"text", "session", "transcript", "head_sha", "violations", "stop", "cost_usd", "cost_estimated", "cost_unknown", "rewrote", "committed", "skills", "commit_subject", "commit_body"},
+		agentName:        {"text", "session", "transcript", "head_sha", "violations", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body"},
 		commandName:      {"stdout", "stderr", "rc", attemptsField, errorField},
 		earlierCallsName: {"count"},
 		hostTeardownName: {"down", reasonField},

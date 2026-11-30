@@ -238,6 +238,8 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
 
+Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`: the token counts that the agent CLI reported for the run, summed over its lines. `input_tokens` holds the cached tokens and `output_tokens` holds the reasoning tokens. A count is 0 when the CLI reports none. Today only OpenCode reports counts. A step record made before version 17 of the agent module holds no counts, and they read as 0.
+
 When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
 
 The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost.

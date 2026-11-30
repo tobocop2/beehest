@@ -65,7 +65,7 @@ func TestSessionTap_EstimatesTheCostFromTheSumOfTheTokensWhenTheCLIReportsNoCost
 	spend := tap.spent("m", 0)
 
 	assert.InDelta(t, 2.0, spend.Cost, 1e-9)
-	assert.Equal(t, agent.Spend{Cost: spend.Cost, Estimated: true}, spend)
+	assert.Equal(t, agent.Spend{Cost: spend.Cost, Estimated: true, Tokens: agent.Tokens{Input: 1000000, Output: 100000}}, spend)
 }
 
 func TestSessionTap_ACostThatTheCLIReportsIsNeverAnEstimate(t *testing.T) {
@@ -76,7 +76,7 @@ func TestSessionTap_ACostThatTheCLIReportsIsNeverAnEstimate(t *testing.T) {
 	_, err := tap.Write([]byte("tokens=1000000,0\ncost=3\n"))
 	require.NoError(t, err)
 
-	assert.Equal(t, agent.Spend{Cost: 3}, tap.spent("m", 0))
+	assert.Equal(t, agent.Spend{Cost: 3, Tokens: agent.Tokens{Input: 1000000}}, tap.spent("m", 0))
 }
 
 func TestSessionTap_TakesTheDollarsOfTheLinesFromTheRunnerAndNeverEstimatesThem(t *testing.T) {
@@ -87,7 +87,7 @@ func TestSessionTap_TakesTheDollarsOfTheLinesFromTheRunnerAndNeverEstimatesThem(
 	_, err := tap.Write([]byte("tokens=1000000,0\n"))
 	require.NoError(t, err)
 
-	assert.Equal(t, agent.Spend{Cost: 5}, tap.spent("m", 5))
+	assert.Equal(t, agent.Spend{Cost: 5, Tokens: agent.Tokens{Input: 1000000}}, tap.spent("m", 5))
 }
 
 func TestSessionTap_DoesNotReadTheDollarsOfALineItself(t *testing.T) {
@@ -121,7 +121,7 @@ func TestSessionTap_AModelWithNoPriceHasAnUnknownCostNotAZeroCost(t *testing.T) 
 	require.NoError(t, err)
 
 	for _, name := range []string{"unknown", ""} {
-		assert.Equal(t, agent.Spend{Unknown: true}, tap.spent(name, 0), name)
+		assert.Equal(t, agent.Spend{Unknown: true, Tokens: agent.Tokens{Input: 1000000}}, tap.spent(name, 0), name)
 	}
 }
 
