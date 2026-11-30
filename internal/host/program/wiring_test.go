@@ -196,6 +196,25 @@ func TestNew_BuildsTheProgramsOverTheWiring(t *testing.T) {
 	assert.Equal(t, "true", out, "the local runner of the programs runs git in the repository folder of the wiring")
 }
 
+func TestNew_BuildsTheHostOfTheClusterThatTheRunChose(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{Projects: map[string]config.Project{"h": clusterProject("")}}
+	built := ""
+	runs := New(cfg, Wiring{Host: func(project model.Project) (host.Host, error) {
+		built = project.BuildHost
+		return &fakeHost{}, nil
+	}})
+
+	_, err := runs.Hosts("h", "gpu-b")
+	require.NoError(t, err)
+	assert.Equal(t, "gpu-b", built, "the host table builds the cluster that the run chose")
+
+	_, err = runs.Hosts("h", "")
+	require.NoError(t, err)
+	assert.Equal(t, "gpu", built, "a run that chose none gets the default cluster of the project")
+}
+
 // initRepo makes dir a git repository.
 func initRepo(t *testing.T, dir string) {
 	t.Helper()

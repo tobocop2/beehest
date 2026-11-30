@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
@@ -28,12 +28,16 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 	dir := filepath.Join(repos, "p")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
 
+	cfg := config.Config{Projects: repositoryProject()}
+	trees := newWorktrees(cfg.Projects, flow.Options{StateDir: state}, nil, nil)
+	require.Equal(t, repos, trees.repos)
+
 	paths := map[string]func() model.CommandResult{
 		"the item worktrees": func() model.CommandResult {
 			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
 		},
 		"the batch and gate": func() model.CommandResult {
-			return program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(repos))("p", "git", dir, 0).Run(t.Context(), []string{"status"})
+			return program.New(cfg, wiringOf(cfg, trees, sandboxFor(t, &fakeEnforcer{}, nil), newAdapters(nil, nil, nil))).Local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
 		},
 	}
 
