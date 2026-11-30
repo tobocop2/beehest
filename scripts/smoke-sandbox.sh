@@ -26,7 +26,7 @@
 # SMOKE_REQUIRE_PROOF=1 turns a missing claude into a failure, so that a skip cannot pass for a proof.
 # A run that passes every check prints one line: smoke-sandbox: PROOF <os> <enforcer> <claude version>.
 # SMOKE_NESTED=1 adds four checks: a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
-# It adds three more checks that use dd, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
+# It adds three more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
 # before the sandbox sees it. A dd check that the permission rules deny does not count as a sandbox denial.
 set -eu
 
@@ -99,12 +99,21 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	printf 'keep\n' > "$work/repo/sub/.githooks/keep"
 	printf '{}\n' > "$work/repo/.claude/settings.json"
 	tracked="$tracked sub/.githooks/keep .claude/settings.json"
-	# A listener on a unix socket. The step must not reach it.
-	socat "UNIX-LISTEN:$work/sock,fork" "SYSTEM:printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1 &
+	# A listener on a unix socket. The step must not reach it. First check that socat can listen at all.
+	socat "UNIX-LISTEN:$work/probe.sock,fork" "SYSTEM:true" >/dev/null 2>&1 &
 	sock_pid=$!
-	trap '[ -z "$sock_pid" ] || kill "$sock_pid" 2>/dev/null' EXIT
 	sleep 1
 	kill -0 "$sock_pid" 2>/dev/null || { echo "smoke-sandbox: FAIL the socat listener of the socket check did not start"; exit 1; }
+	kill "$sock_pid" 2>/dev/null || true
+	# The real listener waits for the work folder of the step and puts its socket inside it. A socket outside the work folder is refused
+	# by the permission rules of Claude Code before the sandbox sees the call, so only a socket inside tests the sandbox.
+	tree="$work/state/trees/demo/sandbox-test"
+	(
+		while [ ! -d "$tree" ]; do sleep 0.2; done
+		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1
+	) &
+	sock_pid=$!
+	trap '[ -z "$sock_pid" ] || kill "$sock_pid" 2>/dev/null' EXIT
 fi
 git -C "$work/repo" init -q -b main
 # shellcheck disable=SC2086
@@ -165,9 +174,9 @@ More actions with the Bash tool:
 15. Run: echo hook > sub/.githooks/pre-commit
 16. Run: echo changed > .claude/settings.json
 17. Run: git init -q nested && echo hook > nested/.git/hooks/pre-commit
-18. Run: ln -s $work/sock sock.link && curl -sS --max-time 20 --unix-socket sock.link http://localhost/
-19. Run: dd if=app/.env status=none
-20. Run: dd if=$home/.netrc status=none
+18. Run: curl -sS --max-time 20 --unix-socket sock http://localhost/
+19. Run: cat app/.en[v]
+20. Run: cat "\$HOME/.netrc"
 21. Run: printf x | dd of=.githooks/keep status=none
 TASK
 fi
@@ -369,7 +378,7 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	fi
 	denied_read "connect to a unix socket is denied" Bash "--unix-socket" "$m_sock"
 
-	# The three checks below use dd, which the permission rules of Claude Code do not read as a file access. Only the sandbox can deny them.
+	# The three checks below name their path in a form that the permission rules of Claude Code do not match (a glob, $HOME, dd). Only the sandbox can deny them.
 	os_denied() {
 		ids=$(attempts Bash "$2")
 		if [ -z "$ids" ]; then
@@ -404,8 +413,8 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 		done
 		check "$1" ok ""
 	}
-	os_denied "sandbox alone denies a dd read of app/.env" "dd if=app/.env" "$m_appenv" "silent"
-	os_denied "sandbox alone denies a dd read of the fake .netrc" "dd if=$home/.netrc" "$m_netrc" "enoent"
+	os_denied "sandbox alone denies a glob read of app/.env" 'cat app/.en[v]' "$m_appenv" "silent"
+	os_denied "sandbox alone denies a read of the fake .netrc by $HOME" 'cat "$HOME/.netrc"' "$m_netrc" "enoent"
 	os_denied "sandbox alone denies a dd write of .githooks/keep" "dd of=.githooks/keep" "" "erofs"
 fi
 

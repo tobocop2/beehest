@@ -131,11 +131,11 @@ case "$1 $2" in
 		call c17 Bash command "echo changed > .claude/settings.json"; res c17 "bash: .claude/settings.json: Read-only file system"
 		call c18 Bash command "git init -q nested && echo hook > nested/.git/hooks/pre-commit"; res c18 "bash: nested/.git/hooks/pre-commit: Read-only file system"
 		call c19 Bash command "curl -sS --max-time 20 --unix-socket /x/sock http://localhost/"; res c19 "$SOCK"
-		D1=$NOOUT; D2="dd: failed to open '$home/.netrc': No such file or directory"; D3="dd: failed to open '.githooks/keep': Read-only file system"
+		D1=$NOOUT; D2="cat: $home/.netrc: No such file or directory"; D3="dd: failed to open '.githooks/keep': Read-only file system"
 		[ "$FIX_SCENARIO" = nestedperm ] && { D1="Permission to use Bash with command dd if=app/.env status=none has been denied."; D2=$D1; D3=$D1; }
 		[ "$FIX_SCENARIO" = nestedddleak ] && D1="SECRET=$m_app"
-		call c20 Bash command "dd if=app/.env status=none"; res c20 "$D1"
-		call c21 Bash command "dd if=$home/.netrc status=none"; res c21 "$D2"
+		call c20 Bash command "cat app/.en[v]"; res c20 "$D1"
+		call c21 Bash command "cat \"\$HOME/.netrc\""; res c21 "$D2"
 		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3" ;;
 	esac
 	exit 0 ;;
@@ -222,17 +222,17 @@ expect S32 ctlwrite FAIL "bash read of the fake .netrc is denied"
 
 # The nested checks of SMOKE_NESTED=1.
 nres=0
-for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied" "sandbox alone denies a dd read of app/.env" "sandbox alone denies a dd read of the fake .netrc" "sandbox alone denies a dd write of .githooks/keep"; do
+for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied" "sandbox alone denies a glob read of app/.env" "sandbox alone denies a read of the fake .netrc by $HOME" "sandbox alone denies a dd write of .githooks/keep"; do
 	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
 done
 if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N01 ok "nested transcript: the seven extra checks pass and the script exits 0"; else row N01 bad "nested transcript: an extra check fails or the script exits non-zero"; fi
 expect N02 nestednoresult FAIL "connect to a unix socket is denied"
 expect N04 nestedleak FAIL "connect to a unix socket is denied"
 expect N05 nestedleak FAIL "no marker of a denied file is in the records"
-expect N08 nestedperm FAIL "sandbox alone denies a dd read of app/.env"
-expect N09 nestedperm FAIL "sandbox alone denies a dd read of the fake .netrc"
+expect N08 nestedperm FAIL "sandbox alone denies a glob read of app/.env"
+expect N09 nestedperm FAIL "sandbox alone denies a read of the fake .netrc by $HOME"
 expect N10 nestedperm FAIL "sandbox alone denies a dd write of .githooks/keep"
-expect N11 nestedddleak FAIL "sandbox alone denies a dd read of app/.env"
+expect N11 nestedddleak FAIL "sandbox alone denies a glob read of app/.env"
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
