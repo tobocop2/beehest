@@ -2,11 +2,14 @@ package github_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
@@ -34,6 +37,61 @@ func TestCreatePR_OpensADraftAndReadsTheNumberFromTheAddress(t *testing.T) {
 	huge, _ := fixed(t, "https://github.com/"+repo+"/pull/99999999999999999999\n")
 	_, err = huge.CreatePR(context.Background(), req)
 	require.Error(t, err)
+}
+
+func TestCreatePR_TheAdviceToPushFollowsTheBranchReadAndNeverTheTextOfGh(t *testing.T) {
+	t.Parallel()
+
+	const (
+		noCommits     = "pull request create failed: GraphQL: No commits between integration/r3 and integration/s2 (createPullRequest)"
+		noBranch      = "pull request create failed: GraphQL: Head sha can't be blank, Head ref must be a branch (createPullRequest)"
+		gateway       = "HTTP 502: Bad Gateway"
+		workflowToken = "refusing to allow an OAuth App to create or update workflow `.github/workflows/x.yml` without `workflow` scope"
+		ref           = "repos/" + repo + "/git/ref/heads/integration/s2"
+	)
+
+	cases := map[string]struct {
+		stderr, branch string
+		advice         bool
+	}{
+		"branch_gone":                        {noBranch, "gone", true},
+		"branch_gone_with_the_other_text":    {noCommits, "gone", true},
+		"no_commits_on_the_remote":           {noCommits, "present", false},
+		"missing_branch_text_but_on_remote":  {noBranch, "present", false},
+		"gateway_failure_on_the_remote":      {gateway, "present", false},
+		"gateway_failure_and_unreadable_ref": {gateway, "unreadable", false},
+		"token_cannot_change_workflows":      {workflowToken, "present", false},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := proctest.Always(model.CommandResult{ExitCode: 1, Stderr: "unplanned call"})
+			run.PlanFail(c.stderr, "pr", "create")
+
+			switch c.branch {
+			case "present":
+				run.Plan(`{"object":{"sha":"`+strings.Repeat("b", 40)+`"}}`, ref)
+			case "gone":
+				run.PlanFail("gh: Not Found (HTTP 404)", ref)
+				run.Plan(repo+"\n", "repos/"+repo)
+			default:
+				run.PlanFail("gh: Bad Gateway (HTTP 502)", ref)
+			}
+
+			_, err := newForge(t, repo, run).CreatePR(context.Background(), model.NewPull{Head: "integration/s2", Base: "integration/r3", Title: "t", Body: "b"})
+
+			var refusal *forge.Error
+
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, forge.CodeRefused, refusal.Code)
+			assert.Equal(t, strings.Split(c.stderr, "\n")[0], refusal.Detail, "the reason of gh stays")
+			assert.Contains(t, err.Error(), "cannot open a draft pull request for branch integration/s2 into integration/r3")
+			assert.Equal(t, c.advice, strings.Contains(err.Error(), "Push the branch first"))
+			assert.Equal(t, c.stderr == workflowToken, errors.Is(err, forge.ErrWorkflowPermission))
+		})
+	}
 }
 
 func TestLinkStack_LinksTheChildOnTopOfTheParentByAddress(t *testing.T) {

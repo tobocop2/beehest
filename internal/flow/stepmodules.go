@@ -126,7 +126,8 @@ const trackerVersion = 6
 // Version 14 adds the error field of the pr_comment step: a post that failed under failure = "return" is recorded with its cause and number 0.
 // Version 15 adds the foreign field to each row of pr_list and pr_history, and withholds the title of a foreign row and a closing comment that another account wrote.
 // Version 16 adds the pr_review step: a review at the head that the workflow read, with the number of the pull request and an error field.
-const forgeVersion = 16
+// Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
+const forgeVersion = 17
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).

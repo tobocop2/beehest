@@ -22,7 +22,7 @@ func (f *Forge) CreatePR(ctx context.Context, req model.NewPull) (int, error) {
 
 	done := f.run.Run(ctx, args)
 	if done.ExitCode != 0 {
-		return 0, refused(done, "cannot open a draft pull request for branch %s into %s. Push the branch first", req.Head, req.Base)
+		return 0, f.createRefused(ctx, done, req)
 	}
 
 	number, ok := model.URLNumber(done.Stdout, "pull")
@@ -31,6 +31,17 @@ func (f *Forge) CreatePR(ctx context.Context, req model.NewPull) (int, error) {
 	}
 
 	return number, nil
+}
+
+// createRefused is the refusal of a create that gh failed, with the first line of gh; it advises a push only when the branch read finds the branch missing.
+func (f *Forge) createRefused(ctx context.Context, done model.CommandResult, req model.NewPull) *forge.Error {
+	format := "cannot open a draft pull request for branch %s into %s"
+
+	if _, found, err := f.BranchRef(ctx, req.Head); err == nil && !found {
+		format += ". Push the branch first"
+	}
+
+	return refused(done, format, req.Head, req.Base)
 }
 
 // createArgs returns the arguments of the create call. A label goes in as a flag, after the repository has the label.
