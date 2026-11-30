@@ -235,18 +235,15 @@ func TestRoundPass_AFailedLedgerReadFailsTheStepAndNamesIt(t *testing.T) {
 	}
 }
 
-func TestRoundPass_ALaterRunOfTheRoundItemWhoseLastPassCannotBeReadFailsAndNamesThePass(t *testing.T) {
+func TestRoundPass_ALaterRunOfTheRoundItemWhoseLastPassCannotBeReadFailsAndNamesTheRound(t *testing.T) {
 	t.Parallel()
 
 	engine := roundOfNoRepository(t).engine(t)
-	_, err := engine.ledger.BeginRound(t.Context(), testRoundBase, "v1", "core1")
-	require.NoError(t, err)
-	_, err = engine.ledger.DB().ExecContext(t.Context(), `UPDATE rounds SET last_pass = 3 WHERE base = ?`, testRoundBase)
+	_, err := engine.ledger.DB().ExecContext(t.Context(), `DROP TABLE passes`)
 	require.NoError(t, err)
 
 	_, err = engine.RunFile(testRound, testProject, writeFlow(t, "def main(item):\n    round_pass()\n"), modeOff())
-	require.ErrorIs(t, err, ledger.ErrNoPass)
-	require.ErrorContains(t, err, "pass 3 of round 1 of base "+testRoundBase)
+	require.ErrorContains(t, err, "read the last pass of round 1 of base "+testRoundBase+" in the ledger")
 }
 
 func TestRoundPass_AFailedOpenOfTheRoundFailsTheStepAndNamesTheBase(t *testing.T) {

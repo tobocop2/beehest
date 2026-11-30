@@ -223,28 +223,34 @@ func TestRoundIntegration_AnItemThatIsNoRoundRecordsNoPullRequest(t *testing.T) 
 	require.ErrorIs(t, err, ledger.ErrNoRound, "the item opened no round")
 }
 
-func TestRoundIntegration_AFailedLedgerReadFailsTheStepAndNamesTheBase(t *testing.T) {
+func TestRoundIntegration_AFailedLedgerReadStopsTheItemAndNamesTheBase(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.rounds = &integrationRounds{forge: &pullForge{states: map[int]string{}}}
+	writes := &integrationRounds{forge: &pullForge{states: map[int]string{}}}
+	h.rounds = writes
 	engine := h.engine(t)
 
 	_, err := engine.ledger.DB().ExecContext(t.Context(), `DROP TABLE rounds`)
 	require.NoError(t, err)
 
-	_, err = engine.RunFile(testRound, testProject, writeFlow(t, roundIntegrationCall), modeOff())
-	require.ErrorContains(t, err, "base "+testRoundBase+" in the ledger")
+	result, err := engine.RunFile(testRound, testProject, writeFlow(t, roundIntegrationCall), modeOff())
+	require.NoError(t, err)
+	require.NotNil(t, result.Stopped, "the failed step stops the item")
+	assert.Contains(t, result.Stopped.Output, "base "+testRoundBase+" in the ledger")
+	assert.Empty(t, writes.requests(), "no forge call runs without the round")
 }
 
-func TestRoundIntegration_AFailedForgeCallInARoundItemFailsTheStepAndRecordsNoPullRequest(t *testing.T) {
+func TestRoundIntegration_AFailedForgeCallInARoundItemStopsTheItemAndRecordsNoPullRequest(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 	h.rounds = &spyRounds{err: errForge}
 	engine := h.engine(t)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, roundIntegrationCall), modeOff())
-	require.ErrorContains(t, err, errForge.Error())
+	result, err := engine.RunFile(testRound, testProject, writeFlow(t, roundIntegrationCall), modeOff())
+	require.NoError(t, err)
+	require.NotNil(t, result.Stopped, "the failed step stops the item")
+	assert.Equal(t, errForge.Error(), result.Stopped.Output)
 	assert.Zero(t, integrationOfRound(t, engine, 1))
 }
