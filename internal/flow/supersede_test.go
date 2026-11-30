@@ -755,6 +755,6 @@ func TestSuperseded_ACancelledGateIsNeverReusedAsAPass(t *testing.T) {
 
 	key := GateKey{ID: "key-1", Head: "A", Tree: "tree-1"}
 	_, found := engine.earlierPass(t.Context(), key, testProject)
-	assert.False(t, found, "a cancelled gate posts no green status, so nothing stands in for a later gate")
-	assert.Empty(t, status.posts, "the cancelled gate posted nothing")
+	assert.False(t, found, "a canceled gate posts no green status, so nothing stands in for a later gate")
+	assert.Empty(t, status.posts, "the canceled gate posted nothing")
 }

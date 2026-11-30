@@ -15,29 +15,39 @@ type gateStatusReads struct {
 	pulls pulls
 }
 
-// sideOfProject returns what the gate status of a project needs: the statuses of its forge and the login of the account that posts as the writer role.
-// ok is false when the project posts no status: it has no writer role, or its forge cannot post or read statuses, or cannot tell its login.
-func (g gateStatusReads) sideOfProject(ctx context.Context, project string) (statusSide, bool, error) {
+// writerStatuses returns the forge of a project and its statuses side. ok is false when the project posts no status: it has no writer role, or its forge cannot post or read statuses.
+func (g gateStatusReads) writerStatuses(ctx context.Context, project string) (forge.Forge, forge.Statuses, bool, error) {
 	found, err := g.pulls.projectOf(project)
 	if err != nil || !found.HasWriter() {
-		return statusSide{}, false, err
+		return nil, nil, false, err
 	}
 
 	built, err := g.pulls.forgeOf(project)
 	if err != nil {
-		return statusSide{}, false, err
+		return nil, nil, false, err
 	}
 
 	reads, err := sideOf[forge.Statuses](ctx, built.Forge, forge.AbilityStatuses)
 	if errors.Is(err, forge.ErrNoCapability) {
-		return statusSide{}, false, nil
+		return nil, nil, false, nil
 	}
 
 	if err != nil {
+		return nil, nil, false, err
+	}
+
+	return built.Forge, reads, true, nil
+}
+
+// sideOfProject returns what the gate status of a project needs: the statuses of its forge and the login of the account that posts as the writer role.
+// ok is false when the project posts no status: it has no writer role, or its forge cannot post or read statuses, or cannot tell its login.
+func (g gateStatusReads) sideOfProject(ctx context.Context, project string) (statusSide, bool, error) {
+	built, reads, ok, err := g.writerStatuses(ctx, project)
+	if err != nil || !ok {
 		return statusSide{}, false, err
 	}
 
-	who, held := built.Forge.(loginReader)
+	who, held := built.(loginReader)
 	if !held {
 		return statusSide{}, false, nil
 	}
@@ -80,22 +90,8 @@ func (g gateStatusReads) GatePassed(ctx context.Context, project, sha, digest st
 
 // PostPassed sets the success status of a gate that passed on the commit, with the digest of the gate key in its description.
 func (g gateStatusReads) PostPassed(ctx context.Context, project, sha, digest string) error {
-	found, err := g.pulls.projectOf(project)
-	if err != nil || !found.HasWriter() {
-		return err
-	}
-
-	built, err := g.pulls.forgeOf(project)
-	if err != nil {
-		return err
-	}
-
-	poster, err := sideOf[forge.Statuses](ctx, built.Forge, forge.AbilityStatuses)
-	if errors.Is(err, forge.ErrNoCapability) {
-		return nil
-	}
-
-	if err != nil {
+	_, poster, ok, err := g.writerStatuses(ctx, project)
+	if err != nil || !ok {
 		return err
 	}
 

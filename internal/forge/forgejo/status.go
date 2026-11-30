@@ -65,6 +65,11 @@ func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]
 		return nil, err
 	}
 
+	return postedOf(rows, sha, statusContext), nil
+}
+
+// postedOf keeps the statuses with the context, in the order of the rows, each with the login of its creator.
+func postedOf(rows []statusAnswer, sha, statusContext string) []model.PostedStatus {
 	found := []model.PostedStatus{}
 
 	for _, row := range rows {
@@ -75,7 +80,7 @@ func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]
 		}
 	}
 
-	return found, nil
+	return found
 }
 
 // checkStatus refuses a status that the instance would refuse, or that would stand for no commit.

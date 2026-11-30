@@ -36,12 +36,17 @@ func (e *Engine) earlierPass(ctx context.Context, key GateKey, project string) (
 		return nil, false
 	}
 
+	return e.passedSteps(project), true
+}
+
+// passedSteps gives every step of the gate of the project as a pass.
+func (e *Engine) passedSteps(project string) []GateStep {
 	var steps []GateStep
 	for _, name := range gatepkg.StepNames(e.facts(project)) {
 		steps = append(steps, GateStep{Name: name, Status: passStatus})
 	}
 
-	return steps, true
+	return steps
 }
 
 // postPassed posts the green beehest/gate status of a gate that passed on the head with the key id, so a later gate with the same key reuses it.

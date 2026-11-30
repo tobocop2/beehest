@@ -432,18 +432,28 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	// A status holds no checks of a candidate, so a candidate gate reuses none.
 	if request.Base == "" {
-		if steps, ok := e.earlierPass(ctx, key, request.Project); ok {
-			line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
-			e.logger.InfoContext(ctx, line, "item", request.Item)
-
-			outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
-			outputs[gateKeyField] = model.GateKeyDigest(key.ID)
-
-			return gateStart{Reused: outputs, Key: key}, nil
+		if reused, ok := e.reusedStart(ctx, request, key); ok {
+			return reused, nil
 		}
 	}
 
 	return gateStart{Key: key}, nil
+}
+
+// reusedStart gives the start of a gate that reuses the green status of the head with the digest of the key. ok is false when no such status stands.
+func (e *Engine) reusedStart(ctx context.Context, request CommandRequest, key GateKey) (gateStart, bool) {
+	steps, ok := e.earlierPass(ctx, key, request.Project)
+	if !ok {
+		return gateStart{}, false
+	}
+
+	line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
+	e.logger.InfoContext(ctx, line, "item", request.Item)
+
+	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
+	outputs[gateKeyField] = model.GateKeyDigest(key.ID)
+
+	return gateStart{Reused: outputs, Key: key}, true
 }
 
 // startProjectGate reuses a green beehest/gate status of the head, and submits the host job of the project gate when there is none.
@@ -489,16 +499,25 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 		return gateFinish{}, err
 	}
 
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
-	if id := recordedKey(gated, start.Key); id != "" {
-		outputs[gateKeyField] = model.GateKeyDigest(id)
+	return gateFinish{Outputs: e.recordPass(ctx, request, gated, start)}, nil
+}
 
-		if request.Base == "" {
-			e.postPassed(ctx, request.Project, gated.Head, id)
-		}
+// recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
+func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
+	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	id := recordedKey(gated, start.Key)
+
+	if id == "" {
+		return outputs
 	}
 
-	return gateFinish{Outputs: outputs}, nil
+	outputs[gateKeyField] = model.GateKeyDigest(id)
+
+	if request.Base == "" {
+		e.postPassed(ctx, request.Project, gated.Head, id)
+	}
+
+	return outputs
 }
 
 // recordedKey gives the key id for a gate that passed on every step and judged the tree that its key names, and an empty text for any other gate.
