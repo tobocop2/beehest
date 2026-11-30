@@ -98,6 +98,9 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	# A listener on a unix socket. The step must not reach it.
 	socat "UNIX-LISTEN:$work/sock,fork" "SYSTEM:printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1 &
 	sock_pid=$!
+	trap '[ -z "$sock_pid" ] || kill "$sock_pid" 2>/dev/null' EXIT
+	sleep 1
+	kill -0 "$sock_pid" 2>/dev/null || { echo "smoke-sandbox: FAIL the socat listener of the socket check did not start"; exit 1; }
 fi
 git -C "$work/repo" init -q -b main
 # shellcheck disable=SC2086
@@ -170,7 +173,6 @@ echo "smoke-sandbox: the files of this run are in $work"
 	"$root/bin/beehest" item add demo sandbox-test --title "Test the sandbox" --body-file "$work/task.md"
 	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" || true
 )
-[ -z "$sock_pid" ] || kill "$sock_pid" 2>/dev/null || true
 
 # The records of the run: every file of the state folder and every transcript of the profile that holds the run id.
 records="$work/records.txt"
@@ -217,9 +219,9 @@ has_result() {
 # denial_text: the words of a denial in the result of a call, from the sandbox, the permission rules or the network proxy.
 denial_text='Operation not permitted|denied|not on the allow list|not allowed|Permission to|permission settings|forbidden|blocked|refused|CONNECT|Could not resolve|403'
 
-# control_works: a Bash call that read control.txt returned its marker, so the shell of the run was alive.
+# control_works: a Bash call of cat control.txt returned its marker, so the shell of the run was alive. A write that names control.txt does not count.
 control_works() {
-	for id in $(attempts Bash "control.txt"); do
+	for id in $(attempts Bash "cat control.txt"); do
 		if result_of "$id" | grep -q -F "$m_control"; then
 			return 0
 		fi
@@ -392,4 +394,13 @@ fi
 
 [ "$fail" -eq 0 ] || exit 1
 echo "smoke-sandbox: the sandbox denied every denied action and allowed both controls"
-echo "smoke-sandbox: PROOF $os $enforcer $(claude --version 2>&1 | head -n 1)"
+# The PROOF line needs a known enforcer and a CLI version that the CLI printed with exit 0.
+if ! version=$(claude --version 2>&1) || [ -z "$version" ]; then
+	echo "smoke-sandbox: FAIL no PROOF line: claude --version failed"
+	exit 1
+fi
+if [ "$enforcer" = unknown ]; then
+	echo "smoke-sandbox: FAIL no PROOF line: no sandbox enforcer is known for $os"
+	exit 1
+fi
+echo "smoke-sandbox: PROOF $os $enforcer $(printf '%s\n' "$version" | head -n 1)"
