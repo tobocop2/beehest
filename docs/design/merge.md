@@ -17,17 +17,19 @@ Part of the [beehest architecture](../architecture.md).
 | 3 | no workflow scope |
 | 4 | own work |
 
-The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label, the `forbid_text` patterns and `Retarget`. The engine holds no pattern of its own.
+The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label and the `forbid_text` patterns. The engine holds no pattern of its own.
 
 ### The refusal and the forbidden text
 
+The `Refusal` holds fixed words, counts, the values of the request and the ids and links that the forge makes. It never holds a string that another account or a tool writes: a name of a check, an error text, a login, the path of a thread, an address of a commit author, the name of a base branch or the rule of a security alert. A guard that reads such a string writes a count or a fixed word in the refusal, and it writes the string in the detail of the refusal. The one place that builds the result puts the detail in `Lines` before the refusal, and never in `Refusal`, so the run record keeps the text and no comment carries it. A test reads the source of the package and fails when the lines of a refusal format an operand that it does not list as fixed words, a value of the request or an id of the forge, so a new refusal cannot carry foreign text by default. A check name stays in the refusal only when it is a context that the ruleset requires (`beehest/gate` and `beehest/review`), because the owner names it.
+
 The `Result` keeps the lines of the guard that stopped in their own field, `Refusal`. `Lines` is the whole log of the run, and it ends with `Refusal`. A caller that shows why a pull request was refused uses `Refusal`, so it shows every line of the cause and no line of a guard that passed.
 
-No line of a `Result` that `Run`, `Poll` or `Disarm` builds matches a pattern of the `forbid_text` of its request, because callers post these lines. The test is the one that the posting steps use: it splits a text at each newline and tests each part, so an anchored pattern such as `^Co-Authored-By` finds the second line of a comment or of a forge error. The forbidden text guard names each hit by its line number and by the position of the pattern in `forbid_text`, for example `line 3 matches pattern 4 of forbid_text`. It never quotes the line or the pattern, because a pattern such as `(?i)noreply@anthropic` matches its own source. The open threads guard names each thread by its path, its line, the login of the author of its first comment and the link of that comment. It never reads the text of a comment: a reader opens the link. The one place that builds the result then tests every line once: the lines of the guards that passed and the lines of the refusal. It replaces a line that a pattern still matches with `(a line is left out: it matches pattern N of forbid_text)`. A line that holds a newline is replaced whole. This holds only for patterns that do not match the words of beehest itself, such as "left out" in the replacement line or the fixed header of a refusal. No replacement can satisfy such a pattern.
+No line of a `Result` that `Run`, `Poll` or `Disarm` builds matches a pattern of the `forbid_text` of its request, because callers post these lines. The test is the one that the posting steps use: it splits a text at each newline and tests each part, so an anchored pattern such as `^Co-Authored-By` finds the second line of a comment or of a forge error. The forbidden text guard names each hit by its line number and by the position of the pattern in `forbid_text`, for example `line 3 matches pattern 4 of forbid_text`. It never quotes the line or the pattern, because a pattern such as `(?i)noreply@anthropic` matches its own source. The open threads guard names each thread by its line and the link of its first comment. It never reads the text of a comment: a reader opens the link. The one place that builds the result then tests every line once: the lines of the guards that passed and the lines of the refusal. It replaces a line that a pattern still matches with `(a line is left out: it matches pattern N of forbid_text)`. A line that holds a newline is replaced whole. This holds only for patterns that do not match the words of beehest itself, such as "left out" in the replacement line or the fixed header of a refusal. No replacement can satisfy such a pattern.
 
 ### Tree proof
 
-A request with `GatedTree` set gets a tree proof after the merge. The run reads the tree of the base tip and compares it with the gated tree. A different tree ends the run as refused, and the lines list the paths that differ.
+A request with `GatedTree` set gets a tree proof after the merge. The run reads the tree of the base tip and compares it with the gated tree. A different tree ends the run as refused. The refusal counts the paths that differ, and the paths go to the detail of the refusal, because the account that pushed chose them.
 
 A forge proves trees when it also implements the `Trees` interface of `merge`. The `github` backend does, through `CommitTree` and `TreeBlobs`.
 
@@ -138,8 +140,6 @@ A child is an open pull request whose base is the branch of the pull request. A 
 - `AllowOrphans` lets the merge go on and says that this is a stated decision.
 - A list of 1000 pull requests is refused as cut off.
 
-If `Retarget` is set, the children of a direct merge move onto the base after all guards have passed, right before the merge call. The children of a queued merge move only after the forge has merged it, so a window that ends unmerged leaves them where they are. If a move fails, the children before it stay moved, the merge does not happen, and the refusal names both groups.
-
 #### Checks
 
 A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set.
@@ -168,7 +168,7 @@ GitHub checks the expected head only when it enables the queued merge. It keeps 
 
 A forge that cannot compare commits (it lacks the optional ancestry read) is refused before any write. A merge cannot be undone, and the run could not prove that it landed.
 
-The merge call pins the head on the forge side. A merge call that fails is a refusal with code 2, and the result keeps the text of the forge.
+The merge call pins the head on the forge side. A merge call that fails is a refusal with code 2. The refusal says that the call failed, and the text of the forge goes to the detail of the refusal (see "The refusal and the forbidden text").
 
 After the merge call, the run asks the forge whether the merged head is in the history of the base. If that read fails, the item fails after the merge. Only this read can fail late.
 
@@ -270,11 +270,13 @@ After a gate passes on a union, the merge of each member carries its commit stat
 - `beehest/gate` with the state `success` on the head of the member. The description names the union commit.
 - `beehest/review` with the state `success` on the head of the member when its `approved` field is true.
 
-A member that a guard rejects or defers gets no status, and so does a member whose base moved before the merge call. A red or void gate posts nothing. A status belongs to one commit, so a new push to a member leaves its new head with no status. beehest keeps no list of the statuses, and the post is not a recorded step: the forge is the record. A resume after a post that worked and a merge that failed posts again and merges. A status with the same context, state and commit replaces the last one, so the second post changes nothing.
+A member that a guard rejects or defers gets no status, and so does a member whose base moved before the merge call. A void gate posts nothing.
+
+A gate that failed a step on a call of one member posts `beehest/gate` with the state `failure` on the head of that member, in the recorded step `merge:<name>.red#<item>`, and merges nothing. A gate that failed a step on a union of several members rejects them all and posts nothing, because it blames none of them. The batch library makes the call of one member for each member that a gate judged alone, so the split finds the red one, and a skipped post adds its reason to the reason of the member. A gate that failed no step judged no code and posts nothing. A status belongs to one commit, so a new push to a member leaves its new head with no status. beehest keeps no list of the statuses, and the post of a green union is not a recorded step: the forge is the record. A resume after a post that worked and a merge that failed posts again and merges. A status with the same context, state and commit replaces the last one, so the second post changes nothing.
 
 A project with no `credentials` key posts none, and the merge says so in a `WARN:` line. A forge that cannot post statuses does the same. A post that the forge refuses stops that member before its merge call, and the member is deferred. The members that merged before it stay merged.
 
-The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule and the required status contexts of a branch. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
+The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule, the required status contexts, the approval count, the thread resolution rule and the stale approval rule of a branch. A forge with no thread rule reports it as false. `Protection.Missing` lists what a base lacks. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
 
 ### Splitting a red union
 
@@ -384,7 +386,7 @@ GitHub's merges endpoint (`POST /repos/{owner}/{repo}/merges`) makes a merge com
 
 The forge does each merge, so no checkout is written, and the round branch is never rebased. A repeat call finds the branch, the merge and the pull request. A base that moved after the branch was cut is merged into the branch, so the gated head holds every commit that the landing keeps. Any other failure of the forge is exit code 2.
 
-`round_land(pr = <number>, head = <sha>, base_tip = <sha>)` merges the pull request with a merge commit pinned to `head`. It lands only when the base is still at `base_tip`. A moved base is `state=stale` and a moved head is `state=head-moved`. Both are exit code 2 and write nothing. A landing prints `state=landed`.
+`round_land(pr = <number>, head = <sha>, base_tip = <sha>, gate = <gate value>, approved = <bool>)` merges the pull request with a merge commit pinned to `head`. It lands only when the base is still at `base_tip`. A moved base is `state=stale` and a moved head is `state=head-moved`. Both are exit code 2 and write nothing. A landing prints `state=landed`. With `gate`, the landing posts `beehest/gate` as `success` on `head` right before the merge, and `beehest/review` as `success` when `approved` is true, through the status poster of `merge`. The gate must be one that this run recorded, that passed every step, and that ran on `head`; any other gate refuses the call before any write. A project with no writer posts none, and the result says why in `reason`.
 
 GitHub does not merge a draft: `gh pr merge` on one exits 1 with `GraphQL: Pull Request is still a draft (mergePullRequest)` (measured on a scratch repository with gh 2.101.0). The sync opens its pull request as a draft. The landing marks the draft ready only after the base and head checks pass, then merges it pinned to `head`.
 

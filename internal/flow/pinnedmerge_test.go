@@ -96,8 +96,9 @@ out = merge(members = [` + rig.member("1") + `], base = "main", repo = "o/r", ga
 
 	_, err := rig.walk(t, body)
 
-	require.ErrorContains(t, err, "did not pass, so the merge posts no status and merges nothing")
+	require.NoError(t, err, "the record of the run is red, and the members do not make the tree that it ran on, so the call reports a moved union")
 	assert.Empty(t, rig.merger.statusesGiven())
+	assert.Empty(t, rig.host.posts(), "a red gate posts a failure only on the members of the union that it ran on")
 	assert.Empty(t, rig.merger.landed())
 }
 
@@ -112,6 +113,7 @@ func TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted(t *testing.T) {
 
 	require.ErrorContains(t, err, "did not pass")
 	assert.Empty(t, rig.merger.statusesGiven())
+	assert.Empty(t, rig.host.posts(), "a gate that failed no step judged no code red, so it posts no failure either")
 	assert.Empty(t, rig.merger.landed())
 }
 

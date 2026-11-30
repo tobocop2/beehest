@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -153,6 +154,29 @@ func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
 
 	_, err = Open(t.Context(), dir)
 	require.ErrorContains(t, err, "schema version 99")
+}
+
+// A ledger.db of version 1, as v0.1.0-alpha.4 writes it, has the tables and no index rounds_one_open.
+// The build refuses it by its version and names the file to move away, so no old file opens without the index.
+func TestOpen_RefusesALedgerOfVersion1WithoutTheIndexOfOneOpenRound(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	version1 := strings.Replace(strings.Replace(schema,
+		"CREATE UNIQUE INDEX IF NOT EXISTS rounds_one_open ON rounds (base) WHERE status = 'open';\n", "", 1),
+		"PRAGMA user_version = 2;", "PRAGMA user_version = 1;", 1)
+	require.NotContains(t, version1, "rounds_one_open ON")
+	require.Contains(t, version1, "PRAGMA user_version = 1;")
+
+	old, err := sql.Open("sqlite", filepath.Join(dir, FileName))
+	require.NoError(t, err)
+
+	_, err = old.ExecContext(t.Context(), version1)
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
+
+	_, err = Open(t.Context(), dir)
+	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 2. Use a build that knows version 1, or move ledger.db away")
 }
 
 func TestOpen_RefusesANewFileThatHoldsATableOfAnotherOwner(t *testing.T) {

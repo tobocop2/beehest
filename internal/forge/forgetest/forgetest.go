@@ -116,23 +116,115 @@ const (
 	SevenRun = "https://github.com/owner/name/runs/9"
 )
 
+// Fixture is what a forge behind a FixtureFactory serves: the numbers, the names and the commit ids that the checks expect. A fake serves Fake. A real instance serves
+// the values that its seed made, so no check shares a constant with a fake.
+type Fixture struct {
+	// Pull is the pull request that the reads check, with its title, body, author, assignee, requested reviewer, label, state, base, branch and tip.
+	Pull                                        int
+	Title, Body, Author, Assignee, Asked, Label string
+	State, Base, Branch, Tip                    string
+	// Draft is whether Pull is a draft. Hold is its one label on the typed read. Issue is the open issue that its body links, and ClosedIssue is a closed issue.
+	Draft       bool
+	Hold        string
+	Issue       int
+	ClosedIssue int
+	// Commits and Files are the counts of Pull. Comment and Inline are its one conversation comment and its one inline comment. Check is its one check, and Run the link of a run with no annotation.
+	Commits, Files  int
+	Comment, Inline string
+	Check, Run      string
+	// DefaultBranch is the default branch of the repository, GoneBranch a branch that does not exist and NewBranch a branch to create.
+	DefaultBranch, GoneBranch, NewBranch string
+	// SearchUser and SearchSince are the user and date of the search read.
+	SearchUser, SearchSince string
+	// Closing is the closing read of Pull, and NoClosing the pull request that closes nothing, with its closing read.
+	Closing   model.ClosingRefs
+	NoClosing int
+	// Open is every open pull request, and EmptyBase a base with none.
+	Open      []model.OpenPull
+	EmptyBase string
+	// CIWrite is the answer of CanWriteCI.
+	CIWrite model.CIWrite
+	// Reviewed are the logins of the reviews of Pull, in order. The typed read lists them before Asked. A fake has none, because its view shows no review.
+	Reviewed []string
+	// Approver is the login of the one approving review of Pull. Empty means Author, as the fakes have it. A real instance refuses an approval by the author.
+	Approver string
+}
+
+// approver is the login of the one approving review of the pull request of the Fixture.
+func (fx Fixture) approver() string {
+	if fx.Approver == "" {
+		return fx.Author
+	}
+
+	return fx.Approver
+}
+
+// Fake is the Fixture of the fakes: pull request 7 and the constants of this package.
+func Fake() Fixture {
+	return Fixture{
+		Pull: Seven, Title: SevenTitle, Body: SevenBody, Author: SevenReviewer, Assignee: SevenAssignee, Asked: SevenAsked, Label: SevenLabel,
+		State: SevenState, Base: SevenBase, Branch: SevenBranch, Tip: SevenTip, Draft: true, Hold: SevenHold, Issue: SevenIssue, ClosedIssue: ClosedIssue,
+		Commits: SevenCommits, Files: SevenFiles, Comment: SevenComment, Inline: SevenInline, Check: SevenCheck, Run: SevenRun,
+		DefaultBranch: DefaultBranch, GoneBranch: GoneBranch, NewBranch: NewBranch, SearchUser: SearchUser, SearchSince: SearchSince,
+		Closing: SevenClosingRefs(), NoClosing: NoClosingPull, Open: []model.OpenPull{SevenOpen(), OtherOpen()}, EmptyBase: EmptyBase, CIWrite: model.CIWriteYes,
+	}
+}
+
+// FixtureFactory returns a new forge and the Fixture that it serves. When broken is true, every call fails.
+type FixtureFactory func(t *testing.T, broken bool) (forge.Forge, Fixture)
+
 // TestForge runs the conformance suite against the forge that make returns, as golang.org/x/net/nettest.TestConn does for a connection.
+// The forge serves Fake.
 func TestForge(t *testing.T, make Factory) {
 	t.Helper()
+
+	TestForgeWith(t, func(t *testing.T, broken bool) (forge.Forge, Fixture) {
+		t.Helper()
+
+		return make(t, broken), Fake()
+	})
+}
+
+// TestForgeWith runs the conformance suite against the forge and the Fixture that make returns. A real instance runs it with the Fixture of its seed.
+func TestForgeWith(t *testing.T, make FixtureFactory) {
+	t.Helper()
 	t.Run("declares_the_item_fields", func(t *testing.T) {
-		CheckItemFields(t, make(t, false))
+		target, _ := make(t, false)
+		CheckItemFields(t, target)
 	})
 	t.Run("names_the_clone_url", func(t *testing.T) {
-		CheckCloneURL(t, make(t, false))
+		target, _ := make(t, false)
+		CheckCloneURL(t, target)
 	})
+	testForgeReads(t, make)
+}
+
+// testForgeReads runs the item read, the read rules and the failed-command check of TestForgeWith.
+func testForgeReads(t *testing.T, make FixtureFactory) {
+	t.Helper()
 	t.Run("item_returns_the_declared_fields", func(t *testing.T) {
-		CheckItem(t, make(t, false))
+		target, fx := make(t, false)
+		checkItem(t, target, fx)
 	})
 	t.Run("reads_the_pull_request", func(t *testing.T) {
-		CheckForgeReads(t, make(t, false))
+		target, fx := make(t, false)
+		checkForgeReads(t, target, fx)
 	})
 	t.Run("a_failed_command_is_an_error_everywhere", func(t *testing.T) {
-		CheckForgeFails(t, make(t, true))
+		target, _ := make(t, true)
+		CheckForgeFails(t, target)
+	})
+}
+
+// TestForgeHoles runs the checks that only a fake can serve: a pull request with no head, no state, no base, no draft flag, no label list or no assignee list,
+// and a list that holds a pull request with no head branch. A real instance cannot serve them.
+func TestForgeHoles(t *testing.T, make Factory) {
+	t.Helper()
+	t.Run("a_pull_request_with_a_hole_is_an_incomplete_pull", func(t *testing.T) {
+		CheckPullHoles(t, make(t, false))
+	})
+	t.Run("a_list_with_a_hole_still_lists", func(t *testing.T) {
+		CheckOpenHole(t, make(t, false))
 	})
 }
 
@@ -165,6 +257,14 @@ func (c check) equal(got, want any, what string) {
 	}
 }
 
+func (c check) contains(got []int, want int, what string) {
+	c.r.Helper()
+
+	if !slices.Contains(got, want) {
+		c.r.Errorf("%s: got %v, want a list that holds %d", what, got, want)
+	}
+}
+
 // call is one method of the contract with its arguments filled in.
 type call struct {
 	name string
@@ -179,48 +279,75 @@ func (c check) allFail(calls []call) {
 	}
 }
 
-// CheckForgeReads runs the read rules on a forge that serves pull request 7.
+// CheckForgeReads runs the read rules on a forge that serves Fake.
 func CheckForgeReads(r Reporter, target forge.Forge) {
 	r.Helper()
 
-	c, ctx := check{r: r}, context.Background()
-
-	reviews, err := target.Reviews(ctx, Seven)
-	c.noError(err, "Reviews")
-	c.equal(pick(reviews, func(v model.Review) string { return v.User.Login + " " + string(v.State) }), []string{SevenReviewer + " APPROVED"}, "reviews")
-
-	body, err := target.PRBody(ctx, Seven)
-	c.noError(err, "PRBody")
-	c.equal(body, SevenBody, "body")
-
-	view, err := target.PRView(ctx, Seven, "title")
-	c.noError(err, "PRView")
-	c.equal(view.Title, SevenTitle, "title")
-
-	checkLists(c, target)
-	checkConversation(c, target)
-	checkBranches(c, target)
-	checkStanding(c, target)
+	checkForgeReads(r, target, Fake())
 }
 
-// SevenFacts is the typed read that every forge serves for pull request 7.
+// checkPullReads checks the reviews, the body and the title of the pull request of fx.
+func checkPullReads(c check, target forge.Forge, fx Fixture) {
+	ctx := context.Background()
+
+	reviews, err := target.Reviews(ctx, fx.Pull)
+	c.noError(err, "Reviews")
+	c.equal(pick(reviews, func(v model.Review) string { return v.User.Login + " " + string(v.State) }), []string{fx.approver() + " APPROVED"}, "reviews")
+
+	body, err := target.PRBody(ctx, fx.Pull)
+	c.noError(err, "PRBody")
+	c.equal(body, fx.Body, "body")
+
+	view, err := target.PRView(ctx, fx.Pull, "title")
+	c.noError(err, "PRView")
+	c.equal(view.Title, fx.Title, "title")
+}
+
+// checkForgeReads runs the read rules on a forge that serves fx.
+func checkForgeReads(r Reporter, target forge.Forge, fx Fixture) {
+	r.Helper()
+
+	c := check{r: r}
+
+	checkPullReads(c, target, fx)
+	checkLists(c, target, fx)
+	checkConversation(c, target, fx)
+	checkBranches(c, target, fx)
+	checkStanding(c, target, fx)
+	// The writes come last: on a real instance they change the pull request that the reads above check.
+	checkWrites(c, target, fx)
+}
+
+// SevenFacts is the typed read that every fake serves for pull request 7.
 func SevenFacts() model.PullFacts {
+	return Fake().Facts()
+}
+
+// Facts is the typed read of the pull request of the Fixture.
+func (fx Fixture) Facts() model.PullFacts {
 	return model.PullFacts{
-		Number: Seven, State: SevenState, Head: SevenTip, Base: SevenBase, Author: SevenReviewer, Assignees: []string{SevenAssignee},
-		Draft: true, Labels: []string{SevenHold}, Links: []model.IssueLink{{Number: SevenIssue}}, Reviewers: []string{SevenAsked},
+		Number: fx.Pull, State: fx.State, Head: fx.Tip, Base: fx.Base, Author: fx.Author, Assignees: []string{fx.Assignee},
+		Draft: fx.Draft, Labels: []string{fx.Hold}, Links: []model.IssueLink{{Number: fx.Issue}}, Reviewers: append(slices.Clone(fx.Reviewed), fx.Asked),
 	}
 }
 
-// checkPullRead runs the typed read of pull request 7.
-func checkPullRead(c check, target forge.Forge) {
+// checkPullRead runs the typed read of the pull request of the Fixture.
+func checkPullRead(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
-	facts, err := target.PullRead(context.Background(), Seven)
+	facts, err := target.PullRead(context.Background(), fx.Pull)
 	c.noError(err, "PullRead")
-	c.equal(facts, SevenFacts(), "pull facts")
+	c.equal(facts, fx.Facts(), "pull facts")
+}
+
+// CheckPullHoles checks the typed read of pull requests that a fake serves with one field missing: each must be a *model.IncompletePull that names the field.
+func CheckPullHoles(r Reporter, target forge.Forge) {
+	r.Helper()
+
+	c := check{r: r}
 
 	for pr, field := range map[int]string{NoHeadPull: "head", NoStatePull: "state", NoBasePull: "base", NoDraftPull: "draft", NoLabelsPull: "labels", NoAssigneesPull: "assignees"} {
-		_, err = target.PullRead(context.Background(), pr)
+		_, err := target.PullRead(context.Background(), pr)
 
 		var hole *model.IncompletePull
 
@@ -230,9 +357,15 @@ func checkPullRead(c check, target forge.Forge) {
 	}
 }
 
-// CheckOpenPulls runs the typed list read of the open pull requests: no base lists every one, a base lists only the pull requests on it, a base with none lists none,
-// and a pull request with no head branch is an IncompletePull that names the branch.
+// CheckOpenPulls runs the typed list read of the open pull requests of Fake: no base lists every one, a base lists only the pull requests on it, and a base with none lists none.
 func CheckOpenPulls(r Reporter, target forge.OpenPullsRead) {
+	r.Helper()
+
+	checkOpenPulls(r, target, Fake())
+}
+
+// checkOpenPulls runs the typed list read against the open pull requests of fx.
+func checkOpenPulls(r Reporter, target forge.OpenPullsRead, fx Fixture) {
 	r.Helper()
 
 	all, err := target.OpenPulls(context.Background(), "")
@@ -242,37 +375,55 @@ func CheckOpenPulls(r Reporter, target forge.OpenPullsRead) {
 		return
 	}
 
-	check{r: r}.equal(all, []model.OpenPull{SevenOpen(), OtherOpen()}, "OpenPulls of no base")
+	check{r: r}.equal(all, fx.Open, "OpenPulls of no base")
 
-	checkOpenBases(r, target)
-	checkOpenHole(r, target)
+	checkOpenBases(r, target, fx)
 }
 
 // checkOpenBases checks that a base lists only the pull requests on it, and a base with none lists none.
-func checkOpenBases(r Reporter, target forge.OpenPullsRead) {
+func checkOpenBases(r Reporter, target forge.OpenPullsRead, fx Fixture) {
 	r.Helper()
 
 	c := check{r: r}
 
-	for _, one := range []struct {
-		what, base string
-		want       []int
-	}{
-		{"a base", SevenBase, []int{Seven}},
-		{"another base", OtherBase, []int{OtherPull}},
-		{"a base with no pull request", EmptyBase, []int{}},
-	} {
-		pulls, err := target.OpenPulls(context.Background(), one.base)
+	for _, base := range basesOf(fx) {
+		pulls, err := target.OpenPulls(context.Background(), base)
 		c.noError(err, "OpenPulls")
 
-		if got := pick(pulls, func(v model.OpenPull) int { return v.Number }); !slices.Equal(got, one.want) {
-			r.Errorf("OpenPulls of %s: got %v, want %v", one.what, got, one.want)
+		if got, want := pick(pulls, func(v model.OpenPull) int { return v.Number }), numbersOn(fx.Open, base); !slices.Equal(got, want) {
+			r.Errorf("OpenPulls of the base %q: got %v, want %v", base, got, want)
 		}
 	}
 }
 
-// checkOpenHole checks that a pull request with no head branch is an IncompletePull that names the branch.
-func checkOpenHole(r Reporter, target forge.OpenPullsRead) {
+// basesOf is the base with no pull request, then each base of an open pull request of fx.
+func basesOf(fx Fixture) []string {
+	bases := []string{fx.EmptyBase}
+
+	for _, one := range fx.Open {
+		if !slices.Contains(bases, one.Base) {
+			bases = append(bases, one.Base)
+		}
+	}
+
+	return bases
+}
+
+// numbersOn is the numbers of the pull requests on a base. It is never nil.
+func numbersOn(open []model.OpenPull, base string) []int {
+	numbers := []int{}
+
+	for _, one := range open {
+		if one.Base == base {
+			numbers = append(numbers, one.Number)
+		}
+	}
+
+	return numbers
+}
+
+// CheckOpenHole checks that a pull request with no head branch is an IncompletePull that names the branch. The list still holds the pull request with the error.
+func CheckOpenHole(r Reporter, target forge.OpenPullsRead) {
 	r.Helper()
 
 	pulls, err := target.OpenPulls(context.Background(), HoleBase)
@@ -289,119 +440,119 @@ func checkOpenHole(r Reporter, target forge.OpenPullsRead) {
 }
 
 // checkCounts runs the read of the forge's own counts.
-func checkCounts(c check, target forge.Forge) {
+func checkCounts(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
-	commits, files, err := target.PullCounts(context.Background(), Seven)
+	commits, files, err := target.PullCounts(context.Background(), fx.Pull)
 	c.noError(err, "PullCounts")
-	c.equal([]int{commits, files}, []int{SevenCommits, SevenFiles}, "counts")
+	c.equal([]int{commits, files}, []int{fx.Commits, fx.Files}, "counts")
 
-	committers, err := target.Committers(context.Background(), Seven)
+	committers, err := target.Committers(context.Background(), fx.Pull)
 	c.noError(err, "Committers")
-	c.equal(len(committers), SevenCommits, "committers")
+	c.equal(len(committers), fx.Commits, "committers")
 }
 
 // checkReadSuites runs the reads that have a check of their own: the open pull requests, the closing references and the state of an issue.
-func checkReadSuites(c check, target forge.Forge) {
+func checkReadSuites(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
-	CheckOpenPulls(c.r, target)
-	CheckClosingRefs(c.r, target)
-	CheckIssueState(c.r, target)
+	checkOpenPulls(c.r, target, fx)
+	checkClosingRefs(c.r, target, fx)
+	checkIssueState(c.r, target, fx)
 }
 
 // checkStanding runs the batched read of our pull requests, the title of an item and the annotations of a check run.
-func checkStanding(c check, target forge.Forge) {
+func checkStanding(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
-	checkCounts(c, target)
-	checkPullRead(c, target)
-	checkReadSuites(c, target)
+	checkCounts(c, target, fx)
+	checkPullRead(c, target, fx)
+	checkReadSuites(c, target, fx)
 
 	ctx := context.Background()
 
-	title, err := target.Title(ctx, Seven)
+	title, err := target.Title(ctx, fx.Pull)
 	c.noError(err, "Title")
-	c.equal(title, SevenTitle, "item title")
+	c.equal(title, fx.Title, "item title")
 
-	own, err := target.OwnPulls(ctx, SearchUser)
+	own, err := target.OwnPulls(ctx, fx.SearchUser)
 	c.noError(err, "OwnPulls")
-	c.equal(pick(own, func(v model.OwnPull) int { return v.Number }), []int{Seven}, "own numbers")
+	c.contains(pick(own, func(v model.OwnPull) int { return v.Number }), fx.Pull, "own numbers")
 
-	notStarted, err := target.CheckNotStarted(ctx, SevenRun)
+	notStarted, err := target.CheckNotStarted(ctx, fx.Run)
 	c.noError(err, "CheckNotStarted")
 	c.equal(notStarted, false, "check not started")
 }
 
-func checkConversation(c check, target forge.Forge) {
+func checkConversation(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
 	ctx := context.Background()
 	body := func(v model.Comment) string { return v.Body }
 
-	comments, err := target.Comments(ctx, Seven)
+	comments, err := target.Comments(ctx, fx.Pull)
 	c.noError(err, "Comments")
-	c.equal(pick(comments, body), []string{SevenComment}, "comments")
+	c.equal(pick(comments, body), []string{fx.Comment}, "comments")
 
-	inline, err := target.ReviewComments(ctx, Seven)
+	inline, err := target.ReviewComments(ctx, fx.Pull)
 	c.noError(err, "ReviewComments")
-	c.equal(pick(inline, body), []string{SevenInline}, "review comments")
+	c.equal(pick(inline, body), []string{fx.Inline}, "review comments")
 
-	found, err := target.Search(ctx, model.SearchRequest{Kind: model.SearchPulls, Involves: SearchUser, Since: SearchSince, Limit: pageSize})
+	found, err := target.Search(ctx, model.SearchRequest{Kind: model.SearchPulls, Involves: fx.SearchUser, Since: fx.SearchSince, Limit: pageSize})
 	c.noError(err, "Search")
-	c.equal(found, []int{Seven}, "searched numbers")
-
-	checkWrites(c, target)
+	c.contains(found, fx.Pull, "searched numbers")
 }
 
-func checkWrites(c check, target forge.Forge) {
+func checkWrites(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
 	ctx := context.Background()
 
-	c.noError(target.PostComment(ctx, Seven, "hello"), "PostComment")
-	c.noError(target.SetDraft(ctx, Seven, true), "SetDraft to draft")
-	c.noError(target.SetDraft(ctx, Seven, false), "SetDraft to ready")
-	c.noError(target.MergePR(ctx, Seven, SevenTip), "MergePR")
-	c.noError(target.CreateBranch(ctx, NewBranch, SevenTip), "CreateBranch")
-	c.noError(target.SetBase(ctx, Seven, NewBranch), "SetBase")
-	c.noError(target.SetBody(ctx, Seven, "new body"), "SetBody")
+	c.noError(target.PostComment(ctx, fx.Pull, "hello"), "PostComment")
+	c.noError(target.SetDraft(ctx, fx.Pull, true), "SetDraft to draft")
+	c.noError(target.SetDraft(ctx, fx.Pull, false), "SetDraft to ready")
+	c.noError(target.CreateBranch(ctx, fx.NewBranch, fx.Tip), "CreateBranch")
+	c.noError(target.SetBase(ctx, fx.Pull, fx.NewBranch), "SetBase")
+	// The new branch is at the tip, so a pull request on it has no change that a real instance could merge. The base goes back before the merge.
+	c.noError(target.SetBase(ctx, fx.Pull, fx.Base), "SetBase back")
+	c.noError(target.SetBody(ctx, fx.Pull, "new body"), "SetBody")
+	c.noError(target.MergePR(ctx, fx.Pull, fx.Tip), "MergePR")
 }
 
-func checkBranches(c check, target forge.Forge) {
+func checkBranches(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
 	ctx := context.Background()
 
 	name, err := target.DefaultBranch(ctx)
 	c.noError(err, "DefaultBranch")
-	c.equal(name, DefaultBranch, "default branch")
+	c.equal(name, fx.DefaultBranch, "default branch")
 
-	tip, found, err := target.BranchRef(ctx, SevenBranch)
+	tip, found, err := target.BranchRef(ctx, fx.Branch)
 	c.noError(err, "BranchRef")
-	c.equal([]any{tip, found}, []any{SevenTip, true}, "branch tip")
+	c.equal([]any{tip, found}, []any{fx.Tip, true}, "branch tip")
 
-	tip, found, err = target.BranchRef(ctx, GoneBranch)
+	tip, found, err = target.BranchRef(ctx, fx.GoneBranch)
 	c.noError(err, "BranchRef of a missing branch")
 	c.equal([]any{tip, found}, []any{"", false}, "missing branch")
 
 	answer, err := target.CanWriteCI(ctx)
 	c.noError(err, "CanWriteCI")
-	c.equal(answer, model.CIWriteYes, "the token holds the scopes repo and workflow, so it can change CI")
+	c.equal(answer, fx.CIWrite, "the answer of CanWriteCI")
 }
 
-func checkLists(c check, target forge.Forge) {
+func checkLists(c check, target forge.Forge, fx Fixture) {
 	c.r.Helper()
 
 	ctx := context.Background()
 
 	list, err := target.PRList(ctx, pageSize, "--json", "number,title")
 	c.noError(err, "PRList")
-	c.equal(pick(list, func(v model.PullRequest) int { return v.Number }), []int{Seven}, "listed numbers")
+	c.contains(pick(list, func(v model.PullRequest) int { return v.Number }), fx.Pull, "listed numbers")
 
-	checks, err := target.PRChecks(ctx, Seven)
+	checks, err := target.PRChecks(ctx, fx.Pull)
 	c.noError(err, "PRChecks")
-	c.equal(checks, []model.Check{{Name: SevenCheck, Bucket: model.CheckPass}}, "checks")
+	c.equal(checks, []model.Check{{Name: fx.Check, Bucket: model.CheckPass}}, "checks")
 }
 
 // CheckCloneURL checks that a forge names the URL to clone its repository from.
@@ -413,20 +564,28 @@ func CheckCloneURL(r Reporter, target forge.Forge) {
 	}
 }
 
-// CheckClosingRefs checks the closing read on a forge that serves pull requests 7 and NoClosingPull: the issues of the pull request, in its repository and in another one,
-// and an empty list, never nil, for a pull request that closes none. The failed command is checked by CheckForgeFails.
+// CheckClosingRefs checks the closing read of Fake on a forge that serves pull requests 7 and NoClosingPull.
 func CheckClosingRefs(r Reporter, target forge.Lookup) {
 	r.Helper()
 
+	checkClosingRefs(r, target, Fake())
+}
+
+// checkClosingRefs checks the closing read on a forge that serves the pull request of fx and its pull request that closes none: the issues of the pull request, in its repository
+// and in another one, and an empty list, never nil, for a pull request that closes none. The failed command is checked by CheckForgeFails.
+func checkClosingRefs(r Reporter, target forge.Lookup, fx Fixture) {
+	r.Helper()
+
 	c := check{r: r}
+	none := model.ClosingRefs{BaseBranch: fx.Base, DefaultBranch: fx.DefaultBranch, Issues: []int{}, Elsewhere: []model.IssueRef{}}
 
 	for _, one := range []struct {
 		what string
 		pr   int
 		want model.ClosingRefs
 	}{
-		{"a pull request that closes two issues", Seven, SevenClosingRefs()},
-		{"a pull request that closes none", NoClosingPull, NoClosingRefs()},
+		{"a pull request that closes two issues", fx.Pull, fx.Closing},
+		{"a pull request that closes none", fx.NoClosing, none},
 	} {
 		got, err := target.ClosingRefs(context.Background(), one.pr)
 		c.noError(err, "ClosingRefs")
@@ -434,9 +593,16 @@ func CheckClosingRefs(r Reporter, target forge.Lookup) {
 	}
 }
 
-// CheckIssueState checks the state read on a forge that serves issue SevenIssue as open and issue ClosedIssue as closed. The state is the name that the forge gives,
-// OPEN or CLOSED. The failed command is checked by CheckForgeFails.
+// CheckIssueState checks the state read of Fake on a forge that serves issue SevenIssue as open and issue ClosedIssue as closed.
 func CheckIssueState(r Reporter, target forge.Lookup) {
+	r.Helper()
+
+	checkIssueState(r, target, Fake())
+}
+
+// checkIssueState checks the state read on a forge that serves the issue of fx as open and its closed issue as closed. The state is the name that the forge gives,
+// OPEN or CLOSED. The failed command is checked by CheckForgeFails.
+func checkIssueState(r Reporter, target forge.Lookup, fx Fixture) {
 	r.Helper()
 
 	c := check{r: r}
@@ -446,8 +612,8 @@ func CheckIssueState(r Reporter, target forge.Lookup) {
 		number int
 		want   string
 	}{
-		{"an open issue", SevenIssue, IssueOpen},
-		{"a closed issue", ClosedIssue, IssueClosed},
+		{"an open issue", fx.Issue, IssueOpen},
+		{"a closed issue", fx.ClosedIssue, IssueClosed},
 	} {
 		got, err := target.IssueState(context.Background(), one.number)
 		c.noError(err, "IssueState")
@@ -464,11 +630,18 @@ func CheckItemFields(r Reporter, target forge.Forge) {
 	}
 }
 
-// CheckItem checks the success path of Item on a forge that serves pull request 7: the result holds one value for each declared field, and the pr field is the number.
+// CheckItem checks the success path of Item on a forge that serves Fake.
 func CheckItem(r Reporter, target forge.Forge) {
 	r.Helper()
 
-	got, err := target.Item(context.Background(), Seven)
+	checkItem(r, target, Fake())
+}
+
+// checkItem checks the success path of Item on a forge that serves the pull request of fx: the result holds one value for each declared field, and the pr field is the number.
+func checkItem(r Reporter, target forge.Forge, fx Fixture) {
+	r.Helper()
+
+	got, err := target.Item(context.Background(), fx.Pull)
 	if err != nil {
 		r.Errorf("Item: unexpected error: %v", err)
 
@@ -478,7 +651,7 @@ func CheckItem(r Reporter, target forge.Forge) {
 	declared := target.ItemFields()
 	checkDeclared(r, got, declared)
 
-	if want := strconv.Itoa(Seven); slices.Contains(declared, "pr") && got["pr"] != want {
+	if want := strconv.Itoa(fx.Pull); slices.Contains(declared, "pr") && got["pr"] != want {
 		r.Errorf("Item: want pr %q, got %q", want, got["pr"])
 	}
 }
@@ -719,10 +892,12 @@ const (
 	StatusGate   = "beehest/gate"
 	StatusReview = "beehest/review"
 	StatusCommit = "fedcba9876543210fedcba9876543210fedcba98"
+	// StatusApprovals is the approval count that the fake protection of StatusBranch requires.
+	StatusApprovals = 2
 )
 
-// CheckStatuses runs the rules of a Statuses whose fake accepts a status on StatusCommit and serves a protection of StatusBranch that requires a pull request
-// and the statuses StatusGate and StatusReview.
+// CheckStatuses runs the rules of a Statuses whose fake accepts a status on StatusCommit, lists it back for StatusGate and serves a protection of StatusBranch that requires a pull request
+// and the statuses StatusGate and StatusReview, StatusApprovals approvals, resolved threads and the dismissal of stale approvals.
 func CheckStatuses(r Reporter, target forge.Statuses) {
 	r.Helper()
 
@@ -730,12 +905,18 @@ func CheckStatuses(r Reporter, target forge.Statuses) {
 
 	c.noError(target.PostStatus(ctx, model.CommitStatus{SHA: StatusCommit, Context: StatusGate, State: model.StatusSuccess, Description: "the gate passed"}), "PostStatus")
 
+	posted, err := target.ReadStatuses(ctx, StatusCommit, StatusGate)
+	c.noError(err, "ReadStatuses")
+	c.equal(pick(posted, func(s model.PostedStatus) string { return string(s.State) + " " + s.Description }), []string{"success the gate passed"}, "statuses of the gate")
+
 	got, err := target.Protection(ctx, StatusBranch)
 	c.noError(err, "Protection")
-	c.equal(got, model.Protection{PullRequest: true, RequiredStatuses: []string{StatusGate, StatusReview}}, "protection")
+	c.equal(got, model.Protection{
+		PullRequest: true, RequiredStatuses: []string{StatusGate, StatusReview}, Approvals: StatusApprovals, ThreadResolution: true, DismissStale: true,
+	}, "protection")
 }
 
-// CheckStatusesFails runs both methods of a Statuses whose commands all fail. Each must return an error and never a guess.
+// CheckStatusesFails runs each method of a Statuses whose commands all fail. Each must return an error and never a guess.
 func CheckStatusesFails(r Reporter, target forge.Statuses) {
 	r.Helper()
 
@@ -746,6 +927,11 @@ func statusCalls(target forge.Statuses) []call {
 	return []call{
 		{"PostStatus", func(ctx context.Context) error {
 			return target.PostStatus(ctx, model.CommitStatus{SHA: StatusCommit, Context: StatusGate, State: model.StatusSuccess})
+		}},
+		{"ReadStatuses", func(ctx context.Context) error {
+			_, err := target.ReadStatuses(ctx, StatusCommit, StatusGate)
+
+			return err
 		}},
 		{"Protection", func(ctx context.Context) error { _, err := target.Protection(ctx, StatusBranch); return err }},
 	}

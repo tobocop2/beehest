@@ -207,7 +207,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, folders)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: trees, Beats: life, Others: life,
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: trees, KeptTrees: trees, Beats: life, Others: life,
 		Commands: commands, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: trees},
@@ -217,6 +217,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		Kept:  table.hostErrors(),
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
+		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}

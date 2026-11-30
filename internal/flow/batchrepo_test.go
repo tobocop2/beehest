@@ -126,6 +126,29 @@ type repoHost struct {
 	proofCalls []string
 	// pr answers Pull and SetDraft for a hand-off.
 	pr *handForge
+	// posted holds each status that Post was given, as "item context state sha". skipped and postErr are its answer.
+	posted  []string
+	skipped string
+	postErr error
+}
+
+func (h *repoHost) Post(_ context.Context, _, item, _ string, statuses []model.CommitStatus) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for _, status := range statuses {
+		h.posted = append(h.posted, item+" "+status.Context+" "+string(status.State)+" "+status.SHA)
+	}
+
+	return h.skipped, h.postErr
+}
+
+// posts is what Post was given so far.
+func (h *repoHost) posts() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return append([]string(nil), h.posted...)
 }
 
 func (h *repoHost) Git(context.Context, string, string) (landing.GitCLI, error) {

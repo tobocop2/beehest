@@ -50,6 +50,9 @@ func writeOutputs(run CommandOutput, attempts int, key string, skipped bool) map
 // checks is what the log of a candidate job gave. new_tests is the list of its new test names, and a gate with no checks records an empty list and a zero record.
 // host_loss is an empty dict and host_losses is 0 here. Only a gate whose host job was lost and proved unable to run fills them: host_losses then counts
 // the host losses of the item tree, this one included (recordLoss). step is empty here: the gate call that records the result fills it with its own step name (recordGate).
+// gateKeyField is the field of a recorded gate that holds the digest of its gate key. The result that a workflow reads leaves it out.
+const gateKeyField = "gate_key"
+
 func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string, checks *GateChecks) map[string]any {
 	recorded := GateChecks{}
 	if checks != nil {
@@ -100,6 +103,11 @@ func commentOutputs(id string) map[string]any { return map[string]any{"id": id} 
 
 // prCommentOutputs are the fields of pr_comment: the number of the pull request, and the cause of a post that failed with failure "return".
 func prCommentOutputs(number int, failure string) map[string]any {
+	return map[string]any{numberField: number, errorField: failure}
+}
+
+// prReviewOutputs are the fields of pr_review: the number of the pull request that was reviewed, and the cause of a post that failed with failure "return".
+func prReviewOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
 }
 

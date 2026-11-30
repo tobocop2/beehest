@@ -50,6 +50,7 @@ func TestCheck_AMergeOrAHandOffCallIsCheckedForItsKeywords(t *testing.T) {
 		"merge with member":         {`merge(member = ` + member + `, base = "b", repo = "r", name = "n")`, "merge takes no argument member"},
 		"merge with gated_tree":     {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, gated_tree = g.tree, name = "n")`, "merge takes no argument gated_tree"},
 		"merge with expect_tree":    {`merge(members = [` + member + `], base = "b", repo = "r", expect_tree = "t", name = "n")`, "merge takes no argument expect_tree"},
+		"merge with retarget":       {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, retarget = True, name = "n")`, "merge takes no argument retarget"},
 		"hand_off with a landing":   {`hand_off(prs = [` + member + `], base = "b", repo = "r", hold = "x", name = "n")`, "hand_off takes no argument hold. Use one of: prs, base, repo, name."},
 		"hand_off with no name":     {`hand_off(prs = [` + member + `], base = "b", repo = "r")`, "hand_off needs the `name` keyword"},
 		"hand_off with empty prs":   {`hand_off(prs = [], base = "b", repo = "r", name = "n")`, "`prs` is empty"},

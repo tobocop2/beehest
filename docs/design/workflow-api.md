@@ -66,7 +66,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `model` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `name` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
-| `agent` | `outputs` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
+| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `pin` | unchanged | 3: `examples/local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `prompt` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `protect_paths` | unchanged | 3: `examples/maintenance/bump.star`, `examples/remediation/workflow.star` and 1 more |
@@ -242,6 +242,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `pr_review` | `-` | #415: new, posts a review on a pull request at the head that the workflow read | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `event` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `failure` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `forbid_text` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `head` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `key` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `name` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `pr` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `text` | #415: new | 1: `examples/remediation/workflow.star` |
 | `pr_state` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `name` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `pr` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
@@ -281,7 +290,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_cut` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_cut` | `trunk` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `-` | #381: new, the engine lands the sync pull request pinned to the gated head, as the writer | 1: `examples/remediation/workflow.star` |
+| `round_land` | `approved` | #381: new, posts `beehest/review` on the head when true | 1: `examples/remediation/workflow.star` |
 | `round_land` | `base_tip` | #381: new | 1: `examples/remediation/workflow.star` |
+| `round_land` | `gate` | #381: new, the gate of this run that passed on the head; posts `beehest/gate` there | 1: `examples/remediation/workflow.star` |
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
@@ -321,6 +332,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
+| `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
 | `wait` | `timeout` | unchanged | 7: `examples/approvals/workflow.star`, `examples/incident/workflow.star` and 5 more |
 | `wait` | `to` | unchanged | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
 | `write` | `-` | unchanged | 2: `examples/desk/workflow.star`, `examples/remediation/workflow.star` |

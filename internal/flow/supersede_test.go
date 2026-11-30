@@ -139,10 +139,18 @@ func supersedeEngine(t *testing.T, gated supersedeGate, head string) (*harness, 
 func supersedeEngineWith(t *testing.T, gated supersedeGate, head string, wrap func(*fakeForge) forge) (*harness, *Engine) {
 	t.Helper()
 
+	return supersedeEngineOn(t, gated, head, wrap, nil)
+}
+
+// supersedeEngineOn builds the engine of a supersede test with the reader of the beehest/gate status that it names. A nil reader reads and posts none.
+func supersedeEngineOn(t *testing.T, gated supersedeGate, head string, wrap func(*fakeForge) forge, status gateStatuses) (*harness, *Engine) {
+	t.Helper()
+
 	h := newHarness(t)
 	h.forge.state = review.Standing{Number: testPull, Head: head}
 	deps := h.deps()
 	deps.Gate = gated
+	deps.GateStatus = status
 
 	if wrap != nil {
 		deps.Forge = wrap(h.forge)
@@ -730,7 +738,8 @@ func TestSuperseded_ACancelledGateIsNeverReusedAsAPass(t *testing.T) {
 	t.Parallel()
 
 	gated := newSupersedeGate("")
-	h, engine := supersedeEngine(t, gated, "A")
+	status := &fakeGateStatuses{}
+	h, engine := supersedeEngineOn(t, gated, "A", nil, status)
 
 	old := queueGate(engine, "A")
 
@@ -745,6 +754,7 @@ func TestSuperseded_ACancelledGateIsNeverReusedAsAPass(t *testing.T) {
 	require.ErrorIs(t, endsAfterTicks(t, h, old).err, errSuperseded)
 
 	key := GateKey{ID: "key-1", Head: "A", Tree: "tree-1"}
-	_, found := engine.earlierPass(key, testProject)
-	assert.False(t, found, "only a run that finished with a pass is read for reuse")
+	_, found := engine.earlierPass(t.Context(), key, testProject)
+	assert.False(t, found, "a canceled gate posts no green status, so nothing stands in for a later gate")
+	assert.Empty(t, status.posts, "the canceled gate posted nothing")
 }

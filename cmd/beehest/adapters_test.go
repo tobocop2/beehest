@@ -33,6 +33,7 @@ import (
 	"github.com/tobocop2/beehest/internal/store/beads"
 	"github.com/tobocop2/beehest/internal/store/beads/beadstest"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/trello"
 )
@@ -78,7 +79,7 @@ func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
 
-	trackers := []model.TrackerName{local.Tracker, beads.Tracker, storegithub.Tracker, trello.Tracker}
+	trackers := []model.TrackerName{local.Tracker, beads.Tracker, storegithub.Tracker, jira.Tracker, trello.Tracker}
 	for _, name := range trackers {
 		assert.Contains(t, table.trackers, name)
 		assert.NotNil(t, table.trackers[name].build, "tracker %s has a constructor", name)
@@ -88,7 +89,7 @@ func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T
 	assert.NotNil(t, table.forges[forgegithub.Name].build)
 
 	assert.Len(t, table.trackers, len(trackers))
-	assert.Len(t, table.forges, 1)
+	assert.Len(t, table.forges, 3, "github, forgejo and gitea")
 }
 
 func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *testing.T) {
@@ -127,8 +128,8 @@ func TestAdapters_RefuseWhatTheyCannotBuild(t *testing.T) {
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
 
-	_, err := table.tracker(t.Context(), model.Project{Name: "p", Tracker: "jira"})
-	require.EqualError(t, err, `project p: no tracker adapter named "jira"`)
+	_, err := table.tracker(t.Context(), model.Project{Name: "p", Tracker: "shelf"})
+	require.EqualError(t, err, `project p: no tracker adapter named "shelf"`)
 
 	_, err = table.forge(model.Project{Name: "p", Forge: "gitlab"})
 	require.EqualError(t, err, `project p: no forge adapter named "gitlab"`)
@@ -184,8 +185,8 @@ func TestAdapters_CheckTrackerAndForgeRefusesAProjectWhoseAdapterCannotBeBuilt(t
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
 
-	err := table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Tracker: "jira"})
-	require.EqualError(t, err, `project p: no tracker adapter named "jira"`)
+	err := table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Tracker: "shelf"})
+	require.EqualError(t, err, `project p: no tracker adapter named "shelf"`)
 
 	err = table.checkTrackerAndForge(t.Context(), model.Project{Name: "p", Repo: "o/n", Tracker: storegithub.Tracker, Forge: "gitlab"})
 	require.EqualError(t, err, `project p: no forge adapter named "gitlab"`)

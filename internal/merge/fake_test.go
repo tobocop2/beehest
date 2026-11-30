@@ -57,8 +57,6 @@ type world struct {
 	counts *counts
 	// tipReads are the answers of the next reads of the base tip, in order. When they are used up, the read gives tip.
 	tipReads []tipRead
-	// failBase names the pull requests whose move onto a new base fails.
-	failBase map[int]bool
 	// tipsOf are the branches whose tip was read.
 	tipsOf []string
 	// committers are the committers the forge reports. Nil means one unnamed committer for each commit.
@@ -347,16 +345,6 @@ func (w *world) SetDraft(_ context.Context, number int, draft bool) error {
 	w.writes = append(w.writes, fmt.Sprintf("SetDraft %d %t", number, draft))
 
 	return w.fail("SetDraft")
-}
-
-func (w *world) SetBase(_ context.Context, number int, base string) error {
-	w.writes = append(w.writes, fmt.Sprintf("SetBase %d %s", number, base))
-
-	if w.failBase[number] {
-		return fmt.Errorf("SetBase %d: %w", number, errDown)
-	}
-
-	return w.fail("SetBase")
 }
 
 func (w *world) MergePR(_ context.Context, number int, pin string) error {

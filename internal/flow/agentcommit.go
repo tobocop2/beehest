@@ -39,13 +39,41 @@ type commitMessage struct {
 // commits is true when the engine commits the changes of the step: the step may edit, and the folder is a repository.
 func (a agentArgs) commits() bool { return a.edits && !a.plain }
 
-// wanted lists the names the output file may hold: the declared outputs and, for a step that commits, the commit message.
-func (a agentArgs) wanted() []string {
-	if !a.commits() {
-		return a.declared
+// names lists the names of the declared outputs.
+func (a agentArgs) names() []string {
+	names := make([]string, len(a.declared))
+	for i, declared := range a.declared {
+		names[i] = declared.Name
 	}
 
-	wanted := slices.Clone(a.declared)
+	return names
+}
+
+// shapes maps the name of each typed output to its schema. It is nil when the call declares no typed output.
+func (a agentArgs) shapes() map[string]json.RawMessage {
+	var shapes map[string]json.RawMessage
+
+	for _, declared := range a.declared {
+		if declared.Schema == nil {
+			continue
+		}
+
+		if shapes == nil {
+			shapes = map[string]json.RawMessage{}
+		}
+
+		shapes[declared.Name] = declared.Schema.JSON()
+	}
+
+	return shapes
+}
+
+// wanted lists the names the output file may hold: the declared outputs and, for a step that commits, the commit message.
+func (a agentArgs) wanted() []string {
+	wanted := a.names()
+	if !a.commits() {
+		return wanted
+	}
 
 	for _, name := range []string{commitSubjectField, commitBodyField} {
 		if !slices.Contains(wanted, name) {

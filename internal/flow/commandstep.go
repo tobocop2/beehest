@@ -407,7 +407,7 @@ func (e *Engine) cleanTree(ctx context.Context, request CommandRequest) (string,
 	return dir, state, err
 }
 
-// gateStart is what the first step of a project gate records: the pass of an earlier gate that the key reuses, or the host job that the gate submitted.
+// gateStart is what the first step of a project gate records: the pass that the forge status of the head gives, or the host job that the gate submitted.
 // A replay reads it and submits nothing.
 // The job holds the Plan of the gate: the gate, the list, the test report, the build host and the pin check, all fixed here with the job text.
 // Required is the list of the gate in that Plan. The wait and the finish read the record, and read nothing from the project.
@@ -418,7 +418,7 @@ type gateStart struct {
 	Required []string       `json:"required,omitempty"`
 }
 
-// reuseProjectGate reads the key of the project gate and reuses the pass of an earlier gate with the same key. With no such pass, the start has the key and no Reused.
+// reuseProjectGate reads the key of the project gate and reuses a green beehest/gate status of the head on the forge. With no such status, the start has the key and no Reused.
 func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (gateStart, error) {
 	if err := e.refuseGate(request.Project, false); err != nil {
 		return gateStart{}, err
@@ -430,18 +430,33 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	key := e.gateKey(ctx, request)
 
-	// An earlier pass has no checks of a candidate, so a candidate gate reuses none.
-	if earlier, ok := e.earlierPass(key, request.Project); ok && request.Base == "" {
-		line := fmt.Sprintf("reused the gate pass of run %s: the tree %s, the gate command and the pins are the same. The gate did not run.", earlier.run, key.Tree)
-		e.logger.InfoContext(ctx, line, "item", request.Item)
-
-		return gateStart{Reused: gateOutputs(true, key.Head, key.Tree, line, earlier.steps, e.requiredSteps(request.Project), nil), Key: key}, nil
+	// A status holds no checks of a candidate, so a candidate gate reuses none.
+	if request.Base == "" {
+		if reused, ok := e.reusedStart(ctx, request, key); ok {
+			return reused, nil
+		}
 	}
 
 	return gateStart{Key: key}, nil
 }
 
-// startProjectGate reuses the pass of an earlier gate with the same key, and submits the host job of the project gate when there is none.
+// reusedStart gives the start of a gate that reuses the green status of the head with the digest of the key. ok is false when no such status stands.
+func (e *Engine) reusedStart(ctx context.Context, request CommandRequest, key GateKey) (gateStart, bool) {
+	steps, ok := e.earlierPass(ctx, key, request.Project)
+	if !ok {
+		return gateStart{}, false
+	}
+
+	line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
+	e.logger.InfoContext(ctx, line, "item", request.Item)
+
+	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
+	outputs[gateKeyField] = model.GateKeyDigest(key.ID)
+
+	return gateStart{Reused: outputs, Key: key}, true
+}
+
+// startProjectGate reuses a green beehest/gate status of the head, and submits the host job of the project gate when there is none.
 func (e *Engine) startProjectGate(ctx context.Context, request CommandRequest, slot model.Slot) (gateStart, error) {
 	start, err := e.reuseProjectGate(ctx, request)
 	if err != nil || start.Reused != nil {
@@ -464,13 +479,12 @@ func (e *Engine) requiredOf(job GateJob, project string) []string {
 	return job.Plan.Required()
 }
 
-// finishProjectGate waits for the host job of the project gate and judges it. The key it returns is empty unless the gate passed on every step
-// and read the tree it judged: only such a pass may stand in for a later gate. The key to compare with is the one that the first step read and recorded.
+// finishProjectGate waits for the host job of the project gate and judges it.
 // A wait that ended as lost while the run still runs gives the lost job and no outputs. A wait that a cancel stopped stays an error.
-func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start gateStart) (gateFinish, string, error) {
+func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start gateStart) (gateFinish, error) {
 	request := in.Request
 	if err := e.remakeTree(ctx, request); err != nil {
-		return gateFinish{}, "", err
+		return gateFinish{}, err
 	}
 
 	job := start.Job
@@ -478,16 +492,41 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 
 	gated, err := e.deps.Gate.Run(ctx, request.Project, request.Item, request.BuildHost, job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
-		return gateFinish{Lost: lostJobOf(in, start, err)}, "", nil
+		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
 	}
 
 	if err != nil {
-		return gateFinish{}, "", err
+		return gateFinish{}, err
 	}
 
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	return gateFinish{Outputs: e.recordPass(ctx, request, gated, start)}, nil
+}
 
-	return gateFinish{Outputs: outputs}, recordedKey(gated, start.Key), nil
+// recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
+func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
+	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	id := recordedKey(gated, start.Key)
+
+	if id == "" {
+		return outputs
+	}
+
+	outputs[gateKeyField] = model.GateKeyDigest(id)
+
+	if request.Base == "" {
+		e.postPassed(ctx, request.Project, gated.Head, id)
+	}
+
+	return outputs
+}
+
+// recordedKey gives the key id for a gate that passed on every step and judged the tree that its key names, and an empty text for any other gate.
+func recordedKey(gated GateResult, key GateKey) string {
+	if gated.Passed && everyStepIsAPass(gated.Steps) && gated.Head == key.Head && gated.Tree == key.Tree {
+		return key.ID
+	}
+
+	return ""
 }
 
 // remakeTree makes the worktree of a round item again at its tree start when someone removed it, so the project gate, which reads the folder by its path, finds it.
@@ -514,15 +553,6 @@ func (e *Engine) gateKey(ctx context.Context, request CommandRequest) GateKey {
 	return key
 }
 
-// recordedKey gives the key id for a gate that passed on every step and judged the tree that its key names, and an empty text for any other gate.
-func recordedKey(gated GateResult, key GateKey) string {
-	if gated.Passed && everyStepIsAPass(gated.Steps) && gated.Head == key.Head && gated.Tree == key.Tree {
-		return key.ID
-	}
-
-	return ""
-}
-
 // waitArgs reads the arguments of a wait: its question, its label, its deadline, the people it asks, its quorum and its choices.
 // No timeout is a deadline of zero. A call that names no people has a quorum of one.
 func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (waitPlan, error) {
@@ -531,7 +561,7 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 	var kw waitKeywords
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind,
+		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema,
 	}); err != nil {
 		return waitPlan{}, err
 	}
@@ -575,6 +605,7 @@ type waitKeywords struct {
 	to      starlark.Value
 	choices starlark.Value
 	remind  starlark.Value
+	schema  starlark.Value
 	quorum  int
 }
 
@@ -595,7 +626,19 @@ func (p *waitPlan) ask(kw waitKeywords, quorumGiven bool) error {
 		return err
 	}
 
+	if err = p.answerSchema(kw.schema); err != nil {
+		return err
+	}
+
 	return p.needs(kw.quorum, quorumGiven)
+}
+
+// answerSchema reads the schema keyword of a wait: the schema that an answer must fit. A wait that sets none checks no answer.
+func (p *waitPlan) answerSchema(v starlark.Value) error {
+	text, err := workflow.WaitSchema(v)
+	p.asked.Schema = text
+
+	return err
 }
 
 // needs reads the quorum of a wait. A wait that names people and sets no quorum needs one answer.
@@ -644,6 +687,10 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
+
+	if askErr == nil && !answer.timedOut {
+		askErr = plan.asked.refusesText(answer.answer)
+	}
 
 	return answer, errors.Join(err, askErr)
 }

@@ -11,6 +11,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 func sandboxSeen(t *testing.T, rig *agentRig) *model.Sandbox {
@@ -165,7 +166,7 @@ func TestRecall_APinnedFileWhoseFolderCannotBeMadeIsAnError(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "blocker")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 
-	a := agentArgs{declared: []string{"verdict"}}
+	a := agentArgs{declared: []workflow.Output{{Name: "verdict"}}}
 	err := a.recall(map[string]any{recordedOutputFile: filepath.Join(blocker, "x.json")})
 
 	require.ErrorContains(t, err, "make the folder of the output file")

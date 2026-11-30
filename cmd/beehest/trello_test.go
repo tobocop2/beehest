@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/store/beads"
 	"github.com/tobocop2/beehest/internal/store/beads/beadstest"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/trello"
 )
@@ -106,7 +107,9 @@ func TestAdapters_NoParentsMatchesTheParentReaderOfEveryTracker(t *testing.T) {
 		beads.Tracker:       {Name: "p", Tracker: beads.Tracker, Claims: beads.Claims, Blocks: beadstest.Blocks("p")},
 		storegithub.Tracker: {Name: "p", Repo: "o/n", Tracker: storegithub.Tracker},
 		trello.Tracker:      trelloProject(files+"trello-key", files+"trello-token"),
+		jira.Tracker:        jiraProject(nil),
 	}
+	table.writers.trackers = map[string]string{"p": "tok-0123456789abcdef"}
 	registered := table.registry()
 
 	require.Len(t, projects, len(table.trackers), "a new tracker needs a project in this table")

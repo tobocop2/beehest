@@ -53,7 +53,12 @@ func (f fakeRounds) Sync(ctx context.Context, _ string, req roundsync.Request) (
 }
 
 func (f fakeRounds) Land(ctx context.Context, _ string, req roundsync.LandRequest) (roundsync.Result, error) {
-	out, err := f.ask(ctx, landProgram, "--pr", strconv.Itoa(req.PR), "--head", req.Head, "--base-tip", req.BaseTip)
+	args := []string{"--pr", strconv.Itoa(req.PR), "--head", req.Head, "--base-tip", req.BaseTip}
+	for _, status := range req.Statuses {
+		args = append(args, "--status", status.Context+"="+string(status.State)+"@"+status.SHA)
+	}
+
+	out, err := f.ask(ctx, landProgram, args...)
 
 	return syncResult(out, err)
 }

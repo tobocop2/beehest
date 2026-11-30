@@ -15,12 +15,18 @@ func TestForge_ConformsToForge(t *testing.T) {
 	forgetest.TestForge(t, conformanceForge)
 }
 
+func TestForge_AnswersEveryHoleOfAFakeAsAnIncompletePull(t *testing.T) {
+	t.Parallel()
+
+	forgetest.TestForgeHoles(t, conformanceForge)
+}
+
 func TestForge_DeclaresItsAbilities(t *testing.T) {
 	t.Parallel()
 
 	declared := []forge.Ability{
 		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks,
-		forge.AbilityBoards, forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts,
+		forge.AbilityBoards, forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews,
 	}
 
 	forgetest.TestForgeAbilities(t, conformanceForge(t, false), declared)

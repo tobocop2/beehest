@@ -3,6 +3,7 @@ package merge_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,15 +34,15 @@ func TestChecks_Rules(t *testing.T) {
 		stop   merge.Stop
 		line   string
 	}{
-		"a failed check":        {rows(pass, fail), false, merge.Refused, "REFUSE: checks are not green: c1=fail"},
-		"a canceled check":      {rows(pass, "cancel"), false, merge.Refused, "REFUSE: checks are not green: c1=cancel"},
-		"a pending check":       {rows(pass, pend), false, merge.Refused, "REFUSE: checks still running: c1. Wait for them."},
+		"a failed check":        {rows(pass, fail), false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
+		"a canceled check":      {rows(pass, "cancel"), false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
+		"a pending check":       {rows(pass, pend), false, merge.Refused, "REFUSE: checks still running: 1. Wait for them."},
 		"only a skipped check":  {rows(skip), false, merge.Refused, "REFUSE: no check passed (1 reported, 0 passed). CI did not run on this head."},
 		"no checks":             {nil, false, merge.Refused, "REFUSE: no check passed (0 reported, 0 passed). CI did not run on this head."},
 		"skipped and allowed":   {rows(skip), true, merge.Done, "checks: 0 of 1 passed"},
 		"no checks and allowed": {nil, true, merge.Done, "checks: 0 of 0 passed"},
 		"a skip beside a pass":  {rows(pass, skip), false, merge.Done, "checks: skipped and not counted as a pass: c1"},
-		"a check with no name":  {[]model.Check{{Bucket: fail}}, false, merge.Refused, "REFUSE: checks are not green: =fail"},
+		"a check with no name":  {[]model.Check{{Bucket: fail}}, false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -190,7 +191,9 @@ func TestReviews_AStandingChangeRequestRefuses(t *testing.T) {
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: changes requested and still standing (an approval or a dismissal lifts one, a comment does not): rev@eeeeeeeee,rev2@ffff. Fix what the review asks for, or get the review dismissed.", last(result))
+	assert.Equal(t, "REFUSE: changes requested and still standing (an approval or a dismissal lifts one, a comment does not): 2. Fix what the review asks for, or get the review dismissed.", last(result))
+	assert.Contains(t, result.Lines, "change requests: rev@eeeeeeeee,rev2@ffff", "the logins are in the lines of the run record")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "rev2")
 	assert.Empty(t, w.writes)
 }
 
@@ -220,9 +223,10 @@ func TestReviews_AnUnresolvedThreadRefusesWithItsLine(t *testing.T) {
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, []string{
 		"REFUSE: unresolved review threads on #5 (address each, then resolve the thread):",
-		"a.go:3 rev https://x/c/1",
-		"null:null null null",
+		"line 3 https://x/c/1",
+		"line null null",
 	}, result.Lines[len(result.Lines)-3:])
+	assert.Equal(t, []string{"a.go:3 rev https://x/c/1", "null:null null null"}, result.Lines[len(result.Lines)-5:len(result.Lines)-3], "the path and the author are in the lines of the run record")
 	assert.Empty(t, w.writes)
 }
 
@@ -298,8 +302,8 @@ func TestAuthors_ACommitWithNoLinkedAccountRefuses(t *testing.T) {
 		result := w.run(request())
 
 		assert.Equal(t, merge.Refused, result.Stop, name)
-		assert.Contains(t, result.Lines[len(result.Lines)-4], "REFUSE: these commits have no linked account and carry an address other than me@x:", name)
-		assert.Regexp(t, `^  bbbbbbbbb (other@x|\?) \?$`, result.Lines[len(result.Lines)-3], name)
+		assert.Contains(t, result.Lines[len(result.Lines)-4], "REFUSE: these commits have no linked account and carry an address other than me@x (1 in all):", name)
+		assert.Regexp(t, `^  bbbbbbbbb$`, result.Lines[len(result.Lines)-3], name)
 		assert.Empty(t, w.writes, name)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"go.starlark.net/starlark"
@@ -48,8 +49,10 @@ type rawProject struct {
 	// TestPaths are the globs of the test files that the revert run copies from the head onto the base, for a new test that needs a changed helper.
 	TestPaths paths
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens.
-	Notify  command
-	PinFile text
+	Notify command
+	// NotifyTimeout is the limit on the notify command. Unset means DefaultNotifyTimeout.
+	NotifyTimeout notifyLimit
+	PinFile       text
 	// GateProgram lists the repository paths that hold the program of the gate. A directory ends in a slash.
 	GateProgram paths
 	Visibility  text
@@ -95,7 +98,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -162,7 +165,7 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 
 	host, held := nested[rawHost]{want: hostSpecName}, holders(declared)
 	dests := []any{
-		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
+		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
 		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
@@ -193,7 +196,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -230,8 +233,13 @@ func testPaths(raw rawProject) error {
 }
 
 // notifyCommand refuses a notify that is set and names no program: an empty list, or a first item with no text. An unset notify is allowed: the project then sends no notice.
+// It also refuses a notify_timeout with no notify, because the limit would apply to no program.
 func notifyCommand(raw rawProject) error {
 	if !raw.Notify.Set {
+		if raw.NotifyTimeout.Set {
+			return refuseAt(raw.At, "`notify_timeout` is set, and `notify` is not. Set `notify` to the program that sends the notice, or remove `notify_timeout`.")
+		}
+
 		return nil
 	}
 
@@ -244,6 +252,45 @@ func notifyCommand(raw rawProject) error {
 	}
 
 	return nil
+}
+
+const (
+	// DefaultNotifyTimeout is the notify_timeout of a project that sets none.
+	DefaultNotifyTimeout = 30 * time.Second
+	minNotifyTimeout     = time.Second
+	maxNotifyTimeout     = 10 * time.Minute
+)
+
+// notifyLimit is the notify_timeout argument: a duration from 1s to 10m that the file gave or left out.
+type notifyLimit struct {
+	Value time.Duration
+	Set   bool
+}
+
+// Unpack parses a duration text and refuses a value that is not a duration from 1s to 10m.
+func (n *notifyLimit) Unpack(v starlark.Value) error {
+	var raw text
+	if err := raw.Unpack(v); err != nil {
+		return err
+	}
+
+	parsed, err := time.ParseDuration(raw.Value)
+	if err != nil || parsed < minNotifyTimeout || parsed > maxNotifyTimeout {
+		return fmt.Errorf("got `%s`, want a duration from 1s to 10m, such as \"30s\"", raw.Value)
+	}
+
+	n.Value, n.Set = parsed, true
+
+	return nil
+}
+
+// orDefault returns the limit of the file, or DefaultNotifyTimeout when the file gives none.
+func (n notifyLimit) orDefault() time.Duration {
+	if !n.Set {
+		return DefaultNotifyTimeout
+	}
+
+	return n.Value
 }
 
 // DefaultMaxSpawnDepth is the max_spawn_depth of a project that sets none: the research desk spawns sources, and each source spawns claims.
