@@ -292,7 +292,9 @@ func (f *fakeSandbox) sandbox() Sandbox {
 
 // runAs returns the run of the box that records the kind it is.
 func (f *fakeSandbox) runAs(kind string) SandboxRun {
-	return func(_ context.Context, _, dir string, argv, _ []string, _ time.Duration) (string, int) { return f.record(kind, dir, argv) }
+	return func(_ context.Context, _, dir string, argv, _ []string, _ time.Duration) (string, int) {
+		return f.record(kind, dir, argv)
+	}
 }
 
 func (f *fakeSandbox) record(kind, dir string, argv []string) (string, int) {

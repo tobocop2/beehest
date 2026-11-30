@@ -159,18 +159,20 @@ func TestEngineCommands_AGateStepOverProgramsWithNoSandboxWiredRunsAsAPlainProgr
 	_, _, programs, ok := e2eBatch(batchForgeFolder(t), config.Config{})
 	require.True(t, ok)
 
-	got, err := engineCommands{run: programs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Env: []string{"PATH=/usr/bin:/bin"}, Gate: true})
+	got, err := engineCommands{run: programs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
 
 	require.NoError(t, err, "the programs of a script build have no sandbox function, and a gate step must not read it")
-	assert.Zero(t, got.RC)
+	assert.Zero(t, got.RC, "stdout %q, stderr %q", got.Stdout, got.Stderr)
 }
 
-// batchForgeFolder returns a folder that holds the forge folder of the batch scripts.
+// batchForgeFolder returns a folder that holds the forge folder and the tree folder of the batch scripts. The programs run in the tree folder, and a
+// program whose folder is missing cannot start (exit code 127).
 func batchForgeFolder(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, e2eForgeFolder), 0o750))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "tree"), 0o750))
 
 	return dir
 }

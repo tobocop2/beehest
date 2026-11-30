@@ -45,7 +45,9 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Exec: func(spec proc.ExecRunner) proc.Runner { return spec },
 
-		Hosts: func(project, cluster string) (host.Host, error) { return BuildHostOf(cfg, wiring.Host, project, cluster) },
+		Hosts: func(project, cluster string) (host.Host, error) {
+			return BuildHostOf(cfg, wiring.Host, project, cluster)
+		},
 
 		Declared: func(project, cluster string) (string, error) { return DeclaredHostOf(cfg, project, cluster) },
 	}
