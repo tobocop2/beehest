@@ -304,8 +304,9 @@ func TestWorktrees_AClientThatHoldsNoWriterRefusesTheRemoteCallOfAProjectWithCre
 	cfg.Projects["p"] = project
 
 	deps := releaseDeps(cfg, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
-	trees, ok := deps.Trees.(worktrees)
+	engine, ok := deps.Trees.(engineTrees)
 	require.True(t, ok)
+	trees := engine.worktrees
 
 	_, err := clonesOf(trees).Heads(t.Context(), "p")
 	require.ErrorContains(t, err, "the credentials of the project are not loaded")
