@@ -233,4 +233,3 @@ func TestScript_C18_ABaseThatCannotBeReadRefusesAtEitherRead(t *testing.T) {
 		assert.Empty(t, w.writes, name)
 	}
 }
-
