@@ -37,7 +37,10 @@ type client struct {
 
 func newClient(doer Doer, base, key, token string) *client {
 	if doer == nil {
-		doer = &http.Client{Timeout: callTimeout}
+		doer = &http.Client{
+			Timeout:       callTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 
 	if base == "" {

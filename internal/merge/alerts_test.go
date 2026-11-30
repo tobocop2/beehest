@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,8 +52,11 @@ func TestMerge_AnOpenAlertAtTheHeadBlocksTheMerge(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.NotEqual(t, merge.Transient, result.Reason, "an open alert is a verdict on the pull request")
-	assert.Contains(t, all(result), "#3 go/sql-injection (high)")
-	assert.Contains(t, all(result), "#4 go/xss (low)")
+	assert.Contains(t, result.Refusal, "        #3 (high) https://example.test/3")
+	assert.Contains(t, result.Refusal, "        #4 (low) https://example.test/4")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "go/sql-injection", "the rule is text of the scanner")
+	assert.Contains(t, result.Lines, "alert #3 rule: go/sql-injection", "the rule is in the lines of the run record")
+	assert.Contains(t, result.Lines, "alert #4 rule: go/xss")
 	assert.Empty(t, a.writes, "no write before the refusal")
 	assert.Equal(t, []string{sha}, a.heads, "the read asks for the gated head")
 }

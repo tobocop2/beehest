@@ -1,64 +1,62 @@
 package flow
 
 import (
-	"encoding/json"
+	"context"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
-// reusableRuns is the most gate runs that earlierPass reads, newest first.
-const reusableRuns = 200
-
-// earlier is a gate run that passed on every step, and the steps it recorded.
-type earlier struct {
-	run   string
-	steps []GateStep
+// gateStatuses reads and posts the beehest/gate status of a commit on the forge of a project.
+// GatePassed says whether the newest beehest/gate status of the commit that the account of the engine posted is a success that carries the digest of the gate key.
+// A status of another account never counts, and neither does a status with another digest or none. A project that cannot post or read statuses has no such status:
+// the answer is false with no error. A failed read is an error, never false.
+// PostPassed sets a success status that carries the digest on the commit. A project that cannot post one posts none, with no error.
+type gateStatuses interface {
+	GatePassed(ctx context.Context, project, sha, digest string) (bool, error)
+	PostPassed(ctx context.Context, project, sha, digest string) error
 }
 
-// earlierPass finds the newest finished gate run whose key is the key. The runs of the exclusive queue are the store: each finished gate keeps its key in its output
-// only when it passed on every step, so a red or a void gate is never found. An empty key finds nothing.
-// A run that cannot be read is skipped, and a failed read finds nothing: the gate then runs, which is the safe side.
-func (e *Engine) earlierPass(key GateKey, project string) (earlier, bool) {
-	if key.ID == "" {
-		return earlier{}, false
-	}
-
-	rows, err := viewOf(dbos.WithoutCancel(e.ctx), e.dir).List(dbos.WithFilterName(exclusiveName), dbos.WithFilterStatus(dbos.WorkflowStatusSuccess),
-		dbos.WithFilterLoadOutput(true), dbos.WithFilterSortDesc(), dbos.WithFilterLimit(reusableRuns))
-	if err != nil {
-		return earlier{}, false
-	}
-
-	for _, row := range rows {
-		if steps, ok := passOf(row.Output, key.ID, project); ok {
-			return earlier{run: row.ID, steps: steps}, true
-		}
-	}
-
-	return earlier{}, false
-}
-
-// passOf reads the steps of a finished gate run when its output holds the key id and the name of the project.
-func passOf(output any, id, project string) ([]GateStep, bool) {
-	var out ExclusiveOutput
-	if text, ok := output.(string); !ok || json.Unmarshal([]byte(text), &out) != nil || out.Key != id || out.Project != project {
+// earlierPass finds the pass of a gate with the key on the forge: a green beehest/gate status on the head of the key, from the account of the engine,
+// that carries the digest of the key. It returns the steps of the gate as passes. An empty key finds nothing. A build with no status reader finds nothing.
+// A failed read finds nothing, and the gate then runs, which is the safe side.
+func (e *Engine) earlierPass(ctx context.Context, key GateKey, project string) ([]GateStep, bool) {
+	if key.ID == "" || key.Head == "" || e.deps.GateStatus == nil {
 		return nil, false
 	}
 
-	return stepsOf(out.Outputs)
-}
-
-// stepsOf reads the steps list of a recorded gate. A record that is not a pass on every step reads as not found.
-func stepsOf(outputs map[string]any) ([]GateStep, bool) {
-	raw, err := json.Marshal(outputs["steps"])
+	passed, err := e.deps.GateStatus.GatePassed(ctx, project, key.Head, model.GateKeyDigest(key.ID))
 	if err != nil {
+		e.logger.WarnContext(ctx, "could not read the beehest/gate status, so the gate runs: "+err.Error(), "head", key.Head)
+
 		return nil, false
 	}
 
+	if !passed {
+		return nil, false
+	}
+
+	return e.passedSteps(project), true
+}
+
+// passedSteps gives every step of the gate of the project as a pass.
+func (e *Engine) passedSteps(project string) []GateStep {
 	var steps []GateStep
-	if json.Unmarshal(raw, &steps) != nil {
-		return nil, false
+	for _, name := range gatepkg.StepNames(e.facts(project)) {
+		steps = append(steps, GateStep{Name: name, Status: passStatus})
 	}
 
-	return steps, outputs["passed"] == true && everyStepIsAPass(steps)
+	return steps
+}
+
+// postPassed posts the green beehest/gate status of a gate that passed on the head with the key id, so a later gate with the same key reuses it.
+// A build with no status reader posts none. A failed post is a warning: the gate result stands, and a later gate runs.
+func (e *Engine) postPassed(ctx context.Context, project, head, id string) {
+	if e.deps.GateStatus == nil {
+		return
+	}
+
+	if err := e.deps.GateStatus.PostPassed(ctx, project, head, model.GateKeyDigest(id)); err != nil {
+		e.logger.WarnContext(ctx, "could not post the beehest/gate status, so a later gate runs: "+err.Error(), "head", head)
+	}
 }

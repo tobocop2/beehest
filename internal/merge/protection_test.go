@@ -137,7 +137,8 @@ func TestRun_AFailedReadOfTheProtectionDefersAProjectWithCredentials(t *testing.
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.Transient, result.Reason, "a read that failed is a cause that can pass")
 	assert.Empty(t, s.writes)
-	assert.Contains(t, all(result), "REFUSE: cannot read the protection of the base main: down")
+	assert.Equal(t, []string{"REFUSE: cannot read the protection of the base main"}, result.Refusal)
+	assert.Contains(t, result.Lines, "down", "the error text is in the lines of the run record")
 }
 
 // noRead is a forge that answers the protection read as the host does for a forge that lacks it.

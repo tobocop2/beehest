@@ -25,8 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
-
+The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -56,6 +55,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `item_comment` | Safe. | GitHub and beads read the comments first and find the key. The `local` tracker inserts the comment under its key and ignores a second insert of that key. |
 | `item_status` | Safe. | GitHub and beads read the state and the labels first and run only the commands that change them. The `local` tracker sets the state, and the same state again changes nothing. |
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
+| `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
@@ -88,7 +88,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read
 #### The folder of a program
 
 - A `command` call, and a `gate` call that names a program, run in the worktree of the item.
-- A round item (`round/<base>`) always has a worktree. The engine makes it after the claim and before `main` runs. The worktree is detached at the tip of `origin/<base>`, and every step of the item uses this one folder. If the remote has no branch `<base>`, the item stops and the error names the base. The worktree is made in a recorded step, which stores the commit that the worktree starts at. A resumed run does not make it again and keeps that commit, even when the base moved. A fresh run that finds the worktree that an earlier run kept moves it to the tip of `origin/<base>` when it is clean. If the kept worktree has tracked or untracked changes, or commits that no remote branch holds, the fresh run stops, and the error names the worktree, those commits and the `git worktree remove --force` command that removes it. The commit that the engine placed the worktree at, and its history, are not work of the item: a force-push of the base alone does not stop the fresh run. Nothing else moves the worktree. If someone removed the worktree, the next step of the item that uses the folder makes it again, detached at the stored commit, never at the newer tip of the base. The commits of earlier steps went with the removed worktree. If the clone no longer holds the stored commit, the step stops with an error that says to start the item again. Two steps that find it removed at the same time make it once. A worktree made again holds no start mark of a lost agent step, so the note to the agent says that the worktree is not the one that the step started in, and claims no change: the work of the step went with the removed worktree. A run of a round item that an older build started does not move to this build with `resume --on-this-build`. A step that needs the newest tip of the base runs `git fetch` itself. A round item of a project with no repository gets no worktree: its programs run in a new empty folder, as below.
+- A round item (`round/<base>`) always has a worktree. The engine makes it after the claim and before `main` runs. The worktree is detached at the tip of `origin/<base>`, and every step of the item uses this one folder. If the remote has no branch `<base>`, the item stops and the error names the base. The worktree is made in a recorded step, which stores the commit that the worktree starts at. A resumed run does not make it again and keeps that commit, even when the base moved. A fresh run that finds the worktree that an earlier run kept moves it to the tip of `origin/<base>` when it is clean. If the kept worktree has tracked or untracked changes, or commits that no remote branch holds, the fresh run moves the whole worktree with `git worktree move` to `<state>/kept/<project>/<item>/<n>`, where `n` is the first number with no folder. Git still lists the moved worktree, with its changes, its untracked and ignored files and its commits. The fresh run then adds a clean worktree, detached at the tip of `origin/<base>`, in the folder of the item. `beehest status` names the kept folder on the line of the run (`kept worktree: <folder>`, the field `kept` in the JSON output), also when the clean worktree cannot be added after the move. Nothing removes a kept folder. If git cannot move the worktree (a locked worktree, for example), the fresh run stops, and the error names the worktree, what it holds and the `git worktree remove --force` command that removes it. A resume keeps the worktree in place with its changes. The commit that the engine placed the worktree at, and its history, are not work of the item: a force-push of the base alone does not make the fresh run move the worktree. Nothing else moves the worktree. If someone removed the worktree, the next step of the item that uses the folder makes it again, detached at the stored commit, never at the newer tip of the base. The commits of earlier steps went with the removed worktree. If the clone no longer holds the stored commit, the step stops with an error that says to start the item again. Two steps that find it removed at the same time make it once. A worktree made again holds no start mark of a lost agent step, so the note to the agent says that the worktree is not the one that the step started in, and claims no change: the work of the step went with the removed worktree. A run of a round item that an older build started does not move to this build with `resume --on-this-build`. A step that needs the newest tip of the base runs `git fetch` itself. A round item of a project with no repository gets no worktree: its programs run in a new empty folder, as below.
 - An item with no worktree, such as the parent of the swarm example, gets a new empty folder in the temporary folder of the system. Beehest removes it when the program ends, so the program never reads or writes the folder where `beehest` started. Such a program reads a repository by its address (`git ls-remote <url>`) or through `gh`.
 - A `gate` call with no program, and an `agent` call, need a worktree and refuse an item that has none.
 
@@ -246,7 +246,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 ### Pull request builtins
 
-`pr_comment` and `pr_open` refuse a project with no repository. `pr_comment` fails for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
+`pr_comment`, `pr_review` and `pr_open` refuse a project with no repository. `pr_comment` and `pr_review` fail for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
 
 #### `pr_comment`
 
@@ -255,6 +255,14 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 A `pr` below 0 is refused before any post. A round item has no pull request of its own, so a round passes the number that `round_integration` returned to comment on the integration pull request.
 
 `failure` is `"raise"` (the default) or `"return"`, as for `command`. With `"return"`, a post that fails gives the text of the failure as `error`, with `number` 0, and the run goes on. A post that works gives an empty `error`. Any other value is refused before the post.
+
+#### `pr_review`
+
+`pr_review(head, event, text, key, pr, failure, forbid_text)` posts a review on the pull request `pr` of the project, or on the pull request of the item when `pr` is left out or is 0, and returns `number` and `error`. `head` is the full 40-character commit id that the workflow read, and the review is attached to that commit. `event` is `"approve"`, `"request_changes"` or `"comment"`. A short, empty or non-hex `head` and any other `event` are refused before any call.
+
+The step reads the pull request first. It posts nothing and fails with the cause `ErrHeadMoved` when the head of the pull request is not `head`, and it fails the same way when the pull request is not open. With `failure = "return"` the text of the failure is the field `error`, `number` is 0, and the workflow can read the new head and review again. The forge reads the reviews first, and posts only when none holds the line `beehest-key: <run id>:<key>`.
+
+A forge without the ability `posting reviews` fails the step with `ErrNoCapability` before any read. The review is posted as the `writer` credential. The `reviewer` credential does not exist yet, so the workflow posts `"comment"` or `"request_changes"` and no approval. A dry run shows the step with `number` 1 and writes nothing, and it reads no head.
 
 #### `pr_read`
 
@@ -333,7 +341,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A `pr` below 1 is refused before any read. So is a project with no repository.
 - The read is a recorded step, so a resumed run replays the first state.
 - A read that fails ends the step with an error. A project with no forge cannot show a state, which is an error too.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `issue_state`
 
@@ -344,7 +352,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - The read is a recorded step named `issue_state:<name>#<n>`, so a resumed run replays the first state.
 - A read that fails returns `found` False, an empty `state`, and the cause in `error`. An issue that does not exist is a failed read. So is an answer that is neither `OPEN` nor `CLOSED`. The call never gives a guessed state, and the caller decides: `issue_audit` of the batch library makes it a finding.
 - A read that the end of the run stops ends the step with an error.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `base_tip`
 
@@ -354,7 +362,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `base` is refused before any read.
 - The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip.
 - A read that fails ends the step with an error. A branch that is not there is a failed read, and so is a tip with no commit. The call never gives an empty tip.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `landing_proof`
 
@@ -365,7 +373,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `landed` list reads nothing and returns an empty `unproven` list.
 - The read is a recorded step named `landing_proof:<name>#<n>`, so a resumed run replays the first answer.
 - A read that fails ends the step with an error. A tip or a member that is not a struct with its text fields fails before any read.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `push`
 
@@ -574,7 +582,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 - A `label` keeps the items that carry that tracker label. The tracker applies the label. An empty `label` keeps every open item.
 - The read is a recorded step. A replay returns the first answer.
-- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `pr_list`
 
@@ -1099,7 +1107,7 @@ It checks that:
 
 - Each builtin call is checked against one table of keywords, which the run also reads (`internal/workflow/signature.go`). The check reports an unknown keyword, a missing required keyword, and a literal value that is not one of the listed values.
 - For a name bound once in a function by `x = <builtin>(...)`, the check reports `x.<field>` when the result of that builtin has no such field. The fields come from a second table (`internal/workflow/results.go`). A test fails when a field in the table and a field that the run returns differ.
-- For an `agent` call, its literal `outputs` are fields too. An `agent` call whose outputs are not a list of text literals is left to the run.
+- For an `agent` call, its literal `outputs` are fields too. A dict of outputs gives its text keys as fields. An `agent` call whose outputs are neither a list of text literals nor a dict is left to the run. The check compiles every schema of a literal dict, so a schema that is not valid or that has a `$ref` outside itself fails the check. A keyword that no vocabulary of JSON Schema 2020-12 defines, such as `minimun`, also fails it, and the error names the keyword. The keyword `format` is an annotation: it never refuses a value.
 - A name bound more than once, or bound again as a parameter of a nested def or lambda, is left to the run.
 
 #### Item fields
@@ -1129,7 +1137,7 @@ A dry run takes no real time at a `sleep`, a `wait` or a `recv`. A call with no 
 
 - A key is the builtin (`agent`, `gate`, `wait` or `recv`) for a call with no name, or `agent:<name>`, `gate:<name>`, `wait:<name>` or `recv:<name>` for the call with that name. Any other key is refused when the file loads, and so is `merge`: the gate of a merge is not scripted and always passes.
 - A key holds a list with one result for each call of that key, in order, or one object that every call of that key takes.
-- An agent result is `{"outputs": {"<output>": "<text>"}}`. A gate result is `{"passed": <bool>}`; a gate that does not pass is red with one failed step. A result with no `passed` field passes. A wait result is `{"answer": "<text>", "timed_out": <bool>}`, and a recv result is `{"value": <JSON>, "timed_out": <bool>}`; `timed_out` is false unless the result sets it. An output that the result does not name keeps its base value. An output that the call does not declare fails the run and names the file, the key, the call number and the declared outputs.
+- An agent result is `{"outputs": {"<output>": <value>}}`. The value is text for an output of the list form and any JSON value for an output with a schema; the dry run checks it against the schema as the real run does. An output with a schema and no value gets the first member of its `enum`, else its `const`, else the zero of its first type. A gate result is `{"passed": <bool>}`; a gate that does not pass is red with one failed step. A result with no `passed` field passes. A wait result is `{"answer": "<text>", "timed_out": <bool>}`, and a recv result is `{"value": <JSON>, "timed_out": <bool>}`; `timed_out` is false unless the result sets it. An output that the result does not name keeps its base value. An output that the call does not declare fails the run and names the file, the key, the call number and the declared outputs.
 - With a fixture, an agent call or a gate call whose key the file does not list fails the run and names the keys of the file. A wait or a recv that the file does not list takes the default above. A call past the end of a list fails the run. A result that no call used fails the run at its end, with the text `never made`.
 - An unknown key, an unknown field, a value of the wrong type and a name that an object of the file holds twice exit 2 and name the file. The message for a call with no entry says to add its key to the file.
 

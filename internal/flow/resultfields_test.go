@@ -63,6 +63,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"host_up":         keysOf(upOutputs(true, "")),
 		"pr_comment":      keysOf(prCommentOutputs(0, "")),
 		"pr_open":         keysOf(openOutputs(OpenResult{})),
+		"pr_review":       keysOf(prReviewOutputs(0, "")),
 		"pr_state":        keysOf(prStateOutputs("")),
 		"pr_history":      keysOf(prHistoryOutputs(nil, false)),
 		"pr_read":         keysOf(prReadOutputs(model.PullFacts{})),

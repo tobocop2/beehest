@@ -2,6 +2,7 @@ package merge
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -11,7 +12,7 @@ import (
 func (a *attempt) checks() *refusal {
 	rows, err := a.forge.PRChecks(a.ctx, a.req.PR)
 	if err != nil {
-		return transient(err.Error(), fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR))
+		return transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
 	}
 
 	a.saveLogs(rows)
@@ -29,30 +30,40 @@ func (a *attempt) checks() *refusal {
 }
 
 // buckets holds the names of the checks by what the forge judged: the ones that are not green, the ones still running and the ones that skipped.
+// Owned is the part of bad that the owner names: a context of the ruleset.
 type buckets struct {
-	bad, running, skipped []string
-	green                 int
+	bad, running, skipped, owned []string
+	green                        int
 }
 
 func tally(rows []model.Check) buckets {
 	var found buckets
 
 	for _, row := range rows {
-		switch row.Bucket {
-		case model.CheckPass:
-			found.green++
-		case model.CheckPending:
-			found.running = append(found.running, row.Name)
-		case model.CheckSkipping:
-			found.skipped = append(found.skipped, row.Name)
-		case model.CheckFail, model.CheckCancel:
-			fallthrough
-		default:
-			found.bad = append(found.bad, row.Name+"="+string(row.Bucket))
-		}
+		found.add(row)
 	}
 
 	return found
+}
+
+// add puts one check in the bucket that the forge judged.
+func (b *buckets) add(row model.Check) {
+	switch row.Bucket {
+	case model.CheckPass:
+		b.green++
+	case model.CheckPending:
+		b.running = append(b.running, row.Name)
+	case model.CheckSkipping:
+		b.skipped = append(b.skipped, row.Name)
+	case model.CheckFail, model.CheckCancel:
+		fallthrough
+	default:
+		b.bad = append(b.bad, row.Name+"="+string(row.Bucket))
+
+		if slices.Contains(model.RequiredContexts(), row.Name) {
+			b.owned = append(b.owned, row.Name+"="+string(row.Bucket))
+		}
+	}
 }
 
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
@@ -61,9 +72,9 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 
 	switch {
 	case len(found.bad) > 0:
-		return nil, refuse("REFUSE: checks are not green: " + strings.Join(found.bad, ","))
+		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(found.bad, ","))
 	case len(found.running) > 0:
-		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %s. Wait for them.", strings.Join(found.running, ",")))
+		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.running))).detailed("checks running: " + strings.Join(found.running, ","))
 	case found.green == 0 && !a.req.AllowNoChecks:
 		return nil, refuse(
 			fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", len(rows)),
@@ -73,6 +84,16 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 	}
 
 	return found.summary(len(rows)), nil
+}
+
+// notGreen is the line of a refusal for checks that are not green. It names the count and the checks that the owner names, and no other check.
+func notGreen(found buckets) string {
+	line := fmt.Sprintf("REFUSE: checks are not green: %d not passing", len(found.bad))
+	if len(found.owned) > 0 {
+		line += " (" + strings.Join(found.owned, ",") + ")"
+	}
+
+	return line
 }
 
 // summary says what was skipped, then how many of the checks passed.
@@ -162,19 +183,26 @@ func (a *attempt) reviews() *refusal {
 
 	open, err := a.forge.UnresolvedThreads(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(err.Error(), fmt.Sprintf("REFUSE: the review threads of #%d could not all be read, so an unresolved one cannot be ruled out.", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: the review threads of #%d could not all be read, so an unresolved one cannot be ruled out.", a.req.PR)).detailed(err.Error())
 	}
 
+	return a.unresolved(open)
+}
+
+// unresolved is the refusal for open threads, or nil for none. It names each thread by line and link, and the path and the author go to the detail.
+func (a *attempt) unresolved(open []model.ReviewThread) *refusal {
 	if len(open) == 0 {
 		return nil
 	}
 
-	lines := []string{fmt.Sprintf("REFUSE: unresolved review threads on #%d (address each, then resolve the thread):", a.req.PR)}
+	stop := refuse(fmt.Sprintf("REFUSE: unresolved review threads on #%d (address each, then resolve the thread):", a.req.PR))
+
 	for _, thread := range open {
-		lines = append(lines, thread.Where())
+		stop.lines = append(stop.lines, thread.Locator())
+		stop.detailed(thread.Where())
 	}
 
-	return refuse(lines...)
+	return stop
 }
 
 // reviewed refuses a pull request whose approvals all name a commit other than the head that merges. The forge records the commit that each review saw.
@@ -182,7 +210,7 @@ func (a *attempt) reviews() *refusal {
 func (a *attempt) reviewed() *refusal {
 	all, err := a.forge.Reviews(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(err.Error(), fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so the commit that was approved cannot be checked.", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so the commit that was approved cannot be checked.", a.req.PR)).detailed(err.Error())
 	}
 
 	seen, onHead := approvedCommits(all, a.req.Gated)
@@ -213,13 +241,13 @@ func approvedCommits(all []model.Review, head string) (seen []string, onHead boo
 func (a *attempt) requests() *refusal {
 	standing, err := a.forge.OpenChangeRequests(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(err.Error(), fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so a standing change request cannot be ruled out.", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so a standing change request cannot be ruled out.", a.req.PR)).detailed(err.Error())
 	}
 
 	if len(standing) == 0 {
 		return nil
 	}
 
-	return refuse(fmt.Sprintf("REFUSE: changes requested and still standing (an approval or a dismissal lifts one, a comment does not): %s. Fix what the review asks for, or get the review dismissed.",
-		model.JoinChangeRequests(standing)))
+	return refuse(fmt.Sprintf("REFUSE: changes requested and still standing (an approval or a dismissal lifts one, a comment does not): %d. Fix what the review asks for, or get the review dismissed.",
+		len(standing))).detailed("change requests: " + model.JoinChangeRequests(standing))
 }

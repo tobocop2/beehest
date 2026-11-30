@@ -772,6 +772,7 @@ func TestStatus_ShowsEachRunWithItsQuestionOrItsVersion(t *testing.T) {
 		{ID: "item-7-r1", State: "running", Version: "v1", Stranded: true, OlderSteps: true},
 		{ID: "item-8-r1", State: "done", Closed: "the pull request was closed"},
 		{ID: "item-9-r1", State: "running", Others: []string{"ann: 3,\n4", "bob: 7"}},
+		{ID: "item-10-r1", State: "failed", Kept: "/state/kept/p/round_2Fx/1"},
 	}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status")
@@ -784,7 +785,8 @@ func TestStatus_ShowsEachRunWithItsQuestionOrItsVersion(t *testing.T) {
 		"item-6-r1\tstopped\tstopped at check rc 2: refused\n"+
 		"item-7-r1\trunning\tstranded: made by an older step format. Start the beehest build that made it to finish it\n"+
 		"item-8-r1\tdone\tended: the pull request was closed\n"+
-		"item-9-r1\trunning\tother orchestrators: ann: 3, 4; bob: 7\n\nno engine runs\n", stdout)
+		"item-9-r1\trunning\tother orchestrators: ann: 3, 4; bob: 7\n"+
+		"item-10-r1\tfailed\tkept worktree: /state/kept/p/round_2Fx/1\n\nno engine runs\n", stdout)
 	assert.True(t, rig.steering.closeOK)
 }
 

@@ -10,7 +10,7 @@ type Alert struct {
 	URL      string
 }
 
-// String names the alert by its number, its rule and its severity.
+// String names the alert by its number, its severity and its link. The rule is text that a scanner writes, so it is left out.
 func (a Alert) String() string {
-	return fmt.Sprintf("#%d %s (%s) %s", a.Number, a.Rule, a.Severity, a.URL)
+	return fmt.Sprintf("#%d (%s) %s", a.Number, a.Severity, a.URL)
 }

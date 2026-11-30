@@ -19,6 +19,9 @@ var ErrWorkflowPermission = errors.New("the token cannot change workflow files")
 // ErrMergeConflict is the cause of a branch merge that the forge refuses because the two branches conflict. A caller tests for it with errors.Is.
 var ErrMergeConflict = errors.New("the branches conflict")
 
+// ErrHeadMoved is the cause of a review that the engine refuses because the head of the pull request is no longer the commit that the review names. A caller tests for it with errors.Is.
+var ErrHeadMoved = errors.New("the head of the pull request moved")
+
 // CodeRefused is the exit code of a refusal: the forge cannot be read, so the caller must not go on.
 const CodeRefused = 2
 

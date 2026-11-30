@@ -59,7 +59,7 @@ func TestRun_TheFirstReadRefusesWhatItCannotMerge(t *testing.T) {
 		want string
 	}{
 		"merged":      {map[string]any{"state": "MERGED"}, "REFUSE: state is MERGED"},
-		"other base":  {map[string]any{"baseRefName": "dev"}, "REFUSE: base is dev, expected main"},
+		"other base":  {map[string]any{"baseRefName": "dev"}, "REFUSE: base is not main"},
 		"head moved":  {map[string]any{"headRefOid": moved}, "REFUSE: head " + moved + " is not the gated " + sha + ". Re-gate."},
 		"conflicting": {map[string]any{"mergeable": "CONFLICTING"}, "REFUSE: mergeable is CONFLICTING"},
 		"unknown":     {map[string]any{"mergeable": nil}, "REFUSE: mergeable is "},
@@ -89,7 +89,7 @@ func TestRun_TheStateHeadAndBaseCheckDecidesOnTheTypedRead(t *testing.T) {
 		want  string
 	}{
 		"merged":     {model.PullFacts{State: "MERGED", Head: sha, Base: "main"}, "REFUSE: state is MERGED"},
-		"other base": {model.PullFacts{State: "OPEN", Head: sha, Base: "dev"}, "REFUSE: base is dev, expected main"},
+		"other base": {model.PullFacts{State: "OPEN", Head: sha, Base: "dev"}, "REFUSE: base is not main"},
 		"head moved": {model.PullFacts{State: "OPEN", Head: moved, Base: "main"}, "REFUSE: head " + moved + " is not the gated " + sha + ". Re-gate."},
 	}
 	for name, one := range cases {
@@ -132,7 +132,7 @@ func TestRun_AReadWithNoStateHeadOrBaseIsAPermanentRefusalWithABeforeLine(t *tes
 		want string
 	}{
 		"no state": {map[string]any{"state": nil}, "REFUSE: state is "},
-		"no base":  {map[string]any{"baseRefName": nil}, "REFUSE: base is , expected main"},
+		"no base":  {map[string]any{"baseRefName": nil}, "REFUSE: base is not main"},
 		"no head":  {map[string]any{"headRefOid": nil}, "REFUSE: head  is not the gated " + sha + ". Re-gate."},
 	}
 	for name, one := range cases {
@@ -220,7 +220,7 @@ func TestRun_TheBaseOfTheRequestIsTheBaseTheGuardExpects(t *testing.T) {
 	result := newWorld(t).run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: base is main, expected develop", last(result))
+	assert.Equal(t, "REFUSE: base is not develop", last(result))
 }
 
 func TestRun_AMissingSettingRefuses(t *testing.T) {
@@ -360,7 +360,10 @@ func TestRun_AFailedReadyRefuses(t *testing.T) {
 
 	w := newWorld(t).set(t, map[string]any{"isDraft": true})
 	w.fails["SetDraft"] = true
-	assert.Equal(t, "REFUSE: cannot mark #5 ready: SetDraft: down", last(w.run(req)))
+	result := w.run(req)
+	assert.Equal(t, "REFUSE: cannot mark #5 ready", last(result))
+	assert.Contains(t, result.Lines, "SetDraft: down", "the error text is in the lines of the run record")
+	assert.NotContains(t, result.Refusal, "SetDraft: down")
 	assert.Empty(t, merges(w))
 
 	w = newWorld(t).set(t, map[string]any{"isDraft": true})
@@ -471,7 +474,9 @@ func TestRun_AFailedMergeCallRefusesWithTheForgeMessage(t *testing.T) {
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: MergePR: down", last(result))
+	assert.Equal(t, "REFUSE: the merge call for #5 failed", last(result))
+	assert.Contains(t, result.Lines, "MergePR: down", "the error text is in the lines of the run record")
+	assert.Equal(t, []string{"REFUSE: the merge call for #5 failed"}, result.Refusal)
 }
 
 func TestRun_AnUnreadableTipAfterTheMergeStillSaysMerged(t *testing.T) {

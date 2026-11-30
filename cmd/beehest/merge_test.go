@@ -207,7 +207,7 @@ func shipping(t *testing.T, over map[string]any) (pulls, *shipForge, flow.MergeS
 
 	return p, f, flow.MergeSettings{
 		Repo: "o/r", Base: "integration", Hold: "hold", Logins: []string{"me"}, Emails: []string{"me@x"},
-		ForbidText: exampleForbidText(t), Retarget: true,
+		ForbidText: exampleForbidText(t),
 	}
 }
 
@@ -543,26 +543,16 @@ func TestMerge_M19_C18_AHeadThatMovesBeforeTheMergeCallIsRefusedAndNothingIsMerg
 	assert.Empty(t, f.writes)
 }
 
-func TestMerge_C19_ChildrenRetargetMovesTheChildFirstAndRefuseBlocks(t *testing.T) {
+func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
 	t.Parallel()
 
-	child := pullOf(t, map[string]any{"number": 7, "baseRefName": "item"})
-
 	p, f, settings := shipping(t, nil)
-	f.children = []model.PullRequest{child}
+	f.children = []model.PullRequest{pullOf(t, map[string]any{"number": 7, "baseRefName": "item"})}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 	require.NoError(t, err)
-	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
-	assert.Equal(t, []string{"SetBase 7 integration", "MergePR 5 " + gated}, f.writes)
-
-	p, f, settings = shipping(t, nil)
-	f.children = []model.PullRequest{child}
-	settings.Retarget = false
-
-	result, err = p.Merge(t.Context(), "p", "item", gated, settings)
-	require.NoError(t, err)
 	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, strings.Join(result.Lines, "\n"), "#5 is the base of #7")
 	assert.Empty(t, f.writes)
 }
 
@@ -637,8 +627,8 @@ func TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity(t *testing.T
 
 	walkExampleMerge(t, func(ship map[string]syntax.Expr) {
 		if ship["members"] != nil {
-			// The merge call of the batch library lands one gated union with the base, the repository and the guards that batch_merge was given,
-			// each read from the state of the call under its own name, and it takes no integration pull request.
+			// The one merge call of the batch library lands a green union, or posts the failure of a red member, with the base, the repository and the
+			// guards that batch_merge was given, each read from the state of the call under its own name, and it takes no integration pull request.
 			unions++
 
 			for _, name := range []string{"base", "repo", "hold", "own", "forbid_text"} {

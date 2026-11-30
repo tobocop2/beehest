@@ -20,7 +20,7 @@ func TestRedact_RemovesSecretsAndKeyShapedTokens(t *testing.T) {
 func TestRedact_RemovesTheForgeTokenPrefixesWithNoSecretGiven(t *testing.T) {
 	t.Parallel()
 
-	for _, token := range []string{"ghp_abcdefgh12", "gho_abcdefgh12", "ghs_abcdefgh12", "github_pat_abcdefgh12_x", "glpat-abcdefgh12"} {
+	for _, token := range []string{"ghp_abcdefgh12", "gho_abcdefgh12", "ghs_abcdefgh12", "github_pat_abcdefgh12_x", "glpat-abcdefgh12", "ATATT3xFfGF0abcdefgh12=ABCD1234"} {
 		assert.Equal(t, "a [redacted] b", Redactor()("a "+token+" b"), token)
 	}
 

@@ -30,7 +30,7 @@ func TestDepsOn_TheReaderOfTheEngineNamesTheTrackersWithParentsWhenItRefusesAPar
 	parent, err := deps.Reader.Parent(t.Context(), "p", "c-1")
 
 	require.ErrorIs(t, err, model.ErrNoParentRead)
-	require.ErrorContains(t, err, `Remove the call, or use the "beads", "github" or "local" tracker`)
+	require.ErrorContains(t, err, `Remove the call, or use the "beads", "github", "jira" or "local" tracker`)
 	assert.Empty(t, parent)
 	assert.Equal(t, 1, cards.closed, "the tracker is closed after the refused read")
 }

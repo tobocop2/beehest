@@ -127,37 +127,71 @@ func TestWorktrees_EnsureWithAStartNeverMovesAnExistingRoundWorktreeWhenTheBaseM
 	assert.Equal(t, first, gitOut(t, dir, "rev-parse", "HEAD"), "a later step of the run keeps the commit of the run")
 }
 
-func TestWorktrees_EnsureWithNoStartRefusesAKeptRoundWorktreeWithChangesAndNamesItAndHowToRemoveIt(t *testing.T) {
-	t.Parallel()
-
-	for _, test := range []struct{ name, file string }{
-		{"untracked_file", "stray.txt"},
-		{"tracked_edit", "TIP"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			rig := newRoundRig(t)
-			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
-			require.NoError(t, err)
-
-			first := gitOut(t, dir, "rev-parse", "HEAD")
-			require.NoError(t, os.WriteFile(filepath.Join(dir, test.file), []byte("changed"), 0o600))
-			commitOn(t, rig.origin, "integration/r1")
-
-			got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
-
-			require.ErrorIs(t, err, errKeptChanges)
-			require.ErrorContains(t, err, "the worktree "+dir+" of item "+roundItem+" holds changes")
-			require.ErrorContains(t, err, "git -C "+laneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
-			assert.Empty(t, got)
-			assert.Equal(t, first, gitOut(t, dir, "rev-parse", "HEAD"), "the refused tree does not move")
-			assert.FileExists(t, filepath.Join(dir, "TIP"), "the refused tree keeps its files")
-		})
-	}
+// keptTreeOf returns the numbered folder n of the kept folder of the round item of the rig.
+func (r roundRig) keptTreeOf(n int) string {
+	return filepath.Join(filepath.Dir(r.trees.root), keptFolder, "p", model.SafeName(roundItem), strconv.Itoa(n))
 }
 
-func TestWorktrees_EnsureWithNoStartRefusesAKeptRoundWorktreeWithCommitsOnNoRemoteBranchAndNamesThem(t *testing.T) {
+// assertCleanAt asserts that the worktree dir is clean, detached and at the commit want.
+func assertCleanAt(t *testing.T, dir, want string) {
+	t.Helper()
+
+	assert.Empty(t, gitOut(t, dir, "status", "--porcelain", "--ignored"), "the new worktree holds no file of the old one")
+	assert.Equal(t, want, gitOut(t, dir, "rev-parse", "HEAD"))
+	assert.Equal(t, "HEAD", gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"), "the new worktree is detached")
+}
+
+func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptFolderAndStartsCleanAtTheTip(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t)
+	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	require.NoError(t, err)
+
+	first := gitOut(t, dir, "rev-parse", "HEAD")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "TIP"), []byte("changed"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	tip := commitOn(t, rig.origin, "integration/r1")
+
+	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+
+	require.NoError(t, err)
+	assert.Equal(t, dir, got, "the new attempt works in the same folder")
+	assertCleanAt(t, got, tip)
+
+	kept := rig.keptTreeOf(1)
+	assert.Equal(t, first, gitOut(t, kept, "rev-parse", "HEAD"), "the kept worktree stays at the commit of the old attempt")
+	status := gitOut(t, kept, "status", "--porcelain")
+	assert.Contains(t, status, "M TIP", "the tracked change is kept")
+	assert.Contains(t, status, "?? stray.txt", "the untracked file is kept")
+	assert.Contains(t, gitOut(t, kept, "diff"), "+changed", "the kept change holds the text of the old attempt")
+	assert.Contains(t, gitOut(t, laneOf(rig.clone(), roundItem), "worktree", "list", "--porcelain"), "worktree "+kept, "git still lists the kept worktree")
+
+	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	require.NoError(t, err)
+	assert.Equal(t, []string{kept}, listed)
+}
+
+func TestWorktrees_EnsureWithNoStartMovesASecondKeptRoundWorktreeToTheNextAbsentNumber(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t)
+
+	for range 2 {
+		dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	}
+
+	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	require.NoError(t, err)
+
+	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	require.NoError(t, err)
+	assert.Equal(t, []string{rig.keptTreeOf(1), rig.keptTreeOf(2)}, listed, "the second move takes folder 2, and folder 1 stays")
+}
+
+func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithCommitsOnNoRemoteBranchToTheKeptFolder(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -166,7 +200,7 @@ func TestWorktrees_EnsureWithNoStartRefusesAKeptRoundWorktreeWithCommitsOnNoRemo
 		pushed  bool
 	}{
 		{"commit_on_no_remote_branch", 1, false},
-		{"two_commits_on_no_remote_branch_newest_first", 2, false},
+		{"two_commits_on_no_remote_branch", 2, false},
 		{"commit_pushed_to_a_branch", 1, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -176,17 +210,14 @@ func TestWorktrees_EnsureWithNoStartRefusesAKeptRoundWorktreeWithCommitsOnNoRemo
 			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
 
-			var named []string
-
 			for i := range test.commits {
 				file := "work-" + strconv.Itoa(i) + ".txt"
 				require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("work"), 0o600))
 				runGit(t, dir, "add", file)
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work "+strconv.Itoa(i))
-				named = append([]string{gitOut(t, dir, "rev-parse", "--short", "HEAD") + " local work " + strconv.Itoa(i)}, named...)
 			}
 
-			local := gitOut(t, dir, "rev-parse", "--short", "HEAD")
+			local := gitOut(t, dir, "rev-parse", "HEAD")
 			if test.pushed {
 				runGit(t, dir, "push", "-q", "origin", "HEAD:refs/heads/saved")
 			}
@@ -195,23 +226,21 @@ func TestWorktrees_EnsureWithNoStartRefusesAKeptRoundWorktreeWithCommitsOnNoRemo
 
 			got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 
+			require.NoError(t, err)
+			assertCleanAt(t, got, tip)
+
 			if test.pushed {
-				require.NoError(t, err)
-				assert.Equal(t, tip, gitOut(t, got, "rev-parse", "HEAD"), "a commit that a remote branch holds does not stop the move")
+				assert.NoDirExists(t, rig.keptTreeOf(1), "a commit that a remote branch holds is no work to keep")
 
 				return
 			}
 
-			require.ErrorIs(t, err, errKeptChanges)
-			require.ErrorContains(t, err, "the worktree "+dir+" of item "+roundItem+" holds commits that are on no remote branch ("+strings.Join(named, "; ")+")")
-			require.ErrorContains(t, err, "git -C "+laneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
-			assert.Empty(t, got)
-			assert.Equal(t, local, gitOut(t, dir, "rev-parse", "--short", "HEAD"), "the refused tree does not move")
+			assert.Equal(t, local, gitOut(t, rig.keptTreeOf(1), "rev-parse", "HEAD"), "the kept worktree holds the commits")
 		})
 	}
 }
 
-func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeAfterAForcePushOfItsBaseAndNamesOnlyTheWorkOfTheItem(t *testing.T) {
+func TestWorktrees_EnsureWithNoStartKeepsOnlyTheWorkOfTheItemAfterAForcePushOfItsBase(t *testing.T) {
 	t.Parallel()
 
 	for _, local := range []bool{false, true} {
@@ -225,12 +254,10 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeAfterAForcePushOfItsB
 			require.NoError(t, err)
 			require.Equal(t, old, gitOut(t, dir, "rev-parse", "HEAD"))
 
-			named := ""
 			if local {
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "work.txt"), []byte("work"), 0o600))
 				runGit(t, dir, "add", "work.txt")
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work")
-				named = gitOut(t, dir, "rev-parse", "--short", "HEAD") + " local work"
 			}
 
 			runGit(t, rig.origin, "reset", "-q", "--hard", "HEAD~1")
@@ -240,15 +267,88 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeAfterAForcePushOfItsB
 
 			got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 
-			if !local {
-				require.NoError(t, err, "the old tip of the base is no work of the item")
-				assert.Equal(t, tip, gitOut(t, got, "rev-parse", "HEAD"))
+			require.NoError(t, err)
+			assert.Equal(t, tip, gitOut(t, got, "rev-parse", "HEAD"))
 
-				return
+			if local {
+				assert.Equal(t, "local work", gitOut(t, rig.keptTreeOf(1), "log", "-1", "--format=%s"), "the commit of the item is kept")
+			} else {
+				assert.NoDirExists(t, rig.keptTreeOf(1), "the old tip of the base is no work of the item")
 			}
+		})
+	}
+}
 
-			require.ErrorIs(t, err, errKeptChanges)
-			require.ErrorContains(t, err, "holds commits that are on no remote branch ("+named+")", "only the commit of the item is named, not the old tip of the base")
+func TestWorktrees_EnsureRefusesAKeptRoundWorktreeThatGitCannotMoveAndLeavesItWhereItIs(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t)
+	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	require.NoError(t, err)
+
+	first := gitOut(t, dir, "rev-parse", "HEAD")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	runGit(t, laneOf(rig.clone(), roundItem), "worktree", "lock", dir)
+	commitOn(t, rig.origin, "integration/r1")
+
+	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+
+	require.ErrorIs(t, err, errKeptChanges)
+	require.ErrorContains(t, err, "the worktree "+dir+" of item "+roundItem+" holds changes")
+	require.ErrorContains(t, err, "git -C "+laneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
+	require.ErrorContains(t, err, "The move to "+rig.keptTreeOf(1)+" failed")
+	assert.Empty(t, got)
+	assert.Equal(t, first, gitOut(t, dir, "rev-parse", "HEAD"), "the refused tree does not move")
+	assert.FileExists(t, filepath.Join(dir, "stray.txt"), "the refused tree keeps its files")
+}
+
+func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t)
+	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+
+	rig.trees.disk = lowDisk(t)
+
+	_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+
+	require.ErrorContains(t, err, "add the worktree of item "+roundItem)
+	assert.FileExists(t, filepath.Join(dir, "stray.txt"), "the worktree stays where it is")
+	assert.NoDirExists(t, rig.keptTreeOf(1))
+}
+
+func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadOrMade(t *testing.T) {
+	t.Parallel()
+
+	for name, block := range map[string]func(t *testing.T, kept string){
+		"read": func(t *testing.T, kept string) {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Dir(kept), 0o700))
+			require.NoError(t, os.WriteFile(kept, nil, 0o600))
+		},
+		"make": func(t *testing.T, kept string) {
+			t.Helper()
+			top := filepath.Dir(filepath.Dir(kept))
+			require.NoError(t, os.MkdirAll(top, 0o700))
+			chmodTest(t, top, 0o500)
+			t.Cleanup(func() { chmodTest(t, top, 0o700) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRoundRig(t)
+			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+			block(t, filepath.Dir(rig.keptTreeOf(1)))
+
+			_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+
+			require.ErrorContains(t, err, "the kept folder of item "+roundItem)
+			assert.FileExists(t, filepath.Join(dir, "stray.txt"), "the worktree stays where it is")
 		})
 	}
 }

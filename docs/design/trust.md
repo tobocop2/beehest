@@ -14,7 +14,7 @@ Also built: the engine `push` step, the base program of the local gate (see [gat
 
 The engine `push` step of a project with a `source` and no forge pushes to that `source`. With no `credentials`, git runs that push under the login of the owner; with a writer credential, it runs as the writer. The branch is the one that the workflow names, and an empty `expect` pushes with no lease, so git takes only a new branch or a fast forward.
 
-This list is not complete. Not built yet: the deleted `Approved` flag and guard 0 of `merge`, the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The sandbox default and the ledger lift are also design only. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
+This list is not complete. Not built yet: the deleted `Approved` flag and guard 0 of `merge`, the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge`, the sync landing `round_land` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The sandbox default and the ledger lift are also design only. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
 
 ## The threat model
 
@@ -65,6 +65,7 @@ project(
 - `ci_locked`: optional, `True` or `False`, default `False`. The owner states that the token has no Workflows permission. Set it for a fine-grained token, whose permissions the engine cannot read.
 - `login`: optional. The engine reads the login of the token at start with the forge method `Login` and refuses when it differs.
 - A workflow that pushes, posts or merges needs `writer`. Without it, `beehest check workflow` refuses.
+- `tracker`: the API token of a Jira account, for a project with `tracker = "jira"`. The engine reads it at start, probes it like the `writer` token, and sends it only to the `site` of the `jira` block. A `tracker` credential takes no `ci_locked`, because it changes no CI file. A project that declares only `tracker` has no writer, so no source rule applies.
 
 The recommended `writer` token on GitHub is a fine-grained token of the owner's account. It covers the project repository only. It has Contents, Pull requests, Issues and Commit statuses at read and write, Metadata at read, and no Workflows permission.
 
@@ -92,7 +93,7 @@ A `command` step runs code that an agent wrote (`make`, tests, the gate program)
 
 Two rules close it.
 
-- A forge write is not a `command` step. The round writes (`pr_take`, `round_sync`, `round_land`, `integration_pull`, `round_cut`, `board_card`) are engine builtins that run as `writer`. The `remedy` step that stays (`report`) and `beehest check gate-list` only read.
+- A forge write is not a `command` step. The round writes (`pr_take`, `round_sync`, `round_land`, `integration_pull`, `round_cut`, `board_card`) are engine builtins that run as `writer`, and so is `pr_review`, which posts a review on a foreign pull request at the head that the workflow read. It posts no approval until the `reviewer` credential exists. The `remedy` step that stays (`report`) and `beehest check gate-list` only read.
 - A `command` step that runs agent-written code sets `sandbox = sandbox()` (see [`sandbox` of `command`](workflow-files.md#sandbox)). It reuses the enforcer of the gate (`cmd/beehest/gatesandbox.go`), and its plan is the plan of the gate: the system folders, the work folder and the `sandbox_read` and `gate_allow_write` paths of the project. The Go folders come only from those two keys, and the home folder of the owner is never granted. A step that leaves `sandbox` out keeps today's behavior.
 
 An unsandboxed `command` step that is left is a limit. Until the sandbox covers it, the ruleset stays unposted while such a step can run agent code.
@@ -115,6 +116,7 @@ An unsandboxed `command` step that is left is a limit. Until the sandbox covers 
 The CI of a head runs with the workflow files of that head. A workflow that an agent wrote could ask for `statuses: write` and post `beehest/review` itself. Two rules stop that.
 
 - The `writer` token has no Workflows permission. GitHub refuses a push that creates or updates a workflow file with such a token. The forge enforces this, not beehest.
+- On Forgejo and Gitea, a token has no Workflows permission, so any token that can push can change a workflow file. There the lock is the Actions switch of the repository: with Actions off, the instance runs no workflow. Turn Actions off in the settings of the repository. `ci_locked` changes nothing there.
 - `ci.yaml` has `permissions: contents: read`, so the code that `check` and `test` run cannot post a status.
 
 A lane that must change a workflow file is held for the owner. The owner lands that change by hand. In a project with `credentials`, `merge` refuses a pull request that changes `.github/workflows/` with exit code 3 and reads nothing from the forge.
@@ -122,10 +124,12 @@ A lane that must change a workflow file is held for the owner. The owner lands t
 At start, for each project with a `writer`, the engine asks the forge adapter, as the writer, whether the token can change CI files. The check runs once for `run`, `serve` and the owner command, before any step. A read that fails refuses the start. A project with no forge has no one to ask, so its answer is `unknown`. The answers:
 
 - `no`: the engine starts.
-- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`.
-- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
+- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`. On Forgejo, a repository with Actions on gives `yes`.
+- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token on GitHub gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
 
 On GitHub the answer is the `scopes` field of the active account on github.com in `gh auth status --active --hostname github.com --json hosts`. The engine reads the JSON only, never the text. Scopes that hold `workflow`, in any case, are `yes`, and scopes without it are `no`. GitHub shows scopes only for a classic or an OAuth token, so an account with no scopes is `unknown`. These answers are a read that failed: a failed exit, JSON that the engine cannot read, no active account on github.com, and a login that GitHub did not accept. A gh older than the `--json` flag of `auth status` fails the read. Use gh 2.101 or newer.
+
+On Forgejo and Gitea the answer is the `has_actions` field of the repository read, `GET /api/v1/repos/{owner}/{repo}`, as the writer. `true` is `yes` and `false` is `no`. An answer with no `has_actions` field is a read that failed. The engine reads the switch at each start. If the owner turns Actions on while the engine runs, the lock is off until the next start, which refuses.
 
 ## The forge enforces the merge
 
@@ -179,15 +183,17 @@ Each adapter maps these methods to its forge. A forge that cannot do one returns
 | Post a review | `POST pulls/{n}/reviews` with `commit_id` | approve at the head SHA | `POST pulls/{n}/reviews` with `commit_id` |
 | Read the protection | rules for the branch | approval rules and status checks | branch protection |
 | Login | `gh api user` | `GET /user` | `GET /user` |
-| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `unknown` |
+| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `yes` when the Actions of the repository are on, `no` when they are off |
+| Merge at a given head | `--match-head-commit` | merge with the head SHA | `POST pulls/{n}/merge` with `head_commit_id`. A moved head gives 409 and merges nothing. |
+| Queued merge | merge queue | merge train | not available |
 
-The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds.
+The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds. The Forgejo backend is `internal/forge/forgejo`, and [forge.md](forge.md) describes it. A Forgejo queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge, so the backend has no queued merge and a stack merge refuses. The `writer` token sends `Authorization: token <t>`, and the push uses the same credential helper as on GitHub.
 
 ## Merge queue
 
 `tobocop2/beehest` is a public repository of a user account on the free plan. GitHub offers a merge queue for public repositories of an organization, or for private repositories on Enterprise Cloud. So this repository cannot use one.
 
-`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads. The refusal for an unresolved thread holds no comment text, because the land step writes the refusal under the credential of the owner and any account can comment on a pull request. The thread query asks the forge for the author and the link of the first comment only, and the refusal names each thread by path, line, author and link.
+`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads. The refusal for an unresolved thread holds no comment text, because the land step writes the refusal under the credential of the owner and any account can comment on a pull request. The thread query asks the forge for the author and the link of the first comment only, and the refusal names each thread by line and link. Every other refusal of the merge follows the same rule: it holds no name of a check, no error text, no login, no path and no address that another account wrote. The text goes to the detail of the refusal, which reaches the run record and not the comment. Only the two required contexts of the ruleset keep their names.
 
 A project of an organization can use a merge queue instead. That variant is not built. To get one, the owner moves the repository to an organization. That changes the URLs and the repository access of the token, so it is a decision of the owner.
 
@@ -223,7 +229,11 @@ The key `credentials = "none"` is the statement of the owner that the host holds
 
 ## The gate result comes from the forge
 
-After the candidate gate passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that names the gate key and the run id. A red gate posts `failure`. A void gate posts nothing.
+After a project gate with no `base` passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that holds the digest of the gate key. A red gate posts nothing. A void gate posts nothing. A gate with a `base` posts nothing.
+
+The engine posts this status when the gate passes, before any landing. So `beehest/gate` is green earlier than the landing. `beehest/review` still blocks the merge. The owner can rule that the status is posted at the landing only.
+
+A later gate with the same key reads the status. It reuses the pass only when the newest `beehest/gate` status of the head from the account of the engine is a success with the same digest. A status of another account, a status with another digest and a status with no digest are never reused. A GitHub App installation token cannot read the account endpoint, so the engine cannot tell its login, and the gate always runs for that token.
 
 The review step posts `beehest/review` the same way, with the run id in the description.
 
@@ -266,11 +276,13 @@ An agent step inserts its `spend` row with plain SQL when the agent starts, with
 
 ### The round record and the round commands
 
-A base has at most one open round. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
+A base has at most one open round: a partial unique index on `rounds (base) WHERE status = 'open'` refuses a second one. The index came with schema version 2 of the ledger, so the build refuses a `ledger.db` of version 1, as v0.1.0-alpha.4 wrote it, and names the file to move away. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
 
 - `beehest round continue <base> [project]` runs the round item as `beehest run round/<base>` does. Without `--workflow`, it refuses a base with no open round, and the error names the base and the command that starts a round. With `--workflow`, it starts the round on that file.
 - `beehest round restart <base> [project]` refuses a base with no open round. Else, when another build started the open run of the round item, it cancels that run with its children, as `beehest cancel` does. A run of this build stays, and the command joins it. Then it runs the round item as `round continue` does, and the round stays open. After an update of beehest, no run of the old build stays open. The new run starts a new attempt of each item whose run the cancel stopped.
-- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round item with its children, as `beehest cancel` does, sets each `running` item of the round to `canceled`, and sets the round to `closed`. The items change first, so a close that stops between the two writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
+- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round item with its children, as `beehest cancel` does. Then it cancels each open run of a `running` item by its run id, as `beehest cancel --run <run id>` does, because a run that the spawn joined is no child of the round run. It refuses an open item run that another build started, and the round stays open. Each `running` item then takes the end state of its run: `done`, `failed` or `cancelled`, the words of the run state. A run that ended with a stop is written `done`, though `beehest status` shows it as `stopped`. Each item that is still `running`, with a run that is gone, then becomes `cancelled`, and the round becomes `closed`. The items change first, so a close that stops between the writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
+
+Not held yet: DBOS cancel does not stop a step body that already runs. A close that lands while the spawn step of the round runs lets that step open the next round with `running` items that no live run owns. The chain of passes closes this window: the rounds row records the run of its pass, and a spawn of a run whose round is closed opens no round.
 
 ### The round is a chain of short workflows
 

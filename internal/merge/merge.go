@@ -102,7 +102,6 @@ type Approvals interface {
 // Writes is what the merge changes on the forge. MergePR merges only if the head is still the pin.
 type Writes interface {
 	SetDraft(ctx context.Context, pr int, draft bool) error
-	SetBase(ctx context.Context, pr int, base string) error
 	MergePR(ctx context.Context, pr int, sha string) error
 }
 
@@ -124,7 +123,6 @@ type Forge interface {
 // Repo and Base name the repository and the base. OwnLogins and OwnEmails are the identities of the owner; both lists need an entry, and no entry may be empty.
 // Approved is true when a step other than the author accepted the head: work of an own identity merges only then.
 // Hold is the label of a pull request that is never merged; empty means no label holds. ForbidText holds the patterns that no line of the body or of a commit message may match.
-// Retarget moves each child pull request onto the base before the merge, where a child would otherwise block it.
 // Dir is the state folder: the logs of failed checks go under it.
 // GatedTree is the tree id of the gated head. When it is set, the run reads the tree of the base tip after the merge and stops if it differs; empty asks for no proof.
 // Intent is the record of a caller that wrote it before the merge. With an intent, a pull request in state MERGED counts as done
@@ -142,7 +140,6 @@ type Request struct {
 	Approved   bool
 	Hold       string
 	ForbidText []*regexp.Regexp
-	Retarget   bool
 	// Queue lets a pull request in a native stack merge through the queued merge of the forge: Run queues it and returns Queued, and Poll reads it.
 	// Without Queue, or on a forge that cannot queue, a pull request in a native stack is refused.
 	Queue         bool
@@ -207,11 +204,19 @@ const (
 	Queued
 )
 
-// refusal is a guard that said no. The lines come after the lines the guards already said.
+// refusal is a guard that said no. The lines hold fixed words, counts, values of the request and ids of the forge. The detail holds text that another account wrote, and it never reaches Result.Refusal.
 type refusal struct {
 	stop   Stop
 	reason Reason
 	lines  []string
+	detail []string
+}
+
+// detailed adds lines to the detail of the refusal and returns the refusal.
+func (r *refusal) detailed(texts ...string) *refusal {
+	r.detail = append(r.detail, texts...)
+
+	return r
 }
 
 func refuse(lines ...string) *refusal {
@@ -236,8 +241,6 @@ type attempt struct {
 	committers []model.Committer
 	// tip is the tip of the base at the start of the run. The run refuses if the base is somewhere else right before the merge call.
 	tip string
-	// kids are the children to move onto the base right before the merge call. Only a retarget fills it.
-	kids []int
 	// history proves the landing after the merge call. The provable guard sets it before any write.
 	history Ancestry
 	// queue is set by the native stack guard when the merge goes through the queued merge of the forge.
@@ -278,7 +281,8 @@ func (a *attempt) result(stop *refusal) Result {
 	}
 
 	last := withheld(a.req.ForbidText, stop.lines)
-	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(withheld(a.req.ForbidText, a.lines), last...)}
+	said := append(withheld(a.req.ForbidText, a.lines), withheld(a.req.ForbidText, stop.detail)...)
+	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(said, last...)}
 
 	if stop.stop != Done {
 		out.Refusal = last

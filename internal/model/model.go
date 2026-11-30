@@ -1,7 +1,10 @@
 // Package model holds the domain types and enums every other package shares.
 package model
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Agent names an agent CLI that beehest can start. The agent package of each CLI exports its name.
 type Agent string
@@ -38,8 +41,10 @@ type Project struct {
 	// TestPaths are the globs of the test files. The revert run copies the added and changed ones of the head onto the base commit.
 	TestPaths []string
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens. Empty means no notice.
-	Notify  []string
-	PinFile string
+	Notify []string
+	// NotifyTimeout is the limit on the notify command. The config fills it, from one second to ten minutes. Zero (a profile built outside the config) means the default of 30 seconds.
+	NotifyTimeout time.Duration
+	PinFile       string
 	// GateProgram lists the repository paths that hold the program of the gate: files, and directories that end in a slash. The config joins the files that the gate tools read with a non-empty owner list. Empty means the gate runs as it always did.
 	GateProgram []string
 	// PRLabel is the label that every pull request opened by the engine carries. The config fills it, so it is never empty for a loaded project.

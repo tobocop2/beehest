@@ -1014,13 +1014,21 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 		line += finishedNote(info)
 	}
 
-	line += notesTail(info, now)
+	return line + notesTail(info, now) + contextTail(info) + itemTail(info)
+}
 
+// contextTail names the other orchestrators of a run and the folder of the worktree that the run kept. It is empty when the run has neither.
+func contextTail(info flow.RunInfo) string {
+	tail := ""
 	if len(info.Others) > 0 {
-		line += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
+		tail += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
 	}
 
-	return line + itemTail(info)
+	if info.Kept != "" {
+		tail += "\tkept worktree: " + info.Kept
+	}
+
+	return tail
 }
 
 // itemTail is the tab and text that names the item of a run and its project. It is empty when the stored input does not read.
@@ -1045,8 +1053,8 @@ func peopleTail(asked *flow.Asked) string {
 	return text
 }
 
-// askedTail describes the people and the choices of a wait: who is asked, how many must answer, who did, and the texts an answer may be.
-// It is empty for a wait that names neither.
+// askedTail describes the people, the choices and the schema of a wait: who is asked, how many must answer, who did, the texts an answer may be, and the JSON Schema it must fit.
+// It is empty for a wait that sets none of them.
 func askedTail(asked *flow.Asked) string {
 	if asked == nil {
 		return ""
@@ -1058,15 +1066,28 @@ func askedTail(asked *flow.Asked) string {
 		parts = append(parts, peopleTail(asked))
 	}
 
-	if len(asked.Choices) > 0 {
-		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
-	}
+	parts = append(parts, answerTail(asked)...)
 
 	if !asked.NextRemind.IsZero() {
 		parts = append(parts, fmt.Sprintf("next reminder %s (%d of %d sent)", asked.NextRemind.UTC().Format(time.RFC3339), asked.Reminded, asked.Reminders))
 	}
 
 	return "\t" + model.OneLine(strings.Join(parts, "; "))
+}
+
+// answerTail lists the limits on an answer: the texts it may be and the JSON Schema it must fit. It is empty for a wait with neither.
+func answerTail(asked *flow.Asked) []string {
+	var parts []string
+
+	if len(asked.Choices) > 0 {
+		parts = append(parts, "choices "+strings.Join(asked.Choices, ", "))
+	}
+
+	if len(asked.Schema) > 0 {
+		parts = append(parts, "schema "+string(asked.Schema))
+	}
+
+	return parts
 }
 
 // notesTail is the tab-separated progress notes of a run: its cost, step, wait deadline, gate and rounds. It is empty for a run with none.
@@ -1280,7 +1301,8 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that names people takes an answer only from them. Add --as <name> to say who answers.\n" +
-	"A wait that sets choices takes only those texts. beehest status shows the people, the choices and who answered.\n" +
+	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
+	"beehest status shows the people, the choices, the schema and who answered.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +

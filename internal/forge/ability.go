@@ -27,13 +27,14 @@ const (
 	AbilityTrees       Ability = "commit trees"
 	AbilityLogs        Ability = "check logs"
 	AbilityAlerts      Ability = "security alerts"
+	AbilityReviews     Ability = "posting reviews"
 )
 
 // Abilities returns every ability, in the order of the list above.
 func Abilities() []Ability {
 	return []Ability{
 		AbilityStatuses, AbilityOpener, AbilityStacks, AbilitySyncer, AbilityAssignees, AbilityAssociation, AbilityReadyMarks,
-		AbilityBoards, AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts,
+		AbilityBoards, AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews,
 	}
 }
 
@@ -103,6 +104,7 @@ func holders() map[Ability]func(any) bool {
 		AbilityTrees:       implements[Trees],
 		AbilityLogs:        implements[Logs],
 		AbilityAlerts:      implements[AlertReads],
+		AbilityReviews:     implements[Reviewer],
 	}
 }
 

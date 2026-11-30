@@ -63,6 +63,7 @@ flowchart TD
         exectest["exectest<br/>writes the programs that tests start"]
         ifacetest["ifacetest<br/>lists the methods of an interface from its source"]
         ghcontract["ghcontract<br/>the fields and flags of the pinned gh, and the refusal text of gh"]
+        schema["schema<br/>compiles a JSON Schema that names no address, and checks a JSON value against it"]
     end
 
     main --> cli

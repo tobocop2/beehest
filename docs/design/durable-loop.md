@@ -490,6 +490,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `to = ["ana", "bo"]` | The people the wait asks. |
 | `quorum = 2` | The number of them that must answer. The default is 1. |
 | `choices = ["yes", "no"]` | The closed set of answers. |
+| `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
@@ -498,6 +499,7 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A missing name when `to` is set.
 - A name when the wait sets no `to`.
 - A text that is not in `choices`.
+- A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
 The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
 
@@ -528,7 +530,7 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - `remind` with no `timeout` or no `to`.
 - A share outside the range, out of order or twice.
 
-`beehest status` shows the people, how many of the quorum answered and who, and the choices.
+`beehest status` shows the people, how many of the quorum answered and who, the choices and the schema.
 
 #### Answer many waits: `beehest answer --all`
 
@@ -810,7 +812,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 
@@ -1018,7 +1020,7 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 - The fork takes a fresh claim on the item and saves its token under the new run id, as a resume does. A source run that has no recorded claim before the chosen step takes none: the new run claims by itself. A fork that fails gives the claim back.
 - A fork refuses a run of another build, a pass run, a child run, and an item that has an open run: run `beehest cancel <item>` first. It reads the runs under `probe.lock` and through the one store view, so a move in flight ends first.
 - The call that `--from` names can be a finished call or the call that the run failed in, as `beehest status` shows them. A run that failed before it recorded a step of the call has no such call to name.
-- The worktree starts at the head that the copied steps recorded: the head after the last agent call before the step, else the commit that the worktree of a round item was made at, else the head that the first agent call found. A round item gets a detached worktree at that commit. Any other item gets the branch `<item>-r<k+1>` cut at that commit, so the branch of the old run keeps its commits. A fork refuses, and names the commit, when the clone does not hold it. It also refuses a worktree with changes, and a round worktree that holds commits that no remote branch holds and the head does not hold. Nothing is stored or claimed then.
+- The worktree starts at the head that the copied steps recorded: the head after the last agent call before the step, else the commit that the worktree of a round item was made at, else the head that the first agent call found. A round item gets a detached worktree at that commit. Any other item gets the branch `<item>-r<k+1>` cut at that commit, so the branch of the old run keeps its commits. A fork refuses, and names the commit, when the clone does not hold it. It also refuses a tracker worktree with changes. Nothing is stored or claimed then. A round worktree with changes, or with commits that no remote branch holds and the head does not hold, moves to the kept folder as at a fresh run (see [workflow-files.md](workflow-files.md)), and the fork starts in a clean worktree at the head.
 - A fork never pushes to a branch of an earlier run. A `push` step in the new run refuses a branch that the source run, or a run before it, pushed to. Name the branch in a var and pass the new name with `--vars`. The engine reads the branches from the `push` records. A push with `expect` guards only against a branch that moved between its read and its push.
 - A fork stores the keys `fork:<new run id>` and `fork-pushed:<new run id>` on the row of the source run. A fork that fails removes them. Setting an attribute moves `updated_at` of the old row. Its status, output and `completed_at` stay as they were.
 - The overlay reaches the run that the fork made and no run that this run spawns. A spawn child reads its own recorded facts.

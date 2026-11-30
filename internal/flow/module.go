@@ -73,6 +73,7 @@ func repositoryDefs() []builtinDef {
 		{name: "merge", call: (*script).mergeCall, repository: true},
 		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
 		{name: kindPRComment, call: (*script).prComment, repository: true},
+		{name: kindPRReview, call: (*script).prReview, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},
 		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},

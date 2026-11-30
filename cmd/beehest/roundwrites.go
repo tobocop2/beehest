@@ -38,12 +38,19 @@ func (r roundWrites) label(project, named string) string {
 	return r.pulls.projects[project].PRLabel
 }
 
-// Land merges the sync pull request pinned to the gated head.
+// Land merges the sync pull request pinned to the gated head. The status poster of the merge posts the statuses of the request as the writer role, right before the merge.
 func (r roundWrites) Land(ctx context.Context, project string, req roundsync.LandRequest) (roundsync.Result, error) {
-	built, err := optionalSide[roundsync.Forge](ctx, r.pulls, project, forge.AbilitySyncer, forge.AbilityOpener)
+	opened, err := r.pulls.forgeOf(project)
 	if err != nil {
 		return roundsync.Result{}, err
 	}
+
+	built, err := sideOf[roundsync.Forge](ctx, opened.Forge, forge.AbilitySyncer, forge.AbilityOpener)
+	if err != nil {
+		return roundsync.Result{}, err
+	}
+
+	req.Post = posting(r.pulls.projects[project].Project, opened.Forge, req.Statuses)
 
 	return roundsync.Land(ctx, built, req)
 }

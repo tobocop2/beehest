@@ -54,22 +54,20 @@ func (a *attempt) authors() *refusal {
 		return refuse("REFUSE: no commit authors to check; refusing to call that clean")
 	}
 
-	unlinked := unlinkedCommits(a.view)
-	if len(unlinked) == 0 {
+	shas, authors := unlinkedCommits(a.view)
+	if len(shas) == 0 {
 		return nil
 	}
 
-	head := "REFUSE: these commits have no linked account and carry an address other than " + strings.Join(a.req.OwnEmails, ", ") + ":"
+	head := fmt.Sprintf("REFUSE: these commits have no linked account and carry an address other than %s (%d in all):", strings.Join(a.req.OwnEmails, ", "), len(shas))
 
-	return refuse(append(append([]string{head}, unlinked...),
+	return refuse(append(append([]string{head}, shas...),
 		"  They may be OUR commits under a wrong address. If they are, repair them.",
-		"  If they are a third party's, link the address to the account, or merge by hand.")...)
+		"  If they are a third party's, link the address to the account, or merge by hand.")...).detailed(authors...)
 }
 
-// unlinkedCommits returns a line of `<sha9> <address> ?` for each commit whose first author has no login.
-func unlinkedCommits(view model.PullRequest) []string {
-	var lines []string
-
+// unlinkedCommits returns, for each commit whose first author has no login, the short id and a detail line `<sha9> <address> ?`.
+func unlinkedCommits(view model.PullRequest) (shas, authors []string) {
 	for _, commit := range view.Commits {
 		email, login := noLogin, noLogin
 
@@ -78,12 +76,13 @@ func unlinkedCommits(view model.PullRequest) []string {
 		}
 
 		if login == noLogin {
-			runes := []rune(commit.Oid)
-			lines = append(lines, fmt.Sprintf("  %s %s %s", string(runes[:min(len(runes), shaWidth)]), email, login))
+			sha := model.FirstRunes(commit.Oid, shaWidth)
+			shas = append(shas, "  "+sha)
+			authors = append(authors, fmt.Sprintf("  %s %s %s", sha, email, login))
 		}
 	}
 
-	return lines
+	return shas, authors
 }
 
 func orUnknown(value string) string {

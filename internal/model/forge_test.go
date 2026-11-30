@@ -39,6 +39,28 @@ func TestReviewThread_WhereNamesPathLineAuthorAndLink(t *testing.T) {
 	}
 }
 
+func TestReviewThread_LocatorNamesLineAndLinkAndNotPathOrAuthor(t *testing.T) {
+	t.Parallel()
+
+	path, line := "a.go", 4
+
+	tests := []struct {
+		name   string
+		thread model.ReviewThread
+		want   string
+	}{
+		{"all_parts", model.ReviewThread{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}, URL: "https://x/c/1"}}, "line 4 https://x/c/1"},
+		{"no_parts", model.ReviewThread{}, "line null null"},
+		{"no_link", model.ReviewThread{Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "gz"}}}, "line 4 null"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.thread.Locator())
+		})
+	}
+}
+
 func TestChangeRequest_ShowsNineCharactersOfTheCommit(t *testing.T) {
 	t.Parallel()
 
@@ -110,4 +132,53 @@ func TestOpenPullCheck_NamesEachMissingField(t *testing.T) {
 
 	require.ErrorAs(t, err, &incomplete)
 	assert.Equal(t, []string{"number", "branch", "base"}, incomplete.Missing)
+}
+
+func TestProtection_Missing(t *testing.T) {
+	t.Parallel()
+
+	both := []string{model.ContextGate, model.ContextReview}
+	reviewed := model.Protection{PullRequest: true, RequiredStatuses: both, Approvals: 1, DismissStale: true}
+
+	tests := []struct {
+		name       string
+		protection model.Protection
+		reviewed   bool
+		want       []string
+	}{
+		{"nothing_lacks", reviewed, true, nil},
+		{"empty_protection", model.Protection{}, false, []string{"a pull request", model.ContextGate, model.ContextReview}},
+		{"no_pull_request", model.Protection{RequiredStatuses: both}, false, []string{"a pull request"}},
+		{"no_gate", model.Protection{PullRequest: true, RequiredStatuses: []string{model.ContextReview}}, false, []string{model.ContextGate}},
+		{"no_review", model.Protection{PullRequest: true, RequiredStatuses: []string{model.ContextGate, "ci"}}, false, []string{model.ContextReview}},
+		{"approvals_ignored_without_a_reviewer", model.Protection{PullRequest: true, RequiredStatuses: both}, false, nil},
+		{"no_approvals_with_a_reviewer", model.Protection{PullRequest: true, RequiredStatuses: both, DismissStale: true}, true, []string{"at least one approval"}},
+		{"no_stale_rule_with_a_reviewer", model.Protection{PullRequest: true, RequiredStatuses: both, Approvals: 1}, true, []string{"the dismissal of stale approvals"}},
+		{"thread_rule_is_never_named", model.Protection{PullRequest: true, RequiredStatuses: both, Approvals: 1, DismissStale: true, ThreadResolution: false}, true, nil},
+		{"all_lacking_with_a_reviewer", model.Protection{}, true, []string{"a pull request", model.ContextGate, model.ContextReview, "at least one approval", "the dismissal of stale approvals"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.protection.Missing(tt.reviewed))
+		})
+	}
+}
+
+func TestRequiredContexts_NamesTheGateThenTheReviewAndHandsOutACopy(t *testing.T) {
+	t.Parallel()
+
+	got := model.RequiredContexts()
+	assert.Equal(t, []string{model.ContextGate, model.ContextReview}, got)
+
+	got[0] = "changed"
+	assert.Equal(t, model.ContextGate, model.RequiredContexts()[0], "a caller that edits the list does not change the next read")
+}
+
+func TestReviewEvents_ListsTheThreeEventsOfAReviewInOrder(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []model.ReviewEvent{"approve", "request_changes", "comment"}, model.ReviewEvents())
 }

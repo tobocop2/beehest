@@ -205,6 +205,38 @@ func TestNotify_TheRequestCarriesTheBoundOfThirtySecondsAndNoShell(t *testing.T)
 	require.NotContains(t, strings.Join(got[0].Run, " "), "sh -c")
 }
 
+func TestNotify_TheRequestAsksTheRunnerForAnEmptyFolder(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.facts = notifyFacts(notifyProgram)
+	client, done := openedWait(t, h, notifyPlainWait)
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "go"}))
+	require.NoError(t, receive(t, done).err)
+
+	got := notifyRequests(h)
+	require.Len(t, got, 1)
+	require.True(t, got[0].EmptyFolder)
+}
+
+func TestNotify_TheRequestCarriesTheTimeoutOfTheProject(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Notify: notifyProgram, NotifyTimeout: 2 * time.Second}
+	}
+	client, done := openedWait(t, h, notifyPlainWait)
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "go"}))
+	require.NoError(t, receive(t, done).err)
+
+	got := notifyRequests(h)
+	require.Len(t, got, 1)
+	require.Equal(t, 2*time.Second, got[0].Timeout, "the project value wins over the default of 30 seconds")
+}
+
 func TestNotify_TheQuestionPassesThroughTheRedactor(t *testing.T) {
 	t.Parallel()
 

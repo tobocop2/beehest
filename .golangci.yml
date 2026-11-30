@@ -123,7 +123,7 @@ linters:
             - pkg: go.dbos.dev/dbos-enterprise-go
               desc: the enterprise module opens an outgoing connection; never import it
         no-http-client:
-          files: ["!$test", "!**/internal/sandbox/proxy.go", "!**/internal/store/trello/**"]
+          files: ["!$test", "!**/internal/sandbox/proxy.go", "!**/internal/store/jira/**", "!**/internal/store/trello/**", "!**/internal/forge/forgejo/**"]
           deny:
             - pkg: net/http
               desc: beehest's own code makes no HTTP calls; gh, bd and the agent CLIs do the network calls
@@ -325,6 +325,7 @@ linters:
             - "**/internal/exectest/**"
             - "**/internal/ifacetest/**"
             - "**/internal/ghcontract/**"
+            - "**/internal/schema/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -339,6 +340,7 @@ linters:
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
             - github.com/tobocop2/beehest/internal/ghcontract
+            - github.com/tobocop2/beehest/internal/schema
         layer-1:
           list-mode: lax
           files:
@@ -409,6 +411,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ownprogram
+            - github.com/tobocop2/beehest/internal/schema
             - github.com/tobocop2/beehest/internal/check/shell
             - github.com/tobocop2/beehest/internal/ci$
             - github.com/tobocop2/beehest/internal/landing
@@ -485,6 +488,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ghcontract
+            - github.com/tobocop2/beehest/internal/schema
             - github.com/tobocop2/beehest/internal/store
             - github.com/tobocop2/beehest/internal/forge
             - github.com/tobocop2/beehest/internal/proc
@@ -522,6 +526,7 @@ linters:
             - "!**/internal/exectest/**"
             - "!**/internal/ifacetest/**"
             - "!**/internal/ghcontract/**"
+            - "!**/internal/schema/**"
             - "!**/internal/realtools/**"
             - "!**/internal/store/**"
             - "!**/internal/forge/**"

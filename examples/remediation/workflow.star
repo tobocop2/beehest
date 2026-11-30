@@ -1047,7 +1047,7 @@ def sync_check(name, round_settings, project):
     return fields
 
 def sync_land(item, project, round_settings, line, n):
-    """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head.
+    """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head with the statuses of both.
     The gate has no base, so it runs the gate command only: no new-tests check and no mutation step. Its pin_base is the round base, so it reads the pin file there.
     A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the engine counts HOST_LOSS_LIMIT host losses in the tree of the run.
     Returns sync_end with the reason sync-red, sync-review or host-loss when the pass must end, else an empty reason."""
@@ -1091,7 +1091,9 @@ def sync_land(item, project, round_settings, line, n):
     if review.verdict != "approve":
         return sync_end("sync-review", losses)
 
-    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"])
+    # The landing posts beehest/gate from this gate and beehest/review on the head, which the ruleset of the round base requires before the merge.
+    # The review approved the head: any other verdict returned above.
+    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = True)
     if landed.state not in SYNC_LAND_STATES:
         fail("REFUSE: the landing of the sync pull request %s gave the state %r. Read the pull request. %s" % (line["pr"], landed.state, restart_steps(item)))
 
@@ -1709,5 +1711,19 @@ def _lane(item, project, round_settings):
             ),
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
+
+        # A foreign pull request also gets a review at the head that the gate ran on, with the fixed sentence and no agent text. The review is a comment: no approval is posted until the reviewer credential exists.
+        # The step posts nothing, and its failure is returned, when the head of the pull request is no longer the gated head.
+        if foreign:
+            pr_review(
+                name = "approved-review",
+                key = "approved-review",
+                pr = draft.number,
+                head = loop.gate.head,
+                event = "comment",
+                text = foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+                forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+                failure = "return",
+            )
 
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))
