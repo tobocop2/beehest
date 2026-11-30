@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -52,7 +53,7 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 		return 0, err
 	}
 
-	if err := c.settleItems(ctx, held, base, number); err != nil {
+	if err := c.settleItems(ctx, held, base, number, c.closeStop()); err != nil {
 		return 0, err
 	}
 
@@ -60,7 +61,9 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 }
 
 // RestartRound cancels the open run of the round of the base with its children, an attempt of the round item or a pass, when another build started it, so the caller can run the round item again on this build.
-// It then marks each running pass canceled: the canceled pass, and a pass that next_pass recorded and no run started. A run of this build, a run that ended and no run are left alone.
+// When it cancels that run, it marks each running pass canceled: the canceled pass, and a pass that next_pass recorded and no run started.
+// Whether or not it canceled a run now, it stops each open item run of the round that another build started, so a restart that failed part-way, or that a build without this fix ran, is finished by the next one.
+// A run of this build, a run that ended with its ledger row, and no run are left alone.
 // The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) RestartRound(ctx context.Context, base string) error {
 	held, err := ledger.Open(ctx, c.dir)
@@ -71,18 +74,46 @@ func (c *Client) RestartRound(ctx context.Context, base string) error {
 	return errors.Join(c.restartRound(ctx, held, base), held.Close())
 }
 
-// restartRound checks that the base has an open round, stops the run of the round when another build started it, then marks each running pass canceled.
+// restartRound checks that the base has an open round, stops the run of the round when another build started it and then marks each running pass canceled, then stops the open item runs of the round that another build started.
 func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base string) error {
-	if _, err := held.OpenRound(ctx, base); err != nil {
+	number, err := held.OpenRound(ctx, base)
+	if err != nil {
 		return err
 	}
 
 	stopped, err := c.stopStranded(ctx, base)
-	if err != nil || !stopped {
+	if err != nil {
 		return err
 	}
 
-	return held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled))
+	if stopped {
+		if err := held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled)); err != nil {
+			return err
+		}
+	}
+
+	return c.settleItems(ctx, held, base, number, c.restartStop())
+}
+
+// keepsRow reports whether a restart leaves a run and the ledger row of its item as they are: a run that ended, and a run of this build.
+func (c *Client) keepsRow(one run) bool {
+	return one.terminal() || one.Status.ApplicationVersion == c.version
+}
+
+// itemStop says how settleItems ends the open item runs of a round: which runs it leaves open, and how it cancels the others.
+type itemStop struct {
+	spare  func(run) bool
+	cancel func(context.Context, run) error
+}
+
+// closeStop is the stop of a round close: it cancels every open item run, and refuses a run that another build started.
+func (c *Client) closeStop() itemStop {
+	return itemStop{spare: func(run) bool { return false }, cancel: c.cancelTarget}
+}
+
+// restartStop is the stop of a round restart: it leaves the runs of this build open and cancels the runs that another build started, which no build of this version can finish.
+func (c *Client) restartStop() itemStop {
+	return itemStop{spare: c.keepsRow, cancel: c.cancelOpen}
 }
 
 // stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.
@@ -103,14 +134,15 @@ func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 	return true, c.cancelRun(ctx, model.RoundItem(base), last)
 }
 
-// settleItems stops each open run of the running items of the round and gives each item the end state of its run, in the words of RunState. An item whose run is gone stays running.
-func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base string, number int) error {
+// settleItems stops each open run of the running items of the round, except the runs that stop.spare names, and gives each item the end state of its run, in the words of RunState.
+// An item whose run is gone, or that stop.spare names, stays running.
+func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base string, number int, stop itemStop) error {
 	items, err := held.RunningItems(ctx, base, number)
 	if err != nil || len(items) == 0 {
 		return err
 	}
 
-	ended, err := c.endRuns(ctx, items)
+	ended, err := c.endRuns(ctx, items, stop)
 	if err != nil {
 		return fmt.Errorf("stop the runs of round %d of base %s: %w", number, base, err)
 	}
@@ -127,9 +159,9 @@ func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base stri
 	return nil
 }
 
-// endRuns cancels each open run of the items through the cancel chain, as beehest cancel does with a run id, and returns the end state of each run by run id.
+// endRuns cancels each open run of the items through the cancel chain, as beehest cancel does with a run id, and returns the end state of each run by run id. A run that stop.spare names is left alone and has no end state.
 // A run that a spawn joined is no child of the round run, so only this cancel stops it.
-func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem) (map[string]RunState, error) {
+func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem, stop itemStop) (map[string]RunState, error) {
 	ids := make([]string, len(items))
 	for i, item := range items {
 		ids[i] = item.Run
@@ -142,8 +174,8 @@ func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem) (map[str
 
 	ended := map[string]RunState{}
 
-	for _, row := range rows {
-		if ended[row.ID], err = c.endRun(ctx, run{Status: row}); err != nil {
+	for _, row := range unspared(rows, stop.spare) {
+		if ended[row.ID], err = c.endRun(ctx, run{Status: row}, stop.cancel); err != nil {
 			return nil, err
 		}
 	}
@@ -151,13 +183,18 @@ func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem) (map[str
 	return ended, nil
 }
 
+// unspared returns the rows of the runs that spare does not name.
+func unspared(rows []dbos.WorkflowStatus, spare func(run) bool) []dbos.WorkflowStatus {
+	return slices.DeleteFunc(slices.Clone(rows), func(row dbos.WorkflowStatus) bool { return spare(run{Status: row}) })
+}
+
 // endRun returns the state of a run that has ended, and cancels an open run, whose state is then runCancelled.
-func (c *Client) endRun(ctx context.Context, target run) (RunState, error) {
+func (c *Client) endRun(ctx context.Context, target run, cancel func(context.Context, run) error) (RunState, error) {
 	if target.terminal() {
 		return stateOf(target.Status.Status), nil
 	}
 
-	return runCancelled, c.cancelTarget(ctx, target)
+	return runCancelled, cancel(ctx, target)
 }
 
 // stopRound cancels the open run of the round of the base. A round item with no run, or with no run to cancel, is already stopped. A run of another build is refused.
@@ -183,15 +220,18 @@ func (c *Client) stopRound(ctx context.Context, base string) error {
 }
 
 // roundRun returns the run of the round of the base: the newest attempt of the round item, or a pass of the base that started after it.
-func (c *Client) roundRun(base string) (run, error) {
+func (c *Client) roundRun(base string) (run, error) { return roundRunOf(c.store(), base) }
+
+// roundRunOf is roundRun on a view of the store, so the reads that have no Client see the same run of the round.
+func roundRunOf(client storeView, base string) (run, error) {
 	item := model.RoundItem(base)
 
-	last, err := c.newest(item)
+	last, err := newestOf(client, item)
 	if err != nil {
 		return run{}, err
 	}
 
-	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix+base+attemptMarker), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	rows, err := client.List(dbos.WithFilterWorkflowIDPrefix(passPrefix+base+attemptMarker), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return run{}, fmt.Errorf("list the passes of %s: %w", item, err)
 	}

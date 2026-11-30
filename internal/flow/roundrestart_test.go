@@ -63,13 +63,15 @@ func TestRoundRestart_AnOpenRunOfThisBuildIsNotCanceled(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-	openRoundRun(t, h)
+	engine := openRoundRun(t, h)
 	client := h.client(t, testVersion)
 
+	require.NoError(t, engine.ledger.SetPass(t.Context(), ledger.Pass{Base: testRoundBase, Round: 1, Number: 1, Run: passID(testRoundBase, 1, 1), State: ledger.PassState(runRunning)}))
 	require.NoError(t, client.RestartRound(t.Context(), testRoundBase))
 
 	assert.Equal(t, runRunning, stateOfRun(t, client, testRoundRun), "a run of this build is joined, not canceled")
 	assert.Equal(t, runRunning, stateOfRun(t, client, testChildRun))
+	assert.Equal(t, ledger.PassState(runRunning), passRow(t, engine, 1, 1).State, "a restart that cancels nothing marks no pass")
 }
 
 func TestRoundRestart_ABaseWithNoOpenRoundIsRefusedNamedAndStopsNothing(t *testing.T) {
