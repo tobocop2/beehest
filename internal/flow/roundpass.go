@@ -41,17 +41,17 @@ func passID(base string, round, pass int) string {
 	return passPrefix + base + attemptMarker + strconv.Itoa(round) + passMarker + strconv.Itoa(pass)
 }
 
-// passOfRun returns the round and the pass of a pass run id. isPass is false for any other run id.
+// passOfRun returns the round and the pass of a pass run id. isPass is false for any other run id, and for a number too large for an int.
 func passOfRun(id string) (round, pass int, isPass bool) {
 	parts := passIDForm.FindStringSubmatch(id)
 	if parts == nil {
 		return 0, 0, false
 	}
 
-	round, _ = strconv.Atoi(parts[1]) // the form holds digits only
-	pass, _ = strconv.Atoi(parts[2])  // the form holds digits only
+	round, roundErr := strconv.Atoi(parts[1])
+	pass, passErr := strconv.Atoi(parts[2])
 
-	return round, pass, true
+	return round, pass, roundErr == nil && passErr == nil
 }
 
 // pass runs one pass of a round. It is the workflow of an item run under the pass name and a pass id, so a pass claims, plays and releases the round item as a run of it does.
@@ -62,7 +62,7 @@ func (e *Engine) pass(ctx dbos.Context, in ItemInput) (ItemResult, error) {
 // passRead is what round_pass records: the round and the pass of the run, its id, the state that the pass before it carried, and the open runs of the round.
 type passRead struct {
 	Round   int            `json:"round"`
-	Pass    int            `json:"pass"`
+	Number  int            `json:"number"`
 	ID      string         `json:"id"`
 	Carried ledger.Carried `json:"carried"`
 	Runs    []spawnedRun   `json:"runs"`
@@ -103,31 +103,31 @@ func (s *script) roundPass(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 // readPass reads the round of the run, the state that its pass carries and the running items of the round. A run that is no pass is pass 0 of the open round.
 func (e *Engine) readPass(ctx context.Context, base, id string) (passRead, error) {
-	round, number, isPass := passOfRun(id)
-
-	var (
-		pass ledger.Pass
-		err  error
-	)
-
-	if isPass {
-		pass, err = e.ledger.PassOf(ctx, base, round, number)
-	} else {
-		round, err = e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
-	}
-
+	read, err := e.passOf(ctx, base, id)
 	if err != nil {
 		return passRead{}, err
 	}
 
-	open, err := e.ledger.OpenItems(ctx, base, round)
-
-	read := passRead{Round: round, Pass: number, ID: id, Carried: pass.Carried}
+	open, err := e.ledger.OpenItems(ctx, base, read.Round)
 	for _, one := range open {
 		read.Runs = append(read.Runs, spawnedRun{Item: one.Item, Run: one.Run})
 	}
 
 	return read, err
+}
+
+// passOf reads the round, the pass and the carried state of the run. A run that is no pass is pass 0 of the open round, and carries nothing.
+func (e *Engine) passOf(ctx context.Context, base, id string) (passRead, error) {
+	round, number, isPass := passOfRun(id)
+	if !isPass {
+		open, err := e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
+
+		return passRead{Round: open, ID: id}, err
+	}
+
+	pass, err := e.ledger.PassOf(ctx, base, round, number)
+
+	return passRead{Round: round, Number: number, ID: id, Carried: pass.Carried}, err
 }
 
 // adopt adds the open runs of the round that no spawn of this run returned to the runs of this run, so gather and first_of wait for them.
@@ -163,7 +163,7 @@ func passValue(read passRead) *starlarkstruct.Struct {
 	}
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
-		"round": starlark.MakeInt(read.Round), "pass": starlark.MakeInt(read.Pass), "id": starlark.String(read.ID),
+		"round": starlark.MakeInt(read.Round), "number": starlark.MakeInt(read.Number), "id": starlark.String(read.ID),
 		"held": starlark.String(read.Carried.Held), "seen": starlark.MakeInt(read.Carried.Seen), "acked": starlark.MakeInt(read.Carried.Acked),
 		postedField: starlark.NewList(posted), runsField: starlark.NewList(runs),
 	})
@@ -171,13 +171,8 @@ func passValue(read passRead) *starlarkstruct.Struct {
 
 // nextPass records the next pass of the round with the state that it carries, in one recorded step. The engine starts that pass with its fixed id when this run ends with no error.
 func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (*starlarkstruct.Struct, error) {
-	var (
-		carried ledger.Carried
-		posted  starlark.Value = starlark.NewList(nil)
-		label   string
-	)
-
-	if err := unpack(b, args, kwargs, map[string]any{"held": &carried.Held, "seen": &carried.Seen, "acked": &carried.Acked, postedField: &posted, nameKeyword: &label}); err != nil {
+	carried, label, err := nextArgs(b, args, kwargs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -190,10 +185,6 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		return nil, fmt.Errorf("%w, and this run asked for %s already", errSecondNextPass, s.nextRun)
 	}
 
-	if carried.Posted, err = workflow.Words(postedField, posted); err != nil {
-		return nil, err
-	}
-
 	id, err := countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, workflowID(s.ctx), carried) })
 	if err != nil {
 		return nil, err
@@ -202,6 +193,24 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	s.nextRun = id
 
 	return nextValue(id), nil
+}
+
+// nextArgs reads the arguments of next_pass: the loop state that the next pass carries, and the name of the step.
+func nextArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (ledger.Carried, string, error) {
+	var (
+		carried ledger.Carried
+		posted  starlark.Value = starlark.NewList(nil)
+		label   string
+	)
+
+	if err := unpack(b, args, kwargs, map[string]any{"held": &carried.Held, "seen": &carried.Seen, "acked": &carried.Acked, postedField: &posted, nameKeyword: &label}); err != nil {
+		return ledger.Carried{}, "", err
+	}
+
+	words, err := workflow.Words(postedField, posted)
+	carried.Posted = words
+
+	return carried, label, err
 }
 
 // nextValue makes the struct that next_pass returns: the id of the next pass.
@@ -251,6 +260,7 @@ func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string) error {
 }
 
 // chainPass marks pass number of the round done when the run is a pass, then starts the pass next. DBOS keeps one run for one id, so a second start of the same pass starts nothing.
+// The engine of a dry run starts no pass: the dry run checks the one run that it walks.
 func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int, next string) error {
 	base, _ := model.RoundBase(in.Item) // only the run of a round item reaches next_pass and the pass workflow
 
@@ -260,7 +270,7 @@ func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int,
 		}
 	}
 
-	if next == "" {
+	if next == "" || e.walksOneRun {
 		return nil
 	}
 

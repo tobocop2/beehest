@@ -214,6 +214,8 @@ func dryWalk(ctx context.Context, opts Options, deps Deps, item, file, entry str
 		return err
 	}
 
+	engine.walksOneRun = true
+
 	err = engine.Launch() //nolint:contextcheck // the engine owns the context of its runs
 	if err == nil {
 		_, err = engine.runEntry(item, dryProject, file, entry, RunSandbox(sandbox)) //nolint:contextcheck // the engine owns the context of its runs

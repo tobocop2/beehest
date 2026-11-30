@@ -39,7 +39,7 @@ var goldenRecorded = map[string]string{
 	"core22.agent16.tracker5.forge15.land16.gate8.host1.round7": "03dfbb2ad83735e1f923107a0089dbca2b9b2fd9beb148b79b79257d2e105a02",
 	"core21.agent16.tracker6.forge15.land16.gate8.host1.round7": "b395018523becbe3c2f0d18b8118ec0c01ecec7f48151d7c13bc7620c07d3130",
 	"core22.agent16.tracker6.forge15.land16.gate8.host1.round7": "b395018523becbe3c2f0d18b8118ec0c01ecec7f48151d7c13bc7620c07d3130",
-	"core22.agent16.tracker6.forge15.land16.gate8.host1.round8": "adb9ae45f45d319a48ba6ab4cd11fb46d3027f0a053e52beaeaa3304be133cef",
+	"core22.agent16.tracker6.forge15.land16.gate8.host1.round8": "c06f60d3fa17841444c94420ca7017514b4febe7d142579a381c9e4df9be598e",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

@@ -113,34 +113,22 @@ func (l *Ledger) EndPasses(ctx context.Context, base string, from, to PassState)
 	return nil
 }
 
-// openItem is one running item as the query of OpenItems gives it.
-type openItem struct {
-	Item    string `json:"item"`
-	Attempt int    `json:"attempt"`
-	Run     string `json:"run"`
-}
-
-// OpenItems returns the items of a round whose state is running, by item.
+// OpenItems returns the items of a round whose state is running, by item. The query gives each row as a JSON object whose keys are the field names of RoundItem.
 func (l *Ledger) OpenItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
 	var listed string
 
 	err := l.db.QueryRowContext(ctx,
-		`SELECT COALESCE(json_group_array(json_object('item', item, 'attempt', attempt, 'run', run_id)), '[]')
-		 FROM (SELECT item, attempt, run_id FROM round_items WHERE base = ? AND round = ? AND state = ? ORDER BY item)`,
+		`SELECT COALESCE(json_group_array(json_object('Base', base, 'Round', round, 'Item', item, 'Attempt', attempt, 'Run', run_id, 'State', state)), '[]')
+		 FROM (SELECT base, round, item, attempt, run_id, state FROM round_items WHERE base = ? AND round = ? AND state = ? ORDER BY item)`,
 		base, round, ItemRunning).Scan(&listed)
 
-	var open []openItem
+	var items []RoundItem
 	if err == nil {
-		err = json.Unmarshal([]byte(listed), &open)
+		err = json.Unmarshal([]byte(listed), &items)
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err)
-	}
-
-	items := make([]RoundItem, len(open))
-	for i, one := range open {
-		items[i] = RoundItem{Base: base, Round: round, Item: one.Item, Attempt: one.Attempt, Run: one.Run, State: ItemRunning}
 	}
 
 	return items, nil

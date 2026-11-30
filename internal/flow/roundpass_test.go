@@ -11,16 +11,16 @@ import (
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
-// passChainFlow runs a round of three runs: the round item run asks for pass 1, and pass 1 asks for pass 2 with the state that it read and changed.
-const passChainFlow = `def main(item):
+// roundChainFlow runs a round of three runs: the round item run asks for pass 1, and pass 1 asks for pass 2 with the state that it read and changed.
+const roundChainFlow = `def main(item):
     p = round_pass()
-    if p.pass < 2:
-        next_pass(held = "h%d" % p.pass, seen = p.seen + 1, acked = 3, posted = p.posted + ["row%d" % p.pass])
+    if p.number < 2:
+        next_pass(held = "h%d" % p.number, seen = p.seen + 1, acked = 3, posted = p.posted + ["row%d" % p.number])
 `
 
-// onePassFlow runs a round whose round item run asks for one pass, which ends the chain.
-const onePassFlow = `def main(item):
-    if round_pass().pass == 0:
+// oneHopFlow runs a round whose round item run asks for one pass, which ends the chain.
+const oneHopFlow = `def main(item):
+    if round_pass().number == 0:
         next_pass()
 `
 
@@ -30,7 +30,7 @@ const adoptFlow = `def worker(item):
 
 def main(item):
     p = round_pass()
-    if p.pass == 0:
+    if p.number == 0:
         spawn(items = ["21"], entry = "worker", name = "fan")
         next_pass()
         return None
@@ -59,6 +59,11 @@ func TestRoundPass_APassIdNamesTheBaseTheRoundAndThePass(t *testing.T) {
 
 	_, _, isPass = passOfRun("item-round/integration/s1-r2")
 	assert.False(t, isPass, "the run of the round item is no pass")
+
+	for _, id := range []string{"round-integration/s1-r99999999999999999999-p1", "round-integration/s1-r1-p99999999999999999999"} {
+		_, _, isPass = passOfRun(id)
+		assert.False(t, isPass, "a number too large for an int is no pass: %s", id)
+	}
 }
 
 func TestRoundPass_EachPassRunsUnderItsFixedIdAndReadsTheStateThatThePassBeforeItCarried(t *testing.T) {
@@ -68,7 +73,7 @@ func TestRoundPass_EachPassRunsUnderItsFixedIdAndReadsTheStateThatThePassBeforeI
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, passChainFlow), modeOff())
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, roundChainFlow), modeOff())
 	require.NoError(t, err)
 
 	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
@@ -95,13 +100,13 @@ func TestRoundPass_ASecondStartOfAPassIdStartsNoSecondRun(t *testing.T) {
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, onePassFlow), modeOff())
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.NoError(t, err)
 
 	first := passID(testRoundBase, 1, 1)
 	pollRunState(t, client, first, runDone)
 
-	in, err := pinnedInput(moduleChecker(t), testRound, testProject, writeFlow(t, onePassFlow), modeOff())
+	in, err := pinnedInput(moduleChecker(t), testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.NoError(t, err)
 	require.NoError(t, engine.chainPass(t.Context(), in, 0, 0, first), "the replay of the end step of the round item run")
 
@@ -126,7 +131,7 @@ func TestRoundPass_AStartOfAPassIdThatAnotherWorkflowHoldsFailsTheEndOfTheRun(t 
 	_, err = handle.GetResult()
 	require.NoError(t, err)
 
-	_, err = engine.RunFile(testRound, testProject, writeFlow(t, onePassFlow), modeOff())
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.ErrorContains(t, err, "end the pass of "+testRound)
 	require.ErrorContains(t, err, "start pass "+taken)
 }
@@ -141,7 +146,7 @@ func TestRoundPass_AFailedMarkOfThePassDoneFailsThePass(t *testing.T) {
 	_, err := engine.ledger.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	require.NoError(t, err)
 
-	_, err = engine.RunFile(testRound, testProject, writeFlow(t, onePassFlow), modeOff())
+	_, err = engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
 	require.NoError(t, err, "the round item run is no pass and marks none")
 
 	pollRunState(t, client, passID(testRoundBase, 1, 1), runFailed)
@@ -224,7 +229,7 @@ func TestRoundClose_ANewRoundOnTheSameBaseOpensANewPassId(t *testing.T) {
 	h := roundOfNoRepository(t)
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
-	file := writeFlow(t, onePassFlow)
+	file := writeFlow(t, oneHopFlow)
 
 	_, err := engine.RunFile(testRound, testProject, file, modeOff())
 	require.NoError(t, err)
@@ -302,4 +307,20 @@ func TestDryRun_ARoundThatReadsItsPassAndAsksForTheNextPassShowsBothStepsAndEnds
 	assert.Contains(t, out.String(), "round_pass:read#1")
 	assert.Contains(t, out.String(), "next_pass:chain#1")
 	assert.NotContains(t, out.String(), "FAILED")
+}
+
+func TestRoundPass_TheEngineOfADryRunRecordsTheNextPassAndStartsNoRunOfIt(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	engine.walksOneRun = true
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, oneHopFlow), modeOff())
+	require.NoError(t, err)
+
+	rows, err := engine.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix))
+	require.NoError(t, err)
+	assert.Empty(t, rows, "the end step returned before any start, so no pass run exists")
+	assert.Equal(t, ledger.PassState(runRunning), passRow(t, engine, 1, 1).State, "next_pass recorded the pass")
 }

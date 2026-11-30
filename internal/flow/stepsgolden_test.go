@@ -89,7 +89,7 @@ var goldenShapes = map[string][]string{
 		"recv: id,sender,timed_out,value",
 		"round_cut: lines",
 		"round_land: base_tip,branch,head,number,reason,source,state",
-		"round_pass: acked,held,id,pass,posted,round,runs,seen",
+		"round_pass: acked,held,id,number,posted,round,runs,seen",
 		"round_sync: base_tip,branch,head,number,reason,source,state",
 		"run_read: free,runs",
 		"send: id",
