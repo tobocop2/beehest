@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"go.starlark.net/starlark"
@@ -48,8 +49,10 @@ type rawProject struct {
 	// TestPaths are the globs of the test files that the revert run copies from the head onto the base, for a new test that needs a changed helper.
 	TestPaths paths
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens.
-	Notify  command
-	PinFile text
+	Notify command
+	// NotifyTimeout is the text of the limit on the notify command, such as "30s". Unset means DefaultNotifyTimeout.
+	NotifyTimeout text
+	PinFile       text
 	// GateProgram lists the repository paths that hold the program of the gate. A directory ends in a slash.
 	GateProgram paths
 	Visibility  text
@@ -95,7 +98,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -162,7 +165,7 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 
 	host, held := nested[rawHost]{want: hostSpecName}, holders(declared)
 	dests := []any{
-		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
+		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
 		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
@@ -185,6 +188,11 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 		return model.Project{}, err
 	}
 
+	notifyLimit, err := notifyTimeout(raw)
+	if err != nil {
+		return model.Project{}, err
+	}
+
 	hostTable, visibility, sandbox, err := tables(host, raw, registry)
 	if err != nil {
 		return model.Project{}, err
@@ -193,7 +201,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: notifyLimit, PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -244,6 +252,27 @@ func notifyCommand(raw rawProject) error {
 	}
 
 	return nil
+}
+
+const (
+	// DefaultNotifyTimeout is the notify_timeout of a project that sets none.
+	DefaultNotifyTimeout = 30 * time.Second
+	minNotifyTimeout     = time.Second
+	maxNotifyTimeout     = 10 * time.Minute
+)
+
+// notifyTimeout parses notify_timeout and refuses a value outside 1s to 10m. An unset key gives DefaultNotifyTimeout.
+func notifyTimeout(raw rawProject) (time.Duration, error) {
+	if !raw.NotifyTimeout.Set {
+		return DefaultNotifyTimeout, nil
+	}
+
+	parsed, err := time.ParseDuration(raw.NotifyTimeout.Value)
+	if err != nil || parsed < minNotifyTimeout || parsed > maxNotifyTimeout {
+		return 0, refuseAt(raw.At, "`notify_timeout` must be a duration from 1s to 10m, such as \"30s\"; got `%s`. Fix the value.", raw.NotifyTimeout.Value)
+	}
+
+	return parsed, nil
 }
 
 // DefaultMaxSpawnDepth is the max_spawn_depth of a project that sets none: the research desk spawns sources, and each source spawns claims.

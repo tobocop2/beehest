@@ -1045,9 +1045,13 @@ func (p programs) Run(ctx context.Context, request flow.CommandRequest) (flow.Co
 	return p.inFolder(ctx, request, dir)
 }
 
-// folder returns the worktree of the item of the request. A request with a tree start is of a round item, whose worktree someone may have removed:
+// folder returns the worktree of the item of the request, or "" for a request that asks for an empty folder. A request with a tree start is of a round item, whose worktree someone may have removed:
 // it is made again at that commit. Any other item may have no worktree. The folder is found only when the disk of this machine holds the floor of the project.
 func (p programs) folder(ctx context.Context, request flow.CommandRequest) (string, error) {
+	if request.EmptyFolder {
+		return "", nil
+	}
+
 	if err := p.disk.check(ctx, request.Project); err != nil {
 		return "", err
 	}
