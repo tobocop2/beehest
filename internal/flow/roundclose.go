@@ -23,8 +23,8 @@ func (c *Client) OpenRound(ctx context.Context, base string) (int, error) {
 	return number, errors.Join(err, held.Close())
 }
 
-// CloseRound stops the open run of the round item of the base with its children, gives each item of the round the end state of its run, and closes the round, and returns its number.
-// An item whose run is still open or gone gets ledger.ItemCancelled.
+// CloseRound stops the open run of the round item of the base with its children, then each open run of an item of the round by its run id, gives each item the end state of its run,
+// and closes the round, and returns its number. An item whose run is gone gets ledger.ItemCancelled.
 // The rows stay in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) CloseRound(ctx context.Context, base string) (int, error) {
 	held, err := ledger.Open(ctx, c.dir)
@@ -37,7 +37,7 @@ func (c *Client) CloseRound(ctx context.Context, base string) (int, error) {
 	return number, errors.Join(err, held.Close())
 }
 
-// closeRound checks that the base has an open round, stops the round run, writes the end state of each item whose run ended, then closes the round in the ledger.
+// closeRound checks that the base has an open round, stops the round run, stops the open item runs and writes the end state of each item, then closes the round in the ledger.
 func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base string) (int, error) {
 	number, err := held.OpenRound(ctx, base)
 	if err != nil {
@@ -55,16 +55,16 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 	return held.CloseRound(ctx, base)
 }
 
-// settleItems gives each running item of the round whose run has ended the state of that run, in the words of RunState. An item whose run is open or gone stays running.
+// settleItems stops each open run of the running items of the round and gives each item the end state of its run, in the words of RunState. An item whose run is gone stays running.
 func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base string, number int) error {
 	items, err := held.RunningItems(ctx, base, number)
 	if err != nil || len(items) == 0 {
 		return err
 	}
 
-	ended, err := c.endedRuns(items)
+	ended, err := c.endRuns(ctx, items)
 	if err != nil {
-		return fmt.Errorf("read the runs of round %d of base %s: %w", number, base, err)
+		return fmt.Errorf("stop the runs of round %d of base %s: %w", number, base, err)
 	}
 
 	for _, item := range items {
@@ -79,14 +79,15 @@ func (c *Client) settleItems(ctx context.Context, held *ledger.Ledger, base stri
 	return nil
 }
 
-// endedRuns returns the state of each run of the items that has ended, by run id.
-func (c *Client) endedRuns(items []ledger.RoundItem) (map[string]RunState, error) {
+// endRuns cancels each open run of the items through the cancel chain, as beehest cancel does with a run id, and returns the end state of each run by run id.
+// A run that a spawn joined is no child of the round run, so only this cancel stops it.
+func (c *Client) endRuns(ctx context.Context, items []ledger.RoundItem) (map[string]RunState, error) {
 	ids := make([]string, len(items))
 	for i, item := range items {
 		ids[i] = item.Run
 	}
 
-	rows, err := c.store().List(dbos.WithFilterWorkflowIDs(ids...))
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDs(ids...), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return nil, err
 	}
@@ -94,12 +95,21 @@ func (c *Client) endedRuns(items []ledger.RoundItem) (map[string]RunState, error
 	ended := map[string]RunState{}
 
 	for _, row := range rows {
-		if (run{Status: row}).terminal() {
-			ended[row.ID] = stateOf(row.Status)
+		if ended[row.ID], err = c.endRun(ctx, run{Status: row}); err != nil {
+			return nil, err
 		}
 	}
 
 	return ended, nil
+}
+
+// endRun returns the state of a run that has ended, and cancels an open run, whose state is then runCancelled.
+func (c *Client) endRun(ctx context.Context, target run) (RunState, error) {
+	if target.terminal() {
+		return stateOf(target.Status.Status), nil
+	}
+
+	return runCancelled, c.cancelTarget(ctx, target)
 }
 
 // stopRound cancels the open run of the round item of the base. A round item with no run, or with no run to cancel, is already stopped.

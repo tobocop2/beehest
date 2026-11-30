@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -222,7 +223,7 @@ func TestRoundClose_AFailedReadOrWriteOfTheItemsLeavesTheRoundOpen(t *testing.T)
 		}, "read the running items of round 1 of base " + testRoundBase},
 		"runs that do not read": {func(_ *testing.T, client *Client, _ *ledger.Ledger) {
 			client.flow = childRunsAreRead(client.flow)
-		}, "read the runs of round 1 of base " + testRoundBase},
+		}, "stop the runs of round 1 of base " + testRoundBase},
 		"an end state that is not written": {func(t *testing.T, _ *Client, held *ledger.Ledger) {
 			t.Helper()
 			_, err := held.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse BEFORE UPDATE ON round_items BEGIN SELECT RAISE(ABORT, 'refused'); END`)
@@ -248,4 +249,85 @@ func TestRoundClose_AFailedReadOrWriteOfTheItemsLeavesTheRoundOpen(t *testing.T)
 			assert.Equal(t, "open", status)
 		})
 	}
+}
+
+// beginRoundOf opens a round of the base in the ledger of the state folder, with item 21 running under the run id, as the spawn writes a run that it joined.
+func beginRoundOf(t *testing.T, dir, base, id string) {
+	t.Helper()
+
+	held, err := ledger.Open(t.Context(), dir)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, held.Close()) }()
+
+	number, err := held.BeginRound(t.Context(), base, testVersion, moduleVersions())
+	require.NoError(t, err)
+	require.NoError(t, held.SetRoundItem(t.Context(), ledger.RoundItem{Base: base, Round: number, Item: "21", Attempt: 1, Run: id, State: ledger.ItemRunning}))
+}
+
+func TestRoundClose_AnOpenItemRunThatIsNoChildOfTheRoundRunIsCancelledByItsRunId(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.flowIs(t, waitFlow)
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+
+	done := runInBackground(engine, testItem)
+	waitOn(t, ownerAsks(t, harness))
+	beginRoundOf(t, harness.opts.StateDir, testRoundBase, "item-12-r1")
+	require.Equal(t, runRunning, stateOfRun(t, client, "item-12-r1"))
+
+	_, err := client.CloseRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+
+	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
+	assert.Equal(t, "closed", status)
+	assert.Equal(t, string(runCancelled), state)
+	assert.Equal(t, runCancelled, stateOfRun(t, client, "item-12-r1"), "the close stops a joined run, so no agent of the round keeps working")
+
+	harness.tick(t)
+	receive(t, done)
+}
+
+func TestRoundClose_AQueuedItemRunIsCancelledAndTheItemIsWrittenCancelled(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	engine := harness.engine(t)
+	client := harness.client(t, testVersion)
+	files := debounceFiles(t, "queued")
+
+	startFile(engine, testItem, testProject, files[0], RunDebounce(time.Minute))
+	soon(t, func() bool { return debouncedRunIs(t, client, dbos.WorkflowStatusDelayed, "item-12-r1", files[0]) }, "the start holds its window")
+	beginRoundOf(t, harness.opts.StateDir, testRoundBase, "item-12-r1")
+	require.Equal(t, runQueued, stateOfRun(t, client, "item-12-r1"))
+
+	_, err := client.CloseRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+
+	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
+	assert.Equal(t, "closed", status)
+	assert.Equal(t, string(runCancelled), state, "the item of a queued run is never written queued")
+	assert.Equal(t, runCancelled, stateOfRun(t, client, "item-12-r1"))
+}
+
+func TestRoundClose_AnOpenItemRunOfAnotherBuildIsRefusedAndTheRoundStaysOpen(t *testing.T) {
+	t.Parallel()
+
+	harness, _, other := strandedHarness(t)
+	same := harness.client(t, testVersion)
+	beginRoundOf(t, harness.opts.StateDir, testRoundBase, testRun)
+
+	_, err := other.CloseRound(t.Context(), testRoundBase)
+	require.ErrorIs(t, err, errStranded)
+	require.ErrorContains(t, err, "stop the runs of round 1 of base "+testRoundBase)
+
+	status, state := roundRow(t, harness.opts.StateDir, testRoundBase)
+	assert.Equal(t, "open", status)
+	assert.Equal(t, "running", state)
+	assert.Equal(t, runRunning, stateOfRun(t, same, testRun), "the refused close leaves the run running")
+
+	require.NoError(t, same.Cancel(testItem))
+	harness.tick(t)
 }

@@ -588,6 +588,11 @@ func (c *Client) CancelRun(id string) error {
 		return err
 	}
 
+	return c.cancelTarget(context.Background(), target)
+}
+
+// cancelTarget is CancelRun for a run that is already read, with the context of the caller, which the release of what the run held carries.
+func (c *Client) cancelTarget(ctx context.Context, target run) error {
 	switch {
 	case target.Status.ApplicationVersion != c.version && !target.terminal():
 		return strandedError(target, c.version)
@@ -600,7 +605,7 @@ func (c *Client) CancelRun(id string) error {
 		return err
 	}
 
-	return c.cancelRun(context.Background(), in.Item, target)
+	return c.cancelRun(ctx, in.Item, target)
 }
 
 // runWithID reads the one run with this run id.
