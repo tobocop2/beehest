@@ -41,7 +41,7 @@ func runFlowShards(t *testing.T, args ...string) (string, error) {
 func putText(t *testing.T, path, text string) string {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	require.NoError(t, writeFileAt(path, []byte(text), 0o600))
 
 	return path
 }
@@ -632,7 +632,7 @@ func TestMakefile_TestPassesALoadedRunWhoseShardsAllRunAtTheSameFactorOverTheirT
 func flowReports(t *testing.T, dir string, shards int) {
 	t.Helper()
 
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o700))
 	putText(t, filepath.Join(dir, "test-flow-list.log"), "TestA\nTestB\n")
 
 	for s := 1; s <= shards; s++ {

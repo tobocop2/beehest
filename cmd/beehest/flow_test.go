@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -88,7 +87,7 @@ func TestFlowFactory_ARunForAnUnknownProjectEndsWithAnErrorAndNoPanic(t *testing
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
 	file := t.TempDir() + "/workflow.star"
-	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    gate(name = \"check\", run = [\"true\"])\n"), 0o600))
+	require.NoError(t, writeFileAt(file, []byte("def main(item):\n    gate(name = \"check\", run = [\"true\"])\n"), 0o600))
 
 	_, err = engine.RunFile("12", "zzz", file, flow.RunSandbox(model.SandboxOff))
 
@@ -139,7 +138,7 @@ func TestFlowFactory_TheEngineOfTheRunCommandPicksTheRunnerFromTheUsageTheClaude
 	opts.MaxConcurrent = 1
 	opts.MaxReviewConcurrent = 1
 
-	require.NoError(t, os.Mkdir(opts.StateDir, 0o700))
+	require.NoError(t, mkdirAt(opts.StateDir, 0o700))
 
 	items, err := local.Open(t.Context(), opts.StateDir, "p", time.Now)
 	require.NoError(t, err)
@@ -153,10 +152,10 @@ func TestFlowFactory_TheEngineOfTheRunCommandPicksTheRunnerFromTheUsageTheClaude
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
 	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(dir+"/prompts", 0o700))
-	require.NoError(t, os.WriteFile(dir+"/prompts/a.md", []byte("Write to {{ .output_file }}\n"), 0o600))
+	require.NoError(t, mkdirAt(dir+"/prompts", 0o700))
+	require.NoError(t, writeFileAt(dir+"/prompts/a.md", []byte("Write to {{ .output_file }}\n"), 0o600))
 	file := dir + "/workflow.star"
-	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    agent(model = \"m\", prompt = \"prompts/a.md\", name = \"a\")\n"), 0o600))
+	require.NoError(t, writeFileAt(file, []byte("def main(item):\n    agent(model = \"m\", prompt = \"prompts/a.md\", name = \"a\")\n"), 0o600))
 
 	_, err = engine.RunFile("12", "p", file, flow.RunSandbox(model.SandboxOff))
 

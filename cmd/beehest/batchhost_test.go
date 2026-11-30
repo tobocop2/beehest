@@ -174,7 +174,7 @@ func hostRepo(t *testing.T) string {
 
 	dir := t.TempDir()
 	hostGit(t, dir, "init", "-q", "-b", "main")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "a.txt"), []byte("a\n"), 0o600))
 	hostGit(t, dir, "add", "a.txt")
 	hostGit(t, dir, "commit", "-q", "-m", "start")
 	hostGit(t, dir, "remote", "add", "origin", ".")

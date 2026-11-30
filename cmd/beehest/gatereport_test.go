@@ -37,8 +37,8 @@ func reportGate(t *testing.T, pattern string, write func(dir string)) (gate.Gate
 func writeReport(t *testing.T, dir, name, text string) {
 	t.Helper()
 
-	require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	require.NoError(t, mkdirAllAt(filepath.Dir(filepath.Join(dir, name)), 0o750))
+	require.NoError(t, writeFileAt(filepath.Join(dir, name), []byte(text), 0o600))
 }
 
 func TestGateSandbox_ASandboxedGateThatWritesItsTestReportPassesWhenTheTestsPass(t *testing.T) {
@@ -172,7 +172,7 @@ func TestGateSandbox_ALinkInTheCopyThatPointsOutsideIsNotFollowed(t *testing.T) 
 
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+		require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
 		require.NoError(t, os.Symlink(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "link.xml")))
 	})
 
@@ -191,7 +191,7 @@ func TestGateSandbox_AHardLinkInTheCopyToAFileOutsideIsNotCarried(t *testing.T) 
 
 	repo := repoWithCommit(t)
 	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+		require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
 		require.NoError(t, os.Link(filepath.Join(outside, "secret.xml"), filepath.Join(dir, "reports", "a.xml")))
 	})
 
@@ -227,12 +227,12 @@ func TestGateSandbox_AReportThatIsALinkInsideTheCopyOrAFolderIsNotCarried(t *tes
 		"a link to a file in the copy": func(t *testing.T, dir string) {
 			t.Helper()
 			writeReport(t, dir, "real/x.xml", passingReport)
-			require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports"), 0o750))
+			require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports"), 0o750))
 			require.NoError(t, os.Symlink(filepath.Join(dir, "real", "x.xml"), filepath.Join(dir, "reports", "a.xml")))
 		},
 		"a folder that the glob matches": func(t *testing.T, dir string) {
 			t.Helper()
-			require.NoError(t, os.MkdirAll(filepath.Join(dir, "reports", "a.xml"), 0o750))
+			require.NoError(t, mkdirAllAt(filepath.Join(dir, "reports", "a.xml"), 0o750))
 		},
 	}
 

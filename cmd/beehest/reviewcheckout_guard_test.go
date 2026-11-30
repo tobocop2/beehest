@@ -118,8 +118,8 @@ func TestWorktrees_ReviewCheckoutDiscardsTheCheckoutThatAKilledRunLeft(t *testin
 	require.NoError(t, err)
 
 	stale := filepath.Join(folder, "work", "stale.txt")
-	require.NoError(t, os.MkdirAll(filepath.Dir(stale), 0o700))
-	require.NoError(t, os.WriteFile(stale, []byte("left by a killed run"), 0o600))
+	require.NoError(t, mkdirAllAt(filepath.Dir(stale), 0o700))
+	require.NoError(t, writeFileAt(stale, []byte("left by a killed run"), 0o600))
 
 	var seen bool
 

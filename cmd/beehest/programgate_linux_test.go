@@ -50,7 +50,7 @@ func secretInHome(t *testing.T) string {
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
 
 	secret := filepath.Join(dir, "secret")
-	require.NoError(t, os.WriteFile(secret, []byte("hunter2"), 0o600))
+	require.NoError(t, writeFileAt(secret, []byte("hunter2"), 0o600))
 
 	return secret
 }
@@ -115,9 +115,9 @@ func TestPrograms_AProgramGateInAPlainFolderCannotWriteItsHooksOrItsFilesButWrit
 	t.Parallel()
 
 	folder := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "input"), []byte("data"), 0o600))
-	require.NoError(t, os.Mkdir(filepath.Join(folder, "cache"), 0o700))
-	require.NoError(t, os.Mkdir(filepath.Join(folder, ".husky"), 0o700))
+	require.NoError(t, writeFileAt(filepath.Join(folder, "input"), []byte("data"), 0o600))
+	require.NoError(t, mkdirAt(filepath.Join(folder, "cache"), 0o700))
+	require.NoError(t, mkdirAt(filepath.Join(folder, ".husky"), 0o700))
 
 	runs := realProgramGates(t, folder)
 

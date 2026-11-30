@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -114,7 +113,7 @@ func TestSandboxPlan_TwoProjectsGetTwoCaches(t *testing.T) {
 
 	for _, project := range []string{"alpha", "beta"} {
 		work := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(work, "go.mod"), []byte("module example.com/"+project+"\n"), 0o600))
+		require.NoError(t, writeFileAt(filepath.Join(work, "go.mod"), []byte("module example.com/"+project+"\n"), 0o600))
 
 		cache, note := fill(t.Context(), project, work)
 		require.Empty(t, note)

@@ -23,7 +23,7 @@ const trackerItem = "12"
 func workIn(t *testing.T, dir, name string) string {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, name), []byte(name), 0o600))
 	runGit(t, dir, "add", name)
 	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", name)
 
@@ -116,7 +116,7 @@ func TestWorktrees_PlaceMovesARoundWorktreeWithChangesToTheKeptFolderAndRefusesA
 		require.NoError(t, err)
 
 		head := workIn(t, dir, "one")
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
+		require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
 
 		err = rig.trees.Place(t.Context(), "p", item, head, item+"-r2")
 

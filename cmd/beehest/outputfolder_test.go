@@ -70,7 +70,7 @@ func TestAgents_ASandboxedCallWritesItsEmptyOutputFileWithTheWriteToolAndCannotR
 	r.f.agents.run = func(ctx context.Context, spec agent.Spec) agent.Result { return agent.Runner{}.Run(ctx, spec) }
 	r.f.agents.env = map[string]string{"PATH": tools + string(os.PathListSeparator) + "/bin" + string(os.PathListSeparator) + "/usr/bin"}
 	r.f.agents.runners = []model.Runner{{Name: "main", Agent: claude.Name, ConfigDir: filepath.Join(r.home, "login")}}
-	require.NoError(t, os.MkdirAll(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Join(r.home, "login"), 0o700))
 
 	req := request()
 	req.Resume, req.Model = "", ""

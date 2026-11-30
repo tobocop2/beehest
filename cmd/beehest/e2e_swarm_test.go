@@ -149,7 +149,7 @@ func (f swarmForgeAt) branchesLocked(ctx context.Context) ([]string, error) {
 }
 
 func (f swarmForgeAt) writeBranches(known []string) error {
-	return os.WriteFile(f.path("prs"), []byte(strings.Join(known, "\n")+"\n"), e2eFileMode) //nolint:gosec // a test writes into its own temporary folder
+	return writeFileAt(f.path("prs"), []byte(strings.Join(known, "\n")+"\n"), e2eFileMode)
 }
 
 func (f swarmForgeAt) mergedAt(pr int) (string, bool) {
@@ -330,7 +330,7 @@ func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, err
 		return 0, fmt.Errorf("no branch %s", req.Head)
 	}
 
-	return number + 1, os.WriteFile(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode)
+	return number + 1, writeFileAt(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode)
 }
 
 // Comments reads the comments of a pull request from the files <number>-<n> of the folder comments in the forge folder, in the order of n.
@@ -362,7 +362,7 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 	swarmLock.Lock()
 	defer swarmLock.Unlock()
 
-	if err := os.MkdirAll(f.path("comments"), e2eFolderMode); err != nil {
+	if err := mkdirAllAt(f.path("comments"), e2eFolderMode); err != nil {
 		return err
 	}
 
@@ -371,7 +371,7 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 		return err
 	}
 
-	return os.WriteFile(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
+	return writeFileAt(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
 }
 
 func (swarmForgeAt) LinkStack(context.Context, int, int, string) error { return nil }
@@ -462,11 +462,11 @@ func (f swarmForgeAt) MergePR(ctx context.Context, pr int, sha string) error {
 		return err
 	}
 
-	if err := os.WriteFile(f.path("merged-"+strconv.Itoa(pr)), []byte("2026-01-01T00:00:00Z"), e2eFileMode); err != nil {
+	if err := writeFileAt(f.path("merged-"+strconv.Itoa(pr)), []byte("2026-01-01T00:00:00Z"), e2eFileMode); err != nil {
 		return err
 	}
 
-	log, err := os.OpenFile(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := openFileAt(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return err
 	}
@@ -492,7 +492,7 @@ func (f swarmForgeAt) failsMerge(pr int) bool {
 		return false
 	}
 
-	log, err := os.OpenFile(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := openFileAt(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return false
 	}

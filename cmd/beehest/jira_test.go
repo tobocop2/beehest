@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -135,9 +134,9 @@ func trackerHome(t *testing.T) (config.Config, flow.Options) {
 
 	home := evaluated(t, t.TempDir())
 	folder := filepath.Join(home, ".config", "beehest", "credentials")
-	require.NoError(t, os.MkdirAll(folder, 0o700))
+	require.NoError(t, mkdirAllAt(folder, 0o700))
 	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "jira.token"), []byte("jira-token-value\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(folder, "jira.token"), []byte("jira-token-value\n"), 0o600))
 
 	opts := flow.Options{StateDir: evaluated(t, t.TempDir()), Env: map[string]string{"HOME": home, "PATH": testPath}}
 

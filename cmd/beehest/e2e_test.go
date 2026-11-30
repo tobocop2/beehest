@@ -178,7 +178,7 @@ func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostPr
 }
 
 func (f e2eFiles) event(name, item string) error {
-	log, err := os.OpenFile(filepath.Join(f.dir, "events.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := openFileAt(filepath.Join(f.dir, "events.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return err
 	}
@@ -326,7 +326,7 @@ type e2eCommands struct{ dir string }
 func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
 
 func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
-	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
+	log, err := openFileAt(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return flow.CommandOutput{}, err
 	}
@@ -670,7 +670,7 @@ type e2eFile struct {
 func writeE2EFiles(work string, files map[string]e2eFile) error {
 	for name, file := range files {
 		path := filepath.Join(work, name)
-		if err := os.MkdirAll(filepath.Dir(path), e2eFolderMode); err != nil {
+		if err := mkdirAllAt(filepath.Dir(path), e2eFolderMode); err != nil {
 			return err
 		}
 
@@ -687,7 +687,7 @@ func writeE2EFile(path string, file e2eFile) error {
 		return exectest.Write(path, file.text)
 	}
 
-	return os.WriteFile(path, []byte(file.text), e2eFileMode)
+	return writeFileAt(path, []byte(file.text), e2eFileMode)
 }
 
 // e2eSetup writes the config folder and the fake claude into the work folder of a script.
@@ -725,7 +725,7 @@ func e2eSetup(env *testscript.Env) error {
 	}
 
 	tree := filepath.Join(work, "tree")
-	if err := os.MkdirAll(tree, e2eFolderMode); err != nil {
+	if err := mkdirAllAt(tree, e2eFolderMode); err != nil {
 		return err
 	}
 
@@ -833,7 +833,7 @@ func TestE2ECommands_CountsTheCallsOfTheSameWordsAcrossHosts(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\nsh m.sh => clean\n"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\nsh m.sh => clean\n"), e2eFileMode))
 
 	first, err := e2eCommandCall(t, dir, "build", "mutation", "sh", "m.sh")
 	require.NoError(t, err)
@@ -848,7 +848,7 @@ func TestE2ECommands_AKeyThatIsAPrefixMatchesNothing(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\ngit => silent\n"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte("sh m.sh => silent\ngit => silent\n"), e2eFileMode))
 
 	longer, err := e2eCommandCall(t, dir, "", "", "sh", "m.sh", "origin/integration")
 	require.NoError(t, err)
@@ -871,7 +871,7 @@ func TestE2ECommands_RefusesAMutationsLineThatIsNotAnAnswer(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "mutations"), []byte(test.text), e2eFileMode))
+			require.NoError(t, writeFileAt(filepath.Join(dir, "mutations"), []byte(test.text), e2eFileMode))
 
 			_, err := e2eCommandCall(t, dir, "", "", "git", "status")
 

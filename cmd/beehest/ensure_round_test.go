@@ -47,7 +47,7 @@ func commitOn(t *testing.T, origin, branch string) string {
 		runGit(t, origin, "checkout", "-q", branch)
 	}
 
-	require.NoError(t, os.WriteFile(filepath.Join(origin, "TIP"), []byte(branch+t.Name()+gitOut(t, origin, "rev-parse", "HEAD")), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(origin, "TIP"), []byte(branch+t.Name()+gitOut(t, origin, "rev-parse", "HEAD")), 0o600))
 	runGit(t, origin, "add", "TIP")
 	runGit(t, origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "tip of "+branch)
 
@@ -149,8 +149,8 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "TIP"), []byte("changed"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "TIP"), []byte("changed"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	tip := commitOn(t, rig.origin, "integration/r1")
 
 	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
@@ -180,7 +180,7 @@ func TestWorktrees_EnsureWithNoStartMovesASecondKeptRoundWorktreeToTheNextAbsent
 	for range 2 {
 		dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+		require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	}
 
 	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
@@ -212,7 +212,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithCommitsOnNoRemote
 
 			for i := range test.commits {
 				file := "work-" + strconv.Itoa(i) + ".txt"
-				require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte("work"), 0o600))
+				require.NoError(t, writeFileAt(filepath.Join(dir, file), []byte("work"), 0o600))
 				runGit(t, dir, "add", file)
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work "+strconv.Itoa(i))
 			}
@@ -255,7 +255,7 @@ func TestWorktrees_EnsureWithNoStartKeepsOnlyTheWorkOfTheItemAfterAForcePushOfIt
 			require.Equal(t, old, gitOut(t, dir, "rev-parse", "HEAD"))
 
 			if local {
-				require.NoError(t, os.WriteFile(filepath.Join(dir, "work.txt"), []byte("work"), 0o600))
+				require.NoError(t, writeFileAt(filepath.Join(dir, "work.txt"), []byte("work"), 0o600))
 				runGit(t, dir, "add", "work.txt")
 				runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local work")
 			}
@@ -287,7 +287,7 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeThatGitCannotMoveAndLeavesItWh
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	runGit(t, laneOf(rig.clone(), roundItem), "worktree", "lock", dir)
 	commitOn(t, rig.origin, "integration/r1")
 
@@ -308,7 +308,7 @@ func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *t
 	rig := newRoundRig(t)
 	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 
 	rig.trees.disk = lowDisk(t)
 
@@ -342,7 +342,7 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadO
 			rig := newRoundRig(t)
 			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
+			require.NoError(t, writeFileAt(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 
 			base, err := os.OpenRoot(filepath.Dir(rig.trees.root))
 			require.NoError(t, err)

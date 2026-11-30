@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -227,7 +226,7 @@ func TestLaneStart_AResumeThatFindsItsPlainFolderReadsNoDisk(t *testing.T) {
 	t.Parallel()
 
 	trees := worktrees{root: t.TempDir(), projects: floorProjects(), disk: lowDisk(t)}
-	require.NoError(t, os.MkdirAll(filepath.Join(trees.root, "plain", "1"), folderMode))
+	require.NoError(t, mkdirAllAt(filepath.Join(trees.root, "plain", "1"), folderMode))
 
 	dir, err := trees.Ensure(t.Context(), "plain", "1", "", "")
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -44,7 +43,7 @@ func TestAgents_TheRealRunnerStartsARunnerWithNoConfigFolderWhenTheDefaultFolder
 	t.Parallel()
 
 	r := defaultFolderRig(t)
-	require.NoError(t, os.Mkdir(filepath.Join(r.home, ".claude"), 0o700))
+	require.NoError(t, mkdirAt(filepath.Join(r.home, ".claude"), 0o700))
 
 	req := request()
 	req.Resume = ""

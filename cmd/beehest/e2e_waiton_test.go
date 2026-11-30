@@ -29,10 +29,10 @@ func runsOf(t *testing.T, pids ...int) string {
 
 	tmp := t.TempDir()
 	folder := e2eRunsFolder(tmp)
-	require.NoError(t, os.MkdirAll(folder, e2eFolderMode))
+	require.NoError(t, mkdirAllAt(folder, e2eFolderMode))
 
 	for _, pid := range pids {
-		require.NoError(t, os.WriteFile(filepath.Join(folder, strconv.Itoa(pid)), nil, e2eFileMode))
+		require.NoError(t, writeFileAt(filepath.Join(folder, strconv.Itoa(pid)), nil, e2eFileMode))
 	}
 
 	return folder
@@ -73,7 +73,7 @@ func recordsOnce(t *testing.T, folder string, reads *int) func() bool {
 		*reads++
 
 		if *reads == 1 {
-			require.NoError(t, os.WriteFile(filepath.Join(folder, strconv.Itoa(endedPid(t))), nil, e2eFileMode))
+			require.NoError(t, writeFileAt(filepath.Join(folder, strconv.Itoa(endedPid(t))), nil, e2eFileMode))
 		}
 
 		return false
@@ -160,7 +160,7 @@ func TestRunsEndedSince_NeedsANewRecordAndNoLiveProcess(t *testing.T) {
 	assert.False(t, runsEndedSince(runsOf(t, ended, os.Getpid()), none), "an ended process beside a live one")
 
 	folder := runsOf(t, ended)
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "not-a-pid"), nil, e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(folder, "not-a-pid"), nil, e2eFileMode))
 	assert.False(t, runsEndedSince(folder, none), "a record that is no pid")
 }
 
@@ -188,7 +188,7 @@ func TestRecordRun_RefusesAFolderItCannotMake(t *testing.T) {
 	t.Parallel()
 
 	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(file, nil, e2eFileMode))
+	require.NoError(t, writeFileAt(file, nil, e2eFileMode))
 
 	require.Error(t, recordRun(file, []string{"run"}))
 }
@@ -198,23 +198,23 @@ func TestMergePR_EndsItsBarrierWithItsOwnContext(t *testing.T) {
 
 	root := t.TempDir()
 	remote, work, dir := filepath.Join(root, "remote.git"), filepath.Join(root, "work"), filepath.Join(root, "forge")
-	require.NoError(t, os.MkdirAll(work, e2eFolderMode))
-	require.NoError(t, os.MkdirAll(dir, e2eFolderMode))
+	require.NoError(t, mkdirAllAt(work, e2eFolderMode))
+	require.NoError(t, mkdirAllAt(dir, e2eFolderMode))
 
 	hostGit(t, root, "init", "-q", "--bare", "-b", "main", remote)
 	hostGit(t, work, "init", "-q", "-b", "main")
-	require.NoError(t, os.WriteFile(filepath.Join(work, "a.txt"), []byte("a"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(work, "a.txt"), []byte("a"), e2eFileMode))
 	hostGit(t, work, "add", "a.txt")
 	hostGit(t, work, "commit", "-q", "-m", "base")
 	hostGit(t, work, "push", "-q", remote, "main")
 	hostGit(t, work, "checkout", "-q", "-b", "feature")
-	require.NoError(t, os.WriteFile(filepath.Join(work, "b.txt"), []byte("b"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(work, "b.txt"), []byte("b"), e2eFileMode))
 	hostGit(t, work, "add", "b.txt")
 	hostGit(t, work, "commit", "-q", "-m", "feature")
 	hostGit(t, work, "push", "-q", remote, "feature")
 
 	// The barrier names a task that never ends, so only the context of the merge can end the wait before the bound of 30 seconds.
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
 
 	ctx, cancel := context.WithTimeout(t.Context(), swarmBarrierBound/6)
 	defer cancel()
@@ -253,7 +253,7 @@ func TestPauseAfterMerge_ReturnsWhenTheTaskHasEnded(t *testing.T) {
 	t.Parallel()
 
 	forge := barrierForge(t)
-	require.NoError(t, os.WriteFile(filepath.Join(forge.dir, "..", "ended-c"), nil, e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(forge.dir, "..", "ended-c"), nil, e2eFileMode))
 
 	require.NoError(t, forge.pauseAfterMerge(context.Background(), time.Minute))
 }
@@ -271,8 +271,8 @@ func barrierForge(t *testing.T) swarmForgeAt {
 	t.Helper()
 
 	dir := filepath.Join(t.TempDir(), "forge")
-	require.NoError(t, os.MkdirAll(dir, e2eFolderMode))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
+	require.NoError(t, mkdirAllAt(dir, e2eFolderMode))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "pause-after-merge"), []byte("c\n"), e2eFileMode))
 
 	return swarmForgeAt{dir: dir}
 }
@@ -283,12 +283,12 @@ func pushedForge(t *testing.T) swarmForgeAt {
 
 	root := t.TempDir()
 	remote, work, dir := filepath.Join(root, "remote.git"), filepath.Join(root, "work"), filepath.Join(root, "forge")
-	require.NoError(t, os.MkdirAll(work, e2eFolderMode))
-	require.NoError(t, os.MkdirAll(dir, e2eFolderMode))
+	require.NoError(t, mkdirAllAt(work, e2eFolderMode))
+	require.NoError(t, mkdirAllAt(dir, e2eFolderMode))
 
 	hostGit(t, root, "init", "-q", "--bare", "-b", "main", remote)
 	hostGit(t, work, "init", "-q", "-b", "main")
-	require.NoError(t, os.WriteFile(filepath.Join(work, "a.txt"), []byte("a"), e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(work, "a.txt"), []byte("a"), e2eFileMode))
 	hostGit(t, work, "add", "a.txt")
 	hostGit(t, work, "commit", "-q", "-m", "base")
 	hostGit(t, work, "push", "-q", remote, "main")
@@ -322,7 +322,7 @@ func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
 	t.Parallel()
 
 	forge := pushedForge(t)
-	require.NoError(t, os.WriteFile(filepath.Join(forge.dir, "open-on-create"), nil, e2eFileMode))
+	require.NoError(t, writeFileAt(filepath.Join(forge.dir, "open-on-create"), nil, e2eFileMode))
 
 	branches, err := forge.branches(t.Context())
 	require.NoError(t, err)

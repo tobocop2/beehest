@@ -117,7 +117,7 @@ var hostileConfigs = map[string]hostileConfig{
 
 			// The file sits in the git folder of the clone, where an agent can write and the copy of the head can read.
 			included := filepath.Join(filepath.Dir(rig.cloneConfig(t)), "included")
-			require.NoError(t, os.WriteFile(included, []byte("[remote \"origin\"]\n\tpushurl = "+decoy+"\n"), 0o600))
+			require.NoError(t, writeFileAt(included, []byte("[remote \"origin\"]\n\tpushurl = "+decoy+"\n"), 0o600))
 			rig.plant(t, "include.path", included)
 		},
 		took: decoyHasTheBranch,

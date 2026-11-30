@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -36,7 +35,7 @@ func makeGate(t *testing.T, command string) (string, int) {
 	require.NotEmpty(t, box.developer, "xcrun finds make, so xcode-select names the developer folder")
 
 	dir := repoWithCommit(t)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "Makefile"), []byte("check:\n\t@echo make-ran\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "Makefile"), []byte("check:\n\t@echo make-ran\n"), 0o600))
 	runGit(t, dir, "add", "Makefile")
 	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "make")
 

@@ -69,7 +69,7 @@ func (f swarmForgeAt) PlaceCard(_ context.Context, _ model.Card) error {
 	swarmLock.Lock()
 	defer swarmLock.Unlock()
 
-	log, err := os.OpenFile(f.path("board-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
+	log, err := openFileAt(f.path("board-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, e2eFileMode)
 	if err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 	work := ts.Getenv("WORK")
 	keys := filepath.Join(work, "keys")
 
-	if err := os.MkdirAll(keys, e2eFolderMode); err != nil {
+	if err := mkdirAllAt(keys, e2eFolderMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 
@@ -61,11 +61,11 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 	}
 
 	desk := filepath.Join(work, "home", ".approval")
-	if err := os.MkdirAll(desk, e2eFolderMode); err != nil {
+	if err := mkdirAllAt(desk, e2eFolderMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 
-	if err := os.WriteFile(filepath.Join(desk, "allowed_signers"), []byte(signers.String()), e2eFileMode); err != nil {
+	if err := writeFileAt(filepath.Join(desk, "allowed_signers"), []byte(signers.String()), e2eFileMode); err != nil {
 		ts.Fatalf("approvalskeys: %v", err)
 	}
 }

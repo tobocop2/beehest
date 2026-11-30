@@ -219,12 +219,12 @@ func sandboxHome(ts *testscript.TestScript) {
 	home, login := filepath.Join(work, "home"), filepath.Join(work, "login")
 
 	for _, folder := range []string{home, login} {
-		if err := os.MkdirAll(folder, e2eFolderMode); err != nil {
+		if err := mkdirAllAt(folder, e2eFolderMode); err != nil {
 			ts.Fatalf("sandbox home: %v", err)
 		}
 	}
 
-	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), e2eFileMode); err != nil {
+	if err := writeFileAt(filepath.Join(home, ".gitconfig"), []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), e2eFileMode); err != nil {
 		ts.Fatalf("sandbox home: %v", err)
 	}
 

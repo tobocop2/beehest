@@ -29,7 +29,7 @@ func TestSandboxPlan_AnAllowWriteLinkToAMissingTargetInsideAClosedPathIsRefused(
 	t.Parallel()
 
 	r := newSandboxRig(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(r.work, ".git", "hooks"), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Join(r.work, ".git", "hooks"), 0o700))
 	require.NoError(t, os.Symlink(filepath.Join(r.work, ".git", "hooks", "pre-commit"), filepath.Join(r.work, "abs")))
 	require.NoError(t, os.Symlink(filepath.Join(".husky", "pre-push"), filepath.Join(r.work, "rel")))
 

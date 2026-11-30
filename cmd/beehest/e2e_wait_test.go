@@ -125,11 +125,11 @@ func recordRun(tmp string, args []string) error {
 	}
 
 	folder := e2eRunsFolder(tmp)
-	if err := os.MkdirAll(folder, e2eFolderMode); err != nil {
+	if err := mkdirAllAt(folder, e2eFolderMode); err != nil {
 		return err
 	}
 
-	return os.WriteFile(filepath.Join(folder, strconv.Itoa(os.Getpid())), nil, e2eFileMode)
+	return writeFileAt(filepath.Join(folder, strconv.Itoa(os.Getpid())), nil, e2eFileMode)
 }
 
 // runRecords reads the records of the folder. It returns the names of the records whose process is gone, and whether a process of a record is left.

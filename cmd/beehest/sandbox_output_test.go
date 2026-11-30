@@ -209,7 +209,7 @@ func TestSandboxPlan_AWorkFolderWhosePathHoldsAGlobCharacterStopsAStepThatMayEdi
 	for _, folder := range []string{"w*b", "w?b", "w[ab]", `w\b`} {
 		r := newSandboxRig(t)
 		work := filepath.Join(filepath.Dir(r.work), folder)
-		require.NoError(t, os.MkdirAll(work, 0o700))
+		require.NoError(t, mkdirAllAt(work, 0o700))
 		runGit(t, work, "init", "-q")
 		commitIn(t, work, "start")
 		r.f.agents.trees = treeAt(work)
@@ -252,7 +252,7 @@ func TestAgents_ARefusedEditThatADenyRuleOfTheSandboxCoversIsMarkedClosed(t *tes
 	r.f.agents.adapter = func(model.Agent) agent.Adapter { return claude.New(nil) }
 	r.f.agents.run = agent.Runner{}.Run
 	r.f.agents.env = map[string]string{"PATH": bin + ":/bin:/usr/bin"}
-	require.NoError(t, os.Mkdir(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, mkdirAt(filepath.Join(r.home, "login"), 0o700))
 
 	req := request()
 	req.Sandbox, req.Resume = &model.Sandbox{}, ""
@@ -345,7 +345,7 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 		for _, name := range []string{"settings.json", "writes.log"} {
 			data, err := os.ReadFile(filepath.Join(spec.Dir, name)) //nolint:gosec // a file of the fake agent in the folder of the test
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(kept, name), data, 0o600)) //nolint:gosec // G703: the path is in the temporary folder of this test
+			require.NoError(t, writeFileAt(filepath.Join(kept, name), data, 0o600))
 		}
 
 		return result
@@ -353,12 +353,12 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 	r.f.agents.env = map[string]string{"PATH": bin + ":/bin:/usr/bin"}
 
 	outputs := filepath.Join(r.home, "state", "outputs")
-	require.NoError(t, os.MkdirAll(outputs, 0o700))
-	require.NoError(t, os.Mkdir(filepath.Join(r.home, "login"), 0o700))
+	require.NoError(t, mkdirAllAt(outputs, 0o700))
+	require.NoError(t, mkdirAt(filepath.Join(r.home, "login"), 0o700))
 
 	file, sibling := filepath.Join(outputs, "1.agent_3Async-review-1_231", "output.json"), filepath.Join(outputs, "1.agent_3Aimplement_231", "output.json")
-	require.NoError(t, os.Mkdir(filepath.Dir(file), 0o700))
-	require.NoError(t, os.Mkdir(filepath.Dir(sibling), 0o700))
+	require.NoError(t, mkdirAt(filepath.Dir(file), 0o700))
+	require.NoError(t, mkdirAt(filepath.Dir(sibling), 0o700))
 	req := outputRequest(file)
 	req.Prompt = "write=" + file + "\nsibling=" + sibling + "\n"
 

@@ -22,7 +22,7 @@ func TestLddLibraries_GivesTheFileOfEachLibraryWithItsLinksResolvedAndTheCache(t
 	lib, linker, cache := filepath.Join(dir, "libz.so.1.3"), filepath.Join(dir, "ld.so"), filepath.Join(dir, "ld.so.cache")
 
 	for _, path := range []string{lib, linker, cache} {
-		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		require.NoError(t, writeFileAt(path, nil, 0o600))
 	}
 
 	require.NoError(t, os.Symlink(lib, filepath.Join(dir, "libz.so.1")))
@@ -57,7 +57,7 @@ func TestGitLibraries_AStaticGitReadsNoLibraryAndAFileThatIsNoProgramIsAnError(t
 
 	dir := t.TempDir()
 	source, static := filepath.Join(dir, "main.go"), filepath.Join(dir, "static")
-	require.NoError(t, os.WriteFile(source, []byte("package main\n\nfunc main() {}\n"), 0o600))
+	require.NoError(t, writeFileAt(source, []byte("package main\n\nfunc main() {}\n"), 0o600))
 
 	// A program that links no C code is static whatever CGO_ENABLED says.
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", static, source) //nolint:gosec // the paths are the temporary folder of the test
@@ -87,7 +87,7 @@ func TestLddLibraries_ACacheThatCannotBeStatedIsAnError(t *testing.T) {
 	t.Parallel()
 
 	file := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	require.NoError(t, writeFileAt(file, nil, 0o600))
 
 	_, err := lddLibraries("", filepath.Join(file, "ld.so.cache"))
 	assert.ErrorContains(t, err, "read the cache of the linker")

@@ -28,7 +28,7 @@ func TestDisposableTree_DoesNotRunThePostCheckoutHookOfTheRepository(t *testing.
 	dir := repoWithCommit(t)
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
-	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Dir(hook), 0o700))
 	require.NoError(t, exectest.Write(hook, "#!/bin/sh\ntouch '"+marker+"'\n"))
 
 	copied, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, cloneLock{repos: t.TempDir()}.of("p")))
@@ -92,7 +92,7 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest
 	state := t.TempDir()
 	repos := filepath.Join(state, "repos")
 	dir := filepath.Join(repos, "p")
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Join(dir, ".git"), 0o700))
 
 	paths := map[string]func() model.CommandResult{
 		"gitIn": func() model.CommandResult {
@@ -109,9 +109,9 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest
 	}
 
 	for name, run := range paths {
-		require.NoError(t, os.WriteFile(log, nil, 0o600))
+		require.NoError(t, writeFileAt(log, nil, 0o600))
 		assert.NoError(t, run().SetupErr, name)
-		data, err := os.ReadFile(log) //nolint:gosec // a file of the test
+		data, err := os.ReadFile(log)
 		require.NoError(t, err, name)
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
@@ -152,7 +152,7 @@ func TestGitIn_ReturnsWhenAChildOfGitKeepsTheOutputOpen(t *testing.T) {
 func childPid(t *testing.T, pidFile string) int {
 	t.Helper()
 
-	text, err := os.ReadFile(pidFile) //nolint:gosec // a file of the test
+	text, err := os.ReadFile(pidFile)
 	require.NoError(t, err)
 
 	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))

@@ -112,7 +112,7 @@ var fetchHostiles = map[string]fetchHostile{
 			t.Helper()
 
 			included := filepath.Join(filepath.Dir(rig.cloneConfig(t)), "included")
-			require.NoError(t, os.WriteFile(included, []byte("[url \""+rig.decoy+"\"]\n\tinsteadOf = "+rig.remote+"\n"), 0o600))
+			require.NoError(t, writeFileAt(included, []byte("[url \""+rig.decoy+"\"]\n\tinsteadOf = "+rig.remote+"\n"), 0o600))
 			rig.plant(t, "include.path", included)
 		},
 		steers: true,

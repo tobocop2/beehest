@@ -187,7 +187,7 @@ func TestRun_ASkillFolderThatIsItselfALinkIsCopied(t *testing.T) {
 	r := newSandboxRig(t)
 	source := filepath.Join(r.home, "shared", "review")
 	r.touch(t, filepath.Join(source, "SKILL.md"))
-	require.NoError(t, os.MkdirAll(filepath.Join(r.home, "login", "skills"), 0o700))
+	require.NoError(t, mkdirAllAt(filepath.Join(r.home, "login", "skills"), 0o700))
 	require.NoError(t, os.Symlink(source, filepath.Join(r.home, "login", "skills", "review")))
 
 	req := request()

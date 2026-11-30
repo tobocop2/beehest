@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,7 +16,7 @@ func TestCheckGateList_TheBinaryReadsAGitHubActionsFile(t *testing.T) {
 	t.Parallel()
 
 	file := filepath.Join(t.TempDir(), "ci.yaml")
-	require.NoError(t, os.WriteFile(file, []byte("permissions: read-all\njobs:\n  ship:\n    steps:\n      - name: Test\n        run: make test\n"), 0o600))
+	require.NoError(t, writeFileAt(file, []byte("permissions: read-all\njobs:\n  ship:\n    steps:\n      - name: Test\n        run: make test\n"), 0o600))
 
 	var out, errOut bytes.Buffer
 

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -209,7 +208,7 @@ func TestWorktrees_EnsureStopsWaitingForTheCloneLockWhenTheContextEnds(t *testin
 	t.Parallel()
 
 	trees, git, _ := ensureFixture(t)
-	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
+	require.NoError(t, mkdirAllAt(trees.repos, 0o700))
 
 	held := lockfile.Open(filepath.Join(trees.repos, "p.lock"))
 	taken, err := held.TryLock()

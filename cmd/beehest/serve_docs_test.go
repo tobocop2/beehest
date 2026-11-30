@@ -45,9 +45,9 @@ func TestServeDocs_TheReviewPollKeyAndTheValueOfTheSentenceLoad(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "projects"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "runners.star"), []byte("agents(review_poll_minutes = 60)\nrunner(name = \"a\", agent = \"claude\")\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "p.star"), []byte("project(repo = \"o/n\", tracker = \"github\", forge = \"github\", claims = \"beads\", beads = beads(prefix = \"p\"), base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"), 0o600))
+	require.NoError(t, mkdirAllAt(filepath.Join(dir, "projects"), 0o700))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "runners.star"), []byte("agents(review_poll_minutes = 60)\nrunner(name = \"a\", agent = \"claude\")\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "projects", "p.star"), []byte("project(repo = \"o/n\", tracker = \"github\", forge = \"github\", claims = \"beads\", beads = beads(prefix = \"p\"), base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"), 0o600))
 
 	cfg, problems := config.LoadFolder(dir, map[string]string{}, newAdapters(nil, nil, nil).registry())
 

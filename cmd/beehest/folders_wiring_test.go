@@ -32,10 +32,10 @@ func engineDeps(t *testing.T) flow.Deps {
 func leftover(t *testing.T, root string) string {
 	t.Helper()
 
-	require.NoError(t, makeFolderErr(root, false))
+	require.NoError(t, mkdirAllAt(root, 0o700))
 
 	path := filepath.Join(root, fstree.Name(os.Getpid(), fstree.Attempts-1))
-	require.NoError(t, makeFolderErr(path, true))
+	require.NoError(t, mkdirAt(path, 0o700))
 
 	return path
 }

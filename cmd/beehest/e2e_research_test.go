@@ -55,7 +55,7 @@ func cmdServe(ts *testscript.TestScript, _ bool, args []string) {
 	}))
 	ts.Defer(server.Close)
 
-	if err := os.WriteFile(filepath.Join(ts.Getenv("WORK"), serverFile), []byte(server.URL), e2eFileMode); err != nil {
+	if err := writeFileAt(filepath.Join(ts.Getenv("WORK"), serverFile), []byte(server.URL), e2eFileMode); err != nil {
 		ts.Fatalf("serve: %v", err)
 	}
 }

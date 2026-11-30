@@ -38,7 +38,7 @@ func envCalls(t *testing.T, log string) []string {
 func TestFetchHead_EveryGitCallOfTheCopyHasTheFileTransportOnlyAndNoPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	log := envGit(t)
 	root := filepath.Join(t.TempDir(), "push")
-	require.NoError(t, os.Mkdir(root, 0o700))
+	require.NoError(t, mkdirAt(root, 0o700))
 	dir := filepath.Join(root, "p.git")
 
 	require.NoError(t, fetchHead(t.Context(), root, dir, "/clone", "/program", "fix-7", "abc"))

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -130,7 +129,7 @@ func certificateFile(t *testing.T, instance *httptest.Server) string {
 
 	file := filepath.Join(t.TempDir(), "instance.pem")
 	text := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: instance.Certificate().Raw})
-	require.NoError(t, os.WriteFile(file, text, 0o600))
+	require.NoError(t, writeFileAt(file, text, 0o600))
 
 	return file
 }

@@ -71,21 +71,21 @@ func cmdMaintInit(ts *testscript.TestScript, _ bool, args []string) {
 
 	for name, repo := range maintRepos {
 		seed := filepath.Join(work, "seed", name)
-		if err := os.MkdirAll(seed, e2eFolderMode); err != nil {
+		if err := mkdirAllAt(seed, e2eFolderMode); err != nil {
 			ts.Fatalf("maintinit: %v", err)
 		}
 
-		if err := os.WriteFile(filepath.Join(seed, repo.file), []byte(repo.text), e2eFileMode); err != nil {
+		if err := writeFileAt(filepath.Join(seed, repo.file), []byte(repo.text), e2eFileMode); err != nil {
 			ts.Fatalf("maintinit: %v", err)
 		}
 
 		// A repository of the example ignores the folder of the test report: an untracked report makes the tree unclean, and the gate refuses it.
-		if err := os.WriteFile(filepath.Join(seed, ".gitignore"), []byte("reports/\n"), e2eFileMode); err != nil {
+		if err := writeFileAt(filepath.Join(seed, ".gitignore"), []byte("reports/\n"), e2eFileMode); err != nil {
 			ts.Fatalf("maintinit: %v", err)
 		}
 
 		remote := filepath.Join(work, "remotes", "acme", name)
-		if err := os.MkdirAll(filepath.Dir(remote), e2eFolderMode); err != nil {
+		if err := mkdirAllAt(filepath.Dir(remote), e2eFolderMode); err != nil {
 			ts.Fatalf("maintinit: %v", err)
 		}
 
@@ -116,7 +116,7 @@ func writeGitWrapper(ts *testscript.TestScript, fake string, rewrites []string) 
 		ts.Fatalf("maintinit: %v", err)
 	}
 
-	if err := os.MkdirAll(fake, e2eFolderMode); err != nil {
+	if err := mkdirAllAt(fake, e2eFolderMode); err != nil {
 		ts.Fatalf("maintinit: %v", err)
 	}
 

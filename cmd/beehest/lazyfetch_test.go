@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -50,7 +49,7 @@ func newPromisorRig(t *testing.T, kind func(t *testing.T, rig pushRig, promisor,
 
 	promisor := filepath.Join(t.TempDir(), "promisor")
 	runGit(t, rig.tree, "init", "-q", "-b", "main", promisor)
-	require.NoError(t, os.WriteFile(filepath.Join(promisor, "only"), []byte(t.Name()), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(promisor, "only"), []byte(t.Name()), 0o600))
 	runGit(t, promisor, "add", "only")
 	runGit(t, promisor, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "only the promisor holds this")
 	commit := gitOut(t, promisor, "rev-parse", "HEAD")

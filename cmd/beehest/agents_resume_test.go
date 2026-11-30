@@ -83,7 +83,7 @@ func TestAgents_ALostStepWithATranscriptResumesTheSession(t *testing.T) {
 	t.Parallel()
 
 	f, req := lostFixture(t, resumeAdapter{})
-	require.NoError(t, os.WriteFile(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
 
 	var named []string
 
@@ -102,7 +102,7 @@ func TestAgents_TheSavedSessionWinsOverTheResumeKeyword(t *testing.T) {
 	t.Parallel()
 
 	f, req := lostFixture(t, resumeAdapter{})
-	require.NoError(t, os.WriteFile(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
 
 	req.Resume = "old"
 
@@ -130,7 +130,7 @@ func TestAgents_ALostStepOnACLIWithNoResumeOptionRunsFreshWithTheNote(t *testing
 
 	f, req := lostFixture(t, noResumeAdapter{})
 	// The transcript exists, but the CLI has no option to resume it.
-	require.NoError(t, os.WriteFile(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(f.agents.runners[0].ConfigDir, "s-lost.jsonl"), []byte("{}\n"), 0o600))
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -159,8 +159,8 @@ func TestAgents_ALostStepOfARunnerWithNoConfigFolderResumesFromTheTranscriptInTh
 	f.agents.runners[0].ConfigDir = ""
 
 	transcript := filepath.Join(home, ".cfg", "s-lost.jsonl")
-	require.NoError(t, os.MkdirAll(filepath.Dir(transcript), 0o700))
-	require.NoError(t, os.WriteFile(transcript, []byte("{}\n"), 0o600))
+	require.NoError(t, mkdirAllAt(filepath.Dir(transcript), 0o700))
+	require.NoError(t, writeFileAt(transcript, []byte("{}\n"), 0o600))
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -179,8 +179,8 @@ func TestAgents_ARunnerWithAConfigFolderIgnoresTheDefaultFolderForTheTranscript(
 
 	// Only the default folder holds the transcript: the config folder of the runner wins, so the session does not resume.
 	transcript := filepath.Join(home, ".cfg", "s-lost.jsonl")
-	require.NoError(t, os.MkdirAll(filepath.Dir(transcript), 0o700))
-	require.NoError(t, os.WriteFile(transcript, []byte("{}\n"), 0o600))
+	require.NoError(t, mkdirAllAt(filepath.Dir(transcript), 0o700))
+	require.NoError(t, writeFileAt(transcript, []byte("{}\n"), 0o600))
 
 	got, err := f.agents.Run(t.Context(), req)
 

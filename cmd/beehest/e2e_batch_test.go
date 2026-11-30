@@ -253,7 +253,7 @@ func (f fileForge) MergePR(ctx context.Context, pr int, sha string) error {
 		return err
 	}
 
-	if err := os.WriteFile(f.path("merged-"+strconv.Itoa(pr)), []byte(time.Now().UTC().Format(time.RFC3339)), e2eFileMode); err != nil {
+	if err := writeFileAt(f.path("merged-"+strconv.Itoa(pr)), []byte(time.Now().UTC().Format(time.RFC3339)), e2eFileMode); err != nil {
 		return err
 	}
 
@@ -268,7 +268,7 @@ func (f fileForge) MergePR(ctx context.Context, pr int, sha string) error {
 
 // logCall adds a line to the log of the calls that the forge got.
 func (f fileForge) logCall(format string, args ...any) error {
-	log, err := os.OpenFile(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
+	log, err := openFileAt(f.path("calls.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return err
 	}
@@ -294,7 +294,7 @@ func (f fileForge) SetDraft(_ context.Context, pr int, draft bool) error {
 	}
 
 	if draft {
-		return os.WriteFile(f.path("draft-"+strconv.Itoa(pr)), nil, e2eFileMode)
+		return writeFileAt(f.path("draft-"+strconv.Itoa(pr)), nil, e2eFileMode)
 	}
 
 	return os.Remove(f.path("draft-" + strconv.Itoa(pr)))
@@ -316,7 +316,7 @@ func (f fileForge) crashAfter() {
 		return
 	}
 
-	if err := os.WriteFile(f.path(e2eCrashed), nil, e2eFileMode); err != nil {
+	if err := writeFileAt(f.path(e2eCrashed), nil, e2eFileMode); err != nil {
 		return
 	}
 
@@ -376,7 +376,7 @@ func cmdBatchSetup(ts *testscript.TestScript, _ bool, _ []string) {
 		file := "f" + strconv.Itoa(i) + ".txt"
 
 		run("checkout", "-q", "-b", name, "main")
-		ts.Check(os.WriteFile(filepath.Join(work, "tree", file), []byte(name+"\n"), e2eFileMode))
+		ts.Check(writeFileAt(filepath.Join(work, "tree", file), []byte(name+"\n"), e2eFileMode))
 		run("add", file)
 		run("commit", "-q", "-m", "add "+file)
 		head := run("rev-parse", "HEAD")
@@ -386,7 +386,7 @@ func cmdBatchSetup(ts *testscript.TestScript, _ bool, _ []string) {
 		run("checkout", "-q", "main")
 	}
 
-	ts.Check(os.MkdirAll(filepath.Join(work, e2eForgeFolder), e2eFolderMode))
-	ts.Check(os.WriteFile(filepath.Join(work, "flow", "handoff.star"), []byte(fmt.Sprintf(handStar, first)), e2eFileMode))
-	ts.Check(os.WriteFile(filepath.Join(work, "flow", "batch.star"), []byte(fmt.Sprintf(batchStar, filepath.Join(work, e2eForgeFolder, "gate.log"), members.String())), e2eFileMode))
+	ts.Check(mkdirAllAt(filepath.Join(work, e2eForgeFolder), e2eFolderMode))
+	ts.Check(writeFileAt(filepath.Join(work, "flow", "handoff.star"), []byte(fmt.Sprintf(handStar, first)), e2eFileMode))
+	ts.Check(writeFileAt(filepath.Join(work, "flow", "batch.star"), []byte(fmt.Sprintf(batchStar, filepath.Join(work, e2eForgeFolder, "gate.log"), members.String())), e2eFileMode))
 }

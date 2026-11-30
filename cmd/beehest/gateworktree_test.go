@@ -26,7 +26,7 @@ func repoWithCommit(t *testing.T) string {
 
 	// git reports real paths, and on macOS the temp folder sits behind a link.
 	dir := evaluated(t, t.TempDir())
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "README"), []byte("hi\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(dir, "README"), []byte("hi\n"), 0o600))
 	runGit(t, dir, "init", "-q", "-b", "main")
 	runGit(t, dir, "add", "README")
 	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "start")
@@ -150,7 +150,7 @@ func TestGateSandbox_AGitThatCannotNameTheRecordOfTheWorktreeRunsNoCommand(t *te
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+config.ProcessEnv()["PATH"])
 
 	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o700))
+	require.NoError(t, mkdirAt(filepath.Join(dir, ".git"), 0o700))
 
 	out, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(dir).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 

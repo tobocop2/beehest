@@ -44,9 +44,9 @@ func writerHome(t *testing.T) (config.Config, flow.Options) {
 
 	home := evaluated(t, t.TempDir())
 	folder := filepath.Join(home, ".config", "beehest", "credentials")
-	require.NoError(t, os.MkdirAll(folder, 0o700))
+	require.NoError(t, mkdirAllAt(folder, 0o700))
 	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "writer.token"), []byte(writerToken+"\n"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(folder, "writer.token"), []byte(writerToken+"\n"), 0o600))
 
 	// The project has no forge to ask whether the token can change CI, so the owner states it.
 	project := model.Project{Name: "p", Repo: "o/r", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "~/.config/beehest/credentials/writer.token", CILocked: true}}}
@@ -73,7 +73,7 @@ func TestWritersStart_ReadsTheWriterTokenOnceAndMakesAnEmptyGhConfigFolder(t *te
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 
-	require.NoError(t, os.WriteFile(filepath.Join(role.configDir, "hosts.yml"), []byte("x"), 0o600))
+	require.NoError(t, writeFileAt(filepath.Join(role.configDir, "hosts.yml"), []byte("x"), 0o600))
 	require.NoError(t, roles.start(t.Context(), cfg, opts))
 	entries, err = os.ReadDir(role.configDir)
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func TestWritersStart_AStateFolderThatCannotHoldTheConfigFolderStopsTheStart(t *
 
 	cfg, opts := writerHome(t)
 	opts.StateDir = filepath.Join(opts.StateDir, "file")
-	require.NoError(t, os.WriteFile(opts.StateDir, []byte("x"), 0o600))
+	require.NoError(t, writeFileAt(opts.StateDir, []byte("x"), 0o600))
 
 	require.ErrorContains(t, (&writers{}).start(t.Context(), cfg, opts), "project p: make the gh config folder")
 }
@@ -321,7 +321,7 @@ func TestWorktrees_TheCloneOfAProjectWithCredentialsRunsThroughTheWriterRunnerAn
 
 	project := rig.pulls.projects["p"]
 	project.Source = "https://nothing.test/o/r.git" // the reserved .test domain never resolves, so git fails and no network is reached
-	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
+	require.NoError(t, mkdirAllAt(trees.repos, 0o700))
 
 	err := trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
 	require.ErrorContains(t, err, "git clone in "+trees.repos+" exited with code")
