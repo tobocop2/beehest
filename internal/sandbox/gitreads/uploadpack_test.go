@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
 )
 
 // recorded is an enforcer that runs nothing and returns the exit code 3 with runErr.
@@ -108,6 +109,29 @@ func TestChooseEnforcer_RefusesANameThatTheTableOfThisMachineDoesNotHold(t *test
 	_, err := ChooseEnforcer("no-such-enforcer")
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
 	require.ErrorContains(t, err, "no-such-enforcer")
+}
+
+// The empty name asks every enforcer of the order of this machine: it returns one that runs, or an error that holds the reason of each enforcer that cannot.
+func TestChooseEnforcer_TriesEachEnforcerOfTheOrderOfThisMachine(t *testing.T) {
+	t.Parallel()
+
+	got, err := ChooseEnforcer("")
+	if err == nil {
+		require.NotNil(t, got)
+		require.NoError(t, got.Check())
+
+		return
+	}
+
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	require.NotEmpty(t, enforcers.Order())
+
+	table := enforcers.Table()
+	for _, key := range enforcers.Order() {
+		reason := table[key].Check()
+		require.Error(t, reason, key)
+		require.ErrorContains(t, err, reason.Error(), key)
+	}
 }
 
 // unavailable is an enforcer that cannot run here.
