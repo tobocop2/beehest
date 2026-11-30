@@ -331,6 +331,7 @@ func TestPRReview_ABadCallIsRefusedBeforeAnyPost(t *testing.T) {
 		"an empty head":           {"head", `""`, "head must be a full 40-character commit id"},
 		"a head that is not hex":  {"head", `"` + strings.Repeat("z", 40) + `"`, "head must be a full 40-character commit id"},
 		"an unknown event":        {"event", `"dismiss"`, "event is \"dismiss\". Use one of: approve, request_changes, comment"},
+		"an unread bad event":     {"event", `"dismiss".lower()`, "event is \"dismiss\". Use one of: approve, request_changes, comment"},
 		"an empty text":           {"text", `""`, "text must not be empty"},
 		"an empty key":            {"key", `""`, "key must not be empty"},
 		"a negative pull request": {"pr", "-2", "pr_review: pr is -2"},

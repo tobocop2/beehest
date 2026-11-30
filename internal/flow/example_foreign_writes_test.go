@@ -722,13 +722,18 @@ func TestExampleTake_TheForeignReviewIsPostedAtItsHead(t *testing.T) {
 func TestExampleTake_AForeignReviewPostsNoAgentText(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range foreignWriteCases()[:3] {
+	var approved []string
+
+	for i, test := range foreignWriteCases()[:3] {
 		reviews := runForeignWrite(t, test, true).rig.h.forge.reviewed
 
 		assert.Zero(t, foreignHits(reviews, foreignAgentMarker), "%s: no review holds the text of the agents: %q", test.name, reviews)
 		assert.Zero(t, foreignHits(reviews, foreignItemMarker), "%s: no review holds the text of the foreign item: %q", test.name, reviews)
+
+		if i == 1 {
+			approved = reviews
+		}
 	}
 
-	approved := runForeignWrite(t, foreignWriteCases()[1], true).rig.h.forge.reviewed
 	assert.Positive(t, foreignHits(approved, "The plan is in the run record, not here"), "control: the approval posts its review, so an empty list is no pass")
 }

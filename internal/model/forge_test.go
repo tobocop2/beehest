@@ -176,3 +176,9 @@ func TestRequiredContexts_NamesTheGateThenTheReviewAndHandsOutACopy(t *testing.T
 	got[0] = "changed"
 	assert.Equal(t, model.ContextGate, model.RequiredContexts()[0], "a caller that edits the list does not change the next read")
 }
+
+func TestReviewEvents_ListsTheThreeEventsOfAReviewInOrder(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []model.ReviewEvent{"approve", "request_changes", "comment"}, model.ReviewEvents())
+}
