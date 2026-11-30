@@ -9,7 +9,7 @@ subst config/projects/local.star
 
 exec beehestreal item add local ship-one --title 'One' --body-file body.txt
 exec beehestreal run ship-one local --workflow flow/price.star &
-waitstatus 'paused: How many cents\?'
+waitstatus 'paused: How many cents?'
 
 # The status line names the schema of the answer.
 exec beehestreal status
