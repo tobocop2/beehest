@@ -60,31 +60,47 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 }
 
 // RestartRound cancels the open run of the round of the base with its children, an attempt of the round item or a pass, when another build started it, so the caller can run the round item again on this build.
-// A run of this build, a run that ended and no run are left alone. The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
+// It then marks each running pass canceled: the canceled pass, and a pass that next_pass recorded and no run started. A run of this build, a run that ended and no run are left alone.
+// The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) RestartRound(ctx context.Context, base string) error {
-	if _, err := c.OpenRound(ctx, base); err != nil {
+	held, err := ledger.Open(ctx, c.dir)
+	if err != nil {
+		return fmt.Errorf("restart the round of base %s: %w", base, err)
+	}
+
+	return errors.Join(c.restartRound(ctx, held, base), held.Close())
+}
+
+// restartRound checks that the base has an open round, stops the run of the round when another build started it, then marks each running pass canceled.
+func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base string) error {
+	if _, err := held.OpenRound(ctx, base); err != nil {
 		return err
 	}
 
-	return c.stopStranded(ctx, base)
+	stopped, err := c.stopStranded(ctx, base)
+	if err != nil || !stopped {
+		return err
+	}
+
+	return held.EndPasses(ctx, base, ledger.PassState(runRunning), ledger.PassState(runCancelled))
 }
 
-// stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it.
-func (c *Client) stopStranded(ctx context.Context, base string) error {
+// stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.
+func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 	last, err := c.roundRun(base)
 	if errors.Is(err, errNoRun) {
-		return nil
+		return false, nil
 	}
 
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if last.terminal() || last.Status.ApplicationVersion == c.version {
-		return nil
+		return false, nil
 	}
 
-	return c.cancelRun(ctx, model.RoundItem(base), last)
+	return true, c.cancelRun(ctx, model.RoundItem(base), last)
 }
 
 // settleItems stops each open run of the running items of the round and gives each item the end state of its run, in the words of RunState. An item whose run is gone stays running.
@@ -187,4 +203,45 @@ func (c *Client) roundRun(base string) (run, error) {
 	}
 
 	return last, nil
+}
+
+// startPlan is the plan of a start of the item. For a round item it also reads the run of the round as round close and round restart do, so a start joins the open pass of this build.
+func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (attemptPlan, error) {
+	plan, err := planOf(last, found, in, c.version, resumed)
+	if err != nil {
+		return plan, err
+	}
+
+	return c.passPlan(in.Item, plan)
+}
+
+// passPlan joins the open pass of the round when the plan starts a new attempt of a round item. An open pass of another build is refused and names round restart.
+func (c *Client) passPlan(item string, plan attemptPlan) (attemptPlan, error) {
+	base, isRound := model.RoundBase(item)
+	if !isRound || plan.Join != "" {
+		return plan, nil
+	}
+
+	open, isOpen, err := c.openPass(base)
+	if err != nil || !isOpen {
+		return plan, err
+	}
+
+	if open.Status.ApplicationVersion != c.version {
+		return attemptPlan{}, namedVersions(fmt.Errorf("%w: pass %s of round/%s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, base, base), open, c.version)
+	}
+
+	return attemptPlan{Join: open.Status.ID}, nil
+}
+
+// openPass returns the run of the round of the base when it is a pass that has not ended.
+func (c *Client) openPass(base string) (run, bool, error) {
+	current, err := c.roundRun(base)
+	if errors.Is(err, errNoRun) {
+		return run{}, false, nil
+	}
+
+	_, _, isPass := passOfRun(current.Status.ID)
+
+	return current, err == nil && isPass && !current.terminal(), err
 }
