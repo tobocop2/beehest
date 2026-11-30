@@ -938,3 +938,14 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 	require.ErrorContains(t, err, "runner oc of step implement has no line that loads a skill before the first turn", out.String())
 	assert.NotContains(t, out.String(), "agent:", "no agent step ran")
 }
+
+func TestDryRun_PRReviewWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "def main(item):\n    pr_review(head = \"0123456789abcdef0123456789abcdef01234567\", event = \"comment\", text = \"x\", key = \"k\", name = \"r\")\n"
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+
+	assert.Contains(t, out.String(), "pr_review:r#1")
+}

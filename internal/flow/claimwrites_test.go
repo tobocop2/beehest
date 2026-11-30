@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
@@ -49,6 +50,7 @@ type stepWrite struct {
 func stepWrites() []stepWrite {
 	return []stepWrite{
 		{"pr_comment", `pr_comment(text = "hello", key = "k", name = "c")`, func(h *harness, _ *fakeWriter) []string { return h.forge.notes }},
+		{"pr_review", `pr_review(head = "`+reviewHead+`", event = "comment", text = "hello", key = "k", name = "r")`, func(h *harness, _ *fakeWriter) []string { return h.forge.reviewed }},
 		{"pr_open", `pr_open(title = "t", base = "main", name = "o")`, func(h *harness, _ *fakeWriter) []string { return h.forge.opened }},
 		{"item_create", `item_create(title = "t", key = "k", name = "i")`, func(_ *harness, w *fakeWriter) []string { return w.created }},
 		{"item_status", `item_status(id = "n-1", status = "closed", name = "s")`, func(_ *harness, w *fakeWriter) []string { return w.statuses }},
@@ -615,6 +617,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 
 			return err
 		}, forgeCount(&h.forge.notes)},
+		{"pr_review", func(ctx context.Context, w runWrites) error {
+			_, err := w.PRReview(ctx, testProject, testItem, 0, ReviewRequest{Head: reviewHead, Event: model.ReviewEventComment, Key: "k", Text: "x"})
+
+			return err
+		}, forgeCount(&h.forge.reviewed)},
 		{"pr_open", func(ctx context.Context, w runWrites) error {
 			_, err := w.Open(ctx, testProject, testItem, OpenRequest{Title: "t", Base: "main"})
 

@@ -2,13 +2,18 @@ package flow
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/review"
 )
+
+// reviewHead is a full commit id that a review call names.
+const reviewHead = "0123456789abcdef0123456789abcdef01234567"
 
 func prHarness(t *testing.T) (*harness, *fakeForge) {
 	t.Helper()
@@ -258,4 +263,122 @@ func TestPRWrite_ABuildWithNoWriterRefusesItemCreate(t *testing.T) {
 
 	_, err := walkBody(t, newHarness(t), "item_create(title = \"t\", key = \"k\", assignee = \"a\")\n")
 	require.ErrorContains(t, err, "this build cannot write to a tracker")
+}
+
+func TestPRReview_PostsAtTheHeadWithTheKeyOfTheRunAndReturnsTheNumber(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+
+	_, err := walkBody(t, h, `posted = pr_review(head = "`+reviewHead+`", event = "request_changes", text = "see notes", key = "rv", name = "r")
+command(run = [str(posted.number), "[" + posted.error + "]"])
+`)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{testProject + "|" + testItem + "|" + testRun + ":rv|" + reviewHead + "|request_changes|see notes"}, f.reviewed)
+	assert.Equal(t, []string{"7 []"}, h.commands.ran())
+}
+
+func TestPRReview_AReviewWithAPullRequestNumberGoesToThatPullRequest(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+
+	_, err := walkBody(t, h, `pr_review(head = "`+reviewHead+`", event = "comment", text = "x", key = "rv", pr = 12, name = "r")
+`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{testProject + "|" + testItem + "#pr12|" + testRun + ":rv|" + reviewHead + "|comment|x"}, f.reviewed)
+}
+
+func TestPRReview_FailureReturnRecordsTheCause(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.reviewErr = forge.ErrHeadMoved
+
+	_, err := walkBody(t, h, `posted = pr_review(head = "`+reviewHead+`", event = "comment", text = "x", key = "rv", failure = "return", name = "r")
+command(run = ["after", str(posted.number), posted.error])
+`)
+
+	require.NoError(t, err, "the review was refused and the run goes on")
+	require.Len(t, h.commands.ran(), 1)
+	assert.Contains(t, h.commands.ran()[0], "after 0 ")
+	assert.Contains(t, h.commands.ran()[0], forge.ErrHeadMoved.Error())
+}
+
+func TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.reviewErr = forge.ErrHeadMoved
+
+	_, err := walkBody(t, h, `pr_review(head = "`+reviewHead+`", event = "comment", text = "x", key = "rv", name = "r")
+`)
+
+	require.ErrorIs(t, err, forge.ErrHeadMoved)
+}
+
+func TestPRReview_ABadCallIsRefusedBeforeAnyPost(t *testing.T) {
+	t.Parallel()
+
+	good := map[string]string{"head": `"` + reviewHead + `"`, "event": `"comment"`, "text": `"x"`, "key": `"k"`}
+
+	for name, tc := range map[string]struct {
+		key, value string
+		want       string
+	}{
+		"a short head":            {"head", `"0123456"`, "head must be a full 40-character commit id"},
+		"an empty head":           {"head", `""`, "head must be a full 40-character commit id"},
+		"a head that is not hex":  {"head", `"` + strings.Repeat("z", 40) + `"`, "head must be a full 40-character commit id"},
+		"an unknown event":        {"event", `"dismiss"`, "event is \"dismiss\". Use one of: approve, request_changes, comment"},
+		"an empty text":           {"text", `""`, "text must not be empty"},
+		"an empty key":            {"key", `""`, "key must not be empty"},
+		"a negative pull request": {"pr", "-2", "pr_review: pr is -2"},
+	} {
+		h, f := prHarness(t)
+		args := map[string]string{}
+
+		for k, v := range good {
+			args[k] = v
+		}
+
+		args[tc.key] = tc.value
+
+		call := "pr_review(name = \"r\""
+		for k, v := range args {
+			call += ", " + k + " = " + v
+		}
+
+		_, err := walkBody(t, h, call+")\n")
+
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), tc.want, name)
+		assert.Empty(t, f.reviewed, name)
+	}
+}
+
+func TestPRReview_ATextThatMatchesForbidTextIsRefusedBeforeAnyPost(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+
+	_, err := walkBody(t, h, `pr_review(head = "`+reviewHead+`", event = "comment", text = "see acme-secret", key = "k", forbid_text = ["acme-[a-z]+"], name = "r")
+`)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "forbid_text")
+	assert.Empty(t, f.reviewed)
+}
+
+func TestPRReview_ACallWithNoHeadIsRefusedBeforeAnyPost(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+
+	_, err := walkBody(t, h, `pr_review(event = "comment", text = "x", key = "k", name = "r")
+`)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "head")
+	assert.Empty(t, f.reviewed)
 }

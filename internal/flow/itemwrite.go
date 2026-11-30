@@ -25,6 +25,7 @@ const (
 	assigneeKeyword = "assignee"
 	textKeyword     = "text"
 	keyKeyword      = "key"
+	eventKeyword    = "event"
 	parentKeyword   = "parent"
 )
 

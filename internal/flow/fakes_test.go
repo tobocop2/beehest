@@ -1373,6 +1373,9 @@ type fakeForge struct {
 	writeErr error
 	// failPR makes a Comment call on a pull request by its number record the call and fail with errFake, and no other write fails.
 	failPR bool
+	// reviewed holds each Review call as project|item|key|head|event|text. reviewErr fails it.
+	reviewed  []string
+	reviewErr error
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
@@ -1423,6 +1426,24 @@ func (f *fakeForge) Comment(_ context.Context, project, item string, pr int, key
 	}
 
 	return f.state.Number, f.writeErr
+}
+
+// Review records the call as project|item|key|head|event|text and answers with the number of the standing.
+func (f *fakeForge) Review(_ context.Context, project, item string, pr int, req ReviewRequest) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if pr > 0 {
+		item = fmt.Sprintf("%s#pr%d", item, pr)
+	}
+
+	f.reviewed = append(f.reviewed, strings.Join([]string{project, item, req.Key, req.Head, string(req.Event), req.Text}, "|"))
+
+	if f.reviewErr != nil {
+		return 0, f.reviewErr
+	}
+
+	return f.state.Number, nil
 }
 
 // Open records the call as project|item|title|body|issue|base|parent. The first call creates the pull request and the later ones find it.

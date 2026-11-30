@@ -28,6 +28,7 @@ const (
 const (
 	kindPreflight    = "preflight"
 	kindPRComment    = "pr_comment"
+	kindPRReview     = "pr_review"
 	kindPROpen       = "pr_open"
 	kindItemComment  = "item_comment"
 	kindItemCreate   = "item_create"
@@ -123,7 +124,8 @@ const trackerVersion = 6
 // No builtin records that step, so a move to this build compares the forge module for every run (requireSameStartModules).
 // Version 14 adds the error field of the pr_comment step: a post that failed under failure = "return" is recorded with its cause and number 0.
 // Version 15 adds the foreign field to each row of pr_list and pr_history, and withholds the title of a foreign row and a closing comment that another account wrote.
-const forgeVersion = 15
+// Version 16 adds the pr_review step: a review at the head that the workflow read, with the number of the pull request and an error field.
+const forgeVersion = 16
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -199,7 +201,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
 	}
 }
 

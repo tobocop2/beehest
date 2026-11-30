@@ -202,6 +202,10 @@ func (e2eFiles) Comment(context.Context, string, string, int, string, string) (i
 	return 0, nil
 }
 
+func (e2eFiles) Review(context.Context, string, string, int, flow.ReviewRequest) (int, error) {
+	return 0, nil
+}
+
 func (e2eFiles) Open(context.Context, string, string, flow.OpenRequest) (flow.OpenResult, error) {
 	// The real forge opens a pull request with a number of 1 or more, and the workflow passes it as own_draft. Standing reads the same pull request.
 	return flow.OpenResult{Number: 1, Created: true}, nil
