@@ -54,7 +54,9 @@ func TestLoadFolder_TheExampleConfigLoads(t *testing.T) {
 		cfg.Projects["example"].Project)
 }
 
-func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
+// loadLilbee loads the example folder and returns the project that projects/lilbee.star defines.
+func loadLilbee(t *testing.T) model.Project {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 
 	cfg, problems := config.LoadFolder(".", nil, registry())
@@ -62,23 +64,36 @@ func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
 	require.Empty(t, problems)
 	entry, ok := cfg.Projects["lilbee"]
 	require.True(t, ok, "projects/lilbee.star loads as the project lilbee")
-	lilbee := entry.Project
+
+	return entry.Project
+}
+
+func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
+	lilbee := loadLilbee(t)
+
 	require.Equal(t, "tobocop2/lilbee", lilbee.Repo)
 	require.Equal(t, model.TrackerName("github"), lilbee.Tracker)
 	require.Equal(t, model.ForgeName("github"), lilbee.Forge)
+	require.Equal(t, model.ClaimsName("local"), lilbee.Claims)
 	require.Equal(t, "main", lilbee.BaseBranch)
-	require.Empty(t, lilbee.Gate)
-	require.Equal(t, []string{"lint", "license-check", "format-check", "typecheck", "test", "test-presets", "test-shell"}, gateNames(lilbee.GateSteps))
 }
 
-// gateNames lists the step names in the order the gate runs them.
-func gateNames(steps []model.GateSpec) []string {
-	names := make([]string, 0, len(steps))
-	for _, step := range steps {
-		names = append(names, step.Name)
-	}
+func TestLoadFolder_TheLilbeeGateRunsEachMakeCheckStepAndOpensWhatTheSandboxNeeds(t *testing.T) {
+	lilbee := loadLilbee(t)
 
-	return names
+	require.Empty(t, lilbee.Gate)
+	require.Equal(t, []model.GateSpec{
+		{Name: "lint", Command: "make lint"},
+		{Name: "license-check", Command: "make license-check"},
+		{Name: "format-check", Command: "make format-check"},
+		{Name: "typecheck", Command: "make typecheck"},
+		{Name: "test", Command: "make test"},
+		{Name: "test-presets", Command: "make test-presets"},
+		{Name: "test-shell", Command: "make test-shell"},
+	}, lilbee.GateSteps)
+	require.Equal(t, []string{"pypi.org", "files.pythonhosted.org"}, lilbee.GateNetwork)
+	require.Equal(t, []string{"~/.local/bin", "~/.local/share/uv", "~/.cache/uv"}, lilbee.SandboxRead)
+	require.Equal(t, []string{"~/.cache/uv"}, lilbee.GateAllowWrite)
 }
 
 func TestLoadFolder_TheExampleHoldsNoPlaceholderOrOwnerPath(t *testing.T) {
