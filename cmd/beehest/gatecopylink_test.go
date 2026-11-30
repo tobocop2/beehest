@@ -21,9 +21,14 @@ func TestGateSandbox_AGateForgetsTheStaleRecordOfACopyFolderThatIsReachedThrough
 
 	// The record of a killed gate names the real path, and the folder of its copy is gone.
 	owned := "beehest-gate-" + strconv.Itoa(os.Getuid())
-	deadFolder := filepath.Join(real, owned, "999999999-dead")
+	// The root is made as the gate makes it: git would make it with the group-write bit of the umask, and the gate refuses that.
+	root := filepath.Join(real, owned)
+	require.NoError(t, os.Mkdir(root, 0o700))
+
+	deadFolder := filepath.Join(root, "999999999-dead")
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", filepath.Join(deadFolder, "work"), "HEAD")
 	require.NoError(t, os.RemoveAll(deadFolder))
+	require.NoError(t, os.Chmod(root, 0o700))
 
 	_, err := os.Lstat(filepath.Join(link, owned))
 	require.NoError(t, err, "the root of the gate copies is reached through the link")
