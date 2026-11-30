@@ -123,7 +123,7 @@ func TestWorktrees_ReviewCheckoutOfAFolderWithNoCommitStopsTheStep(t *testing.T)
 
 	require.ErrorContains(t, err, "make the checkout of the review")
 
-	folder, folderErr := reviewsOf(r.f.agents).Folder(reviewOf(req))
+	folder, folderErr := reviewsOf(r.f.agents).Folder(reviewCheckoutOf(req))
 	require.NoError(t, folderErr)
 	assert.NoDirExists(t, folder, "a copy that fails leaves no folder behind")
 }

@@ -244,7 +244,7 @@ func (a agents) Run(ctx context.Context, request flow.AgentRequest) (agent.Resul
 		return agent.Result{}, err
 	}
 
-	checkout, done, err := reviewsOf(a).Checkout(ctx, reviewOf(request), dir)
+	checkout, done, err := reviewsOf(a).Checkout(ctx, reviewCheckoutOf(request), dir)
 	if err != nil {
 		return agent.Result{}, err
 	}
@@ -269,8 +269,8 @@ func reviewsOf(a agents) worktree.Reviews {
 	}}
 }
 
-// reviewOf returns the step of a request that needs a checkout.
-func reviewOf(request flow.AgentRequest) worktree.Review {
+// reviewCheckoutOf returns the step of a request that needs a checkout.
+func reviewCheckoutOf(request flow.AgentRequest) worktree.Review {
 	return worktree.Review{Project: request.Project, Item: request.Item, Call: request.Call, NoEdits: request.NoEdits, Sandboxed: request.Sandbox != nil}
 }
 
