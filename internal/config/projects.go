@@ -50,8 +50,8 @@ type rawProject struct {
 	TestPaths paths
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens.
 	Notify command
-	// NotifyTimeout is the text of the limit on the notify command, such as "30s". Unset means DefaultNotifyTimeout.
-	NotifyTimeout text
+	// NotifyTimeout is the limit on the notify command. Unset means DefaultNotifyTimeout.
+	NotifyTimeout notifyLimit
 	PinFile       text
 	// GateProgram lists the repository paths that hold the program of the gate. A directory ends in a slash.
 	GateProgram paths
@@ -188,11 +188,6 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 		return model.Project{}, err
 	}
 
-	notifyLimit, err := notifyTimeout(raw)
-	if err != nil {
-		return model.Project{}, err
-	}
-
 	hostTable, visibility, sandbox, err := tables(host, raw, registry)
 	if err != nil {
 		return model.Project{}, err
@@ -201,7 +196,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: notifyLimit, PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -261,18 +256,36 @@ const (
 	maxNotifyTimeout     = 10 * time.Minute
 )
 
-// notifyTimeout parses notify_timeout and refuses a value outside 1s to 10m. An unset key gives DefaultNotifyTimeout.
-func notifyTimeout(raw rawProject) (time.Duration, error) {
-	if !raw.NotifyTimeout.Set {
-		return DefaultNotifyTimeout, nil
+// notifyLimit is the notify_timeout argument: a duration from 1s to 10m that the file gave or left out.
+type notifyLimit struct {
+	Value time.Duration
+	Set   bool
+}
+
+// Unpack parses a duration text and refuses a value that is not a duration from 1s to 10m.
+func (n *notifyLimit) Unpack(v starlark.Value) error {
+	var raw text
+	if err := raw.Unpack(v); err != nil {
+		return err
 	}
 
-	parsed, err := time.ParseDuration(raw.NotifyTimeout.Value)
+	parsed, err := time.ParseDuration(raw.Value)
 	if err != nil || parsed < minNotifyTimeout || parsed > maxNotifyTimeout {
-		return 0, refuseAt(raw.At, "`notify_timeout` must be a duration from 1s to 10m, such as \"30s\"; got `%s`. Fix the value.", raw.NotifyTimeout.Value)
+		return fmt.Errorf("got `%s`, want a duration from 1s to 10m, such as \"30s\"", raw.Value)
 	}
 
-	return parsed, nil
+	n.Value, n.Set = parsed, true
+
+	return nil
+}
+
+// orDefault returns the limit of the file, or DefaultNotifyTimeout when the file gives none.
+func (n notifyLimit) orDefault() time.Duration {
+	if !n.Set {
+		return DefaultNotifyTimeout
+	}
+
+	return n.Value
 }
 
 // DefaultMaxSpawnDepth is the max_spawn_depth of a project that sets none: the research desk spawns sources, and each source spawns claims.
