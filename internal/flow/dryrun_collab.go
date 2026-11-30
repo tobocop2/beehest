@@ -26,7 +26,7 @@ func (dryQueue) IssueState(context.Context, string, int) (state string, found bo
 func (dryQueue) PullClosing(context.Context, string, int) ([]model.IssueRef, error) { return nil, nil }
 
 // dryHosts starts and stops no host. A start reports the host as started, so the stop of the same run walks, and a stop succeeds.
-// A lost job has no proof, as in a build with no host keeper.
+// A lost job has no proof, as in a build with no host keeper. No host is sized, so the start of a sized gate host is not walked: a dry run has no size table to count the gates that wait.
 type dryHosts struct{}
 
 func (dryHosts) Up(_ context.Context, _, cluster string, _ func(string) (int, error)) (started bool, chosen string, err error) {
@@ -49,20 +49,23 @@ func (dryHosts) Ready(context.Context, string, string) (bool, error) { return tr
 
 func (dryHosts) CheckCredentials(context.Context, string) error { return nil }
 
-// dryMerger merges every pull request: the merge call of a dry run is done and reaches no forge.
+// dryMerger merges every pull request: the merge call of a dry run is done and reaches no forge. Its one line says so.
 type dryMerger struct{}
 
+const dryMergeLine = "a dry run merges no pull request on the forge"
+
 func (dryMerger) Merge(context.Context, string, string, string, MergeSettings) (merge.Result, error) {
-	return merge.Result{Stop: merge.Done}, nil
+	return merge.Result{Stop: merge.Done, Lines: []string{dryMergeLine}}, nil
 }
 
 func (dryMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {
-	return merge.Result{Stop: merge.Done}, nil
+	return merge.Result{Stop: merge.Done, Lines: []string{dryMergeLine}}, nil
 }
 
 func (dryMerger) Disarm(context.Context, string, string, string, MergeSettings) error { return nil }
 
-// dryBatch is the batch host of a dry run. Its git is the git of the dry worktree, its base tip is the dry head, and every pull request reads as open, ready and clean.
+// dryBatch is the batch host of a dry run. Its git is the git of the dry worktree and its base tip is the base commit of that worktree, with the tree of that commit.
+// The base commit is the parent of the dry head, so a member that holds the dry head differs from the tip. The dry pull request reads as merged, so the watch of a hand-off ends at its first read.
 // A status post writes nothing and says why.
 type dryBatch struct{ tree, head string }
 
@@ -74,16 +77,26 @@ func (b dryBatch) Git(context.Context, string, string) (landing.GitCLI, error) {
 	return landing.GitCLI{Exec: dryRunner(b.tree)}, nil
 }
 
-func (b dryBatch) Tip(context.Context, string, string, string) (landing.Tip, error) {
-	return landing.Tip{Commit: b.head, Tree: dryTree}, nil
+func (b dryBatch) Tip(ctx context.Context, _, _, _ string) (landing.Tip, error) {
+	base, err := dryGit(ctx, b.tree, []string{"rev-parse", b.head + "~1"})
+	if err != nil {
+		return landing.Tip{}, err
+	}
+
+	tree, err := dryGit(ctx, b.tree, []string{"rev-parse", base + "^{tree}"})
+	if err != nil {
+		return landing.Tip{}, err
+	}
+
+	return landing.Tip{Commit: base, Tree: tree}, nil
 }
 
 func (b dryBatch) Intent(_ context.Context, _, _, _, base, tipTree string, now time.Time) (merge.Intent, error) {
-	return merge.Intent{PR: dryPull, Head: b.head, Base: base, BaseTipTree: tipTree, State: "OPEN", Time: now}, nil
+	return merge.Intent{PR: dryPull, Head: b.head, Base: base, BaseTipTree: tipTree, State: issueOpen, Time: now}, nil
 }
 
 func (b dryBatch) Pull(context.Context, string, string, string, string) (review.Standing, error) {
-	return review.Standing{Number: dryPull, Head: b.head}, nil
+	return review.Standing{Number: dryPull, Head: b.head, Merged: true}, nil
 }
 
 func (b dryBatch) SetDraft(context.Context, string, string, string, bool) error { return nil }

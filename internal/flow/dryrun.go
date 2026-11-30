@@ -274,7 +274,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
-		Clock: clock{Poll: dryPoll, Settle: dryWait, Reading: dryReading()},
+		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Reading: dryReading()},
 	}
 }
 
