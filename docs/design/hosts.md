@@ -63,6 +63,9 @@ The job id, job state, disk reading and host status types live in `model`, so la
 
 - No slot job holds the cluster, because nothing deletes an idle cluster.
 - `host.max_run` goes to `sbatch` as `--time`. Slurm ends a job at the limit as `timed_out`.
+- The keys `host.slurm.cpus`, `host.slurm.memory` and `host.slurm.scratch` go to `sbatch` as `--cpus-per-task`, `--mem` and `--tmp`, each as a separate argument. A key that is not set sends no flag, and Slurm uses the default of its partition. There is no key for free-form `sbatch` options.
+- `cpus` is a whole number from 1 to 4096. `memory` and `scratch` are a whole number above zero with an optional unit `K`, `M`, `G` or `T`, such as `16G`. A plain number is mebibytes, as for `sbatch`. A key of the wrong kind (text for `cpus`, a number for `memory` or `scratch`) is refused when the project loads. A value of the right kind that `sbatch` cannot read, or that is out of range, is refused when the host is built, in `beehest check config` and in a run. The refusal names the key and its position.
+- The `skypilot` provider does not read these keys: its Slurm queue sends `--time` only.
 - Jobs run in the login folder of the head node, so the key `host.slurm.work_root` is refused for this provider.
 
 ### The ssh provider
@@ -128,7 +131,7 @@ It composes the Slurm adapter: SkyPilot creates and deletes the cluster, and the
 - With `spot = True`, `Up` adds `--use-spot` and leaves out the `host.max_run` setting. SkyPilot refuses a spot instance in the instance group that the setting makes. The queue still limits each job to `host.max_run`, so the run limit still ends the job.
 - With `disk_size_gb`, `Up` adds `--disk-size`. With `host.setup_command`, `Up` writes a task file and adds it to the launch line. SkyPilot runs the `setup` field of the file once, when it creates the cluster. The setup clones the project at the head of `base_branch` into `~/beehest-setup/<project>` and runs the command there. The command installs the tools. Each gate job still clones its own head. `Up` deletes the task file and its folder after the launch. SkyPilot runs the `setup` field again on each `sky launch` of a cluster that exists, and the clone fails when its folder exists. beehest starts only an absent host, so the setup runs once for each cluster. Keep it so: do not call `Up` on a host that runs. SkyPilot runs the setup inside `sky launch`, not through the ssh link of beehest.
 - A cluster that SkyPilot takes back deletes itself with the instance. beehest starts no watchdog: `--down -i` is the only self-delete.
-- `Status` reads `sky status -o json`, then `sinfo` and `df` through the Slurm adapter.
+- `Status` reads `sky status -r -o json <cluster>`, then `sinfo` and `df` through the Slurm adapter.
 - The Slurm adapter calls the SkyPilot slot: `Hold` after the job is queued, `Release` once the work is banked.
 - The `skypilot` provider keeps its own slot and its own run limit (the `timeout` in the slot command).
 - The Slurm queue of the `skypilot` provider sends `--time` with `host.max_run`, rounded up to whole minutes, as the `slurm` provider does. This ends the whole gate job at the run limit.
@@ -231,7 +234,7 @@ A dropped link never submits the job again.
 |---|---|
 | `ssh` | `stopped`, when `systemctl --user stop` answers: exit 0, or exit 5 for a unit that is not loaded. The call writes the cancel marker first, and it makes the state folder if the machine has none. After the stop it resets the unit, so no failed unit stays. |
 | `slurm` | `ended`, when `squeue` or `sacct` names a final state after `scancel`: `succeeded`, `failed`, `canceled` or `timed_out`. A state that is not final is no proof. An empty record (`died`) is no proof, because the accounting record can come late. The exit status of `scancel` is not read. |
-| `skypilot` | No proof. The read of the cluster state is issue #401. |
+| `skypilot` | `gone`, when `sky status -r -o json <cluster>` answers an empty list. The call names the cluster, because an unnamed call lists only the clusters of the current user. When the cluster is up, the Slurm proof of its queue (`ended`). A call that fails, an answer that is not recognized, an answer that lists other clusters and not this one, and a cluster that is not up are no proof, and the queue is not asked. The read does not cover a cluster in a workspace that the user cannot see, or a record that SkyPilot drops when it fails validation. |
 
 The key `host.lost_job_wait` is the time that the engine waits for a proof. See the host block below.
 
@@ -312,7 +315,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 | Block | Keys |
 |---|---|
 | `skypilot` | `cloud`, `region` (needs `cloud`), `instance_type`, `instance_sizes`, `disk_size_gb` (a whole number from 10 to 65536; the default is the disk size that SkyPilot picks), `spot` (`True` or `False`; the default is `False`; any other value is refused). The cluster name is `build_host`. |
-| `slurm` | The keys of the `ssh` block. `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
+| `slurm` | The keys of the `ssh` block, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
 | `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
 
 #### Size by queue length

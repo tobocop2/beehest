@@ -754,7 +754,9 @@ func (m memStatuses) Protection(context.Context, string) (model.Protection, erro
 		return model.Protection{}, nil
 	}
 
-	return model.Protection{PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}}, nil
+	return model.Protection{
+		PullRequest: true, RequiredStatuses: []string{forgetest.StatusGate, forgetest.StatusReview}, Approvals: forgetest.StatusApprovals, ThreadResolution: true, DismissStale: true,
+	}, nil
 }
 
 func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {
@@ -767,7 +769,7 @@ func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{wrong: true})
 	assert.Contains(t, r.failures, "statuses of the gate: got [], want [success the gate passed]")
-	assert.Contains(t, r.failures, "protection: got {false []}, want {true [beehest/gate beehest/review]}")
+	assert.Contains(t, r.failures, "protection: got {false [] 0 false false}, want {true [beehest/gate beehest/review] 2 true true}")
 
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{down: true})

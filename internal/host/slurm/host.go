@@ -20,6 +20,7 @@ const Name model.HostProvider = "slurm"
 // Up checks that the head node answers and runs Slurm, and changes nothing. Down sends nothing. A caller releases the host with Teardown,
 // which banks the work and leaves the cluster up. No slot holds the cluster for a job, because nothing deletes an idle cluster.
 // The run limit `host.max_run` goes to sbatch as `--time`, and Slurm ends a job at the limit as timed out.
+// The keys `cpus`, `memory` and `scratch` of the block go to sbatch as `--cpus-per-task`, `--mem` and `--tmp`.
 type Host struct {
 	*Queue
 	link *link.Link
@@ -42,7 +43,7 @@ func NewHost(target string, config model.HostConfig, ssh proc.Runner, opts ...Op
 	}
 
 	l = l.WithCredentials(config.Credentials)
-	opts = append([]Option{WithLimit(config.MaxRun)}, opts...)
+	opts = append([]Option{WithLimit(config.MaxRun), WithResources(values.resources)}, opts...)
 
 	return &Host{Queue: New(l, config, noSlot{}, opts...), link: l}, nil
 }

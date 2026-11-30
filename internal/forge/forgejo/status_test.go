@@ -233,3 +233,14 @@ func TestReadStatuses_ANewerStatusOnPageOneComesBeforeAnOlderOneOnPageTwo(t *tes
 	require.Len(t, got, 2)
 	assert.Equal(t, []string{"newer", "older"}, []string{got[0].Description, got[1].Description})
 }
+
+func TestProtection_ReadsTheApprovalCountAndTheStaleRuleAndReportsNoThreadRule(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, protectionRoutes(`{"enable_push": false, "required_approvals": 2, "dismiss_stale_approvals": true}`))
+
+	got, err := f.Protection(t.Context(), "integration/round")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 2, DismissStale: true}, got)
+	assert.False(t, got.ThreadResolution, "the instance has no rule for resolved threads, so it is never reported as satisfied")
+}

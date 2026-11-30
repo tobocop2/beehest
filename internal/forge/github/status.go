@@ -22,6 +22,9 @@ type ruleAnswer struct {
 		Checks []struct {
 			Context string `json:"context"`
 		} `json:"required_status_checks"`
+		Approvals    int  `json:"required_approving_review_count"`
+		Threads      bool `json:"required_review_thread_resolution"`
+		DismissStale bool `json:"dismiss_stale_reviews_on_push"`
 	} `json:"parameters"`
 }
 
@@ -98,7 +101,8 @@ func checkStatus(status model.CommitStatus) error {
 	return nil
 }
 
-// Protection reads the rules that apply to a branch, from every ruleset that matches it: whether a pull request is required, and the contexts of the required statuses.
+// Protection reads the rules that apply to a branch, from every ruleset that matches it: whether a pull request is required, the contexts of the required statuses,
+// the largest approval count, and whether any pull request rule resolves threads or dismisses stale approvals.
 // A branch that no rule matches has an empty protection.
 // https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
 func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
@@ -113,6 +117,9 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 		switch rule.Type {
 		case ruleTypePull:
 			protection.PullRequest = true
+			protection.Approvals = max(protection.Approvals, rule.Parameters.Approvals)
+			protection.ThreadResolution = protection.ThreadResolution || rule.Parameters.Threads
+			protection.DismissStale = protection.DismissStale || rule.Parameters.DismissStale
 		case ruleTypeStatuses:
 			protection.RequiredStatuses = rule.addTo(protection.RequiredStatuses)
 		}
