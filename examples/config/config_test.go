@@ -57,7 +57,6 @@ func TestLoadFolder_TheExampleConfigLoads(t *testing.T) {
 // loadLilbee loads the example folder and returns the project that projects/lilbee.star defines.
 func loadLilbee(t *testing.T) model.Project {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
 
 	cfg, problems := config.LoadFolder(".", nil, registry())
 
@@ -69,6 +68,8 @@ func loadLilbee(t *testing.T) model.Project {
 }
 
 func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
 	lilbee := loadLilbee(t)
 
 	require.Equal(t, "tobocop2/lilbee", lilbee.Repo)
@@ -79,6 +80,8 @@ func TestLoadFolder_TheExampleConfigHoldsTheLilbeeProject(t *testing.T) {
 }
 
 func TestLoadFolder_TheLilbeeGateRunsEachMakeCheckStepAndOpensWhatTheSandboxNeeds(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
 	lilbee := loadLilbee(t)
 
 	require.Empty(t, lilbee.Gate)
