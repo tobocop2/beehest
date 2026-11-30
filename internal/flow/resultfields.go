@@ -194,18 +194,18 @@ const (
 
 // The outputs of an agent call that hold the token counts of the run.
 const (
-	inputTokensField       = "input_tokens"
-	cachedInputTokensField = "cached_input_tokens"
-	outputTokensField      = "output_tokens"
-	reasoningTokensField   = "reasoning_tokens"
+	inputCountField     = "input_tokens"
+	cachedCountField    = "cached_input_tokens"
+	outputCountField    = "output_tokens"
+	reasoningCountField = "reasoning_tokens"
 )
 
 // spendOutputs are the outputs that hold a cost: the dollars, both marks and the token counts.
 func spendOutputs(spend agent.Spend) map[string]any {
 	return map[string]any{
 		costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown,
-		inputTokensField: spend.Tokens.Input, cachedInputTokensField: spend.Tokens.CachedInput,
-		outputTokensField: spend.Tokens.Output, reasoningTokensField: spend.Tokens.Reasoning,
+		inputCountField: spend.Input, cachedCountField: spend.CachedInput,
+		outputCountField: spend.Output, reasoningCountField: spend.Reasoning,
 	}
 }
 
@@ -217,7 +217,7 @@ func tokensOf(outputs map[string]any) agent.Tokens {
 		return int64(n)
 	}
 
-	return agent.Tokens{Input: count(inputTokensField), CachedInput: count(cachedInputTokensField), Output: count(outputTokensField), Reasoning: count(reasoningTokensField)}
+	return agent.Tokens{Input: count(inputCountField), CachedInput: count(cachedCountField), Output: count(outputCountField), Reasoning: count(reasoningCountField)}
 }
 
 // spendOf reads the cost that the outputs of an agent call hold. A cost that is missing reads as no cost and no mark, as a run that cost nothing does.

@@ -21,5 +21,5 @@ type Spend struct {
 
 // Plus is the sum of two spends: the dollars and the tokens add, and each mark is set when either side sets it.
 func (s Spend) Plus(other Spend) Spend {
-	return Spend{Cost: s.Cost + other.Cost, Tokens: s.Tokens.Add(other.Tokens), Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
+	return Spend{Cost: s.Cost + other.Cost, Tokens: s.Add(other.Tokens), Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
 }
