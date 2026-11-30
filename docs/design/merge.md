@@ -276,7 +276,7 @@ A gate that failed a step on a call of one member posts `beehest/gate` with the 
 
 A project with no `credentials` key posts none, and the merge says so in a `WARN:` line. A forge that cannot post statuses does the same. A post that the forge refuses stops that member before its merge call, and the member is deferred. The members that merged before it stay merged.
 
-The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule and the required status contexts of a branch. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
+The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protection` reads the pull request rule, the required status contexts, the approval count, the thread resolution rule and the stale approval rule of a branch. A forge with no thread rule reports it as false. `Protection.Missing` lists what a base lacks. The `merge` builtin reads it in its protection guard (see [Protection of the base](#protection-of-the-base)).
 
 ### Splitting a red union
 

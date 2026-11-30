@@ -18,12 +18,16 @@ const (
 )
 
 // fakeQueue is a Queue that answers from fields. It stands in for the job queue on the head node.
-// err fails Readings. readErr fails the reads of a job: Submit, Wait, WorkRoot and Log.
+// err fails Readings. readErr fails the reads of a job: Submit, Wait, WorkRoot, Log and LostProof.
+// lost is the proof that LostProof gives; lostCalls and lostID record what it was asked.
 type fakeQueue struct {
-	status  model.HostStatus
-	err     error
-	readErr error
-	slot    Slot
+	status    model.HostStatus
+	err       error
+	readErr   error
+	slot      Slot
+	lost      model.LostProof
+	lostCalls int
+	lostID    model.JobID
 }
 
 func (q *fakeQueue) Readings(context.Context) (model.HostStatus, error) { return q.status, q.err }
@@ -45,6 +49,13 @@ func (q *fakeQueue) Wait(context.Context, model.JobID) (model.JobState, error) {
 }
 
 func (q *fakeQueue) Cancel(context.Context, model.JobID) error { return nil }
+
+func (q *fakeQueue) LostProof(_ context.Context, id model.JobID) (model.LostProof, error) {
+	q.lostCalls++
+	q.lostID = id
+
+	return q.lost, q.readErr
+}
 
 func (q *fakeQueue) WorkRoot(context.Context) (string, error) {
 	if q.readErr != nil {

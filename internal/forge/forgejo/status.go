@@ -70,9 +70,12 @@ type ruleAnswer struct {
 	EnablePush        bool     `json:"enable_push"`
 	EnableStatusCheck bool     `json:"enable_status_check"`
 	Contexts          []string `json:"status_check_contexts"`
+	Approvals         int      `json:"required_approvals"`
+	DismissStale      bool     `json:"dismiss_stale_approvals"`
 }
 
-// Protection reads the rule that applies to a branch: whether a pull request is required, and the contexts of the required statuses.
+// Protection reads the rule that applies to a branch: whether a pull request is required, the contexts of the required statuses, the approval count and whether
+// a push dismisses stale approvals. The instance has no rule for resolved threads, so ThreadResolution is always false.
 // A context is returned as the rule writes it, so a pattern is not expanded. A branch with no rule has an empty protection.
 // https://codeberg.org/swagger.v1.json, operations repoGetBranch and repoGetBranchProtection
 func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
@@ -90,7 +93,7 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 		return model.Protection{}, err
 	}
 
-	protection := model.Protection{PullRequest: !rule.EnablePush, RequiredStatuses: []string{}}
+	protection := model.Protection{PullRequest: !rule.EnablePush, RequiredStatuses: []string{}, Approvals: rule.Approvals, DismissStale: rule.DismissStale}
 	if rule.EnableStatusCheck {
 		protection.RequiredStatuses = append(protection.RequiredStatuses, rule.Contexts...)
 	}

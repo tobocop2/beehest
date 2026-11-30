@@ -17,6 +17,9 @@ const (
 	BlockIdentity   = "identity"
 	BlockWorkRoot   = "work_root"
 	BlockKnownHosts = "known_hosts"
+	BlockCPUs       = "cpus"
+	BlockMemory     = "memory"
+	BlockScratch    = "scratch"
 )
 
 // maxPort is the largest port number.
@@ -31,6 +34,9 @@ func Block() config.Block {
 		{Key: BlockIdentity, Optional: true},
 		{Key: BlockWorkRoot, Optional: true},
 		{Key: BlockKnownHosts, Optional: true},
+		{Key: BlockCPUs, Kind: config.WholeArg, Optional: true},
+		{Key: BlockMemory, Optional: true},
+		{Key: BlockScratch, Optional: true},
 	}}
 }
 
@@ -44,6 +50,7 @@ type block struct {
 	identity   string
 	workRoot   string
 	knownHosts string
+	resources  Resources
 }
 
 // decodeBlock reads the slurm block once. A nil block gives every key empty. The link refuses an address, a user or a known_hosts value that ssh could read as an option.
@@ -61,11 +68,23 @@ func decodeBlock(from *model.Block) (block, error) {
 		return block{}, err
 	}
 
-	if settings.port, err = decodePort(from); err != nil {
+	if settings.port, settings.resources, err = decodeNumbers(from); err != nil {
 		return block{}, err
 	}
 
 	return settings, checkPath(from.At(), BlockIdentity, settings.identity)
+}
+
+// decodeNumbers reads the port and the resources, the keys that hold a number.
+func decodeNumbers(from *model.Block) (int, Resources, error) {
+	port, err := decodePort(from)
+	if err != nil {
+		return 0, Resources{}, err
+	}
+
+	resources, err := decodeResources(from)
+
+	return port, resources, err
 }
 
 // decodeKnownHosts reads known_hosts. A block that leaves it out gives empty, which the link reads as strict. A key that is written empty is refused.
@@ -100,4 +119,51 @@ func checkPath(at, key, value string) error {
 	}
 
 	return nil
+}
+
+// Resources is what a job asks of the cluster. A zero or empty field asks for nothing, and Slurm uses the default of its partition.
+type Resources struct {
+	CPUs    int    // cores for the job, `--cpus-per-task`
+	Memory  string // memory for the job on its node, `--mem`
+	Scratch string // scratch disk on its node, `--tmp`
+}
+
+// maxCPUs is the largest core count that a project may ask for.
+const maxCPUs = 4096
+
+// decodeResources reads cpus, memory and scratch. A key that is left out asks for nothing. A key that is written and wrong is refused.
+func decodeResources(from *model.Block) (Resources, error) {
+	var resources Resources
+
+	cpus, given := from.Whole(BlockCPUs)
+	if given && (cpus < 1 || cpus > maxCPUs) {
+		return Resources{}, link.Refusal(from.At(), "`host.slurm.cpus` must be from 1 to %d; got %d. Fix the value", maxCPUs, cpus)
+	}
+
+	resources.CPUs = cpus
+
+	var err error
+
+	if resources.Memory, err = decodeSize(from, BlockMemory); err != nil {
+		return Resources{}, err
+	}
+
+	resources.Scratch, err = decodeSize(from, BlockScratch)
+
+	return resources, err
+}
+
+// decodeSize reads a size key: a whole number and an optional unit K, M, G or T, as `sbatch --mem` and `--tmp` read it. The key may be left out; written empty or wrong, it is refused.
+func decodeSize(from *model.Block, key string) (string, error) {
+	value, given := from.Text(key)
+	if !given {
+		return "", nil
+	}
+
+	digits := strings.TrimRight(value, "KMGT")
+	if len(value)-len(digits) > 1 || digits == "" || digits[0] == '0' || strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {
+		return "", link.Refusal(from.At(), "`host.slurm.%s` must be a whole number above zero with an optional unit K, M, G or T, such as `16G`; got `%s`. Fix the value", key, value)
+	}
+
+	return value, nil
 }
