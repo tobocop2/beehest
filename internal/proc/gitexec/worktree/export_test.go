@@ -22,4 +22,6 @@ func (c Clones) HoldsForTest(ctx context.Context, project config.Project, clone,
 }
 
 // RefuseSharedLayoutForTest runs the shared layout check.
-func RefuseSharedLayoutForTest(clone, dir, item string) error { return refuseSharedLayout(clone, dir, item) }
+func RefuseSharedLayoutForTest(clone, dir, item string) error {
+	return refuseSharedLayout(clone, dir, item)
+}

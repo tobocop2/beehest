@@ -278,6 +278,8 @@ func TestLanes_EnsureOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {
 		want   string
 	}{
 		"the remote lost the base": {func(t *testing.T, r *laneRig, _ string) {
+			t.Helper()
+
 			git(t, r.remote, "checkout", "-q", "main")
 			git(t, r.remote, "branch", "-q", "-D", "integration/r1")
 		}, "fetch the base branch \"integration/r1\" of round item " + item},
@@ -366,6 +368,8 @@ func TestLanes_EnsureIsAnErrorWhenAStepBeforeTheAddFails(t *testing.T) {
 			return nil
 		}, "", errNoLane},
 		"git cannot list the worktrees": {func(t *testing.T, r *laneRig) func(*worktree.Lanes) {
+			t.Helper()
+
 			require.NoError(t, os.MkdirAll(filepath.Join(r.root, "p", "bb-1"), 0o700))
 
 			return func(lanes *worktree.Lanes) {
@@ -373,6 +377,8 @@ func TestLanes_EnsureIsAnErrorWhenAStepBeforeTheAddFails(t *testing.T) {
 			}
 		}, "git worktree list in ", nil},
 		"the folder is no worktree that git lists": {func(t *testing.T, r *laneRig) func(*worktree.Lanes) {
+			t.Helper()
+
 			require.NoError(t, os.MkdirAll(filepath.Join(r.root, "p", "bb-1"), 0o700))
 
 			return func(lanes *worktree.Lanes) {

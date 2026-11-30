@@ -146,3 +146,15 @@ func TestWorktrees_EnsureNamesTheForgeErrorWhenTheForgeCannotGiveTheOriginOfTheL
 
 	require.ErrorIs(t, err, errFake, "the last address that the start asks the forge for is the origin of the lane")
 }
+
+func TestWorktrees_TheTreesContractEnsuresAWorktreeThroughTheLanes(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t)
+
+	dir, err := treesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	assert.DirExists(t, dir)
+	assert.DirExists(t, worktree.LaneOf(rig.clone(), "bb-1"), "the worktree comes from a lane of its own")
+}

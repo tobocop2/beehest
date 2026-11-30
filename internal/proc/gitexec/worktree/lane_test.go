@@ -176,23 +176,34 @@ func TestClones_LaneIsAnErrorWhenAStepFails(t *testing.T) {
 func TestClones_RefreshReturnsTheRevisionThatTheWorktreeIsAddedAt(t *testing.T) {
 	t.Parallel()
 
-	r := newCloneRig(t)
-	r.project.BaseBranch = "main"
 	round := model.RoundItem("integration/r1")
-	r.advance(t, "integration/r1")
-	start := out(t, r.remote, "rev-parse", "HEAD")
 
-	for name, test := range map[string]struct{ item, start, base, want string }{
-		"a round item with no start is at the tip of its base": {round, "", "ignored", "origin/integration/r1"},
-		"a round item with a start is at the start":            {round, start, "", start},
-		"an item with a base is at the tip of the base":        {"bb-1", "", "integration/r1", "origin/integration/r1"},
-		"an item with no base is at the base of the project":   {"bb-1", "", "", "origin/main"},
+	for name, test := range map[string]struct {
+		item, base, want string
+		atStart          bool
+	}{
+		"a round item with no start is at the tip of its base": {round, "ignored", "origin/integration/r1", false},
+		"a round item with a start is at the start":            {round, "", "", true},
+		"an item with a base is at the tip of the base":        {"bb-1", "integration/r1", "origin/integration/r1", false},
+		"an item with no base is at the base of the project":   {"bb-1", "", "origin/main", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := r.clones.RefreshForTest(t.Context(), r.project, r.clone, test.item, test.start, test.base)
+			t.Parallel()
+
+			r := newCloneRig(t)
+			r.project.BaseBranch = "main"
+			r.advance(t, "integration/r1")
+
+			start, want := "", test.want
+			if test.atStart {
+				start = out(t, r.remote, "rev-parse", "HEAD")
+				want = start
+			}
+
+			got, err := r.clones.RefreshForTest(t.Context(), r.project, r.clone, test.item, start, test.base)
 
 			require.NoError(t, err)
-			assert.Equal(t, test.want, got)
+			assert.Equal(t, want, got)
 		})
 	}
 }
