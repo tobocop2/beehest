@@ -322,18 +322,18 @@ func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *t
 func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadOrMade(t *testing.T) {
 	t.Parallel()
 
-	for name, block := range map[string]func(t *testing.T, kept string){
-		"read": func(t *testing.T, kept string) {
+	for name, block := range map[string]func(t *testing.T, base *os.Root, kept string){
+		"read": func(t *testing.T, base *os.Root, kept string) {
 			t.Helper()
-			require.NoError(t, os.MkdirAll(filepath.Dir(kept), 0o700))
-			require.NoError(t, os.WriteFile(kept, nil, 0o600))
+			require.NoError(t, base.MkdirAll(filepath.Dir(kept), 0o700))
+			require.NoError(t, base.WriteFile(kept, nil, 0o600))
 		},
-		"make": func(t *testing.T, kept string) {
+		"make": func(t *testing.T, base *os.Root, kept string) {
 			t.Helper()
 			top := filepath.Dir(filepath.Dir(kept))
-			require.NoError(t, os.MkdirAll(top, 0o700))
-			chmodTest(t, top, 0o500)
-			t.Cleanup(func() { chmodTest(t, top, 0o700) })
+			require.NoError(t, base.MkdirAll(top, 0o700))
+			chmodTest(t, filepath.Join(base.Name(), top), 0o500)
+			t.Cleanup(func() { chmodTest(t, filepath.Join(base.Name(), top), 0o700) })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -343,7 +343,15 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadO
 			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
-			block(t, filepath.Dir(rig.keptTreeOf(1)))
+
+			base, err := os.OpenRoot(filepath.Dir(rig.trees.root))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, base.Close()) })
+
+			kept, err := filepath.Rel(base.Name(), filepath.Dir(rig.keptTreeOf(1)))
+			require.NoError(t, err)
+
+			block(t, base, kept)
 
 			_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
 
