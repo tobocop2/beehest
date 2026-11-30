@@ -165,7 +165,7 @@ func TestOpenerWritesKeepTheMessageOfTheForgeInTheirRefusal(t *testing.T) {
 	down, _ := failing(t, "HTTP 422 unprocessable")
 
 	_, err := down.CreatePR(context.Background(), model.NewPull{Head: "h", Base: "b", Title: "t"})
-	require.ErrorContains(t, err, "Push the branch first: HTTP 422 unprocessable")
+	require.ErrorContains(t, err, "cannot open a draft pull request for branch h into b: HTTP 422 unprocessable")
 	require.ErrorContains(t, down.LinkStack(context.Background(), 1, 2, ""), ": HTTP 422 unprocessable")
 
 	require.ErrorContains(t, down.AutoMergePR(context.Background(), 4, tip), ": HTTP 422 unprocessable")

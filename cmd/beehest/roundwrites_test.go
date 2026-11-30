@@ -185,6 +185,18 @@ func TestRoundWrites_AProjectThatTheConfigLacksIsRefusedByEachWrite(t *testing.T
 	require.ErrorIs(t, err, errUnknownProject)
 }
 
+func TestRoundWrites_ARoundBranchWithNoCommitThatTheTrunkLacksGetsNoIntegrationPullRequest(t *testing.T) {
+	t.Parallel()
+
+	built := &roundForge{ahead: 0}
+
+	result, err := roundWrites{pulls: roundPulls(built, "")}.Integrate(t.Context(), "p", roundintegration.Request{Base: "round-i", Into: "main"})
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Result{PR: 0, State: roundintegration.StateEmpty}, result)
+	assert.Empty(t, built.created)
+}
+
 func TestRoundWrites_ALabelThatTheCallNamesWinsOverTheLabelOfTheProject(t *testing.T) {
 	t.Parallel()
 

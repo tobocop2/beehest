@@ -16,20 +16,24 @@ import (
 const listLimit = 100
 
 // StateOpen is the state of an open pull request. StateUnknown is the state of a pull request with no state field.
+// StateEmpty is the state of a round branch that holds no commit the trunk lacks: no pull request exists and the number is 0.
 const (
 	StateOpen    = "OPEN"
 	StateMerged  = "MERGED"
 	StateUnknown = "UNKNOWN"
+	StateEmpty   = "EMPTY"
 )
 
 // ErrFullList is the refusal of a list of merged pull requests that reached listLimit, so some can be missing from it.
 var ErrFullList = errors.New("the list of merged pull requests is full")
 
-// Forge is the forge of the integration: the reads of the pull requests, the opening of a draft pull request and the write of a body.
+// Forge is the forge of the integration: the reads of the pull requests and of the round branch, the opening of a draft pull request and the write of a body.
 type Forge interface {
 	PRView(ctx context.Context, pr int, fields ...string) (model.PullRequest, error)
 	PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error)
 	CreatePR(ctx context.Context, req model.NewPull) (int, error)
+	BranchRef(ctx context.Context, branch string) (sha string, found bool, err error)
+	CommitsAhead(ctx context.Context, base, head string) (int, error)
 	SetBody(ctx context.Context, pr int, body string) error
 }
 
@@ -59,6 +63,17 @@ func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
 
 	if state := stateOf(pull); pull.Number != 0 && state != StateOpen {
 		return Result{PR: pull.Number, State: state}, nil
+	}
+
+	if pull.Number == 0 {
+		empty, err := emptyBranch(ctx, forge, req)
+		if err != nil {
+			return Result{}, err
+		}
+
+		if empty {
+			return Result{State: StateEmpty}, nil
+		}
 	}
 
 	merged, err := mergedInto(ctx, forge, req.Base)

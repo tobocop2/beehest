@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundintegration"
 )
@@ -33,6 +34,13 @@ type world struct {
 	failBody               error
 	nextPR                 int
 	viewedWith             []string
+
+	// noCommits makes the round branch hold no commit that the trunk lacks, and branchGone makes it missing on the remote.
+	// failRef and failAhead fail the read of the branch and the count of its commits. compared holds the arguments of each count, and refRead counts the reads of the branch.
+	noCommits, branchGone bool
+	failRef, failAhead    error
+	compared              []string
+	refRead               int
 }
 
 func (w *world) PRView(_ context.Context, _ int, fields ...string) (model.PullRequest, error) {
@@ -61,6 +69,22 @@ func (w *world) SetBody(_ context.Context, _ int, body string) error {
 	w.bodies = append(w.bodies, body)
 
 	return w.failBody
+}
+
+func (w *world) BranchRef(context.Context, string) (string, bool, error) {
+	w.refRead++
+
+	return "tip", !w.branchGone, w.failRef
+}
+
+func (w *world) CommitsAhead(_ context.Context, base, head string) (int, error) {
+	w.compared = append(w.compared, "base="+base+" head="+head)
+
+	if w.noCommits {
+		return 0, w.failAhead
+	}
+
+	return 3, w.failAhead
 }
 
 func text(s string) *string { return &s }
@@ -161,6 +185,104 @@ func TestRun_OpensTheDraftWithTheLabelAndTheMergedRowsWhenNoneExists(t *testing.
 	require.Len(t, w.created, 1)
 	assert.Equal(t, model.NewPull{Head: round, Base: trunk, Title: "Integration round s1", Body: w.created[0].Body, Label: "made-by-beehest"}, w.created[0])
 	assert.Contains(t, w.created[0].Body, "| #7 | Fix it |")
+}
+
+func TestRun_ABranchWithNoCommitThatTheTrunkLacksOpensNoPullRequestAndIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	w := &world{noCommits: true, nextPR: 21}
+
+	got, err := roundintegration.Run(t.Context(), w, request())
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Result{PR: 0, State: roundintegration.StateEmpty}, got)
+	assert.Empty(t, w.created, "no pull request opens")
+	assert.Empty(t, w.bodies)
+	assert.Equal(t, []string{"base=" + trunk + " head=" + round}, w.compared, "the count asks for the commits of the round branch that the trunk lacks")
+}
+
+func TestRun_ABranchWithCommitsIsCountedOnceThenOpensTheDraft(t *testing.T) {
+	t.Parallel()
+
+	w := &world{nextPR: 21}
+
+	got, err := roundintegration.Run(t.Context(), w, request())
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Result{PR: 21, State: "OPEN"}, got)
+	assert.Len(t, w.compared, 1)
+	assert.Len(t, w.created, 1)
+}
+
+func TestRun_APullRequestThatExistsIsNeverCountedWhateverTheBranchHolds(t *testing.T) {
+	t.Parallel()
+
+	given := request()
+	given.PR = 12
+
+	cases := map[string]struct {
+		w   *world
+		req roundintegration.Request
+		got roundintegration.Result
+	}{
+		"found_open":    {&world{noCommits: true, found: []model.PullRequest{pull(12, "OPEN")}}, request(), roundintegration.Result{PR: 12, State: "OPEN"}},
+		"found_merged":  {&world{noCommits: true, found: []model.PullRequest{pull(12, "MERGED")}}, request(), roundintegration.Result{PR: 12, State: "MERGED"}},
+		"given_open":    {&world{noCommits: true, view: pull(12, "OPEN")}, given, roundintegration.Result{PR: 12, State: "OPEN"}},
+		"given_closed":  {&world{noCommits: true, view: pull(12, "CLOSED")}, given, roundintegration.Result{PR: 12, State: "CLOSED"}},
+		"gone_and_open": {&world{branchGone: true, found: []model.PullRequest{pull(12, "OPEN")}}, request(), roundintegration.Result{PR: 12, State: "OPEN"}},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := roundintegration.Run(t.Context(), c.w, c.req)
+
+			require.NoError(t, err)
+			assert.Equal(t, c.got, got)
+			assert.Empty(t, c.w.compared)
+			assert.Zero(t, c.w.refRead)
+			assert.Empty(t, c.w.created)
+		})
+	}
+}
+
+func TestRun_ABranchThatIsNotOnTheRemoteOpensNothingAndSaysToPushIt(t *testing.T) {
+	t.Parallel()
+
+	w := &world{branchGone: true, nextPR: 21}
+
+	_, err := roundintegration.Run(t.Context(), w, request())
+
+	var refusal *forge.Error
+
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, forge.CodeRefused, refusal.Code)
+	require.ErrorContains(t, err, round)
+	require.ErrorContains(t, err, "Push the branch first")
+	assert.Empty(t, w.created)
+	assert.Empty(t, w.compared, "a missing branch is not counted")
+}
+
+func TestRun_AFailedReadOfTheBranchOrOfItsCommitsOpensNothingAndGivesNoPushAdvice(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]*world{
+		"the_branch_read": {failRef: errForge, nextPR: 21},
+		"the_count":       {failAhead: errForge, nextPR: 21},
+	}
+
+	for name, w := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := roundintegration.Run(t.Context(), w, request())
+
+			require.ErrorIs(t, err, errForge)
+			assert.NotContains(t, err.Error(), "Push")
+			assert.Empty(t, w.created)
+		})
+	}
 }
 
 func TestRun_WritesNothingWhenTheBodyIsAlreadyTheOneTheMergedPullRequestsGive(t *testing.T) {
