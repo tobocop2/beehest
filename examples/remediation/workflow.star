@@ -1712,4 +1712,18 @@ def _lane(item, project, round_settings):
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
 
+        # A foreign pull request also gets a review at the head that the gate ran on, with the fixed sentence and no agent text. The review is a comment: no approval is posted until the reviewer credential exists.
+        # The step posts nothing, and its failure is returned, when the head of the pull request is no longer the gated head.
+        if foreign:
+            pr_review(
+                name = "approved-review",
+                key = "approved-review",
+                pr = draft.number,
+                head = loop.gate.head,
+                event = "comment",
+                text = foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+                forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+                failure = "return",
+            )
+
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))
