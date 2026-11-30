@@ -1,9 +1,13 @@
 package main
 
 import (
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -118,6 +122,58 @@ func TestStart_ForgejoActionsOnRefusesWhateverCILockedSaysAndActionsOffStarts(t 
 			require.NoError(t, err, "actions off, ci_locked %t", locked)
 		}
 	}
+}
+
+// certificateFile writes the certificate of the server to a PEM file and returns its path.
+func certificateFile(t *testing.T, instance *httptest.Server) string {
+	t.Helper()
+
+	file := filepath.Join(t.TempDir(), "instance.pem")
+	text := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: instance.Certificate().Raw})
+	require.NoError(t, os.WriteFile(file, text, 0o600))
+
+	return file
+}
+
+// The forge of the table uses the default transport, so the test makes it trust the server through SSL_CERT_FILE, and cannot run in parallel.
+func TestForgejoForge_EachProjectSendsItsOwnWriterToken(t *testing.T) {
+	var (
+		mu   sync.Mutex
+		sent []string
+	)
+
+	instance := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		sent = append(sent, r.Header.Get("Authorization"))
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`{"default_branch": "main"}`))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(instance.Close)
+	t.Setenv("SSL_CERT_FILE", certificateFile(t, instance))
+	t.Setenv("SSL_CERT_DIR", t.TempDir())
+
+	table := newAdapters(beadstest.NewBd(t), nil, nil)
+	table.writers.byProject = map[string]writerRole{"p": {token: "token-of-p"}, "q": {token: "token-of-q"}}
+
+	for _, name := range []string{"p", "q"} {
+		project := forgejoProject(forgejo.Name, instance.URL)
+		project.Name = name
+
+		built, err := table.forge(project)
+		require.NoError(t, err, name)
+
+		branch, err := built.DefaultBranch(t.Context())
+		require.NoError(t, err, name)
+		assert.Equal(t, "main", branch, name)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	assert.Equal(t, []string{"token token-of-p", "token token-of-q"}, sent, "each project sends its own writer token and never the token of the other")
 }
 
 func TestForgejoForge_RefusesABadAddressAndAMissingBlock(t *testing.T) {
