@@ -81,7 +81,7 @@ func TestAgents_ASandboxedCallWritesItsEmptyOutputFileWithTheWriteToolAndCannotR
 	require.NoError(t, err)
 	require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 
-	written, err := readFileAt(file) //nolint:gosec // the output file of the test
+	written, err := readFileAt(file)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"regressions":"0"}`, string(written), "the Write lands after the Read of the file in its own working directory")
 	assert.Equal(t, []agent.Denial{{Tool: "Read", Target: other}}, result.Denials, "the output file of another call stays outside the working directories")

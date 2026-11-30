@@ -267,7 +267,7 @@ func TestGateSandbox_ATrackedFileThatTheGlobMatchesIsNeverRewrittenInTheRealFold
 	require.NoError(t, err)
 	assert.False(t, result.Passed, "a tracked file is no report")
 
-	data, err := readFileAt(filepath.Join(repo, "package.json")) //nolint:gosec // the path is in the folder of the test
+	data, err := readFileAt(filepath.Join(repo, "package.json"))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"name":"x"}`, string(data))
 }

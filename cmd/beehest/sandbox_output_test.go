@@ -342,7 +342,7 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 		result := agent.Runner{}.Run(ctx, spec)
 
 		for _, name := range []string{"settings.json", "writes.log"} {
-			data, err := readFileAt(filepath.Join(spec.Dir, name)) //nolint:gosec // a file of the fake agent in the folder of the test
+			data, err := readFileAt(filepath.Join(spec.Dir, name))
 			require.NoError(t, err)
 			require.NoError(t, writeFileAt(filepath.Join(kept, name), data, 0o600))
 		}
@@ -365,15 +365,15 @@ func TestAgents_TheFakeAgentWritesItsOutputFileUnderTheRealSandboxSettings(t *te
 	require.NoError(t, err)
 	require.Empty(t, result.Note)
 
-	settings, err := readFileAt(filepath.Join(kept, "settings.json")) //nolint:gosec // G304: the path is in the temporary folder of this test
+	settings, err := readFileAt(filepath.Join(kept, "settings.json"))
 	require.NoError(t, err)
 	assertOnlyWriteGrant(t, decodeOutputSettings(t, string(settings)), file, sibling, outputs, r.work)
 
-	written, err := readFileAt(file) //nolint:gosec // the output file of the test
+	written, err := readFileAt(file)
 	require.NoError(t, err, "the agent wrote its output file")
 	assert.JSONEq(t, `{"verdict":"approve"}`, string(written))
 
-	log, err := readFileAt(filepath.Join(kept, "writes.log")) //nolint:gosec // G304: the path is in the temporary folder of this test
+	log, err := readFileAt(filepath.Join(kept, "writes.log"))
 	require.NoError(t, err)
 	assert.Equal(t, "shell wrote "+file+"\ntool wrote "+file+"\nshell refused "+sibling+"\ntool refused "+sibling+"\n", string(log))
 	assert.NoFileExists(t, sibling)

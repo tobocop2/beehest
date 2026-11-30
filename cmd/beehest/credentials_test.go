@@ -35,7 +35,7 @@ const (
 func loosen(t *testing.T, home string) {
 	t.Helper()
 
-	require.NoError(t, chmodAt(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644)) //nolint:gosec // the test makes a loose file, which the loader refuses
+	require.NoError(t, chmodAt(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644))
 }
 
 // writerHome makes a home folder with the writer token file and returns the options of an engine that runs with it and the config of a project that names the file.
@@ -218,7 +218,7 @@ func pushAsTheWriter(t *testing.T, rig pushRig) {
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := readFileAt(seen) //nolint:gosec // a path of this test
+	got, err := readFileAt(seen)
 	require.NoError(t, err)
 	assert.Equal(t, "/dev/null|unset|unset|unset|"+writerToken, strings.TrimSpace(string(got)))
 	assert.Equal(t, rig.head, rig.remoteHead(t))
@@ -371,7 +371,7 @@ func TestPushLocal_RunsGitInTheNamedRepositoryWithTheFileTransportOnlyAndNoPromp
 	dir := t.TempDir()
 	pushLocal(dir).Run(t.Context(), []string{"fetch"})
 
-	got, err := readFileAt(log) //nolint:gosec // a file of this test
+	got, err := readFileAt(log)
 	require.NoError(t, err)
 	assert.Equal(t, "dir="+dir+" prompt=0 allow=file", strings.TrimSpace(string(got)))
 }
@@ -574,7 +574,7 @@ func TestPulls_PushOfAProjectWithNoCredentialsKeepsNoTokenOfTheEnvironmentOfTheO
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := readFileAt(seen) //nolint:gosec // a path of this test
+	got, err := readFileAt(seen)
 	require.NoError(t, err)
 	assert.Equal(t, "unset", strings.TrimSpace(string(got)), "a hook of the remote sees no token of the process")
 }

@@ -86,7 +86,7 @@ func TestMakefile_MutationLeavesTheWorkerCountToTheGremlinsConfig(t *testing.T) 
 	out, err := command.CombinedOutput()
 	require.NoError(t, err, string(out))
 
-	got, err := readFileAt(args) //nolint:gosec // G304: the path is in the temporary folder of this test
+	got, err := readFileAt(args)
 	require.NoError(t, err)
 	assert.Equal(t, "unleash ./internal/cli\n", string(got), "the Makefile must leave the worker count to .gremlins.yaml")
 }

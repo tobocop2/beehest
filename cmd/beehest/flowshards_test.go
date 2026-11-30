@@ -171,7 +171,7 @@ func TestFlowShards_TimesWritesTheLargerOfTheOwnTimeAndTheDirectSubtestsSortedBy
 
 	require.NoError(t, err, got)
 
-	written, err := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	written, err := readFileAt(out)
 	require.NoError(t, err)
 	assert.Equal(t, "0.04 ExampleOne\n0.00 TestAA\n22.75 TestParallel\n7.10 TestSerial\n", string(written), "the nested subtest and the unnamed case add nothing")
 }
@@ -189,7 +189,7 @@ func TestFlowShards_TimesTakesTheLargestTimeOfATestThatTwoReportsHold(t *testing
 
 	require.NoError(t, err, got)
 
-	written, err := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	written, err := readFileAt(out)
 	require.NoError(t, err)
 	assert.Equal(t, "5.00 TestA\n1.00 TestB\n", string(written))
 }
@@ -208,7 +208,7 @@ func TestFlowShards_TimesLeavesTheFileAloneWhenAListedTestHasNoTime(t *testing.T
 	assert.Contains(t, got, "TestLost1")
 	assert.Contains(t, got, "TestLost2")
 
-	kept, readErr := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	kept, readErr := readFileAt(out)
 	require.NoError(t, readErr)
 	assert.Equal(t, "old\n", string(kept), "a run that did not finish must not shrink the file")
 }
@@ -504,7 +504,7 @@ func TestMakefile_AFlowShardRunsTheTestsThatTheAssignmentGivesIt(t *testing.T) {
 
 	require.NoError(t, err, out)
 
-	got, err := readFileAt(args) //nolint:gosec // G304: the path is in the temporary folder of this test
+	got, err := readFileAt(args)
 	require.NoError(t, err)
 	assert.Contains(t, string(got), "-run ^(TestA|TestC)$ ./internal/flow", "shard 3 runs the tests that the assignment names for it, not the tests of every twelfth line")
 }
@@ -679,7 +679,7 @@ func TestMakefile_TestTimesNamesTheReportOfAShardThatDidNotFinish(t *testing.T) 
 func mustReadFlow(t *testing.T, path string) string {
 	t.Helper()
 
-	raw, err := readFileAt(path) //nolint:gosec // G304: the path is in the temporary folder of a test
+	raw, err := readFileAt(path)
 	require.NoError(t, err)
 
 	return string(raw)

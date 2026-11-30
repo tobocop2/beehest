@@ -22,6 +22,9 @@ const (
 	argCount = 3
 
 	chmodArgs = 2
+
+	// rootHelpers is the file whose helpers pass a mode on to the os.Root method, so its own calls take the mode as a parameter.
+	rootHelpers = "../../cmd/beehest/fsroot_test.go"
 )
 
 // bypasses returns "file:line" for each call in the test files of root that can write a program without exectest.Write.
@@ -41,7 +44,7 @@ func bypasses(t *testing.T, root string) []string {
 			return filepath.SkipDir
 		}
 
-		if entry.IsDir() || !strings.HasSuffix(path, "_test.go") || filepath.Base(filepath.Dir(path)) == "exectest" {
+		if entry.IsDir() || !strings.HasSuffix(path, "_test.go") || filepath.Base(filepath.Dir(path)) == "exectest" || filepath.ToSlash(path) == rootHelpers {
 			return nil
 		}
 
@@ -97,17 +100,24 @@ func bypassesIn(t *testing.T, path string, consts map[string]bool) []string {
 	return found
 }
 
-// bypasses1 reports whether one call writes or changes a file in a way that can make a program.
+// bypasses1 reports whether one call writes or changes a file in a way that can make a program. The helpers of cmd/beehest/fsroot_test.go take the same arguments as the os
+// functions that they replace, so a call of a helper is held to the same rule.
 func bypasses1(call *ast.CallExpr, consts map[string]bool) bool {
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
+	var name string
+
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		name = fun.Sel.Name
+	case *ast.Ident:
+		name = fun.Name
+	default:
 		return false
 	}
 
-	switch selector.Sel.Name {
-	case "WriteFile", "OpenFile":
+	switch name {
+	case "WriteFile", "OpenFile", "writeFileAt", "openFileAt":
 		return len(call.Args) == argCount && !plainMode(call.Args[modeArg], consts)
-	case "Chmod":
+	case "Chmod", "chmodAt":
 		return len(call.Args) != chmodArgs || !plainMode(call.Args[1], consts)
 	}
 

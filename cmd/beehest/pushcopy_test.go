@@ -172,7 +172,7 @@ func systemStore(t *testing.T) foreignStore {
 func blobOfPack(t *testing.T, gitDir, pack string) foreignStore {
 	t.Helper()
 
-	index, err := readFileAt(pack + ".idx") //nolint:gosec // a test reads the index of a pack that it chose
+	index, err := readFileAt(pack + ".idx")
 	require.NoError(t, err)
 
 	var ids strings.Builder

@@ -346,7 +346,7 @@ func (f swarmForgeAt) Comments(_ context.Context, pr int) ([]model.Comment, erro
 	rows := make([]model.Comment, 0, len(names))
 
 	for _, name := range names {
-		text, err := readFileAt(name) //nolint:gosec // G304: a test reads a file of the folder of its own script
+		text, err := readFileAt(name)
 		if err != nil {
 			return nil, err
 		}
@@ -517,7 +517,7 @@ func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) 
 	opened := true
 
 	waitOn(func(string, ...any) { opened = false }, e2eWaiting{what: "the end of the task " + id, ended: ctx.Done(), bound: bound, found: func() bool {
-		_, err := statAt(filepath.Join(f.dir, "..", "ended-"+id)) //nolint:gosec // G703: a test reads a file of the folder of its own script
+		_, err := statAt(filepath.Join(f.dir, "..", "ended-"+id))
 
 		return err == nil
 	}})

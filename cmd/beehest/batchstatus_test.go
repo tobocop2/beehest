@@ -150,7 +150,7 @@ func TestNewGithubForge_PostsAStatusThroughTheWriterRunnerWithItsTokenAndItsOwnC
 	require.True(t, ok, "the GitHub forge posts statuses")
 	require.NoError(t, poster.PostStatus(t.Context(), model.CommitStatus{SHA: gated, Context: "beehest/gate", State: model.StatusSuccess, Description: "d"}))
 
-	got, err := readFileAt(seen) //nolint:gosec // the file the stand-in for gh wrote in the folder of this test
+	got, err := readFileAt(seen)
 	require.NoError(t, err)
 	assert.Equal(t, writerToken+"|/role/gh", string(got), "gh ran with the token of the writer and the config folder of the role, not the login of the owner")
 }
