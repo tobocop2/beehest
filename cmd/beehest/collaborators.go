@@ -20,7 +20,6 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/lease"
-	"github.com/tobocop2/beehest/internal/lockfile"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
@@ -33,9 +32,7 @@ var (
 	errEmptyCommand = errors.New("the command step has no program to run")
 	errNoHost       = errors.New("the step names a host, and the project has no host block")
 	errHostJob      = errors.New("the host job did not succeed")
-	errNotListed    = errors.New("the folder of the item exists and git does not list it as a worktree")
 	errKeptChanges  = errors.New("a fresh run of a round item does not reuse a worktree with changes")
-	errSharedLayout = errors.New("the worktree of the item is in the clone of the project and has no clone of its own")
 )
 
 // folderMode is the mode of a folder that holds worktrees or clones.
@@ -46,12 +43,10 @@ const (
 	// placedMarks is the folder of the per-worktree ref that marks the commit that beehest placed a round worktree at. Git deletes it with the worktree.
 	placedMarks = "refs/worktree/beehest/placed"
 	placedMark  = placedMarks + "/tree"
-	// lockRetry is how often a start that waits for the lock of a clone tries it again.
-	lockRetry = 25 * time.Millisecond
 )
 
 // worktrees finds the worktree of an item under root, in the folder <root>/<project>/<item>. The folder must be a worktree that git lists.
-// git returns the runner of git for a folder. Ensure adds a missing worktree from the clone of the project in <repos>/<project>.
+// git returns the runner of git for a folder. The lanes of the value add a missing worktree from the clone of the project in <repos>/<project> (see lanesOf).
 // forge builds the forge of a project, which names the URL of the clone.
 type worktrees struct {
 	root     string
@@ -71,96 +66,25 @@ type worktrees struct {
 	disk localDisk
 }
 
-// Ensure returns the worktree of the item. An item with no worktree gets one, cut from base on a new branch named for the item.
-// An empty base means the base branch of the project. A child item of a round passes the base of its round.
-// If the branch of the item exists, the worktree uses it as it is, so earlier commits stay. A resume finds the worktree again and changes nothing.
-// A round item gets a detached worktree at start, or at the tip of its own base branch on the remote when start is empty.
-// With an empty start, a round worktree that exists moves to that tip when it is clean. When it holds work, it moves to the kept folder and a clean one takes
-// its place (see reuse). Any other item ignores start.
-// A round item ignores base. A folder that git does not list as a worktree is an error. Ensure never deletes it. The lookup and the add run under the lock of the clone.
-// A new worktree or plain folder is made only when the disk holds the floor of the project (see localDisk). A resume that finds its folder reads no disk.
-func (w worktrees) Ensure(ctx context.Context, project, item, start, base string) (string, error) {
-	if w.plain(project) {
-		return w.ensurePlain(ctx, project, item)
-	}
-
-	found, err := w.project(project)
-	if err != nil {
-		return "", err
-	}
-
-	var dir string
-
-	if err := (cloneLock{repos: w.repos}).hold(ctx, project, func(clone string) (held error) {
-		dir, held = w.ensureLocked(ctx, found, clone, item, start, base)
-
-		return held
-	}); err != nil {
-		return "", err
-	}
-
-	return dir, nil
-}
-
-// ensureLocked finds or adds the worktree of the item while Ensure holds the lock of the clone.
-func (w worktrees) ensureLocked(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
-	dir, err := finderOf(w).Lookup(ctx, project.Name, item)
-	if err != nil {
-		return "", err
-	}
-
-	if dir == "" {
-		return w.addLocked(ctx, project, clone, item, start, base)
-	}
-
-	if err := refuseSharedLayout(clone, dir, item); err != nil {
-		return "", err
-	}
-
-	if base, round := model.RoundBase(item); round && start == "" {
-		if err := w.moveToTip(ctx, project, clone, dir, base, item); err != nil {
-			return "", err
-		}
-	}
-
-	return dir, nil
-}
-
-// moveToTip moves the kept worktree of a round item to the tip of its base on the remote. A worktree that holds work moves to the kept folder first,
-// and a clean worktree takes its place (see reuse).
-func (w worktrees) moveToTip(ctx context.Context, project config.Project, clone, dir, base, item string) error {
-	lane := laneOf(clone, item)
-
-	if err := clonesOf(w).FetchBase(ctx, project, clone, base, item); err != nil {
-		return err
-	}
-
-	if err := w.syncLane(ctx, clone, lane); err != nil {
-		return err
-	}
-
-	return w.reuse(ctx, project.Name, lane, dir, item, "origin/"+base)
-}
-
 // Place puts the worktree of the item at the commit head, for a fork. A round item gets a detached worktree at head. Any other item gets branch, cut at head,
 // and the branch of the item stays as it is. A commit that the clone lacks is refused and named. So is a tracker worktree with changes. A round worktree
 // with changes, or with commits that no remote branch holds and that head does not hold, moves to the kept folder (see reuse). A project with no repository has nothing to place.
 func (w worktrees) Place(ctx context.Context, project, item, head, branch string) error {
-	if w.plain(project) {
+	if finderOf(w).Plain(project) {
 		return nil
 	}
 
-	found, err := w.project(project)
+	found, err := clonesOf(w).Project(project)
 	if err != nil {
 		return err
 	}
 
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error { return w.placeLocked(ctx, found, clone, item, head, branch) })
+	return clonesOf(w).Hold(ctx, project, func(clone string) error { return w.placeLocked(ctx, found, clone, item, head, branch) })
 }
 
 // placeLocked is Place while Place holds the lock of the clone.
 func (w worktrees) placeLocked(ctx context.Context, project config.Project, clone, item, head, branch string) error {
-	lane := laneOf(clone, item)
+	lane := worktree.LaneOf(clone, item)
 
 	if err := clonesOf(w).Run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
@@ -185,7 +109,7 @@ func (w worktrees) placeLocked(ctx context.Context, project config.Project, clon
 // placeNew adds the worktree of the item at head, from the lane of the item. A tracker item gets branch, which a try of the same attempt before it can have made. Git drops the record of a removed folder first, so that record does not hold the branch.
 func (w worktrees) placeNew(ctx context.Context, lane, dir, item, head, branch string) error {
 	if _, round := model.RoundBase(item); round {
-		_, err := w.add(ctx, lane, dir, item, head)
+		_, err := lanesOf(w).Add(ctx, lane, dir, item, head)
 
 		return err
 	}
@@ -241,7 +165,7 @@ func (w worktrees) reuse(ctx context.Context, project, lane, dir, item, revision
 		return err
 	}
 
-	_, err = w.add(ctx, lane, dir, item, revision)
+	_, err = lanesOf(w).Add(ctx, lane, dir, item, revision)
 
 	return err
 }
@@ -372,271 +296,16 @@ func keptTree(lane, dir, item, holds string) error {
 		errKeptChanges, dir, item, holds, lane, dir)
 }
 
-// laneMark joins the folder of the clone of a project to the name of an item in the folder of the lane. A name that SafeName makes never holds a dot, so no
-// project clone and no lock file of a clone has the name of a lane.
-const laneMark = ".lane."
-
-// laneOf returns the folder of the private clone of the item, beside the clone of the project.
-func laneOf(clone, item string) string {
-	return clone + laneMark + model.SafeName(item)
-}
-
-// refuseSharedLayout fails when the worktree dir of the item has no lane: git lists it under the clone of the project, where every lane would share its refs.
-// The error names the command that removes it.
-func refuseSharedLayout(clone, dir, item string) error {
-	_, err := os.Lstat(laneOf(clone, item))
-	if err == nil {
-		return nil
-	}
-
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read the clone of item %s: %w", item, err)
-	}
-
-	return fmt.Errorf("%w: remove the worktree %s of item %s with git -C %s worktree remove --force %s, then run the item again", errSharedLayout, dir, item, clone, dir)
-}
-
-// cloneLock is the file lock of the clone of each project under the folder repos. Every git worktree command on a clone runs under it, so no two of them
-// race. A file lock also holds across engines that share the repos folder.
-type cloneLock struct{ repos string }
-
-// hold runs fn while it holds the lock of the clone of the project.
-func (l cloneLock) hold(ctx context.Context, project string, fn func(clone string) error) (err error) {
-	if err = os.MkdirAll(l.repos, folderMode); err != nil {
-		return fmt.Errorf("make the folder for the clone of project %s: %w", project, err)
-	}
-
-	clone := filepath.Join(l.repos, model.SafeName(project))
-
-	held := lockfile.Open(clone + ".lock")
-	if _, err = held.TryLockContext(ctx, lockRetry); err != nil {
-		return fmt.Errorf("lock the clone of project %s: %w", project, err)
-	}
-
-	defer func() { err = errors.Join(err, held.Unlock()) }()
-
-	return fn(clone)
-}
-
-// plain reports whether the named project has no repository. Its item folder is then a plain folder that beehest makes, and git never reads it.
-// A project that the finder does not know is not plain (see repositoryOf).
-func (w worktrees) plain(project string) bool {
-	return !repositoryOf(w.projects)(project)
-}
-
-// ensurePlain returns the plain folder of the item and makes it when it is missing, if the disk holds the floor. A resume finds the folder again with its files.
-func (w worktrees) ensurePlain(ctx context.Context, project, item string) (string, error) {
-	dir := filepath.Join(w.root, model.SafeName(project), model.SafeName(item))
-
-	if _, err := os.Stat(dir); err != nil {
-		if err = w.disk.check(ctx, project); err != nil {
-			return "", fmt.Errorf("make the folder of item %s: %w", item, err)
-		}
-	}
-
-	if err := os.MkdirAll(dir, folderMode); err != nil {
-		return "", fmt.Errorf("make the folder of item %s: %w", item, err)
-	}
-
-	return dir, nil
-}
-
-// addLocked refreshes the clone and adds the worktree of the item while Ensure holds the lock of the clone, so the first start makes the clone and each
-// later start finds it ready. The lock also covers the fetch, because two fetches into one clone race on its ref locks.
-func (w worktrees) addLocked(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
-	dir := filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(item))
-	if err := absent(dir); err != nil {
-		return "", err
-	}
-
-	if err := w.disk.check(ctx, project.Name); err != nil {
-		return "", fmt.Errorf("add the worktree of item %s: %w", item, err)
-	}
-
-	revision, err := w.refresh(ctx, project, clone, item, start, base)
-	if err != nil {
-		return "", err
-	}
-
-	lane, err := w.lane(ctx, project, clone, item)
-	if err != nil {
-		return "", err
-	}
-
-	return w.add(ctx, lane, dir, item, revision)
-}
-
-// lane returns the private clone of the item, and makes it when it is missing. The clone is cut from the clone of the project with hard links, so it shares
-// no ref with it and holds no object twice. Its origin is the address of the project, so a fetch in a step reaches the remote as before. Each call copies the
-// remote branches of the clone of the project into the lane.
-func (w worktrees) lane(ctx context.Context, project config.Project, clone, item string) (string, error) {
-	lane := laneOf(clone, item)
-
-	remote, err := worktree.CloneSource(project.Project, w.forge)
-	if err != nil {
-		return "", err
-	}
-
-	if err := w.cut(ctx, project.Name, clone, lane); err != nil {
-		return "", err
-	}
-
-	if err := clonesOf(w).Run(ctx, lane, "remote", "set-url", "origin", remote); err != nil {
-		return "", err
-	}
-
-	return lane, w.syncLane(ctx, clone, lane)
-}
-
-// cut clones the clone of the project into the folder lane with hard links and no checkout, unless it is there.
-func (w worktrees) cut(ctx context.Context, project, clone, lane string) error {
-	_, err := os.Stat(filepath.Join(lane, ".git"))
-	if err == nil {
-		return nil
-	}
-
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read the clone %s: %w", lane, err)
-	}
-
-	return worktree.GitExit("clone", w.repos, clonesOf(w).Reach(project, w.repos, clone).Run(ctx, []string{"clone", "-q", "--local", "--no-checkout", clone, lane}))
-}
-
-// syncLane copies the remote branches and the tags of the clone of the project into the lane over the file transport. The symbolic ref origin/HEAD stays out,
-// because it names a branch that the same fetch updates.
-func (w worktrees) syncLane(ctx context.Context, clone, lane string) error {
-	return clonesOf(w).Run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+worktree.RemoteRefs+":"+worktree.RemoteRefs, "+refs/tags/*:refs/tags/*", "^"+worktree.RemoteHead)
-}
-
-// syncLanes copies the remote branches and the tags of the clone of the project into each lane of the project.
-func (w worktrees) syncLanes(ctx context.Context, clone string) error {
-	return w.eachLane(clone, func(lane string) error { return w.syncLane(ctx, clone, lane) })
-}
-
-// eachLane runs fn for each lane of the project whose clone is clone. A lane that fn fails on stays as it is and does not stop the other lanes: an agent can
-// change the config of its own lane, the engine refuses that lane, and the refusal must not block the gates and the fetches of the other items. The item of
-// that lane meets the refusal at its next call in the lane, with the text of git.
-func (w worktrees) eachLane(clone string, fn func(lane string) error) error {
-	entries, err := os.ReadDir(filepath.Dir(clone))
-	if err != nil {
-		return fmt.Errorf("read the folder of the clones: %w", err)
-	}
-
-	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(clone)+laneMark) {
-			_ = fn(filepath.Join(filepath.Dir(clone), entry.Name())) //nolint:errcheck // a lane that fails does not stop the others, see the comment of the function
-		}
-	}
-
-	return nil
-}
-
-// refresh makes the clone of the project if it is missing, fetches the branch of the item into it, and returns the revision to add the worktree at.
-// The branch is the base of a round item, else base when it is not empty, else the base branch of the project. A base that the remote lacks gives an error that names it.
-// A round item with a start fetches nothing and returns start: the clone holds the commit that the worktree was first made at.
-func (w worktrees) refresh(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
-	if err := clonesOf(w).Clone(ctx, project, clone); err != nil {
-		return "", err
-	}
-
-	branch, round := model.RoundBase(item)
-	if round && start != "" {
-		return start, w.holds(ctx, project, clone, item, start)
-	}
-
-	if round {
-		return "origin/" + branch, clonesOf(w).FetchBase(ctx, project, clone, branch, item)
-	}
-
-	if base == "" {
-		base = project.BaseBranch
-	}
-
-	return "origin/" + base, clonesOf(w).FetchBranch(ctx, project, clone, base)
-}
-
-// holds checks that the clone has the commit that the worktree of a round item was first made at. A clone that was made again, or a commit that git pruned
-// after a push rewrote the base, gives an error that says so and how to go on.
-func (w worktrees) holds(ctx context.Context, project config.Project, clone, item, start string) error {
-	if err := clonesOf(w).Run(ctx, clone, "cat-file", "-e", start+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of project %s does not hold the commit %s that the worktree of item %s was made at, so the worktree cannot be made again. "+
-			"End the failed run first: beehest cancel %s. Start the item again: beehest run %s: %w", project.Name, start, item, item, item, err)
-	}
-
-	return nil
-}
-
-// project returns the config of the named project.
-func (w worktrees) project(name string) (config.Project, error) {
-	found, ok := w.projects[name]
-	if !ok {
-		return config.Project{}, fmt.Errorf("%w: %q", errUnknownProject, name)
-	}
-
-	return found, nil
-}
-
-// absent fails if dir exists. addLocked calls it for a folder that the lookup did not find, so git does not list the folder.
-func absent(dir string) error {
-	if _, err := os.Lstat(dir); err == nil {
-		return fmt.Errorf("%w: %s. Move it away, then run the item again", errNotListed, dir)
-	}
-
-	return nil
-}
-
-// add makes the worktree dir from the lane of the item. A round item gets a detached worktree at revision, with --force, so git replaces the record of a round
-// worktree whose folder someone removed and forgets no other record. Any other item first drops the records of removed folders, then uses the branch
-// named item if the lane has one, and else starts that branch at revision. It returns dir.
-func (w worktrees) add(ctx context.Context, lane, dir, item, revision string) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
-		return "", fmt.Errorf("make the folder for the worktree of item %s: %w", item, err)
-	}
-
-	args, err := w.addArgs(ctx, lane, dir, item, revision)
-	if err != nil {
-		return "", err
-	}
-
-	if err := clonesOf(w).Run(ctx, lane, args...); err != nil {
-		return "", err
-	}
-
-	if _, round := model.RoundBase(item); round {
-		if err := w.markPlaced(ctx, dir); err != nil {
-			return "", err
-		}
-	}
-
-	return dir, nil
-}
-
-// addArgs returns the git arguments that add the worktree dir of the item at revision. An existing branch of the item is added after a prune, so the record of a removed folder does not hold it.
-func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string) ([]string, error) {
-	if _, round := model.RoundBase(item); round {
-		return []string{gitWorktree, gitAdd, "--force", "--detach", dir, revision}, nil
-	}
-
-	branch := model.ItemBranch(item)
-	if w.git(lane).Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
-		return []string{gitWorktree, gitAdd, dir, branch}, w.prune(ctx, lane)
-	}
-
-	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
-}
-
 // clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
 func clonesOf(w worktrees) worktree.Clones {
 	return worktree.Clones{
 		Repos:     w.repos,
 		Local:     w.git,
 		Reach:     reachOf(w),
-		Project:   w.project,
+		Project:   worktree.ProjectOf(w.projects),
 		Forge:     w.forge,
-		Hold:      cloneLock{repos: w.repos}.hold,
+		Hold:      worktree.CloneLock{Repos: w.repos}.Hold,
 		PushCheck: w.pushCheck,
-		SyncLanes: w.syncLanes,
-		EachLane:  w.eachLane,
 	}
 }
 
@@ -647,9 +316,20 @@ func reachOf(w worktrees) func(project, dir, remote string) proc.Runner {
 	}
 }
 
-// finderOf returns the finder of the worktrees of w. Its lock is the clone lock of w.
+// finderOf returns the finder of the worktrees of w. Its lock is the clone lock of w. A project that has no repository is plain: its item folder is a plain
+// folder that beehest makes, and git never reads it. A project that the config does not hold is not plain (see repositoryOf).
 func finderOf(w worktrees) worktree.Finder {
-	return worktree.Finder{Root: w.root, Git: w.git, Hold: cloneLock{repos: w.repos}.hold, Plain: w.plain}
+	return worktree.Finder{
+		Root:  w.root,
+		Git:   w.git,
+		Hold:  worktree.CloneLock{Repos: w.repos}.Hold,
+		Plain: func(project string) bool { return !repositoryOf(w.projects)(project) },
+	}
+}
+
+// lanesOf returns the lanes of w. Its clones are the clones of w, its finder is the finder of w, and the steps of a kept tree are the methods of w.
+func lanesOf(w worktrees) worktree.Lanes {
+	return worktree.Lanes{Clones: clonesOf(w), Finder: finderOf(w), Root: w.root, Disk: w.disk.check, Reuse: w.reuse, MarkPlaced: w.markPlaced, Prune: w.prune}
 }
 
 // Path returns the worktree of the item, or an empty path when the item has none.

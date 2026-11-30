@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func programGateProject(source string, program []string) map[string]config.Project {
@@ -31,7 +32,7 @@ func programBox(t *testing.T, source string) (gateSandbox, *fakeEnforcer, string
 	box := sandboxFor(t, fake, nil)
 	repo := repoWithCommit(t)
 	box.projects = programGateProject(source, []string{"Makefile"})
-	box.clones = cloneLock{repos: filepath.Dir(repo)}
+	box.clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
 	return box, fake, repo
 }

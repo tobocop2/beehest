@@ -17,7 +17,7 @@ import (
 
 // cloneOf gives the sandbox the repos folder that holds the clone dir, as the engine layout does, and gives the project p a source, so it has a clone.
 func (g gateSandbox) cloneOf(dir string) gateSandbox {
-	g.clones.repos = filepath.Dir(dir)
+	g.clones.Repos = filepath.Dir(dir)
 	project := g.projects["p"]
 	project.Source = repositoryProject()["p"].Source
 	g.projects["p"] = project
@@ -45,14 +45,14 @@ func TestWorktrees_EngineCallsStartNoProgramThatTheCloneConfigNames(t *testing.T
 		"the refresh of an item that has a worktree": {run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			_, err := rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
+			_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", pushItem, "", "")
 
 			return err
 		}},
 		"the worktree of a new item": {project: true, run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+			_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 
 			return err
 		}},
@@ -100,12 +100,12 @@ func TestWorktrees_AProgramInTheConfigOfOneLaneDoesNotStopTheOtherItemsOrRunInTh
 	marker, ran := newMarker(t)
 	rig.plant(t, "core.fsmonitor", marker)
 
-	_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+	_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 	require.NoError(t, err, "a new item gets a lane of its own, whose config holds no setting")
 
 	require.NoError(t, clonesOf(rig.pulls.trees).Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
 
-	_, err = rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
+	_, err = lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.ErrorContains(t, err, "holds core.fsmonitor, which beehest does not allow", "the item of the lane meets the refusal")
 	assert.NoFileExists(t, ran, "no engine call ran the program that the lane config names")
 }
@@ -142,7 +142,7 @@ func TestGateSandbox_APlanForARefusedCloneRunsNoGate(t *testing.T) {
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo)
 
-	git := worktree.GitOf(repositoryOf(box.projects), "p", gitexec.NewRepositories(box.clones.repos))
+	git := worktree.GitOf(repositoryOf(box.projects), "p", gitexec.NewRepositories(box.clones.Repos))
 	plan, note := box.plan(t.Context(), box.projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
 
 	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")

@@ -66,7 +66,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	}
 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
-	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, &fstree.Folders{})
+	commands := newPrograms(cfg, treesOf(trees), worktree.CloneLock{Repos: trees.repos}, trees.disk, table, &fstree.Folders{})
 
 	programless := maps.Clone(cfg.Projects)
 	off := found
@@ -101,7 +101,7 @@ func (o ownGate) tip(ctx context.Context, base string) (string, error) {
 		return "", err
 	}
 
-	if err := (cloneLock{repos: o.trees.repos}).hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
+	if err := (worktree.CloneLock{Repos: o.trees.repos}).Hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
 		return "", err
 	}
 
@@ -254,7 +254,7 @@ func (w worktrees) detach(ctx context.Context, project config.Project, name, sha
 		return dir, fmt.Errorf("add the worktree %s: %w", name, err)
 	}
 
-	err := cloneLock{repos: w.repos}.hold(ctx, project.Name, func(clone string) error {
+	err := worktree.CloneLock{Repos: w.repos}.Hold(ctx, project.Name, func(clone string) error {
 		if err := clonesOf(w).Clone(ctx, project, clone); err != nil {
 			return err
 		}
@@ -267,7 +267,7 @@ func (w worktrees) detach(ctx context.Context, project config.Project, name, sha
 
 // addAt adds a detached worktree of the clone at sha, in the absent folder dir.
 func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) error {
-	if err := absent(dir); err != nil {
+	if err := worktree.Absent(dir); err != nil {
 		return err
 	}
 
@@ -280,7 +280,7 @@ func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) erro
 
 // drop removes the worktree dir that detach added.
 func (w worktrees) drop(ctx context.Context, project, dir string) error {
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error {
+	return worktree.CloneLock{Repos: w.repos}.Hold(ctx, project, func(clone string) error {
 		return clonesOf(w).Run(ctx, clone, gitWorktree, "remove", "--force", dir)
 	})
 }

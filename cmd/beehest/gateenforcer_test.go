@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -60,7 +61,7 @@ func sandboxFor(t *testing.T, e sandbox.Enforcer, err error) gateSandbox {
 
 	return gateSandbox{
 		projects: projects, enforcer: func(string) (sandbox.Enforcer, error) { return e, err }, home: func() (string, error) { return home, nil },
-		clones: cloneLock{repos: t.TempDir()},
+		clones: worktree.CloneLock{Repos: t.TempDir()},
 	}
 }
 
@@ -149,8 +150,8 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheHomeFolderIsRefused(t *testing.
 func TestGateSandbox_AppliesOnlyToAProjectWithTheSandboxOnThatBuildsHere(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), cloneLock{}, nil).applies("p", false))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), cloneLock{}, nil).applies("p", false))
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), cloneLock{}, nil).applies("p", true))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), cloneLock{}, nil).applies("p", true))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil).applies("p", false))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).applies("p", false))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).applies("p", true))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil).applies("p", true))
 }

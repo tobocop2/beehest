@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -290,7 +291,7 @@ func TestPrograms_ACapThatCannotBeCountedOrSetFailsTheStepWithItsCause(t *testin
 }
 
 func TestNewPrograms_ACappedProgramThatExits125WithCouldNotKeepsItsResult(t *testing.T) { //nolint:paralleltest // the cap counts every process of the user
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", `echo out; echo "could not open the thing" >&2; exit 125`}, MaxNewProcesses: 1000})
 
@@ -302,7 +303,7 @@ func TestNewPrograms_ACappedProgramThatExits125WithCouldNotKeepsItsResult(t *tes
 func TestNewPrograms_ACommandStepGetsOnlyTheEnvironmentOfItsRequestAndItsStdin(t *testing.T) {
 	t.Setenv("BEEHEST_TEST_SECRET", "secret")
 
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", "env; cat"}, Stdin: "from stdin\n", Env: []string{"A=1"}})
 
@@ -475,7 +476,7 @@ func TestNewPrograms_BuildTheHostOfTheProjectOnlyWhenItHasOne(t *testing.T) {
 	t.Parallel()
 
 	cfg := config.Config{Projects: map[string]config.Project{"bare": {}}}
-	runs := newPrograms(cfg, treeAt("/tree"), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(cfg, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	_, err := runs.hosts("zzz", "")
 	require.ErrorIs(t, err, errUnknownProject)
@@ -497,7 +498,7 @@ func TestNewPrograms_ReturnTheHostThatTheTableBuildsForTheProject(t *testing.T) 
 	}
 
 	project := config.Project{Project: model.Project{Name: "h", Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, localDisk{}, table, nil)
+	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, table, nil)
 
 	got, err := runs.hosts("h", "")
 
@@ -523,7 +524,7 @@ func TestNewPrograms_BuildTheHostOfTheClusterThatTheRunChose(t *testing.T) {
 	}
 
 	project := config.Project{Project: model.Project{Name: "h", BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}, Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, localDisk{}, table, nil)
+	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, table, nil)
 
 	_, err := runs.hosts("h", "gpu-b")
 	require.NoError(t, err)

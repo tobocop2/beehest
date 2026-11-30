@@ -40,7 +40,7 @@ func TestLaneStartWiring_NewWorktreesRefusesANewFolderOnALowDisk(t *testing.T) {
 
 	trees := newWorktrees(floorProjects(), flow.Options{StateDir: t.TempDir()}, nil, nil)
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.NoDirExists(t, filepath.Join(trees.root, "plain", "1"))

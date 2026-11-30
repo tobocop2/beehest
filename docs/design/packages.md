@@ -117,6 +117,7 @@ flowchart TD
     worktree --> forge
     worktree --> proc
     worktree --> fstree
+    worktree --> lockfile
     main --> worktree
     gitreads --> model
     gitreads --> proc
@@ -168,7 +169,7 @@ Only `proc` starts a process. `forge` and `agent` call it. `store` reaches it th
 
 ### File locks and whole-file writes
 
-File locks come from `github.com/gofrs/flock`. `flow`, `merge` and `store` open every lock through `lockfile.Open`, a layer 0 package. It opens the file for reading and writing, so a folder or a read-only file of that name is refused and not locked. `store` holds the lock of a shared item key, one file for each key in the state folder.
+File locks come from `github.com/gofrs/flock`. `flow`, `merge`, `store` and `worktree` open every lock through `lockfile.Open`, a layer 0 package. It opens the file for reading and writing, so a folder or a read-only file of that name is refused and not locked. `store` holds the lock of a shared item key, one file for each key in the state folder.
 
 `flow` and `merge` write the cancel marker and the saved check logs through `atomicfile.Write`, a layer 0 package. It writes a temporary file in the same folder, syncs it and renames it over the target. It sets the mode every time.
 

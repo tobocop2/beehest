@@ -34,7 +34,7 @@ func workIn(t *testing.T, dir, name string) string {
 func (r roundRig) removeTree(t *testing.T, dir string) {
 	t.Helper()
 
-	runGit(t, r.clone()+laneMark+filepath.Base(dir), "worktree", "remove", "--force", dir)
+	runGit(t, r.clone()+".lane."+filepath.Base(dir), "worktree", "remove", "--force", dir)
 }
 
 // chmodTest sets the mode of a folder that the test made.
@@ -48,7 +48,7 @@ func TestWorktrees_PlaceCutsAMissingRoundWorktreeDetachedAtTheHeadAndNeverAtTheT
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -66,7 +66,7 @@ func TestWorktrees_PlaceMovesAKeptRoundWorktreeBackToTheHeadWhenARemoteBranchHol
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -82,7 +82,7 @@ func TestWorktrees_PlaceKeepsAKeptRoundWorktreeThatIsAlreadyAtTheHeadEvenWhenNoR
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -95,7 +95,7 @@ func TestWorktrees_PlaceMovesAKeptRoundWorktreeWhoseLaterCommitsNoRemoteBranchHo
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -112,7 +112,7 @@ func TestWorktrees_PlaceMovesARoundWorktreeWithChangesToTheKeptFolderAndRefusesA
 
 	for _, item := range []string{roundItem, trackerItem} {
 		rig := newRoundRig(t)
-		dir, err := rig.trees.Ensure(t.Context(), "p", item, "", "")
+		dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", item, "", "")
 		require.NoError(t, err)
 
 		head := workIn(t, dir, "one")
@@ -138,7 +138,7 @@ func TestWorktrees_PlaceRefusesACommitThatTheCloneDoesNotHoldAndNamesIt(t *testi
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	_, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	const missing = "0123456789012345678901234567890123456789"
@@ -153,7 +153,7 @@ func TestWorktrees_PlaceGivesATrackerItemABranchOfItsOwnAtTheHeadAndLeavesTheBra
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -175,7 +175,7 @@ func TestWorktrees_PlaceCutsAMissingTrackerWorktreeOnTheBranchOfTheAttempt(t *te
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -196,7 +196,7 @@ func TestWorktrees_PlaceCutsATrackerWorktreeAgainThatSomeoneRemovedWithItsRecord
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -223,7 +223,7 @@ func TestWorktrees_PlaceRefusesAFolderThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	loop, err := rig.trees.Ensure(t.Context(), "p", "loop", "", "")
+	loop, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "loop", "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, loop, "one")
@@ -237,7 +237,7 @@ func TestWorktrees_AGitThatCannotReadTheStatusOfATrackerWorktreeStopsThePlace(t 
 	t.Parallel()
 
 	trees, git, _ := ensureFixture(t)
-	kept, err := trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	kept, err := lanesOf(trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	git.fail, git.failIn = "status", kept
@@ -249,7 +249,7 @@ func TestWorktrees_PlaceRefusesWhenTheFolderOfTheWorktreesCannotBeWritten(t *tes
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
@@ -265,7 +265,7 @@ func TestWorktrees_PlaceRefusesWhenGitCannotDropTheRecordOfARemovedTrackerWorktr
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")

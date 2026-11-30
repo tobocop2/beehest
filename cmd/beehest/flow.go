@@ -24,7 +24,7 @@ import (
 )
 
 var (
-	errUnknownProject = errors.New("the config has no project of this name")
+	errUnknownProject = worktree.ErrUnknownProject
 	errUnknownRunner  = errors.New("the config has no runner of this name")
 	errNoNoneHost     = errors.New(`the project declares no build host with credentials = "none"`)
 )
@@ -205,7 +205,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
-	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, folders)
+	commands := newPrograms(cfg, treesOf(trees), worktree.CloneLock{Repos: trees.repos}, trees.disk, table, folders)
 
 	return flow.Deps{
 		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
@@ -322,15 +322,16 @@ func newWorktrees(projects map[string]config.Project, opts flow.Options, forges 
 	}
 }
 
-// engineTrees is the trees contract of the engine: the worktrees of the items, and git in the clones that hold them.
+// engineTrees is the trees contract of the engine: the worktrees of the items, the lanes that add them, and git in the clones that hold them.
 type engineTrees struct {
 	worktrees
+	worktree.Lanes
 	worktree.Clones
 }
 
 // treesOf returns the trees contract of the engine over w.
 func treesOf(w worktrees) engineTrees {
-	return engineTrees{worktrees: w, Clones: clonesOf(w)}
+	return engineTrees{worktrees: w, Lanes: lanesOf(w), Clones: clonesOf(w)}
 }
 
 // reposFolder returns the folder of the clones of the projects in the state folder.
@@ -352,12 +353,12 @@ func localRunner(projects map[string]config.Project, found gitexec.Repositories)
 
 // newPrograms runs command steps in the worktree of the item, or on the host of the project.
 // The sandbox of a gate holds the lock of the clone, clones, while it adds or removes the worktree of its copy. disk is the floor that a program on this machine meets before it starts.
-func newPrograms(cfg config.Config, trees programTrees, clones cloneLock, disk localDisk, table adapters, folders *fstree.Folders) programs {
+func newPrograms(cfg config.Config, trees programTrees, clones worktree.CloneLock, disk localDisk, table adapters, folders *fstree.Folders) programs {
 	return programs{
 		trees:    trees,
 		disk:     disk,
 		sandbox:  newGateSandbox(cfg.Projects, clones, folders),
-		local:    localRunner(cfg.Projects, gitexec.NewRepositories(clones.repos)),
+		local:    localRunner(cfg.Projects, gitexec.NewRepositories(clones.Repos)),
 		exec:     func(spec proc.ExecRunner) proc.Runner { return spec },
 		hosts:    func(project, cluster string) (host.Host, error) { return buildHostOf(cfg, table, project, cluster) },
 		declared: func(project, cluster string) (string, error) { return declaredHostOf(cfg, project, cluster) },

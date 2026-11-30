@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func TestSandboxPlan_AnAllowWritePatternThatMatchesACredentialPathIsRefused(t *testing.T) {
@@ -62,11 +63,11 @@ func TestSandboxPlan_ASandboxedStepHasNoDenyOnTheObjectFolderOfTheClone(t *testi
 		t.Run(model.SafeName(item), func(t *testing.T) {
 			t.Parallel()
 
-			dir, err := rig.trees.Ensure(t.Context(), "p", item, "", "")
+			dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", item, "", "")
 			require.NoError(t, err)
 
 			common := gitOut(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-			require.Equal(t, filepath.Join(laneOf(rig.clone(), item), ".git"), common, "the worktree is linked to the lane of its item")
+			require.Equal(t, filepath.Join(worktree.LaneOf(rig.clone(), item), ".git"), common, "the worktree is linked to the lane of its item")
 
 			r := newSandboxRig(t)
 			r.f.agents.trees = rig.trees

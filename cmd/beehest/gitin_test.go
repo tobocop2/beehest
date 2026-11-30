@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func TestDisposableTree_DoesNotRunThePostCheckoutHookOfTheRepository(t *testing.T) {
@@ -31,7 +32,7 @@ func TestDisposableTree_DoesNotRunThePostCheckoutHookOfTheRepository(t *testing.
 	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
 	require.NoError(t, exectest.Write(hook, "#!/bin/sh\ntouch '"+marker+"'\n"))
 
-	copied, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, cloneLock{repos: t.TempDir()}.of("p")))
+	copied, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, worktree.CloneLock{Repos: t.TempDir()}.Of("p")))
 	require.NoError(t, err)
 
 	defer release()
@@ -104,7 +105,7 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest
 			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
 		},
 		"the batch and gate": func() model.CommandResult {
-			return newPrograms(config.Config{Projects: repositoryProject()}, nil, cloneLock{repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
+			return newPrograms(config.Config{Projects: repositoryProject()}, nil, worktree.CloneLock{Repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
 		},
 	}
 
