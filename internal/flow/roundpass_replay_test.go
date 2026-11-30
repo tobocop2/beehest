@@ -113,8 +113,7 @@ func TestRoundPass_AReplayOfNextPassInAPassRunQueuesTheSamePass(t *testing.T) {
 
 	allowNextPassRecord(t, h)
 
-	_, err = dbos.ResumeWorkflow[ItemResult](engine.ctx, first)
-	require.NoError(t, err)
+	require.NoError(t, client.reopen(first), "DBOS ignores a resume of a failed run, so the run is rewound")
 	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
 
 	assert.Equal(t, []string{"1:done", "2:done"}, passRowsOf(t, engine), "the replay wrote pass 2 again and queued no pass 3")
