@@ -16,7 +16,10 @@
 # Both stages refuse a work root that is not its canonical path, a system folder, and an existing work root that the owner of the stage does not own.
 # The job stage makes the last folder of a missing work root only, as the job user, in a folder that the job user owns. It never changes the owner or the mode of a folder.
 # The root stage takes an optional --work-root. It makes a missing work root for the job user with install -d, only when no user other than root and
-# the admin can change a folder above it, and it leaves an existing work root as it is. A work root in a folder of the job user is left to the job stage.
+# the admin can change a folder above it, and it leaves an existing work root as it is. A sticky folder that every user can write, such as /tmp,
+# counts as a folder that another user can change, because install -d follows a link that such a user plants. A work root in a folder of the job
+# user is left to the job stage. Every refusal that needs no job user runs before the first change. The owner of an existing work root, and a
+# parent that another user owns, wait until the job user exists.
 #
 # Usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file> [--work-root <absolute path>]
 #        sh scripts/host-setup.sh --stage job --work-root <absolute path> --watchdog <systemd unit>
@@ -28,6 +31,8 @@ min_systemd=240
 landlock_major=6
 landlock_minor=7
 job_user=beehest-jobs
+# sticky_unsafe is set while the root stage judges the folders above a work root: a sticky folder then counts as a folder that others can change.
+sticky_unsafe=
 job_home=/home/$job_user
 # The groups that give root, or the files of root, to a member.
 root_groups='root sudo admin wheel google-sudoers docker lxd disk shadow staff'
@@ -114,6 +119,7 @@ check_work_root_path() {
 }
 
 # check_work_root_folder <owner user id> <login|root>: run the path check, then refuse an existing work root that is not a folder of the owner.
+# The root stage passes an empty owner before the job user exists: the owner of an existing work root, and a parent of another user, wait for the second run.
 # A missing work root needs a parent folder that exists. The job stage (login) needs a parent that the login user owns. The root stage needs
 # a parent that the job user owns, or a parent with no folder above it that a user other than root and the admin can change: then
 # install -d cannot meet a link that such a user put at the path between the check and the make.
@@ -128,7 +134,7 @@ check_work_root_folder() {
 			[ "$(stat -c %u -- "$work_root")" = "$want_owner" ] ||
 				fail "the work root $work_root is not owned by the login user. Name a folder of the login user, or a folder that does not exist yet"
 			[ -w "$work_root" ] || fail "the login user cannot write to the work root $work_root"
-		else
+		elif [ -n "$want_owner" ]; then
 			[ "$(stat -c %u -- "$work_root")" = "$want_owner" ] ||
 				fail "the work root $work_root is not owned by the job user $job_user. Name a folder of the job user, or a folder that does not exist yet"
 		fi
@@ -136,13 +142,23 @@ check_work_root_folder() {
 	fi
 
 	parent=$(dirname -- "$work_root")
+	# Before the job user exists, its home does not exist either: a work root below it waits for the second run.
+	[ -n "$want_owner" ] || [ "$whose" = login ] || case $work_root in "$sysroot$job_home"/*) return 0 ;; esac
 	[ -d "$parent" ] ||
 		fail "the work root $work_root is missing, and its parent $parent is not a folder. Make the parent folder first, or name a work root whose parent exists"
 	[ "$(stat -c %u -- "$parent")" != "$want_owner" ] || return 0
 	if [ "$whose" = login ]; then
 		fail "the parent $parent of the work root $work_root is not owned by the login user, so the script does not make the work root. The owner of $parent makes it by hand: sudo mkdir -m 0755 -- '$work_root' && sudo chown $(id -un):$(id -gn) -- '$work_root'"
 	fi
+	if [ -z "$want_owner" ]; then
+		case $(stat -c %u -- "$parent" 2>/dev/null) in
+		0 | "$admin") ;;
+		*) return 0 ;;
+		esac
+	fi
+	sticky_unsafe=1
 	unsafe=$(changeable_up "$parent")
+	sticky_unsafe=
 	[ -z "$unsafe" ] ||
 		fail "$unsafe can be written by a user other than root and the admin, so the root stage does not make the work root $work_root below it. Remove the write access of other users, or name a work root in a folder of the job user $job_user"
 }
@@ -194,7 +210,7 @@ refuse_root() {
 	check_job_key
 	if [ -n "$work_root" ]; then
 		check_work_root_text
-		check_work_root_path
+		check_work_root_folder "$(id -u "$job_user" 2>/dev/null || true)" root
 	fi
 }
 
@@ -237,7 +253,13 @@ changeable() {
 	folder)
 		owner=$(stat -c %u -- "$path" 2>/dev/null) || owner=
 		case $owner in
-		0 | "$admin") find "$path" -maxdepth 0 \( \( "$@" \) -o -perm -002 \) ! -perm -1000 -print 2>/dev/null | head -n 1 ;;
+		0 | "$admin")
+			if [ -n "$sticky_unsafe" ]; then
+				find "$path" -maxdepth 0 \( \( "$@" \) -o -perm -002 \) -print 2>/dev/null | head -n 1
+			else
+				find "$path" -maxdepth 0 \( \( "$@" \) -o -perm -002 \) ! -perm -1000 -print 2>/dev/null | head -n 1
+			fi
+			;;
 		*) printf '%s\n' "$path" ;;
 		esac
 		;;

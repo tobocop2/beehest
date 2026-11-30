@@ -855,6 +855,33 @@ func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
 
 		out, err := h.rootSetupAt(workRoot)
 		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
+	})
+
+	t.Run("a_sticky_parent_that_every_user_can_write", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, exectest.ChmodFolder(parent, 0o777|os.ModeSticky))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
+		assert.NotContains(t, h.read(h.log), "mkdir ", "the refusal makes no folder")
+	})
+
+	t.Run("a_sticky_folder_above_the_parent", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+		require.NoError(t, exectest.ChmodFolder(filepath.Dir(parent), 0o777|os.ModeSticky))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
 	})
 
 	t.Run("a_parent_of_another_user", func(t *testing.T) {
@@ -891,6 +918,21 @@ func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
 	})
 }
 
+func TestHostSetupJob_KeepsItsRefusalOfAStickyParentOfAnotherUser(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+	require.NoError(t, exectest.ChmodFolder(parent, 0o777|os.ModeSticky))
+
+	out, err := h.run(nil, "--work-root", workRoot, "--watchdog", watchdogUnit)
+
+	require.Error(t, err)
+	assert.Contains(t, out, "makes it by hand", "the job stage tells the owner of the parent to make the folder")
+	assert.Empty(t, rootActions(h.read(h.log)))
+}
+
 func TestHostSetupRoot_LeavesAWorkRootUnderTheJobHomeToTheJobStage(t *testing.T) {
 	t.Parallel()
 
@@ -907,6 +949,19 @@ func TestHostSetupRoot_LeavesAWorkRootUnderTheJobHomeToTheJobStage(t *testing.T)
 
 	_, err = h.root.Stat(h.rel(workRoot))
 	assert.Error(t, err)
+}
+
+func TestHostSetupRoot_LeavesAWorkRootUnderAJobHomeThatDoesNotExistYet(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	workRoot := filepath.Join(h.sysroot, "home", jobUser, "work")
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.Contains(t, h.read(h.log), jobUserLog, "useradd makes the home of the job user")
+	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the job stage makes the folder in the home of the job user")
 }
 
 func TestHostSetupRoot_RefusesAWorkRootTextTheAdapterRefuses(t *testing.T) {
