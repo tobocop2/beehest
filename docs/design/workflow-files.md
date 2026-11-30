@@ -1099,7 +1099,7 @@ It checks that:
 
 - Each builtin call is checked against one table of keywords, which the run also reads (`internal/workflow/signature.go`). The check reports an unknown keyword, a missing required keyword, and a literal value that is not one of the listed values.
 - For a name bound once in a function by `x = <builtin>(...)`, the check reports `x.<field>` when the result of that builtin has no such field. The fields come from a second table (`internal/workflow/results.go`). A test fails when a field in the table and a field that the run returns differ.
-- For an `agent` call, its literal `outputs` are fields too. A dict of outputs gives its text keys as fields. An `agent` call whose outputs are neither a list of text literals nor a dict is left to the run. The check compiles every schema of a literal dict, so a schema that is not valid or that has a `$ref` outside itself fails the check.
+- For an `agent` call, its literal `outputs` are fields too. A dict of outputs gives its text keys as fields. An `agent` call whose outputs are neither a list of text literals nor a dict is left to the run. The check compiles every schema of a literal dict, so a schema that is not valid or that has a `$ref` outside itself fails the check. A keyword that no vocabulary of JSON Schema 2020-12 defines, such as `minimun`, also fails it, and the error names the keyword. The keyword `format` is an annotation: it never refuses a value.
 - A name bound more than once, or bound again as a parameter of a nested def or lambda, is left to the run.
 
 #### Item fields

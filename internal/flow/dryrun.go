@@ -445,7 +445,7 @@ func (dryAgents) outputs(request AgentRequest, set map[string]json.RawMessage) (
 // dryValue is the value of one declared output in a dry run. shape is the schema of a typed output, and empty for a name of the list form.
 func dryValue(name string, shape json.RawMessage, set map[string]json.RawMessage) (json.RawMessage, error) {
 	if value, named := set[name]; named {
-		return value, nil
+		return emptyForNull(value, shape), nil
 	}
 
 	if len(shape) == 0 {
@@ -458,6 +458,15 @@ func dryValue(name string, shape json.RawMessage, set map[string]json.RawMessage
 	}
 
 	return compiled.Example(), nil
+}
+
+// emptyForNull gives the empty text for a null fixture value of an output of the list form, as a dry run did when every value was text. A typed output keeps its null.
+func emptyForNull(value, shape json.RawMessage) json.RawMessage {
+	if len(shape) == 0 && string(value) == "null" {
+		return json.RawMessage(`""`)
+	}
+
+	return value
 }
 
 // dryOutput is the fixed value of a declared output in a dry run: a review approves with no open finding, a lane asks the owner nothing (an empty hold note), the reds a lane did not cause and the outputs of the review ledger are an empty list, and any other output holds the text 0.

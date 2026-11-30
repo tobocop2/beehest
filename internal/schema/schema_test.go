@@ -151,3 +151,37 @@ func TestExample_IsAValueTheSchemaTakes(t *testing.T) {
 		assert.Equal(t, tc.want, string(compile(t, tc.schema).Example()), tc.schema)
 	}
 }
+
+func TestCompile_RefusesAKeywordThatNoVocabularyOfTheDraftDefines(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ name, text, keyword string }{
+		{"a misspelled constraint", `{"type": "integer", "minimun": 5}`, "minimun"},
+		{"a misspelled type keyword", `{"typ": "integer"}`, "typ"},
+		{"in a property", `{"type": "object", "properties": {"a": {"typ": "integer"}}}`, "typ"},
+		{"in the items of an array", `{"type": "array", "items": {"minLenght": 2}}`, "minLenght"},
+		{"in a definition", `{"$defs": {"n": {"enumm": [1]}}, "$ref": "#/$defs/n"}`, "enumm"},
+		{"in an allOf branch", `{"allOf": [{"maximun": 1}]}`, "maximun"},
+		{"an extension keyword", `{"type": "string", "x-note": 1}`, "x-note"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := schema.Compile([]byte(test.text))
+
+			require.ErrorContains(t, err, "does not define")
+			assert.Contains(t, err.Error(), test.keyword)
+			assert.NotContains(t, err.Error(), "\n", "the reason is one line")
+		})
+	}
+}
+
+func TestCompile_TakesEveryKeywordOfTheVocabulariesAndTreatsFormatAsAnAnnotation(t *testing.T) {
+	t.Parallel()
+
+	compiled := compile(t, `{"$schema": "https://json-schema.org/draft/2020-12/schema", "$comment": "c", "title": "t", "description": "d", "default": "x", "examples": ["x"],
+		"deprecated": false, "readOnly": false, "type": "string", "minLength": 1, "format": "email", "contentEncoding": "base64", "contentMediaType": "text/plain"}`)
+
+	require.NoError(t, compiled.Check([]byte(`"not an email"`)), "format is an annotation and never refuses a value")
+	require.Error(t, compiled.Check([]byte(`""`)))
+}

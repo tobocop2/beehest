@@ -19,7 +19,7 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"now with an argument", `now(zone = "utc")`, "now takes no argument, and the call gives zone."},
 		{"agent missing prompt", `agent(model = "m")`, "agent needs the `prompt` keyword"},
 		{"agent missing model", `agent(prompt = "p")`, "agent needs the `model` keyword"},
-		{"agent text for a list", `agent(prompt = "p", model = "m", outputs = "verdict")`, "agent: outputs must be a list of strings."},
+		{"agent text for a list", `agent(prompt = "p", model = "m", outputs = "verdict")`, "outputs must be a list, not a text."},
 		{"agent text for the allowed paths", `agent(prompt = "p", model = "m", allow_paths = "papers/**")`, "allow_paths must be a list, not a text."},
 		{"agent text for the protected paths", `agent(prompt = "p", model = "m", protect_paths = "/own/checkout")`, "protect_paths must be a list, not a text."},
 		{"agent text for the edits switch", `agent(prompt = "p", model = "m", edits = "no")`, "edits must be a bool, not a text."},

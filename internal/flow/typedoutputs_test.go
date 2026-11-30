@@ -179,3 +179,23 @@ func TestReadOutputs_ATypedValueStaysRawJSONInTheResult(t *testing.T) {
 	require.True(t, isRaw)
 	assert.JSONEq(t, `{"a": [1, 2.50]}`, string(raw))
 }
+
+func TestDryRun_ANullFixtureValueOfAListOutputIsTheEmptyText(t *testing.T) {
+	t.Parallel()
+
+	text := "def main(item):\n    r = agent(name = \"t\", prompt = \"p.md\", model = \"sonnet\", outputs = [\"v\"])\n    if r.v != \"\":\n        fail(\"NULLVALUE:\" + r.v)\n"
+
+	out, err := dryWithFixture(t, text, `{"agent:t": {"outputs": {"v": null}}}`)
+
+	require.NoError(t, err, out)
+}
+
+func TestDryRun_ANullFixtureValueOfATypedOutputStaysNull(t *testing.T) {
+	t.Parallel()
+
+	out, err := dryWithFixture(t, typedFlow(`{"type": "null"}`, "NoneType", 1), `{"agent:t": {"outputs": {"v": null}}}`)
+	require.NoError(t, err, out)
+
+	out, err = dryWithFixture(t, typedFlow(`{"type": "integer"}`, "int", 1), `{"agent:t": {"outputs": {"v": null}}}`)
+	assert.Contains(t, failureText(t, out, err), `the output "v" does not fit its schema`)
+}

@@ -16,25 +16,68 @@ import (
 // self is the address of the schema document in the compiler. A $ref that starts with # names a part of it.
 const self = "https://schema.invalid/self"
 
+// dialect is the address of the dialect that a schema must follow. It is JSON Schema 2020-12 with no keyword outside its vocabularies.
+const dialect = "https://schema.invalid/dialect"
+
+// draft2020 is the address of the metaschema of JSON Schema 2020-12, which the library holds in memory.
+const draft2020 = "https://json-schema.org/draft/2020-12/schema"
+
 // errOutside is the reason that a $ref is refused: the schema may name itself only.
 var errOutside = errors.New("a $ref may only name this schema")
 
-// Schema is a compiled JSON Schema (draft 2020-12). The format keyword is not asserted.
+// Schema is a compiled JSON Schema (draft 2020-12). A keyword that no vocabulary of the draft defines is refused, so a misspelled keyword never
+// passes as a schema that accepts every value. The format keyword is an annotation and is not asserted.
 type Schema struct {
 	raw      json.RawMessage
 	compiled *jsonschema.Schema
 }
 
-// document is the loader of the compiler: it serves the one schema and refuses every other address.
-type document struct{ doc any }
+// resource is a schema document and the address that names it.
+type resource struct {
+	address string
+	doc     any
+}
 
 // Load returns the schema for its own address and refuses any other, so a $ref outside the schema fails to compile.
-func (d document) Load(address string) (any, error) {
-	if address != self {
+// The metaschemas of the library are served by the library itself and never reach this loader.
+func (r resource) Load(address string) (any, error) {
+	if address != r.address {
 		return nil, errOutside
 	}
 
-	return d.doc, nil
+	return r.doc, nil
+}
+
+// strictDialect is the metaschema of the dialect: the metaschema of 2020-12 with unevaluatedProperties false. Its dynamic anchor makes the recursive
+// references of the metaschema return to it, so the rule holds for every subschema, and the keywords that it allows are those of the vocabularies
+// of the metaschema, with no list kept here.
+func strictDialect() map[string]any {
+	return map[string]any{
+		"$schema":               draft2020,
+		"$id":                   dialect,
+		"$dynamicAnchor":        "meta",
+		"allOf":                 []any{map[string]any{"$ref": draft2020}},
+		"unevaluatedProperties": false,
+	}
+}
+
+// compileAll compiles each resource with a compiler of its own, which loads that resource and nothing else.
+func compileAll(resources ...resource) ([]*jsonschema.Schema, error) {
+	compiled := make([]*jsonschema.Schema, 0, len(resources))
+
+	for _, r := range resources {
+		compiler := jsonschema.NewCompiler()
+		compiler.UseLoader(r)
+
+		one, err := compiler.Compile(r.address)
+		if err != nil {
+			return nil, err
+		}
+
+		compiled = append(compiled, one)
+	}
+
+	return compiled, nil
 }
 
 // Compile reads a JSON Schema document. It returns the reason that the text is not a valid schema.
@@ -44,16 +87,18 @@ func Compile(raw []byte) (*Schema, error) {
 		return nil, fmt.Errorf("the schema is not JSON: %w", err)
 	}
 
-	compiler := jsonschema.NewCompiler()
-	compiler.UseLoader(document{doc: doc})
-
-	compiled, err := compiler.Compile(self)
+	compiled, err := compileAll(resource{address: self, doc: doc}, resource{address: dialect, doc: strictDialect()})
 	if err != nil {
 		// The library words a failure on several lines. The reason goes into one-line messages, so the lines join.
 		return nil, errors.New(strings.Join(strings.Fields(err.Error()), " "))
 	}
 
-	return &Schema{raw: bytes.Clone(raw), compiled: compiled}, nil
+	// The schema is valid. It must also keep to the keywords of the dialect.
+	if err = (&Schema{compiled: compiled[1]}).validate(doc); err != nil {
+		return nil, fmt.Errorf("the schema holds a keyword that JSON Schema 2020-12 does not define: %w", err)
+	}
+
+	return &Schema{raw: bytes.Clone(raw), compiled: compiled[0]}, nil
 }
 
 // JSON is the text of the schema, as it was compiled.

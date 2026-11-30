@@ -48,6 +48,8 @@ type Param struct {
 	// Members is true when Rule reads each member of the list as a struct. The check then builds each struct(...) member from its literal fields and
 	// leaves a field that is not a literal to the run.
 	Members bool
+	// Also is a second kind that the keyword takes. The message of the check names Kind only, so a keyword that took a list at first keeps its words.
+	Also Kind
 }
 
 // StatusValues lists the values of the status argument of an item_status call.
@@ -117,6 +119,13 @@ func forbidRule(v starlark.Value) error {
 	_, err = merge.Compile(patterns)
 
 	return err
+}
+
+// orDict lets a keyword of a list take a dict as well.
+func orDict(p Param) Param {
+	p.Also = KindDict
+
+	return p
 }
 
 // ruled is an optional keyword of a kind with the rule of the run.
@@ -337,7 +346,7 @@ func signatures() map[string][]Param {
 // agentParams holds the keywords of the agent builtin.
 func agentParams() []Param {
 	return []Param{
-		req("prompt", KindText), req("model", KindText), opt("runner", KindText), ruled("inputs", KindDict, inputsRule), ruled(outputsKeyword, KindAny, outputsRule),
+		req("prompt", KindText), req("model", KindText), opt("runner", KindText), ruled("inputs", KindDict, inputsRule), orDict(ruled(outputsKeyword, KindList, outputsRule)),
 		opt("pin", KindText), opt("resume", KindText),
 		{Name: "forbid_commands", Kind: KindList, Each: ForbidKinds()},
 		ruled("allow_paths", KindList, allowRule), words("protect_paths"), ruled("output_tries", KindInt, triesRule),
@@ -903,7 +912,7 @@ func (g *graph) value(builtin string, value syntax.Expr, param Param) {
 
 // kindFits reports whether the kind of a literal is the kind of its keyword, and reports the literal when it is not.
 func (g *graph) kindFits(value syntax.Expr, got Kind, param Param) bool {
-	if param.Kind == KindAny || got == param.Kind {
+	if param.Kind == KindAny || got == param.Kind || (param.Also != "" && got == param.Also) {
 		return true
 	}
 

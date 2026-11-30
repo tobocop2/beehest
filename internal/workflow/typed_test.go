@@ -151,3 +151,25 @@ func TestCheck_RefusesASchemaThatDoesNotCompileOrLeavesTheSchema(t *testing.T) {
 
 	assert.Empty(t, checkText(t, "def main(item):\n    agent(prompt = \"p\", model = \"m\", outputs = {\"o\": {\"$defs\": {\"n\": {\"type\": \"integer\"}}, \"type\": \"object\", \"properties\": {\"a\": {\"$ref\": \"#/$defs/n\"}}}})\n"))
 }
+
+func TestOutputs_RefusesAKeywordThatNoVocabularyDefines(t *testing.T) {
+	t.Parallel()
+
+	typo := outputsOf(t, starlark.String("type"), starlark.String("integer"), starlark.String("minimun"), starlark.MakeInt(5))
+
+	_, err := workflow.Outputs(outputsOf(t, starlark.String("count"), typo))
+	require.ErrorContains(t, err, `outputs "count": `)
+	require.ErrorContains(t, err, "minimun")
+
+	_, err = workflow.WaitSchema(typo)
+	require.ErrorContains(t, err, "minimun")
+}
+
+func TestCheck_RefusesAMisspelledKeywordOfASchema(t *testing.T) {
+	t.Parallel()
+
+	got := checkText(t, "def main(item):\n    wait(name = \"w\", schema = {\"type\": \"integer\", \"minimun\": 5})\n")
+
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0], "minimun")
+}
