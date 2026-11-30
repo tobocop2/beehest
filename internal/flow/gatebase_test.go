@@ -41,7 +41,7 @@ func TestBeforeReview_ACandidateGateReusesNoEarlierPassBecauseThePassHasNoChecks
 	t.Parallel()
 
 	status := &fakeGateStatuses{}
-	status.greenOn(gatedHead)
+	status.greenOn(gatedHead, "k")
 
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, []GateKey{gateKey("k", gatedHead), gateKey("k", gatedHead)})
 	h.gateStatus = status

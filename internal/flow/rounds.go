@@ -229,7 +229,7 @@ func (s *script) landStatuses(call landCall) ([]model.CommitStatus, error) {
 		return nil, fmt.Errorf("the gate of the step %s did not pass on the head %s, so the landing posts no status and merges nothing. Gate the head that the landing merges", step, call.req.Head)
 	}
 
-	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: "The gate passed on this head."}}
+	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(record.Key)}}
 	if call.approved {
 		statuses = append(statuses, model.CommitStatus{SHA: call.req.Head, Context: model.ContextReview, State: model.StatusSuccess, Description: "The review approved this head."})
 	}

@@ -78,13 +78,13 @@ The key of a gate holds the list of declared hosts and not the host that ran it,
 
 Each job works in its own folder on the host, `beehest-gate-<project>-<head>` under the work root. The job id that the host returns holds that folder. When the job ends, the wait banks the work in that folder only, so the bank of one job never reads the clone of another job. A job with no folder banks the whole work root.
 
-A gate on a build host checks for a pass to reuse in the step `gate:reuse` before it takes its place on the slot queue. The pass is a green `beehest/gate` status on the head, posted by the writer role of the project. The check reads no run record. So a gate that needs no build never waits for a host.
+A gate on a build host checks for a pass to reuse in the step `gate:reuse` before it takes its place on the slot queue. The pass is a green `beehest/gate` status on the head, posted by the writer role of the project, whose description ends with the digest of the gate key. The check reads no run record. So a gate that needs no build never waits for a host.
 
 ### Recorded steps
 
 A project gate of a `gate` step is two recorded steps in the exclusive run:
 
-- `gate:job` reuses a green `beehest/gate` status of the head, or submits the host job and records its id.
+- `gate:job` reuses a green `beehest/gate` status of the head with the same key digest, or submits the host job and records its id.
 - `gate` waits for that job.
 
 When the wait of `gate` ends as `lost`, the steps `gate:lost-start` and `gate:lost-look.<k>`, with a durable sleep between two looks, wait for a proof that the job can no longer run. A proof gives a void gate with the fields `host_loss` and `host_losses`, and the item run records the loss as the step `<call>/host-loss`. See "The wait for a proof" in [hosts.md](hosts.md). When no proof comes within `host.lost_job_wait`, the item run asks the owner, and the step `<call>/lost-ask.<n>` reads the proof after each answer. See "The owner wait for a lost job" in [hosts.md](hosts.md).
@@ -114,7 +114,7 @@ A job on a build host runs each command in the same way and writes the line `bee
 
 The step commands also write to the log, so a step line is a reading and not proof.
 
-The reuse reads the status of the head only. The status holds no gate key, so a changed gate list does not stop the reuse of a green status on the same head.
+The gate key holds the gate list. A gate that passes posts `beehest/gate` on its head with the digest of the key, so a changed gate list, command, test report, build host or pin never reuses an earlier status. A status with no digest, from an older engine, is never reused.
 
 The facts of a project with `gate_steps` show the list in `gate`, as `name: command` joined by `; `, and the names in `gate_steps`.
 

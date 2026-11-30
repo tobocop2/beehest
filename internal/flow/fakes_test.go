@@ -281,27 +281,32 @@ func (g *fakeGate) Key(_ context.Context, _, _, host, base, pinBase string) (Gat
 	return g.keys[index], g.keyErr
 }
 
-// fakeGateStatuses is the forge side of a gate reuse: GatePassed answers true for each head that a test marked green, and the error err for every read when it is set.
+// fakeGateStatuses is the forge side of a gate reuse. It holds one posted status for each project and head, as the digest of the gate key that the status carries.
+// GatePassed is true when the status of the head carries the digest asked for. PostPassed stores a status, and fails with postErr when that is set. err fails every read.
 type fakeGateStatuses struct {
-	mu    sync.Mutex
-	green map[string]bool
-	err   error
-	reads []string
+	mu      sync.Mutex
+	posted  map[string]string
+	err     error
+	postErr error
+	reads   []string
+	posts   []string
 }
 
-// greenOn marks the head as one that holds a green beehest/gate status of the engine.
-func (f *fakeGateStatuses) greenOn(head string) {
+func statusKey(project, head string) string { return project + "|" + head }
+
+// greenOn puts a status on the head of the test project, as if the engine had posted it for the gate key with the id.
+func (f *fakeGateStatuses) greenOn(head, id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.green == nil {
-		f.green = map[string]bool{}
+	if f.posted == nil {
+		f.posted = map[string]string{}
 	}
 
-	f.green[head] = true
+	f.posted[statusKey(testProject, head)] = model.GateKeyDigest(id)
 }
 
-func (f *fakeGateStatuses) GatePassed(_ context.Context, _, sha string) (bool, error) {
+func (f *fakeGateStatuses) GatePassed(_ context.Context, project, sha, digest string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -311,7 +316,26 @@ func (f *fakeGateStatuses) GatePassed(_ context.Context, _, sha string) (bool, e
 		return false, f.err
 	}
 
-	return f.green[sha], nil
+	return digest != "" && f.posted[statusKey(project, sha)] == digest, nil
+}
+
+func (f *fakeGateStatuses) PostPassed(_ context.Context, project, sha, digest string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.posts = append(f.posts, sha+" "+digest)
+
+	if f.postErr != nil {
+		return f.postErr
+	}
+
+	if f.posted == nil {
+		f.posted = map[string]string{}
+	}
+
+	f.posted[statusKey(project, sha)] = digest
+
+	return nil
 }
 
 // The gates below run a tree of their own and give no key, so the engine never reuses a pass for them.

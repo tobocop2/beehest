@@ -15,52 +15,94 @@ type gateStatusReads struct {
 	pulls pulls
 }
 
-// GatePassed says whether the newest beehest/gate status of the commit that the writer role of the project posted is a success.
-// A status of any other account is not read as a pass. A project with no writer role posts no status, and a forge that cannot read statuses or tell its login has none to trust: both give false.
-func (g gateStatusReads) GatePassed(ctx context.Context, project, sha string) (bool, error) {
+// sideOfProject returns what the gate status of a project needs: the statuses of its forge and the login of the account that posts as the writer role.
+// ok is false when the project posts no status: it has no writer role, or its forge cannot post or read statuses, or cannot tell its login.
+func (g gateStatusReads) sideOfProject(ctx context.Context, project string) (statusSide, bool, error) {
 	found, err := g.pulls.projectOf(project)
-	if err != nil {
-		return false, err
-	}
-
-	if !found.HasWriter() {
-		return false, nil
+	if err != nil || !found.HasWriter() {
+		return statusSide{}, false, err
 	}
 
 	built, err := g.pulls.forgeOf(project)
 	if err != nil {
-		return false, err
+		return statusSide{}, false, err
 	}
 
 	reads, err := sideOf[forge.Statuses](ctx, built.Forge, forge.AbilityStatuses)
 	if errors.Is(err, forge.ErrNoCapability) {
-		return false, nil
+		return statusSide{}, false, nil
 	}
 
 	if err != nil {
-		return false, err
+		return statusSide{}, false, err
 	}
 
-	who, ok := built.Forge.(loginReader)
-	if !ok {
-		return false, nil
+	who, held := built.Forge.(loginReader)
+	if !held {
+		return statusSide{}, false, nil
 	}
 
 	login, err := who.Login(ctx)
 	if err != nil {
-		return false, fmt.Errorf("read the login that posts the gate status of project %s: %w", project, err)
+		return statusSide{}, false, fmt.Errorf("read the login that posts the gate status of project %s: %w", project, err)
 	}
 
-	posted, err := reads.ReadStatuses(ctx, sha, model.ContextGate)
+	return statusSide{statuses: reads, login: login}, true, nil
+}
+
+// statusSide is the statuses of the forge of a project and the login that its writer role posts as.
+type statusSide struct {
+	statuses forge.Statuses
+	login    string
+}
+
+// GatePassed says whether the newest beehest/gate status of the commit that the writer role of the project posted is a success with the digest of the gate key.
+// A status of any other account is not read as a pass, and neither is one with another digest or none.
+func (g gateStatusReads) GatePassed(ctx context.Context, project, sha, digest string) (bool, error) {
+	side, ok, err := g.sideOfProject(ctx, project)
+	if err != nil || !ok || digest == "" {
+		return false, err
+	}
+
+	posted, err := side.statuses.ReadStatuses(ctx, sha, model.ContextGate)
 	if err != nil {
 		return false, fmt.Errorf("read the gate status of %s on project %s: %w", sha, project, err)
 	}
 
 	for _, status := range posted {
-		if strings.EqualFold(status.Creator, login) {
-			return status.State == model.StatusSuccess, nil
+		if strings.EqualFold(status.Creator, side.login) {
+			return status.State == model.StatusSuccess && model.DigestOfGateStatus(status.Description) == digest, nil
 		}
 	}
 
 	return false, nil
+}
+
+// PostPassed sets the success status of a gate that passed on the commit, with the digest of the gate key in its description.
+func (g gateStatusReads) PostPassed(ctx context.Context, project, sha, digest string) error {
+	found, err := g.pulls.projectOf(project)
+	if err != nil || !found.HasWriter() {
+		return err
+	}
+
+	built, err := g.pulls.forgeOf(project)
+	if err != nil {
+		return err
+	}
+
+	poster, err := sideOf[forge.Statuses](ctx, built.Forge, forge.AbilityStatuses)
+	if errors.Is(err, forge.ErrNoCapability) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	status := model.CommitStatus{SHA: sha, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(digest)}
+	if err = poster.PostStatus(ctx, status); err != nil {
+		return fmt.Errorf("post the gate status on %s of project %s: %w", sha, project, err)
+	}
+
+	return nil
 }

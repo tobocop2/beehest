@@ -397,7 +397,7 @@ A gate on a build host (a `build_host` other than `local`) runs outside the sand
 
 ### The key of a gate verdict
 
-The reuse of a gate does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a status that a run with the sandbox off posted. A gate on a build host still reuses a green `beehest/gate` status of the same head.
+The reuse of a gate does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a status that a run with the sandbox off posted. A gate on a build host still reuses a green `beehest/gate` status of the same head and the same key digest.
 
 ## What stays open
 

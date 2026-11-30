@@ -491,8 +491,7 @@ func TestExclusiveHost_AGateThatReusesAPassNeverWaitsForTheHost(t *testing.T) {
 
 	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
 
-	// The landing of the early gate posts its status while the first gate holds the host.
-	status.greenOn(gatedHead)
+	assert.Equal(t, []string{gatedHead + " " + model.GateKeyDigest("one-tree")}, status.posts, "the early gate posted its status when it passed")
 
 	late := queueHostGate(engine, "project-two", "late", "A", "box")
 

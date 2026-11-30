@@ -436,7 +436,10 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 			line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
 			e.logger.InfoContext(ctx, line, "item", request.Item)
 
-			return gateStart{Reused: gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil), Key: key}, nil
+			outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
+			outputs[gateKeyField] = model.GateKeyDigest(key.ID)
+
+			return gateStart{Reused: outputs, Key: key}, nil
 		}
 	}
 
@@ -487,8 +490,24 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	}
 
 	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	if id := recordedKey(gated, start.Key); id != "" {
+		outputs[gateKeyField] = model.GateKeyDigest(id)
+
+		if request.Base == "" {
+			e.postPassed(ctx, request.Project, gated.Head, id)
+		}
+	}
 
 	return gateFinish{Outputs: outputs}, nil
+}
+
+// recordedKey gives the key id for a gate that passed on every step and judged the tree that its key names, and an empty text for any other gate.
+func recordedKey(gated GateResult, key GateKey) string {
+	if gated.Passed && everyStepIsAPass(gated.Steps) && gated.Head == key.Head && gated.Tree == key.Tree {
+		return key.ID
+	}
+
+	return ""
 }
 
 // remakeTree makes the worktree of a round item again at its tree start when someone removed it, so the project gate, which reads the folder by its path, finds it.

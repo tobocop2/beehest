@@ -17,7 +17,7 @@ func TestGateRefusal_AProjectGateIsRefusedBeforeTheKeyTheEarlierPassAndAnyGitRea
 	t.Parallel()
 
 	status := &fakeGateStatuses{}
-	status.greenOn(gatedHead)
+	status.greenOn(gatedHead, "k")
 
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, []GateKey{gateKey("k", gatedHead), gateKey("k", rewrittenHead)})
 	h.gateStatus = status
