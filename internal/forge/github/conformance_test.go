@@ -15,6 +15,12 @@ func TestForge_ConformsToForge(t *testing.T) {
 	forgetest.TestForge(t, conformanceForge)
 }
 
+func TestForge_AnswersEveryHoleOfAFakeAsAnIncompletePull(t *testing.T) {
+	t.Parallel()
+
+	forgetest.TestForgeHoles(t, conformanceForge)
+}
+
 func TestForge_DeclaresItsAbilities(t *testing.T) {
 	t.Parallel()
 
