@@ -394,3 +394,55 @@ func TestRoundClose_AnOpenPassIsTheRunOfTheRoundThatTheCloseCancels(t *testing.T
 	assert.Equal(t, runCancelled, stateOfRun(t, client, pass), "the close cancels the pass, not only the newest attempt of the round item")
 	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, engine, 1, 1).State)
 }
+
+func TestRoundClose_AFailedReadOfThePassesFailsTheCloseAndKeepsTheRoundOpen(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, "def main(item):\n    round_pass()\n"), modeOff())
+	require.NoError(t, err, "the read of the pass opens round 1")
+
+	client.flow = (&forkFault{failList: 2}).over(client.flow)
+
+	_, err = client.CloseRound(t.Context(), testRoundBase)
+	require.ErrorContains(t, err, "list the passes of "+testRound)
+
+	open, err := engine.ledger.OpenRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+	assert.Equal(t, 1, open, "a close that cannot read the passes closes nothing")
+}
+
+func TestRoundClose_AnOpenRunOfAnotherBuildIsRefusedAndTheRoundStaysOpen(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := openRoundRun(t, h)
+	require.NoError(t, engine.Shutdown(), "the stop of the engine leaves its runs open, as a SIGTERM does")
+
+	client := h.client(t, otherVersion)
+
+	_, err := client.CloseRound(t.Context(), testRoundBase)
+	require.ErrorContains(t, err, testRoundRun)
+
+	number, err := client.OpenRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+	assert.Equal(t, 1, number, "round restart stops a run of another build; close does not")
+}
+
+func TestRoundClose_ARunOfTheRoundThatACancelStoppedClosesWithNothingMoreToStop(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	openRoundRun(t, h)
+	client := h.client(t, testVersion)
+
+	require.NoError(t, client.Cancel(testRound))
+	pollRunState(t, client, testChildRun, runCancelled)
+
+	number, err := client.CloseRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+	assert.Equal(t, 1, number)
+}
