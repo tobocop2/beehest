@@ -160,11 +160,9 @@ func TestGatePassed_AnUnknownProjectAndAForgeThatFailsToBuildAreErrors(t *testin
 func TestGatePassed_AnAppAccountThatTheForgeReportsAsABotLoginIsTheOneThatCounts(t *testing.T) {
 	t.Parallel()
 
+	statuses := []model.PostedStatus{posted("Beehest-App[bot]", model.StatusSuccess), posted("beehest[bot]", model.StatusFailure)}
 	build := func(f *shipForge) forge.Forge {
-		return loggedForge{
-			statusForge: statusForge{shipForge: f, posted: []model.PostedStatus{posted("Beehest-App[bot]", model.StatusSuccess), posted("beehest[bot]", model.StatusFailure)}},
-			login:       "beehest-app[bot]",
-		}
+		return loggedForge{statusForge: statusForge{shipForge: f, posted: statuses}, login: "beehest-app[bot]"}
 	}
 
 	got, err := gateReads(t, build).GatePassed(t.Context(), "p", gated, keyDigest)
@@ -200,7 +198,9 @@ func TestPostPassed_PostsASuccessWithTheKeyDigestInTheDescription(t *testing.T) 
 
 	var sent []model.CommitStatus
 
-	reads := gateReads(t, func(f *shipForge) forge.Forge { return postRecorder{loggedForge: loggedForge{statusForge: statusForge{shipForge: f}}, sent: &sent} })
+	reads := gateReads(t, func(f *shipForge) forge.Forge {
+		return postRecorder{loggedForge: loggedForge{statusForge: statusForge{shipForge: f}}, sent: &sent}
+	})
 
 	require.NoError(t, reads.PostPassed(t.Context(), "p", gated, keyDigest))
 

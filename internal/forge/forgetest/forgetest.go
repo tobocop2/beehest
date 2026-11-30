@@ -924,7 +924,11 @@ func statusCalls(target forge.Statuses) []call {
 		{"PostStatus", func(ctx context.Context) error {
 			return target.PostStatus(ctx, model.CommitStatus{SHA: StatusCommit, Context: StatusGate, State: model.StatusSuccess})
 		}},
-		{"ReadStatuses", func(ctx context.Context) error { _, err := target.ReadStatuses(ctx, StatusCommit, StatusGate); return err }},
+		{"ReadStatuses", func(ctx context.Context) error {
+			_, err := target.ReadStatuses(ctx, StatusCommit, StatusGate)
+
+			return err
+		}},
 		{"Protection", func(ctx context.Context) error { _, err := target.Protection(ctx, StatusBranch); return err }},
 	}
 }

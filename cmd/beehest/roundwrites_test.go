@@ -361,7 +361,9 @@ func (f *landForge) PostStatus(_ context.Context, status model.CommitStatus) err
 	return nil
 }
 
-func (*landForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) { return nil, nil }
+func (*landForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	return nil, nil
+}
 
 func (f *landForge) Protection(context.Context, string) (model.Protection, error) {
 	return model.Protection{}, nil

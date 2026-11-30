@@ -149,10 +149,10 @@ func TestEarlierPass_OnlyAStatusOfTheHeadWithTheDigestOfTheKeyStandsInForTheGate
 	check := func(name string, reader gateStatuses, key GateKey, found bool) {
 		t.Helper()
 
-		engine := &Engine{
-			deps:   Deps{GateStatus: reader, Facts: func(string) model.Project { return model.Project{GateSteps: []model.GateSpec{{Name: "build"}, {Name: "test"}}} }},
-			logger: slog.New(slog.DiscardHandler),
+		facts := func(string) model.Project {
+			return model.Project{GateSteps: []model.GateSpec{{Name: "build"}, {Name: "test"}}}
 		}
+		engine := &Engine{deps: Deps{GateStatus: reader, Facts: facts}, logger: slog.New(slog.DiscardHandler)}
 
 		steps, ok := engine.earlierPass(t.Context(), key, testProject)
 

@@ -36,7 +36,9 @@ func (f ownForge) PRView(context.Context, int, ...string) (model.PullRequest, er
 
 func (ownForge) CloneURL() string { return "https://example.test/o/n.git" }
 
-func (ownForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) { return nil, nil }
+func (ownForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	return nil, nil
+}
 
 func (ownForge) Protection(context.Context, string) (model.Protection, error) {
 	return model.Protection{}, nil

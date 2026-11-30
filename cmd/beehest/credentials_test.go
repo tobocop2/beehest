@@ -387,7 +387,9 @@ func (f ciForge) CanWriteCI(context.Context) (model.CIWrite, error) { return f.a
 
 func (ciForge) PostStatus(context.Context, model.CommitStatus) error { return nil }
 
-func (ciForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) { return nil, nil }
+func (ciForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	return nil, nil
+}
 
 func (ciForge) Protection(context.Context, string) (model.Protection, error) {
 	return model.Protection{}, nil
