@@ -242,3 +242,28 @@ func TestPostPassed_AProjectWithNoWriterRoleAnUnknownProjectAndABrokenForgeBuild
 
 	require.ErrorIs(t, reads.PostPassed(t.Context(), "p", gated, keyDigest), errStatusRead)
 }
+
+// brokenProbe is a forge that records its posts and whose probe of the statuses ability fails with a real error.
+type brokenProbe struct{ postRecorder }
+
+func (brokenProbe) Probe(context.Context, forge.Ability) error { return errStatusRead }
+
+func TestGateStatus_AProbeThatFailsIsAnErrorForTheCallerAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	var sent []model.CommitStatus
+
+	reads := gateReads(t, func(f *shipForge) forge.Forge {
+		return brokenProbe{postRecorder{loggedForge: loggedForge{statusForge: statusForge{shipForge: f}, login: "writer"}, sent: &sent}}
+	})
+
+	got, err := reads.GatePassed(t.Context(), "p", gated, keyDigest)
+
+	require.ErrorIs(t, err, errStatusRead)
+	assert.False(t, got, "a probe that fails is never a pass")
+
+	err = reads.PostPassed(t.Context(), "p", gated, keyDigest)
+
+	require.ErrorIs(t, err, errStatusRead)
+	assert.Empty(t, sent, "nothing is posted when the probe fails")
+}
