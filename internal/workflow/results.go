@@ -163,7 +163,7 @@ func roundResultFields() map[string][]string {
 		roundIntegrationName: {numberField, stateField},
 		boardCardName:        {statusField},
 		prTakeName:           {"code", "lines"},
-		roundPassName:        {"round", "pass", "id", "held", "seen", "acked", "posted", runsResult},
+		roundPassName:        {"round", numberField, "id", "held", "seen", "acked", "posted", runsResult},
 		nextPassName:         {"id"},
 	}
 }
