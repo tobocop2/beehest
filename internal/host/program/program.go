@@ -73,7 +73,7 @@ type Box struct {
 	RunOwn SandboxRun
 }
 
-// Sandbox is what a command step needs of the sandbox of its project. The zero value applies to no gate.
+// Sandbox is what a command step needs of the sandbox of its project. The zero value applies to no gate and starts no command that has the sandbox keyword.
 type Sandbox struct {
 	// Applies says whether a gate of the project runs under the sandbox on this machine. A nil Applies means no.
 	Applies func(project string, program bool) bool
@@ -84,6 +84,22 @@ type Sandbox struct {
 // applies says whether a gate of the project runs under the sandbox.
 func (s Sandbox) applies(project string, program bool) bool {
 	return s.Applies != nil && s.Applies(project, program)
+}
+
+// sandboxFailed is the exit code of a command that the sandbox could not start. The command ran no code.
+const sandboxFailed = 1
+
+// asked returns the box for a command step whose keyword is box. A build that wires no sandbox gets a box that starts nothing and says so.
+func (s Sandbox) asked(project string, box *model.Sandbox) Box {
+	if s.Asked == nil {
+		refuse := func(context.Context, string, string, []string, []string, time.Duration) (string, int) {
+			return "beehest sandbox: this build has no sandbox for the command\n", sandboxFailed
+		}
+
+		return Box{Run: refuse, RunOwn: refuse}
+	}
+
+	return s.Asked(project, box)
 }
 
 // Programs runs the programs of command steps. A step with no host runs in the worktree of the item, or in a new empty folder that beehest removes afterwards when the item has none.
@@ -187,7 +203,7 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 
 	defer cleanup()
 
-	box := p.Sandbox.Asked(request.Project, request.Sandbox)
+	box := p.Sandbox.asked(request.Project, request.Sandbox)
 
 	run := box.Run
 	if own {

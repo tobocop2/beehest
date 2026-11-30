@@ -424,3 +424,23 @@ func TestRun_AGateWithAZeroSandboxRunsAsAPlainProgram(t *testing.T) {
 	assert.Equal(t, "make", spec.Binary, "a build that wires no sandbox applies none to a gate")
 	assert.False(t, Sandbox{}.applies("p", true))
 }
+
+func TestRun_ACommandWithTheSandboxKeywordOverAZeroSandboxStartsNothingAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	started := 0
+	runs := Programs{Trees: treeAt("/tree"), Exec: func(spec proc.ExecRunner) proc.Runner {
+		started++
+
+		return spec
+	}}
+
+	for _, tree := range []Programs{runs, {Trees: treeAt(""), Exec: runs.Exec}} {
+		got, err := tree.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
+
+		require.NoError(t, err)
+		assert.Equal(t, Output{Stdout: "beehest sandbox: this build has no sandbox for the command\n", RC: 1}, got)
+	}
+
+	assert.Zero(t, started, "no program started")
+}
