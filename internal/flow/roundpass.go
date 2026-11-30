@@ -165,7 +165,7 @@ func passValue(read passRead) *starlarkstruct.Struct {
 	}
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
-		"round": starlark.MakeInt(read.Round), "number": starlark.MakeInt(read.Number), "id": starlark.String(read.ID),
+		"round": starlark.MakeInt(read.Round), numberField: starlark.MakeInt(read.Number), "id": starlark.String(read.ID),
 		"held": starlark.String(read.Carried.Held), "seen": starlark.MakeInt(read.Carried.Seen), "acked": starlark.MakeInt(read.Carried.Acked),
 		postedField: starlark.NewList(posted), runsField: starlark.NewList(runs),
 	})
@@ -178,13 +178,9 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		return nil, err
 	}
 
-	base, err := s.roundBase(nextPassKind)
+	base, err := s.nextBase()
 	if err != nil {
 		return nil, err
-	}
-
-	if s.nextRun != "" {
-		return nil, fmt.Errorf("%w, and this run asked for %s already", errSecondNextPass, s.nextRun)
 	}
 
 	id, err := countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, workflowID(s.ctx), carried) })
@@ -195,6 +191,20 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	s.nextRun = id
 
 	return nextValue(id), nil
+}
+
+// nextBase returns the base of the round of the run, and refuses a run that is no round item run or that asked for a next pass already.
+func (s *script) nextBase() (string, error) {
+	base, err := s.roundBase(nextPassKind)
+	if err != nil {
+		return "", err
+	}
+
+	if s.nextRun != "" {
+		return "", fmt.Errorf("%w, and this run asked for %s already", errSecondNextPass, s.nextRun)
+	}
+
+	return base, nil
 }
 
 // nextArgs reads the arguments of next_pass: the loop state that the next pass carries, and the name of the step.
