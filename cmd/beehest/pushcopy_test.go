@@ -457,3 +457,43 @@ func TestPulls_APushWhoseRepositoryCannotBeMadeIsRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestPushEnforcerOf_NamesTheEnforcerThatTheProjectChoosesAndPassesOnTheReasonWhenNoneRuns(t *testing.T) {
+	t.Parallel()
+
+	var asked string
+
+	named := pushEnforcerOf(pulls{projects: map[string]config.Project{"p": {SandboxEnforcer: "seat"}}}, func(name string) (sandbox.Enforcer, error) {
+		asked = name
+
+		return &recorded{name: "chosen"}, nil
+	})
+	got, err := named("p")
+
+	require.NoError(t, err)
+	assert.Equal(t, "chosen", got)
+	assert.Equal(t, "seat", asked, "the project names the enforcer")
+
+	none := pushEnforcerOf(pulls{}, func(string) (sandbox.Enforcer, error) { return nil, errNoEnforcer })
+	_, err = none("p")
+
+	require.ErrorIs(t, err, errNoEnforcer)
+}
+
+func TestPushProgramOf_RunsTheProgramThatTheExecutableNamesAndIsAnErrorWhenItHasNoPath(t *testing.T) {
+	t.Parallel()
+
+	got, err := pushProgramOf(func() (string, error) { return "/a/beehest", nil })("seat", "/c")
+
+	require.NoError(t, err)
+	assert.Equal(t, uploadPackProgram("/a/beehest", "seat", "/c"), got)
+
+	_, err = pushProgramOf(func() (string, error) { return "", errNoPath })("seat", "/c")
+
+	require.ErrorIs(t, err, errNoPath)
+}
+
+var (
+	errNoEnforcer = errors.New("no enforcer runs here")
+	errNoPath     = errors.New("no path")
+)
