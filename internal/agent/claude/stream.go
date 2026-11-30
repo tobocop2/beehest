@@ -60,7 +60,7 @@ func (Adapter) Calls(line string) agent.Seen {
 	limit, denied := refusalOf(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Usage: runTokens(value), Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Usage: runTokens(value), Counted: hasUsage(value), Total: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
 		Limit: limit, Denied: denied, Said: saidOf(value),
 	}

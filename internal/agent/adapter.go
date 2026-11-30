@@ -204,7 +204,9 @@ type Denial struct {
 // Priced is true when the line carries a cost field, even when the cost is 0, so a free run (a local model) differs from a CLI that reports no cost at all.
 // A line with Spent above 0 counts as priced without it. A capped run of a profile with StreamsCost ends as a budget cap only when no line was priced.
 // A CLI that reports a run total in Cost does not also set Spent for the same dollars.
-// Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines.
+// Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines, except that
+// a line with Total set replaces the sum, as the last Cost of a run replaces the earlier ones.
+// Total is true when Usage is the total of the run so far, so the caller keeps it in place of the tokens that earlier lines gave.
 // Counted is true when the line carries a token count, even a count of 0, so a CLI that reports 0 tokens differs from a CLI that reports none.
 // Limit is the provider limit that the line reports as the reason the CLI refused more work, or nil when it reports none. A line that only warns that
 // a limit is near reports none.
@@ -218,6 +220,7 @@ type Seen struct {
 	Spent     float64
 	Usage     Tokens
 	Counted   bool
+	Total     bool
 	Context   int64
 	Stop      Stop
 	Failed    string

@@ -765,7 +765,7 @@ type sessionTap struct {
 	denied string
 	// cost is the total cost in dollars of the last result line that reported one.
 	cost float64
-	// usage is the sum of the tokens that the lines reported.
+	// usage is the sum of the tokens that the lines reported, in which a line with Total replaces what the earlier lines gave.
 	usage agent.Tokens
 	// counted is true when a line carried a token count, even 0.
 	counted bool
@@ -900,7 +900,13 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.
 func (t *sessionTap) addCost(seen agent.Seen) {
 	t.cost = cmp.Or(seen.Cost, t.cost)
-	t.usage = t.usage.Add(seen.Usage)
+
+	if seen.Total {
+		t.usage = seen.Usage
+	} else {
+		t.usage = t.usage.Add(seen.Usage)
+	}
+
 	t.counted = t.counted || seen.Counted
 }
 

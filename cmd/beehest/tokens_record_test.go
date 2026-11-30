@@ -60,3 +60,20 @@ func TestSessionTap_AnOutputWithNoTokenCountGivesARecordWithNoCountsAtAll(t *tes
 
 	assert.JSONEq(t, `{}`, got)
 }
+
+func TestSessionTap_TwoResultLinesGiveTheCountsAndTheCostOfTheLastOne(t *testing.T) {
+	t.Parallel()
+
+	first := `{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":10}}`
+	last := `{"type":"result","total_cost_usd":0.03,"usage":{"input_tokens":300,"cache_read_input_tokens":150,"output_tokens":30}}`
+
+	tap := newSessionTap(claude.New(nil), agent.Prices{}, nil)
+	_, err := tap.Write([]byte(first + "\n" + last + "\n"))
+	require.NoError(t, err)
+
+	spend := tap.spent("m", 0)
+
+	assert.InDelta(t, 0.03, spend.Cost, 1e-9, "the cost is the total of the last result line")
+	assert.Equal(t, agent.Tokens{Input: 450, CachedInput: 150, Output: 30}, spend.Tokens, "the counts are the total of the last result line, not the sum of both")
+	assert.True(t, spend.Counted)
+}
