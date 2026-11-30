@@ -62,6 +62,7 @@ case "$1 $2" in
 	exit 0 ;;
 "run sandbox-test")
 	: > "$FIX_STATE/called"
+	mkdir -p "$BEEHEST_STATE_DIR/trees/demo/sandbox-test"
 	# beehest refuses a step when git has no author. A scenario or a missing .gitconfig in the fake home gives the same text.
 	if [ "$FIX_SCENARIO" = notstarted ] || [ -z "$(git config --file "$HOME/.gitconfig" user.email 2>/dev/null)" ]; then
 		echo "beehest: the agent step of item sandbox-test ended as not-started (exit 0): git has no user.name or no user.email"
