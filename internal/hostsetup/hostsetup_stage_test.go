@@ -843,6 +843,39 @@ func TestHostSetupRoot_RefusesAWorkRootThatIsNotTheJobUsers(t *testing.T) {
 	}
 }
 
+func TestHostSetupRoot_MakesTheJobUserBeforeItJudgesTheOwnerOfAnExistingWorkRoot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an_owner_that_is_the_job_user", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+		h.owns("0", parent)
+		h.owns("1001", workRoot)
+
+		out, err := h.rootSetupAt(workRoot)
+		require.NoError(t, err, out)
+		assert.Equal(t, rootDone, lastLine(out))
+		assert.Contains(t, h.read(h.log), jobUserLog, "useradd makes the job user, so the owner of the folder can be judged")
+	})
+
+	t.Run("another_owner", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+		h.owns("0", parent)
+		h.owns("4242", workRoot)
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, "is not owned by the job user "+jobUser, workRoot)
+		assert.Contains(t, h.read(h.log), jobUserLog, "the refusal comes after useradd made the job user")
+	})
+}
+
 func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
 	t.Parallel()
 
