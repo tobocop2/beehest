@@ -295,6 +295,16 @@ func queueScopeRules() []rule {
 	}
 }
 
+func buyRowRules() []rule {
+	return []rule{
+		{"buy_rows", "Build-versus-buy rows. For each component the plan adds, write one row", []string{plan}},
+		{"buy_rows", "the verdict `keep`, `replace` or `delete`", []string{plan}},
+		{"buy_rows", "Build-versus-buy rows. Do not hand-roll a component that its row marks `replace` or `delete`", []string{implement}},
+		{"buy_rows", "Build-versus-buy rows. Check the rows of the plan and of the report against the diff", []string{review}},
+		{"buy_rows", "Reject a component whose row says `replace` or `delete`", []string{review}},
+	}
+}
+
 func overtakenRules() []rule {
 	both := []string{queue, takeReview}
 
@@ -465,6 +475,11 @@ func TestPrompts_HoldTheQueueScopeRule(t *testing.T) {
 	holdGroup(t, queueScopeRules())
 }
 
+func TestPrompts_HoldTheBuildVersusBuyRows(t *testing.T) {
+	t.Parallel()
+	holdGroup(t, buyRowRules())
+}
+
 func TestPrompts_HoldTheOvertakenJudgment(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, overtakenRules())
@@ -516,7 +531,7 @@ func TestPrompts_HoldEveryRuleOfTheBriefText(t *testing.T) {
 
 	texts := loadPrompts(t, append(everyLane(), takeReview, queue)...)
 
-	groups := [][]rule{acceptanceRules(), reportRules(), evidenceRules(), designRules(), shellRules(), compiledAndUnionRules(), reviewRules(), gateEvidenceRules(), reviewFormatRules(), briefRules(), mergeRules(), laneLayoutRules(), reviewFramingRules(), laneBoundaryRules(), skillOrderRules(), briefChoiceRules(), baseRedRules(), disjointnessRules(), queueScopeRules(), overtakenRules(), stackedBranchRules()}
+	groups := [][]rule{acceptanceRules(), reportRules(), evidenceRules(), designRules(), shellRules(), compiledAndUnionRules(), reviewRules(), gateEvidenceRules(), reviewFormatRules(), briefRules(), mergeRules(), laneLayoutRules(), reviewFramingRules(), laneBoundaryRules(), skillOrderRules(), briefChoiceRules(), baseRedRules(), disjointnessRules(), queueScopeRules(), overtakenRules(), stackedBranchRules(), buyRowRules()}
 
 	held, counted := 0, 0
 
@@ -526,7 +541,7 @@ func TestPrompts_HoldEveryRuleOfTheBriefText(t *testing.T) {
 	}
 
 	// One phrase for each mapped or added row of the proof table that has a phrase of its own: a dropped phrase fails here.
-	assert.Equal(t, 163, counted)
+	assert.Equal(t, 168, counted)
 	assert.Positive(t, held)
 }
 

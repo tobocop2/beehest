@@ -20,6 +20,9 @@ or a field). For each one, say who writes it, who reads it and what a reader see
 the change adds and that no call site reaches.
 **Build-versus-buy search.** When the change builds a mechanism, search the project, its dependencies and the
 standard library for one that already does the job. Name what you found, or write that you found none.
+**Build-versus-buy rows.** Check the rows of the plan and of the report against the diff. Each component that the diff adds needs a
+row. Reject a component whose row says `replace` or `delete`, a `keep` row that does not say what the feature cannot do, and a
+component that copies the logic of another tool with no row that shows the tool cannot do the job.
 **A SOURCE-CONTRACT TEST IS NOT PROVEN UNTIL A WRONG IMPLEMENTATION FAILS IT.** A test that reads a file and
 matches substrings asserts that two tokens appear, not that they are on an executing path. Write the
 adversary before you accept the test (comment the guard out; invert one condition), and require
