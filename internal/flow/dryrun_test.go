@@ -789,29 +789,44 @@ func absentSteps(t *testing.T) []string {
 		require.NoError(t, err)
 
 		ast.Inspect(parsed, func(n ast.Node) bool {
-			lit, ok := n.(*ast.CompositeLit)
-			if !ok {
-				return true
-			}
-
-			if name, named := lit.Type.(*ast.Ident); !named || name.Name != "absentError" {
-				return true
-			}
-
-			for _, element := range lit.Elts {
-				pair, isPair := element.(*ast.KeyValueExpr)
-				if !isPair || pair.Key.(*ast.Ident).Name != "step" {
-					continue
-				}
-
-				text, unquoteErr := strconv.Unquote(pair.Value.(*ast.BasicLit).Value)
-				require.NoError(t, unquoteErr)
-
-				steps = append(steps, text)
+			if lit, ok := n.(*ast.CompositeLit); ok {
+				steps = append(steps, absentStepsOf(t, lit)...)
 			}
 
 			return true
 		})
+	}
+
+	return steps
+}
+
+// absentStepsOf returns the step text of one composite literal when the literal is an absentError, and nothing otherwise.
+func absentStepsOf(t *testing.T, lit *ast.CompositeLit) []string {
+	t.Helper()
+
+	if name, named := lit.Type.(*ast.Ident); !named || name.Name != "absentError" {
+		return nil
+	}
+
+	var steps []string
+
+	for _, element := range lit.Elts {
+		pair, isPair := element.(*ast.KeyValueExpr)
+		if !isPair {
+			continue
+		}
+
+		key, isKey := pair.Key.(*ast.Ident)
+		value, isValue := pair.Value.(*ast.BasicLit)
+
+		if !isKey || !isValue || key.Name != "step" {
+			continue
+		}
+
+		text, err := strconv.Unquote(value.Value)
+		require.NoError(t, err)
+
+		steps = append(steps, text)
 	}
 
 	return steps
@@ -849,7 +864,7 @@ func TestDryRun_EveryAbsentCollaboratorErrorOfTheEngineIsWalkedOrNamedAsLeftOut(
 		_, walked := dryWalked[step]
 		_, unserved := dryUnserved[step]
 
-		assert.True(t, walked != unserved, "the absent-collaborator error %q has no row in dryWalked or dryUnserved, or has both", step)
+		assert.NotEqual(t, walked, unserved, "the absent-collaborator error %q has no row in dryWalked or dryUnserved, or has both", step)
 	}
 
 	assert.Contains(t, steps, "merge a batch of pull requests", "control: the scan reads the error of the batch merge")

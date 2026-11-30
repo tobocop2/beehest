@@ -17,10 +17,10 @@ func (dryQueue) ItemList(context.Context, string, string) ([]model.Item, error) 
 
 func (dryQueue) OpenPulls(context.Context, string, string) ([]model.OpenPull, error) { return nil, nil }
 
-func (dryQueue) PullState(context.Context, string, int) (string, error) { return "OPEN", nil }
+func (dryQueue) PullState(context.Context, string, int) (string, error) { return issueOpen, nil }
 
 func (dryQueue) IssueState(context.Context, string, int) (state string, found bool, err error) {
-	return "OPEN", true, nil
+	return issueOpen, true, nil
 }
 
 func (dryQueue) PullClosing(context.Context, string, int) ([]model.IssueRef, error) { return nil, nil }
