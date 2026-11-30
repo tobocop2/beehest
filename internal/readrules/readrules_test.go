@@ -153,6 +153,8 @@ var rules = map[string]rule{
 	"internal/forge.Opener.CreatePR":    {Exempt: doesWork},
 	"internal/forge.Syncer.MergeBranch": {Exempt: doesWork},
 	"internal/merge.Poster.Post":        {Exempt: doesWork},
+	"internal/roundsync.Poster.Post":    {Exempt: doesWork},
+	"internal/flow.batchHost.Post":      {Exempt: doesWork},
 
 	// The forge writes of a round: the engine calls each one to write, and the error of the call is the result of the write.
 	"internal/flow.rounds.Sync":      {Exempt: doesWork},
