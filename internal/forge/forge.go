@@ -59,6 +59,12 @@ type Statuses interface {
 	Protection(ctx context.Context, branch string) (model.Protection, error)
 }
 
+// Reviewer is the optional write side of a forge that posts a review. A forge that lacks it cannot be used by pr_review.
+// PostReview posts one review on the commit that review.SHA names, a full 40-character commit id, and attaches it to that commit. A shorter id is refused before any call.
+type Reviewer interface {
+	PostReview(ctx context.Context, review model.NewReview) error
+}
+
 // AssigneeReads is the optional side of a forge that reads who holds an issue. A forge that lacks it cannot serve the assignee watch of preflight.
 // IssueAssignees returns the logins that hold the issue. An empty repo is the repository of the forge, and any other repo is read on that repository. A failed read is an error, never an empty list.
 type AssigneeReads interface {

@@ -397,6 +397,29 @@ const (
 	ReviewPending          ReviewState = "PENDING"
 )
 
+// ReviewEvent is what a review says when it is posted: approve, request changes or comment.
+type ReviewEvent string
+
+// The events of a posted review.
+const (
+	ReviewEventApprove        ReviewEvent = "approve"
+	ReviewEventRequestChanges ReviewEvent = "request_changes"
+	ReviewEventComment        ReviewEvent = "comment"
+)
+
+// ReviewEvents lists the events of a posted review.
+func ReviewEvents() []ReviewEvent {
+	return []ReviewEvent{ReviewEventApprove, ReviewEventRequestChanges, ReviewEventComment}
+}
+
+// NewReview is a review to post on pull request PR. SHA is the full commit id that the review stands for, and the forge attaches the review to that commit.
+type NewReview struct {
+	PR    int
+	SHA   string
+	Event ReviewEvent
+	Body  string
+}
+
 // Review is one review of a pull request, as the REST API prints it. Nil SubmittedAt or Body means the API sent null.
 type Review struct {
 	User        Account     `json:"user"`
