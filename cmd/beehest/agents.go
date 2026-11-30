@@ -766,7 +766,7 @@ type sessionTap struct {
 	// cost is the total cost in dollars of the last result line that reported one.
 	cost float64
 	// usage is the sum of the tokens that the lines reported.
-	usage  agent.Tokens
+	usage agent.Tokens
 	// counted is true when a line carried a token count, even 0.
 	counted bool
 	prices agent.Prices
