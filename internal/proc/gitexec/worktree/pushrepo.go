@@ -23,10 +23,7 @@ const ownerOnly = 0o700
 // NoPromptEnv is the git setting that fails a call that would ask for a password.
 const NoPromptEnv = "GIT_TERMINAL_PROMPT=0"
 
-// Pusher pushes a head from the lane of an item to a branch on the remote of a project, from the engine process.
-// Clones holds the clone folders, the clone lock, the project and its forge. Writer returns the git runner that pushes from the push repository dir to the
-// address remote. Enforcer returns the name of the enforcer that the sandbox_enforcer value of a project names. Program returns the upload-pack program that
-// reads the folder under that enforcer. Lane returns the folder of the lane of an item in a clone.
+// Pusher pushes a head from the lane of an item to a branch on the remote of a project, from the engine process. Clones holds the clone folders, the clone lock, the project and its forge. Writer returns the git runner that pushes from the push repository dir to the address remote. Enforcer returns the name of the enforcer that the sandbox_enforcer value of a project names. Program returns the upload-pack program that reads the folder under that enforcer. Lane returns the folder of the lane of an item in a clone.
 type Pusher struct {
 	Clones   Clones
 	Writer   func(project, dir, remote string) proc.Runner
@@ -35,11 +32,7 @@ type Pusher struct {
 	Lane     func(clone, item string) string
 }
 
-// Push pushes head to branch on the remote of the project, from the engine process. The head is first copied from the clone into the push repository of
-// the project, which only the engine writes, by git upload-pack under the sandbox enforcer of the project with read on the clone folder and the system folders. The push then
-// runs in that repository, with the hooks off, to the address that the engine read from the project file or the forge, never a remote name.
-// With expect, the push carries a lease on the branch; with no expect, git takes only a new branch or a fast forward. Git checks no lease when the branch
-// is already at head and exits 0, so a replay after the push landed passes. A project with no source and no forge is an error: such a project pushes nothing.
+// Push pushes head to branch on the remote of the project, from the engine process. The head is first copied from the clone into the push repository of the project, which only the engine writes, by git upload-pack under the sandbox enforcer of the project with read on the clone folder and the system folders. The push then runs in that repository, with the hooks off, to the address that the engine read from the project file or the forge, never a remote name. With expect, the push carries a lease on the branch; with no expect, git takes only a new branch or a fast forward. Git checks no lease when the branch is already at head and exits 0, so a replay after the push landed passes. A project with no source and no forge is an error: such a project pushes nothing.
 func (p Pusher) Push(ctx context.Context, project, item, branch, head, expect string) error {
 	remote, err := p.pushRemote(project)
 	if err != nil {
@@ -60,8 +53,7 @@ func (p Pusher) Push(ctx context.Context, project, item, branch, head, expect st
 		head, branch, remote, item, out.ExitCode, strings.TrimSpace(out.Stderr))
 }
 
-// pusher returns the git runner that pushes from the push repository dir to the address remote: the writer of the project when it has credentials, else the
-// runner of the owner.
+// pusher returns the git runner that pushes from the push repository dir to the address remote: the writer of the project when it has credentials, else the runner of the owner.
 func (p Pusher) pusher(project, dir, remote string) proc.Runner { //nolint:ireturn // both runners are the interface of the push
 	return CheckedPush{Git: p.Writer(project, dir, remote), Dir: dir, Check: p.Clones.PushCheck}
 }
@@ -97,8 +89,7 @@ func (p Pusher) pushRemote(project string) (string, error) {
 	return CloneSource(found.Project, p.Clones.Forge)
 }
 
-// CopyHead fetches head from the lane of the item onto refs/heads/branch of the push repository of the project, under the lock of the clone, and
-// returns the repository. The repository is made on the first copy and kept, so a later copy fetches only the new objects.
+// CopyHead fetches head from the lane of the item onto refs/heads/branch of the push repository of the project, under the lock of the clone, and returns the repository. The repository is made on the first copy and kept, so a later copy fetches only the new objects.
 func (p Pusher) CopyHead(ctx context.Context, project, item, branch, head string) (string, error) {
 	folder, program, err := p.CopySource(project, item)
 	if err != nil {
@@ -112,9 +103,7 @@ func (p Pusher) CopyHead(ctx context.Context, project, item, branch, head string
 	return dir, err
 }
 
-// CopySource returns the lane folder of the item with its links resolved, and the upload-pack program that reads it under the enforcer of the project.
-// The lane holds the commits of the item, and it holds its objects as files of its own, so the copy refuses no list of other object stores.
-// A machine where no enforcer runs, and an item with no lane, are errors.
+// CopySource returns the lane folder of the item with its links resolved, and the upload-pack program that reads it under the enforcer of the project. The lane holds the commits of the item, and it holds its objects as files of its own, so the copy refuses no list of other object stores. A machine where no enforcer runs, and an item with no lane, are errors.
 func (p Pusher) CopySource(project, item string) (folder, program string, err error) {
 	enforcer, err := p.Enforcer(project)
 	if err != nil {
@@ -170,8 +159,7 @@ func FetchHead(ctx context.Context, root, dir, folder, program, branch, head str
 	return nil
 }
 
-// PushEnv returns the environment of a git call in the push repository dir: no prompt for a password, and GIT_DIR names the repository, so git does not
-// look for one in a parent folder.
+// PushEnv returns the environment of a git call in the push repository dir: no prompt for a password, and GIT_DIR names the repository, so git does not look for one in a parent folder.
 func PushEnv(dir string) []string {
 	return []string{NoPromptEnv, "GIT_DIR=" + dir}
 }
@@ -184,8 +172,7 @@ func PushLocal(dir string) gitexec.Runner {
 	return runner
 }
 
-// PushArgs returns the git arguments that push head to the branch at remote: with --force-with-lease=<ref>:<expect> when expect is set, and as a plain
-// push, which takes only a new branch or a fast forward, when it is empty.
+// PushArgs returns the git arguments that push head to the branch at remote: with --force-with-lease=<ref>:<expect> when expect is set, and as a plain push, which takes only a new branch or a fast forward, when it is empty.
 func PushArgs(remote, branch, head, expect string) []string {
 	ref := "refs/heads/" + branch
 
@@ -209,8 +196,7 @@ func (c Clones) InPush(ctx context.Context, project, remote string, fn func(clon
 	})
 }
 
-// OpenLocked makes the push repository of the project under the lock of the clone, and gives the lock back before the caller reaches the remote.
-// A call that only reads the remote does not touch the clone or the objects of the push repository, so it needs no lock.
+// OpenLocked makes the push repository of the project under the lock of the clone, and gives the lock back before the caller reaches the remote. A call that only reads the remote does not touch the clone or the objects of the push repository, so it needs no lock.
 func (c Clones) OpenLocked(ctx context.Context, project, remote string) (repo Push, err error) {
 	err = c.Hold(ctx, project, func(string) error {
 		repo, err = c.Open(ctx, project, remote)
@@ -221,8 +207,7 @@ func (c Clones) OpenLocked(ctx context.Context, project, remote string) (repo Pu
 	return repo, err
 }
 
-// Open makes the push repository of the project when it is missing and returns it. The caller holds the lock of the clone, which also covers the
-// push repository.
+// Open makes the push repository of the project when it is missing and returns it. The caller holds the lock of the clone, which also covers the push repository.
 func (c Clones) Open(ctx context.Context, project, remote string) (Push, error) {
 	root, dir := PushRepository(c.Repos, project)
 	git := CheckedPush{Git: c.Reach(project, dir, remote), Dir: dir, Check: c.PushCheck}

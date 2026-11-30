@@ -7,8 +7,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
-// pushing returns p with the pusher of its projects: it copies a head from the lane of an item under the enforcer of the project, and pushes from the push
-// repository with the writer of the project when it has credentials, else as the owner (see writers.git).
+// pushing returns p with the pusher of its projects: it copies a head from the lane of an item under the enforcer of the project, and pushes from the push repository with the writer of the project when it has credentials, else as the owner (see writers.git).
 func pushing(p pulls) pulls {
 	clones := clonesOf(p.trees)
 	clones.Project = p.projectOf
