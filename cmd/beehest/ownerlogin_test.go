@@ -104,10 +104,10 @@ func TestOwnerLogin_ASshCommandInTheGlobalConfigRunsOnNoCloneAndNoFetchOfTheEngi
 	require.Error(t, clonesOf(trees).Clone(t.Context(), project, filepath.Join(t.TempDir(), "clone")))
 	assert.Zero(t, runs(t, planted.sshRuns), "the clone of the engine ran the ssh command of the global config")
 
-	repo, err := trees.openPush(t.Context(), "p", remote)
+	repo, err := clonesOf(trees).Open(t.Context(), "p", remote)
 	require.NoError(t, err)
 
-	_, err = repo.run(t.Context(), "fetch", "-q", remote, "+refs/heads/*:refs/remotes/x/*")
+	_, err = repo.Run(t.Context(), "fetch", "-q", remote, "+refs/heads/*:refs/remotes/x/*")
 	require.Error(t, err)
 	assert.Zero(t, runs(t, planted.sshRuns), "the fetch of the engine ran the ssh command of the global config")
 
@@ -127,7 +127,7 @@ func TestOwnerLogin_AUrlRewriteAndAHooksPathInTheGlobalConfigNeitherRedirectNorR
 	planted := plantGlobalConfig(t, "")
 	rig.pulls.writers = startOwnerLogin(t)
 
-	err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
+	err := pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
 
 	assert.Error(t, err, "the address does not resolve, so the push cannot land anywhere") //nolint:testifylint // the checks below read the effects of a push that failed
 	assert.Zero(t, runs(t, planted.hookRuns), "the push of the engine ran the hooks of the global config in the decoy")

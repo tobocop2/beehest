@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // realGate is the gate of project p of the rig as main.go builds it, whose source is the address source: the base read and the fetch of a missing
@@ -140,7 +141,7 @@ func TestWorktrees_AFetchByIdThatASourceOfProtocolVersionZeroRefusesSaysThatTheS
 	_, err := clonesOf(trees).BaseTip(t.Context(), "p", rig.remote, "main")
 	require.NoError(t, err, "the read makes the push repository")
 
-	_, dir := pushRepository(trees.repos, "p")
+	_, dir := worktree.PushRepository(trees.repos, "p")
 	runGit(t, dir, "config", "protocol.version", "0")
 
 	moved := strings.TrimSpace(gitOut(t, rig.remote, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", rig.tip+"^{tree}", "-p", rig.tip, "-m", "moved away"))

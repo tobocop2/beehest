@@ -303,7 +303,7 @@ func newLife(cfg config.Config, table adapters, trees worktrees) itemLife {
 
 	return itemLife{
 		leases: leases{projects: cfg.Projects, rows: table.leases, owner: ownerToken},
-		pulls:  pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, copier: newHeadCopy(), writers: table.writers},
+		pulls:  pushing(pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, writers: table.writers}),
 	}
 }
 
@@ -338,15 +338,12 @@ func reposFolder(stateDir string) string {
 	return filepath.Join(stateDir, "repos")
 }
 
-// noPromptEnv is the git setting that fails a call that would ask for a password.
-const noPromptEnv = "GIT_TERMINAL_PROMPT=0"
-
 // localRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,
-// with the git of the project (see gitOf), and it is local (see gitexec).
+// with the git of the project (see worktree.GitOf), and it is local (see gitexec).
 func localRunner(projects map[string]config.Project, found gitexec.Repositories) func(project, binary, dir string, timeout time.Duration) proc.Runner {
 	return func(project, binary, dir string, timeout time.Duration) proc.Runner {
 		if gitexec.IsGit(binary) {
-			return gitOf(projects, project, found).Runner(dir, timeout)
+			return worktree.GitOf(repositoryOf(projects), project, found).Runner(dir, timeout)
 		}
 
 		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}

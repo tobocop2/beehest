@@ -66,7 +66,7 @@ func newCloneRig(t *testing.T) *cloneRig {
 	t.Helper()
 
 	root := t.TempDir()
-	r := &cloneRig{remote: filepath.Join(root, "remote"), repos: filepath.Join(root, "repos"), clone: filepath.Join(root, "repos", "p"), push: filepath.Join(root, "push"), lane: filepath.Join(root, "lane")}
+	r := &cloneRig{remote: filepath.Join(root, "remote"), repos: filepath.Join(root, "repos"), clone: filepath.Join(root, "repos", "p"), push: filepath.Join(root, "push", "p.git"), lane: filepath.Join(root, "lane")}
 	r.project = config.Project{Project: model.Project{Name: "p", Source: r.remote}}
 
 	for _, dir := range []string{r.remote, r.repos, r.lane} {
@@ -77,19 +77,6 @@ func newCloneRig(t *testing.T) *cloneRig {
 	git(t, r.remote, "commit", "-q", "--allow-empty", "-m", "first")
 	git(t, r.lane, "init", "-q", "-b", "main")
 
-	push := func(ctx context.Context, _, _ string) (worktree.Push, error) {
-		if _, err := os.Stat(r.push); err != nil {
-			if out := gitexec.New(root, 0).Run(ctx, []string{"init", "-q", "--bare", r.push}); out.ExitCode != 0 {
-				return worktree.Push{}, worktree.GitExit("init", r.push, out)
-			}
-		}
-
-		return worktree.Push{Dir: r.push, Run: func(ctx context.Context, args ...string) (string, error) {
-			out := gitexec.New(r.push, 0).Run(ctx, append([]string{"--git-dir=" + r.push}, args...))
-
-			return out.Stdout, worktree.GitExit(args[0], r.push, out)
-		}}, nil
-	}
 	hold := func(_ context.Context, project string, fn func(clone string) error) error {
 		r.held = append(r.held, project)
 
@@ -97,24 +84,12 @@ func newCloneRig(t *testing.T) *cloneRig {
 	}
 
 	r.clones = worktree.Clones{
-		Repos:      r.repos,
-		Local:      func(dir string) proc.Runner { return gitexec.New(dir, 0) },
-		Reach:      func(_, dir, _ string) proc.Runner { return gitexec.New(dir, 0) },
-		Project:    func(string) (config.Project, error) { return r.project, nil },
-		Forge:      func(model.Project) (forge.Forge, error) { return nil, errNoForge },
-		Hold:       hold,
-		Open:       push,
-		OpenLocked: push,
-		InPush: func(ctx context.Context, project, remote string, fn func(clone string, repo worktree.Push) error) error {
-			return hold(ctx, project, func(clone string) error {
-				repo, err := push(ctx, project, remote)
-				if err != nil {
-					return err
-				}
-
-				return fn(clone, repo)
-			})
-		},
+		Repos:   r.repos,
+		Local:   func(dir string) proc.Runner { return gitexec.New(dir, 0) },
+		Reach:   func(_, dir, _ string) proc.Runner { return gitexec.New(dir, 0) },
+		Project: func(string) (config.Project, error) { return r.project, nil },
+		Forge:   func(model.Project) (forge.Forge, error) { return nil, errNoForge },
+		Hold:    hold,
 		SyncLanes: func(_ context.Context, clone string) error {
 			r.synced = append(r.synced, clone)
 
@@ -134,6 +109,11 @@ func out(t *testing.T, dir string, args ...string) string {
 	require.Zero(t, got.ExitCode, "git %v: %s", args, got.Stderr)
 
 	return strings.TrimSpace(got.Stdout)
+}
+
+// blockPushRepository puts the folder of the push repositories under a file, so the clones cannot make a push repository.
+func (r *cloneRig) blockPushRepository() {
+	r.clones.Repos = filepath.Join(r.remote, ".git", "HEAD", "repos")
 }
 
 // cloned makes the clone of the project.
@@ -178,10 +158,8 @@ func TestClones_FetchIsAnErrorWhenAStepFails(t *testing.T) {
 			r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoProject }
 		}, errNoProject.Error()},
 		"the project has no source and no forge": {func(r *cloneRig) { r.project.Source = "" }, errNoForge.Error()},
-		"the push repository cannot be opened": {func(r *cloneRig) {
-			r.clones.Open = func(context.Context, string, string) (worktree.Push, error) { return worktree.Push{}, errNoLane }
-		}, errNoLane.Error()},
-		"the remote is gone": {func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "git fetch in " + "%PUSH%" + " exited with code"},
+		"the push repository cannot be opened":   {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
+		"the remote is gone":                     {func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "git fetch in " + "%PUSH%" + " exited with code"},
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
@@ -224,10 +202,8 @@ func TestClones_FetchBranchIsAnErrorWhenAStepFails(t *testing.T) {
 		want   string
 	}{
 		"the project has no source and no forge": {func(r *cloneRig) { r.project.Source = "" }, errNoForge.Error()},
-		"the push repository cannot be opened": {func(r *cloneRig) {
-			r.clones.Open = func(context.Context, string, string) (worktree.Push, error) { return worktree.Push{}, errNoLane }
-		}, errNoLane.Error()},
-		"the remote lacks the branch": {func(r *cloneRig) { r.project.Source = r.lane }, "git fetch in %PUSH% exited with code"},
+		"the push repository cannot be opened":   {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
+		"the remote lacks the branch":            {func(r *cloneRig) { r.project.Source = r.lane }, "git fetch in %PUSH% exited with code"},
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
@@ -285,10 +261,8 @@ func TestClones_HeadsIsAnErrorWhenAStepFails(t *testing.T) {
 			r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoProject }
 		},
 		"the project has no source and no forge": func(r *cloneRig) { r.project.Source = "" },
-		"the push repository cannot be opened": func(r *cloneRig) {
-			r.clones.Open = func(context.Context, string, string) (worktree.Push, error) { return worktree.Push{}, errNoLane }
-		},
-		"the remote is gone": func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") },
+		"the push repository cannot be opened":   func(r *cloneRig) { r.blockPushRepository() },
+		"the remote is gone":                     func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -330,9 +304,10 @@ func TestClones_BaseTipIsAnErrorWhenAStepFails(t *testing.T) {
 	_, err = r.clones.BaseTip(t.Context(), "p", filepath.Join(r.repos, "absent"), "main")
 	require.Error(t, err, "a remote that is gone cannot be read")
 
-	r.clones.OpenLocked = func(context.Context, string, string) (worktree.Push, error) { return worktree.Push{}, errNoLane }
-	_, err = r.clones.BaseTip(t.Context(), "p", r.remote, "main")
-	require.ErrorIs(t, err, errNoLane)
+	blocked := newCloneRig(t)
+	blocked.blockPushRepository()
+	_, err = blocked.clones.BaseTip(t.Context(), "p", blocked.remote, "main")
+	require.ErrorContains(t, err, "make the push repository")
 }
 
 func TestClones_FetchCommitBringsTheCommitIntoTheCloneAndEachLane(t *testing.T) {
@@ -361,9 +336,7 @@ func TestClones_FetchCommitIsAnErrorWhenAStepFails(t *testing.T) {
 		"a lane refuses the objects": {func(r *cloneRig) {
 			r.clones.EachLane = func(string, func(string) error) error { return errNoLane }
 		}, errNoLane.Error()},
-		"the push repository cannot be opened": {func(r *cloneRig) {
-			r.clones.InPush = func(context.Context, string, string, func(string, worktree.Push) error) error { return errNoLane }
-		}, errNoLane.Error()},
+		"the push repository cannot be opened": {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

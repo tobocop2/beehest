@@ -110,12 +110,12 @@ type folder struct {
 }
 
 // readable returns the paths that the command may read besides its folder: the repository readFrom with its shared git folders, and the local source of the project.
-func (at folder) readable(project config.Project, git projectGit) []string {
+func (at folder) readable(project config.Project, git worktree.ProjectGit) []string {
 	if at.readFrom == "" {
 		return nil
 	}
 
-	paths := append([]string{at.readFrom}, sharedGitDirs(git.clones, at.readFrom)...)
+	paths := append([]string{at.readFrom}, sharedGitDirs(git.Clones, at.readFrom)...)
 	if filepath.IsAbs(project.Source) {
 		paths = append(paths, project.Source)
 	}
@@ -143,7 +143,7 @@ func (g gateSandbox) runAt(ctx context.Context, project string, at folder, argv,
 		return notStarted(fmt.Sprintf("make the temporary folder: %v", err))
 	}
 
-	clone := gateClone{hold: g.clones.of(project), git: gitOf(g.projects, project, gitexec.NewRepositories(g.clones.repos))}
+	clone := gateClone{hold: g.clones.of(project), git: worktree.GitOf(repositoryOf(g.projects), project, gitexec.NewRepositories(g.clones.repos))}
 
 	defer func() { out += discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
@@ -153,7 +153,7 @@ func (g gateSandbox) runAt(ctx context.Context, project string, at folder, argv,
 // gateClone is the clone whose worktree a gate copies: its lock, and the git of the project that runs each git call of the copy.
 type gateClone struct {
 	hold underLock
-	git  projectGit
+	git  worktree.ProjectGit
 }
 
 // underLock runs fn under the lock of the clone whose worktree a gate copies.
@@ -255,7 +255,7 @@ func disposableTree(ctx context.Context, dir, tmp string, clone gateClone) (gite
 
 	// The record of the worktree is forgotten after the removal of the copy, so a rev-parse that fails leaks nothing.
 	// The record is read before the gate command starts, so the command cannot move it.
-	record, err := clone.git.copyRecord(ctx, work)
+	record, err := clone.git.CopyRecord(ctx, work)
 	if err != nil {
 		return gitexec.Repository{}, nil, fmt.Errorf("find the git record of the worktree for the gate: %w", err)
 	}
@@ -429,7 +429,7 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 // of the copy and the sandbox_read paths of the project, and nothing else under the home folder. It may write the whole work folder, its own
 // temporary folder and the gate_allow_write paths. A real folder with no .git has no copy, so it is read-only unless beehest made it for the command. It may reach the gate_network domains through the proxy and nothing else. The real work folder and the real
 // git folder are never writable: a gate_allow_write path that is or holds one of them, or the hooks folder that core.hooksPath names, is refused.
-func (g gateSandbox) plan(ctx context.Context, project config.Project, dir string, copied gitexec.Repository, tmp string, git projectGit, readOnly bool) (sandbox.Plan, string) {
+func (g gateSandbox) plan(ctx context.Context, project config.Project, dir string, copied gitexec.Repository, tmp string, git worktree.ProjectGit, readOnly bool) (sandbox.Plan, string) {
 	home, err := g.home()
 	if err != nil {
 		return sandbox.Plan{}, "beehest cannot find the home folder, so the sandbox cannot deny it. The gate did not run."
@@ -454,13 +454,13 @@ func (g gateSandbox) plan(ctx context.Context, project config.Project, dir strin
 
 // protected returns the paths that no gate_allow_write path may reach: the credential paths deny, the closed paths of dir and its shared git folders.
 // It returns the reason instead when the clone of dir is refused, so no plan leaves out the hooks folder of the clone.
-func protected(ctx context.Context, git projectGit, dir, home string, deny []string) ([]string, string) {
+func protected(ctx context.Context, git worktree.ProjectGit, dir, home string, deny []string) ([]string, string) {
 	closed, err := closedPaths(ctx, git.Runner(dir, proc.DefaultTimeout), dir, home)
 	if err != nil {
 		return nil, err.Error()
 	}
 
-	return slices.Concat(deny, closed, sharedGitDirs(git.clones, dir)), ""
+	return slices.Concat(deny, closed, sharedGitDirs(git.Clones, dir)), ""
 }
 
 // planOf joins the system paths, the work folder, the temporary folder and the lists of the project into one plan. The work folder is read-only when readOnly is true.

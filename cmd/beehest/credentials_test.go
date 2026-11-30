@@ -22,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 )
 
@@ -216,7 +217,7 @@ func pushAsTheWriter(t *testing.T, rig pushRig) {
 	hook := "#!/bin/sh\nprintf '%s|%s|%s|%s|%s\\n' \"${GIT_CONFIG_GLOBAL:-unset}\" \"${GH_TOKEN:-unset}\" \"${GITHUB_TOKEN:-unset}\" \"${SSH_AUTH_SOCK:-unset}\" \"${BEEHEST_FORGE_TOKEN:-unset}\" >> " + seen + "\nexit 0\n"
 	require.NoError(t, exectest.Write(filepath.Join(rig.remote, "hooks", "pre-receive"), hook))
 
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
 	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
@@ -355,26 +356,11 @@ func credentialRig(t *testing.T) pushRig {
 	rig.pulls.writers = &writers{byProject: map[string]writerRole{"p": {token: writerToken}}, env: map[string]string{"PATH": testPath}}
 	rig.pulls.trees.pushCheck = noPushCheck
 
-	root, dir := pushRepository(rig.pulls.trees.repos, "p")
-	require.NoError(t, openPushRepository(t.Context(), pushLocal(dir), root, dir))
+	root, dir := worktree.PushRepository(rig.pulls.trees.repos, "p")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
 	runGit(t, dir, "config", "url."+rig.remote+".insteadOf", address)
 
 	return rig
-}
-
-func TestPushLocal_RunsGitInTheNamedRepositoryWithTheFileTransportOnlyAndNoPrompt(t *testing.T) {
-	bin := t.TempDir()
-	log := filepath.Join(bin, "calls")
-	script := "#!/bin/sh\necho \"dir=${GIT_DIR-unset} prompt=${GIT_TERMINAL_PROMPT-unset} allow=${GIT_ALLOW_PROTOCOL-unset}\" >> " + log + "\n"
-	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), script))
-	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
-
-	dir := t.TempDir()
-	pushLocal(dir).Run(t.Context(), []string{"fetch"})
-
-	got, err := os.ReadFile(log) //nolint:gosec // a file of this test
-	require.NoError(t, err)
-	assert.Equal(t, "dir="+dir+" prompt=0 allow=file", strings.TrimSpace(string(got)))
 }
 
 // ciForge is a forge that answers only whether the token can change CI.
@@ -577,7 +563,7 @@ func TestPulls_PushOfAProjectWithNoCredentialsKeepsNoTokenOfTheEnvironmentOfTheO
 	seen := filepath.Join(t.TempDir(), "hook-env")
 	require.NoError(t, exectest.Write(filepath.Join(rig.remote, "hooks", "pre-receive"), "#!/bin/sh\nprintf '%s\\n' \"${GH_TOKEN:-unset}\" >> "+seen+"\nexit 0\n"))
 
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
 	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)

@@ -13,11 +13,12 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // gateCloneOf is the clone of a gate whose repository is dir, as a clone in the repos folder of the engine, with the lock hold.
 func gateCloneOf(dir string, hold underLock) gateClone {
-	return gateClone{hold: hold, git: gitOf(repositoryProject(), "p", gitexec.NewRepositories(filepath.Dir(dir)))}
+	return gateClone{hold: hold, git: worktree.GitOf(repositoryOf(repositoryProject()), "p", gitexec.NewRepositories(filepath.Dir(dir)))}
 }
 
 // repoWithCommit makes a git repository with one commit and returns its folder.

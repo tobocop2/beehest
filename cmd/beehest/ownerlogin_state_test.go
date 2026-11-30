@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // basicServer answers every request with a 401 and records the Authorization header of each, so a credential helper is asked on each request.
@@ -91,10 +92,10 @@ func reachServer(t *testing.T, rig pushRig, roles *writers, server *basicServer)
 
 	trees := rig.pulls.trees
 	trees.roles = roles
-	repo, err := trees.openPush(t.Context(), "p", server.URL+"/o/r.git")
+	repo, err := clonesOf(trees).Open(t.Context(), "p", server.URL+"/o/r.git")
 	require.NoError(t, err)
 
-	_, err = repo.run(t.Context(), "ls-remote", server.URL+"/o/r.git")
+	_, err = repo.Run(t.Context(), "ls-remote", server.URL+"/o/r.git")
 	require.Error(t, err)
 }
 
@@ -165,7 +166,7 @@ func TestOwnerLogin_AnHttpsCallWithNoGhLoginIsRefusedAndNamesTheHostAndTheLogin(
 
 	trees := rig.pulls.trees
 	trees.roles = startOwnerLoginWith(t, server.env())
-	_, err := trees.openPush(t.Context(), "p", server.URL+"/o/r.git")
+	_, err := clonesOf(trees).Open(t.Context(), "p", server.URL+"/o/r.git")
 
 	host := strings.TrimPrefix(server.URL, "https://")
 	require.ErrorContains(t, err, "the owner has no gh token for "+host+". Run gh auth login --hostname "+host+", or declare credentials for the project")
@@ -267,10 +268,10 @@ func TestOwnerLogin_ASshRemoteKeepsTheAgentSocketAndTheCallReadsNoGitConfig(t *t
 
 	trees := rig.pulls.trees
 	trees.roles = startOwnerLoginWith(t, map[string]string{"PATH": path, "SSH_AUTH_SOCK": "/agent.sock"})
-	repo, err := trees.openPush(t.Context(), "p", remote)
+	repo, err := clonesOf(trees).Open(t.Context(), "p", remote)
 	require.NoError(t, err)
 
-	_, err = repo.run(t.Context(), "ls-remote", remote)
+	_, err = repo.Run(t.Context(), "ls-remote", remote)
 	require.Error(t, err)
 
 	data, err := os.ReadFile(seen) //nolint:gosec // a file of the test
@@ -291,16 +292,16 @@ func TestOwnerLogin_ASshCommandInTheConfigOfThePushRepositoryRunsOnNoFetchAndNoP
 	rig.pulls.writers = startOwnerLogin(t)
 	rig.pulls.trees.roles = rig.pulls.writers
 
-	require.Error(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""), "the first push makes the push repository and fails at the ssh remote")
+	require.Error(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""), "the first push makes the push repository and fails at the ssh remote")
 
-	_, dir := pushRepository(rig.pulls.trees.repos, "p")
+	_, dir := worktree.PushRepository(rig.pulls.trees.repos, "p")
 	runGit(t, dir, "config", "core.sshCommand", filepath.Join(filepath.Dir(planted.home), "ssh"))
 
-	err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
+	err := pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, "")
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
 	assert.Zero(t, runs(t, planted.sshRuns), "the push ran the ssh command of the push repository config")
 
-	_, err = rig.pulls.trees.openPush(t.Context(), "p", remote)
+	_, err = clonesOf(rig.pulls.trees).Open(t.Context(), "p", remote)
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
 	assert.Zero(t, runs(t, planted.sshRuns), "the open of the push repository ran the ssh command")
 }
@@ -311,7 +312,7 @@ func TestOwnerLogin_AHooksPathInTheGlobalConfigRunsNoHookOnAPushThatReachesItsRe
 	rig.pulls.writers = startOwnerLogin(t)
 
 	before := runs(t, planted.hookRuns)
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 	assert.Equal(t, rig.head, rig.remoteHead(t), "the push reached its own remote")
 	assert.Equal(t, before, runs(t, planted.hookRuns), "the push ran the hooks of the global config in its remote")
 

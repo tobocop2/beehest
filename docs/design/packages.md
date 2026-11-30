@@ -50,7 +50,7 @@ flowchart TD
         sandbox["sandbox<br/>enforcer contract, allow-list proxy, Landlock enforcer"]
         credential["credential<br/>forge token loader, role environment, start probe"]
         reach["proc/gitexec/reach<br/>the git runner of a call that reaches a remote"]
-        worktree["proc/gitexec/worktree<br/>finds the git worktree of an item, and fetches into its clone"]
+        worktree["proc/gitexec/worktree<br/>finds the git worktree of an item, fetches into its clone, and pushes a head from its lane"]
         gitreads["sandbox/gitreads<br/>the read set of the copy of a head: upload-pack helper, developer folder, git libraries"]
     end
 
@@ -116,6 +116,7 @@ flowchart TD
     worktree --> config
     worktree --> forge
     worktree --> proc
+    worktree --> fstree
     main --> worktree
     gitreads --> model
     gitreads --> proc
