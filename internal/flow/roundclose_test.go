@@ -185,7 +185,7 @@ func TestRoundClose_AnItemWhoseRunFinishedKeepsItsEndState(t *testing.T) {
 func TestRoundClose_TheCancelledItemStateIsTheWordOfTheCancelledRunState(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, ledger.ItemState(runCancelled), ledger.ItemCancelled)
+	assert.Equal(t, ledger.ItemCancelled, ledger.ItemState(runCancelled))
 }
 
 func TestRoundClose_AnOpenRoundRunWithNoRoundInTheLedgerIsRefusedAndKeepsRunning(t *testing.T) {
