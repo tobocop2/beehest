@@ -73,12 +73,17 @@ type Box struct {
 	RunOwn SandboxRun
 }
 
-// Sandbox is what a command step needs of the sandbox of its project.
+// Sandbox is what a command step needs of the sandbox of its project. The zero value applies to no gate.
 type Sandbox struct {
-	// Applies says whether a gate of the project runs under the sandbox on this machine.
+	// Applies says whether a gate of the project runs under the sandbox on this machine. A nil Applies means no.
 	Applies func(project string, program bool) bool
 	// Asked returns the box for a command step whose keyword is box. A nil box is a gate, which keeps the lists of the project.
 	Asked func(project string, box *model.Sandbox) Box
+}
+
+// applies says whether a gate of the project runs under the sandbox.
+func (s Sandbox) applies(project string, program bool) bool {
+	return s.Applies != nil && s.Applies(project, program)
 }
 
 // Programs runs the programs of command steps. A step with no host runs in the worktree of the item, or in a new empty folder that beehest removes afterwards when the item has none.
@@ -144,7 +149,7 @@ func (p Programs) Run(ctx context.Context, request Request) (Output, error) {
 		return Output{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
 	}
 
-	if request.Sandbox != nil || (request.Gate && p.Sandbox.Applies(request.Project, true)) {
+	if request.Sandbox != nil || (request.Gate && p.Sandbox.applies(request.Project, true)) {
 		return p.sandboxed(ctx, request, dir)
 	}
 

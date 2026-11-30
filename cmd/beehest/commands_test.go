@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -149,4 +151,26 @@ func TestWiringOf_GivesTheProgramsTheWorktreesTheDiskTheSandboxAndTheHostsOfTheT
 	dir, err := runs.Trees.Path(t.Context(), "h", "1")
 	require.NoError(t, err)
 	assert.Empty(t, dir, "the worktrees of the engine find no folder for an item that has none")
+}
+
+func TestEngineCommands_AGateStepOverProgramsWithNoSandboxWiredRunsAsAPlainProgram(t *testing.T) {
+	t.Parallel()
+
+	_, _, programs, ok := e2eBatch(batchForgeFolder(t), config.Config{})
+	require.True(t, ok)
+
+	got, err := engineCommands{run: programs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
+
+	require.NoError(t, err, "the programs of a script build have no sandbox function, and a gate step must not read it")
+	assert.Zero(t, got.RC)
+}
+
+// batchForgeFolder returns a folder that holds the forge folder of the batch scripts.
+func batchForgeFolder(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, e2eForgeFolder), 0o750))
+
+	return dir
 }

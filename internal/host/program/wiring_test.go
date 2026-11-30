@@ -2,8 +2,6 @@ package program
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -202,9 +200,7 @@ func TestNew_BuildsTheProgramsOverTheWiring(t *testing.T) {
 func initRepo(t *testing.T, dir string) {
 	t.Helper()
 
-	command := exec.Command("git", "init", "-q", dir)
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
-
-	out, err := command.CombinedOutput()
-	require.NoError(t, err, string(out))
+	result := gitexec.New(dir, time.Minute).Run(t.Context(), []string{"init", "-q"})
+	require.NoError(t, result.SetupErr)
+	require.Zero(t, result.ExitCode, result.Stderr)
 }

@@ -410,3 +410,17 @@ func TestResolve_PassesTheChoiceThroughWithNoDeclaredFunctionAndAsksItOtherwise(
 	require.ErrorIs(t, err, errFake)
 	assert.Equal(t, "p/gpu", got)
 }
+
+func TestRun_AGateWithAZeroSandboxRunsAsAPlainProgram(t *testing.T) {
+	t.Parallel()
+
+	var spec proc.ExecRunner
+
+	runs := Programs{Trees: treeAt("/tree"), Exec: execAs(&spec, model.CommandResult{})}
+
+	_, err := runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"make"}, Gate: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, "make", spec.Binary, "a build that wires no sandbox applies none to a gate")
+	assert.False(t, Sandbox{}.applies("p", true))
+}

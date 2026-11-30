@@ -31,7 +31,7 @@ import (
 
 var (
 	errNoHost       = program.ErrNoHost
-	errNotListed   = errors.New("the folder of the item exists and git does not list it as a worktree")
+	errNotListed    = errors.New("the folder of the item exists and git does not list it as a worktree")
 	errKeptChanges  = errors.New("a fresh run of a round item does not reuse a worktree with changes")
 	errSharedLayout = errors.New("the worktree of the item is in the clone of the project and has no clone of its own")
 )

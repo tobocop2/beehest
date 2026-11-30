@@ -199,13 +199,19 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 	return flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table))
 }
 
+// commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
+func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gateSandbox, program.Programs) {
+	box := newGateSandbox(cfg.Projects, cloneLock{repos: trees.repos}, folders)
+
+	return box, program.New(cfg, wiringOf(cfg, trees, box, table))
+}
+
 // depsOn builds the deps of the engine over a pool pick and a table of adapters.
 func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) flow.Deps {
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
-	box := newGateSandbox(cfg.Projects, cloneLock{repos: trees.repos}, folders)
-	commands := program.New(cfg, wiringOf(cfg, trees, box, table))
+	box, commands := commandsOf(cfg, trees, folders, table)
 
 	return flow.Deps{
 		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,

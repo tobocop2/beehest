@@ -13,7 +13,6 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/fstree"
-	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/ownprogram"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -67,8 +66,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	}
 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
-	box := newGateSandbox(cfg.Projects, cloneLock{repos: trees.repos}, &fstree.Folders{})
-	commands := program.New(cfg, wiringOf(cfg, trees, box, table))
+	box, commands := commandsOf(cfg, trees, &fstree.Folders{}, table)
 
 	programless := maps.Clone(cfg.Projects)
 	off := found
