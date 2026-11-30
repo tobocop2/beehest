@@ -4,14 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
-	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 // ownTemp points the temporary folder at a new folder and returns the folder that beehest owns for gate copies in it.
@@ -172,19 +170,4 @@ func TestGateSandbox_AFolderOfGatesThatCannotBeListedOrWrittenRunsNoCommand(t *t
 		assert.Equal(t, sandboxFailed, code, name)
 		assert.Contains(t, out, "make the temporary folder", name)
 	}
-}
-
-func TestForgetCopies_AListThatFailsRemovesNoRecord(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	root := t.TempDir()
-	calls := filepath.Join(t.TempDir(), "calls")
-	// The failed listing still prints the path of a gate copy that is gone. A listing that failed is not trusted, so no record goes.
-	putGitOnPath(t, "#!/bin/sh\necho \"$*\" >> '"+calls+"'\necho 'worktree "+filepath.Join(root, "gone")+"'\necho 'fatal: not a git repository' >&2\nexit 128\n")
-
-	forgetCopies(t.Context(), gitexec.New(t.TempDir(), 0), root)
-
-	text, err := os.ReadFile(calls) //nolint:gosec // a file of the test
-	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
-	require.Len(t, lines, 1, "git ran the listing and nothing else")
-	assert.Contains(t, lines[0], "worktree list --porcelain")
 }

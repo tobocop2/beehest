@@ -84,7 +84,7 @@ func TestLaneStartWiring_TheOwnerGateRefusesItsCloneAndItsWorktreeOnALowDisk(t *
 	_, err = own.tip(t.Context(), "main")
 	require.ErrorIs(t, err, host.ErrDiskLow)
 
-	_, err = own.trees.detach(t.Context(), own.project, "own-1", "abc")
+	_, err = detachedOf(own.trees).Detach(t.Context(), own.project, "own-1", "abc")
 	require.ErrorIs(t, err, host.ErrDiskLow)
 }
 
@@ -109,7 +109,7 @@ func TestLaneStart_TheOwnerGateDoesNotAddAWorktreeUnderTheFloor(t *testing.T) {
 
 	trees := worktrees{root: t.TempDir(), repos: t.TempDir(), disk: lowDisk(t)}
 
-	dir, err := trees.detach(t.Context(), floorProjects()["p"], "own-1", "abc")
+	dir, err := detachedOf(trees).Detach(t.Context(), floorProjects()["p"], "own-1", "abc")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.NoDirExists(t, dir)

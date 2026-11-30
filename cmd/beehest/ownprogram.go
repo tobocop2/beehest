@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -216,14 +215,14 @@ const rawMetaFields = 5
 func (o ownGate) judge(ctx context.Context, head string) (ownprogram.Verdict, error) {
 	name := "own-" + head[:min(len(head), ownTreeLength)]
 
-	dir, err := o.trees.detach(ctx, o.project, name, head)
+	dir, err := detachedOf(o.trees).Detach(ctx, o.project, name, head)
 	if err != nil {
 		return ownprogram.Verdict{}, err
 	}
 
 	verdict, err := o.run(ctx, name)
 
-	return verdict, errors.Join(err, o.trees.drop(ctx, o.project.Name, dir))
+	return verdict, errors.Join(err, detachedOf(o.trees).Drop(ctx, o.project.Name, dir))
 }
 
 // run reads the key of the gate on the worktree and runs the gate.
@@ -246,41 +245,7 @@ func (o ownGate) post(ctx context.Context, statuses []model.CommitStatus) (strin
 	return posting(o.project.Project, o.forge, statuses).Post(ctx)
 }
 
-// detach adds a detached worktree of the project at sha, named name, and returns its folder.
-func (w worktrees) detach(ctx context.Context, project config.Project, name, sha string) (string, error) {
-	dir := filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(name))
-
-	if err := w.disk.check(ctx, project.Name); err != nil {
-		return dir, fmt.Errorf("add the worktree %s: %w", name, err)
-	}
-
-	err := cloneLock{repos: w.repos}.hold(ctx, project.Name, func(clone string) error {
-		if err := clonesOf(w).Clone(ctx, project, clone); err != nil {
-			return err
-		}
-
-		return w.addAt(ctx, clone, dir, name, sha)
-	})
-
-	return dir, err
-}
-
-// addAt adds a detached worktree of the clone at sha, in the absent folder dir.
-func (w worktrees) addAt(ctx context.Context, clone, dir, name, sha string) error {
-	if err := absent(dir); err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
-		return fmt.Errorf("make the folder for the worktree %s: %w", name, err)
-	}
-
-	return clonesOf(w).Run(ctx, clone, gitWorktree, gitAdd, "--force", "--detach", dir, sha)
-}
-
-// drop removes the worktree dir that detach added.
-func (w worktrees) drop(ctx context.Context, project, dir string) error {
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(clone string) error {
-		return clonesOf(w).Run(ctx, clone, gitWorktree, "remove", "--force", dir)
-	})
+// detachedOf returns the detached worktrees of w: its folder, the clones and their lock, the disk floor and the check for a folder that is absent.
+func detachedOf(w worktrees) worktree.Detached {
+	return worktree.Detached{Root: w.root, Clones: clonesOf(w), Check: w.disk.check, Absent: absent}
 }

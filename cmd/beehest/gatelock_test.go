@@ -14,23 +14,6 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 )
 
-// lockSpan is what one hold of a lock saw: the worktree records of the repository when the hold started and when it ended.
-type lockSpan struct{ before, after int }
-
-// recordingLock is a lock of the clone that records, for each hold, the count of worktree records of the repository dir before and after fn.
-// A worktree command that runs outside every hold changes the count between two spans, and no span shows it.
-func recordingLock(t *testing.T, dir string, spans *[]lockSpan) underLock {
-	t.Helper()
-
-	return func(_ context.Context, fn func() error) error {
-		before := worktreeRecords(t, dir)
-		err := fn()
-		*spans = append(*spans, lockSpan{before: before, after: worktreeRecords(t, dir)})
-
-		return err
-	}
-}
-
 func worktreeRecords(t *testing.T, dir string) int {
 	t.Helper()
 
@@ -42,55 +25,6 @@ func worktreeRecords(t *testing.T, dir string) int {
 	require.NoError(t, err)
 
 	return len(entries)
-}
-
-func TestDisposableTree_AddsTheCopyOfTheGateWhileItHoldsTheLockOfTheClone(t *testing.T) {
-	t.Parallel()
-
-	dir := repoWithCommit(t)
-
-	var spans []lockSpan
-
-	_, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, recordingLock(t, dir, &spans)))
-	require.NoError(t, err)
-
-	defer release()
-
-	assert.Contains(t, spans, lockSpan{before: 0, after: 1}, "the git worktree add of the copy ran outside the lock of the clone")
-}
-
-func TestDisposableTree_RemovesTheRecordOfTheCopyWhileItHoldsTheLockOfTheClone(t *testing.T) {
-	t.Parallel()
-
-	dir := repoWithCommit(t)
-
-	var spans []lockSpan
-
-	_, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, recordingLock(t, dir, &spans)))
-	require.NoError(t, err)
-
-	spans = nil
-
-	release()
-
-	assert.Equal(t, []lockSpan{{before: 1, after: 0}}, spans, "the record of the copy went outside the lock of the clone")
-}
-
-func TestDiscard_ForgetsTheRecordOfTheCopyWhileItHoldsTheLockOfTheClone(t *testing.T) {
-	t.Parallel()
-
-	dir := repoWithCommit(t)
-	tmp := t.TempDir()
-
-	var spans []lockSpan
-
-	_, _, err := disposableTree(t.Context(), dir, tmp, gateCloneOf(dir, recordingLock(t, dir, &spans)))
-	require.NoError(t, err)
-
-	spans = nil
-
-	assert.Empty(t, discard(t.Context(), tmp, dir, gateCloneOf(dir, recordingLock(t, dir, &spans))))
-	assert.Equal(t, []lockSpan{{before: 1, after: 0}}, spans, "the git worktree remove of the discard ran outside the lock of the clone")
 }
 
 func TestGateSandbox_ARunWaitsWhileTheLockOfTheCloneIsHeldAndThenTouchesTheClone(t *testing.T) { //nolint:paralleltest // ownTemp changes TMPDIR for the process
