@@ -65,7 +65,7 @@ def take_call(run, label):
         if taken.rc != 2:
             ok("take-call", taken)
         # The budget is used up. The run waits for a person up to the deadline, so a raise continues the same run.
-        ruling = wait("%s Answer the number of calls to add, such as 10." % taken.stdout.strip(), name = "budget", timeout = BUDGET_TIMEOUT)
+        ruling = wait("%s Answer the number of calls to add, such as 10." % taken.stdout.strip(), name = "budget", timeout = BUDGET_TIMEOUT, schema = {"type": "integer", "minimum": 1})
         if ruling.timed_out:
             fail("REFUSE: no answer to the budget question within %s. The plan and the finished sections stay in the store." % BUDGET_TIMEOUT)
         if ruling.answer.strip().isdigit():

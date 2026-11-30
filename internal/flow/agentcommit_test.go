@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -491,7 +492,7 @@ func TestEngineCommit_AStepThatDoesNotEditOrHasNoRepositoryNeverCommits(t *testi
 func TestEngineCommit_AStepThatDeclaresACommitFieldListsItOnce(t *testing.T) {
 	t.Parallel()
 
-	a := agentArgs{edits: true, declared: []string{"verdict", commitSubjectField}}
+	a := agentArgs{edits: true, declared: []workflow.Output{{Name: "verdict"}, {Name: commitSubjectField}}}
 
 	assert.Equal(t, []string{"verdict", commitSubjectField, commitBodyField}, a.wanted())
 }

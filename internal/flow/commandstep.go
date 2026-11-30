@@ -561,7 +561,7 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 	var kw waitKeywords
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind,
+		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema,
 	}); err != nil {
 		return waitPlan{}, err
 	}
@@ -605,6 +605,7 @@ type waitKeywords struct {
 	to      starlark.Value
 	choices starlark.Value
 	remind  starlark.Value
+	schema  starlark.Value
 	quorum  int
 }
 
@@ -625,7 +626,19 @@ func (p *waitPlan) ask(kw waitKeywords, quorumGiven bool) error {
 		return err
 	}
 
+	if err = p.answerSchema(kw.schema); err != nil {
+		return err
+	}
+
 	return p.needs(kw.quorum, quorumGiven)
+}
+
+// answerSchema reads the schema keyword of a wait: the schema that an answer must fit. A wait that sets none checks no answer.
+func (p *waitPlan) answerSchema(v starlark.Value) error {
+	text, err := workflow.WaitSchema(v)
+	p.asked.Schema = text
+
+	return err
 }
 
 // needs reads the quorum of a wait. A wait that names people and sets no quorum needs one answer.
@@ -674,6 +687,10 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
+
+	if askErr == nil && !answer.timedOut {
+		askErr = plan.asked.refusesText(answer.answer)
+	}
 
 	return answer, errors.Join(err, askErr)
 }

@@ -43,9 +43,9 @@ type gateResult struct {
 	Passed *bool `json:"passed"`
 }
 
-// agentResult is the scripted result of one agent call. A declared output that Outputs does not name keeps the base value of the dry run.
+// agentResult is the scripted result of one agent call. Each output is a JSON value. A declared output that Outputs does not name keeps the base value of the dry run.
 type agentResult struct {
-	Outputs map[string]string `json:"outputs"`
+	Outputs map[string]json.RawMessage `json:"outputs"`
 }
 
 // fixtureCalls holds the results of one key: each is the list, one for each call, and every is the object that every call takes.
@@ -213,7 +213,7 @@ func (r *fixtureRun) unlisted(key string) error {
 }
 
 // agentOutputs counts one agent call and returns the outputs that the fixture sets for it. call is the name of the call, such as agent:fix#1.
-func (r *fixtureRun) agentOutputs(call string, declared []string) (map[string]string, error) {
+func (r *fixtureRun) agentOutputs(call string, declared []string) (map[string]json.RawMessage, error) {
 	if r == nil {
 		return nil, nil
 	}
@@ -300,7 +300,7 @@ func callKey(builtin, label string) string {
 }
 
 // declares refuses an output that the result sets and the call does not declare.
-func (r *fixtureRun) declares(key string, number int, set map[string]string, declared []string) error {
+func (r *fixtureRun) declares(key string, number int, set map[string]json.RawMessage, declared []string) error {
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		if !slices.Contains(declared, name) {
 			return fmt.Errorf("fixture %s: %s call %d sets output %q; the declared outputs: %v", r.file, key, number, name, declared)
