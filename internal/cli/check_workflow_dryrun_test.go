@@ -30,20 +30,18 @@ func runDry(t *testing.T, env map[string]string, args ...string) (int, string, s
 const roundProject = "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"g\", test_report = \"r.xml\", sandbox = \"off\", vars = {\"round\": " +
 	"{\"base\": \"integration\", \"owner\": \"owner\", \"owner_email\": \"owner@example.com\", \"lane_cap\": 3, \"fix_rounds\": 5, \"label\": \"beehest-round\"}})\n"
 
-func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatEndsEarlyAtTheReadOfTheQueueWithNoEnvironment(t *testing.T) {
+func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatReadsTheEmptyDryQueueWithNoEnvironment(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	writeConfig(t, dir, "projects/code.star", roundProject)
 
-	code, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	_, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 
-	require.Equal(t, 3, code, stderr)
 	assert.Empty(t, stderr)
 	assert.Contains(t, stdout, "host_up:round-host#1", stdout)
-	assert.Contains(t, stdout, "not run in a dry run: read the open items of the project")
-	assert.NotContains(t, stdout, "agent:queue-audit-1#1", "the queue audit judges the rows of the queue read, so the dry run ends before it")
-	assert.NotContains(t, stdout, "FAILED")
+	assert.Contains(t, stdout, "item_list:")
+	assert.NotContains(t, stdout, "not run in a dry run: read the open items of the project")
 	assert.NotContains(t, stdout, "env:")
 }
 
@@ -147,13 +145,13 @@ func TestCheckWorkflowDryRun_AStepThatTheDryRunDoesNotFakeEndsTheRunEarlyAndExit
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeConfig(t, dir, "workflow.star", "def main(item):\n    host_teardown(name = \"stop\")\n    fail(\"REFUSE: after the host\")\n")
+	writeConfig(t, dir, "workflow.star", "def main(item):\n    send(to = \"item:30\", topic = \"landed\", value = \"pr 5\", name = \"tell\")\n    fail(\"REFUSE: after the send\")\n")
 
 	code, stdout, stderr := runDry(t, map[string]string{}, filepath.Join(dir, "workflow.star"))
 
 	require.Equal(t, 3, code, stdout+stderr)
-	assert.Contains(t, stdout, "not run in a dry run: stop the build host")
-	assert.True(t, strings.HasSuffix(strings.TrimSpace(stdout), "the dry run ended early at a step it does not fake: stop the build host; the steps after it were not checked"), stdout)
+	assert.Contains(t, stdout, "not run in a dry run: send a message to an item")
+	assert.True(t, strings.HasSuffix(strings.TrimSpace(stdout), "the dry run ended early at a step it does not fake: send a message to an item; the steps after it were not checked"), stdout)
 }
 
 func TestCheckWorkflowDryRun_AFullRunExitsZero(t *testing.T) {

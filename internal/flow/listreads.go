@@ -47,8 +47,8 @@ type queueReader interface {
 // listDefs lists the builtins that read the open work of the project.
 func listDefs() []builtinDef {
 	return []builtinDef{
-		{name: itemListKind, call: (*script).itemList},
-		{name: prListKind, call: (*script).prList},
+		{name: itemListKind, call: (*script).itemList, needs: needsQueue},
+		{name: prListKind, call: (*script).prList, needs: needsQueue},
 		{name: runReadKind, call: (*script).runRead},
 	}
 }
