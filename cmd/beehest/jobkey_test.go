@@ -50,7 +50,7 @@ func TestPrograms_AHostProgramGivesTheJobTheKeyOfTheStep(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 	_, err := runs.Run(host.WithJobKey(t.Context(), "run-1:6"), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"true"}})
 
@@ -62,7 +62,7 @@ func TestPrograms_AHostProgramOutsideAStepHasNoKey(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"true"}})
 

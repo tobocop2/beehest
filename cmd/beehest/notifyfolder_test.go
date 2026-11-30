@@ -22,7 +22,7 @@ func TestPrograms_ARequestForAnEmptyFolderRunsThereAndNotInTheWorktreeOfTheItem(
 	t.Parallel()
 
 	tree := t.TempDir()
-	runs := program.Programs{Trees: treeAt(tree), Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+	runs := engineCommands{run: program.Programs{Trees: treeAt(tree), Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"pwd"}, Timeout: time.Minute, EmptyFolder: true})
 	require.NoError(t, err)
@@ -36,7 +36,7 @@ func TestPrograms_ARequestForAnEmptyFolderRunsThereAndNotInTheWorktreeOfTheItem(
 func TestPrograms_ARequestForAnEmptyFolderNeedsNoWorktreeOrDiskCheck(t *testing.T) {
 	t.Parallel()
 
-	runs := program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+	runs := engineCommands{run: program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"ls", "-A"}, Timeout: time.Minute, EmptyFolder: true})
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestPrograms_ARequestForAnEmptyFolderNeedsNoWorktreeOrDiskCheck(t *testing.
 func TestPrograms_AProgramThatHangsIsStoppedAtTheTimeoutOfTheRequest(t *testing.T) {
 	t.Parallel()
 
-	runs := program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+	runs := engineCommands{run: program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
 	started := time.Now()
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sleep", "60"}, Timeout: 300 * time.Millisecond, EmptyFolder: true})
@@ -60,7 +60,7 @@ func TestPrograms_AProgramThatHangsIsStoppedAtTheTimeoutOfTheRequest(t *testing.
 func TestPrograms_TheEmptyFolderIsRemovedWhenTheProgramFails(t *testing.T) {
 	t.Parallel()
 
-	runs := program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+	runs := engineCommands{run: program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", "pwd -P; exit 1"}, Timeout: time.Minute, EmptyFolder: true})
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func runUntilStarted(t *testing.T, ready, script string) (flow.CommandOutput, st
 	done := make(chan finished, 1)
 
 	go func() {
-		runs := program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
+		runs := engineCommands{run: program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
 		out, err := runs.Run(ctx, flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", script, "sh", ready}, Timeout: time.Minute, EmptyFolder: true})
 		done <- finished{out, err}
 	}()

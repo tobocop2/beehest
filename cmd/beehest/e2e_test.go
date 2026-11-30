@@ -381,7 +381,7 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 	}
 
 	if request.Host != "" {
-		runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+		runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 		return runs.Run(ctx, request)
 	}

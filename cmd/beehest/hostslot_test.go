@@ -16,7 +16,7 @@ func TestPrograms_AHostProgramWithASlotClassSubmitsTheClassAndTheCountOfTheReque
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"x"}, SlotClass: "mutation", SlotCount: 2})
 
@@ -48,7 +48,7 @@ func TestPrograms_AHostProgramWithNoSlotClassSubmitsNoSlot(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"x"}})
 

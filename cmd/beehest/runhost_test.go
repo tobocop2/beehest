@@ -163,7 +163,7 @@ func TestPrograms_ACommandOnTheHostRunsOnTheHostThatTheRunChose(t *testing.T) {
 
 	hosted := &fakeHost{state: model.JobSucceeded}
 	asked := &clusterNames{}
-	runs := program.Programs{Trees: treeAt("/tree"), Hosts: asked.host(hosted)}
+	runs := engineCommands{run: program.Programs{Trees: treeAt("/tree"), Hosts: asked.host(hosted)}}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"make", "x"}, Host: "build", BuildHost: "gpu-b"})
 	require.NoError(t, err)
