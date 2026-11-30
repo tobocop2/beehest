@@ -25,6 +25,14 @@ const oneHopFlow = `def main(item):
         next_pass()
 `
 
+// waitingPassFlow runs a round whose round item run asks for pass 1, and pass 1 waits for the owner.
+const waitingPassFlow = `def main(item):
+    if round_pass().number == 0:
+        next_pass()
+        return None
+    wait(name = "ask", question = "What now?")
+`
+
 // adoptFlow spawns a child in the round item run and leaves it open, and its pass 1 gathers that child from the round record.
 const adoptFlow = `def worker(item):
     command(name = "w", run = ["w"])
@@ -366,4 +374,23 @@ func TestRoundPass_TheSweepReadsACancelledPassAsCancelledAndANewerRunOfTheRoundI
 	state, err = engine.markerState(pass, testRound)
 	require.NoError(t, err)
 	assert.True(t, state.superseded, "a run of the round item that started after the pass supersedes it, so the give-back cannot stop the newer run")
+}
+
+func TestRoundClose_AnOpenPassIsTheRunOfTheRoundThatTheCloseCancels(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, waitingPassFlow), modeOff())
+	require.NoError(t, err, "the run of the round item asks for pass 1 and ends")
+
+	pass := passID(testRoundBase, 1, 1)
+	pollRunState(t, client, pass, runRunning)
+
+	_, err = client.CloseRound(t.Context(), testRoundBase)
+	require.NoError(t, err)
+	assert.Equal(t, runCancelled, stateOfRun(t, client, pass), "the close cancels the pass, not only the newest attempt of the round item")
+	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, engine, 1, 1).State)
 }

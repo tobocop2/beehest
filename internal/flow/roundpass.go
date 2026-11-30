@@ -54,6 +54,13 @@ func passOfRun(id string) (round, pass int, isPass bool) {
 	return round, pass, roundErr == nil && passErr == nil
 }
 
+// passOfBase reports whether the id is the id of a pass of the base, and not of a base whose name starts with it.
+func passOfBase(base, id string) bool {
+	round, pass, isPass := passOfRun(id)
+
+	return isPass && id == passID(base, round, pass)
+}
+
 // passRead is what round_pass records: the round and the pass of the run, its id, the state that the pass before it carried, and the open runs of the round.
 type passRead struct {
 	Round   int            `json:"round"`

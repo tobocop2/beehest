@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -58,12 +60,12 @@ func (c *Client) RestartRound(ctx context.Context, base string) error {
 		return err
 	}
 
-	return c.stopStranded(ctx, model.RoundItem(base))
+	return c.stopStranded(ctx, base)
 }
 
-// stopStranded cancels the newest run of the item with its children when it is open under another build: no build of this version can finish it.
-func (c *Client) stopStranded(ctx context.Context, item string) error {
-	last, err := c.newest(item)
+// stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it.
+func (c *Client) stopStranded(ctx context.Context, base string) error {
+	last, err := c.roundRun(base)
 	if errors.Is(err, errNoRun) {
 		return nil
 	}
@@ -76,15 +78,50 @@ func (c *Client) stopStranded(ctx context.Context, item string) error {
 		return nil
 	}
 
-	return c.cancelRun(ctx, item, last)
+	return c.cancelRun(ctx, model.RoundItem(base), last)
 }
 
-// stopRound cancels the open run of the round item of the base. A round item with no run, or with no run to cancel, is already stopped.
+// stopRound cancels the open run of the round of the base. A round item with no run, or with no run to cancel, is already stopped. A run of another build is refused.
 func (c *Client) stopRound(ctx context.Context, base string) error {
-	err := c.cancelItem(ctx, model.RoundItem(base))
-	if errors.Is(err, errNoRun) || errors.Is(err, ErrWrongState) {
+	last, err := c.roundRun(base)
+
+	switch {
+	case errors.Is(err, errNoRun):
+		return nil
+	case err != nil:
+		return err
+	case !last.terminal() && last.Status.ApplicationVersion != c.version:
+		return strandedError(last, c.version)
+	case !last.cancelable():
 		return nil
 	}
 
-	return err
+	if err := c.cancelRun(ctx, model.RoundItem(base), last); !errors.Is(err, ErrWrongState) {
+		return err
+	}
+
+	return nil
+}
+
+// roundRun returns the run of the round of the base: the newest attempt of the round item, or a pass of the base that started after it.
+func (c *Client) roundRun(base string) (run, error) {
+	item := model.RoundItem(base)
+
+	last, err := c.newest(item)
+	if err != nil {
+		return run{}, err
+	}
+
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix+base+attemptMarker), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	if err != nil {
+		return run{}, fmt.Errorf("list the passes of %s: %w", item, err)
+	}
+
+	for _, row := range rows {
+		if passOfBase(base, row.ID) && row.CreatedAt.After(last.Status.CreatedAt) {
+			last = run{Status: row}
+		}
+	}
+
+	return last, nil
 }
