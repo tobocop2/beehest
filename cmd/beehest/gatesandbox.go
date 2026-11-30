@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -214,7 +215,7 @@ func forgetCopies(ctx context.Context, git gitexec.Runner, root string) {
 	// Git prints the real path of a worktree, and root may reach it through a link.
 	roots := []string{root, shell.RealPath(root)}
 
-	for _, path := range worktreePaths(out) {
+	for _, path := range worktree.Paths(out) {
 		if !underAny(roots, path) {
 			continue
 		}
