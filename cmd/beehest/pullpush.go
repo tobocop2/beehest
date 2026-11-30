@@ -87,7 +87,9 @@ type headCopy struct {
 }
 
 // newHeadCopy returns the copy with the enforcers of this machine and this program.
-func newHeadCopy() headCopy { return headCopy{enforcer: gitreads.ChooseEnforcer, executable: os.Executable} }
+func newHeadCopy() headCopy {
+	return headCopy{enforcer: gitreads.ChooseEnforcer, executable: os.Executable}
+}
 
 // copyHead fetches head from the lane of the item onto refs/heads/branch of the push repository of the project, under the lock of the clone, and
 // returns the repository. The repository is made on the first copy and kept, so a later copy fetches only the new objects.

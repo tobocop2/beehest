@@ -31,9 +31,12 @@ const noSystemConfig = "GIT_CONFIG_NOSYSTEM=1"
 
 // ChooseEnforcer returns the enforcer that the sandbox_enforcer value name asks for, or an error that wraps sandbox.ErrUnavailable and says why none runs.
 func ChooseEnforcer(name string) (sandbox.Enforcer, error) { //nolint:ireturn // the table holds each enforcer by the interface
-	table := enforcers.Table()
+	return chooseFrom(enforcers.Table(), enforcers.Order(), name)
+}
 
-	key, err := sandbox.Choose(table, enforcers.Order(), name)
+// chooseFrom is ChooseEnforcer for the table and the order that the caller gives.
+func chooseFrom(table map[string]sandbox.Enforcer, order []string, name string) (sandbox.Enforcer, error) { //nolint:ireturn // the table holds each enforcer by the interface
+	key, err := sandbox.Choose(table, order, name)
 	if err != nil {
 		return nil, err
 	}

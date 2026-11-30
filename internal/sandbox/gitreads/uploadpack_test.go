@@ -101,22 +101,50 @@ func TestRunUploadPack_AnswersUploadPackOnTheFolderUnderTheEnforcer(t *testing.T
 	}
 }
 
-// A name that the table of enforcers does not hold is an error that says why none runs; the empty name picks the enforcer that this machine runs.
-func TestChooseEnforcer_PicksAnEnforcerOfThisMachineAndRefusesAnUnknownName(t *testing.T) {
+// A name that the table of enforcers of this machine does not hold is an error that says why none runs.
+func TestChooseEnforcer_RefusesANameThatTheTableOfThisMachineDoesNotHold(t *testing.T) {
 	t.Parallel()
 
 	_, err := ChooseEnforcer("no-such-enforcer")
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
-	assert.ErrorContains(t, err, "no-such-enforcer")
+	require.ErrorContains(t, err, "no-such-enforcer")
+}
 
-	enforcer, err := ChooseEnforcer("")
-	if err != nil {
-		require.ErrorIs(t, err, sandbox.ErrUnavailable)
-		t.Skipf("this machine has no sandbox enforcer: %v", err)
-	}
+// unavailable is an enforcer that cannot run here.
+type unavailable struct{}
 
-	require.NoError(t, enforcer.Check())
-	assert.NotEmpty(t, enforcer.Name())
+func (unavailable) Name() string { return "unavailable" }
+
+func (unavailable) Check() error { return fmt.Errorf("%w: down", sandbox.ErrUnavailable) }
+
+func (unavailable) Run(context.Context, sandbox.Plan, int, sandbox.Command) (int, error) {
+	return 0, nil
+}
+
+// The empty name picks the first enforcer of the order that can run, a name picks that enforcer, and an enforcer that cannot run or a name that the table
+// does not hold gives no enforcer and says why.
+func TestChooseFrom_PicksTheFirstThatRunsOrTheNamedEnforcerAndRefusesWhatCannotRun(t *testing.T) {
+	t.Parallel()
+
+	up := &recorded{}
+	table := map[string]sandbox.Enforcer{"down": unavailable{}, "up": up}
+	order := []string{"down", "up"}
+
+	got, err := chooseFrom(table, order, "")
+	require.NoError(t, err)
+	assert.Same(t, up, got)
+
+	got, err = chooseFrom(table, order, "up")
+	require.NoError(t, err)
+	assert.Same(t, up, got)
+
+	got, err = chooseFrom(table, order, "down")
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	assert.Nil(t, got)
+
+	_, err = chooseFrom(table, order, "nope")
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	require.ErrorContains(t, err, "nope")
 }
 
 // The tools of this machine choose by the table of enforcers and find the git of the search path.
