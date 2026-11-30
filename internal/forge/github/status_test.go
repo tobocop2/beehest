@@ -155,3 +155,14 @@ func TestProtection_AnApprovalCountOnAnotherRuleIsNotRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, model.Protection{RequiredStatuses: []string{}}, got)
 }
+
+func TestProtection_AFlagOfTheFirstPullRequestRuleSurvivesALaterRuleThatLeavesItOff(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[[{"type":"pull_request","parameters":{"required_approving_review_count":1,"required_review_thread_resolution":true,"dismiss_stale_reviews_on_push":true}},`+
+		`{"type":"pull_request","parameters":{"required_approving_review_count":0}}]]`)
+
+	got, err := f.Protection(context.Background(), "main")
+	require.NoError(t, err)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{}, Approvals: 1, ThreadResolution: true, DismissStale: true}, got)
+}
