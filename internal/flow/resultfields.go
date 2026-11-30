@@ -176,6 +176,7 @@ func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"reco
 // cost_usd is the total cost in dollars that the agent CLI reported for the run, or 0 when it reported none.
 // cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, and false when the agent CLI reported the cost.
 // cost_unknown is true when the run used tokens of a model that has no price, so cost_usd holds no dollars for it.
+// input_tokens, cached_input_tokens, output_tokens and reasoning_tokens are the token counts that the agent CLI reported for the run, or null for each when it reported none.
 // rewrote is true when the commit the run started on is not in the history of the commit it ended on.
 // skills lists the skills that the agent called, in the order of the calls. It is an empty list, never null, for a run that called none.
 // committed is true when the commit the run ended on is not the commit it started on.
@@ -199,10 +200,57 @@ const (
 	unknownField   = "cost_unknown"
 )
 
-// spendOutputs are the outputs that hold a cost: the dollars and both marks.
+// The outputs of an agent call that hold the token counts of the run.
+const (
+	inputCountField     = "input_tokens"
+	cachedCountField    = "cached_input_tokens"
+	outputCountField    = "output_tokens"
+	reasoningCountField = "reasoning_tokens"
+)
+
+// spendOutputs are the outputs that hold a cost: the dollars, both marks and the token counts. A run whose CLI reported no counts has none for each count (null in the record),
+// which differs from a count of 0.
 func spendOutputs(spend agent.Spend) map[string]any {
-	return map[string]any{costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown}
+	out := map[string]any{
+		costField: spend.Cost, estimatedField: spend.Estimated, unknownField: spend.Unknown,
+		inputCountField: nil, cachedCountField: nil, outputCountField: nil, reasoningCountField: nil,
+	}
+
+	if spend.Counted {
+		out[inputCountField], out[cachedCountField], out[outputCountField], out[reasoningCountField] = spend.Input, spend.CachedInput, spend.Output, spend.Reasoning
+	}
+
+	return out
 }
+
+// tokensOf reads the token counts that the outputs of an agent call hold. It reports false for a record that holds no counts: a record made before the counts, and a run whose CLI
+// reported none. A count that is no number reads as 0, and a count below 0 reads as 0.
+func tokensOf(outputs map[string]any) (agent.Tokens, bool) {
+	counted := false
+
+	for _, field := range []string{inputCountField, cachedCountField, outputCountField, reasoningCountField} {
+		counted = counted || outputs[field] != nil
+	}
+
+	return agent.Tokens{
+		Input: recordedTokenCount(outputs[inputCountField]), CachedInput: recordedTokenCount(outputs[cachedCountField]),
+		Output: recordedTokenCount(outputs[outputCountField]), Reasoning: recordedTokenCount(outputs[reasoningCountField]),
+	}, counted
+}
+
+// recordedTokenCount reads a token count that is an int64 on a first run and a float64 or a json.Number on a replay. A value that is no number, is below 0 or is above maxRecordedCount reads as 0 or as maxRecordedCount.
+func recordedTokenCount(v any) int64 {
+	if n, ok := v.(int64); ok {
+		return max(n, 0)
+	}
+
+	n, _ := costOf(v)
+
+	return int64(min(max(n, 0), maxRecordedCount))
+}
+
+// maxRecordedCount is the largest token count that a record can give: a float64 holds a count above it with a loss, and the conversion of a larger one is undefined.
+const maxRecordedCount = 1 << 53
 
 // spendOf reads the cost that the outputs of an agent call hold. A cost that is missing reads as no cost and no mark, as a run that cost nothing does.
 // A cost that is there but is no number that costOf can read marks the spend unknown: a silent 0 would hide the spend from the cap.
@@ -222,8 +270,9 @@ func spendOf(outputs map[string]any) agent.Spend {
 	}
 
 	estimated, _ := outputs[estimatedField].(bool) //nolint:errcheck // a missing mark reads as false
+	tokens, counted := tokensOf(outputs)
 
-	return agent.Spend{Cost: cost, Estimated: estimated, Unknown: unknown || unreadable, Unreadable: unreadable}
+	return agent.Spend{Cost: cost, Estimated: estimated, Unknown: unknown || unreadable, Unreadable: unreadable, Tokens: tokens, Counted: counted}
 }
 
 // recordedSpend reads the cost of the recorded output of an agent step through spendOf, the reader of the run cap. An output that is not text, or is not

@@ -39,11 +39,13 @@ var goldenRecorded = map[string]string{
 	"core22.agent16.tracker5.forge15.land16.gate8.host1.round7": "03dfbb2ad83735e1f923107a0089dbca2b9b2fd9beb148b79b79257d2e105a02",
 	"core21.agent16.tracker6.forge15.land16.gate8.host1.round7": "b395018523becbe3c2f0d18b8118ec0c01ecec7f48151d7c13bc7620c07d3130",
 	"core22.agent16.tracker6.forge15.land16.gate8.host1.round7": "b395018523becbe3c2f0d18b8118ec0c01ecec7f48151d7c13bc7620c07d3130",
+	"core22.agent17.tracker6.forge15.land16.gate8.host1.round7": "08e9e0dacdbe1f458e0d027d52a3089212b4475a2a241183b770dcc14fe4411f",
 	"core22.agent16.tracker6.forge15.land16.gate8.host1.round8": "c06f60d3fa17841444c94420ca7017514b4febe7d142579a381c9e4df9be598e",
 	"core22.agent16.tracker6.forge16.land16.gate8.host1.round7": "87a593494205469e5cae29f1df7565543b7b7fb6efab873405ae96ca39be3c13",
 	"core22.agent16.tracker6.forge16.land16.gate8.host1.round8": "ea206add5a46828ed00dc7658320564004e44e5c8df46d67cf9f0ceb488f5f7d",
 	"core22.agent16.tracker6.forge16.land16.gate8.host1.round9": "ea206add5a46828ed00dc7658320564004e44e5c8df46d67cf9f0ceb488f5f7d",
 	"core22.agent16.tracker6.forge17.land16.gate8.host1.round9": "ea206add5a46828ed00dc7658320564004e44e5c8df46d67cf9f0ceb488f5f7d",
+	"core22.agent17.tracker6.forge17.land16.gate8.host1.round9": "ff2a85ff334de2b3bc4dac48b6fa5a39b6ce7cea81d675c8ce045f6e6eb59d93",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.
