@@ -78,3 +78,16 @@ func TestMerge_AFailureStatusThatTheForgeRefusesEndsTheCall(t *testing.T) {
 	require.ErrorContains(t, err, "merge 2: ")
 	assert.Empty(t, rig.merger.landed())
 }
+
+func TestMerge_ARedUnionOfSeveralMembersRejectsThemAllAndPostsNoStatus(t *testing.T) {
+	t.Parallel()
+
+	rig := newBatchRig(t)
+
+	_, err := rig.walk(t, rig.call("1 2", ""))
+
+	require.NoError(t, err)
+	assert.Empty(t, rig.host.posts(), "the gate of the union blames no member, so no green pull request gets a failure")
+	assert.Empty(t, rig.merger.landed())
+	assert.Contains(t, rig.reportLine(t), "which holds several members, so no member is blamed and no status is posted.")
+}

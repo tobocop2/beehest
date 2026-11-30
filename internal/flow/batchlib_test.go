@@ -634,3 +634,14 @@ func TestBatchLibrary_EachMemberThatIsRedAloneGetsItsOwnFailureStatus(t *testing
 
 	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"], "4 beehest/gate failure " + rig.heads["4"]}, rig.host.posts())
 }
+
+func TestBatchLibrary_AFailurePostThatWasSkippedAddsItsReasonToTheRejectionOfTheMember(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	rig.host.skipped = "no commit status was posted"
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("2", "")))
+
+	assert.Contains(t, rig.libReport(t), "no commit status was posted", "the member says why its pull request shows no failure")
+}

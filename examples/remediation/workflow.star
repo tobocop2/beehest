@@ -1091,8 +1091,9 @@ def sync_land(item, project, round_settings, line, n):
     if review.verdict != "approve":
         return sync_end("sync-review", losses)
 
-    # The landing posts beehest/gate from this gate and beehest/review from this review on the head, which the ruleset of the round base requires before the merge.
-    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = review.verdict == "approve")
+    # The landing posts beehest/gate from this gate and beehest/review on the head, which the ruleset of the round base requires before the merge.
+    # The review approved the head: any other verdict returned above.
+    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = True)
     if landed.state not in SYNC_LAND_STATES:
         fail("REFUSE: the landing of the sync pull request %s gave the state %r. Read the pull request. %s" % (line["pr"], landed.state, restart_steps(item)))
 

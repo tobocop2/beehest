@@ -187,9 +187,13 @@ def _merge(st, members, g, red = None):
 
 def _post_red(st, m, g):
     """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
-    A gate with no failed step judged no code red, so it posts nothing."""
-    if "fail" in [s["status"] for s in g.steps]:
-        _merge(st, [m], g, red = m)
+    A gate with no failed step judged no code red, so it posts nothing.
+    Returns why the post was skipped, for example a project with no writer, or an empty text."""
+    if "fail" not in [s["status"] for s in g.steps]:
+        return ""
+    note = _merge(st, [m], g, red = m).rejected[0].reason
+    red = "the gate failed on the union commit %s." % g.head
+    return note[len(red):].strip() if note.startswith(red) else note
 
 def _step(st, members):
     """Gates one set and lands it, or splits it in halves when the gate is red. Returns the sets to land next, in order."""
@@ -201,8 +205,9 @@ def _step(st, members):
     if seen.passed:
         return _land_union(st, u, seen.gate)
     if len(u.included) == 1:
-        _post_red(st, u.included[0], seen.gate)
-        _reject(st, u.included[0].item, REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED)
+        skipped = _post_red(st, u.included[0], seen.gate)
+        reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
+        _reject(st, u.included[0].item, reason + " " + skipped if skipped else reason)
         return []
     half = (len(u.included) + 1) // 2
     return [u.included[:half], u.included[half:]]

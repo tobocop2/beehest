@@ -267,10 +267,18 @@ func (s *script) gatedPlan(call batchCall, base *batchBase) (gateRecord, unionPl
 	return record, plan, err
 }
 
-// postRed posts beehest/gate as a failure on the head of each member of a union whose gate failed a step, each in its own recorded step, and rejects
-// every member. It merges nothing. A post that was skipped says why in the reason of the member.
+// postRed rejects every member of a union whose gate failed a step, and merges nothing. A call of one member posts beehest/gate as a failure on its head,
+// in its own recorded step, and a post that was skipped says why in the reason. A red union of several members blames none of them, so it posts nothing.
 func (s *script) postRed(base *batchBase, record *gateRecord) (unionOutcome, error) {
 	var out unionOutcome
+
+	if len(base.call.members) != 1 {
+		for _, m := range base.call.members {
+			out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: "the gate failed on the union commit " + record.Head + ", which holds several members, so no member is blamed and no status is posted."})
+		}
+
+		return out, nil
+	}
 
 	for _, m := range base.call.members {
 		skipped, err := runStep(s.e, s.ctx, base.stepName("red", m.Item), func(ctx context.Context) (string, error) {
