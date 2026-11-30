@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // realProgramGate returns a gate whose job of a gate_program runs under the enforcer of this machine, in the item repository repo, and the project of its request.
