@@ -585,6 +585,16 @@ type Protection struct {
 // Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
 // true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.
 func (p Protection) Missing(reviewed bool) []string {
+	missing := p.missingBase()
+	if reviewed {
+		missing = append(missing, p.missingReview()...)
+	}
+
+	return missing
+}
+
+// missingBase lists the rules that every base needs: a pull request rule and the two statuses.
+func (p Protection) missingBase() []string {
 	var missing []string
 
 	if !p.PullRequest {
@@ -597,11 +607,18 @@ func (p Protection) Missing(reviewed bool) []string {
 		}
 	}
 
-	if reviewed && p.Approvals < 1 {
+	return missing
+}
+
+// missingReview lists the rules that a base with a reviewer needs: an approval count above 0 and the dismissal of stale approvals.
+func (p Protection) missingReview() []string {
+	var missing []string
+
+	if p.Approvals < 1 {
 		missing = append(missing, "at least one approval")
 	}
 
-	if reviewed && !p.DismissStale {
+	if !p.DismissStale {
 		missing = append(missing, "the dismissal of stale approvals")
 	}
 
