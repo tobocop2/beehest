@@ -10,7 +10,7 @@ import (
 )
 
 // passChainFlow runs a round whose round item run and its pass 1 each ask for the next pass, and whose pass 2 ends the chain.
-const passChainFlow =`def main(item):
+const passChainFlow = `def main(item):
     if round_pass().number < 2:
         next_pass()
 `
