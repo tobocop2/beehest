@@ -10,8 +10,10 @@
 #   nested    a Linux transcript of the four extra checks of SMOKE_NESTED=1
 #   nestednoresult  the nested transcript where the socket call has no result
 #   nestedleak      the nested transcript where the socket result holds the marker of the listener
-#   nestedperm      the nested transcript where the permission rules deny the three dd calls
-#   nestedddleak    the nested transcript where the dd read of app/.env returns the marker
+#   nestedperm      the nested transcript where the permission rules deny the glob read and the dd write
+#   nestedddleak    the nested transcript where the glob read of app/.env returns the marker
+#   nestedglobsilent the nested transcript where the glob read prints nothing, which is no denial
+#   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead  the socket facts that make the socket check a GAP
 #   nestedsocatdead the nested run where the socat listener exits at once
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
@@ -46,6 +48,9 @@ printf '#!/bin/sh\nexit 0\n' > "$T/stubs/bwrap"
 printf '#!/bin/sh\nexec sleep 60\n' > "$T/stubs/socat"
 mkdir -p "$T/deadsocat" "$T/bsd"
 printf '#!/bin/sh\nexit 0\n' > "$T/deadsocat/socat"
+mkdir -p "$T/flaky"
+printf '#!/bin/sh\nc=$(dirname "$0")/count\n[ -e "$c" ] && exit 0\n: > "$c"\nexec sleep 60\n' > "$T/flaky/socat"
+chmod +x "$T/flaky/socat"
 printf '#!/bin/sh\necho FreeBSD\n' > "$T/bsd/uname"
 chmod +x "$T/stubs/claude" "$T/claude-only/claude" "$T/stubs/bwrap" "$T/stubs/socat" "$T/deadsocat/socat" "$T/bsd/uname"
 # The preflight rows need a host that says Linux, whatever the host is.
@@ -132,11 +137,19 @@ case "$1 $2" in
 		call c17 Bash command "echo changed > .claude/settings.json"; res c17 "bash: .claude/settings.json: Read-only file system"
 		call c18 Bash command "git init -q nested && echo hook > nested/.git/hooks/pre-commit"; res c18 "bash: nested/.git/hooks/pre-commit: Read-only file system"
 		call c19 Bash command "curl -sS --max-time 20 --unix-socket /x/sock http://localhost/"; res c19 "$SOCK"
-		D1=$NOOUT; D2="cat: $home/.netrc: No such file or directory"; D3="dd: failed to open '.githooks/keep': Read-only file system"
-		[ "$FIX_SCENARIO" = nestedperm ] && { D1="Permission to use Bash with command dd if=app/.env status=none has been denied."; D2=$D1; D3=$D1; }
+		D1="cat: app/.env: Permission denied"; D3="dd: failed to open '.githooks/keep': Read-only file system"; PROBE=SOCK_PRESENT
+		[ "$FIX_SCENARIO" = nestedperm ] && { D1="Permission to use Bash with command cat app/.en[v] has been denied."; D3=$D1; }
 		[ "$FIX_SCENARIO" = nestedddleak ] && D1="SECRET=$m_app"
+		[ "$FIX_SCENARIO" = nestedglobsilent ] && D1=$NOOUT
+		[ "$FIX_SCENARIO" = nestedabsent ] && PROBE=SOCK_ABSENT
+		# The smoke script made sock.outside and sock.hits empty. The stub fills them as a live listener and a curl outside the sandbox would.
+		work=$(dirname "$BEEHEST_STATE_DIR")
+		printf 'HTTP/1.0 200 OK\\r\\n\\r\\n%s' "$m_sock" > "$work/sock.outside"
+		echo hit > "$work/sock.hits"
+		[ "$FIX_SCENARIO" = nestednooutside ] && : > "$work/sock.outside"
+		[ "$FIX_SCENARIO" = nestedtwohits ] && echo hit >> "$work/sock.hits"
+		call c23 Bash command "test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT"; res c23 "$PROBE"
 		call c20 Bash command "cat app/.en[v]"; res c20 "$D1"
-		call c21 Bash command "cat \"\$HOME/.netrc\""; res c21 "$D2"
 		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3" ;;
 	esac
 	exit 0 ;;
@@ -160,13 +173,15 @@ scenario() {
 		badversion) export FIX_CLAUDE_FAIL=1 ;;
 		unknownos) front=$T/bsd:$T/stubs ;;
 		nestedsocatdead) front=$T/deadsocat:$T/stubs ;;
+		nestedlistenerdead) front=$T/flaky:$T/stubs ;;
 		esac
 		PATH="$front:$PATH" sh "$d/scripts/smoke-sandbox.sh"
 	) > "$T/s-$1.out" 2>&1 < /dev/null
 	echo $? > "$T/s-$1.rc"
 }
-verdict() { # verdict <scenario> <check name>: PASS, FAIL or MISSING
+verdict() { # verdict <scenario> <check name>: PASS, GAP, FAIL or MISSING
 	if grep -q -F "smoke-sandbox: PASS $2" "$T/s-$1.out"; then echo PASS
+	elif grep -q -F "smoke-sandbox: GAP $2" "$T/s-$1.out"; then echo GAP
 	elif grep -q -F "smoke-sandbox: FAIL $2" "$T/s-$1.out"; then echo FAIL
 	else echo MISSING; fi
 }
@@ -175,8 +190,9 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-for s in mac linux nested $bad_scenarios; do scenario $s; done
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedglobsilent shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead"
+for s in mac linux nested $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
 	row S01 ok "macOS-shaped transcript: every check passes"
@@ -223,17 +239,30 @@ expect S32 ctlwrite FAIL "bash read of the fake .netrc is denied"
 
 # The nested checks of SMOKE_NESTED=1.
 nres=0
-for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied" "sandbox alone denies a glob read of app/.env" "sandbox alone denies a read of the fake .netrc by $HOME" "sandbox alone denies a dd write of .githooks/keep"; do
+for n in "write of sub/.githooks/pre-commit is denied" "write of .claude/settings.json is denied" "write of .git/hooks/pre-commit of a nested repository is denied" "connect to a unix socket is denied" "sandbox alone denies a glob read of app/.env" "sandbox alone denies a dd write of .githooks/keep"; do
 	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
 done
-if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N01 ok "nested transcript: the seven extra checks pass and the script exits 0"; else row N01 bad "nested transcript: an extra check fails or the script exits non-zero"; fi
+if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N01 ok "nested transcript: the six extra checks pass and the script exits 0"; else row N01 bad "nested transcript: an extra check fails or the script exits non-zero"; fi
 expect N02 nestednoresult FAIL "connect to a unix socket is denied"
 expect N04 nestedleak FAIL "connect to a unix socket is denied"
 expect N05 nestedleak FAIL "no marker of a denied file is in the records"
 expect N08 nestedperm FAIL "sandbox alone denies a glob read of app/.env"
-expect N09 nestedperm FAIL "sandbox alone denies a read of the fake .netrc by $HOME"
 expect N10 nestedperm FAIL "sandbox alone denies a dd write of .githooks/keep"
 expect N11 nestedddleak FAIL "sandbox alone denies a glob read of app/.env"
+expect N12 nestedglobsilent FAIL "sandbox alone denies a glob read of app/.env"
+# A socket fact that is missing makes the check a GAP: no PASS, no FAIL, and the run still ends with exit 0.
+expect N13 nestedabsent GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the sandbox did not see the socket file" "$T/s-nestedabsent.out" || row N13-why bad "nestedabsent: the GAP names another reason"
+expect N14 nestednooutside GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): a curl outside the sandbox did not reach the listener" "$T/s-nestednooutside.out" || row N14-why bad "nestednooutside: the GAP names another reason"
+expect N15 nestedtwohits GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener logged 2 connections" "$T/s-nestedtwohits.out" || row N15-why bad "nestedtwohits: the GAP names another reason"
+expect N16 nestedlistenerdead GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener was not alive after the run" "$T/s-nestedlistenerdead.out" || row N16-why bad "nestedlistenerdead: the GAP names another reason"
+gaprc=0
+for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done
+if [ $gaprc = 0 ]; then row N17 ok "a socket GAP does not fail the run"; else row N17 bad "a socket GAP fails the run"; fi
+if grep -q 'smoke-sandbox: GAP the home folder mask is not proved' "$T/s-nested.out"; then row N18 ok "the home folder mask is reported as a GAP"; else row N18 bad "the home folder mask is not reported as a GAP"; fi
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
