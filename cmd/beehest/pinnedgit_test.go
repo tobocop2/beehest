@@ -58,7 +58,7 @@ func TestWorktrees_EngineCallsStartNoProgramThatTheCloneConfigNames(t *testing.T
 		"the fetch of the project": {project: true, run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			return rig.pulls.trees.Fetch(t.Context(), "p")
+			return clonesOf(rig.pulls.trees).Fetch(t.Context(), "p")
 		}},
 		"the list of the worktrees": {run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
@@ -102,7 +102,7 @@ func TestWorktrees_AProgramInTheConfigOfOneLaneDoesNotStopTheOtherItemsOrRunInTh
 	_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
 	require.NoError(t, err, "a new item gets a lane of its own, whose config holds no setting")
 
-	require.NoError(t, rig.pulls.trees.Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
+	require.NoError(t, clonesOf(rig.pulls.trees).Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
 
 	_, err = rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
 	require.ErrorContains(t, err, "holds core.fsmonitor, which beehest does not allow", "the item of the lane meets the refusal")
@@ -121,7 +121,7 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 
 	pointAt(t, rig.tree, decoy)
 
-	git := rig.pulls.trees.Git(rig.tree)
+	git := clonesOf(rig.pulls.trees).Git(rig.tree)
 	head := git.Run(t.Context(), []string{"rev-parse", "HEAD"})
 	status := git.Run(t.Context(), []string{"status", "--porcelain", "--untracked-files=no"})
 

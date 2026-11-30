@@ -141,8 +141,9 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 
 	deps := depsOn(config.Config{}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
 
-	trees, ok := deps.Trees.(worktrees)
+	engine, ok := deps.Trees.(engineTrees)
 	require.True(t, ok)
+	trees := engine.worktrees
 
 	commands, ok := deps.Commands.(programs)
 	require.True(t, ok)
