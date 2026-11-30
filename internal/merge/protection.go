@@ -16,11 +16,6 @@ type Protections interface {
 	Protection(ctx context.Context, branch string) (model.Protection, error)
 }
 
-// required lists the contexts that a base must require, in the order that a refusal names them.
-func required() []string {
-	return []string{model.ContextGate, model.ContextReview}
-}
-
 // protected refuses before any write when the protection of the base does not match the project. A project with credentials needs a base that requires
 // both beehest statuses and a pull request, because the forge, not beehest, enforces them. A project with no credentials posts no status, so a base that
 // requires one would block every merge, and the merge says so. A read that fails for such a project does not refuse: the forge still enforces its own rules.
@@ -52,7 +47,7 @@ func (a *attempt) incomplete(protection model.Protection) *refusal {
 	return refuse(
 		fmt.Sprintf("REFUSE: the base %s does not require %s.", a.req.Base, strings.Join(missing, " and ")),
 		fmt.Sprintf("        The project has `credentials`, so the forge must enforce the gate and the review of %s. Without that rule a member could merge with no verdict.", a.req.Base),
-		fmt.Sprintf("        Add a ruleset on %s that requires a pull request and the statuses %s (docs/design/trust.md, section \"The ruleset\"), then run the merge again.", a.req.Base, strings.Join(required(), " and ")),
+		fmt.Sprintf("        Add a ruleset on %s that requires a pull request and the statuses %s (docs/design/trust.md, section \"The ruleset\"), then run the merge again.", a.req.Base, strings.Join(model.RequiredContexts(), " and ")),
 	)
 }
 
@@ -76,7 +71,7 @@ func (a *attempt) unreadable(err error) *refusal {
 
 // needsCredentials refuses a project with no credentials when the base requires a status that beehest posts. Nothing posts it, so no merge could pass.
 func (a *attempt) needsCredentials(protection model.Protection) *refusal {
-	for _, name := range required() {
+	for _, name := range model.RequiredContexts() {
 		if !slices.Contains(protection.RequiredStatuses, name) {
 			continue
 		}

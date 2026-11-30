@@ -166,3 +166,13 @@ func TestProtection_Missing(t *testing.T) {
 		})
 	}
 }
+
+func TestRequiredContexts_NamesTheGateThenTheReviewAndHandsOutACopy(t *testing.T) {
+	t.Parallel()
+
+	got := model.RequiredContexts()
+	assert.Equal(t, []string{model.ContextGate, model.ContextReview}, got)
+
+	got[0] = "changed"
+	assert.Equal(t, model.ContextGate, model.RequiredContexts()[0], "a caller that edits the list does not change the next read")
+}

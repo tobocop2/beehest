@@ -551,6 +551,11 @@ const (
 	ContextReview = "beehest/review"
 )
 
+// RequiredContexts lists the statuses that a base must require, in the order that a refusal names them.
+func RequiredContexts() []string {
+	return []string{ContextGate, ContextReview}
+}
+
 // StatusState is the state of a commit status. The values are the states that GitHub accepts.
 type StatusState string
 
@@ -574,6 +579,7 @@ type CommitStatus struct {
 // Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, the contexts of the statuses,
 // the count of approvals, whether every review thread must be resolved, and whether a push dismisses the approvals of an older head.
 // A forge that has no rule for threads reports ThreadResolution as false.
+// The forge returns only the rules that apply to the base, so a ruleset that does not match it never reaches this type.
 type Protection struct {
 	PullRequest      bool
 	RequiredStatuses []string
@@ -601,7 +607,7 @@ func (p Protection) missingBase() []string {
 		missing = append(missing, "a pull request")
 	}
 
-	for _, name := range []string{ContextGate, ContextReview} {
+	for _, name := range RequiredContexts() {
 		if !slices.Contains(p.RequiredStatuses, name) {
 			missing = append(missing, name)
 		}

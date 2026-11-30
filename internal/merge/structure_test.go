@@ -29,7 +29,7 @@ func vouched() map[string]bool {
 			"a.files", "commits", "a.forge.PullCounts(a.ctx, a.req.PR)",
 		},
 		"a name that the owner sets, or that the project holds": {
-			"name", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "required()",
+			"name", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "model.RequiredContexts()",
 		},
 		"the fixed words of the rules that a base lacks": {
 			"protection.Missing(false)",
