@@ -33,8 +33,7 @@ func (f *Forge) CreatePR(ctx context.Context, req model.NewPull) (int, error) {
 	return number, nil
 }
 
-// createRefused is the refusal of a create that gh failed. It carries the first line of gh as its detail.
-// It adds the advice to push the branch only when the branch read finds the branch missing, never from the text of gh. A failed branch read gives no advice.
+// createRefused is the refusal of a create that gh failed, with the first line of gh; it advises a push only when the branch read finds the branch missing.
 func (f *Forge) createRefused(ctx context.Context, done model.CommandResult, req model.NewPull) *forge.Error {
 	format := "cannot open a draft pull request for branch %s into %s"
 

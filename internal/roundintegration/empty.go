@@ -6,8 +6,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 )
 
-// emptyBranch reports whether the round branch holds no commit that the trunk lacks, so no pull request can open.
-// A branch that is not on the remote is a refusal that says to push it. A failed read of the branch or of the count is an error with the reason of the forge.
+// emptyBranch reports whether the round branch holds no commit that the trunk lacks; a missing branch is a refusal, a failed read an error.
 func emptyBranch(ctx context.Context, host Forge, req Request) (bool, error) {
 	_, found, err := host.BranchRef(ctx, req.Base)
 	if err != nil {

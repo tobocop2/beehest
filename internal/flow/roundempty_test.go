@@ -126,3 +126,18 @@ func TestRound_AContinueAfterAnEmptyAnswerAsksTheForgeAgainAndTheOpenedPullReque
 	assert.Contains(t, strings.ToLower(rig.questions[0]), "no integration pull request")
 	assert.NotContains(t, strings.ToLower(rig.questions[1]), "no integration pull request")
 }
+
+func TestRound_AContinueAfterAnEmptyAnswerCutsNoNextRoundWhenNextBaseIsSet(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "")
+	rig.setRound("next_base", "round-v")
+	rig.answers = []string{"CONTINUE", "STOP"}
+	integrationReplies(rig, "pr=0 state=EMPTY")
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Len(t, commandsNamed(rig, integrationProgram), 2, "the answer CONTINUE asks the forge again")
+	assert.Empty(t, commandsNamed(rig, cutProgram), "an empty round never counts as merged, so the answer CONTINUE cuts no next round")
+}
