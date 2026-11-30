@@ -454,7 +454,7 @@ func TestExclusiveHost_ACancelWithNoEngineCancelsTheBuildJobOfTheGate(t *testing
 	assert.Equal(t, dbos.WorkflowStatusCancelled, status.Status, "the job is a grandchild of the item, so the cancel names it")
 }
 
-// hostRecordingGate passes at once for every item but the one it holds, and gives every gate the key of one tree, so a pass of one gate stands in for the next.
+// hostRecordingGate passes at once for every item but the one it holds, and gives every gate the key of one tree, so a green status of that head stands in for the next gate.
 type hostRecordingGate struct {
 	supersedeGate
 	holdItem string
@@ -479,8 +479,10 @@ func TestExclusiveHost_AGateThatReusesAPassNeverWaitsForTheHost(t *testing.T) {
 	t.Parallel()
 
 	gated := hostRecordingGate{supersedeGate: newSupersedeGate(""), holdItem: "hold", quick: &atomic.Int32{}}
+	status := &fakeGateStatuses{}
 	h := newHarness(t)
 	h.forge.state = review.Standing{Number: testPull, Head: "A"}
+	h.gateStatus = status
 	engine := launchHostEngine(t, h, gated)
 
 	require.NoError(t, receive(t, queueHostGate(engine, "project-two", "early", "A", "box")).err)
@@ -489,11 +491,14 @@ func TestExclusiveHost_AGateThatReusesAPassNeverWaitsForTheHost(t *testing.T) {
 
 	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
 
+	// The landing of the early gate posts its status while the first gate holds the host.
+	status.greenOn(gatedHead)
+
 	late := queueHostGate(engine, "project-two", "late", "A", "box")
 
 	require.NoError(t, receive(t, late).err)
 
-	assert.EqualValues(t, 1, gated.quick.Load(), "the late gate did not run: the earlier pass stands in for it")
+	assert.EqualValues(t, 1, gated.quick.Load(), "the late gate did not run: the green status stands in for it")
 	assert.EqualValues(t, 1, gated.started.Load(), "the first gate still holds the host")
 
 	close(gated.release)

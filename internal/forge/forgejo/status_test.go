@@ -127,3 +127,54 @@ func TestProtection_AFailedReadIsAnError(t *testing.T) {
 	_, err = f.Protection(t.Context(), "integration/round")
 	require.ErrorContains(t, err, "names no rule")
 }
+
+func TestReadStatuses_ReturnsTheStatusesOfTheContextWithTheirCreators(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": ok(`[
+		{"status": "failure", "context": "beehest/gate", "description": "later", "creator": {"login": "writer"}},
+		{"status": "success", "context": "ci/other", "description": "x", "creator": {"login": "someone"}},
+		{"status": "success", "context": "beehest/gate", "description": "first", "creator": {"login": "intruder"}}]`)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PostedStatus{
+		{CommitStatus: model.CommitStatus{SHA: testTip, Context: "beehest/gate", State: model.StatusFailure, Description: "later"}, Creator: "writer"},
+		{CommitStatus: model.CommitStatus{SHA: testTip, Context: "beehest/gate", State: model.StatusSuccess, Description: "first"}, Creator: "intruder"},
+	}, got)
+	assert.Equal(t, apiRoot+"commits/"+testTip+"/statuses", inst.last(t).path)
+	assert.Contains(t, inst.last(t).query, "sort=recentupdate", "the newest status comes first")
+}
+
+func TestReadStatuses_ACommitWithNoStatusGivesAnEmptyList(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "commits/{sha}/statuses": ok(`[]`)})
+
+	got, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestReadStatuses_RefusesAShortCommitIdBeforeAnyCall(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, nil)
+
+	_, err := f.ReadStatuses(t.Context(), "abc", "beehest/gate")
+
+	require.Error(t, err)
+	assert.Empty(t, inst.requests())
+}
+
+func TestReadStatuses_AFailedCallIsAnError(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, nil)
+
+	_, err := f.ReadStatuses(t.Context(), testTip, "beehest/gate")
+
+	require.ErrorContains(t, err, "beehest/gate")
+}

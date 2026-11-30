@@ -281,6 +281,39 @@ func (g *fakeGate) Key(_ context.Context, _, _, host, base, pinBase string) (Gat
 	return g.keys[index], g.keyErr
 }
 
+// fakeGateStatuses is the forge side of a gate reuse: GatePassed answers true for each head that a test marked green, and the error err for every read when it is set.
+type fakeGateStatuses struct {
+	mu    sync.Mutex
+	green map[string]bool
+	err   error
+	reads []string
+}
+
+// greenOn marks the head as one that holds a green beehest/gate status of the engine.
+func (f *fakeGateStatuses) greenOn(head string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.green == nil {
+		f.green = map[string]bool{}
+	}
+
+	f.green[head] = true
+}
+
+func (f *fakeGateStatuses) GatePassed(_ context.Context, _, sha string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads = append(f.reads, sha)
+
+	if f.err != nil {
+		return false, f.err
+	}
+
+	return f.green[sha], nil
+}
+
 // The gates below run a tree of their own and give no key, so the engine never reuses a pass for them.
 
 func (*treeGate) Key(context.Context, string, string, string, string, string) (GateKey, error) {
@@ -691,6 +724,8 @@ type harness struct {
 	poll     pollReader  // nil unless a test sets it
 	others   *fakeOthers // nil unless a test sets it
 	kept     *fakeKept   // nil unless a test sets it
+
+	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
 	repository func(project string) bool
 	// facts is the project of a run as the config holds it. It is nil, and so every project has no facts, unless a test sets it.
@@ -812,6 +847,7 @@ func (h *harness) deps() Deps {
 	deps.Hosts = h.hosts
 	deps.Queue = h.queue
 	deps.Poll = h.poll
+	deps.GateStatus = h.gateStatus
 
 	if h.others != nil {
 		deps.Others = h.others

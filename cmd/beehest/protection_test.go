@@ -22,6 +22,8 @@ type shieldedShip struct {
 
 func (shieldedShip) PostStatus(context.Context, model.CommitStatus) error { return nil }
 
+func (shieldedShip) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) { return nil, nil }
+
 func (s shieldedShip) Protection(context.Context, string) (model.Protection, error) {
 	return s.protection, nil
 }

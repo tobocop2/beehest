@@ -2,6 +2,7 @@ package forgejo
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"slices"
 
@@ -37,6 +38,44 @@ func (f *Forge) PostStatus(ctx context.Context, status model.CommitStatus) error
 	}
 
 	return nil
+}
+
+// statusAnswer is one status of a commit, as the statuses list of the instance gives it.
+type statusAnswer struct {
+	Status      model.StatusState `json:"status"`
+	Context     string            `json:"context"`
+	Description string            `json:"description"`
+	Creator     struct {
+		Login string `json:"login"`
+	} `json:"creator"`
+}
+
+// ReadStatuses returns the statuses with the context that the commit sha has, newest first, each with the login of the account that posted it.
+// The commit id must be the full 40 characters, which is checked before any call. The call asks for the most recently updated first.
+// https://codeberg.org/swagger.v1.json, operation repoListStatuses
+func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error) {
+	if !commitID.MatchString(sha) {
+		return nil, forge.Refuse("cannot read the status %q without the full commit id", statusContext)
+	}
+
+	query := url.Values{"sort": {"recentupdate"}}
+
+	rows, err := getPages[statusAnswer](ctx, f, f.repoPath("commits/"+sha+"/statuses"), query, "the status "+statusContext+" on commit "+sha)
+	if err != nil {
+		return nil, err
+	}
+
+	found := []model.PostedStatus{}
+
+	for _, row := range rows {
+		if row.Context == statusContext {
+			found = append(found, model.PostedStatus{
+				CommitStatus: model.CommitStatus{SHA: sha, Context: row.Context, State: row.Status, Description: row.Description}, Creator: row.Creator.Login,
+			})
+		}
+	}
+
+	return found, nil
 }
 
 // checkStatus refuses a status that the instance would refuse, or that would stand for no commit.

@@ -26,6 +26,10 @@ func TestStatuses_ConformsToTheStatusesRules(t *testing.T) {
 
 	run := &proctest.Scripted{}
 	run.Plan("", "api", "-X", "POST", "repos/owner/name/statuses/"+forgetest.StatusCommit)
+	run.Plan(toJSON(t, []any{[]fields{
+		{"state": "success", "context": forgetest.StatusReview, "description": "other", "creator": fields{"login": "bot"}},
+		{"state": "success", "context": forgetest.StatusGate, "description": "the gate passed", "creator": fields{"login": "bot"}},
+	}}), "api", "--paginate", "--slurp", "repos/owner/name/commits/"+forgetest.StatusCommit+"/statuses")
 	run.Plan(rules, "api", "--paginate", "--slurp", "repos/owner/name/rules/branches/"+forgetest.StatusBranch)
 	forgetest.CheckStatuses(t, newForge(t, repo, run))
 
@@ -112,4 +116,57 @@ func TestProtection_AnAnswerThatIsNotAListOfRulesIsARefusalNeverAnEmptyProtectio
 
 	_, err := f.Protection(context.Background(), "main")
 	require.ErrorContains(t, err, "cannot read the rules of the branch main")
+}
+
+func TestReadStatuses_ReturnsTheStatusesOfTheContextNewestFirstWithTheirCreators(t *testing.T) {
+	t.Parallel()
+
+	page := toJSON(t, []any{[]fields{
+		{"state": "failure", "context": "beehest/gate", "description": "later", "creator": fields{"login": "writer"}},
+		{"state": "success", "context": "ci/other", "description": "x", "creator": fields{"login": "someone"}},
+		{"state": "success", "context": "beehest/gate", "description": "first", "creator": fields{"login": "intruder"}},
+	}})
+	run := &proctest.Scripted{}
+	run.Plan(page, "api", "--paginate", "--slurp", "repos/"+repo+"/commits/"+tip+"/statuses")
+	f := newForge(t, repo, run)
+
+	got, err := f.ReadStatuses(context.Background(), tip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PostedStatus{
+		{CommitStatus: model.CommitStatus{SHA: tip, Context: "beehest/gate", State: model.StatusFailure, Description: "later"}, Creator: "writer"},
+		{CommitStatus: model.CommitStatus{SHA: tip, Context: "beehest/gate", State: model.StatusSuccess, Description: "first"}, Creator: "intruder"},
+	}, got)
+}
+
+func TestReadStatuses_ACommitWithNoStatusOfTheContextGivesAnEmptyList(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, toJSON(t, []any{[]fields{}}))
+
+	got, err := f.ReadStatuses(context.Background(), tip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestReadStatuses_RefusesAShortCommitIdBeforeGhRuns(t *testing.T) {
+	t.Parallel()
+
+	f, run := fixed(t, "")
+
+	_, err := f.ReadStatuses(context.Background(), tip[:7], "beehest/gate")
+
+	require.Error(t, err)
+	assert.Empty(t, run.Calls)
+}
+
+func TestReadStatuses_AFailedReadIsARefusalThatKeepsTheMessageOfTheForge(t *testing.T) {
+	t.Parallel()
+
+	f, _ := failing(t, "gh: Not Found (HTTP 404)")
+
+	_, err := f.ReadStatuses(context.Background(), tip, "beehest/gate")
+
+	require.ErrorContains(t, err, "cannot read the status beehest/gate on commit "+tip)
 }

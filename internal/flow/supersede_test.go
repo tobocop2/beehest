@@ -725,26 +725,3 @@ func TestSuperseded_AQueuedRunThatIsNotAGateIsNotRead(t *testing.T) {
 	_, ok = gateInputOf(42)
 	assert.False(t, ok)
 }
-
-func TestSuperseded_ACancelledGateIsNeverReusedAsAPass(t *testing.T) {
-	t.Parallel()
-
-	gated := newSupersedeGate("")
-	h, engine := supersedeEngine(t, gated, "A")
-
-	old := queueGate(engine, "A")
-
-	waitOn(t, startsReach(t, engine, gated, 1))
-
-	h.forge.mu.Lock()
-	h.forge.state.Head = "B"
-	h.forge.mu.Unlock()
-
-	_ = queueGate(engine, "B")
-
-	require.ErrorIs(t, endsAfterTicks(t, h, old).err, errSuperseded)
-
-	key := GateKey{ID: "key-1", Head: "A", Tree: "tree-1"}
-	_, found := engine.earlierPass(key, testProject)
-	assert.False(t, found, "only a run that finished with a pass is read for reuse")
-}

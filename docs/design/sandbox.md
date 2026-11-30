@@ -397,7 +397,7 @@ A gate on a build host (a `build_host` other than `local`) runs outside the sand
 
 ### The key of a gate verdict
 
-The key of a recorded gate verdict does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a verdict from an earlier run with the sandbox off. A gate on a build host still reuses a verdict for the same tree and the same command.
+The reuse of a gate does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a status that a run with the sandbox off posted. A gate on a build host still reuses a green `beehest/gate` status of the same head.
 
 ## What stays open
 

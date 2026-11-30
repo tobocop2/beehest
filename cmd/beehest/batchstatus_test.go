@@ -38,6 +38,8 @@ func (f statusShip) PostStatus(_ context.Context, status model.CommitStatus) err
 	return nil
 }
 
+func (statusShip) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) { return nil, nil }
+
 func (f statusShip) Protection(context.Context, string) (model.Protection, error) {
 	return f.protection, nil
 }
