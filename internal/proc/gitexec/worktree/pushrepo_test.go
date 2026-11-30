@@ -266,6 +266,24 @@ func TestClones_OpenMakesTheBareRepositoryOnceAndRunsGitInIt(t *testing.T) {
 	require.ErrorContains(t, err, "git no-such-command in "+r.push+" exited with code")
 }
 
+func TestClones_OpenRunsEveryCallWithTheGitFolderOfThePushRepositoryFirst(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+
+	var calls [][]string
+
+	r.clones.Reach = func(string, string, string) proc.Runner { return recorder{calls: &calls} }
+	r.clones.PushCheck = func(context.Context, string) error { return nil }
+
+	repo, err := r.clones.Open(t.Context(), "p", r.remote)
+	require.NoError(t, err)
+
+	_, err = repo.Run(t.Context(), "status", "-s")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--git-dir=" + r.push, "status", "-s"}, calls[len(calls)-1])
+}
+
 func TestClones_OpenRefusesARepositoryWhoseConfigHoldsASettingOutsideTheAllowList(t *testing.T) {
 	t.Parallel()
 
@@ -484,7 +502,7 @@ func TestPusher_PushIsAnErrorAndPushesNothingWhenAStepFails(t *testing.T) {
 			r.pusher.Clones.Hold = func(context.Context, string, func(string) error) error { return errNoLane }
 		}, "fix-7", errNoLane, "for item fix-7: " + errNoLane.Error()},
 		"the head is not in the lane": {func(r *pushRig) { r.head = strings.Repeat("a", 40) }, "fix-7", nil, "copy " + strings.Repeat("a", 40) + " from the clone"},
-		"the remote is gone": {func(r *pushRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "fix-7", nil, "Read the branch on the remote"},
+		"the remote is gone":          {func(r *pushRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "fix-7", nil, "Read the branch on the remote"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

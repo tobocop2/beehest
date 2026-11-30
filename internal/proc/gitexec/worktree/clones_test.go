@@ -158,8 +158,8 @@ func TestClones_FetchIsAnErrorWhenAStepFails(t *testing.T) {
 			r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoProject }
 		}, errNoProject.Error()},
 		"the project has no source and no forge": {func(r *cloneRig) { r.project.Source = "" }, errNoForge.Error()},
-		"the push repository cannot be opened": {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
-		"the remote is gone": {func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "git fetch in " + "%PUSH%" + " exited with code"},
+		"the push repository cannot be opened":   {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
+		"the remote is gone":                     {func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") }, "git fetch in " + "%PUSH%" + " exited with code"},
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
@@ -202,8 +202,8 @@ func TestClones_FetchBranchIsAnErrorWhenAStepFails(t *testing.T) {
 		want   string
 	}{
 		"the project has no source and no forge": {func(r *cloneRig) { r.project.Source = "" }, errNoForge.Error()},
-		"the push repository cannot be opened": {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
-		"the remote lacks the branch": {func(r *cloneRig) { r.project.Source = r.lane }, "git fetch in %PUSH% exited with code"},
+		"the push repository cannot be opened":   {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
+		"the remote lacks the branch":            {func(r *cloneRig) { r.project.Source = r.lane }, "git fetch in %PUSH% exited with code"},
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
@@ -261,8 +261,8 @@ func TestClones_HeadsIsAnErrorWhenAStepFails(t *testing.T) {
 			r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoProject }
 		},
 		"the project has no source and no forge": func(r *cloneRig) { r.project.Source = "" },
-		"the push repository cannot be opened": func(r *cloneRig) { r.blockPushRepository() },
-		"the remote is gone": func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") },
+		"the push repository cannot be opened":   func(r *cloneRig) { r.blockPushRepository() },
+		"the remote is gone":                     func(r *cloneRig) { r.project.Source = filepath.Join(r.repos, "absent") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

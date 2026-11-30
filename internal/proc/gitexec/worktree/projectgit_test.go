@@ -104,7 +104,7 @@ func TestProjectGit_ACopyRecordThatGitCannotReadIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "git rev-parse in")
 }
 
-func TestProjectGit_ACopyRecordOfOneLineIsAnError(t *testing.T) { //nolint:paralleltest // t.Setenv puts the fake git on the path
+func TestProjectGit_ACopyRecordOfOneLineIsAnError(t *testing.T) {
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), "#!/bin/sh\necho /one/line\n"))
 	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
