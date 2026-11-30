@@ -145,7 +145,8 @@ const gateVersion = 8
 // Version 6 retires the kind queue, which version 5 recorded. The function queue of the library reads with the steps item_list, pr_list, run_read and pr_state.
 // Version 7 retires the kind scope, which version 6 recorded. The library scope.star fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
 // Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
-const roundVersion = 8
+// Version 9 records the slot of the pass that next_pass queues in its own step, next_pass:<name>#<n>.number, before the step that writes the row.
+const roundVersion = 9
 
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.

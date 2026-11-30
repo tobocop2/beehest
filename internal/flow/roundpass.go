@@ -25,6 +25,8 @@ const (
 	passEndStep  = passStepKind + ":end"
 	passMarker   = "-p"
 	postedField  = "posted"
+	// numberSuffix ends the name of the step that decides the slot of the pass that next_pass queues: <name>.number.
+	numberSuffix = ".number"
 )
 
 // passIDForm reads the round and the pass of a pass run id, round-<base>-r<k>-p<n>.
@@ -200,7 +202,7 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		return nil, err
 	}
 
-	id, err := countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, workflowID(s.ctx), carried) })
+	id, err := s.recordNext(base, label, carried)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +210,16 @@ func (s *script) nextPass(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	s.nextRun = id
 
 	return nextValue(id), nil
+}
+
+// recordNext decides the slot of the next pass in its own step, then writes the row of that slot in the counted step of the call. A replay reads the slot from its record, so it writes the same row.
+func (s *script) recordNext(base, label string, carried ledger.Carried) (string, error) {
+	slot, err := runStep(s.e, s.ctx, s.nextName(nextPassKind, label)+numberSuffix, func(c context.Context) (passSlot, error) { return s.e.slotOfPass(c, base, workflowID(s.ctx)) })
+	if err != nil {
+		return "", err
+	}
+
+	return countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, slot, carried) })
 }
 
 // nextBase returns the base of the round of the run, and refuses a run that is no round item run or that asked for a next pass already.
@@ -247,26 +259,34 @@ func nextValue(id string) *starlarkstruct.Struct {
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"id": starlark.String(id)})
 }
 
-// queuePass writes the row of the pass after the pass of the run (after the last pass of the open round for a run that is no pass), running, with the state that it carries, and returns its id.
-func (e *Engine) queuePass(ctx context.Context, base, self string, carried ledger.Carried) (string, error) {
+// passSlot is the round and the number of the pass that next_pass queues. The number step of the call records it.
+type passSlot struct {
+	Round  int `json:"round"`
+	Number int `json:"number"`
+}
+
+// slotOfPass returns the slot after the pass of the run: the next number of the same round for a pass run, and the number after the last pass of the open round for a run that is no pass. It writes no pass row.
+func (e *Engine) slotOfPass(ctx context.Context, base, self string) (passSlot, error) {
 	round, number, isPass := passOfRun(self)
-
-	var err error
-
-	if !isPass {
-		round, err = e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
-		if err == nil {
-			number, err = e.ledger.LastPass(ctx, base, round)
-		}
+	if isPass {
+		return passSlot{Round: round, Number: number + 1}, nil
 	}
 
+	round, err := e.ledger.BeginRound(ctx, base, buildVersion(e.version), stepListOf(e.version))
 	if err != nil {
-		return "", err
+		return passSlot{}, err
 	}
 
-	id := passID(base, round, number+1)
+	last, err := e.ledger.LastPass(ctx, base, round)
 
-	return id, e.ledger.SetPass(ctx, ledger.Pass{Base: base, Round: round, Number: number + 1, Run: id, State: ledger.PassState(runRunning), Carried: carried})
+	return passSlot{Round: round, Number: last + 1}, err
+}
+
+// queuePass writes the row of the pass of the slot, running, with the state that it carries, and returns its id. A second write of the same slot replaces the row.
+func (e *Engine) queuePass(ctx context.Context, base string, slot passSlot, carried ledger.Carried) (string, error) {
+	id := passID(base, slot.Round, slot.Number)
+
+	return id, e.ledger.SetPass(ctx, ledger.Pass{Base: base, Round: slot.Round, Number: slot.Number, Run: id, State: ledger.PassState(runRunning), Carried: carried})
 }
 
 // endPass ends a run of a round in one recorded step that marks a pass run done and starts the pass that next_pass asked for; a run that is no pass and asked for none records nothing.
