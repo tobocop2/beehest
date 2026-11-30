@@ -137,10 +137,15 @@ func runUntilStarted(t *testing.T, ready, script string) (flow.CommandOutput, st
 func waitForLine(t *testing.T, path string) string {
 	t.Helper()
 
+	folder, err := os.OpenRoot(filepath.Dir(path))
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, folder.Close()) }()
+
 	var line string
 
 	require.Eventually(t, func() bool {
-		data, err := os.ReadFile(path)
+		data, err := folder.ReadFile(filepath.Base(path))
 		if err != nil || !strings.HasSuffix(string(data), "\n") {
 			return false
 		}
