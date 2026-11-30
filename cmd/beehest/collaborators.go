@@ -1790,7 +1790,7 @@ func (p pulls) request(project config.Project, number int, head string, settings
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing,
 		PR: number, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: p.runners,
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
-		Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget, GatedTree: settings.GatedTree, Intent: settings.Intent,
+		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
 		CIPaths: p.ciOf(project.Forge).paths, CIFix: p.ciOf(project.Forge).fix,
 	}

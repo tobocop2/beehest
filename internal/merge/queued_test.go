@@ -97,57 +97,35 @@ func TestQueued_AFailedQueueCallIsTransient(t *testing.T) {
 	assert.Equal(t, merge.Transient, result.Reason)
 }
 
-func TestQueued_RunMovesNoChildBeforeTheForgeHasMerged(t *testing.T) {
+func TestPoll_AnOpenPullRequestAtTheGatedHeadStaysQueued(t *testing.T) {
 	t.Parallel()
 
 	q := queued(t, "OPEN")
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	req := queuing()
-	req.Retarget = true
-	result := q.run(req)
+	result := q.poll(queuing(), false)
 
 	assert.Equal(t, merge.Queued, result.Reason)
-	assert.Equal(t, []string{"AutoMergePR 5 " + sha}, q.writes, "the child stays on its old base")
+	assert.Empty(t, q.writes, "no disarm")
 }
 
-func TestPoll_AnOpenPullRequestAtTheGatedHeadStaysQueuedAndMovesNoChild(t *testing.T) {
+func TestPoll_AWindowThatEndsUnmergedDisarmsTheQueuedMerge(t *testing.T) {
 	t.Parallel()
 
 	q := queued(t, "OPEN")
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	req := queuing()
-	req.Retarget = true
-	result := q.poll(req, false)
-
-	assert.Equal(t, merge.Queued, result.Reason)
-	assert.Empty(t, q.writes, "no disarm, no retarget")
-}
-
-func TestPoll_AWindowThatEndsUnmergedDisarmsTheQueuedMergeAndLeavesTheChildrenOnTheOldBase(t *testing.T) {
-	t.Parallel()
-
-	q := queued(t, "OPEN")
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	req := queuing()
-	req.Retarget = true
-	result := q.poll(req, true)
+	result := q.poll(queuing(), true)
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.Transient, result.Reason)
-	assert.Equal(t, []string{"DisableAutoMergePR 5"}, q.writes, "the queued merge is turned off and no child moved")
+	assert.Equal(t, []string{"DisableAutoMergePR 5"}, q.writes, "the queued merge is turned off")
 }
 
-func TestPoll_AMergedPullRequestMovesItsChildrenThenLandsOnTheBase(t *testing.T) {
+func TestPoll_AMergedPullRequestLandsOnTheBaseAndWritesNothing(t *testing.T) {
 	t.Parallel()
 
 	q := queued(t, "MERGED")
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	req := queuing()
-	req.Retarget = true
-	result := q.poll(req, false)
+	result := q.poll(queuing(), false)
 
 	assert.Equal(t, merge.Done, result.Stop, result.Lines)
-	assert.Equal(t, []string{"SetBase 7 main"}, q.writes)
+	assert.Empty(t, q.writes)
 	assert.Contains(t, result.Lines, "MERGED #5 at "+sha+"; main tip is now "+tipSHA)
 }
 
@@ -176,33 +154,6 @@ func TestPoll_AForgeThatCannotCompareCommitsRefusesAMergedPullRequest(t *testing
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Contains(t, result.Lines[len(result.Lines)-1], "cannot compare commits")
-}
-
-func TestPoll_AMergedPullRequestWhoseChildrenCannotBeReadIsRefused(t *testing.T) {
-	t.Parallel()
-
-	q := queued(t, "MERGED")
-	q.fails["PRList"] = true
-	req := queuing()
-	req.Retarget = true
-	result := q.poll(req, false)
-
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines[len(result.Lines)-1], "stacked children")
-}
-
-func TestPoll_AChildThatCannotMoveAfterTheMergeSaysTheParentIsMerged(t *testing.T) {
-	t.Parallel()
-
-	q := queued(t, "MERGED")
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	q.failBase = map[int]bool{7: true}
-	req := queuing()
-	req.Retarget = true
-	result := q.poll(req, false)
-
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines[len(result.Lines)-1], "#5 is merged.")
 }
 
 func TestPoll_AMergedHeadThatIsNotTheGatedHeadFailsLoudly(t *testing.T) {
@@ -270,21 +221,6 @@ func TestPoll_AFailedReadKeepsWaitingUntilTheLastRead(t *testing.T) {
 	assert.Equal(t, []string{"DisableAutoMergePR 5"}, q.writes, "the last read disarms even when it cannot read")
 }
 
-func TestPoll_AFailedReadOfTheBranchNameKeepsWaitingUntilTheLastRead(t *testing.T) {
-	t.Parallel()
-
-	q := queued(t, "OPEN")
-	q.fails["PRView"] = true
-
-	middle := q.poll(queuing(), false)
-	assert.Equal(t, merge.Queued, middle.Reason)
-	assert.Empty(t, q.writes)
-
-	final := q.poll(queuing(), true)
-	assert.Equal(t, merge.Transient, final.Reason)
-	assert.Equal(t, []string{"DisableAutoMergePR 5"}, q.writes)
-}
-
 func TestDisarm_TurnsOffTheQueuedMergeOfAnOpenPullRequest(t *testing.T) {
 	t.Parallel()
 
@@ -350,30 +286,12 @@ func TestQueued_ACrashAfterTheQueueThenAResumeThatFindsMergedLandsThroughTheInte
 
 	q := queued(t, "OPEN")
 	q.set(t, map[string]any{"state": "MERGED", "mergeable": "UNKNOWN", "mergedAt": intentTime.Add(time.Minute).Format(time.RFC3339)})
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
 	req := queuing()
 	req.Intent = intentFor()
-	req.Retarget = true
 	result := q.run(req)
 
 	assert.Equal(t, merge.Done, result.Stop, result.Lines)
-	assert.Equal(t, []string{"SetBase 7 main"}, q.writes, "the forge's merge counts as ours, the queue is not called again, and the child moves")
-}
-
-func TestQueued_AReplayWhoseChildCannotMoveIsRefused(t *testing.T) {
-	t.Parallel()
-
-	q := queued(t, "OPEN")
-	q.set(t, map[string]any{"state": "MERGED", "mergeable": "UNKNOWN", "mergedAt": intentTime.Add(time.Minute).Format(time.RFC3339)})
-	q.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
-	q.failBase = map[int]bool{7: true}
-	req := queuing()
-	req.Intent = intentFor()
-	req.Retarget = true
-	result := q.run(req)
-
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines[len(result.Lines)-1], "cannot move #7")
+	assert.Empty(t, q.writes, "the forge's merge counts as ours and the queue is not called again")
 }
 
 func TestQueued_WithoutAnIntentAMergedPullRequestStillRefuses(t *testing.T) {

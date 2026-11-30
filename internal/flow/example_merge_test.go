@@ -112,12 +112,6 @@ func (*shipWorld) BranchRef(context.Context, string) (string, bool, error) {
 	return shipTipOne, true, nil
 }
 
-func (w *shipWorld) SetBase(_ context.Context, pr int, base string) error {
-	w.write(fmt.Sprintf("SetBase %d %s", pr, base))
-
-	return nil
-}
-
 // SetDraft marks the pull request a draft or ready, as the forge does.
 func (w *shipWorld) SetDraft(_ context.Context, pr int, draft bool) error {
 	w.write(fmt.Sprintf("SetDraft %d %t", pr, draft))
@@ -176,7 +170,7 @@ func mergerOver(world *shipWorld) func(context.Context, string, MergeSettings) (
 		return merge.Run(ctx, world, merge.Request{
 			Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
 			OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
-			Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget,
+			Hold: settings.Hold, ForbidText: rules,
 		}), nil
 	}
 }
@@ -300,7 +294,7 @@ func (m *forgeMerger) Merge(ctx context.Context, _, item, head string, settings 
 	got := merge.Run(ctx, m.worlds[item], merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
-		Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget, GatedTree: settings.GatedTree, Intent: settings.Intent,
+		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true,
 	})
 
@@ -374,7 +368,7 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		"own work lands, because its member carries the approval of its review": {
 			over: map[string]any{"author": map[string]any{"login": shipOwner}},
 		},
-		"a pull request with a child is refused, because merge never retargets": {
+		"a pull request with a child is refused": {
 			setup: func(w *landWorld) {
 				branch := "1"
 				w.children = []model.PullRequest{{Number: shipChild}}

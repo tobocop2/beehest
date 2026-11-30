@@ -12,7 +12,6 @@ const listLimit = 1000
 
 // orphans refuses a merge that would leave open pull requests with no base. A child is an open pull request on the branch of this one.
 // A child in the same native stack is a note, not a block: the forge retargets it when its parent merges.
-// With Retarget set, the guard only records the children. The move happens in conclude, after every other guard.
 func (a *attempt) orphans() *refusal {
 	if a.replayed() {
 		return nil
@@ -21,12 +20,6 @@ func (a *attempt) orphans() *refusal {
 	kids, stop := a.children()
 	if stop != nil || len(kids) == 0 {
 		return stop
-	}
-
-	if a.req.Retarget {
-		a.kids = kids
-
-		return nil
 	}
 
 	return a.block(hashed(kids))
@@ -61,41 +54,6 @@ func hashed(numbers []int) []string {
 	}
 
 	return names
-}
-
-// retarget moves each child onto the base, so the merge orphans none. It runs after every guard has passed, right before the merge call.
-// A move that fails refuses and the merge does not happen. The children before it stay moved, and the refusal names both groups.
-func (a *attempt) retarget() *refusal {
-	for i, kid := range a.kids {
-		if err := a.forge.SetBase(a.ctx, kid, a.req.Base); err != nil {
-			left := listed(hashed(a.kids[i:]))
-
-			return refuse(fmt.Sprintf("REFUSE: cannot move #%d onto %s. Moved: %s. Not moved: %s. #%d is %s. Move %s by hand, then run the merge again.",
-				kid, a.req.Base, listed(hashed(a.kids[:i])), left, a.req.PR, a.mergeWord(), left)).detailed(err.Error())
-		}
-
-		a.say(fmt.Sprintf("retargeted #%d onto %s before the merge of #%d", kid, a.req.Base, a.req.PR))
-	}
-
-	return nil
-}
-
-// mergeWord says whether the pull request is merged when the children move: they move after a queued merge, and before a direct one.
-func (a *attempt) mergeWord() string {
-	if a.facts.State == stateMerged {
-		return "merged"
-	}
-
-	return "not merged"
-}
-
-// listed joins names with commas. No name gives "none".
-func listed(names []string) string {
-	if len(names) == 0 {
-		return "none"
-	}
-
-	return strings.Join(names, ", ")
 }
 
 // children returns the children that a merge would orphan. A read that fails refuses: an unreadable guard is not a passing one.

@@ -17,7 +17,7 @@ Part of the [beehest architecture](../architecture.md).
 | 3 | no workflow scope |
 | 4 | own work |
 
-The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label, the `forbid_text` patterns and `Retarget`. The engine holds no pattern of its own.
+The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label and the `forbid_text` patterns. The engine holds no pattern of its own.
 
 ### The refusal and the forbidden text
 
@@ -139,8 +139,6 @@ A child is an open pull request whose base is the branch of the pull request. A 
 
 - `AllowOrphans` lets the merge go on and says that this is a stated decision.
 - A list of 1000 pull requests is refused as cut off.
-
-If `Retarget` is set, the children of a direct merge move onto the base after all guards have passed, right before the merge call. The children of a queued merge move only after the forge has merged it, so a window that ends unmerged leaves them where they are. If a move fails, the children before it stay moved, the merge does not happen, and the refusal names both groups.
 
 #### Checks
 

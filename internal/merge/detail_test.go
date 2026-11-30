@@ -191,15 +191,6 @@ func detailSources() []detailCase {
 		},
 		{name: "the error of a list of children", header: "cannot read the open pull requests", record: oneErr, run: failingWith("PRList", nil, nil)},
 		{
-			name: "the error of a move of a child", header: "cannot move #7 onto main", record: oneErr,
-			run: failingWith("SetBase", nil, func(t *testing.T, w *world, req *merge.Request) {
-				t.Helper()
-
-				w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}))
-				req.Retarget = true
-			}),
-		},
-		{
 			name: "the error of a queue call", header: "the forge did not queue the merge of #5", record: oneErr,
 			run: queuedRun("AutoMergePR", func(q *queuedWorld) merge.Result { return q.run(queuing()) }),
 		},
