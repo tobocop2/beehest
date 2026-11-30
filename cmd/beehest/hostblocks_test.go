@@ -266,3 +266,18 @@ func TestHostBlocks_ASlurmResourceKeyThatSbatchCannotReadIsRefusedWhenTheCheckBu
 		require.ErrorContains(t, err, "host.slurm."+name, name)
 	}
 }
+
+func TestHostBlocks_ASlurmResourceKeyOfTheWrongKindIsRefusedAtLoad(t *testing.T) {
+	t.Parallel()
+
+	for name, keys := range map[string]string{
+		"cpus as text":        `cpus = "8"`,
+		"memory as a number":  `memory = 16`,
+		"scratch as a number": `scratch = 100`,
+	} {
+		_, problems := loadHostProject(t, hostProjectTail+fmt.Sprintf(`, host = host(provider = "slurm", disk_floor_gb = 50, slurm = slurm(%s))`, keys))
+
+		require.NotEmpty(t, problems, name)
+		assert.Contains(t, fmt.Sprint(problems), strings.Fields(name)[0], name)
+	}
+}

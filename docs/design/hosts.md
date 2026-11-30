@@ -64,7 +64,7 @@ The job id, job state, disk reading and host status types live in `model`, so la
 - No slot job holds the cluster, because nothing deletes an idle cluster.
 - `host.max_run` goes to `sbatch` as `--time`. Slurm ends a job at the limit as `timed_out`.
 - The keys `host.slurm.cpus`, `host.slurm.memory` and `host.slurm.scratch` go to `sbatch` as `--cpus-per-task`, `--mem` and `--tmp`, each as a separate argument. A key that is not set sends no flag, and Slurm uses the default of its partition. There is no key for free-form `sbatch` options.
-- `cpus` is a whole number from 1 to 4096. `memory` and `scratch` are a whole number above zero with an optional unit `K`, `M`, `G` or `T`, such as `16G`. A bad value is refused when the project loads, and the refusal names the key and its position.
+- `cpus` is a whole number from 1 to 4096. `memory` and `scratch` are a whole number above zero with an optional unit `K`, `M`, `G` or `T`, such as `16G`. A plain number is mebibytes, as for `sbatch`. A key of the wrong kind (text for `cpus`, a number for `memory` or `scratch`) is refused when the project loads. A value of the right kind that `sbatch` cannot read, or that is out of range, is refused when the host is built, in `beehest check config` and in a run. The refusal names the key and its position.
 - The `skypilot` provider does not read these keys: its Slurm queue sends `--time` only.
 - Jobs run in the login folder of the head node, so the key `host.slurm.work_root` is refused for this provider.
 

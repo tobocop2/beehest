@@ -121,7 +121,7 @@ project(
     #         user = "ci",
     #         known_hosts = "strict",
     #         cpus = 16,                    # optional: cores for each job, sbatch --cpus-per-task (1 to 4096); the default is the partition default
-    #         memory = "64G",               # optional: memory for each job, sbatch --mem; a whole number with an optional unit K, M, G or T
+    #         memory = "64G",               # optional: memory for each job, sbatch --mem; a whole number with an optional unit K, M, G or T; a plain number is mebibytes
     #         scratch = "200G",             # optional: scratch disk on the node for each job, sbatch --tmp; the same format as memory
     #     ),
     # ),
