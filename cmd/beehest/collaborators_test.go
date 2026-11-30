@@ -315,3 +315,19 @@ func TestDepsOn_TheCommandsRunAHostJobInTwoCalls(t *testing.T) {
 
 	assert.NotNil(t, deps.Commands.HostJobs(), "the engine records the host job of a command call as its own step when the commands give a runner")
 }
+
+func TestWorktrees_ProjectReturnsTheNamedProjectAndRefusesAnUnknownName(t *testing.T) {
+	t.Parallel()
+
+	known := config.Project{Project: model.Project{Name: "p", BaseBranch: "main"}}
+	trees := worktrees{projects: map[string]config.Project{"p": known}}
+
+	got, err := trees.project("p")
+	require.NoError(t, err)
+	assert.Equal(t, known, got)
+
+	_, err = trees.project("q")
+
+	require.ErrorIs(t, err, errUnknownProject)
+	require.ErrorContains(t, err, `"q"`)
+}

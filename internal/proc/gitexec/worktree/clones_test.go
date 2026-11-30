@@ -49,7 +49,7 @@ type urlForge struct {
 func (u urlForge) CloneURL() string { return u.url }
 
 // cloneRig is a remote with one commit on main, the folders of the clones and of the push repository, and the Clones that work on them with real git.
-// held, synced and lanes record the calls that the Clones make to the engine.
+// held records the calls that the Clones make to the engine. lane is a lane of the clone, as EachLane finds it.
 type cloneRig struct {
 	remote  string
 	repos   string
@@ -59,14 +59,13 @@ type cloneRig struct {
 	project config.Project
 	clones  worktree.Clones
 	held    []string
-	synced  []string
 }
 
 func newCloneRig(t *testing.T) *cloneRig {
 	t.Helper()
 
 	root := t.TempDir()
-	r := &cloneRig{remote: filepath.Join(root, "remote"), repos: filepath.Join(root, "repos"), clone: filepath.Join(root, "repos", "p"), push: filepath.Join(root, "push", "p.git"), lane: filepath.Join(root, "lane")}
+	r := &cloneRig{remote: filepath.Join(root, "remote"), repos: filepath.Join(root, "repos"), clone: filepath.Join(root, "repos", "p"), push: filepath.Join(root, "push", "p.git"), lane: filepath.Join(root, "repos", "p.lane.item")}
 	r.project = config.Project{Project: model.Project{Name: "p", Source: r.remote}}
 
 	for _, dir := range []string{r.remote, r.repos, r.lane} {
@@ -90,12 +89,6 @@ func newCloneRig(t *testing.T) *cloneRig {
 		Project: func(string) (config.Project, error) { return r.project, nil },
 		Forge:   func(model.Project) (forge.Forge, error) { return nil, errNoForge },
 		Hold:    hold,
-		SyncLanes: func(_ context.Context, clone string) error {
-			r.synced = append(r.synced, clone)
-
-			return nil
-		},
-		EachLane: func(_ string, fn func(lane string) error) error { return fn(r.lane) },
 	}
 
 	return r
@@ -144,7 +137,7 @@ func TestClones_FetchBringsEveryBranchAndItsTagsIntoTheClone(t *testing.T) {
 	assert.Equal(t, tip, out(t, r.clone, "rev-parse", "refs/remotes/origin/late"))
 	assert.Contains(t, out(t, r.clone, "tag", "--list"), "tag-late", "a tag that points into a fetched branch comes with it")
 	assert.Equal(t, []string{"p"}, r.held, "the fetch runs under the lock of the clone")
-	assert.Equal(t, []string{r.clone}, r.synced, "the lanes take the branches after the clone does")
+	assert.Equal(t, tip, out(t, r.lane, "rev-parse", "refs/remotes/origin/late"), "the lanes take the branches after the clone does")
 }
 
 func TestClones_FetchIsAnErrorWhenAStepFails(t *testing.T) {
@@ -163,9 +156,6 @@ func TestClones_FetchIsAnErrorWhenAStepFails(t *testing.T) {
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
-		"a lane cannot take the branches": {func(r *cloneRig) {
-			r.clones.SyncLanes = func(context.Context, string) error { return errNoLane }
-		}, errNoLane.Error()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -333,9 +323,6 @@ func TestClones_FetchCommitIsAnErrorWhenAStepFails(t *testing.T) {
 		"the clone refuses the objects": {func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %CLONE% exited with code 1: boom"},
-		"a lane refuses the objects": {func(r *cloneRig) {
-			r.clones.EachLane = func(string, func(string) error) error { return errNoLane }
-		}, errNoLane.Error()},
 		"the push repository cannot be opened": {func(r *cloneRig) { r.blockPushRepository() }, "make the push repository"},
 	} {
 		t.Run(name, func(t *testing.T) {

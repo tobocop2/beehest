@@ -86,7 +86,7 @@ type agents struct {
 	// modules names and fills the Go module cache of a project in a worktree.
 	modules moduleFill
 	// clones holds the lock of the clone of a project, for the checkout of a review step.
-	clones cloneLock
+	clones worktree.CloneLock
 	// checkouts is the folder that holds the checkouts of review steps. Only the owner can write it.
 	checkouts string
 	// disk is the disk floor that a step meets before its agent starts.
@@ -116,7 +116,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		identity: gitIdentity,
 		repos:    repos,
 		modules:  moduleFiller(opts),
-		clones:   cloneLock{repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
+		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
@@ -265,7 +265,7 @@ const noSandboxReviewNote = "This review step ran with no sandbox. Its checkout 
 // reviewsOf returns the checkouts of the review steps of a: their folder, and the clone of each project.
 func reviewsOf(a agents) worktree.Reviews {
 	return worktree.Reviews{Root: a.checkouts, Source: func(project string) worktree.Source {
-		return sourceOf(a.clones.of(project), worktree.GitOf(repositoryOf(a.projects), project, a.repos))
+		return sourceOf(a.clones.Of(project), worktree.GitOf(repositoryOf(a.projects), project, a.repos))
 	}}
 }
 

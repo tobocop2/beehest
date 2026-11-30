@@ -81,7 +81,7 @@ func TestLaneStart_ANewWorktreeIsNotAddedUnderTheFloor(t *testing.T) {
 	disk := lowDisk(t)
 	trees, git := gitFixture(t, disk)
 
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Empty(t, git.calls, "git neither cloned nor fetched nor added a worktree")
@@ -93,7 +93,7 @@ func TestLaneStart_ANewPlainFolderIsNotMadeUnderTheFloor(t *testing.T) {
 
 	trees := worktrees{root: t.TempDir(), projects: floorProjects(), disk: lowDisk(t)}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.NoDirExists(t, filepath.Join(trees.root, "plain", "1"))
@@ -164,7 +164,7 @@ func TestLaneStart_ALowStateFolderRefusesEvenWhenTheWorktreeRootHasSpace(t *test
 	disk := diskWith(t, 60, 1)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Contains(t, err.Error(), disk.state)
@@ -177,7 +177,7 @@ func TestLaneStart_ALowWorktreeRootRefusesEvenWhenTheStateFolderHasSpace(t *test
 	disk := diskWith(t, 1, 60)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Contains(t, err.Error(), disk.root)
@@ -190,12 +190,12 @@ func TestLaneStart_AboveTheFloorEveryStartPathRuns(t *testing.T) {
 	disk := roomyDisk(t)
 
 	trees, git := gitFixture(t, disk)
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 	assert.NotEmpty(t, git.calls, "a new worktree was added")
 
 	plain := worktrees{root: t.TempDir(), projects: floorProjects(), disk: disk}
-	dir, err := plain.Ensure(t.Context(), "plain", "1", "", "")
+	dir, err := lanesOf(plain).Ensure(t.Context(), "plain", "1", "", "")
 	require.NoError(t, err)
 	assert.DirExists(t, dir)
 
@@ -230,7 +230,7 @@ func TestLaneStart_AResumeThatFindsItsPlainFolderReadsNoDisk(t *testing.T) {
 	trees := worktrees{root: t.TempDir(), projects: floorProjects(), disk: lowDisk(t)}
 	require.NoError(t, os.MkdirAll(filepath.Join(trees.root, "plain", "1"), folderMode))
 
-	dir, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	dir, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(trees.root, "plain", "1"), dir)
@@ -242,7 +242,7 @@ func TestLaneStart_TheRefusalNamesTheFolderAndTheSetting(t *testing.T) {
 	disk := lowDisk(t)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), disk.root)

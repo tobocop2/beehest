@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 func worktreeRecords(t *testing.T, dir string) int {
@@ -38,7 +39,7 @@ func TestGateSandbox_ARunWaitsWhileTheLockOfTheCloneIsHeldAndThenTouchesTheClone
 	holder := make(chan error, 1)
 
 	go func() {
-		holder <- sb.clones.hold(context.WithoutCancel(t.Context()), "p", func(string) error {
+		holder <- sb.clones.Hold(context.WithoutCancel(t.Context()), "p", func(string) error {
 			close(held)
 			<-release
 
@@ -86,7 +87,7 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	finished := make(chan error, 1)
 
 	go func() {
-		finished <- cloneLock{repos: trees.repos}.hold(context.WithoutCancel(t.Context()), "p", func(string) error {
+		finished <- worktree.CloneLock{Repos: trees.repos}.Hold(context.WithoutCancel(t.Context()), "p", func(string) error {
 			close(held)
 			<-done
 
@@ -99,7 +100,7 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	bounded, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 
-	err := gates.sandbox.clones.of("p")(bounded, func() error { return nil })
+	err := gates.sandbox.clones.Of("p")(bounded, func() error { return nil })
 
 	close(done)
 	require.NoError(t, <-finished)

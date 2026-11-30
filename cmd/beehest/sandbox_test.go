@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // sandboxRig is an agents value over a real home folder and a real work folder.
@@ -46,7 +47,7 @@ func newFolderRig(t *testing.T) *sandboxRig {
 	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
 	f.agents.trees = treeAt(work)
 	f.agents.repos = gitexec.NewRepositories(filepath.Dir(work))
-	f.agents.clones, f.agents.checkouts = cloneLock{repos: filepath.Dir(work)}, filepath.Join(t.TempDir(), "checkouts")
+	f.agents.clones, f.agents.checkouts = worktree.CloneLock{Repos: filepath.Dir(work)}, filepath.Join(t.TempDir(), "checkouts")
 	f.agents.home = func() (string, error) { return home, nil }
 	f.agents.identity = func(context.Context, gitexec.Runner) agent.GitIdentity { return rigIdentity() }
 	f.agents.projects = repositoryProject()

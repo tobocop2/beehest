@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
@@ -32,7 +33,7 @@ func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) 
 	box.enforcer = gitreads.ChooseEnforcer
 	box.environ = model.EnvPairs(config.ProcessEnv())
 	box.projects = programGateProject("", []string{"scripts/"})
-	box.clones = cloneLock{repos: filepath.Dir(repo)}
+	box.clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
 	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
 	require.NoError(t, err)

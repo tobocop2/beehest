@@ -72,7 +72,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	require.NoError(t, os.Unsetenv("GIT_CONFIG_GLOBAL"))
 
-	tree, err := trees.Ensure(t.Context(), "p", pushItem, "", "")
+	tree, err := lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
 
@@ -115,7 +115,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 		{"create the worktree", func() {
 			var err error
 
-			tree, err = trees.Ensure(t.Context(), "p", pushItem, "", "")
+			tree, err = lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 			require.NoError(t, err)
 		}},
 		{"read the status", func() {

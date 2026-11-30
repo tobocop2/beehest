@@ -17,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
@@ -257,7 +258,7 @@ func TestPulls_TheCopyOfTheHeadReadsOnlyTheCloneFolderWithNoWriteAndNoNetwork(t 
 
 	folder, program, err := pushes.CopySource("p", pushItem)
 	require.NoError(t, err)
-	assert.Equal(t, evaluated(t, laneOf(filepath.Join(rig.opts.StateDir, "repos", "p"), pushItem)), folder, "the read folder is the lane folder, not its git folder")
+	assert.Equal(t, evaluated(t, worktree.LaneOf(filepath.Join(rig.opts.StateDir, "repos", "p"), pushItem)), folder, "the read folder is the lane folder, not its git folder")
 
 	args := shellWords(t, program+" "+folder)
 	self, err := os.Executable()

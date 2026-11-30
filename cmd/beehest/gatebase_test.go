@@ -32,7 +32,7 @@ func realGate(rig fetchRig, source string) projectGate {
 
 	return projectGate{
 		projects: projects,
-		programs: program.Programs{Trees: trees, Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
+		programs: program.Programs{Trees: treesOf(trees), Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
 		tip:      clonesOf(trees).BaseTip,
 		fetch:    clonesOf(trees).FetchCommit,
 	}
@@ -228,7 +228,7 @@ func TestWorktrees_FetchCommitCopiesTheCommitIntoEachLaneOfTheProject(t *testing
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
 	clone := filepath.Join(trees.repos, "p")
-	lane := laneOf(clone, "bb-1")
+	lane := worktree.LaneOf(clone, "bb-1")
 	runGit(t, trees.repos, "clone", "-q", "--local", "--no-checkout", clone, lane)
 
 	assert.Contains(t, plainGit(t, lane, "cat-file", "-t", rig.tip), "fatal", "control: the lane lacks the commit before the fetch")

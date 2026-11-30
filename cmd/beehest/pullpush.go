@@ -15,7 +15,7 @@ func pushing(p pulls) pulls {
 	clones.Project = p.projectOf
 	clones.Forge = p.forge
 
-	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: laneOf}
+	p.Pusher = worktree.Pusher{Clones: clones, Writer: pushWriterOf(p), Enforcer: pushEnforcerOf(p, gitreads.ChooseEnforcer), Program: pushProgramOf(os.Executable), Lane: worktree.LaneOf}
 
 	return p
 }
