@@ -66,14 +66,7 @@ func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
 	}
 
 	if pull.Number == 0 {
-		empty, err := emptyBranch(ctx, forge, req)
-		if err != nil {
-			return Result{}, err
-		}
-
-		if empty {
-			return Result{State: StateEmpty}, nil
-		}
+		return openNew(ctx, forge, req)
 	}
 
 	merged, err := mergedInto(ctx, forge, req.Base)
@@ -81,11 +74,26 @@ func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
 		return Result{}, err
 	}
 
-	if pull.Number == 0 {
-		return open(ctx, forge, req, merged)
+	return Result{PR: pull.Number, State: StateOpen}, writeBody(ctx, forge, req, pull, merged)
+}
+
+// openNew opens the integration pull request when no pull request exists. A round branch with no commit that the trunk lacks opens none and gives the state StateEmpty.
+func openNew(ctx context.Context, forge Forge, req Request) (Result, error) {
+	empty, err := emptyBranch(ctx, forge, req)
+	if err != nil {
+		return Result{}, err
 	}
 
-	return Result{PR: pull.Number, State: StateOpen}, writeBody(ctx, forge, req, pull, merged)
+	if empty {
+		return Result{State: StateEmpty}, nil
+	}
+
+	merged, err := mergedInto(ctx, forge, req.Base)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return open(ctx, forge, req, merged)
 }
 
 // mergedInto lists the pull requests that merged into the round branch. A full list can hold only a part of them,
