@@ -890,7 +890,7 @@ type dryBody struct{ body, row string }
 // A new absent-collaborator error has no row here, so the test below fails until the dry run serves it or dryUnserved says why it does not.
 var dryWalked = map[string]dryBody{
 	"merge the pull requests":                     {`merge(members = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "merge:b"},
-	"merge a batch of pull requests":              {`hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "hand_off:b"},
+	"merge a batch of pull requests":              {`hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "batch:b"},
 	"prove a landing":                             {`landing_proof(base = "main", start = struct(commit = "c", tree = "t"), end = struct(commit = "c", tree = "t"), landed = [], name = "p")`, "landing_proof:p"},
 	"write the forge for a round":                 {`round_sync(base = "round-i", trunk = "main", name = "rs")`, "round_sync:rs"},
 	"stop the build host":                         {"host_up(name = \"up\")\nhost_teardown(name = \"stop\")", "host_teardown:stop"},
@@ -983,7 +983,7 @@ func TestDryRun_AHandOffOfTheDryHeadEndsAtItsFirstReadWithTheItemMerged(t *testi
 
 	text := dryHeadRun(t, "out = hand_off(prs = members, base = \"main\", repo = \"o/r\", name = \"h\")\nif out.merged != [\"1\"]:\n    fail(\"the member is not merged: \" + str(out.merged))\n")
 
-	assert.Contains(t, text, "hand_off:h")
+	assert.Contains(t, text, "batch:h")
 }
 
 func TestDryRun_AMergeOrAHandOffOverAHeadThatTheDryRepositoryLacksMergesNoMemberAndWalksOn(t *testing.T) {

@@ -2,11 +2,13 @@ package flow
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/review"
 )
 
@@ -64,6 +66,15 @@ func (dryMerger) Poll(context.Context, string, string, string, MergeSettings, bo
 
 func (dryMerger) Disarm(context.Context, string, string, string, MergeSettings) error { return nil }
 
+// drySigned runs git with an identity in front of the arguments, as the batch host does for the union commits. The dry git ignores the config of the user, so a commit has no author without it.
+type drySigned struct{ run gitexec.Runner }
+
+func (s drySigned) Run(ctx context.Context, args []string) model.CommandResult {
+	identity := []string{"-c", "user.name=dry", "-c", "user.email=dry@example.com", "-c", "commit.gpgsign=false"}
+
+	return s.run.Run(ctx, append(identity, args...))
+}
+
 // dryBatch is the batch host of a dry run. Its git is the git of the dry worktree and its base tip is the base commit of that worktree, with the tree of that commit.
 // The base commit is the parent of the dry head, so a member that holds the dry head differs from the tip. The dry pull request reads as merged, so the watch of a hand-off ends at its first read.
 // A status post writes nothing and says why.
@@ -74,19 +85,16 @@ func (b dryBatch) Prove(context.Context, string, string, landing.Tip, landing.Ti
 }
 
 func (b dryBatch) Git(context.Context, string, string) (landing.GitCLI, error) {
-	return landing.GitCLI{Exec: dryRunner(b.tree)}, nil
+	return landing.GitCLI{Exec: drySigned{run: dryRunner(b.tree)}}, nil
 }
 
 func (b dryBatch) Tip(ctx context.Context, _, _, _ string) (landing.Tip, error) {
-	base, err := dryGit(ctx, b.tree, []string{"rev-parse", b.head + "~1"})
+	out, err := dryGit(ctx, b.tree, []string{"rev-parse", b.head + "~1", b.head + "~1^{tree}"})
 	if err != nil {
 		return landing.Tip{}, err
 	}
 
-	tree, err := dryGit(ctx, b.tree, []string{"rev-parse", base + "^{tree}"})
-	if err != nil {
-		return landing.Tip{}, err
-	}
+	base, tree, _ := strings.Cut(out, "\n")
 
 	return landing.Tip{Commit: base, Tree: tree}, nil
 }
