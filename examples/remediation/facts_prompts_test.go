@@ -175,3 +175,36 @@ func TestPrompts_TheLanesReadTheBaseRedsFromTheDataFileAndRefuseWithoutIt(t *tes
 		require.NotContains(t, text, "The run names the file", "prompts/%s.md names no file that the run never passes", name)
 	}
 }
+
+// TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows renders the prompts and requires the rows rule in the text that the agent reads. The implement prompt must also print the plan text, which is where the rows reach the implement lane.
+func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
+	t.Parallel()
+
+	rows := "ROW-SENTINEL: component x, feature y, citation z, verdict replace"
+
+	for name, want := range map[string][]string{
+		plan:      {"Build-versus-buy rows. For each component the plan adds, write one row", "put the rows in that text, one line for each component"},
+		implement: {"Do not hand-roll a component that its row marks `replace` or `delete`", "The plan: " + rows},
+		review:    {"Build-versus-buy rows. Read the diff and list each component that it adds"},
+		"design":  {"These three words judge a whole mechanism"},
+	} {
+		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
+		require.NoError(t, err)
+
+		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
+		require.NoError(t, err)
+
+		data := promptData(facts())
+		data["plan"] = rows
+
+		var out bytes.Buffer
+
+		require.NoError(t, tmpl.Execute(&out, data), name)
+
+		text := squash(out.String())
+
+		for _, phrase := range want {
+			require.Contains(t, text, phrase, "the rendered prompt %s lost %q", name, phrase)
+		}
+	}
+}

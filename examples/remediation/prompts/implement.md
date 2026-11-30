@@ -35,8 +35,8 @@ the CLOSING comment (`closing_comment`) rather than the commits. A closed pull r
 **Re-derive every cited site at the tip you branch from.** Line numbers move.
 **Build-versus-buy search.** Before you write a new mechanism, search the project, its dependencies and the standard
 library for one that already does the job. Name what you found, or write that you found none.
-**Build-versus-buy rows.** Do not hand-roll a component that its row marks `replace` or `delete`: use the existing feature, or leave
-the component out. If a component you add has no row, write the row first (component, existing feature, citation, verdict) and put
+**Build-versus-buy rows.** The plan at the end of this prompt holds one row for each component it adds. Do not hand-roll a component
+that its row marks `replace` or `delete`: use the existing feature, or leave the component out. If a component you add has no row, write the row first (component, existing feature, citation, verdict) and put
 it in your report. A `keep` row says what the feature cannot do.
 **The engine has claimed this item.** Claim nothing.
 **Name the tempting wrong fix and why it is wrong.** Prefer enabling an existing judgement over writing a rival one.

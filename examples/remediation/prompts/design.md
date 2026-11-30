@@ -12,7 +12,7 @@ Read the closing comment of each closed pull request: it records the measurement
 
 ## The decision
 
-Choose one value:
+Choose one value. These three words judge a whole mechanism. A plan row uses them for one component:
 
 - `keep`: the design is sound and the findings are slips. The fix round runs next, with your reason.
 - `replace`: a tool or a simpler design does the job. Name it in the reason. The loop ends and a person decides.

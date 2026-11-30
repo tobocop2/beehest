@@ -40,6 +40,9 @@ library for one that already does the job. Name what you found, or write that yo
 **Build-versus-buy rows.** For each component the plan adds, write one row: the component, the existing feature that already does
 it, the citation of its documentation, and the verdict `keep`, `replace` or `delete`. A `keep` row says what the feature cannot do.
 A component that copies the logic of another tool is `replace` or `delete` until the plan shows that the tool cannot do the job.
+These three words judge one component. The design step uses the same words for a whole mechanism.
+The implement lane reads only the end-of-turn text of this plan, so put the rows in that text, one line for each component, after the
+VERDICT LINE and the six lines. The cap of six lines does not apply to the rows.
 **Name the tempting wrong fix and why it is wrong.** Prefer enabling an existing judgement over writing a rival one.
 
 ## Your context cap: a trigger, not a hard stop
