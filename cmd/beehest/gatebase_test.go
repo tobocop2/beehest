@@ -17,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
@@ -31,7 +32,7 @@ func realGate(rig fetchRig, source string) projectGate {
 
 	return projectGate{
 		projects: projects,
-		programs: programs{trees: treesOf(trees), local: localRunner(projects, gitexec.NewRepositories(trees.repos))},
+		programs: program.Programs{Trees: trees, Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
 		tip:      clonesOf(trees).BaseTip,
 		fetch:    clonesOf(trees).FetchCommit,
 	}

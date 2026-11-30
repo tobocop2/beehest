@@ -37,8 +37,8 @@ func (l CloneLock) Hold(ctx context.Context, project string, fn func(clone strin
 	return fn(clone)
 }
 
-// Of returns the lock of the clone of the project as a function that runs fn under it.
-func (l CloneLock) Of(project string) func(ctx context.Context, fn func() error) error {
+// Of returns the lock of the clone of the project as an UnderLock.
+func (l CloneLock) Of(project string) UnderLock {
 	return func(ctx context.Context, fn func() error) error {
 		return l.Hold(ctx, project, func(string) error { return fn() })
 	}

@@ -669,22 +669,6 @@ func TestAbsent_IsAnErrorForAFolderThatExistsAndNamesIt(t *testing.T) {
 	assert.NoError(t, worktree.Absent(filepath.Join(dir, "gone")), "control: a folder that is not there is absent")
 }
 
-func TestProjectOf_ReturnsTheNamedProjectAndRefusesAnUnknownName(t *testing.T) {
-	t.Parallel()
-
-	known := config.Project{Project: model.Project{Name: "p", BaseBranch: "main"}}
-	find := worktree.ProjectOf(map[string]config.Project{"p": known})
-
-	got, err := find("p")
-	require.NoError(t, err)
-	assert.Equal(t, known, got)
-
-	_, err = find("q")
-
-	require.ErrorIs(t, err, worktree.ErrUnknownProject)
-	require.ErrorContains(t, err, `"q"`)
-}
-
 func TestLaneOf_IsTheFolderOfTheLaneBesideTheCloneAndNamedForTheItem(t *testing.T) {
 	t.Parallel()
 

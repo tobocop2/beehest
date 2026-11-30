@@ -18,7 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
-	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/lease"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -29,10 +29,8 @@ import (
 )
 
 var (
-	errEmptyCommand = errors.New("the command step has no program to run")
-	errNoHost       = errors.New("the step names a host, and the project has no host block")
-	errHostJob      = errors.New("the host job did not succeed")
-	errKeptChanges  = errors.New("a fresh run of a round item does not reuse a worktree with changes")
+	errNoHost      = program.ErrNoHost
+	errKeptChanges = errors.New("a fresh run of a round item does not reuse a worktree with changes")
 )
 
 // folderMode is the mode of a folder that holds worktrees or clones.
@@ -302,11 +300,21 @@ func clonesOf(w worktrees) worktree.Clones {
 		Repos:     w.repos,
 		Local:     w.git,
 		Reach:     reachOf(w),
-		Project:   worktree.ProjectOf(w.projects),
+		Project:   w.project,
 		Forge:     w.forge,
 		Hold:      worktree.CloneLock{Repos: w.repos}.Hold,
 		PushCheck: w.pushCheck,
 	}
+}
+
+// project returns the config of the named project.
+func (w worktrees) project(name string) (config.Project, error) {
+	found, ok := w.projects[name]
+	if !ok {
+		return config.Project{}, fmt.Errorf("%w: %q", errUnknownProject, name)
+	}
+
+	return found, nil
 }
 
 // reachOf returns the runner of w for the calls that reach the remote of a project.
@@ -342,286 +350,9 @@ func (w worktrees) WithTree(ctx context.Context, project, item string, fn func(d
 	return finderOf(w).WithTree(ctx, project, item, fn)
 }
 
-// treeFinder is what the command runner needs of the worktrees.
+// treeFinder is what the agents need of the worktrees.
 type treeFinder interface {
 	Path(ctx context.Context, project, item string) (string, error)
-}
-
-// programTrees is what the command runner needs of the worktrees: it finds the tree of an item, and makes the tree of a round item again at its start commit when it is gone.
-type programTrees interface {
-	treeFinder
-	Ensure(ctx context.Context, project, item, start, base string) (string, error)
-}
-
-// programs runs the programs of command steps. A step with no host runs in the worktree of the item, or in a new empty folder that beehest removes afterwards when the item has none.
-// A step with a host runs as one job on the host of the project. A host job that succeeds has no output to read. A host job that fails has the end of its log as stdout, and its code is 1.
-type programs struct {
-	trees programTrees
-	// local runs a program of a project with the environment of the process. The gate uses it.
-	local func(project, binary, dir string, timeout time.Duration) proc.Runner
-	// exec runs the program of a command step. Its spec holds the whole environment of the program (Only) and its stdin.
-	exec func(spec proc.ExecRunner) proc.Runner
-	// hosts builds the host of a cluster of the project. An empty cluster is the build host of the project.
-	hosts func(project, cluster string) (host.Host, error)
-	// declared resolves the cluster a run chose to a cluster the project declares: an empty choice gives the build host, an undeclared one is refused.
-	// A nil declared passes the choice through.
-	declared func(project, cluster string) (string, error)
-	// sandbox runs a gate under the sandbox of its project.
-	sandbox gateSandbox
-	// disk is the disk floor that a program on this machine meets before it starts. A program on a host meets the floor of the host.
-	disk localDisk
-}
-
-// git runs git of the project with args in dir for at most timeout and returns what it printed, without the space at both ends.
-// When git fails, the error starts with failure and ends with what git printed on stderr.
-func (p programs) git(ctx context.Context, project, dir string, timeout time.Duration, failure string, args ...string) (string, error) {
-	out := p.local(project, "git", dir, timeout).Run(ctx, args)
-	if out.ExitCode != 0 {
-		return "", fmt.Errorf("%s in %s: %s", failure, dir, strings.TrimSpace(out.Stderr))
-	}
-
-	return strings.TrimSpace(out.Stdout), nil
-}
-
-// Run runs the program of the request and returns what it printed and its exit code.
-func (p programs) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
-	if len(request.Run) == 0 {
-		return flow.CommandOutput{}, errEmptyCommand
-	}
-
-	if request.Host != "" {
-		return p.onHost(ctx, request)
-	}
-
-	dir, err := p.folder(ctx, request)
-	if err != nil {
-		return flow.CommandOutput{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
-	}
-
-	if request.Sandbox != nil || (request.Gate && p.sandbox.applies(request.Project, true)) {
-		return p.sandboxed(ctx, request, dir)
-	}
-
-	return p.inFolder(ctx, request, dir)
-}
-
-// folder returns the worktree of the item of the request, or "" for a request that asks for an empty folder. A request with a tree start is of a round item, whose worktree someone may have removed:
-// it is made again at that commit. Any other item may have no worktree. The folder is found only when the disk of this machine holds the floor of the project.
-func (p programs) folder(ctx context.Context, request flow.CommandRequest) (string, error) {
-	if request.EmptyFolder {
-		return "", nil
-	}
-
-	if err := p.disk.check(ctx, request.Project); err != nil {
-		return "", err
-	}
-
-	if request.TreeStart != "" {
-		return p.trees.Ensure(ctx, request.Project, request.Item, request.TreeStart, "")
-	}
-
-	return p.trees.Path(ctx, request.Project, request.Item)
-}
-
-// sandboxed runs the program of a gate, or of a command call with the sandbox keyword, under the sandbox of its project. A command call with the keyword
-// reaches the domains of its own network list in place of gate_network. Stdin and the process cap of the request do not apply to a sandboxed program.
-// The output is the plan, then what the program printed, with stdout and stderr in one stream.
-func (p programs) sandboxed(ctx context.Context, request flow.CommandRequest, dir string) (flow.CommandOutput, error) {
-	own := dir == ""
-
-	dir, cleanup, err := commandFolder(dir, request.Item)
-	if err != nil {
-		return flow.CommandOutput{}, err
-	}
-
-	defer cleanup()
-
-	box := p.sandbox.asked(request.Project, request.Sandbox)
-
-	run := box.run
-	if own {
-		run = box.runOwn
-	}
-
-	out, code := run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout)
-
-	return flow.CommandOutput{Stdout: out, RC: code}, nil
-}
-
-// inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.
-func (p programs) inFolder(ctx context.Context, request flow.CommandRequest, dir string) (flow.CommandOutput, error) {
-	dir, cleanup, err := commandFolder(dir, request.Item)
-	if err != nil {
-		return flow.CommandOutput{}, err
-	}
-
-	defer cleanup()
-
-	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses}
-	result := p.exec(spec).Run(ctx, request.Run[1:])
-
-	if result.SetupErr != nil {
-		return flow.CommandOutput{}, result.SetupErr
-	}
-
-	return flow.CommandOutput{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode}, nil
-}
-
-// showsForkFailure reports whether text holds a sign of a failed process start. The texts are the system error for EAGAIN ("Resource temporarily unavailable"), the message of dash ("Cannot fork") and the message of bash ("fork: retry:").
-// A program can print the same words by itself, so the note says only that a start failed under a cap, and it is added only to a failed command.
-func showsForkFailure(text string) bool {
-	return strings.Contains(text, "Resource temporarily unavailable") || strings.Contains(text, "Cannot fork") || strings.Contains(text, "fork: retry:")
-}
-
-// capNote is the line that ends the output of a failed command when the output shows a failed process start under a process cap, so the record names the cap.
-// It is empty for a command with no cap, with exit code 0, or whose failure shows no fork failure text in its output.
-func capNote(limit int, result model.CommandResult) string {
-	if limit == 0 || result.ExitCode == 0 {
-		return ""
-	}
-
-	if !showsForkFailure(result.Stdout + "\n" + result.Stderr) {
-		return ""
-	}
-
-	return fmt.Sprintf("\nbeehest: a process start failed. The command ran with max_new_processes = %d: %s.\n", limit, fmt.Sprintf(proc.CapMeaning, limit))
-}
-
-// commandFolder returns dir, or a new empty folder when dir is empty because the item has no worktree. The program then never touches the folder where beehest started.
-// The returned function removes a new folder, and does nothing for dir.
-func commandFolder(dir, item string) (string, func(), error) {
-	if dir != "" {
-		return dir, func() {}, nil
-	}
-
-	scratch, err := os.MkdirTemp("", "beehest-command-")
-	if err != nil {
-		return "", nil, fmt.Errorf("make an empty folder for the command of item %s: %w", item, err)
-	}
-
-	return scratch, func() { _ = os.RemoveAll(scratch) }, nil
-}
-
-// onHost runs the command on the host in one call: it submits the job and waits for it. The engine calls Submit and Await as two recorded steps instead.
-func (p programs) onHost(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
-	h, err := p.hosts(request.Project, request.BuildHost)
-	if err != nil {
-		return flow.CommandOutput{}, err
-	}
-
-	id, err := submitOn(ctx, h, request)
-	if err != nil {
-		return flow.CommandOutput{}, err
-	}
-
-	return awaitOn(ctx, h, request, id)
-}
-
-// HostJobs gives the engine the two calls of a host job. A build with no hosts has none, so the engine runs a call with a host in one call of Run.
-func (p programs) HostJobs() flow.HostJobRunner { //nolint:ireturn // the commands contract of the engine returns the interface
-	if p.hosts == nil {
-		return nil
-	}
-
-	return p
-}
-
-// Submit starts the command of a request on its host and returns the id of the job. The key of the job is the key of the step that calls it.
-func (p programs) Submit(ctx context.Context, request flow.CommandRequest) (model.JobID, error) {
-	h, err := p.hosts(request.Project, request.BuildHost)
-	if err != nil {
-		return "", err
-	}
-
-	return submitOn(ctx, h, request)
-}
-
-// Await waits for the job that Submit started and returns its end as the output of the command.
-func (p programs) Await(ctx context.Context, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
-	h, err := p.hosts(request.Project, request.BuildHost)
-	if err != nil {
-		return flow.CommandOutput{}, err
-	}
-
-	return awaitOn(ctx, h, request, id)
-}
-
-func submitOn(ctx context.Context, h host.Host, request flow.CommandRequest) (model.JobID, error) {
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
-	if err != nil {
-		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
-	}
-
-	return id, nil
-}
-
-func awaitOn(ctx context.Context, h host.Host, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
-	state, err := host.WaitJob(ctx, h, id)
-	if err != nil {
-		return flow.CommandOutput{}, fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)
-	}
-
-	return withLog(ctx, h, id, state)
-}
-
-// withLog maps the end state of a host job as hostOutput does. A job that succeeded or failed also gives the end of its log as stdout, so a workflow reads what the program printed.
-// A log that cannot be read leaves stdout empty and says so on stderr: the exit code still says how the job ended.
-func withLog(ctx context.Context, h host.Host, id model.JobID, state model.JobState) (flow.CommandOutput, error) {
-	out, err := hostOutput(state)
-	if err != nil {
-		return out, err
-	}
-
-	log, logErr := h.Log(ctx, id)
-	if logErr != nil {
-		out.Stderr = "beehest: the log of the host job could not be read: " + logErr.Error()
-
-		return out, nil
-	}
-
-	out.Stdout = log
-
-	return out, nil
-}
-
-// hostOutput maps the end state of a host job to an exit code. Any state other than succeeded or failed is an error.
-func hostOutput(state model.JobState) (flow.CommandOutput, error) {
-	if state == model.JobSucceeded {
-		return flow.CommandOutput{}, nil
-	}
-
-	if state == model.JobFailed {
-		return flow.CommandOutput{RC: 1}, nil
-	}
-
-	return flow.CommandOutput{}, fmt.Errorf("%w: %s", errHostJob, hostAdvice(state))
-}
-
-// hostAdvice says what a person can do about a host job that ended in a state other than succeeded or failed.
-func hostAdvice(state model.JobState) string {
-	switch state {
-	case model.JobDied:
-		return "the job died: the scheduler holds no record of it. Run the command again"
-	case model.JobStale:
-		return "the job was stopped because its log did not grow for `host.stale_minutes`. Read the log on the host, raise `host.stale_minutes` if the command is slow, then run it again"
-	case model.JobDiskFull:
-		return "the job was stopped because the host ran under its free-space floor `host.disk_floor_gb`. Free disk space on the host, then run it again"
-	case model.JobTimedOut:
-		return "the job was stopped by the run limit `host.max_run`. Raise `host.max_run` if the command is slow, then run it again"
-	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost, model.JobSucceeded, model.JobFailed:
-	}
-
-	return "the state is " + string(state)
-}
-
-// shellLine quotes each word and joins them with spaces.
-func shellLine(words []string) string {
-	quoted := make([]string, len(words))
-	for i, word := range words {
-		quoted[i] = model.ShellQuote(word)
-	}
-
-	return strings.Join(quoted, " ")
 }
 
 // trackerItems reads the fields of an item from the tracker of its project.

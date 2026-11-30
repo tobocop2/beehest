@@ -47,6 +47,7 @@ flowchart TD
         sshhost["host/ssh<br/>systemd user unit adapter"]
         link["host/link<br/>ssh command line"]
         jobwait["host/jobwait<br/>wait states"]
+        program["host/program<br/>command programs and host jobs"]
         sandbox["sandbox<br/>enforcer contract, allow-list proxy, Landlock enforcer"]
         credential["credential<br/>forge token loader, role environment, start probe"]
         reach["proc/gitexec/reach<br/>the git runner of a call that reaches a remote"]
@@ -93,6 +94,12 @@ flowchart TD
     sshhost --> config
     link --> proc
     jobwait --> host
+    program --> host
+    program --> proc
+    program --> model
+    program --> config
+    program --> worktree
+    main --> program
     agent --> proc
     claude --> agent
     main --> claude

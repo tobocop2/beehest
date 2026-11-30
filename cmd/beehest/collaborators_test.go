@@ -5,9 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,10 +14,8 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
-	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
-	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -171,160 +167,6 @@ func TestWorktrees_ALinkThatCannotBeFollowedIsAnError(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-func TestPrograms_ALocalProgramRunsInTheWorktreeAndKeepsItsExitCode(t *testing.T) {
-	t.Parallel()
-
-	var (
-		args []string
-		spec proc.ExecRunner
-	)
-
-	runs := programs{
-		trees: treeAt("/tree"),
-		exec: func(s proc.ExecRunner) proc.Runner {
-			spec = s
-
-			return scripted{result: model.CommandResult{Stdout: "out", Stderr: "err", ExitCode: 3}, args: &args}
-		},
-	}
-
-	request := flow.CommandRequest{Project: "p", Item: "1", Run: []string{"make", "check"}, Timeout: time.Minute, Stdin: "the text", Env: []string{"PATH=/bin"}}
-
-	got, err := runs.Run(t.Context(), request)
-	require.NoError(t, err)
-	assert.Equal(t, flow.CommandOutput{Stdout: "out", Stderr: "err", RC: 3}, got)
-	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"PATH=/bin"}, Stdin: "the text"}, spec, "the environment of the request replaces the environment of the process")
-	assert.Equal(t, []string{"check"}, args)
-}
-
-func TestPrograms_ARequestWhoseContextIsDoneStartsNoProgram(t *testing.T) {
-	t.Parallel()
-
-	for name, done := range map[string]bool{"a_live_context_runs_it": false, "a_done_context_starts_nothing": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			tree := t.TempDir()
-			marker := filepath.Join(tree, "ran")
-			runs := programs{trees: treeAt(tree), exec: func(spec proc.ExecRunner) proc.Runner { return spec }}
-
-			ctx, cancel := context.WithCancel(t.Context())
-			if done {
-				cancel()
-			}
-			defer cancel()
-
-			_, err := runs.Run(ctx, flow.CommandRequest{Project: "p", Item: "1", Run: []string{"touch", marker}, Timeout: time.Minute})
-			require.NoError(t, err)
-
-			_, statErr := os.Stat(marker)
-			assert.Equal(t, done, os.IsNotExist(statErr), "the real runner starts the program only under a live context")
-		})
-	}
-}
-
-func TestPrograms_ACappedProgramGetsTheCapAndOnlyAForkFailureNamesIt(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		result model.CommandResult
-		cap    int
-		note   bool
-	}{
-		"fork failure in stderr":         {model.CommandResult{Stdout: "out", Stderr: "sh: fork: Resource temporarily unavailable", ExitCode: 2}, 5, true},
-		"cannot fork in stdout":          {model.CommandResult{Stdout: "out: Cannot fork", ExitCode: 2}, 5, true},
-		"a failure with another cause":   {model.CommandResult{Stdout: "out", Stderr: "assertion failed", ExitCode: 1}, 5, false},
-		"a fork text but exit code 0":    {model.CommandResult{Stdout: "out", Stderr: "Cannot fork", ExitCode: 0}, 5, false},
-		"a fork failure with no cap set": {model.CommandResult{Stdout: "out", Stderr: "Cannot fork", ExitCode: 2}, 0, false},
-	}
-
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var spec proc.ExecRunner
-
-			runs := programs{
-				trees: treeAt("/tree"),
-				exec: func(s proc.ExecRunner) proc.Runner {
-					spec = s
-
-					return scripted{result: tc.result, args: new([]string)}
-				},
-			}
-
-			got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"probe"}, MaxNewProcesses: tc.cap})
-			require.NoError(t, err)
-			assert.Equal(t, tc.cap, spec.MaxNewProcesses)
-			assert.Equal(t, tc.result.ExitCode, got.RC)
-			assert.True(t, strings.HasPrefix(got.Stdout, "out"), "the output of the program stays first")
-			assert.Equal(t, tc.note, strings.Contains(got.Stdout, "max_new_processes = 5"))
-		})
-	}
-}
-
-func TestPrograms_ACapThatCannotBeCountedOrSetFailsTheStepWithItsCause(t *testing.T) {
-	t.Parallel()
-
-	runs := programs{
-		trees: treeAt("/tree"),
-		exec: func(proc.ExecRunner) proc.Runner {
-			return scripted{result: model.CommandResult{ExitCode: proc.ExitCapFailed, SetupErr: errors.New("could not set max_new_processes = 9: no")}, args: new([]string)}
-		},
-	}
-
-	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"probe"}, MaxNewProcesses: 9})
-
-	require.EqualError(t, err, "could not set max_new_processes = 9: no")
-	assert.Empty(t, got.Stdout)
-
-	exit125 := programs{
-		trees: treeAt("/tree"),
-		exec: func(proc.ExecRunner) proc.Runner {
-			return scripted{result: model.CommandResult{ExitCode: proc.ExitCapFailed, Stderr: "could not open the thing"}, args: new([]string)}
-		},
-	}
-
-	got, err = exit125.Run(t.Context(), flow.CommandRequest{Run: []string{"probe"}, MaxNewProcesses: 9})
-	require.NoError(t, err, "a command that exits with 125 by itself is not a cap failure")
-	assert.Equal(t, proc.ExitCapFailed, got.RC)
-}
-
-func TestNewPrograms_ACappedProgramThatExits125WithCouldNotKeepsItsResult(t *testing.T) { //nolint:paralleltest // the cap counts every process of the user
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
-
-	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", `echo out; echo "could not open the thing" >&2; exit 125`}, MaxNewProcesses: 1000})
-
-	require.NoError(t, err)
-	assert.Equal(t, 125, got.RC)
-	assert.Contains(t, got.Stdout, "out\n")
-}
-
-func TestNewPrograms_ACommandStepGetsOnlyTheEnvironmentOfItsRequestAndItsStdin(t *testing.T) {
-	t.Setenv("BEEHEST_TEST_SECRET", "secret")
-
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
-
-	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", "env; cat"}, Stdin: "from stdin\n", Env: []string{"A=1"}})
-
-	require.NoError(t, err)
-	assert.Equal(t, 0, got.RC)
-	assert.Contains(t, got.Stdout, "A=1\n")
-	assert.Contains(t, got.Stdout, "from stdin\n")
-	assert.NotContains(t, got.Stdout, "BEEHEST_TEST_SECRET")
-}
-
-func TestPrograms_RefuseAnEmptyProgramAndAFailedTreeLookup(t *testing.T) {
-	t.Parallel()
-
-	_, err := programs{}.Run(t.Context(), flow.CommandRequest{})
-	require.ErrorIs(t, err, errEmptyCommand)
-
-	_, err = programs{trees: treeFails{}}.Run(t.Context(), flow.CommandRequest{Run: []string{"x"}})
-	require.ErrorIs(t, err, errFake)
-}
-
-// fakeHost is a host.Host that records the job and ends it in one state.
 type fakeHost struct {
 	host.Host
 
@@ -359,190 +201,6 @@ func (*fakeHost) Status(context.Context) (model.HostStatus, error) {
 
 func (f *fakeHost) Wait(context.Context, model.JobID) (model.JobState, error) {
 	return f.state, f.waitErr
-}
-
-func TestPrograms_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		hosted  *fakeHost
-		want    flow.CommandOutput
-		wantErr error
-	}{
-		{"succeeded with an unreadable log", &fakeHost{state: model.JobSucceeded}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure"}, nil},
-		{"failed with an unreadable log", &fakeHost{state: model.JobFailed}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure", RC: 1}, nil},
-		{"failed with a log", &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, nil},
-		{"succeeded with a log", &fakeHost{state: model.JobSucceeded, log: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, flow.CommandOutput{Stdout: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, nil},
-		{"canceled", &fakeHost{state: model.JobCanceled}, flow.CommandOutput{}, errHostJob},
-		{"submit fails", &fakeHost{submitErr: errFake}, flow.CommandOutput{}, errFake},
-		{"wait fails", &fakeHost{waitErr: errFake}, flow.CommandOutput{}, errFake},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			runs := programs{hosts: func(string, string) (host.Host, error) { return test.hosted, nil }}
-
-			got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}})
-			if test.wantErr != nil {
-				require.ErrorIs(t, err, test.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, test.want, got)
-			assert.Equal(t, `echo 'it'\''s'`, test.hosted.spec.Command)
-			assert.Equal(t, "beehest-1", test.hosted.spec.Name)
-		})
-	}
-}
-
-func TestHostOutput_ADiedOrStaleJobSaysWhatAPersonCanDo(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		state model.JobState
-		want  string
-	}{
-		{model.JobDied, "scheduler holds no record"},
-		{model.JobStale, "host.stale_minutes"},
-		{model.JobTimedOut, "host.max_run"},
-		{model.JobDiskFull, "host.disk_floor_gb"},
-		{model.JobCanceled, "the state is canceled"},
-	}
-
-	for _, test := range tests {
-		t.Run(string(test.state), func(t *testing.T) {
-			t.Parallel()
-
-			_, err := hostOutput(test.state)
-			require.ErrorIs(t, err, errHostJob)
-			assert.Contains(t, err.Error(), test.want)
-		})
-	}
-}
-
-func TestPrograms_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
-	t.Parallel()
-
-	runs := programs{hosts: func(string, string) (host.Host, error) { return nil, errFake }}
-
-	_, err := runs.Run(t.Context(), flow.CommandRequest{Host: "h", Run: []string{"x"}})
-	require.ErrorIs(t, err, errFake)
-}
-
-func TestPrograms_TheTwoCallsOfAHostJobSubmitTheCommandAndWaitForItsEnd(t *testing.T) {
-	t.Parallel()
-
-	hosted := &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}
-	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
-	request := flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}}
-
-	id, err := runs.Submit(t.Context(), request)
-	require.NoError(t, err)
-	assert.Equal(t, model.JobID("job-1"), id)
-	assert.Equal(t, `echo 'it'\''s'`, hosted.spec.Command)
-
-	got, err := runs.Await(t.Context(), request, id)
-	require.NoError(t, err)
-	assert.Equal(t, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, got)
-}
-
-func TestPrograms_TheTwoCallsOfAHostJobReturnTheErrorOfTheirHost(t *testing.T) {
-	t.Parallel()
-
-	noHost := programs{hosts: func(string, string) (host.Host, error) { return nil, errFake }}
-	request := flow.CommandRequest{Item: "1", Host: "h", Run: []string{"x"}}
-
-	_, err := noHost.Submit(t.Context(), request)
-	require.ErrorIs(t, err, errFake)
-
-	_, err = noHost.Await(t.Context(), request, "job-1")
-	require.ErrorIs(t, err, errFake)
-
-	hosted := &fakeHost{submitErr: errFake, waitErr: errFake}
-	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
-
-	_, err = runs.Submit(t.Context(), request)
-	require.ErrorIs(t, err, errFake)
-
-	_, err = runs.Await(t.Context(), request, "job-1")
-	require.ErrorIs(t, err, errFake)
-}
-
-func TestNewPrograms_BuildTheHostOfTheProjectOnlyWhenItHasOne(t *testing.T) {
-	t.Parallel()
-
-	cfg := config.Config{Projects: map[string]config.Project{"bare": {}}}
-	runs := newPrograms(cfg, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
-
-	_, err := runs.hosts("zzz", "")
-	require.ErrorIs(t, err, errUnknownProject)
-
-	_, err = runs.hosts("bare", "")
-	require.ErrorIs(t, err, errNoHost)
-
-	runner := runs.local("bare", "sh", t.TempDir(), time.Second)
-	assert.Equal(t, 0, runner.Run(t.Context(), []string{"-c", "exit 0"}).ExitCode)
-}
-
-func TestNewPrograms_ReturnTheHostThatTheTableBuildsForTheProject(t *testing.T) {
-	t.Parallel()
-
-	hosted := &fakeHost{}
-	table := newAdapters(nil, nil, nil)
-	table.hosts = map[model.HostProvider]hostAdapter{
-		skypilot.Name: {build: func(model.Project) (host.Host, error) { return hosted, nil }},
-	}
-
-	project := config.Project{Project: model.Project{Name: "h", Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, table, nil)
-
-	got, err := runs.hosts("h", "")
-
-	require.NoError(t, err)
-
-	_, err = got.Submit(t.Context(), model.JobSpec{Name: "j"})
-	require.NoError(t, err)
-	assert.Equal(t, "j", hosted.spec.Name)
-}
-
-func TestNewPrograms_BuildTheHostOfTheClusterThatTheRunChose(t *testing.T) {
-	t.Parallel()
-
-	var built []string
-
-	table := newAdapters(nil, nil, nil)
-	table.hosts = map[model.HostProvider]hostAdapter{
-		skypilot.Name: {build: func(project model.Project) (host.Host, error) {
-			built = append(built, project.BuildHost)
-
-			return &fakeHost{}, nil
-		}},
-	}
-
-	project := config.Project{Project: model.Project{Name: "h", BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}, Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), worktree.CloneLock{}, localDisk{}, table, nil)
-
-	_, err := runs.hosts("h", "gpu-b")
-	require.NoError(t, err)
-
-	_, err = runs.hosts("h", "")
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{"gpu-b", "gpu"}, built, "the adapter builds the cluster that was chosen; no choice builds the build host")
-
-	_, err = runs.hosts("h", "rogue")
-	require.ErrorIs(t, err, model.ErrUndeclaredHost, "the host table refuses a cluster that the project does not declare")
-
-	_, err = runs.declared("zzz", "")
-	require.ErrorIs(t, err, errUnknownProject)
-
-	chosen, err := runs.declared("h", "gpu-b")
-	require.NoError(t, err)
-	assert.Equal(t, "gpu-b", chosen)
 }
 
 func TestNewWorktrees_RunGitInTheFolderAndKeepTheTreesUnderTheStateFolder(t *testing.T) {
@@ -656,5 +314,20 @@ func TestDepsOn_TheCommandsRunAHostJobInTwoCalls(t *testing.T) {
 	deps := depsOn(config.Config{}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
 
 	assert.NotNil(t, deps.Commands.HostJobs(), "the engine records the host job of a command call as its own step when the commands give a runner")
-	assert.Nil(t, programs{}.HostJobs(), "a build with no hosts runs a call with a host in one call of Run")
+}
+
+func TestWorktrees_ProjectReturnsTheNamedProjectAndRefusesAnUnknownName(t *testing.T) {
+	t.Parallel()
+
+	known := config.Project{Project: model.Project{Name: "p", BaseBranch: "main"}}
+	trees := worktrees{projects: map[string]config.Project{"p": known}}
+
+	got, err := trees.project("p")
+	require.NoError(t, err)
+	assert.Equal(t, known, got)
+
+	_, err = trees.project("q")
+
+	require.ErrorIs(t, err, errUnknownProject)
+	require.ErrorContains(t, err, `"q"`)
 }

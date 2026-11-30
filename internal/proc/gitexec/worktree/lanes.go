@@ -12,11 +12,7 @@ import (
 )
 
 // ErrNotListed is the error of an item folder that exists and that git does not list as a worktree.
-// ErrUnknownProject is the error of a project that the config does not hold.
-var (
-	ErrNotListed      = errors.New("the folder of the item exists and git does not list it as a worktree")
-	ErrUnknownProject = errors.New("the config has no project of this name")
-)
+var ErrNotListed = errors.New("the folder of the item exists and git does not list it as a worktree")
 
 const (
 	gitWorktree = "worktree"
@@ -35,18 +31,6 @@ type Lanes struct {
 	Reuse      func(ctx context.Context, project, lane, dir, item, revision string, keep ...string) error
 	MarkPlaced func(ctx context.Context, dir string) error
 	Prune      func(ctx context.Context, lane string) error
-}
-
-// ProjectOf returns the lookup of a project of the config by its name. A name that the config lacks gives ErrUnknownProject.
-func ProjectOf(projects map[string]config.Project) func(name string) (config.Project, error) {
-	return func(name string) (config.Project, error) {
-		found, ok := projects[name]
-		if !ok {
-			return config.Project{}, fmt.Errorf("%w: %q", ErrUnknownProject, name)
-		}
-
-		return found, nil
-	}
 }
 
 // Ensure returns the worktree of the item. An item with no worktree gets one, cut from base on a new branch named for the item.

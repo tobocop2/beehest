@@ -12,7 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/fstree"
-	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/pool"
@@ -24,9 +24,8 @@ import (
 )
 
 var (
-	errUnknownProject = worktree.ErrUnknownProject
+	errUnknownProject = program.ErrUnknownProject
 	errUnknownRunner  = errors.New("the config has no runner of this name")
-	errNoNoneHost     = errors.New(`the project declares no build host with credentials = "none"`)
 )
 
 // logins picks the runner of an agent step that names none, from the pool.
@@ -200,19 +199,26 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 	return flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table))
 }
 
+// commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
+func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gateSandbox, program.Programs) {
+	box := newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+
+	return box, program.New(cfg, wiringOf(cfg, trees, box, table))
+}
+
 // depsOn builds the deps of the engine over a pool pick and a table of adapters.
 func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) flow.Deps {
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
-	commands := newPrograms(cfg, treesOf(trees), worktree.CloneLock{Repos: trees.repos}, trees.disk, table, folders)
+	box, commands := commandsOf(cfg, trees, folders, table)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
-		Commands: commands, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
+		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
-		Hosts: hostStop{programs: commands, credentials: noneHostsOf(cfg, table)},
+		Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
 		Kept:  table.hostErrors(),
@@ -337,78 +343,4 @@ func treesOf(w worktrees) engineTrees {
 // reposFolder returns the folder of the clones of the projects in the state folder.
 func reposFolder(stateDir string) string {
 	return filepath.Join(stateDir, "repos")
-}
-
-// localRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,
-// with the git of the project (see worktree.GitOf), and it is local (see gitexec).
-func localRunner(projects map[string]config.Project, found gitexec.Repositories) func(project, binary, dir string, timeout time.Duration) proc.Runner {
-	return func(project, binary, dir string, timeout time.Duration) proc.Runner {
-		if gitexec.IsGit(binary) {
-			return worktree.GitOf(repositoryOf(projects), project, found).Runner(dir, timeout)
-		}
-
-		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}
-	}
-}
-
-// newPrograms runs command steps in the worktree of the item, or on the host of the project.
-// The sandbox of a gate holds the lock of the clone, clones, while it adds or removes the worktree of its copy. disk is the floor that a program on this machine meets before it starts.
-func newPrograms(cfg config.Config, trees programTrees, clones worktree.CloneLock, disk localDisk, table adapters, folders *fstree.Folders) programs {
-	return programs{
-		trees:    trees,
-		disk:     disk,
-		sandbox:  newGateSandbox(cfg.Projects, clones, folders),
-		local:    localRunner(cfg.Projects, gitexec.NewRepositories(clones.Repos)),
-		exec:     func(spec proc.ExecRunner) proc.Runner { return spec },
-		hosts:    func(project, cluster string) (host.Host, error) { return buildHostOf(cfg, table, project, cluster) },
-		declared: func(project, cluster string) (string, error) { return declaredHostOf(cfg, project, cluster) },
-	}
-}
-
-// buildHostOf builds the host of the cluster that a run chose for the project. The adapter gets the project with that cluster as its build host.
-func buildHostOf(cfg config.Config, table adapters, project, cluster string) (host.Host, error) { //nolint:ireturn // the host contract
-	found, ok := cfg.Projects[project]
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", errUnknownProject, project)
-	}
-
-	if found.Host == nil {
-		return nil, errNoHost
-	}
-
-	chosen, err := found.HostFor(cluster)
-	if err != nil {
-		return nil, err
-	}
-
-	found.BuildHost = chosen
-
-	return table.host(found.Project)
-}
-
-// noneHostsOf checks that a project declares its build host credentials = "none" and that every cluster of the project passes the credential check.
-// A project with no host block, or with a host that does not declare the key, is refused without a check.
-func noneHostsOf(cfg config.Config, table adapters) func(ctx context.Context, project string) error {
-	return func(ctx context.Context, project string) error {
-		found, ok := cfg.Projects[project]
-		if !ok {
-			return fmt.Errorf("%w: %q", errUnknownProject, project)
-		}
-
-		if found.Host == nil || found.Host.Credentials != model.HostCredentialsNone {
-			return errNoNoneHost
-		}
-
-		return table.checkHosts(ctx, found.Project)
-	}
-}
-
-// declaredHostOf gives the cluster a run chose for the project, or refuses a cluster that the project file does not declare.
-func declaredHostOf(cfg config.Config, project, cluster string) (string, error) {
-	found, ok := cfg.Projects[project]
-	if !ok {
-		return "", fmt.Errorf("%w: %q", errUnknownProject, project)
-	}
-
-	return found.HostFor(cluster)
 }

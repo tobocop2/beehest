@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -46,7 +47,7 @@ func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKno
 		require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "%s: a project the config does not hold counts as one with a repository", name)
 	}
 
-	got := localRunner(plainProject(), found)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
+	got := program.LocalRunner(repositoryOf(plainProject()), found)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "the project gate head read of a project the config does not hold is pinned")
 }
 
@@ -145,7 +146,7 @@ func TestProjectGate_TheGateOfAPlainProjectReadsTheHeadOfItsGitFolder(t *testing
 	t.Parallel()
 
 	dir := repoWithCommit(t)
-	gate := projectGate{programs: newPrograms(config.Config{Projects: plainProject()}, nil, worktree.CloneLock{Repos: filepath.Join(t.TempDir(), "repos")}, localDisk{}, adapters{}, nil)}
+	gate := projectGate{programs: program.New(config.Config{Projects: plainProject()}, program.Wiring{Repos: filepath.Join(t.TempDir(), "repos"), Repository: repositoryOf(plainProject())})}
 
 	state, err := gate.treeOf("p")(t.Context(), dir)
 

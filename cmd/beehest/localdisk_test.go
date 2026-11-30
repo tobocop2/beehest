@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -130,16 +131,16 @@ func TestLaneStart_ALocalCommandStepDoesNotStartUnderTheFloor(t *testing.T) {
 	t.Parallel()
 
 	started := 0
-	runs := programs{
-		trees: treeAt(t.TempDir()), disk: lowDisk(t),
-		exec: func(spec proc.ExecRunner) proc.Runner {
+	runs := program.Programs{
+		Trees: treeAt(t.TempDir()), Disk: lowDisk(t).check,
+		Exec: func(spec proc.ExecRunner) proc.Runner {
 			started++
 
 			return spec
 		},
 	}
 
-	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
+	_, err := engineCommands{run: runs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Zero(t, started, "no program started")
@@ -149,7 +150,7 @@ func TestLaneStart_ASandboxedGateDoesNotStartUnderTheFloor(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
-	runs := programs{trees: treeAt(t.TempDir()), sandbox: offProject(t, fake), disk: lowDisk(t)}
+	runs := commandsOver(program.Programs{Trees: treeAt(t.TempDir()), Disk: lowDisk(t).check}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 
@@ -207,17 +208,17 @@ func TestLaneStart_AboveTheFloorEveryStartPathRuns(t *testing.T) {
 	assert.Equal(t, 1, *started)
 
 	ran := 0
-	local := programs{trees: treeAt(t.TempDir()), disk: disk, exec: func(spec proc.ExecRunner) proc.Runner {
+	local := program.Programs{Trees: treeAt(t.TempDir()), Disk: disk.check, Exec: func(spec proc.ExecRunner) proc.Runner {
 		ran++
 
 		return spec
 	}}
-	_, err = local.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
+	_, err = engineCommands{run: local}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
 	require.NoError(t, err)
 	assert.Equal(t, 1, ran)
 
 	fake := &fakeEnforcer{}
-	boxed := programs{trees: treeAt(t.TempDir()), sandbox: offProject(t, fake), disk: disk}
+	boxed := commandsOver(program.Programs{Trees: treeAt(t.TempDir()), Disk: disk.check}, offProject(t, fake))
 	_, err = boxed.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"true"}, fake.argv)
@@ -303,7 +304,7 @@ func TestLaneStart_AGateUnderTheSandboxDoesNotStartUnderTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, disk: lowDisk(t)}}
+	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{Disk: lowDisk(t).check}}
 
 	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 
@@ -323,7 +324,7 @@ func TestLaneStart_AGateUnderTheSandboxRunsAboveTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, disk: roomyDisk(t)}}
+	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{Disk: roomyDisk(t).check}}
 
 	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 

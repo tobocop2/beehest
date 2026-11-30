@@ -1,0 +1,69 @@
+package claude_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
+)
+
+func TestCalls_TheResultLineOfTheRecordedStreamReportsTheTokensOfTheWholeRun(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(filepath.Join("testdata", "result-usage.jsonl"))
+	require.NoError(t, err)
+
+	var total agent.Tokens
+
+	counted := 0
+
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		seen := claude.New(nil).Calls(line)
+		total = total.Add(seen.Usage)
+
+		if seen.Counted {
+			counted++
+		}
+	}
+
+	assert.Equal(t, agent.Tokens{Input: 170012, CachedInput: 169000, Output: 340}, total, "the assistant lines add nothing: the result line holds the total")
+	assert.Equal(t, 1, counted, "only the result line carries the count")
+}
+
+func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, line string
+		want       agent.Tokens
+		counted    bool
+	}{
+		{"no usage object", `{"type":"result","subtype":"success"}`, agent.Tokens{}, false},
+		{"a usage object of zeros", `{"type":"result","usage":{"input_tokens":0,"output_tokens":0}}`, agent.Tokens{}, true},
+		{"an empty usage object", `{"type":"result","usage":{}}`, agent.Tokens{}, false},
+		{"a usage object of an unknown shape", `{"type":"result","usage":{"tokens_in":5,"tokens_out":2}}`, agent.Tokens{}, false},
+		{"a usage that is no object", `{"type":"result","usage":"many"}`, agent.Tokens{}, false},
+		{"a negative count reads as zero", `{"type":"result","usage":{"input_tokens":-5,"cache_read_input_tokens":7,"output_tokens":-1}}`, agent.Tokens{Input: 7, CachedInput: 7}, true},
+		{"a count that is no number reads as zero", `{"type":"result","usage":{"input_tokens":"many","output_tokens":4}}`, agent.Tokens{Output: 4}, true},
+		{"a count above the limit reads as the limit", `{"type":"result","usage":{"output_tokens":1e30}}`, agent.Tokens{Output: 1 << 53}, true},
+		{"a usage on a line that is not a result", `{"type":"assistant","usage":{"input_tokens":9}}`, agent.Tokens{}, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			seen := claude.New(nil).Calls(tc.line)
+
+			assert.Equal(t, tc.want, seen.Usage)
+			assert.Equal(t, tc.counted, seen.Counted)
+			assert.Equal(t, tc.counted, seen.Total, "a result line that carries usage is the total of the run")
+		})
+	}
+}
