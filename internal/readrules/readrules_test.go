@@ -161,7 +161,6 @@ var rules = map[string]rule{
 	"internal/flow.rounds.Land":      {Exempt: doesWork},
 	"internal/flow.rounds.Cut":       {Exempt: doesWork},
 	"internal/flow.rounds.Integrate": {Exempt: doesWork},
-	"internal/flow.rounds.Place":     {Exempt: doesWork},
 	"internal/flow.rounds.Take":      {Exempt: doesWork},
 
 	// The reads of the round logic that moved from the remedy tool to the packages of the engine. Each package has failure tests for its calls; this test does not prove them.
