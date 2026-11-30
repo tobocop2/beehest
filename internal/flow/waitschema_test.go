@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 )
 
 const priceFlow = `def main(item):
@@ -154,4 +155,16 @@ func TestDryRun_AFixtureAnswerIsCheckedAgainstTheSchemaAndNotAgainstTheChoices(t
 
 	out, err = dryWithFixture(t, text, `{"wait:w": {"timed_out": true}}`)
 	require.NoError(t, err, out, "a wait that timed out has no answer to check")
+}
+
+func TestWaitPlan_AskRefusesASchemaThatIsNotADict(t *testing.T) {
+	t.Parallel()
+
+	var plan waitPlan
+
+	require.ErrorContains(t, plan.ask(waitKeywords{schema: starlark.String("integer")}, false), "schema must be a JSON Schema dict")
+	assert.Empty(t, plan.asked.Schema)
+
+	require.NoError(t, plan.ask(waitKeywords{}, false))
+	assert.Empty(t, plan.asked.Schema, "a wait with no schema checks no answer")
 }
