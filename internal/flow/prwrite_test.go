@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/forge"
+	forgepkg "github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/review"
 )
 
@@ -294,7 +294,7 @@ func TestPRReview_FailureReturnRecordsTheCause(t *testing.T) {
 	t.Parallel()
 
 	h, f := prHarness(t)
-	f.reviewErr = forge.ErrHeadMoved
+	f.reviewErr = forgepkg.ErrHeadMoved
 
 	_, err := walkBody(t, h, `posted = pr_review(head = "`+reviewHead+`", event = "comment", text = "x", key = "rv", failure = "return", name = "r")
 command(run = ["after", str(posted.number), posted.error])
@@ -303,19 +303,19 @@ command(run = ["after", str(posted.number), posted.error])
 	require.NoError(t, err, "the review was refused and the run goes on")
 	require.Len(t, h.commands.ran(), 1)
 	assert.Contains(t, h.commands.ran()[0], "after 0 ")
-	assert.Contains(t, h.commands.ran()[0], forge.ErrHeadMoved.Error())
+	assert.Contains(t, h.commands.ran()[0], forgepkg.ErrHeadMoved.Error())
 }
 
 func TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun(t *testing.T) {
 	t.Parallel()
 
 	h, f := prHarness(t)
-	f.reviewErr = forge.ErrHeadMoved
+	f.reviewErr = forgepkg.ErrHeadMoved
 
 	_, err := walkBody(t, h, `pr_review(head = "`+reviewHead+`", event = "comment", text = "x", key = "rv", name = "r")
 `)
 
-	require.ErrorIs(t, err, forge.ErrHeadMoved)
+	require.ErrorIs(t, err, forgepkg.ErrHeadMoved)
 }
 
 func TestPRReview_ABadCallIsRefusedBeforeAnyPost(t *testing.T) {
