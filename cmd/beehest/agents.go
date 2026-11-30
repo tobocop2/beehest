@@ -767,6 +767,8 @@ type sessionTap struct {
 	cost float64
 	// usage is the sum of the tokens that the lines reported.
 	usage  agent.Tokens
+	// counted is true when a line carried a token count, even 0.
+	counted bool
 	prices agent.Prices
 	// named receives each new session id at the line that holds it, or is nil.
 	named func(session string)
@@ -899,6 +901,7 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 func (t *sessionTap) addCost(seen agent.Seen) {
 	t.cost = cmp.Or(seen.Cost, t.cost)
 	t.usage = t.usage.Add(seen.Usage)
+	t.counted = t.counted || seen.Counted
 }
 
 // shellCalls returns the command of each shell call that ran. A call that the CLI refused before it ran is left out.
@@ -965,7 +968,7 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	defer t.mu.Unlock()
 
 	spend := t.priced(modelName, streamed)
-	spend.Tokens = t.usage
+	spend.Tokens, spend.Counted = t.usage, t.counted
 
 	return spend
 }

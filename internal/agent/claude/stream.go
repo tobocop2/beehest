@@ -60,7 +60,7 @@ func (Adapter) Calls(line string) agent.Seen {
 	limit, denied := refusalOf(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Usage: usageOf(value), Counted: counted(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
 		Limit: limit, Denied: denied, Said: saidOf(value),
 	}
@@ -277,6 +277,47 @@ func costOf(value any) float64 {
 	}
 
 	return cost
+}
+
+// usageOf returns the tokens of a whole run from the usage object of a result line: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
+// are the input, cache_read_input_tokens is the cached part of it, and output_tokens is the output. The CLI reports no reasoning count. Any other line gives zero,
+// because the assistant lines hold the usage of one turn and the result line holds the total. A count that is no number or is below 0 reads as 0.
+func usageOf(value any) agent.Tokens {
+	if lineType(value) != resultType {
+		return agent.Tokens{}
+	}
+
+	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	usage := object(line, "usage")
+	cached := count(usage, "cache_read_input_tokens")
+
+	return agent.Tokens{
+		Input:       count(usage, "input_tokens") + cached + count(usage, "cache_creation_input_tokens"),
+		CachedInput: cached,
+		Output:      count(usage, "output_tokens"),
+	}
+}
+
+// counted is true for a result line that holds a usage object, even when every count in it is 0.
+func counted(value any) bool {
+	if lineType(value) != resultType {
+		return false
+	}
+
+	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	_, ok := line["usage"].(map[string]any)
+
+	return ok
+}
+
+// maxCount is the largest token count that a usage object can give: a JSON number above it loses its units in a float64, and a sum of three of them fits an int64.
+const maxCount = 1 << 53
+
+// count returns a token count of a usage object, or 0 for a count that is missing, is no number or is below 0. A count above maxCount reads as maxCount.
+func count(usage map[string]any, field string) int64 {
+	n, _ := usage[field].(float64) //nolint:errcheck // a missing or ill-typed count reads as 0
+
+	return int64(min(max(n, 0), maxCount))
 }
 
 // contextOf returns the tokens in the context of the main agent after the turn of an assistant line: input_tokens, cache_read_input_tokens and

@@ -8,12 +8,14 @@ package agent
 // cost nothing has neither mark.
 //
 // Tokens is the token count of the run or the sum. Its JSON keys are the output names of an agent call too.
+// Counted is true when the CLI reported a token count, so a run that reported none differs from a run that reported 0. A sum is counted when any run is.
 //
 // Unreadable is true when a recorded cost cannot be read, which also sets Unknown. It names the cause of an unknown cost, and no record holds it.
 type Spend struct {
 	Cost       float64 `json:"cost_usd,omitempty"`
 	Estimated  bool    `json:"cost_estimated,omitempty"`
 	Unknown    bool    `json:"cost_unknown,omitempty"`
+	Counted    bool    `json:"tokens_counted,omitempty"`
 	Unreadable bool    `json:"-"`
 
 	Tokens
@@ -21,5 +23,5 @@ type Spend struct {
 
 // Plus is the sum of two spends: the dollars and the tokens add, and each mark is set when either side sets it.
 func (s Spend) Plus(other Spend) Spend {
-	return Spend{Cost: s.Cost + other.Cost, Tokens: s.Add(other.Tokens), Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
+	return Spend{Cost: s.Cost + other.Cost, Tokens: s.Add(other.Tokens), Counted: s.Counted || other.Counted, Estimated: s.Estimated || other.Estimated, Unknown: s.Unknown || other.Unknown, Unreadable: s.Unreadable || other.Unreadable}
 }

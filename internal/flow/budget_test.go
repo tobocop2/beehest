@@ -46,7 +46,7 @@ func TestAgentStep_TheTokenCountsOfTheRunAreOutputsNextToTheCost(t *testing.T) {
 
 	rig := newAgentRig(t)
 	done := costing(1.25)
-	done.Tokens = agent.Tokens{Input: 1000, CachedInput: 400, Output: 200, Reasoning: 50}
+	done.Tokens, done.Counted = agent.Tokens{Input: 1000, CachedInput: 400, Output: 200, Reasoning: 50}, true
 	rig.reply("", done)
 
 	_, err := rig.run(t, tokensFlow, "x")
@@ -55,11 +55,25 @@ func TestAgentStep_TheTokenCountsOfTheRunAreOutputsNextToTheCost(t *testing.T) {
 	assert.Equal(t, []string{"show 1000 400 200 50"}, rig.h.commands.ran())
 }
 
-func TestAgentStep_ARunWithNoReportedTokensHasTheCountsZero(t *testing.T) {
+func TestAgentStep_ARunWhoseCLIReportedNoTokensHasNoCountsNotZeroCounts(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
 	rig.reply("", exited)
+
+	_, err := rig.run(t, tokensFlow, "x")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"show None None None None"}, rig.h.commands.ran())
+}
+
+func TestAgentStep_ARunWhoseCLIReportedZeroTokensHasCountsOfZero(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	done := exited
+	done.Counted = true
+	rig.reply("", done)
 
 	_, err := rig.run(t, tokensFlow, "x")
 
@@ -70,19 +84,50 @@ func TestAgentStep_ARunWithNoReportedTokensHasTheCountsZero(t *testing.T) {
 func TestAgentStep_ARecordedStepReadsBackItsTokenCountsAsANumberOrAsZero(t *testing.T) {
 	t.Parallel()
 
-	read := tokensOf(map[string]any{
+	read, counted := tokensOf(map[string]any{
 		inputCountField: float64(7), cachedCountField: json.Number("3"), outputCountField: "many", reasoningCountField: int64(2),
 	})
 
-	assert.Equal(t, agent.Tokens{Input: 7, CachedInput: 3, Reasoning: 2}, read, "a count that is text, and a count that is missing, read as 0")
+	assert.Equal(t, agent.Tokens{Input: 7, CachedInput: 3, Reasoning: 2}, read, "a count that is text reads as 0")
+	assert.True(t, counted)
 }
 
-func TestAgentStep_ARecordedSpendKeepsItsTokenCounts(t *testing.T) {
+func TestAgentStep_ARecordWithNoCountsOrNullCountsReadsAsNotCounted(t *testing.T) {
 	t.Parallel()
 
-	spend := agent.Spend{Cost: 2, Tokens: agent.Tokens{Input: 10, CachedInput: 4, Output: 5, Reasoning: 1}}
+	for name, outputs := range map[string]map[string]any{
+		"a record made before the counts": {costField: 1.5},
+		"null counts":                     {inputCountField: nil, cachedCountField: nil, outputCountField: nil, reasoningCountField: nil},
+		"counts of a run with none":       spendOutputs(agent.Spend{Cost: 1}),
+	} {
+		read, counted := tokensOf(outputs)
 
-	assert.Equal(t, spend, spendOf(spendOutputs(spend)))
+		assert.False(t, counted, name)
+		assert.Equal(t, agent.Tokens{}, read, name)
+	}
+}
+
+func TestAgentStep_ACountOfARecordIsClampedLikeACost(t *testing.T) {
+	t.Parallel()
+
+	read, counted := tokensOf(map[string]any{
+		inputCountField: float64(-5), cachedCountField: int64(-2), outputCountField: json.Number("1e30"), reasoningCountField: float64(4),
+	})
+
+	assert.Equal(t, agent.Tokens{Output: maxRecordedCount, Reasoning: 4}, read, "a negative count reads as 0 and a count above the limit reads as the limit")
+	assert.True(t, counted)
+}
+
+func TestAgentStep_ARecordedSpendKeepsItsTokenCountsAndWhetherItHasAny(t *testing.T) {
+	t.Parallel()
+
+	counted := agent.Spend{Cost: 2, Counted: true, Tokens: agent.Tokens{Input: 10, CachedInput: 4, Output: 5, Reasoning: 1}}
+	zero := agent.Spend{Counted: true}
+	none := agent.Spend{Cost: 2}
+
+	assert.Equal(t, counted, spendOf(spendOutputs(counted)))
+	assert.Equal(t, zero, spendOf(spendOutputs(zero)), "a reported zero stays counted")
+	assert.Equal(t, none, spendOf(spendOutputs(none)), "no report stays not counted")
 }
 
 func TestAgentStep_ARunWithNoReportedCostHasTheCostZero(t *testing.T) {
