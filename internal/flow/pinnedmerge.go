@@ -270,26 +270,36 @@ func (s *script) gatedPlan(call batchCall, base *batchBase) (gateRecord, unionPl
 // postRed rejects every member of a union whose gate failed a step, and merges nothing. A call of one member posts beehest/gate as a failure on its head,
 // in its own recorded step, and a post that was skipped says why in the reason. A red union of several members blames none of them, so it posts nothing.
 func (s *script) postRed(base *batchBase, record *gateRecord) (unionOutcome, error) {
+	if len(base.call.members) != 1 {
+		return blameNone(base.call.members, record), nil
+	}
+
+	return s.postFailure(base, record, base.call.members[0])
+}
+
+// blameNone rejects each member of a red union of several, with no status posted, because the gate cannot say which member failed.
+func blameNone(members []batchMember, record *gateRecord) unionOutcome {
 	var out unionOutcome
 
-	if len(base.call.members) != 1 {
-		for _, m := range base.call.members {
-			out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: "the gate failed on the union commit " + record.Head + ", which holds several members, so no member is blamed and no status is posted."})
-		}
-
-		return out, nil
+	for _, m := range members {
+		out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: "the gate failed on the union commit " + record.Head + ", which holds several members, so no member is blamed and no status is posted."})
 	}
 
-	for _, m := range base.call.members {
-		skipped, err := runStep(s.e, s.ctx, base.stepName("red", m.Item), func(ctx context.Context) (string, error) {
-			return s.e.deps.Batch.Post(ctx, s.in.Project, m.Item, base.call.settings.Repo, []model.CommitStatus{record.failure(m)})
-		}, dbos.WithStepMaxRetries(stepRetries))
-		if err != nil {
-			return out, fmt.Errorf("merge %s: %w", m.Item, err)
-		}
+	return out
+}
 
-		out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: strings.TrimSuffix("the gate failed on the union commit "+record.Head+". "+skipped, " ")})
+// postFailure posts beehest/gate as a failure on the head of the one member of a red union, in its own recorded step, and rejects the member.
+func (s *script) postFailure(base *batchBase, record *gateRecord, m batchMember) (unionOutcome, error) {
+	var out unionOutcome
+
+	skipped, err := runStep(s.e, s.ctx, base.stepName("red", m.Item), func(ctx context.Context) (string, error) {
+		return s.e.deps.Batch.Post(ctx, s.in.Project, m.Item, base.call.settings.Repo, []model.CommitStatus{record.failure(m)})
+	}, dbos.WithStepMaxRetries(stepRetries))
+	if err != nil {
+		return out, fmt.Errorf("merge %s: %w", m.Item, err)
 	}
+
+	out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: strings.TrimSuffix("the gate failed on the union commit "+record.Head+". "+skipped, " ")})
 
 	return out, nil
 }
