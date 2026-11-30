@@ -33,7 +33,7 @@ func TestOwnGate_TheGateCommandRunsUnderTheEnforcerOfTheSandbox(t *testing.T) { 
 
 	out, code := own.gate.shellFor("p")(t.Context(), t.TempDir(), "true")
 
-	require.Zero(t, code)
+	require.Zero(t, code, out)
 	assert.Equal(t, []string{"sh", "-c", "true"}, fake.argv, "the own gate runs its command under the enforcer of the sandbox")
 	assert.Contains(t, out, "sandbox fake plan: {")
 }
