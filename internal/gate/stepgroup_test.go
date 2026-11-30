@@ -68,6 +68,14 @@ shift
 exec "$@"
 `
 
+// resettingTimeout models a `timeout` that gives its child the default handling of INT and QUIT, as GNU `timeout` and uutils `timeout` before 0.10 do.
+const resettingTimeout = leaderPrelude + `case "$1" in
+--kill-after=*) shift ;;
+esac
+shift
+exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' "$@"
+`
+
 // oldEnv models an `env` that does not know --default-signal (GNU before 8.31, uutils before 0.6, busybox, BSD): it refuses the option with status 125.
 const oldEnv = `#!/bin/sh
 case "$1" in
@@ -380,19 +388,20 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 	}
 }
 
+// The old env is paired with a timeout that resets the signals itself: a timeout that keeps ignored signals comes with an env that has the option.
 func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWhoseEnvLacksTheDefaultSignalOption(t *testing.T) {
 	t.Parallel()
 
-	requireTimeout(t)
-
 	dir := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(dir, "env"), oldEnv))
+
+	first := []string{dir, fakeTimeoutDir(t, resettingTimeout)}
 
 	for _, signal := range []string{"INT", "QUIT"} {
 		t.Run(signal, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), []string{dir}, "SHIM_HEAD="+headA)
+			_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), first, "SHIM_HEAD="+headA)
 
 			assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran, and the signal ended it, with no env option to reset it")
 			assert.NotContains(t, out, "survived-"+signal)
