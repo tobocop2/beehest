@@ -34,11 +34,13 @@ type Forge interface {
 }
 
 // Request names the round branch (Base), the trunk (Into) and the label of a pull request that the call opens. PR is the number of the integration pull request, or 0 to find it.
+// OpenOnly makes the search with PR 0 take an open pull request only, so a merged one of an earlier round on the same branch is not taken.
 type Request struct {
-	Base  string
-	Into  string
-	Label string
-	PR    int
+	Base     string
+	Into     string
+	Label    string
+	PR       int
+	OpenOnly bool
 }
 
 // Result is the integration pull request: its number and its state.
@@ -111,12 +113,17 @@ func find(ctx context.Context, forge Forge, req Request) (model.PullRequest, err
 		return model.PullRequest{}, err
 	}
 
-	return firstOpenOrMerged(found), nil
+	return firstOpenOrMerged(found, req.OpenOnly), nil
 }
 
-// firstOpenOrMerged returns the first open pull request of the list, else the first merged one, else a pull request with a zero Number.
-func firstOpenOrMerged(found []model.PullRequest) model.PullRequest {
-	for _, want := range []string{StateOpen, StateMerged} {
+// firstOpenOrMerged returns the first open pull request of the list, else the first merged one unless openOnly, else a pull request with a zero Number.
+func firstOpenOrMerged(found []model.PullRequest, openOnly bool) model.PullRequest {
+	wanted := []string{StateOpen, StateMerged}
+	if openOnly {
+		wanted = wanted[:1]
+	}
+
+	for _, want := range wanted {
 		for _, pull := range found {
 			if stateOf(pull) == want {
 				return pull

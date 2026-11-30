@@ -70,6 +70,27 @@ func (l *Ledger) BeginRound(ctx context.Context, base, build, steps string) (int
 	return l.OpenRound(ctx, base)
 }
 
+// IntegrationPR returns the number of the integration pull request of a round: 0 when the round has none yet.
+func (l *Ledger) IntegrationPR(ctx context.Context, base string, round int) (int, error) {
+	var pr int
+
+	err := l.db.QueryRowContext(ctx, `SELECT integration_pr FROM rounds WHERE base = ? AND round = ?`, base, round).Scan(&pr)
+	if err != nil {
+		return 0, fmt.Errorf("read the integration pull request of round %d of base %s in the ledger: %w", round, base, err)
+	}
+
+	return pr, nil
+}
+
+// SetIntegrationPR records the number of the integration pull request of a round.
+func (l *Ledger) SetIntegrationPR(ctx context.Context, base string, round, pr int) error {
+	if _, err := l.db.ExecContext(ctx, `UPDATE rounds SET integration_pr = ? WHERE base = ? AND round = ?`, pr, base, round); err != nil {
+		return fmt.Errorf("record the integration pull request of round %d of base %s in the ledger: %w", round, base, err)
+	}
+
+	return nil
+}
+
 // SetRoundItem writes the row of an item of a round. A second write of the same item replaces the row.
 func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
 	_, err := l.db.ExecContext(ctx,

@@ -186,7 +186,7 @@ func (c *Client) planHandle(ctx context.Context, in ItemInput) (dbos.WorkflowHan
 		return nil, err
 	}
 
-	plan, err := planOf(last, found, in, c.version, false)
+	plan, err := c.startPlan(last, found, in, false)
 	if err != nil {
 		return nil, err
 	}

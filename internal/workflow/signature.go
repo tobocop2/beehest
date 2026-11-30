@@ -339,6 +339,7 @@ func signatures() map[string][]Param {
 	maps.Copy(all, inboxSignatures())
 	maps.Copy(all, streamSignatures())
 	maps.Copy(all, roundSignatures())
+	maps.Copy(all, passSignatures())
 
 	return all
 }
@@ -540,6 +541,14 @@ func roundSignatures() map[string][]Param {
 		roundIntegrationName: {filled("base"), filled("into"), opt("pr", KindInt), label},
 		boardCardName:        {req("board", KindInt), filled("status"), opt("owner", KindText), opt("pr", KindInt), opt("issue", KindInt), label},
 		prTakeName:           {req("pr", KindInt), filled("me"), filled("idle"), filled("grace"), {Name: "step", Kind: KindText, Required: true, Values: TakeSteps()}, label},
+	}
+}
+
+// passSignatures holds the builtins that read and chain the passes of a round. next_pass takes the loop state that the next pass reads with round_pass.
+func passSignatures() map[string][]Param {
+	return map[string][]Param{
+		roundPassName: {opt(nameKeyword, KindText)},
+		nextPassName:  {opt("held", KindText), opt("seen", KindInt), opt("acked", KindInt), {Name: "posted", Kind: KindList}, opt(nameKeyword, KindText)},
 	}
 }
 

@@ -146,6 +146,8 @@ func TestRoundClose_ALedgerThatCannotOpenNamesTheBase(t *testing.T) {
 
 	_, err = client.CloseRound(t.Context(), testRoundBase)
 	require.ErrorContains(t, err, "close the round of base "+testRoundBase)
+
+	require.ErrorContains(t, client.RestartRound(t.Context(), testRoundBase), "restart the round of base "+testRoundBase)
 }
 
 // childRunsAreRead is a store whose list fails when the rows hold the run of item 21, which only the read of the runs of the items of the round lists.

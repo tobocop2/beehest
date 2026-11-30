@@ -144,7 +144,8 @@ const gateVersion = 8
 // Version 5 adds the field value to each row: the value that the last run of a done row returned.
 // Version 6 retires the kind queue, which version 5 recorded. The function queue of the library reads with the steps item_list, pr_list, run_read and pr_state.
 // Version 7 retires the kind scope, which version 6 recorded. The library scope.star fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
-const roundVersion = 7
+// Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
+const roundVersion = 8
 
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.
@@ -229,7 +230,7 @@ func hostModule() stepModule {
 // roundModule is the round row of moduleTable.
 func roundModule() stepModule {
 	return stepModule{
-		name: moduleRound, version: roundVersion, kinds: []string{runReadKind}, engine: []string{kindHold}, retired: []string{"queue", "scope", "scope-check"},
+		name: moduleRound, version: roundVersion, kinds: []string{nextPassKind, roundPassKind, runReadKind}, engine: []string{kindHold, passStepKind}, retired: []string{"queue", "scope", "scope-check"},
 	}
 }
 

@@ -105,6 +105,20 @@ func TestRun_ReportsAMergedPullRequestAndLeavesItsBodyAlone(t *testing.T) {
 	assert.Len(t, w.listed, 1)
 }
 
+func TestRun_AnOpenOnlySearchPassesAMergedPullRequestAndOpensANewOne(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{pull(4, "MERGED")}, nextPR: 8}
+	req := request()
+	req.OpenOnly = true
+
+	got, err := roundintegration.Run(t.Context(), w, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Result{PR: 8, State: "OPEN"}, got, "the merged pull request is of an earlier round")
+	assert.Len(t, w.created, 1)
+}
+
 func TestRun_UsesTheGivenNumberAndSearchesForNoOther(t *testing.T) {
 	t.Parallel()
 
