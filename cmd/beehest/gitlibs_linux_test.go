@@ -151,7 +151,7 @@ func shortDir(t *testing.T) string {
 
 	dir, err := os.MkdirTemp("/tmp", "b")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = removeAllAt(dir) })
+	t.Cleanup(func() { require.NoError(t, removeAllAt(dir)) })
 
 	return dir
 }
