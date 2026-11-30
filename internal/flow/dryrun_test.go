@@ -804,7 +804,8 @@ func absentSteps(t *testing.T) []string {
 		files = append(files, parsed)
 	}
 
-	steps, unreadable := scanAbsentSteps(fset, files)
+	steps, unreadable, checkErr := scanAbsentSteps(fset, files)
+	require.Error(t, checkErr, "control: the type check meets the imports that the scan refuses")
 	assert.Empty(t, unreadable, "an absentError literal has a step that the scan cannot read as a constant text")
 
 	return steps
@@ -819,10 +820,11 @@ func (onlyThisPackage) Import(path string) (*types.Package, error) {
 
 // scanAbsentSteps type-checks the files and returns the step text of each absentError literal, with the positions of the literals whose step is not a constant text.
 // The checker reports an error for each use of an imported name. The scan ignores them, because the literals and their constants do not use an imported name.
-func scanAbsentSteps(fset *token.FileSet, files []*ast.File) (steps, unreadable []string) {
+// It also returns the first error of the checker, which the caller asserts: the importer refuses every import, so a check of a real file has one.
+func scanAbsentSteps(fset *token.FileSet, files []*ast.File) (steps, unreadable []string, checkErr error) {
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
 	conf := types.Config{Importer: onlyThisPackage{}, Error: func(error) {}}
-	_, _ = conf.Check("flow", fset, files, info)
+	_, checkErr = conf.Check("flow", fset, files, info)
 
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -846,7 +848,7 @@ func scanAbsentSteps(fset *token.FileSet, files []*ast.File) (steps, unreadable 
 		})
 	}
 
-	return steps, unreadable
+	return steps, unreadable, checkErr
 }
 
 // absentStepOf returns the step text of one absentError literal, keyed or positional, when the step is a constant text.
@@ -1291,7 +1293,9 @@ var (
 	file, err := parser.ParseFile(fset, "probe.go", source, 0)
 	require.NoError(t, err)
 
-	steps, unreadable := scanAbsentSteps(fset, []*ast.File{file})
+	steps, unreadable, checkErr := scanAbsentSteps(fset, []*ast.File{file})
+
+	require.Error(t, checkErr, "control: the undefined call of the source is a checker error")
 
 	assert.ElementsMatch(t, []string{"step one", "step two", "step three", "step four"}, steps)
 	assert.Len(t, unreadable, 2, "a step that is computed or missing is named, not skipped")
