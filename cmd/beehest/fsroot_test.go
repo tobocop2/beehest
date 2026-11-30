@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -32,7 +31,13 @@ func withFSRoot[T any](path string, do func(root *os.Root, rel string) (T, error
 
 	got, err := do(fsRoot, rel)
 
-	return got, errors.Join(err, fsRoot.Close())
+	closeErr := fsRoot.Close()
+	if err != nil {
+		// The error of the call goes back as it is: os.IsNotExist and the other checks of the os package do not look inside a joined error.
+		return got, err
+	}
+
+	return got, closeErr
 }
 
 // mkdirAllAt is os.MkdirAll below a root of the file system.
