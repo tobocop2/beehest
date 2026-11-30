@@ -235,14 +235,19 @@ func firstKept(out string) string {
 	return ""
 }
 
-// sbatch submits the job and returns its handle.
-func (q *Queue) sbatch(ctx context.Context, spec model.JobSpec, name, nonce string) (jobwait.Job, error) {
+// sbatchFlags returns the words of the sbatch command before the wrapped command: the name, the run limit and the resources.
+func (q *Queue) sbatchFlags(name string) []string {
 	words := []string{"sbatch", "--parsable", "--job-name=" + name}
 	if q.limit > 0 {
 		words = append(words, "--time="+strconv.FormatInt(int64(math.Ceil(q.limit.Minutes())), 10))
 	}
 
-	words = append(words, q.asks.flags()...)
+	return append(words, q.asks.flags()...)
+}
+
+// sbatch submits the job and returns its handle.
+func (q *Queue) sbatch(ctx context.Context, spec model.JobSpec, name, nonce string) (jobwait.Job, error) {
+	words := q.sbatchFlags(name)
 
 	marker := `"` + path.Join(stateFolder, waitingPrefix) + `$SLURM_JOB_ID"`
 	command := host.SlotWrap(spec.Slot, model.ShellQuote(path.Join(stateFolder, slotsFolder, spec.Slot.Class)), marker, spec.Command)

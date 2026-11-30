@@ -68,15 +68,23 @@ func decodeBlock(from *model.Block) (block, error) {
 		return block{}, err
 	}
 
-	if settings.port, err = decodePort(from); err != nil {
-		return block{}, err
-	}
-
-	if settings.resources, err = decodeResources(from); err != nil {
+	if settings.port, settings.resources, err = decodeNumbers(from); err != nil {
 		return block{}, err
 	}
 
 	return settings, checkPath(from.At(), BlockIdentity, settings.identity)
+}
+
+// decodeNumbers reads the port and the resources, the keys that hold a number.
+func decodeNumbers(from *model.Block) (int, Resources, error) {
+	port, err := decodePort(from)
+	if err != nil {
+		return 0, Resources{}, err
+	}
+
+	resources, err := decodeResources(from)
+
+	return port, resources, err
 }
 
 // decodeKnownHosts reads known_hosts. A block that leaves it out gives empty, which the link reads as strict. A key that is written empty is refused.
