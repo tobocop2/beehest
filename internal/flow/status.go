@@ -856,6 +856,27 @@ func latestOf(client storeView, version, item string) (run, error) {
 		return run{}, err
 	}
 
+	return notStranded(last, version)
+}
+
+// reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
+// It refuses a run that a build of another version started.
+func reachOf(client storeView, version, item string) (run, error) {
+	base, isRound := model.RoundBase(item)
+	if !isRound {
+		return latestOf(client, version, item)
+	}
+
+	last, err := roundRunOf(client, base)
+	if err != nil {
+		return run{}, err
+	}
+
+	return notStranded(last, version)
+}
+
+// notStranded returns the run, or the stranded error when a build of another version started it and it is open.
+func notStranded(last run, version string) (run, error) {
 	if last.Status.ApplicationVersion != version && !last.terminal() {
 		return run{}, strandedError(last, version)
 	}

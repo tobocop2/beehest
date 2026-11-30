@@ -204,15 +204,18 @@ func (c *Client) stopRound(ctx context.Context, base string) error {
 }
 
 // roundRun returns the run of the round of the base: the newest attempt of the round item, or a pass of the base that started after it.
-func (c *Client) roundRun(base string) (run, error) {
+func (c *Client) roundRun(base string) (run, error) { return roundRunOf(c.store(), base) }
+
+// roundRunOf is roundRun on a view of the store, so the reads that have no Client see the same run of the round.
+func roundRunOf(client storeView, base string) (run, error) {
 	item := model.RoundItem(base)
 
-	last, err := c.newest(item)
+	last, err := newestOf(client, item)
 	if err != nil {
 		return run{}, err
 	}
 
-	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix+base+attemptMarker), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	rows, err := client.List(dbos.WithFilterWorkflowIDPrefix(passPrefix+base+attemptMarker), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return run{}, fmt.Errorf("list the passes of %s: %w", item, err)
 	}
