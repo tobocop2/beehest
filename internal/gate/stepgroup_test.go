@@ -59,13 +59,21 @@ kill "$w" 2>/dev/null
 exit "$rc"
 `
 
-// passThroughTimeout models a `timeout` that leaves the signal handling of its parent alone and runs the command in its own process, as uutils `timeout` does.
-// GNU `timeout` installs handlers for INT and QUIT, so its child gets the default handling again.
+// passThroughTimeout models a `timeout` that leaves the signal handling of its parent alone and then execs the command, as uutils `timeout` 0.10 and later does
+// for INT and QUIT. GNU `timeout` and uutils `timeout` before 0.10 install handlers, so their child gets the default handling again.
 const passThroughTimeout = leaderPrelude + `case "$1" in
 --kill-after=*) shift ;;
 esac
 shift
 exec "$@"
+`
+
+// oldEnv models an `env` that does not know --default-signal (GNU before 8.31, uutils before 0.6, busybox, BSD): it refuses the option with status 125.
+const oldEnv = `#!/bin/sh
+case "$1" in
+--default-signal*) echo "env: unrecognized option '$1'" >&2; exit 125 ;;
+esac
+exec /usr/bin/env "$@"
 `
 
 // siteChildOfKilledStep is the base sleep argument of one test that counts sleepers.
@@ -337,6 +345,15 @@ func TestHostCommand_AStepWithATimeoutReadsTheStdinOfTheJob(t *testing.T) {
 	assert.Contains(t, out, "beehest-gate-step one rc=0\n")
 }
 
+// stepStatusOfSignal is the status that a step gets when a signal ends it: 128 plus the number of the signal.
+func stepStatusOfSignal(signal string) string {
+	if signal == "INT" {
+		return "130"
+	}
+
+	return "131"
+}
+
 func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(t *testing.T) {
 	t.Parallel()
 
@@ -344,9 +361,9 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 
 	timeouts := map[string]string{"system timeout": "", "timeout that keeps ignored signals": fakeTimeoutDir(t, passThroughTimeout)}
 
-	for model, dir := range timeouts {
+	for name, dir := range timeouts {
 		for _, signal := range []string{"INT", "QUIT"} {
-			t.Run(model+"/"+signal, func(t *testing.T) {
+			t.Run(name+"/"+signal, func(t *testing.T) {
 				t.Parallel()
 
 				var first []string
@@ -357,7 +374,28 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 				_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), first, "SHIM_HEAD="+headA)
 
 				assert.NotContains(t, out, "survived-"+signal, "the step dies of the signal, as it does with no timeout")
+				assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
 			})
 		}
+	}
+}
+
+func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWhoseEnvLacksTheDefaultSignalOption(t *testing.T) {
+	t.Parallel()
+
+	requireTimeout(t)
+
+	dir := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(dir, "env"), oldEnv))
+
+	for _, signal := range []string{"INT", "QUIT"} {
+		t.Run(signal, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), []string{dir}, "SHIM_HEAD="+headA)
+
+			assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran, and the signal ended it, with no env option to reset it")
+			assert.NotContains(t, out, "survived-"+signal)
+		})
 	}
 }
