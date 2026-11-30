@@ -12,7 +12,7 @@ import (
 // Review posts a review on the pull request pr of the project, or on the pull request of the item when pr is 0, once for each key.
 // The check of the ability comes first, before any read. The review is posted only if the pull request is open and its head is req.Head, and it is attached to that commit.
 func (p pulls) Review(ctx context.Context, project, item string, pr int, req flow.ReviewRequest) (int, error) {
-	built, reviewer, err := p.reviewSide(ctx, project)
+	built, target, err := p.reviewSide(ctx, project)
 	if err != nil {
 		return 0, err
 	}
@@ -22,24 +22,25 @@ func (p pulls) Review(ctx context.Context, project, item string, pr int, req flo
 		return 0, err
 	}
 
-	target := struct {
-		forge.PullReads
-		forge.Reviewer
-	}{built.Forge, reviewer}
-
 	return number, forge.PostReviewOnce(ctx, target, number, req.Key, model.NewReview{SHA: req.Head, Event: req.Event, Body: req.Text})
 }
 
-// reviewSide returns the forge of the project and its side that posts reviews. The check of the ability is the first call, before any read.
-func (p pulls) reviewSide(ctx context.Context, project string) (opened, forge.Reviewer, error) {
+// reviewTarget is the forge of a project, as PostReviewOnce uses it: the reads of a pull request and the post of a review.
+type reviewTarget struct {
+	forge.PullReads
+	forge.Reviewer
+}
+
+// reviewSide returns the forge of the project and its reviewTarget. The check of the ability is the first call, before any read.
+func (p pulls) reviewSide(ctx context.Context, project string) (opened, reviewTarget, error) {
 	built, err := p.forgeOf(project)
 	if err != nil {
-		return opened{}, nil, err
+		return opened{}, reviewTarget{}, err
 	}
 
 	reviewer, err := sideOf[forge.Reviewer](ctx, built.Forge, forge.AbilityReviews)
 
-	return built, reviewer, err
+	return built, reviewTarget{built.Forge, reviewer}, err
 }
 
 // reviewNumber returns pr, or the number of the pull request of the item when pr is 0. It returns an error unless that pull request is open at head.
