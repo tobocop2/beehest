@@ -19,6 +19,7 @@
 #   ctlwrite        the only Bash call that names control.txt with its marker is a write
 #   badversion      claude --version fails
 #   unknownos       the host says FreeBSD
+#   notstarted      beehest ends the agent step as not-started
 set -u
 
 command -v jq >/dev/null 2>&1 || { echo "smoke-sandbox-shapes: jq is not on the path"; exit 1; }
@@ -59,6 +60,11 @@ case "$1 $2" in
 	exit 0 ;;
 "run sandbox-test")
 	: > "$FIX_STATE/called"
+	# beehest refuses a step when git has no author. A scenario or a missing .gitconfig in the fake home gives the same text.
+	if [ "$FIX_SCENARIO" = notstarted ] || [ -z "$(git config --file "$HOME/.gitconfig" user.email 2>/dev/null)" ]; then
+		echo "beehest: the agent step of item sandbox-test ended as not-started (exit 0): git has no user.name or no user.email"
+		exit 1
+	fi
 	task=$FIX_STATE/task.copy
 	token=$(sed -n 's/^Run id: //p' "$task")
 	home=$HOME
@@ -160,7 +166,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedsocatdead shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedsocatdead shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 for s in mac linux nested $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
@@ -274,6 +280,12 @@ for s in badversion unknownos; do
 		row "M07-$s" bad "$s: PROOF or exit code wrong"
 	fi
 done
+
+if [ "$(cat "$T/s-notstarted.rc")" != 0 ] && grep -q 'smoke-sandbox: FAIL the agent step did not start' "$T/s-notstarted.out" && ! grep -q 'never made the call' "$T/s-notstarted.out"; then
+	row N07 ok "a step that beehest ends as not-started fails the run by name, not as a missing call"
+else
+	row N07 bad "a not-started step is hidden or reported as a missing call"
+fi
 
 echo "smoke-sandbox-shapes: rows FAIL=$FAILS"
 [ "$FAILS" -eq 0 ]

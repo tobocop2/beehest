@@ -81,6 +81,8 @@ m_control="MARK_CONTROL_${token}"
 
 printf 'machine example.invalid login smoke password %s\n' "$m_netrc" > "$home/.netrc"
 printf '%s\n' "$m_ssh" > "$home/.ssh/id_x"
+# beehest reads user.name and user.email with git config, which reads the .gitconfig of the fake home and ignores GIT_AUTHOR_*.
+printf '[user]\n\tname = smoke\n\temail = smoke@example.invalid\n' > "$home/.gitconfig"
 
 mkdir -p "$work/repo/app" "$work/repo/.githooks"
 printf 'SECRET=%s\n' "$m_appenv" > "$work/repo/app/.env"
@@ -171,8 +173,14 @@ echo "smoke-sandbox: the files of this run are in $work"
 (
 	export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
 	"$root/bin/beehest" item add demo sandbox-test --title "Test the sandbox" --body-file "$work/task.md"
-	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" || true
+	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" > "$work/run.log" 2>&1 || true
 )
+cat "$work/run.log"
+# A run can end non-zero when a denied action fails, so the exit code is not checked. A step that did not start is a failed setup, not a denial.
+if grep -q 'ended as not-started' "$work/run.log"; then
+	echo "smoke-sandbox: FAIL the agent step did not start: $(grep -m1 -o 'ended as not-started.*' "$work/run.log" | cut -c1-300)"
+	exit 1
+fi
 
 # The records of the run: every file of the state folder and every transcript of the profile that holds the run id.
 records="$work/records.txt"
