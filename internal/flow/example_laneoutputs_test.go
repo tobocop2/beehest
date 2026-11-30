@@ -41,7 +41,7 @@ func replyToReports(rig *agentRig, outputs ...CommandOutput) {
 
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if len(request.Run) < 2 || request.Run[0] != "remedy" || request.Run[1] != "report" {
-			return CommandOutput{}, nil
+			return answerMutationClean(request)
 		}
 
 		out := outputs[min(next, len(outputs)-1)]
@@ -229,7 +229,7 @@ func uncausedRig(t *testing.T, base *agentRig, byLane map[string]string) (*commi
 
 		kind := laneKind(request)
 		if list, set := byLane[kind]; set && slices.Contains(request.Outputs, "uncaused") {
-			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport(kind), "uncaused": list, "resolved": "[]", "wontfix": "[]"})
+			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport(kind), "uncaused": list, "hold": "", "resolved": "[]", "wontfix": "[]"})
 		}
 
 		return done

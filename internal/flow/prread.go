@@ -7,7 +7,6 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // The step kinds and builtin names of the reads that the claim stops of the workflow library use.
@@ -21,7 +20,7 @@ const (
 
 // unpackReads unpacks the keywords of a read builtin and refuses a build that has no reader.
 func (s *script) unpackReads(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
-	if err := workflow.Unpack(b.Name(), args, kwargs, into); err != nil {
+	if err := unpack(b, args, kwargs, into); err != nil {
 		return err
 	}
 
@@ -105,7 +104,7 @@ func (s *script) readAssignees(ctx context.Context, issue model.IssueLink) (step
 
 // unpackStop unpacks the keywords of item_stop: the stop, the item it names (empty for the item of the run) and the step label.
 func unpackStop(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (stop Stopped, id, label string, err error) {
-	err = workflow.Unpack(b.Name(), args, kwargs, map[string]any{stepField: &stop.Step, codeField: &stop.RC, "reason": &stop.Output, idKeyword: &id, nameKeyword: &label})
+	err = unpack(b, args, kwargs, map[string]any{stepField: &stop.Step, codeField: &stop.RC, "reason": &stop.Output, idKeyword: &id, nameKeyword: &label})
 	if err == nil && stop.RC < 1 {
 		err = fmt.Errorf("`code` is %d. Pass the exit code of the stop, a number from 1", stop.RC)
 	}

@@ -5,8 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // TestMerge_TheCheckAndTheRunRefuseAMemberWithTheSameText runs each member through the entry point of the check and through the run.
@@ -32,7 +30,7 @@ func TestMerge_TheCheckAndTheRunRefuseAMemberWithTheSameText(t *testing.T) {
 			rig := newBatchRig(t)
 			path := writeFlow(t, bodyFlow(`merge(members = `+tc.members+`, base = "main", repo = "o/r", name = "b")`))
 
-			found, _ := workflow.Check(path)
+			found, _ := moduleChecker(t).Check(path)
 			require.Len(t, found, 1)
 			assert.Contains(t, found[0].Text, "merge: "+tc.want)
 

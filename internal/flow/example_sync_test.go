@@ -134,7 +134,7 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if len(request.Run) > 2 && request.Run[0] == "git" && request.Run[1] == "checkout" {
-			return checkoutInRound(t, rig, request.Run[1:]), nil
+			return checkoutInRound(t, rig, request), nil
 		}
 
 		return previous(request)
@@ -176,9 +176,16 @@ func (s *syncScript) answer(land bool) CommandOutput {
 	return CommandOutput{Stdout: line + "\n", RC: s.rc}
 }
 
-// checkoutInRound runs git with the words in the folder of the round, as the command step of the round does.
-func checkoutInRound(t *testing.T, rig *roundRig, words []string) CommandOutput {
+// checkoutInRound runs the git checkout of the request in the folder of the round, as the command step of the round does. A checkout of the round item
+// puts the folder at a sync head, which the next gate of the round judges.
+func checkoutInRound(t *testing.T, rig *roundRig, request CommandRequest) CommandOutput {
 	t.Helper()
+
+	if request.Item == testItem {
+		rig.folder.sync()
+	}
+
+	words := request.Run[1:]
 
 	dir, err := rig.h.trees.per(t.Context(), testItem)
 	require.NoError(t, err)
@@ -220,6 +227,12 @@ func at(names []string, prefix string) int {
 	return slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(name, prefix) })
 }
 
+// landedWithStatuses is the landing call of a synced line whose gate passed and whose review approved: both statuses of the ruleset on the head.
+func landedWithStatuses(script *syncScript) string {
+	return "round_land --pr 7 --head " + script.head + " --base-tip " + script.tip +
+		" --status beehest/gate=success@" + script.head + " --status beehest/review=success@" + script.head
+}
+
 // syncLands returns the landing calls of the round, words joined by a space.
 func syncLands(rig *roundRig) []string {
 	return commandsNamed(rig, landProgram)
@@ -244,7 +257,7 @@ func TestRoundSync_AMovedTrunkLandsThroughTheSyncPullRequestWhoseGateRunsOnTheMe
 	}
 
 	assert.Equal(t, []string{"round_sync --base integration --trunk main"}, commandsNamed(rig, syncProgram)[:1], "the round base, then the trunk")
-	assert.Equal(t, []string{"round_land --pr 7 --head " + script.head + " --base-tip " + script.tip}, syncLands(rig))
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
 	require.NotEmpty(t, recorder.roundBases())
 	assert.Empty(t, recorder.roundBases()[0], "the gate of the sync head runs the gate command only, with no base")
 }
@@ -275,7 +288,7 @@ func TestRoundSync_ASyncedLineLandsWhateverTheOrderOfItsFieldsAndKeepsAnEqualSig
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"git fetch origin sync/a=b"}, commandsNamed(rig, "git fetch origin"))
-	assert.Equal(t, []string{"round_land --pr 7 --head " + script.head + " --base-tip " + script.tip}, syncLands(rig))
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
 }
 
 func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWithTheReason(t *testing.T) {
@@ -288,7 +301,7 @@ func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWi
 
 	engine := waitOverEngine(t, rig)
 
-	in, err := pinnedInput(testItem, testProject, rig.file, modeOff())
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, rig.file, modeOff())
 	require.NoError(t, err)
 
 	in.Entry = "round"
@@ -501,7 +514,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	}
 
 	deps := rig.deps()
-	deps.Gate = itemGate{treeGate: rig.gate, kids: rig.kids}
+	deps.Gate = rig.itemGate()
 
 	if rig.forge != nil {
 		deps.Merge = rig.forge
@@ -668,7 +681,7 @@ func TestRoundSync_AConflictThatTheAgentResolvesIsGatedReviewedAndLandedInTheSam
 	assert.Contains(t, rig.h.forge.pushed[0], "|"+syncBranch+"|", "the push goes to the sync branch that the line names")
 	assert.True(t, strings.HasSuffix(rig.h.forge.pushed[0], "|"), "the first push of the sync branch leases the head that the clone saw")
 
-	assert.Equal(t, []string{"round_land --pr 7 --head " + script.head + " --base-tip " + script.tip}, syncLands(rig))
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
 	assert.Equal(t, []string{""}, recorder.roundBases())
 	require.Len(t, rig.questions, 1)
 	assert.NotContains(t, rig.questions[0], "sync-")

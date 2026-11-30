@@ -1,10 +1,12 @@
 package proctest_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/tobocop2/beehest/internal/ghcontract"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
@@ -42,6 +44,87 @@ func TestScripted_AnswersByWordsAndTheLatestPlanWins(t *testing.T) {
 
 			assert.Equal(t, tc.want, local.Run(t.Context(), tc.args))
 			assert.Equal(t, [][]string{tc.args}, local.Calls)
+		})
+	}
+}
+
+func TestStrict_RefusesWhatTheContractRefuses(t *testing.T) {
+	t.Parallel()
+
+	run := proctest.Always(model.CommandResult{Stdout: "[]"}).Strict(ghcontract.Check)
+	done := run.Run(t.Context(), []string{"pr", "list", "--json", "number,authorAssociation"})
+
+	assert.Equal(t, 1, done.ExitCode)
+	assert.Empty(t, done.Stdout)
+	assert.True(t, strings.HasPrefix(done.Stderr, `Unknown JSON field: "authorAssociation"`), done.Stderr)
+	assert.True(t, run.Called("pr", "list"), "a refused call is recorded")
+
+	assert.Equal(t, 1, run.Run(t.Context(), []string{"pr", "list", "--nope"}).ExitCode)
+	assert.Equal(t, 1, run.Run(t.Context(), []string{"gist", "list"}).ExitCode)
+}
+
+func TestChecked_RefusesWhatTheCheckRefusesOverAnyRunner(t *testing.T) {
+	t.Parallel()
+
+	inner := proctest.Always(model.CommandResult{Stdout: "[]"})
+	run := proctest.Checked(inner, ghcontract.Check)
+
+	refused := run.Run(t.Context(), []string{"pr", "list", "--json", "number,authorAssociation"})
+
+	assert.Equal(t, 1, refused.ExitCode)
+	assert.True(t, strings.HasPrefix(refused.Stderr, `Unknown JSON field: "authorAssociation"`), refused.Stderr)
+	assert.Empty(t, inner.Calls, "a refused call never reaches the runner inside")
+
+	accepted := run.Run(t.Context(), []string{"pr", "list", "--json", "number"})
+
+	assert.Equal(t, model.CommandResult{Stdout: "[]"}, accepted)
+	assert.True(t, inner.Called("pr", "list"))
+}
+
+func TestStrict_PassesACallTheContractAccepts(t *testing.T) {
+	t.Parallel()
+
+	run := proctest.Always(model.CommandResult{Stdout: "[]"})
+	run.Plan(`[{"number":7}]`, "pr", "list")
+
+	assert.Same(t, run, run.Strict(ghcontract.Check))
+
+	done := run.Run(t.Context(), []string{"pr", "list", "--state", "open", "--json", "number"})
+
+	assert.Equal(t, model.CommandResult{Stdout: `[{"number":7}]`}, done)
+}
+
+func TestScripted_RefusesAJSONFieldThatGHDoesNotAccept(t *testing.T) {
+	t.Parallel()
+
+	refused := func(field string) model.CommandResult {
+		return model.CommandResult{ExitCode: 1, Stderr: `Unknown JSON field: "` + field + `"`}
+	}
+	planned := model.CommandResult{Stdout: "ok"}
+
+	tests := []struct {
+		name string
+		args []string
+		want model.CommandResult
+	}{
+		{"pr_list_author_association", []string{"pr", "list", "--repo", "o/n", "--json", "number,authorAssociation"}, refused("authorAssociation")},
+		{"issue_list_author_association", []string{"issue", "list", "--json", "number,title,authorAssociation"}, refused("authorAssociation")},
+		{"pr_view_issue_only_field", []string{"pr", "view", "7", "--json", "number,stateReason"}, refused("stateReason")},
+		{"issue_view_pull_only_field", []string{"issue", "view", "7", "--json", "headRefName"}, refused("headRefName")},
+		{"pr_list_known_fields", []string{"pr", "list", "--json", "number,headRefName,baseRefName,labels,reviewDecision,author,isDraft,title"}, planned},
+		{"issue_list_known_fields", []string{"issue", "list", "--json", "number,title,labels,assignees"}, planned},
+		{"pr_checks_has_other_fields", []string{"pr", "checks", "7", "--json", "name,bucket"}, planned},
+		{"no_field_list", []string{"pr", "list", "--json"}, planned},
+		{"not_gh", []string{"bd", "list", "--json", "authorAssociation"}, planned},
+		{"no_arguments", []string{}, planned},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := proctest.Always(planned)
+			assert.Equal(t, tc.want, run.Run(t.Context(), tc.args))
 		})
 	}
 }

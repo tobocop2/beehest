@@ -14,7 +14,7 @@ Also built: the engine `push` step, the base program of the local gate (see [gat
 
 The engine `push` step of a project with a `source` and no forge pushes to that `source`. With no `credentials`, git runs that push under the login of the owner; with a writer credential, it runs as the writer. The branch is the one that the workflow names, and an empty `expect` pushes with no lease, so git takes only a new branch or a fast forward.
 
-This list is not complete. Not built yet: the deleted `Approved` flag and guard 0 of `merge`, the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The sandbox default and the ledger lift are also design only. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
+This list is not complete. Not built yet: the deleted `Approved` flag and guard 0 of `merge`, the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge`, the sync landing `round_land` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The sandbox default and the ledger lift are also design only. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
 
 ## The threat model
 
@@ -65,6 +65,7 @@ project(
 - `ci_locked`: optional, `True` or `False`, default `False`. The owner states that the token has no Workflows permission. Set it for a fine-grained token, whose permissions the engine cannot read.
 - `login`: optional. The engine reads the login of the token at start with the forge method `Login` and refuses when it differs.
 - A workflow that pushes, posts or merges needs `writer`. Without it, `beehest check workflow` refuses.
+- `tracker`: the API token of a Jira account, for a project with `tracker = "jira"`. The engine reads it at start, probes it like the `writer` token, and sends it only to the `site` of the `jira` block. A `tracker` credential takes no `ci_locked`, because it changes no CI file. A project that declares only `tracker` has no writer, so no source rule applies.
 
 The recommended `writer` token on GitHub is a fine-grained token of the owner's account. It covers the project repository only. It has Contents, Pull requests, Issues and Commit statuses at read and write, Metadata at read, and no Workflows permission.
 
@@ -115,6 +116,7 @@ An unsandboxed `command` step that is left is a limit. Until the sandbox covers 
 The CI of a head runs with the workflow files of that head. A workflow that an agent wrote could ask for `statuses: write` and post `beehest/review` itself. Two rules stop that.
 
 - The `writer` token has no Workflows permission. GitHub refuses a push that creates or updates a workflow file with such a token. The forge enforces this, not beehest.
+- On Forgejo and Gitea, a token has no Workflows permission, so any token that can push can change a workflow file. There the lock is the Actions switch of the repository: with Actions off, the instance runs no workflow. Turn Actions off in the settings of the repository. `ci_locked` changes nothing there.
 - `ci.yaml` has `permissions: contents: read`, so the code that `check` and `test` run cannot post a status.
 
 A lane that must change a workflow file is held for the owner. The owner lands that change by hand. In a project with `credentials`, `merge` refuses a pull request that changes `.github/workflows/` with exit code 3 and reads nothing from the forge.
@@ -122,10 +124,12 @@ A lane that must change a workflow file is held for the owner. The owner lands t
 At start, for each project with a `writer`, the engine asks the forge adapter, as the writer, whether the token can change CI files. The check runs once for `run`, `serve` and the owner command, before any step. A read that fails refuses the start. A project with no forge has no one to ask, so its answer is `unknown`. The answers:
 
 - `no`: the engine starts.
-- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`.
-- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
+- `yes`: the engine refuses to start, whatever `ci_locked` says. On GitHub, a classic token whose scopes hold `workflow` gives `yes`. On Forgejo, a repository with Actions on gives `yes`.
+- `unknown`: the engine starts only when the `writer` entry sets `ci_locked = True`. A fine-grained token on GitHub gives `unknown`, because the engine cannot read its permissions. `ci_locked` is the statement of the owner that the token has no Workflows permission.
 
 On GitHub the answer is the `scopes` field of the active account on github.com in `gh auth status --active --hostname github.com --json hosts`. The engine reads the JSON only, never the text. Scopes that hold `workflow`, in any case, are `yes`, and scopes without it are `no`. GitHub shows scopes only for a classic or an OAuth token, so an account with no scopes is `unknown`. These answers are a read that failed: a failed exit, JSON that the engine cannot read, no active account on github.com, and a login that GitHub did not accept. A gh older than the `--json` flag of `auth status` fails the read. Use gh 2.101 or newer.
+
+On Forgejo and Gitea the answer is the `has_actions` field of the repository read, `GET /api/v1/repos/{owner}/{repo}`, as the writer. `true` is `yes` and `false` is `no`. An answer with no `has_actions` field is a read that failed. The engine reads the switch at each start. If the owner turns Actions on while the engine runs, the lock is off until the next start, which refuses.
 
 ## The forge enforces the merge
 
@@ -169,7 +173,7 @@ The merge request carries no `Approved` flag. The forge refuses a merge without 
 
 ### The forge capability methods
 
-Each adapter maps these methods to its forge. A forge that cannot do one returns `forge.ErrNoCapability` with the reason, and the engine refuses.
+Each adapter maps these methods to its forge. A forge that cannot do one returns `forge.ErrNoCapability` with the reason, and the engine refuses. [forge.md](forge.md) lists every ability and what happens when a forge lacks it.
 
 | Method | GitHub | GitLab | Forgejo |
 |---|---|---|---|
@@ -179,15 +183,17 @@ Each adapter maps these methods to its forge. A forge that cannot do one returns
 | Post a review | `POST pulls/{n}/reviews` with `commit_id` | approve at the head SHA | `POST pulls/{n}/reviews` with `commit_id` |
 | Read the protection | rules for the branch | approval rules and status checks | branch protection |
 | Login | `gh api user` | `GET /user` | `GET /user` |
-| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `unknown` |
+| Can the `writer` change CI files | `yes` for a classic token with the `workflow` scope, `unknown` for a fine-grained token | `no` when the CI file lives in another project | `yes` when the Actions of the repository are on, `no` when they are off |
+| Merge at a given head | `--match-head-commit` | merge with the head SHA | `POST pulls/{n}/merge` with `head_commit_id`. A moved head gives 409 and merges nothing. |
+| Queued merge | merge queue | merge train | not available |
 
-The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds.
+The default mode on GitLab needs external status checks, which is an Ultimate feature. On a lower tier the adapter reports the capability missing and the engine refuses. On Forgejo, branch protection takes a status context pattern and refuses a merge until it succeeds. The Forgejo backend is `internal/forge/forgejo`, and [forge.md](forge.md) describes it. A Forgejo queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge, so the backend has no queued merge and a stack merge refuses. The `writer` token sends `Authorization: token <t>`, and the push uses the same credential helper as on GitHub.
 
 ## Merge queue
 
 `tobocop2/beehest` is a public repository of a user account on the free plan. GitHub offers a merge queue for public repositories of an organization, or for private repositories on Enterprise Cloud. So this repository cannot use one.
 
-`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads.
+`merge` is the landing path. It gates the union of the members once and merges each member pinned with `--match-head-commit`. Under the ruleset the forge also checks each member merge: the required statuses and the resolved threads. The refusal for an unresolved thread holds no comment text, because the land step writes the refusal under the credential of the owner and any account can comment on a pull request. The thread query asks the forge for the author and the link of the first comment only, and the refusal names each thread by line and link. Every other refusal of the merge follows the same rule: it holds no name of a check, no error text, no login, no path and no address that another account wrote. The text goes to the detail of the refusal, which reaches the run record and not the comment. Only the two required contexts of the ruleset keep their names.
 
 A project of an organization can use a merge queue instead. That variant is not built. To get one, the owner moves the repository to an organization. That changes the URLs and the repository access of the token, so it is a decision of the owner.
 
@@ -204,6 +210,10 @@ The step fails closed: no sandbox capability, Windows, a CLI below the minimum v
 A project with `sandbox = "off"` still gets the environment of an agent step described above. It still runs as the user id of the owner, so beehest treats such a project as trusted input only.
 
 A foreign item refuses to start when the project has the sandbox off, or when its `build_host` is not declared `host(..., credentials = "none")`. An item is foreign when another account wrote its issue or its pull request. Only the account that the forge reports as `OWNER` is the owner: a member or a collaborator of the repository is another account. The engine reads who wrote the item at a recorded step named `origin`, before the claim. A refused item takes no claim and starts no agent. The engine checks again at each later `pr_read` and `preflight` of the item of the run, because a pull request can open after the start. A read names the item of the run when its `id` is left out, is the same text, or names the same item in the tracker. Only a `github` tracker keys two spellings as one item: there, in a run of `0412`, the id `412` names issue 412. The `local` and `beads` trackers key an item by its exact text, so `0412` and `412` are two items. Both calls refuse an `id` that is not an item id, such as `#412`, before they read. A read whose tracker cannot answer whether the `id` names the item of the run fails and ends the run. Each of these reads finds the pull request once and reads its author on that same pull request, so the check and the result never name two pull requests. A `pr_read` or a `preflight` of another item reads the pull request of that item and not its author, so it cannot fail on that read. A read that fails counts as foreign. When the tracker is `github`, the engine reads the author of the issue through the GitHub access of the tracker, also when the project has no `forge` key. A project with no `forge` key reads no pull request, and a project whose tracker keeps no GitHub issues and that has no `forge` key reads nothing.
+
+The list reads `item_list`, `pr_list` and `pr_history` and the read `item_read` do not refuse the run, because a queue lists every open pull request and a foreign one is routine. Each row carries `foreign`, true when another account than the owner wrote it. A row with no association counts as foreign, and the `local` and `beads` trackers write only owner items. When a foreign row is listed and the run may not hold foreign text, the `title` of the foreign row is empty. The test is the one of the start: the sandbox is on and the `build_host` is declared `credentials = "none"` and passes its check. `pr_history` also empties the `branch` of a foreign pull request, and a `closing_comment` that another account wrote, judged on the comment and not on the pull request. The rows keep their number, state, login and labels. The GitHub adapters read the association in the list itself, with one paged GraphQL query for each list, because `gh pr list` and `gh issue list` have no such field. The branch of a foreign pull request stays in `pr_list`, because the queue joins a pull request to its item by branch, and the library `queue.star` blanks it in `pulls` unless it is the id of an open item. `item_read` judges the item it reads on the author of its issue, as the start does, and each comment on the association of its own author. It empties the `title` and the `body` of a foreign item, whether the item is the item of the run or its parent, and the `text` of a foreign comment. A comment that the tracker gives no association counts as foreign. The read is a recorded step, so a replay returns the withheld row.
+
+The comments and the pull requests that the engine writes under the credential of the owner read as the owner's words. So the remediation example reads `foreign` of `item_read` once at the start of the lane. For a foreign item, each comment and each pull request that the lane writes holds a fixed sentence from the workflow file and the link `owner/repo#N` of the pull request, and holds no text that an agent wrote: the hold notes, the rejection, the design decision, the approval comment, and the count of the findings that no lane caused. The draft pull request has the title `Work on owner/repo#N` and only the closing line as its body. A foreign item files no issue for its findings. The text that the sentences withhold stays in the run record, and the owner reads it there. The push of the lane is not covered: the commit subject and body that the agent wrote reach the branch under the credential of the owner, and the owner reads the diff before any merge. A run that was open before the file read the judgement has no recorded judgement, so it counts as foreign for the rest of the run.
 
 The key `credentials = "none"` is the statement of the owner that the host holds no forge credential, no `credentials` source and no SSH agent forwarding. The host check runs `ssh -G` with the ssh options of the link of the host, so a `Match` block on the address applies. It refuses any `forwardagent` or `forwardx11` value but `no`, a `gssapidelegatecredentials yes`, any `sendenv` but `LANG` and `LC_*`, a `setenv` with a secret name, and any `proxyjump` or `proxycommand`, because the check cannot see what ssh gives a jump host. Every ssh call to such a host also passes `ForwardAgent=no`, `ClearAllForwardings=yes`, `ForwardX11=no`, `ForwardX11Trusted=no`, `ControlMaster=no`, `ControlPath=none` and `GSSAPIDelegateCredentials=no`, so no call joins a connection opened earlier with the agent. Only the `ssh` and `slurm` providers accept the key. The `skypilot` provider refuses it, because `sky launch` can forward the agent of the owner and copies the cloud credentials of the owner to the cluster, and beehest cannot stop either. The key and the check are described in [hosts](hosts.md#the-host-block).
 
@@ -227,7 +237,7 @@ The review step posts `beehest/review` the same way, with the run id in the desc
 
 A head can weaken the program behind the gate: `make check` and its scripts. The owner is the author of the pull requests and cannot approve them. So a code-owner rule would block every change to those files, and beehest adds no `CODEOWNERS` file.
 
-Instead, the project key `gate_program` lists repository paths. For beehest they are `Makefile`, `scripts/` and `.golangci.yml`. The host gate clones the head, refuses a head that changed a listed path, removes the listed paths and restores them from the base commit, and compares them with the base after the last step. The gate runs the program of the base, so a head that weakens `make check` is gated by the `make check` of the base. See `gate.md`.
+Instead, the project key `gate_program` lists repository paths, and the config adds the files that the gate tools read to a list that is not empty. For beehest, the key lists `scripts/` and `.go-test-coverage.yml`, and the default adds `Makefile`, its shadow files, the `.golangci.` names and the gitleaks files. The host gate clones the head, refuses a head that changed a listed path, removes the listed paths and restores them from the base commit, and compares them with the base after the last step. The gate runs the program of the base, so a head that weakens `make check` is gated by the `make check` of the base. See `gate.md`.
 
 A head whose code needs a new gate program fails the base gate. The owner then lands it by hand. The CI lock stops a head from rewriting the workflow.
 
@@ -252,13 +262,22 @@ beehest keeps the host gate for the candidate and posts its verdict as `beehest/
 
 Retention deletes successful runs after 7 days, so a count that reads run records resets. The ledger holds the counts that must last.
 
-The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it. Only `beehest round close <base>` deletes rows. It has three tables:
+The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it, and no command deletes its rows. It has three tables:
 
 - `rounds`: one row per round with its status, last pass, integration pull request and the version of the build with the version of each step module.
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.
 - `spend`: one row per agent execution, keyed by an execution id that the agent step makes. It holds the tree, run, step, session, item, pull request, call name and cost. A `NULL` cost means unknown.
 
 An agent step inserts its `spend` row with plain SQL when the agent starts, with a `NULL` cost. It sets the cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and any unknown cost fails the check.
+
+### The round record and the round commands
+
+A base has at most one open round: a partial unique index on `rounds (base) WHERE status = 'open'` refuses a second one. The index came with schema version 2 of the ledger, so the build refuses a `ledger.db` of version 1, as v0.1.0-alpha.4 wrote it, and names the file to move away. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
+
+- `beehest round continue <base> [project]` runs the round item as `beehest run round/<base>` does. Without `--workflow`, it refuses a base with no open round, and the error names the base and the command that starts a round. With `--workflow`, it starts the round on that file.
+- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round item with its children, as `beehest cancel` does. Then it cancels each open run of a `running` item by its run id, as `beehest cancel --run <run id>` does, because a run that the spawn joined is no child of the round run. It refuses an open item run that another build started, and the round stays open. Each `running` item then takes the end state of its run: `done`, `failed` or `cancelled`, the words of the run state. A run that ended with a stop is written `done`, though `beehest status` shows it as `stopped`. Each item that is still `running`, with a run that is gone, then becomes `cancelled`, and the round becomes `closed`. The items change first, so a close that stops between the writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
+
+Not held yet: DBOS cancel does not stop a step body that already runs. A close that lands while the spawn step of the round runs lets that step open the next round with `running` items that no live run owns. The chain of passes closes this window: the rounds row records the run of its pass, and a spawn of a run whose round is closed opens no round.
 
 ### The round is a chain of short workflows
 

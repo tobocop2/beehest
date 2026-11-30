@@ -103,7 +103,8 @@ func TestRun_APostThatFailsDefersBeforeTheMergeCall(t *testing.T) {
 	result := w.run(req)
 
 	assert.Equal(t, merge.Transient, result.Reason)
-	assert.Equal(t, "REFUSE: the forge refused the status", last(result))
+	assert.Equal(t, "REFUSE: the commit statuses of #5 could not be posted", last(result))
+	assert.Contains(t, result.Lines, "the forge refused the status", "the error text is in the lines of the run record")
 	assert.Empty(t, w.writes, "no merge call without the statuses")
 }
 

@@ -76,7 +76,7 @@ func finishCalls(t *testing.T, canceled bool) int {
 	t.Helper()
 
 	file := writeFlow(t, "def main(item):\n    pass\n\ndef finish(item):\n    print(\"finish ran\")\n")
-	pinned, err := workflow.Pin(file)
+	pinned, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	sources, err := workflow.Open(file, pinned)

@@ -46,7 +46,7 @@ func TestDryRun_ThePipelineOfTheExamplePrintsEachStepInOrderAndEndsClean(t *test
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryRoundFile, "12", nil, &out, dryPipeline, dryRound)
+	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, dryRound)
 	require.NoError(t, err, out.String())
 
 	text := out.String()
@@ -74,7 +74,7 @@ command(run = ["show", str(a.cost_usd)], name = "show")
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), file, "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out), out.String())
 	assert.NotContains(t, out.String(), "FAILED")
 }
 
@@ -85,7 +85,7 @@ func TestDryRun_ACommandWithASlotClassRunsItsFakeProgram(t *testing.T) {
 
 	file := dryFile(t, bodyFlow(`command(run = ["mutate"], host = "box", slots = "mutation", name = "mutate")`))
 
-	require.NoError(t, DryRun(t.Context(), file, "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out), out.String())
 	assert.Contains(t, out.String(), "command:mutate")
 	assert.NotContains(t, out.String(), "FAILED")
 }
@@ -95,7 +95,7 @@ func TestDryRun_AFailedRunNamesTheErrorWithItsLineAndTheLastStepOnItsOwnLine(t *
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    x = 1 // 0\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    x = 1 // 0\n"), "12", map[string]string{}, &out)
 	require.Error(t, err)
 
 	text := out.String()
@@ -110,7 +110,7 @@ func TestDryRun_TheWritesToAPullRequestAndAnItemAreShownAndChangeNothing(t *test
 	var out bytes.Buffer
 
 	body := "def main(item):\n    pr_comment(text = \"x\", key = \"k\", name = \"c\")\n    pr_open(title = \"t\", base = \"b\", name = \"o\")\n    item_create(title = \"t\", key = \"k\", assignee = \"alice\", name = \"i\")\n"
-	require.NoError(t, DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "pr_comment:c#1")
 	assert.Contains(t, out.String(), "pr_open:o#1")
@@ -123,7 +123,7 @@ func TestDryRun_APushIsShownAndReturnsTheHeadWithNoPush(t *testing.T) {
 	var out bytes.Buffer
 
 	body := "def main(item):\n    pushed = push(branch = \"b\", head = \"abc\", name = \"p\")\n    command(run = [pushed.head], name = \"seen\")\n"
-	require.NoError(t, DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "push:p#1")
 	assert.Contains(t, out.String(), "command:seen#1")
@@ -149,7 +149,7 @@ func TestDryRun_AStepThatTheDryRunDoesNotFakeIsNotRunAndIsNotAnError(t *testing.
 
 			var out bytes.Buffer
 
-			err := DryRun(t.Context(), dryFile(t, "def main(item):\n    "+strings.ReplaceAll(strings.TrimSpace(tc.body), "\n", "\n    ")+"\n"), "12", map[string]string{}, &out)
+			err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    "+strings.ReplaceAll(strings.TrimSpace(tc.body), "\n", "\n    ")+"\n"), "12", map[string]string{}, &out)
 			require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 
 			assert.Contains(t, out.String(), tc.want)
@@ -163,7 +163,7 @@ func TestDryRun_RemovesTheTemporaryFolderAfterAFailedRun(t *testing.T) {
 	temp := t.TempDir()
 	t.Setenv("TMPDIR", temp)
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    fail(\"boom\")\n"), "12", map[string]string{}, &bytes.Buffer{})
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    fail(\"boom\")\n"), "12", map[string]string{}, &bytes.Buffer{})
 	require.Error(t, err)
 
 	left, readErr := os.ReadDir(temp)
@@ -177,7 +177,7 @@ func TestDryRun_RemovesTheTemporaryFolderAfterASuccessfulRun(t *testing.T) {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
 
 	left, readErr := os.ReadDir(temp)
 	require.NoError(t, readErr)
@@ -189,7 +189,7 @@ func TestDryRun_TheCleanupStepsReadARemoteInsteadOfPrintingAGitError(t *testing.
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    fail(\"boom\")\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    fail(\"boom\")\n"), "12", map[string]string{}, &out)
 	require.Error(t, err)
 
 	assert.NotContains(t, out.String(), "could not read the branches of the remote")
@@ -203,7 +203,7 @@ func TestDryRun_ADefaultRunPassesAWorkflowThatStopsAtARedGate(t *testing.T) {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, dryGateAndStop), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, dryGateAndStop), "12", map[string]string{}, &out), out.String())
 }
 
 func TestDryRun_ARedGateRunEndsAWorkflowThatStopsAtARedGateWithAnError(t *testing.T) {
@@ -211,7 +211,7 @@ func TestDryRun_ARedGateRunEndsAWorkflowThatStopsAtARedGateWithAnError(t *testin
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, dryGateAndStop), "12", map[string]string{}, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}]}`)))
+	err := DryRun(t.Context(), flowModules(), dryFile(t, dryGateAndStop), "12", map[string]string{}, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}]}`)))
 
 	require.Error(t, err)
 	assert.Contains(t, out.String(), "the gate is red")
@@ -224,7 +224,7 @@ func TestDryRun_TheFirstGateIsRedAndTheRunWalksAFixRoundBeforeTheGatePasses(t *t
 
 	const text = "def main(item):\n    g = gate(name = \"check\")\n    if not g.passed:\n        agent(name = \"fix\", prompt = \"p.md\", model = \"sonnet\")\n        gate(name = \"check\")\n"
 
-	require.NoError(t, DryRun(t.Context(), dryFileWithPrompt(t, text), "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}, {"passed": true}], "agent:fix": {}}`))), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFileWithPrompt(t, text), "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:check": [{"passed": false}, {"passed": true}], "agent:fix": {}}`))), out.String())
 
 	got := out.String()
 	fix := strings.Index(got, "agent:fix")
@@ -341,7 +341,7 @@ func remediationStepNames(t *testing.T, options ...DryOption) []string {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryRoundFile, "12", nil, &out, append([]DryOption{dryPipeline, dryRound}, options...)...), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, append([]DryOption{dryPipeline, dryRound}, options...)...), out.String())
 
 	var names []string
 
@@ -361,7 +361,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "login#1",
+		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -385,7 +385,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "login#1",
+		"origin", "claim", "item", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -425,7 +425,7 @@ func TestDryRun_ARefuseInTheFilePrintsTheErrorAndReturnsIt(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    fail(\"REFUSE: not today\")\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    fail(\"REFUSE: not today\")\n"), "12", map[string]string{}, &out)
 	require.ErrorContains(t, err, "REFUSE: not today")
 	assert.Contains(t, out.String(), "error: ")
 	assert.Contains(t, out.String(), "REFUSE: not today")
@@ -436,8 +436,8 @@ func TestDryRun_RefusesAMissingFileAndASyntaxError(t *testing.T) {
 
 	var out bytes.Buffer
 
-	require.Error(t, DryRun(t.Context(), filepath.Join(t.TempDir(), "none.star"), "12", map[string]string{}, &out))
-	require.Error(t, DryRun(t.Context(), dryFile(t, "def main(:\n"), "12", map[string]string{}, &out))
+	require.Error(t, DryRun(t.Context(), flowModules(), filepath.Join(t.TempDir(), "none.star"), "12", map[string]string{}, &out))
+	require.Error(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(:\n"), "12", map[string]string{}, &out))
 }
 
 func TestDryRun_RefusesAStoppedContext(t *testing.T) {
@@ -446,13 +446,13 @@ func TestDryRun_RefusesAStoppedContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	require.Error(t, DryRun(ctx, dryFile(t, defaultFlow), "12", map[string]string{}, &bytes.Buffer{}))
+	require.Error(t, DryRun(ctx, flowModules(), dryFile(t, defaultFlow), "12", map[string]string{}, &bytes.Buffer{}))
 }
 
 func TestDryRun_RefusesAnEnvironmentThatSetsDBOSVariables(t *testing.T) {
 	t.Parallel()
 
-	require.Error(t, DryRun(t.Context(), dryFile(t, defaultFlow), "12", map[string]string{"DBOS__APPVERSION": "x"}, &bytes.Buffer{}))
+	require.Error(t, DryRun(t.Context(), flowModules(), dryFile(t, defaultFlow), "12", map[string]string{"DBOS__APPVERSION": "x"}, &bytes.Buffer{}))
 }
 
 func TestDryRun_ARunThatEndsAtAStepItDoesNotFakeNamesTheStepOnTheLastLine(t *testing.T) {
@@ -460,7 +460,7 @@ func TestDryRun_ARunThatEndsAtAStepItDoesNotFakeNamesTheStepOnTheLastLine(t *tes
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    host_teardown(name = \"stop\")\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    host_teardown(name = \"stop\")\n"), "12", map[string]string{}, &out)
 	require.ErrorIs(t, err, ErrDryRunEndedEarly)
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -472,7 +472,7 @@ func TestDryRun_AFullRunDoesNotReturnTheEndedEarlyError(t *testing.T) {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
 	assert.NotContains(t, out.String(), "ended early")
 }
 
@@ -513,7 +513,7 @@ func TestDryRun_TheUsersGitConfigDoesNotRunInTheDryRepository(t *testing.T) {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
 }
 
 func TestDryRun_TheTemplateDirOfTheEnvironmentCopiesNothingIntoTheDryRepository(t *testing.T) {
@@ -525,7 +525,7 @@ func TestDryRun_TheTemplateDirOfTheEnvironmentCopiesNothingIntoTheDryRepository(
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
 }
 
 func TestDryDeps_NowIsTheFixedClockOfADryRun(t *testing.T) {
@@ -544,8 +544,8 @@ func TestDryRun_NowPrintsTheSameTextInTwoRuns(t *testing.T) {
 
 	var first, second bytes.Buffer
 
-	require.Error(t, DryRun(t.Context(), file, "12", map[string]string{}, &first))
-	require.Error(t, DryRun(t.Context(), file, "12", map[string]string{}, &second))
+	require.Error(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &first))
+	require.Error(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &second))
 	assert.Contains(t, first.String(), "AT 2030-01-02T03:04:05Z")
 	assert.Equal(t, first.String(), second.String())
 }
@@ -632,7 +632,7 @@ func TestDryGate_ASubmitWithABasePointsTheRemoteBranchOfTheBaseAtTheParentOfTheH
 func TestDryRun_FailsWhenTheTemporaryFolderCannotBeMade(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "none"))
 
-	require.Error(t, DryRun(t.Context(), dryFile(t, defaultFlow), "12", map[string]string{}, &bytes.Buffer{}))
+	require.Error(t, DryRun(t.Context(), flowModules(), dryFile(t, defaultFlow), "12", map[string]string{}, &bytes.Buffer{}))
 }
 
 func TestDryAgents_FailsWhenTheReviewFileCannotBeWritten(t *testing.T) {
@@ -672,6 +672,19 @@ func TestDryAgents_TheUncausedOutputIsAnEmptyList(t *testing.T) {
 	assert.JSONEq(t, `{"report":"0","uncaused":"[]"}`, string(raw), "the text 0 is no JSON list, so a dry run would refuse in the filing of the workflow")
 }
 
+func TestDryAgents_TheHoldOutputIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "out.json")
+
+	_, err := dryAgents{}.Run(t.Context(), AgentRequest{OutputFile: file, Outputs: []string{"report", "hold"}})
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(file) //nolint:gosec // the test names its own output file
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"report":"0","hold":""}`, string(raw), "the text 0 is a note, so a dry run would hold every item and refuse the note")
+}
+
 func TestDryAgents_TheOutputsOfTheReviewLedgerAreEmptyLists(t *testing.T) {
 	t.Parallel()
 
@@ -705,7 +718,7 @@ func TestDryRun_AReviewPromptWithNoWriteInstructionStillGetsItsVerdict(t *testin
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), flow, "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), flow, "12", map[string]string{}, &out), out.String())
 }
 
 func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
@@ -722,7 +735,7 @@ func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
 
 			var out bytes.Buffer
 
-			require.NoError(t, DryRun(t.Context(), filepath.Join("..", "..", "examples", name, "workflow.star"), "12", env, &out), out.String())
+			require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", name, "workflow.star"), "12", env, &out), out.String())
 		})
 	}
 }
@@ -734,7 +747,7 @@ func TestDryRun_ARoundRunsWithNoEnvironmentVariables(t *testing.T) {
 
 	// The round reads every setting from the project vars, so the run has no environment at all. It ends early at the read of the queue, which the dry run does not fake.
 	// The queue audit judges the rows of that read, so it comes after it and the dry run does not reach it.
-	err := DryRun(t.Context(), dryRoundFile, "round/integration", nil, &out, dryRound)
+	err := DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound)
 
 	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 	assert.Contains(t, out.String(), "host_up:round-host#1")
@@ -751,7 +764,7 @@ func TestDryRun_TheSwarmExampleFilesItsBacklogAndChecksTheStopFileThenEndsEarlyA
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out)
+	err := DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out)
 	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 
 	assert.Contains(t, out.String(), "item_create:create-1")
@@ -764,7 +777,7 @@ func TestDryRun_TheQueueExampleEndsEarlyAtTheReadOfTheOpenWork(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out)
+	err := DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out)
 	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 }
 
@@ -852,7 +865,7 @@ func reviewStepNames(t *testing.T, options ...DryOption) []string {
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFileWithPrompt(t, flow), "12", nil, &out, options...), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFileWithPrompt(t, flow), "12", nil, &out, options...), out.String())
 
 	var names []string
 
@@ -892,7 +905,7 @@ func TestDryRun_AProjectWithNoReviewSkillInItsVarsReportsNoSkillAndTheExampleRef
 		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}})
 
-	err := DryRun(t.Context(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars))
+	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars))
 
 	require.ErrorContains(t, err, "vars.review_skill")
 }
@@ -905,7 +918,7 @@ func TestDryRun_ASkillThatTheProjectNamesIsOneOfTheSkillsThatTheFakeAgentReports
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), file, "12", map[string]string{}, &out, WithVars(map[string]any{"review_skill": "lint-pass"})), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out, WithVars(map[string]any{"review_skill": "lint-pass"})), out.String())
 	assert.NotContains(t, out.String(), "REFUSE")
 }
 
@@ -920,7 +933,7 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 		"steps": map[string]any{"implement": map[string]any{"runner": "oc"}},
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill})
 
-	err := DryRun(t.Context(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars), WithRunnerSkillLoads(map[string]bool{"oc": false}))
+	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars), WithRunnerSkillLoads(map[string]bool{"oc": false}))
 
 	require.ErrorContains(t, err, "runner oc of step implement has no line that loads a skill before the first turn", out.String())
 	assert.NotContains(t, out.String(), "agent:", "no agent step ran")

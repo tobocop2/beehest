@@ -45,7 +45,7 @@ func TestDryRun_TheFakeAgentReportsTheSkillOfEachSpellingOfTheCheck(t *testing.T
 
 			var out bytes.Buffer
 
-			require.NoError(t, DryRun(t.Context(), dryAgentFlow(t, c.defs, c.check), "12", map[string]string{}, &out), out.String())
+			require.NoError(t, DryRun(t.Context(), flowModules(), dryAgentFlow(t, c.defs, c.check), "12", map[string]string{}, &out), out.String())
 			assert.NotContains(t, out.String(), "REFUSE")
 		})
 	}
@@ -68,7 +68,7 @@ func TestDryRun_AForbidCheckOfASkillPassesTheDryRun(t *testing.T) {
 
 			var out bytes.Buffer
 
-			require.NoError(t, DryRun(t.Context(), dryAgentFlow(t, "", check), "12", map[string]string{}, &out), out.String())
+			require.NoError(t, DryRun(t.Context(), flowModules(), dryAgentFlow(t, "", check), "12", map[string]string{}, &out), out.String())
 			assert.NotContains(t, out.String(), "REFUSE")
 		})
 	}
@@ -81,6 +81,6 @@ func TestDryRun_ACheckThroughAHelperThatTakesTheNameAsAnArgumentStopsTheRun(t *t
 
 	file := dryAgentFlow(t, "def need(r, name):\n    if name not in r.skills:\n        "+skillRefusal+"\n", "need(r, \"x\")\n")
 
-	require.Error(t, DryRun(t.Context(), file, "12", map[string]string{}, &out))
+	require.Error(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out))
 	assert.Contains(t, out.String(), "REFUSE: no skill x")
 }

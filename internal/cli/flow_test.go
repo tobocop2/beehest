@@ -180,6 +180,9 @@ type fakeSteering struct {
 	joinBlock bool
 	// closeErr is what Close returns.
 	closeErr error
+	// round and roundErr are what OpenRound and CloseRound return.
+	round    int
+	roundErr error
 	// followed are the entries that Follow emits, and followErr is what it returns.
 	followed  []flow.FollowedEntry
 	followErr error
@@ -358,6 +361,18 @@ func (s *fakeSteering) CancelRun(runID string) error {
 	return s.err
 }
 
+func (s *fakeSteering) OpenRound(_ context.Context, base string) (int, error) {
+	s.calls = append(s.calls, "open-round "+base)
+
+	return s.round, s.roundErr
+}
+
+func (s *fakeSteering) CloseRound(_ context.Context, base string) (int, error) {
+	s.calls = append(s.calls, "close-round "+base)
+
+	return s.round, s.roundErr
+}
+
 func (s *fakeSteering) SetGatePriority(item, level string) error {
 	s.calls = append(s.calls, "gate-priority "+item+" "+level)
 
@@ -397,6 +412,8 @@ type flowRig struct {
 	// file is a valid workflow file. execute adds it to beehest run as --workflow when useFile is set and the arguments name none.
 	file    string
 	useFile bool
+	// cards adds the tracker "cards", which has no parent link, to the registry of the build.
+	cards bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -456,7 +473,12 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 		args = append(args, "--workflow", rig.file)
 	}
 
-	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+	registered := registry()
+	if rig.cards {
+		registered = cardsRegistry()
+	}
+
+	code := cli.Execute(ctx, append(args, "--config", rig.dir), cli.BuildInfo{Modules: modules(), Registry: registered, Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -744,6 +766,7 @@ func TestStatus_ShowsEachRunWithItsQuestionOrItsVersion(t *testing.T) {
 		{ID: "item-7-r1", State: "running", Version: "v1", Stranded: true, OlderSteps: true},
 		{ID: "item-8-r1", State: "done", Closed: "the pull request was closed"},
 		{ID: "item-9-r1", State: "running", Others: []string{"ann: 3,\n4", "bob: 7"}},
+		{ID: "item-10-r1", State: "failed", Kept: "/state/kept/p/round_2Fx/1"},
 	}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status")
@@ -756,7 +779,8 @@ func TestStatus_ShowsEachRunWithItsQuestionOrItsVersion(t *testing.T) {
 		"item-6-r1\tstopped\tstopped at check rc 2: refused\n"+
 		"item-7-r1\trunning\tstranded: made by an older step format. Start the beehest build that made it to finish it\n"+
 		"item-8-r1\tdone\tended: the pull request was closed\n"+
-		"item-9-r1\trunning\tother orchestrators: ann: 3, 4; bob: 7\n\nno engine runs\n", stdout)
+		"item-9-r1\trunning\tother orchestrators: ann: 3, 4; bob: 7\n"+
+		"item-10-r1\tfailed\tkept worktree: /state/kept/p/round_2Fx/1\n\nno engine runs\n", stdout)
 	assert.True(t, rig.steering.closeOK)
 }
 
@@ -1105,7 +1129,7 @@ func TestFlowCommands_FailWhenThereIsNoConfigFolderToFind(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(t.Context(), []string{"status"}, cli.BuildInfo{Registry: registry(), Version: "x", Flow: newRig(t).factory()}, map[string]string{}, &stdout, &stderr)
+	code := cli.Execute(t.Context(), []string{"status"}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x", Flow: newRig(t).factory()}, map[string]string{}, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "cannot find the home folder")
@@ -1159,4 +1183,17 @@ func TestCancel_RunStopsTheOneRunByItsIdAndRefusesAnItemBesideIt(t *testing.T) {
 	assert.NotEqual(t, 0, code)
 	assert.Contains(t, stderr, "give a run id with --run and no item")
 	assert.Empty(t, rig.steering.calls)
+}
+
+func TestRun_RefusesABinaryWithNoStepModulesBeforeItChecksTheFile(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(t.Context(), []string{"run", "12", "--workflow", rig.file, "--config", rig.dir}, cli.BuildInfo{Registry: registry(), Version: "v9", Flow: rig.factory()}, rig.env, &stdout, &stderr)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
 }

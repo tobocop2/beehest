@@ -270,7 +270,8 @@ func TestScript_C19_WhenTheSecondMoveFailsTheFirstChildStaysMovedAndTheMergeDoes
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, []string{"SetBase 7 main", "SetBase 8 main"}, w.writes, "no merge call")
 	assert.Contains(t, result.Lines, "retargeted #7 onto main before the merge of #5")
-	assert.Equal(t, "REFUSE: cannot move #8 onto main: SetBase 8: down. Moved: #7. Not moved: #8. #5 is not merged. Move #8 by hand, then run the merge again.", last(result))
+	assert.Equal(t, "REFUSE: cannot move #8 onto main. Moved: #7. Not moved: #8. #5 is not merged. Move #8 by hand, then run the merge again.", last(result))
+	assert.Contains(t, result.Lines, "SetBase 8: down", "the error text is in the lines of the run record")
 }
 
 func TestScript_C19_ARefusalOfAnyLaterGuardMovesNoChild(t *testing.T) {

@@ -135,7 +135,7 @@ def main(item):
                 inputs = {"item": item},
             )
             if review.verdict == "approve":
-                command(name = "push", run = ["git", "push", "origin", "HEAD:refs/heads/" + item.id])
+                push(name = "push", branch = item.id, head = check.head, expect = "")   # the engine pushes; no agent holds a credential
                 return
             findings = review.text
         else:

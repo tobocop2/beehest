@@ -188,7 +188,7 @@ func TestDryRun_AnEarlierReadsCallFindsNoEarlierRead(t *testing.T) {
 	var out bytes.Buffer
 
 	body := "def main(item):\n    r = earlier_reads(kind = \"pr_closing\", name = \"scope\", own_run = True)\n    if r.reads != []:\n        fail(\"WRONG READ: %r\" % r.reads)\n"
-	require.NoError(t, DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "earlier_reads:scope#1")
 }

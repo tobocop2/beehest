@@ -274,18 +274,19 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 
 **The cap of an item tree: `agents.max_tree_budget_usd`** (or `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD`). It caps the sum for the root run and every run it spawns.
 
-- The sum is read from the step records of the root run and of each run below it, so a restart keeps it.
+- The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
+- An execution that started and has not ended has a row with no cost, and an unknown cost fails the check as it does for the run cap.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
 - The rule and the wait are the same as for the run cap. Both caps apply when both are set.
 
 **The cap of a week: `agents.max_week_budget_usd`** (or `BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD`). It caps the sum for all items of the store in the last seven days.
 
-- The sum reads the step records of the item runs of the store that finished in the last seven days, and of every item run that has not finished. It reads no run that finished before the window, so the cost of a check does not grow with the history of the store.
-- A cost counts when its agent step ended at or after the time of the check minus seven days. A step that ended exactly seven days ago counts. A step that runs has no recorded cost yet and adds 0 until it ends.
-- A cost with no time, such as the cost of a failed run whose call has no step record, counts. The cap errs toward stopping.
+- The sum reads the `spend` rows of the ledger. No run record is read, so the cost of a check does not grow with the history of the runs.
+- A cost counts when its agent execution started at or after the time of the check minus seven days. An execution that started exactly seven days ago counts.
+- An execution that has not ended has a row with no cost. An unknown cost fails the check.
 - The rule and the wait are the same as for the run cap. The stop has the scope `week`. All set caps apply.
 - A cost is recorded when its step ends, and nothing reserves it before. Two agent steps that start at the same time both read the same sum, so both can start under the cap. The overshoot is at most the cost of the steps that run at once.
-- A finished run that `agents.retention_days` deleted is not in the sum, so beehest refuses a config with a week cap and a `retention_days` from 1 to 6. Set `retention_days` to 7 or more, or to 0.
+- The retention of the runs (`agents.retention_days`) never changes the sum, because the ledger is a separate file.
 - The sum covers beehest recorded costs only. The usage windows of a subscription are not read.
 
 **The stop in the status.** `beehest status <run id> --json` shows `cap_stop` with `scope` (`run`, `tree` or `week`), `cap_usd`, `spent_usd` and `note` on the run, and on the line of the held agent step, while the run reads `running`. The stop goes away when a phase of the step finds no stop at its look, before its agent ends.
@@ -399,7 +400,7 @@ The argument `guard` of `review_fix` is a dict of `base`, `hold`, `own` and `own
 
 #### Fix caps across runs: `earlier_calls`
 
-The builtin `earlier_calls(call = "<name>")` returns `count`: the number of `agent` calls with that `name` in the other runs of the item. It is a recorded step, so a replay keeps the count of the first start.
+The builtin `earlier_calls(call = "<name>")` returns `count`: the number of `agent` calls with that `name` that the item started before this run. It reads the `spend` rows of the ledger, so it counts the calls of runs that the retention deleted. A new try of a call and the rerun after a provider limit are part of the same call. It is a recorded step, so a replay keeps the count of the first start.
 
 A candidate counts as spent when its first agent starts: its first scoped fix `fix-scoped-1`, or `scoped-review-implement` when no findings were due. Each candidate makes one of these two calls once. The library function `candidates_spent()` adds up both calls in the other runs of the item, and the example loads it. The first candidate reviews the implementer, so `fix_rounds` fix rounds need one candidate more. The example passes:
 
@@ -452,7 +453,9 @@ The argument `fix_outputs` of `review_fix` (default: an empty list) names more o
 
 The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report`.
 
-A caller that passes neither argument gets no extra output and no extra step.
+The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
+
+A caller that passes none of these arguments gets no extra output and no extra step.
 
 #### Violations of the lane runs
 
@@ -807,7 +810,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 
@@ -1015,7 +1018,7 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 - The fork takes a fresh claim on the item and saves its token under the new run id, as a resume does. A source run that has no recorded claim before the chosen step takes none: the new run claims by itself. A fork that fails gives the claim back.
 - A fork refuses a run of another build, a pass run, a child run, and an item that has an open run: run `beehest cancel <item>` first. It reads the runs under `probe.lock` and through the one store view, so a move in flight ends first.
 - The call that `--from` names can be a finished call or the call that the run failed in, as `beehest status` shows them. A run that failed before it recorded a step of the call has no such call to name.
-- The worktree starts at the head that the copied steps recorded: the head after the last agent call before the step, else the commit that the worktree of a round item was made at, else the head that the first agent call found. A round item gets a detached worktree at that commit. Any other item gets the branch `<item>-r<k+1>` cut at that commit, so the branch of the old run keeps its commits. A fork refuses, and names the commit, when the clone does not hold it. It also refuses a worktree with changes, and a round worktree that holds commits that no remote branch holds and the head does not hold. Nothing is stored or claimed then.
+- The worktree starts at the head that the copied steps recorded: the head after the last agent call before the step, else the commit that the worktree of a round item was made at, else the head that the first agent call found. A round item gets a detached worktree at that commit. Any other item gets the branch `<item>-r<k+1>` cut at that commit, so the branch of the old run keeps its commits. A fork refuses, and names the commit, when the clone does not hold it. It also refuses a tracker worktree with changes. Nothing is stored or claimed then. A round worktree with changes, or with commits that no remote branch holds and the head does not hold, moves to the kept folder as at a fresh run (see [workflow-files.md](workflow-files.md)), and the fork starts in a clean worktree at the head.
 - A fork never pushes to a branch of an earlier run. A `push` step in the new run refuses a branch that the source run, or a run before it, pushed to. Name the branch in a var and pass the new name with `--vars`. The engine reads the branches from the `push` records. A push with `expect` guards only against a branch that moved between its read and its push.
 - A fork stores the keys `fork:<new run id>` and `fork-pushed:<new run id>` on the row of the source run. A fork that fails removes them. Setting an attribute moves `updated_at` of the old row. Its status, output and `completed_at` stay as they were.
 - The overlay reaches the run that the fork made and no run that this run spawns. A spawn child reads its own recorded facts.

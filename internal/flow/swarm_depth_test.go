@@ -263,7 +263,7 @@ func TestNestedSpawn_ADryRunWithASpawnDepthOfOneRefusesTheRunAtDepthTwo(t *testi
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, chainFlow("l2")), "12", map[string]string{}, &out, WithSpawnDepth(1))
+	err := DryRun(t.Context(), flowModules(), dryFile(t, chainFlow("l2")), "12", map[string]string{}, &out, WithSpawnDepth(1))
 
 	require.ErrorContains(t, err, "item 23 would run at depth 2, and the project has a cap of 1.")
 }
@@ -421,7 +421,7 @@ func TestNestedSpawn_AnEngineThatStartsWithALowerCapReplaysTheSpawnOfARunAtDepth
 func queueOldRoot(t *testing.T, client *Client) {
 	t.Helper()
 
-	in, err := pinnedInput(testItem, testProject, writeFlow(t, chainFlow("l2")), modeOff())
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, writeFlow(t, chainFlow("l2")), modeOff())
 	require.NoError(t, err)
 
 	_, err = dbos.Enqueue[ItemResult](client.flow, itemsQueueName, itemName, in, dbos.WithEnqueueWorkflowID(runID(testItem, 1)), dbos.WithEnqueueApplicationVersion(client.version))

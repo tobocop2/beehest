@@ -33,25 +33,27 @@ func (e *Engine) origin(ctx dbos.Context, in ItemInput) error {
 // readOrigin reads who wrote the item: its issue, which the reader finds when the tracker keeps its items as issues on the forge, and, for a project
 // with a forge, the pull request that the one read of its facts finds. A build with no reader reads nothing for a project with no forge.
 func (e *Engine) readOrigin(ctx context.Context, in ItemInput) (model.Origin, error) {
-	forged := e.facts(in.Project).Forge != ""
-
-	reader := e.deps.Preflight
-	if reader == nil {
-		if forged {
-			return model.Origin{}, errNoPreflight
-		}
-
-		return model.Origin{}, nil
-	}
-
-	issue, err := reader.IssueAuthor(ctx, in.Project, in.Item)
-	if err != nil || !forged {
+	issue, err := e.issueAuthor(ctx, in.Project, in.Item)
+	if err != nil || e.facts(in.Project).Forge == "" {
 		return model.Origin{Issue: issue}, err
 	}
 
-	facts, err := reader.ReadPull(ctx, in.Project, in.Item, true)
+	facts, err := e.deps.Preflight.ReadPull(ctx, in.Project, in.Item, true)
 
 	return model.Origin{Issue: issue, Pull: facts.Authored()}, err
+}
+
+// issueAuthor reads who wrote the issue of the item. A build with no reader reads nothing for a project with no forge, and fails for a project with one.
+func (e *Engine) issueAuthor(ctx context.Context, project, item string) (model.Authored, error) {
+	if e.deps.Preflight != nil {
+		return e.deps.Preflight.IssueAuthor(ctx, project, item)
+	}
+
+	if e.facts(project).Forge != "" {
+		return model.Authored{}, errNoPreflight
+	}
+
+	return model.Authored{}, nil
 }
 
 // admit refuses the item of the run when another account wrote its issue or its pull request, or when the read failed, unless the run
@@ -135,4 +137,15 @@ func (s *script) admitOwn(ctx context.Context, own bool, pull model.Authored) er
 	}
 
 	return s.e.admit(ctx, s.in, readRefused, model.Origin{Pull: pull}, nil)
+}
+
+// withholdForeign says whether a list read withholds the text of its foreign rows: at least one row is foreign, and the run may not hold foreign text.
+func (e *Engine) withholdForeign(ctx context.Context, in ItemInput, foreign bool) bool {
+	if !foreign {
+		return false
+	}
+
+	_, allowed := e.mayHoldForeign(ctx, in)
+
+	return !allowed
 }

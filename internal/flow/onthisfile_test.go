@@ -55,7 +55,7 @@ func TestClient_ResumeOnThisFileSetsThePinOfTheFileAsItIsNowAndReopensTheRun(t *
 	client := h.client(t, testVersion)
 	require.NoError(t, client.ResumeOnThisFile(testItem))
 
-	want, err := workflow.Pin(file)
+	want, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	pin, found := pinAttributeOf(t, client, testRun)
@@ -65,7 +65,7 @@ func TestClient_ResumeOnThisFileSetsThePinOfTheFileAsItIsNowAndReopensTheRun(t *
 	last, err := client.newest(testItem)
 	require.NoError(t, err)
 	assert.False(t, last.terminal(), "the run is open again: %s", last.Status.Status)
-	require.NoError(t, requirePinned(testItem, last), "the pin check of a move reads the pin that the adoption wrote")
+	require.NoError(t, requirePinned(moduleChecker(t), testItem, last), "the pin check of a move reads the pin that the adoption wrote")
 }
 
 func TestClient_ResumeOnThisFileOfACanceledRunAdoptsTheFile(t *testing.T) {
@@ -391,7 +391,7 @@ func TestClient_ResumeOnThisBuildAndFileMovesTheRunOfAnotherBuildOntoThisFile(t 
 	pin, found := pinAttributeOf(t, other, testRun)
 	require.True(t, found)
 
-	want, err := workflow.Pin(filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName))
+	want, err := moduleChecker(t).Pin(filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName))
 	require.NoError(t, err)
 	assert.Equal(t, want, pin, "the pin is the file as it is on disk now")
 }
@@ -407,7 +407,7 @@ func TestClient_ResumeRunWithTheFileFlagAdoptsTheFileAndReturnsTheIdOfTheRun(t *
 	id, err := client.ResumeRun(testItem, false, true)
 	require.NoError(t, err)
 
-	want, err := workflow.Pin(file)
+	want, err := moduleChecker(t).Pin(file)
 	require.NoError(t, err)
 
 	pin, found := pinAttributeOf(t, client, testRun)
@@ -433,7 +433,7 @@ func TestClient_ResumeRunWithBothFlagsMovesTheRunOntoThisBuildAndFileAndReturnsI
 	pin, found := pinAttributeOf(t, other, testRun)
 	require.True(t, found)
 
-	want, err := workflow.Pin(filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName))
+	want, err := moduleChecker(t).Pin(filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName))
 	require.NoError(t, err)
 	assert.Equal(t, want, pin, "the pin is the file as it is on disk now")
 	assert.Equal(t, testRun, id)

@@ -15,7 +15,9 @@ import (
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/credential"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
@@ -25,10 +27,13 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
+	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
+	"github.com/tobocop2/beehest/internal/store/trello"
 )
 
 // adapters is the one place that maps an adapter name to its registration: its constructor, the project keys and programs it needs, and its doctor checks.
@@ -91,10 +96,23 @@ type claimsAdapter struct {
 	check func(project model.Project) error
 }
 
-// forgeAdapter is the registration of a forge: the constructor.
+// forgeAdapter is the registration of a forge: the constructor and the CI files that a merge guards.
 type forgeAdapter struct {
 	registration
 	build func(model.Project) (forge.Forge, error)
+	ci    ciPolicy
+}
+
+// ciPolicy is what a forge says about its CI files: the paths that need a token that can change CI (a folder ends in a slash), and the command that gives the token that right.
+// An empty fix means the forge has no such command.
+type ciPolicy struct {
+	paths []string
+	fix   string
+}
+
+// ciOf returns the CI policy of the forge. A forge with no entry has none.
+func (a adapters) ciOf(name model.ForgeName) ciPolicy {
+	return a.forges[name].ci
 }
 
 // agentAdapter is the registration of an agent: its constructor and its doctor fix texts. The usage read is a method of the adapter that build returns.
@@ -190,11 +208,9 @@ func newAdapters(bd proc.Runner, state func() (string, error), env map[string]st
 	roles := &writers{}
 
 	table := adapters{
-		trackers: trackerEntries(bd, state, roles),
+		trackers: trackerEntries(bd, state, roles, env),
 		claims:   claimsEntries(bd, state),
-		forges: map[model.ForgeName]forgeAdapter{
-			forgegithub.Name: {registration: githubRegistration(forgegithub.Tool), build: func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) }},
-		},
+		forges:   forgeEntries(roles),
 		agents:   agentEntries(env),
 		bd:       bd,
 		state:    state,
@@ -211,15 +227,71 @@ func newAdapters(bd proc.Runner, state func() (string, error), env map[string]st
 	return table
 }
 
-// trackerEntries returns the tracker entries.
-func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers) map[model.TrackerName]trackerAdapter {
+// forgeEntries returns the forge entries, each with the CI files of its forge and the command that gives a token the right to change them.
+func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
+	instance := forgejoEntry(roles)
+
+	return map[model.ForgeName]forgeAdapter{
+		forgegithub.Name: {
+			registration: githubRegistration(forgegithub.Tool),
+			build:        func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) },
+			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix},
+		},
+		forgejo.Name:      instance,
+		forgejo.GiteaName: instance,
+	}
+}
+
+// forgejoEntry is the entry that the names forgejo and gitea share: one adapter for both.
+func forgejoEntry(roles *writers) forgeAdapter {
+	return forgeAdapter{
+		registration: registration{Entry: config.Entry{Keys: []string{repoKey}, Block: blockOf(forgejo.Block())}},
+		build: func(project model.Project) (forge.Forge, error) {
+			built, err := newForgejoForge(roles, project)
+			if err != nil {
+				return nil, err
+			}
+
+			return built, nil
+		},
+		ci: ciPolicy{paths: forgejo.WorkflowDirs()},
+	}
+}
+
+// trackerEntries returns the tracker entries. env is the environment of the caller, which the Trello tracker passes to the loader of its credential files.
+func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string) map[model.TrackerName]trackerAdapter {
 	return map[model.TrackerName]trackerAdapter{
-		local.Tracker: localTracker(state),
-		beads.Tracker: {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
+		local.Tracker:  localTracker(state),
+		trello.Tracker: trelloTracker(env),
+		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			return newIssues(roles, project)
 		}},
+		jira.Tracker: jiraTracker(roles),
 	}
+}
+
+// trelloTracker is the entry of the Trello tracker. It keeps its items on Trello and not on disk, a card has no parent link, and a check builds it, so the files of its key and token are read.
+func trelloTracker(env map[string]string) trackerAdapter {
+	return trackerAdapter{
+		registration: registration{Entry: config.Entry{Block: blockOf(trello.Block()), NoParents: true}},
+		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
+			return newTrello(ctx, env, project)
+		},
+	}
+}
+
+func newTrello(ctx context.Context, env map[string]string, project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
+	load := func(file string) (string, error) {
+		return credential.Load(ctx, model.Credential{File: file}, env)
+	}
+
+	tracker, err := trello.New(project.Blocks[trello.BlockName], load, trello.Options{})
+	if err != nil {
+		return nil, err
+	}
+
+	return tracker, nil
 }
 
 // localTracker is the entry of the local tracker: it builds and lists over local.db, and a check opens no file.
@@ -452,6 +524,25 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 	}
 
 	return gh, nil
+}
+
+// newForgejoForge builds the forge of a project on a Forgejo or Gitea instance. The instance has no program that holds a login, so the project must declare a writer credential, and its token is the one credential of every call.
+func newForgejoForge(roles *writers, project model.Project) (*forgejo.Forge, error) {
+	if !project.HasWriter() {
+		return nil, fmt.Errorf("project %s: the %s forge needs a writer credential, because the instance has no login that the owner could read. Declare credentials for the writer role", project.Name, project.Forge)
+	}
+
+	role, found := roles.of(project.Name)
+	if !found {
+		return nil, fmt.Errorf("project %s: %w", project.Name, reach.ErrNotLoaded)
+	}
+
+	built, err := forgejo.FromBlock(project.Blocks[forgejo.BlockName], project.Repo, role.token)
+	if err != nil {
+		return nil, fmt.Errorf("project %s: %w", project.Name, err)
+	}
+
+	return built, nil
 }
 
 // tracker builds the tracker the project names.
@@ -706,6 +797,10 @@ func (a adapters) checkClaims(project model.Project) error {
 // A local tracker and a local claim store open no file here. A project that names beads needs a bd that has leases and the guards of bd update, so check also refuses an older bd.
 // A project that names no beads never calls bd. `beehest check config` calls check for each project.
 func (a adapters) check(ctx context.Context, project model.Project) error {
+	if err := tracksThroughForge(project); err != nil {
+		return err
+	}
+
 	if err := a.checkTrackerAndForge(ctx, project); err != nil {
 		return err
 	}
@@ -721,6 +816,15 @@ func (a adapters) check(ctx context.Context, project model.Project) error {
 	}
 
 	return a.checkTools(ctx, project)
+}
+
+// tracksThroughForge refuses a project whose GitHub tracker sits beside a forge of another kind: the tracker reads who wrote an issue through the GitHub forge.
+func tracksThroughForge(project model.Project) error {
+	if project.Tracker != storegithub.Tracker || project.Forge == "" || project.Forge == forgegithub.Name {
+		return nil
+	}
+
+	return fmt.Errorf("project %s: the github tracker reads issues through the github forge, so forge = %q cannot go with it. Use another tracker, or forge = %q", project.Name, project.Forge, forgegithub.Name)
 }
 
 // checkTools runs the version check of each tool that the project needs, in the order of project.Tools. A tool with no version check passes.

@@ -252,6 +252,14 @@ func (m memForge) PRList(context.Context, int, ...string) ([]model.PullRequest, 
 	return []model.PullRequest{{Number: forgetest.Seven}}, m.fail()
 }
 
+func (m memForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
+	return []model.PullRequest{{Number: forgetest.Seven}}, m.fail()
+}
+
+func (m memForge) SearchPulls(context.Context, string) ([]model.PullRequest, error) {
+	return []model.PullRequest{{Number: forgetest.Seven}}, m.fail()
+}
+
 func (m memForge) PullCounts(context.Context, int) (commits, files int, err error) {
 	return forgetest.SevenCommits, forgetest.SevenFiles, m.fail()
 }
@@ -399,7 +407,7 @@ func TestCheckForgeReads_FailsAForgeThatAnswersAPullRequestWithNoStateHeadOrBase
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{holeAccepted: true})
+	forgetest.CheckPullHoles(r, memForge{holeAccepted: true})
 	assert.ElementsMatch(t, []string{
 		"PullRead of a pull request with no head: want an IncompletePull that names it, got <nil>",
 		"PullRead of a pull request with no state: want an IncompletePull that names it, got <nil>",
@@ -414,7 +422,7 @@ func TestCheckForgeReads_FailsAForgeThatNamesTheWrongMissingField(t *testing.T) 
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{wrongHole: true})
+	forgetest.CheckPullHoles(r, memForge{wrongHole: true})
 	assert.Len(t, r.failures, 6)
 }
 
@@ -432,17 +440,17 @@ func TestPRList_ReturnsTheOpenPullRequestsOfABase(t *testing.T) {
 	r = &recorder{}
 	forgetest.CheckOpenPulls(r, memForge{ignoresBase: true})
 	assert.Equal(t, []string{
-		"OpenPulls of a base: got [7 11], want [7]",
-		"OpenPulls of another base: got [7 11], want [11]",
-		"OpenPulls of a base with no pull request: got [7 11], want []",
+		`OpenPulls of the base "empty": got [7 11], want []`,
+		`OpenPulls of the base "main": got [7 11], want [7]`,
+		`OpenPulls of the base "dev": got [7 11], want [11]`,
 	}, r.failures)
 
 	r = &recorder{}
-	forgetest.CheckOpenPulls(r, memForge{holeListed: true})
+	forgetest.CheckOpenHole(r, memForge{holeListed: true})
 	assert.Equal(t, []string{"OpenPulls of a pull request with no branch: want an IncompletePull that names it, got <nil>"}, r.failures)
 
 	r = &recorder{}
-	forgetest.CheckOpenPulls(r, memForge{holeDropped: true})
+	forgetest.CheckOpenHole(r, memForge{holeDropped: true})
 	assert.Equal(t, []string{"OpenPulls of a pull request with no branch: want the list to hold the pull request with the error, got []"}, r.failures)
 
 	r = &recorder{}
@@ -548,7 +556,7 @@ func TestCheckForgeFails_RunsEveryMethodOfTheForgeThatTakesArguments(t *testing.
 		ran[name] = true
 	}
 
-	declared, err := ifacetest.Methods([]string{"../forge.go"}, "Forge", "Syncer", "Statuses", "AssigneeReads", "ReadyReads", "Boarder")
+	declared, err := ifacetest.Methods([]string{"../forge.go"}, "Forge", "Syncer", "Statuses", "AssigneeReads", "ReadyReads", "AlertReads", "Boarder")
 	require.NoError(t, err)
 
 	for _, name := range declared {
@@ -561,11 +569,11 @@ func TestCheckForgeFails_RunsEveryMethodOfTheForgeThatTakesArguments(t *testing.
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which no forge interface has", name)
 	}
 
-	opener, err := ifacetest.Methods([]string{"../forge.go"}, "Opener")
+	writers, err := ifacetest.Methods([]string{"../forge.go"}, "Opener", "Stacker")
 	require.NoError(t, err)
 
-	for _, name := range opener {
-		assert.False(t, ran[name], "Opener only writes and is left out, but %s has a case", name)
+	for _, name := range writers {
+		assert.False(t, ran[name], "Opener and Stacker only write and are left out, but %s has a case", name)
 	}
 }
 
@@ -775,4 +783,50 @@ func TestTestForge_RunsBothSuitesOnAFactory(t *testing.T) {
 
 		return memForge{down: broken}
 	})
+}
+
+func TestTestForgeHoles_RunsTheHoleChecksOnAFactory(t *testing.T) {
+	t.Parallel()
+
+	forgetest.TestForgeHoles(t, func(t *testing.T, broken bool) forge.Forge {
+		t.Helper()
+
+		return memForge{down: broken}
+	})
+}
+
+func TestTestForgeWith_RunsTheSuiteWithTheFixtureOfTheFactory(t *testing.T) {
+	t.Parallel()
+
+	forgetest.TestForgeWith(t, func(t *testing.T, broken bool) (forge.Forge, forgetest.Fixture) {
+		t.Helper()
+
+		return memForge{down: broken}, forgetest.Fake()
+	})
+}
+
+// strayList is a forge whose search finds another pull request only.
+type strayList struct{ memForge }
+
+func (strayList) Search(context.Context, model.SearchRequest) ([]int, error) { return []int{99}, nil }
+
+func TestCheckForgeReads_FailsAListThatLacksThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckForgeReads(r, strayList{})
+	assert.Equal(t, []string{"searched numbers: got [99], want a list that holds 7"}, r.failures)
+}
+
+func TestFixture_FactsFollowTheFixtureAndNotTheConstants(t *testing.T) {
+	t.Parallel()
+
+	fx := forgetest.Fake()
+	fx.Pull, fx.Tip, fx.Issue = 31, "ffffffffffffffffffffffffffffffffffffffff", 44
+
+	facts := fx.Facts()
+	assert.Equal(t, 31, facts.Number)
+	assert.Equal(t, fx.Tip, facts.Head)
+	assert.Equal(t, []model.IssueLink{{Number: 44}}, facts.Links)
+	assert.Equal(t, forgetest.SevenFacts(), forgetest.Fake().Facts())
 }

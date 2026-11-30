@@ -65,9 +65,12 @@ func (r *batchRig) runGit() {
 // batchIdentity is the word after `git -c` in each git command of the batch library: the author of its union commits.
 const batchIdentity = "user.name=beehest"
 
-// libraryGit runs a git command of the batch library in the repository of the rig, as the worktree of the round item does. It answers no other command.
+// survivalSetting is the word after `git -c` in each git command of the survival library.
+const survivalSetting = "core.quotePath=false"
+
+// libraryGit runs a git command of the batch library or of the survival library in the repository of the rig, as the worktree of the round item does. It answers no other command.
 func (r *batchRig) libraryGit(request CommandRequest) (CommandOutput, bool) {
-	if len(request.Run) < 3 || request.Run[0] != gitWord || request.Run[2] != batchIdentity {
+	if len(request.Run) < 3 || request.Run[0] != gitWord || (request.Run[2] != batchIdentity && request.Run[2] != survivalSetting) {
 		return CommandOutput{}, false
 	}
 
@@ -237,6 +240,7 @@ func TestBatchLibrary_AGateThatReportsPassedWithNoStepIsRed(t *testing.T) {
 
 	assert.Equal(t, "report  1:red  1  "+noLandingNote, rig.libReport(t))
 	assert.Empty(t, rig.merger.landed())
+	assert.Empty(t, rig.host.posts(), "a gate that failed no step judged no code red, so it posts no failure")
 }
 
 func TestBatchLibrary_AGateThatReportsPassedWithAFailedStepIsRed(t *testing.T) {
@@ -307,6 +311,39 @@ func TestBatchLibrary_ABaseThatMovesAfterTheGateStopsTheBatchAndDefersEveryMembe
 
 	assert.Equal(t, "report   1:"+reasonMoved+",3:"+reasonMoved+" 1  "+noLandingNote, rig.libReport(t))
 	assert.Empty(t, rig.merger.landed(), "nothing merges on a tip that the gate did not see")
+}
+
+func TestBatchLibrary_ARedMemberAloneOnABaseThatMovedAfterTheGateStopsTheBatchWithTheMovedReasonAndPostsNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	moved := rig.branchOn(t, "other", map[string]string{"other.txt": "other\n"})
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if !request.Gate {
+			return nil
+		}
+
+		if res := rig.repo.Run(ctx, []string{"update-ref", "refs/heads/main", moved}); res.ExitCode != 0 {
+			return errors.New(res.Stderr)
+		}
+
+		return nil
+	}
+
+	inner := rig.h.commands.reply
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Gate {
+			return CommandOutput{RC: 1}, nil
+		}
+
+		return inner(request)
+	}
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("1", `gate_run = ["check"], `)))
+
+	assert.Equal(t, "report   1:"+reasonMoved+" 1  "+noLandingNote, rig.libReport(t), "the member is deferred with the moved reason, not rejected as red")
+	assert.Empty(t, rig.host.posts(), "a gate on a base that moved judged nothing on the new tip, so it posts no failure")
+	assert.Empty(t, rig.merger.landed())
 }
 
 func TestBatchLibrary_AProgramGateReplacesTheProjectGate(t *testing.T) {
@@ -607,4 +644,37 @@ def main(item):
 	require.NoError(t, err)
 	assert.Equal(t, []string{"seen 2"}, h.commands.ran())
 	assert.Empty(t, q.issueAsked)
+}
+
+func TestBatchLibrary_AMemberThatIsRedAloneGetsAFailureStatusOnItsHeadAndTheGreenOnesGetNone(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("3 2 1", "")))
+
+	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"]}, rig.host.posts(), "the red union of 1 and 2 is the gate of 2 on top of 1, so 2 shows the failure")
+	assert.Equal(t, []string{"1", "3"}, rig.merger.landed())
+}
+
+func TestBatchLibrary_EachMemberThatIsRedAloneGetsItsOwnFailureStatus(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	rig.heads["4"] = rig.branchOn(t, "m4", map[string]string{"bad.txt": "other\n"})
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("2 4", "")))
+
+	assert.Equal(t, []string{"2 beehest/gate failure " + rig.heads["2"], "4 beehest/gate failure " + rig.heads["4"]}, rig.host.posts())
+}
+
+func TestBatchLibrary_AFailurePostThatWasSkippedAddsItsReasonToTheRejectionOfTheMember(t *testing.T) {
+	t.Parallel()
+
+	rig := libRig(t)
+	rig.host.skipped = "no commit status was posted"
+
+	require.NoError(t, rig.libWalk(t, rig.libCall("2", "")))
+
+	assert.Contains(t, rig.libReport(t), "no commit status was posted", "the member says why its pull request shows no failure")
 }

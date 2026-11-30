@@ -9,21 +9,25 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 )
 
-var _ store.Reader = (*Store)(nil)
+var (
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
+)
 
-// Comments returns the text of every comment of the issue, oldest first. A marker line that a write added is dropped.
-func (s *Store) Comments(ctx context.Context, id string) ([]string, error) {
+// Comments returns every comment of the issue, oldest first, with the association of its author. A marker line that a write added is dropped.
+// A comment that the answer gives no association counts as foreign.
+func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, error) {
 	rows, err := s.comments(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	texts := make([]string, len(rows))
+	comments := make([]model.ItemComment, len(rows))
 	for i, row := range rows {
-		texts[i] = store.Visible(row.Body)
+		comments[i] = model.ItemComment{Text: store.Visible(row.Body), Association: row.AuthorAssociation}
 	}
 
-	return texts, nil
+	return comments, nil
 }
 
 // ghParent is the parent issue that `gh api repos/<repo>/issues/<n>/parent` prints.
@@ -52,7 +56,7 @@ func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 
-	done := s.run.Run(ctx, []string{"api", "repos/" + s.repo + "/issues/" + id + "/parent"})
+	done := s.run.Run(ctx, []string{argAPI, "repos/" + s.repo + "/issues/" + id + "/parent"})
 	if done.ExitCode != 0 {
 		return "", s.noParent(ctx, id, done.Stderr)
 	}

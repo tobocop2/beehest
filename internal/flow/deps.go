@@ -189,6 +189,11 @@ type lifecycle interface {
 	Release(ctx context.Context, project, item, owner string) error
 }
 
+// keptTrees lists the folders that hold the worktrees that new attempts of an item moved away, so a run can name the one that its attempt made.
+type keptTrees interface {
+	Kept(ctx context.Context, project, item string) ([]string, error)
+}
+
 // orchestrators lists the other orchestrators that run in the claim store of a project: one line for each, naming the owner and its items.
 // A store that cannot be read is an error and gives no list, so a failed read is never read as "nobody else runs".
 type orchestrators interface {
@@ -336,7 +341,7 @@ type CommandRequest struct {
 }
 
 // CommandOutput is what a program printed and its exit code. A non-zero RC is data, not an error.
-// Stderr is empty for a program on a host, which keeps no output, and for a dry run.
+// Stderr is empty for a program on a host, which keeps no output, and for a dry run. A host job whose log cannot be read gives one line on Stderr that says so.
 type CommandOutput struct {
 	Stdout string `json:"stdout"`
 	Stderr string `json:"stderr"`
@@ -346,6 +351,9 @@ type CommandOutput struct {
 // commands runs the programs of command calls.
 type commands interface {
 	Run(ctx context.Context, request CommandRequest) (CommandOutput, error)
+	// HostJobs returns the runner that serves a command call with a host as two calls (see HostJobRunner), or nil when the commands run such a call in one call of Run.
+	// Each wrapper of commands must pass HostJobs on, so the compiler finds a wrapper that hides it.
+	HostJobs() HostJobRunner
 }
 
 // waitSource ends the sleeps, waits and receives of a run at once and answers each wait and receive. A nil waitSource means each one takes its real time.
@@ -363,7 +371,7 @@ type items interface {
 
 // reader reads the comments and the parent of an item of the tracker of a project. Each method is the method of store.Reader with the project in front.
 type reader interface {
-	Comments(ctx context.Context, project, id string) ([]string, error)
+	Comments(ctx context.Context, project, id string) ([]model.ItemComment, error)
 	Parent(ctx context.Context, project, id string) (string, error)
 }
 
@@ -384,6 +392,8 @@ type Deps struct {
 	Trees     treeMaker
 	Beats     beats
 	Merge     merger
+	// KeptTrees lists the worktrees that new attempts moved away. A nil KeptTrees means the build keeps none: a run names none.
+	KeptTrees keptTrees
 	// Rounds serves the builtins that write the forge for a round (round_sync, round_land, round_cut, integration_pull, board_card and pr_take). A nil Rounds means the build cannot run them: a call fails.
 	Rounds rounds
 	// Preflight serves preflight. A nil Preflight means the build cannot run it: a preflight call fails.

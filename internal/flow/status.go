@@ -18,6 +18,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // errNoRunID is returned when no run has the run id that --run names.
@@ -61,6 +63,8 @@ type RunInfo struct {
 	Asked *Asked `json:"asked,omitempty"`
 	// Others names the other orchestrators that held items when an open run started, one line for each: the owner and its items. It is empty when none did.
 	Others []string `json:"others,omitempty"`
+	// Kept is the folder that the run moved the worktree of its item to, because the worktree held the work of an earlier attempt. It is empty when it moved none.
+	Kept string `json:"kept,omitempty"`
 	// SentBack is why the watch returned the pull request of a finished run to draft. An empty text means it did not.
 	SentBack string `json:"sent_back,omitempty"`
 	// Closed is the text for the owner when the pull request of a finished run was closed with no merge. An empty text means it was not.
@@ -89,6 +93,10 @@ type Client struct {
 	version string
 	// maxRunBudget is Options.MaxRunBudget, the cap that the status shows the spent sum against.
 	maxRunBudget float64
+	// registry holds the builtins of the step modules, so the client groups the steps of a run by the builtins that the engine runs.
+	registry step.Registry
+	// checker pins a workflow file against the table of the registry.
+	checker workflow.Checker
 	// reviewPoll is Options.ReviewPoll, so the status can say that the poll is off.
 	reviewPoll time.Duration
 	// concurrency, perLogin and maxConcurrent are Options.Concurrency, the floor and the ceiling of the agents queue, for the line of the status.
@@ -108,12 +116,17 @@ type Client struct {
 // OpenClient opens the state folder for the status, answer, resume and cancel commands.
 // give releases the item of a run that cancel stops while no engine runs.
 func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, error) {
+	registry, err := buildRegistry(opts.Modules)
+	if err != nil {
+		return nil, err
+	}
+
 	state, err := openStore(opts)
 	if err != nil {
 		return nil, err
 	}
 
-	client := &Client{version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %w", err), state.log.Close())
 	}
@@ -278,7 +291,23 @@ func (c *Client) details(row dbos.WorkflowStatus, info *RunInfo) error {
 		info.SentBack, info.Closed, info.Merge, info.Stopped = result.SentBack, result.Closed, result.Merge, result.Stopped
 	}
 
+	if err != nil {
+		return err
+	}
+
+	info.Kept, err = c.keptOf(row.ID)
+
 	return err
+}
+
+// keptOf reads the folder that the run moved the worktree of its item to, open or finished. A run that moved none sets nothing.
+func (c *Client) keptOf(id string) (string, error) {
+	folder, err := dbos.GetEvent[string](c.flow, id, keptKey, questionReadLimit)
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return "", fmt.Errorf("read the kept worktree of %s: %w", id, err)
+	}
+
+	return folder, nil
 }
 
 // settledOf reads the state and the result of a run that the store records as success. The workflow returns a stop as a result, so the result tells a stop from a finish:
@@ -540,7 +569,10 @@ func (c *Client) claimFresh(project, item, id, again string) (string, error) {
 }
 
 // Cancel stops the open run of an item and the phases it started, and ends a failed run as canceled. A canceled run is canceled again when a run under it is still open, so the cancel reaches the children that an earlier cancel left open.
-func (c *Client) Cancel(item string) error {
+func (c *Client) Cancel(item string) error { return c.cancelItem(context.Background(), item) }
+
+// cancelItem is Cancel with the context of the caller, which the release of what the run held carries.
+func (c *Client) cancelItem(ctx context.Context, item string) error {
 	last, err := c.latest(item)
 	if err != nil {
 		return err
@@ -550,7 +582,7 @@ func (c *Client) Cancel(item string) error {
 		return nothingToCancel(last)
 	}
 
-	return c.cancelRun(item, last)
+	return c.cancelRun(ctx, item, last)
 }
 
 // nothingToCancel is the error for a run that a cancel does not reach. A run that ended with a stop is shown as stopped, as status shows it,
@@ -574,6 +606,11 @@ func (c *Client) CancelRun(id string) error {
 		return err
 	}
 
+	return c.cancelTarget(context.Background(), target)
+}
+
+// cancelTarget is CancelRun for a run that is already read, with the context of the caller, which the release of what the run held carries.
+func (c *Client) cancelTarget(ctx context.Context, target run) error {
 	switch {
 	case target.Status.ApplicationVersion != c.version && !target.terminal():
 		return strandedError(target, c.version)
@@ -586,7 +623,7 @@ func (c *Client) CancelRun(id string) error {
 		return err
 	}
 
-	return c.cancelRun(in.Item, target)
+	return c.cancelRun(ctx, in.Item, target)
 }
 
 // runWithID reads the one run with this run id.
@@ -608,12 +645,12 @@ func (c *Client) runWithID(id string) (run, error) {
 }
 
 // cancelRun cancels a run and its children, and gives back what the run held when no engine runs. It holds probe.lock to the end of the release (see docs/design/durable-loop.md).
-func (c *Client) cancelRun(item string, last run) error {
-	return c.underProbe(func() error { return c.cancelHeld(item, last) })
+func (c *Client) cancelRun(ctx context.Context, item string, last run) error {
+	return c.underProbe(func() error { return c.cancelHeld(ctx, item, last) })
 }
 
 // cancelHeld is cancelRun while probe.lock is held. A canceled run with no open child is refused; one with open children is canceled again, and the runs it stops are written to progress.
-func (c *Client) cancelHeld(item string, last run) error {
+func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 	stopped, err := c.leftOpen(last)
 	if err != nil {
 		return err
@@ -632,7 +669,7 @@ func (c *Client) cancelHeld(item string, last run) error {
 
 	c.tellParent(last)
 
-	return errors.Join(c.releaseUnowned(mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
+	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
@@ -735,7 +772,8 @@ func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 // releaseUnowned releases the worktree and the claim of a canceled run, under probe.lock, when it takes the engine lock: no engine runs.
 // A running engine does it on its next tick, and an engine that stops first leaves the cancel marker, so the next start does it.
 // a is the attempt of the cancel marker: the run with the token it held at the cancel.
-func (c *Client) releaseUnowned(a *attempt) error {
+// The release keeps the values of ctx and drops its cancel, so a caller that stops does not cut a release in half.
+func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 	held, err := holdEngine(c.dir)
 	if errors.Is(err, ErrStateBusy) {
 		return nil
@@ -746,17 +784,18 @@ func (c *Client) releaseUnowned(a *attempt) error {
 	}
 
 	// No engine runs the run, so no live wait can turn off its queued merge.
-	off := disarmCanceled(context.Background(), c.store().List, c.give.Merge, a.id)
+	ctx = context.WithoutCancel(ctx)
+	off := disarmCanceled(ctx, c.store().List, c.give.Merge, a.id)
 
-	return errors.Join(off, c.giveBack(a), held.Unlock())
+	return errors.Join(off, c.giveBack(ctx, a), held.Unlock())
 }
 
 // giveBack releases the worktree and the claim of a canceled attempt with its token, then removes the files of the run that hold that token.
 // A run that never claimed has nothing to give back.
-func (c *Client) giveBack(a *attempt) error {
+func (c *Client) giveBack(ctx context.Context, a *attempt) error {
 	owner, err := releaseOwner(c.flow, a)
 	if err == nil {
-		err = c.giveOwned(context.Background(), a, owner)
+		err = c.giveOwned(ctx, a, owner)
 	}
 
 	if err != nil && !errors.Is(err, errNoOwner) {

@@ -62,14 +62,22 @@ type Request struct {
 }
 
 // LandRequest is one landing: the pull request, the head that the gate ran on and the base tip that the sync recorded.
+// Statuses are the commit statuses of the head that the landing posts, and Post posts them. A nil Post posts none.
 type LandRequest struct {
-	PR      int
-	Head    string
-	BaseTip string
+	PR       int
+	Head     string
+	BaseTip  string
+	Statuses []model.CommitStatus
+	Post     Poster
+}
+
+// Poster posts the commit statuses of one landing. Skipped is the reason it posted none, for example a project with no writer.
+type Poster interface {
+	Post(ctx context.Context) (skipped string, err error)
 }
 
 // Result is how a call ended. A field that the state does not use is empty.
-// Source is the branch whose merge into the sync branch conflicted: the trunk or the round base.
+// Source is the branch whose merge into the sync branch conflicted: the trunk or the round base. Reason of a landing is why it posted no status.
 type Result struct {
 	State   State
 	Branch  string
@@ -290,7 +298,7 @@ func (s *syncer) create(ctx context.Context, branch string) (int, error) {
 	})
 }
 
-// Land merges the pull request of a sync with a merge commit, pinned to the head that the gate ran on.
+// Land merges the pull request of a sync with a merge commit, pinned to the head that the gate ran on. It posts the statuses of the request on that head right before the merge.
 // It lands only when the round base is still at the tip that the sync recorded, so the base tree after the merge equals the gated tree.
 // A moved base is the state Stale and a moved head is the state HeadMoved. Neither writes.
 // The sync opens a draft, which the forge does not merge, so the landing marks it ready just before the merge. A merge that fails or is canceled makes it a draft again,
@@ -303,9 +311,13 @@ func Land(ctx context.Context, forge Forge, req LandRequest) (Result, error) {
 func landWithin(ctx context.Context, forge Forge, req LandRequest, limit time.Duration) (Result, error) {
 	s := &syncer{forge: forge, limit: limit}
 
-	pull, err := forge.PRView(ctx, req.PR, "state", "baseRefName", "headRefName", "isDraft")
+	pull, err := forge.PRView(ctx, req.PR, "state", "baseRefName", "headRefName", "headRefOid", "isDraft")
 	if err != nil {
 		return Result{}, err
+	}
+
+	if merged, ok := mergedAtHead(pull, req); ok {
+		return merged, nil
 	}
 
 	base, head, err := s.openNames(pull, req.PR)
@@ -314,6 +326,21 @@ func landWithin(ctx context.Context, forge Forge, req LandRequest, limit time.Du
 	}
 
 	return s.land(ctx, req, base, head, pull.IsDraft != nil && *pull.IsDraft)
+}
+
+// mergedAtHead reads a pull request that is merged at the head that the gate ran on as a landing that is done, so a replay of a landing that ended after
+// the merge and before its record returns the same result and merges nothing again. A pull request that is merged at another head is no landing of this request.
+func mergedAtHead(pull model.PullRequest, req LandRequest) (Result, bool) {
+	if pull.State == nil || *pull.State != "MERGED" || pull.HeadRefOid == nil || *pull.HeadRefOid != req.Head {
+		return Result{}, false
+	}
+
+	result := Result{State: Landed, PR: req.PR, Head: req.Head, BaseTip: req.BaseTip}
+	if pull.HeadRefName != nil {
+		result.Branch = *pull.HeadRefName
+	}
+
+	return result, true
 }
 
 // openNames reads the base and head branch names of an open pull request.
@@ -355,24 +382,45 @@ func (s *syncer) land(ctx context.Context, req LandRequest, base, head string, d
 	}
 
 	result.State = Landed
+	result.Reason, err = s.merge(ctx, req, draft)
 
-	return result, s.merge(ctx, req, draft)
+	return result, err
 }
 
-// merge marks a draft ready and merges it pinned to the gated head. A merge that fails or is canceled makes the pull request a draft again.
-func (s *syncer) merge(ctx context.Context, req LandRequest, draft bool) error {
+// post posts the statuses of the landing on the head after the guards and before the ready mark, so a post that fails leaves the pull request a draft.
+func post(ctx context.Context, poster Poster) (string, error) {
+	if poster == nil {
+		return "", nil
+	}
+
+	skipped, err := poster.Post(ctx)
+	if err != nil {
+		return "", fmt.Errorf("post the statuses of the sync pull request: %w", err)
+	}
+
+	return skipped, nil
+}
+
+// merge posts the statuses, marks a draft ready and merges it pinned to the gated head, and returns why it posted no status. A merge that fails or is
+// canceled makes the pull request a draft again.
+func (s *syncer) merge(ctx context.Context, req LandRequest, draft bool) (string, error) {
+	skipped, err := post(ctx, req.Post)
+	if err != nil {
+		return "", err
+	}
+
 	if draft {
-		if err := s.forge.SetDraft(ctx, req.PR, false); err != nil {
-			return err
+		if err = s.forge.SetDraft(ctx, req.PR, false); err != nil {
+			return skipped, err
 		}
 	}
 
-	err := s.forge.MergePR(ctx, req.PR, req.Head)
+	err = s.forge.MergePR(ctx, req.PR, req.Head)
 	if err == nil {
-		return nil
+		return skipped, nil
 	}
 
-	return errors.Join(err, backToDraft(ctx, s.forge, req.PR, s.limit))
+	return skipped, errors.Join(err, backToDraft(ctx, s.forge, req.PR, s.limit))
 }
 
 // backToDraft makes a pull request a draft on a context that a cancel of ctx does not end, within limit.

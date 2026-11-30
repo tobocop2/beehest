@@ -130,7 +130,7 @@ func unpackFirstOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 		timeout      string
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{runsField: &runs, topicsKeyword: &topics, timeoutKeyword: &timeout, nameKeyword: &call.label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{runsField: &runs, topicsKeyword: &topics, timeoutKeyword: &timeout, nameKeyword: &call.label}); err != nil {
 		return call, err
 	}
 

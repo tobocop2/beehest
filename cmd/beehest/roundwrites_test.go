@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -147,16 +148,16 @@ func TestRoundWrites_AForgeWithoutAWriteSideRefusesTheWriteThatNeedsIt(t *testin
 	ctx := t.Context()
 
 	_, err := writes.Sync(ctx, "p", roundsync.Request{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Land(ctx, "p", roundsync.LandRequest{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Integrate(ctx, "p", roundintegration.Request{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Place(ctx, "p", model.Card{})
-	require.ErrorIs(t, err, errNoOptionalWrite)
+	require.ErrorIs(t, err, forge.ErrNoCapability)
 }
 
 func TestRoundWrites_AProjectThatTheConfigLacksIsRefusedByEachWrite(t *testing.T) {
@@ -311,4 +312,97 @@ func (s *argSpy) Run(_ context.Context, args []string) model.CommandResult {
 	s.args = args
 
 	return model.CommandResult{}
+}
+
+// syncOnly holds the Syncer ability and no other.
+type syncOnly struct{ plainForge }
+
+func (syncOnly) CommitsAhead(context.Context, string, string) (int, error) { return 0, nil }
+
+func (syncOnly) MergeBranch(context.Context, string, string) (string, error) { return "", nil }
+
+func TestRoundWrites_SyncAndLandNeedTheSyncerAndTheOpenerAndNameTheOneThatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	for name, built := range map[string]forge.Forge{
+		string(forge.AbilityOpener): syncOnly{},
+		string(forge.AbilitySyncer): openOnly{inner: &roundForge{}},
+	} {
+		_, err := roundWrites{pulls: roundPulls(built, "")}.Sync(ctx, "p", roundsync.Request{})
+
+		require.ErrorIs(t, err, forge.ErrNoCapability, "sync, missing "+name)
+		require.ErrorContains(t, err, name, "sync, missing "+name)
+
+		_, err = roundWrites{pulls: roundPulls(built, "")}.Land(ctx, "p", roundsync.LandRequest{})
+
+		require.ErrorIs(t, err, forge.ErrNoCapability, "land, missing "+name)
+		require.ErrorContains(t, err, name, "land, missing "+name)
+	}
+}
+
+// landForge is a round forge whose sync pull request is an open draft at the head tip, and that records the status posts, the ready mark and the merge in order.
+type landForge struct {
+	*roundForge
+
+	writes []string
+}
+
+func (f *landForge) PRView(context.Context, int, ...string) (model.PullRequest, error) {
+	open, branch, draft := "OPEN", "sync/round-i/abc", true
+
+	return model.PullRequest{State: &open, BaseRefName: &branch, HeadRefName: &branch, IsDraft: &draft}, nil
+}
+
+func (f *landForge) PostStatus(_ context.Context, status model.CommitStatus) error {
+	f.writes = append(f.writes, "status "+status.Context+" "+string(status.State)+" "+status.SHA)
+
+	return nil
+}
+
+func (f *landForge) Protection(context.Context, string) (model.Protection, error) {
+	return model.Protection{}, nil
+}
+
+func (f *landForge) SetDraft(_ context.Context, _ int, draft bool) error {
+	f.writes = append(f.writes, "draft "+strconv.FormatBool(draft))
+
+	return nil
+}
+
+func (f *landForge) MergePR(_ context.Context, pr int, sha string) error {
+	f.writes = append(f.writes, "merge "+strconv.Itoa(pr)+" "+sha)
+
+	return nil
+}
+
+func TestRoundWrites_TheLandingOfASyncPostsItsStatusesAsTheWriterBeforeTheMerge(t *testing.T) {
+	t.Parallel()
+
+	built := &landForge{roundForge: &roundForge{}}
+	pull := roundPulls(built, "")
+	project := pull.projects["p"]
+	project.Credentials = map[model.Role]model.Credential{model.RoleWriter: {}}
+	pull.projects["p"] = project
+	statuses := []model.CommitStatus{{SHA: "tip", Context: model.ContextGate, State: model.StatusSuccess}, {SHA: "tip", Context: model.ContextReview, State: model.StatusSuccess}}
+
+	result, err := roundWrites{pulls: pull}.Land(t.Context(), "p", roundsync.LandRequest{PR: 7, Head: "tip", BaseTip: "tip", Statuses: statuses})
+
+	require.NoError(t, err)
+	assert.Equal(t, roundsync.Landed, result.State)
+	assert.Equal(t, []string{"status beehest/gate success tip", "status beehest/review success tip", "draft false", "merge 7 tip"}, built.writes)
+}
+
+func TestRoundWrites_TheLandingOfASyncInAProjectWithNoWriterPostsNoStatusAndSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	built := &landForge{roundForge: &roundForge{}}
+	statuses := []model.CommitStatus{{SHA: "tip", Context: model.ContextGate, State: model.StatusSuccess}}
+
+	result, err := roundWrites{pulls: roundPulls(built, "")}.Land(t.Context(), "p", roundsync.LandRequest{PR: 7, Head: "tip", BaseTip: "tip", Statuses: statuses})
+
+	require.NoError(t, err)
+	assert.Equal(t, noWriterNote, result.Reason)
+	assert.Equal(t, []string{"draft false", "merge 7 tip"}, built.writes)
 }

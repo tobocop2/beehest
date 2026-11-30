@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -118,9 +119,10 @@ type Messaging interface {
 	Send(item string, msg flow.Outgoing) (string, error)
 }
 
-// Canceling stops runs, and holds the gate of an item.
+// Canceling stops runs, holds the gate of an item, and closes a round.
 type Canceling interface {
 	GateHolding
+	Rounding
 	Cancel(item string) error
 	// CancelRun stops the one open run with this run id, even when it is not the latest run of its item.
 	CancelRun(runID string) error
@@ -138,6 +140,7 @@ type Flow struct {
 type flowCommands struct {
 	ctx      context.Context //nolint:containedctx // cobra gives a command no context of its own before it runs; the root passes it in
 	env      map[string]string
+	modules  []step.Module
 	version  string
 	factory  Flow
 	items    map[model.TrackerName]ItemOpener
@@ -153,7 +156,7 @@ func (f flowCommands) add(root *cobra.Command) {
 		return
 	}
 
-	root.AddCommand(f.statusCommand(), f.answerCommand(), f.sendCommand(), f.resumeCommand(), f.forkCommand(), f.cancelCommand(), f.gateGroup())
+	root.AddCommand(f.statusCommand(), f.answerCommand(), f.sendCommand(), f.resumeCommand(), f.forkCommand(), f.cancelCommand(), f.gateGroup(), f.roundGroup())
 
 	if f.factory.Engine != nil {
 		root.AddCommand(f.runCommand(), f.serveCommand())
@@ -341,15 +344,17 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 }
 
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
-// or when the project has the sandbox on and a step sets sandbox = None. The engine refuses the second case at the call too.
-func refuseNoRepositoryCalls(stderr io.Writer, project config.Project, file string) error {
+// or when the project has the sandbox on and a step sets sandbox = None, or when its tracker has no parent link and the file reads a parent.
+// The engine refuses the second and third case at the call too.
+func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, file string) error {
 	var calls []workflow.Diagnostic
 
 	if !project.HasRepository() {
-		calls = workflow.CheckNoRepository(file, project.Name)
+		calls = checker.CheckNoRepository(file, project.Name)
 	}
 
-	calls = append(calls, workflow.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
+	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
+	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
 
 	if len(calls) == 0 {
 		return nil
@@ -377,11 +382,16 @@ func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project 
 		return "", err
 	}
 
-	if err := runCheckWorkflow(cmd.ErrOrStderr(), file); err != nil {
+	checker, err := flow.CheckerOf(f.modules)
+	if err != nil {
 		return file, err
 	}
 
-	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), project, file)
+	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
+		return file, err
+	}
+
+	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, file)
 }
 
 // missingWorkflow is the refusal of a run that has no workflow file to start with.
@@ -1004,13 +1014,21 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 		line += finishedNote(info)
 	}
 
-	line += notesTail(info, now)
+	return line + notesTail(info, now) + contextTail(info) + itemTail(info)
+}
 
+// contextTail names the other orchestrators of a run and the folder of the worktree that the run kept. It is empty when the run has neither.
+func contextTail(info flow.RunInfo) string {
+	tail := ""
 	if len(info.Others) > 0 {
-		line += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
+		tail += "\tother orchestrators: " + model.OneLine(strings.Join(info.Others, "; "))
 	}
 
-	return line + itemTail(info)
+	if info.Kept != "" {
+		tail += "\tkept worktree: " + info.Kept
+	}
+
+	return tail
 }
 
 // itemTail is the tab and text that names the item of a run and its project. It is empty when the stored input does not read.

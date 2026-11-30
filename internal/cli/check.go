@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -55,12 +56,12 @@ func (f GateRefusal) reason(project config.Project, program bool) string {
 	return ""
 }
 
-func newCheckCommand(ctx context.Context, env map[string]string, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader, hooks map[model.Agent]agent.HookDecoder) *cobra.Command {
+func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader, hooks map[model.Agent]agent.HookDecoder) *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "Check files and settings before a round uses them",
 	}
-	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, registry, refusal), newCheckCommandCommand(hooks))
+	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal), newCheckCommandCommand(hooks))
 
 	if gateList != nil {
 		check.AddCommand(newCheckGateListCommand(gateList))
@@ -102,12 +103,18 @@ const checkWorkflowLong = "Check that a workflow file and the files it loads par
 
 // runCheckedWorkflow refuses the calls that the named project cannot make, then checks the file and runs it as runDryWorkflow does.
 func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, named projectCheck, args []string, item string, dry dryFlags) error {
+	var err error
+
+	if named.checker, err = flow.CheckerOf(named.modules); err != nil {
+		return err
+	}
+
 	file, found, err := named.fileOf(cmd.ErrOrStderr(), env, args)
 	if err != nil {
 		return err
 	}
 
-	return runDryWorkflow(ctx, cmd, env, file, item, dry, found.Project)
+	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found.Project)
 }
 
 // dryFlags holds the flags of a dry run: whether to run, and the fixture file that scripts the agent calls and the gate calls.
@@ -118,8 +125,8 @@ type dryFlags struct {
 
 // runDryWorkflow checks the file, and with the run flag set it then runs the file over fakes and prints the steps. With a fixture file, the file scripts the agent calls and the gate calls.
 // The facts of the run hold the vars and the max_spawn_depth of the named project. They are static config, so the dry run reads them.
-func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, file, item string, dry dryFlags, project model.Project) error {
-	if err := runCheckWorkflow(cmd.ErrOrStderr(), file); err != nil {
+func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, checker workflow.Checker, file, item string, dry dryFlags, project model.Project) error {
+	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
 		return err
 	}
 
@@ -136,7 +143,7 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 		return err
 	}
 
-	return dryExit(flow.DryRun(ctx, file, item, env, cmd.OutOrStdout(), options...))
+	return dryExit(flow.DryRun(ctx, modules, file, item, env, cmd.OutOrStdout(), options...))
 }
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
@@ -181,12 +188,12 @@ func dryExit(err error) error {
 	}
 }
 
-func newCheckWorkflowCommand(ctx context.Context, env map[string]string, registry config.Adapters, refusal GateRefusal) *cobra.Command {
+func newCheckWorkflowCommand(ctx context.Context, env map[string]string, modules []step.Module, registry config.Adapters, refusal GateRefusal) *cobra.Command {
 	var dry dryFlags
 
 	var item string
 
-	named := projectCheck{refusal: refusal, registry: registry}
+	named := projectCheck{refusal: refusal, registry: registry, modules: modules}
 
 	command := &cobra.Command{
 		Use:   "workflow [file]",
@@ -203,7 +210,7 @@ func newCheckWorkflowCommand(ctx context.Context, env map[string]string, registr
 
 // flags adds --project and --config to the command.
 func (p *projectCheck) flags(command *cobra.Command) *cobra.Command {
-	command.Flags().StringVar(&p.project, projectFlag, "", "a project of the config: refuse each call of gate, merge, preflight, pr_read or issue_assignees when the project has no repository")
+	command.Flags().StringVar(&p.project, projectFlag, "", "a project of the config: refuse each call of a builtin that needs a repository when the project has no repository")
 	command.Flags().StringVar(&p.folder, configFlag, "", "the config folder for --"+projectFlag+" (default: $"+config.ConfigDirVariable+", then ~/.config/beehest)")
 
 	return command
@@ -215,6 +222,9 @@ type projectCheck struct {
 	folder   string
 	refusal  GateRefusal
 	registry config.Adapters
+	// modules are the step modules of the binary, and checker checks the file against their builtins. The command builds the checker when it runs.
+	modules []step.Module
+	checker workflow.Checker
 }
 
 // find loads the config folder and returns the named project. An unreadable config or an unknown name prints its problems and exits with code 2.
@@ -287,18 +297,29 @@ func (p projectCheck) run(stderr io.Writer, env map[string]string, file string) 
 	return found, &ExitError{Code: exitWorkflowProblems}
 }
 
-// refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on, and the gates that its sandbox refuses on this machine.
+// refusedParentReads lists the item_read calls that read a parent, when the tracker of the project has no parent link between its items.
+func refusedParentReads(checker workflow.Checker, registry config.Adapters, project config.Project, file string) []workflow.Diagnostic {
+	if !registry.TrackerHasNoParents(project.Tracker) {
+		return nil
+	}
+
+	return checker.CheckParentReads(file, project.Name, string(project.Tracker), registry.TrackersWithParents())
+}
+
+// refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on,
+// the gates that its sandbox refuses on this machine, and the parent reads of a tracker that has no parent link.
 func (p projectCheck) refusedCalls(found config.Project, file string) []workflow.Diagnostic {
 	var calls []workflow.Diagnostic
 
 	if !found.HasRepository() {
-		calls = workflow.CheckNoRepository(file, p.project)
+		calls = p.checker.CheckNoRepository(file, p.project)
 	}
 
-	calls = append(calls, workflow.CheckSandboxNone(file, p.project, found.RunSandboxMode())...)
+	calls = append(calls, p.checker.CheckSandboxNone(file, p.project, found.RunSandboxMode())...)
+	calls = append(calls, refusedParentReads(p.checker, p.registry, found, file)...)
 
 	if reason := p.refusal.reason(found, true); reason != "" {
-		calls = append(calls, workflow.CheckSandboxedGates(file, p.project, reason, p.refusal.reason(found, false) != "")...)
+		calls = append(calls, p.checker.CheckSandboxedGates(file, p.project, reason, p.refusal.reason(found, false) != "")...)
 	}
 
 	return calls
@@ -312,10 +333,10 @@ func addDryRunFlags(command *cobra.Command, dry *dryFlags, item *string) *cobra.
 	return command
 }
 
-func runCheckWorkflow(stderr io.Writer, file string) error {
-	found, unparsed := workflow.Check(file)
+func runCheckWorkflow(stderr io.Writer, checker workflow.Checker, file string) error {
+	found, unparsed := checker.Check(file)
 
-	for _, note := range workflow.Notes(file) {
+	for _, note := range checker.Notes(file) {
 		// A failed write to stderr has no recovery.
 		_, _ = fmt.Fprintf(stderr, "note: %s\n", note)
 	}

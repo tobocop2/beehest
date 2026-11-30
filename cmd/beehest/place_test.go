@@ -30,11 +30,11 @@ func workIn(t *testing.T, dir, name string) string {
 	return gitOut(t, dir, "rev-parse", "HEAD")
 }
 
-// removeTree takes the worktree dir away and leaves its commits in the clone, as a release does.
+// removeTree takes the worktree dir away and leaves its commits in the lane of its item, as a release does. The folder of the worktree is named for the item.
 func (r roundRig) removeTree(t *testing.T, dir string) {
 	t.Helper()
 
-	runGit(t, r.clone(), "worktree", "remove", "--force", dir)
+	runGit(t, r.clone()+laneMark+filepath.Base(dir), "worktree", "remove", "--force", dir)
 }
 
 // chmodTest sets the mode of a folder that the test made.
@@ -91,7 +91,7 @@ func TestWorktrees_PlaceKeepsAKeptRoundWorktreeThatIsAlreadyAtTheHeadEvenWhenNoR
 	assert.Equal(t, head, gitOut(t, dir, "rev-parse", "HEAD"))
 }
 
-func TestWorktrees_PlaceRefusesAKeptRoundWorktreeWhoseLaterCommitsNoRemoteBranchHoldsAndLeavesItWhereItIs(t *testing.T) {
+func TestWorktrees_PlaceMovesAKeptRoundWorktreeWhoseLaterCommitsNoRemoteBranchHoldsToTheKeptFolder(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
@@ -101,27 +101,37 @@ func TestWorktrees_PlaceRefusesAKeptRoundWorktreeWhoseLaterCommitsNoRemoteBranch
 	head := workIn(t, dir, "one")
 	later := workIn(t, dir, "two")
 
-	err = rig.trees.Place(t.Context(), "p", roundItem, head, "")
+	require.NoError(t, rig.trees.Place(t.Context(), "p", roundItem, head, ""))
 
-	require.ErrorIs(t, err, errKeptChanges)
-	require.ErrorContains(t, err, "two", "the error names the commit that the move would lose")
-	assert.Equal(t, later, gitOut(t, dir, "rev-parse", "HEAD"))
+	assertCleanAt(t, dir, head)
+	assert.Equal(t, later, gitOut(t, rig.keptTreeOf(1), "rev-parse", "HEAD"), "the kept worktree holds the commit that the move would lose")
 }
 
-func TestWorktrees_PlaceRefusesAWorktreeWithChangesAndLeavesItWhereItIs(t *testing.T) {
+func TestWorktrees_PlaceMovesARoundWorktreeWithChangesToTheKeptFolderAndRefusesATrackerWorktreeWithChanges(t *testing.T) {
 	t.Parallel()
 
-	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
-	require.NoError(t, err)
+	for _, item := range []string{roundItem, trackerItem} {
+		rig := newRoundRig(t)
+		dir, err := rig.trees.Ensure(t.Context(), "p", item, "", "")
+		require.NoError(t, err)
 
-	head := workIn(t, dir, "one")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
+		head := workIn(t, dir, "one")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
 
-	err = rig.trees.Place(t.Context(), "p", roundItem, head, "")
+		err = rig.trees.Place(t.Context(), "p", item, head, item+"-r2")
 
-	require.ErrorIs(t, err, errKeptChanges)
-	assert.FileExists(t, filepath.Join(dir, "stray.txt"))
+		if item == trackerItem {
+			require.ErrorIs(t, err, errKeptChanges, "a tracker worktree holds a branch, so it stays where it is")
+			require.ErrorContains(t, err, "changes that the run before the fork left. Save what you need")
+			assert.FileExists(t, filepath.Join(dir, "stray.txt"))
+
+			continue
+		}
+
+		require.NoError(t, err)
+		assertCleanAt(t, dir, head)
+		assert.FileExists(t, filepath.Join(rig.keptTreeOf(1), "stray.txt"))
+	}
 }
 
 func TestWorktrees_PlaceRefusesACommitThatTheCloneDoesNotHoldAndNamesIt(t *testing.T) {
@@ -213,29 +223,33 @@ func TestWorktrees_PlaceRefusesAFolderThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	loop, err := rig.trees.Ensure(t.Context(), "p", "loop", "", "")
 	require.NoError(t, err)
 
-	head := workIn(t, dir, "one")
-	loop := filepath.Join(rig.trees.root, "p", "loop")
+	head := workIn(t, loop, "one")
+	rig.removeTree(t, loop)
 	require.NoError(t, os.Symlink(loop, loop))
 
 	require.ErrorContains(t, rig.trees.Place(t.Context(), "p", "loop", head, "loop-r2"), "read the folder")
 }
 
-func TestWorktrees_AGitThatCannotReadTheStatusOfAWorktreeStopsTheMoveAndAWorktreeWithChangesIsNamed(t *testing.T) {
+func TestWorktrees_AGitThatCannotReadTheStatusOfATrackerWorktreeStopsThePlace(t *testing.T) {
 	t.Parallel()
 
-	broken := worktrees{git: func(string) proc.Runner { return scripted{result: model.CommandResult{ExitCode: 128, Stderr: "boom"}} }}
+	trees, git, _ := ensureFixture(t)
+	kept, err := trees.Ensure(t.Context(), "p", trackerItem, "", "")
+	require.NoError(t, err)
 
-	require.ErrorContains(t, broken.refuseChanges(t.Context(), "clone", "dir", "12", "a run left"), "boom")
+	git.fail, git.failIn = "status", kept
+
+	require.ErrorContains(t, trees.Place(t.Context(), "p", trackerItem, fakeTip, trackerItem+"-r2"), "git status")
 }
 
 func TestWorktrees_PlaceRefusesWhenTheFolderOfTheWorktreesCannotBeWritten(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := rig.trees.Ensure(t.Context(), "p", trackerItem, "", "")
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")

@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -74,7 +75,7 @@ func e2eBeehest() {
 		version = other
 	}
 
-	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -85,7 +86,7 @@ func e2eFlow(dir, path string) cli.Flow {
 		Client: func(ctx context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
 			files := e2eFiles{dir: dir}
 
-			client, err := flow.OpenClient(ctx, opts, flow.ReleaseDeps{Lifecycle: files, Trees: files})
+			client, err := flow.OpenClient(ctx, withModules(opts), flow.ReleaseDeps{Lifecycle: files, Trees: files})
 			if err != nil {
 				return nil, err
 			}
@@ -143,7 +144,9 @@ func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 func (e2eFiles) CheckCredentials(context.Context, string) error { return errNoNoneHost }
 
 // Comments gives an item no comments: the pipeline of the example reads the parent of its item.
-func (e2eFiles) Comments(context.Context, string, string) ([]string, error) { return nil, nil }
+func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
+	return nil, nil
+}
 
 // Parent gives an item no parent.
 func (e2eFiles) Parent(context.Context, string, string) (string, error) { return "", nil }
@@ -195,7 +198,9 @@ func (e2eFiles) ClosingIssues(context.Context, string, string) ([]model.IssueRef
 	return nil, true, nil
 }
 
-func (e2eFiles) Comment(context.Context, string, string, string, string) (int, error) { return 0, nil }
+func (e2eFiles) Comment(context.Context, string, string, int, string, string) (int, error) {
+	return 0, nil
+}
 
 func (e2eFiles) Open(context.Context, string, string, flow.OpenRequest) (flow.OpenResult, error) {
 	// The real forge opens a pull request with a number of 1 or more, and the workflow passes it as own_draft. Standing reads the same pull request.
@@ -317,7 +322,10 @@ func (g e2eGate) Key(context.Context, string, string, string, string, string) (f
 // A call with no line for its command is a clean run, so a new step in the workflow moves no answer. A line with no " => " or an unknown answer fails the call.
 type e2eCommands struct{ dir string }
 
-func (c e2eCommands) Run(_ context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
+// HostJobs gives no runner: the script answers a call with a host from its file, in one call of Run.
+func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
+
+func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return flow.CommandOutput{}, err
@@ -344,14 +352,40 @@ func (c e2eCommands) Run(_ context.Context, request flow.CommandRequest) (flow.C
 		return flow.CommandOutput{}, err
 	}
 
-	switch answer {
-	case "lived":
-		return flow.CommandOutput{Stdout: "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n", RC: 1}, nil
-	case "silent":
-		return flow.CommandOutput{RC: 1}, nil
+	return c.answered(ctx, request, answer)
+}
+
+// answered gives the output for an answer. A command on a host runs through the real wrapper of the programs, over a host that ends the job in a state with a log,
+// so the log of a job that succeeded reaches the step as the wrapper gives it. A command with no host gets the output that the job would print.
+func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, answer string) (flow.CommandOutput, error) {
+	const (
+		clean = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
+		lived = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+	)
+
+	hosted := &fakeHost{state: model.JobSucceeded}
+
+	switch {
+	case answer == "lived":
+		hosted = &fakeHost{state: model.JobFailed, log: lived}
+	case answer == "silent":
+		hosted = &fakeHost{state: model.JobFailed}
+	case answer == "clean" || request.SlotClass == "mutation":
+		hosted.log = clean
 	}
 
-	return flow.CommandOutput{}, nil
+	if request.Host != "" {
+		runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+
+		return runs.Run(ctx, request)
+	}
+
+	out := flow.CommandOutput{Stdout: hosted.log}
+	if hosted.state == model.JobFailed {
+		out.RC = 1
+	}
+
+	return out, nil
 }
 
 // callsOf is the number of lines of the log whose command words equal words, on any host and slot class. A log line is "<host> <slot class> <words>".
@@ -511,13 +545,13 @@ fi
 if [ "$step" = settle ]; then
   printf '{"parked":"[]"}\n' > "$(field write)"
 fi
-# A lane answers the two outputs the example declares for it: its report and the reds it did not cause. The report check of the scripts is answered by e2eCommands.
+# A lane answers the three outputs the example declares for it: its report, the reds it did not cause and its note for the owner (empty: it asks nothing). The report check of the scripts is answered by e2eCommands.
 # A fix also answers the two outputs of the review ledger: it resolved no id and declares no finding wontfix.
 if [ "$step" = implement ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]"}\n' > "$(field write)"
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":""}\n' > "$(field write)"
 fi
 if [ "$step" = fix ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]","resolved":"[]","wontfix":"[]"}\n' > "$(field write)"
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]"}\n' > "$(field write)"
 fi
 # The sweep step answers its report output and records the first line of the prompt of the example, the line that loads the skill. The line before it is the login line of this harness.
 if [ "$step" = sweep ]; then

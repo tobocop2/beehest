@@ -47,13 +47,17 @@ func (c *credentials) Unpack(v starlark.Value) error {
 // entry checks one key and value of the dict and marks the block as held.
 func entry(key, val starlark.Value) (model.Role, model.Credential, error) {
 	role, isText := starlark.AsString(key)
-	if !isText || model.Role(role) != model.RoleWriter {
-		return "", model.Credential{}, fmt.Errorf("the key %s is not a role. The only role is %q", key, model.RoleWriter)
+	if !isText || (model.Role(role) != model.RoleWriter && model.Role(role) != model.RoleTracker) {
+		return "", model.Credential{}, fmt.Errorf("the key %s is not a role. The roles are %q and %q", key, model.RoleWriter, model.RoleTracker)
 	}
 
 	held, isBlock := val.(*value[model.Credential])
 	if !isBlock {
 		return "", model.Credential{}, fmt.Errorf("the role %q got %s, want credential(...)", role, describe(val))
+	}
+
+	if model.Role(role) == model.RoleTracker && held.block.CILocked {
+		return "", model.Credential{}, fmt.Errorf("the role %q takes no `ci_locked`: the tracker token changes no CI file", role)
 	}
 
 	held.made.held = true

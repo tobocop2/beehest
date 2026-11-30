@@ -297,7 +297,7 @@ func TestCapStop_AReadThatFailsReachesTheCallerWithItsWords(t *testing.T) {
 
 	engine := stoppedTree(t)
 
-	_, err := runAndBelowSpend(viewOf(engine.ctx, engine.dir), runID("1", 1))
+	_, err := runAndBelowSpend(engine.store(), runID("1", 1))
 	require.ErrorContains(t, err, "read the steps of "+runID("1", 1))
 
 	_, err = itemRuns(viewOf(engine.ctx, engine.dir), dbos.WithFilterParentWorkflowID(runID("1", 1)))

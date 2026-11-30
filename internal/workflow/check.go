@@ -75,6 +75,8 @@ type unit struct{ data []byte }
 
 // graph is the workflow file and every file it loads.
 type graph struct {
+	// table is the set of builtins that the file may call.
+	table    Table
 	dir      string
 	main     string
 	units    map[string]*unit
@@ -101,13 +103,13 @@ type graph struct {
 	gateCalls []hereGate
 	// skills are the skills that the files test for in the skills of a step.
 	skills []skillNeed
+	// parentReads are the item_read calls with the literal of = "parent".
+	parentReads []Diagnostic
 }
 
-func predeclared(name string) bool { return slices.Contains(Builtins(), name) }
-
 // scan reads the workflow file and the files it loads, once each, with no run of code.
-func scan(file string) *graph {
-	g := &graph{dir: filepath.Dir(file), main: filepath.Base(file), units: map[string]*unit{}}
+func (c Checker) scan(file string) *graph {
+	g := &graph{table: c.table, dir: filepath.Dir(file), main: filepath.Base(file), units: map[string]*unit{}}
 	g.visit(g.main, Diagnostic{File: file})
 	g.entriesDefined()
 
@@ -161,7 +163,7 @@ func (g *graph) visit(name string, at Diagnostic) {
 
 // parse reads the text of a file, then visits the files it loads. A file that does not parse is a problem.
 func (g *graph) parse(name string, data []byte) {
-	parsed, _, err := starlark.SourceProgramOptions(model.StarlarkFileOptions(), g.display(name), data, predeclared)
+	parsed, _, err := starlark.SourceProgramOptions(model.StarlarkFileOptions(), g.display(name), data, g.table.Has)
 	if err != nil {
 		g.unparsed = true
 		g.problems(err)
@@ -189,13 +191,19 @@ func finishTakesNoItem(parsed *syntax.File) bool {
 	})
 }
 
-// inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
-func (g *graph) inspect(name string, parsed *syntax.File) {
-	g.repositoryCalls, g.gateCalls = append(g.repositoryCalls, repositoryCalls(g.display(name), parsed)...), append(g.gateCalls, gateCalls(g.display(name), parsed)...)
+// collectCalls keeps the calls of a parsed file that the checks of the whole graph read.
+func (g *graph) collectCalls(name string, parsed *syntax.File) {
+	g.repositoryCalls, g.gateCalls = append(g.repositoryCalls, repositoryCalls(g.table, g.display(name), parsed)...), append(g.gateCalls, gateCalls(g.display(name), parsed)...)
 	found, dynamic := programs(parsed)
 	g.programs = append(g.programs, found...)
 	g.dynamic += dynamic
 	g.skills = append(g.skills, skillChecks(parsed)...)
+	g.parentReads = append(g.parentReads, parentReads(g.display(name), parsed)...)
+}
+
+// inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
+func (g *graph) inspect(name string, parsed *syntax.File) {
+	g.collectCalls(name, parsed)
 	g.sandboxes(parsed)
 	g.swarm(parsed)
 
@@ -276,20 +284,15 @@ func placeOf(pos syntax.Position) Diagnostic {
 
 func sentence(text string) string { return strings.TrimRight(text, ".") + "." }
 
-// repositoryBuiltins are the builtins that read git or a forge. A project with no repository cannot call them.
-func repositoryBuiltins() []string {
-	return []string{gateName, handOffName, issueAssigneesName, mergeName, preflightName, prReadName}
-}
-
-// repositoryCalls lists the calls of repositoryBuiltins in a parsed file. A name that the file defines is not the builtin.
-func repositoryCalls(file string, parsed *syntax.File) []Diagnostic {
+// repositoryCalls lists the calls of the builtins that the table marks as needing a repository in a parsed file. A name that the file defines is not the builtin.
+func repositoryCalls(table Table, file string, parsed *syntax.File) []Diagnostic {
 	shadowed := definedNames(parsed)
 
 	var calls []Diagnostic
 
 	syntax.Walk(parsed, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
-		if !ok || !needsRepository(call) || slices.Contains(shadowed, callee(call)) {
+		if !ok || !needsRepository(table, call) || slices.Contains(shadowed, callee(call)) {
 			return true
 		}
 
@@ -304,11 +307,12 @@ func repositoryCalls(file string, parsed *syntax.File) []Diagnostic {
 	return calls
 }
 
-// needsRepository reports whether the call is one of repositoryBuiltins. A gate call that names run runs its own program and reads no git.
-func needsRepository(call *syntax.CallExpr) bool {
-	name := callee(call)
+// needsRepository reports whether the call is one of a builtin that the table marks as needing a repository. A call that names the exempt keyword of the builtin
+// runs its own program and reads no git.
+func needsRepository(table Table, call *syntax.CallExpr) bool {
+	exempt, needs := table.repository[callee(call)]
 
-	return slices.Contains(repositoryBuiltins(), name) && (name != gateName || !namesKeyword(call, "run"))
+	return needs && (exempt == "" || !namesKeyword(call, exempt))
 }
 
 // namesKeyword reports whether a call passes the keyword with a value that can hold a program. A literal empty list, empty tuple or None cannot.
@@ -344,13 +348,13 @@ func emptyLiteral(expr syntax.Expr) bool {
 	return false
 }
 
-// CheckNoRepository returns one diagnostic for each call of gate, merge, preflight, pr_read or issue_assignees in the workflow file and the files it loads.
-// The project has no repository, and these builtins refuse it at run time. A gate call that names run is not one of them: it runs its own program.
+// CheckNoRepository returns one diagnostic for each call of a builtin that needs a repository in the workflow file and the files it loads.
+// The project has no repository, and these builtins refuse it at run time. A call that names the exempt keyword of its builtin is not one of them: a gate that names run runs its own program.
 // It runs no workflow code.
-func CheckNoRepository(file, project string) []Diagnostic {
+func (c Checker) CheckNoRepository(file, project string) []Diagnostic {
 	var found []Diagnostic
 
-	for _, call := range scan(file).repositoryCalls {
+	for _, call := range c.scan(file).repositoryCalls {
 		call.Text = fmt.Sprintf("%s needs a repository, and project %s has no repository. Set `source` or `forge` in the project file, or remove the call.", call.Text, project)
 		found = append(found, call)
 	}
@@ -360,8 +364,8 @@ func CheckNoRepository(file, project string) []Diagnostic {
 
 // Check reads the workflow file and the files it loads and returns one diagnostic for each problem: a syntax error, a name that is not defined,
 // a load that cannot be read or loops, and a missing main. unparsed is true when a file cannot be read or parsed. It runs no workflow code.
-func Check(file string) (found []Diagnostic, unparsed bool) {
-	g := scan(file)
+func (c Checker) Check(file string) (found []Diagnostic, unparsed bool) {
+	g := c.scan(file)
 
 	return g.found, g.unparsed
 }
@@ -370,10 +374,10 @@ func Check(file string) (found []Diagnostic, unparsed bool) {
 // The project has its sandbox on and refusal says why such a gate does not run. A gate call that names run and a host runs there, so it is not listed.
 // A call that uses the project gate is listed only when projectGate is true, because a project that builds on a host runs its project gate there.
 // It runs no workflow code.
-func CheckSandboxedGates(file, project, refusal string, projectGate bool) []Diagnostic {
+func (c Checker) CheckSandboxedGates(file, project, refusal string, projectGate bool) []Diagnostic {
 	var found []Diagnostic
 
-	for _, call := range scan(file).gateCalls {
+	for _, call := range c.scan(file).gateCalls {
 		if call.program || projectGate {
 			call.at.Text = fmt.Sprintf("%s runs a gate on this machine, and project %s has the sandbox on: %s", call.at.Text, project, refusal)
 			found = append(found, call.at)

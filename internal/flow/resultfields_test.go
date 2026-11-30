@@ -54,17 +54,17 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"facts":           keysOf(factsOutputs(model.Project{})),
 		"item_comment":    keysOf(commentOutputs("")),
 		"item_create":     keysOf(createOutputs("", true)),
-		"item_list":       keysOf(itemListOutputs(nil)),
-		"pr_list":         keysOf(prListOutputs(nil)),
+		"item_list":       keysOf(itemListOutputs(nil, false)),
+		"pr_list":         keysOf(prListOutputs(nil, false)),
 		"run_read":        keysOf(runReadOutputs(nil, 0)),
-		"item_read":       keysOf(readOutputs(false, "", nil, nil, "")),
+		"item_read":       keysOf(readOutputs(nil, false)),
 		"item_status":     keysOf(statusOutputs("", "")),
 		"host_teardown":   keysOf(teardownOutputs(true, "")),
 		"host_up":         keysOf(upOutputs(true, "")),
-		"pr_comment":      keysOf(prCommentOutputs(0)),
+		"pr_comment":      keysOf(prCommentOutputs(0, "")),
 		"pr_open":         keysOf(openOutputs(OpenResult{})),
 		"pr_state":        keysOf(prStateOutputs("")),
-		"pr_history":      keysOf(prHistoryOutputs(nil)),
+		"pr_history":      keysOf(prHistoryOutputs(nil, false)),
 		"pr_read":         keysOf(prReadOutputs(model.PullFacts{})),
 		"issue_assignees": keysOf(issueAssigneesOutputs(nil)),
 		"item_stop":       keysOf(itemStopOutputs(false)),
@@ -122,10 +122,10 @@ func TestResultFields_TheTableHasEveryBuiltinThatReturnsAStruct(t *testing.T) {
 	t.Parallel()
 
 	noStruct := []string{"env", "json", "now", "struct", "sandbox", "paths_outside", "closing_references", "keep_issues", "publish", "progress", "patched"}
-	for _, name := range workflow.Builtins() {
+	for _, name := range append(moduleRegistry(t).Names(), "json") {
 		_, has := workflow.ResultFields(name)
 		assert.Equal(t, !slices.Contains(noStruct, name), has, name)
 	}
 
-	assert.Len(t, workflow.Results(), len(workflow.Builtins())-len(noStruct))
+	assert.Len(t, workflow.Results(), len(moduleRegistry(t).Names())+1-len(noStruct))
 }

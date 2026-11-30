@@ -32,41 +32,20 @@ func TestRun_AForbiddenLineIsNamedByItsNumberAndPatternAndNotQuoted(t *testing.T
 func TestRun_NoLineOfTheResultMatchesTheForbidTextOfTheRequest(t *testing.T) {
 	t.Parallel()
 
-	path, line := "a.go", 3
-	thread := func(body string) []model.ReviewThread {
-		return []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: new(body)}}}
-	}
 	cases := map[string]struct {
-		over    map[string]any
-		threads []model.ReviewThread
-		// forbid is the forbid_text of the request. Nil means the patterns of the example.
-		forbid []string
-		says   string
+		over map[string]any
+		says string
 	}{
-		"a line of the body":       {over: map[string]any{"body": "first\n" + attributionLine}, says: "  line 2 matches pattern 1 of forbid_text"},
-		"a line of a commit body":  {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, "fix", attributionLine)}}, says: "  line 2 matches pattern 1 of forbid_text"},
-		"a commit headline":        {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, attributionLine, "")}}, says: "  line 3 matches pattern 1 of forbid_text"},
-		"the first thread comment": {threads: thread(attributionLine), says: "a.go:3 rev: (the comment is left out: it matches pattern 1 of forbid_text)"},
-		"the second line of a thread comment under an anchored pattern": {
-			threads: thread("looks fine\nCo-Authored-By: Claude"), forbid: []string{"zzz", "^Co-Authored-By"},
-			says: "a.go:3 rev: (the comment is left out: it matches pattern 2 of forbid_text)",
-		},
+		"a line of the body":      {over: map[string]any{"body": "first\n" + attributionLine}, says: "  line 2 matches pattern 1 of forbid_text"},
+		"a line of a commit body": {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, "fix", attributionLine)}}, says: "  line 2 matches pattern 1 of forbid_text"},
+		"a commit headline":       {over: map[string]any{"commits": []any{commitJSON("dev@x", dev, attributionLine, "")}}, says: "  line 3 matches pattern 1 of forbid_text"},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			w := newWorld(t)
-			if one.over != nil {
-				w.set(t, one.over)
-			}
-
-			w.threads = one.threads
+			w := newWorld(t).set(t, one.over)
 			req := request()
-			if one.forbid != nil {
-				req.ForbidText = compiled(one.forbid)
-			}
-
 			result := w.run(req)
 
 			assert.Equal(t, merge.Refused, result.Stop)
@@ -100,8 +79,8 @@ func TestRun_AForgeErrorOfSeveralLinesIsLeftOutWhenAPatternMatchesOneOfThem(t *t
 	result := w.run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	require.NotEmpty(t, result.Refusal)
-	assert.Equal(t, "(a line is left out: it matches pattern 2 of forbid_text)", result.Refusal[0])
+	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "502", "the error text is not in the refusal")
 	assertPostable(t, req, result)
 }
 
@@ -126,7 +105,8 @@ func TestPollAndDisarm_AForgeErrorOfSeveralLinesIsLeftOutWhenAPatternMatchesOneO
 			result := call(q, req)
 
 			assert.Equal(t, merge.Refused, result.Stop)
-			assert.Contains(t, result.Refusal, "(a line is left out: it matches pattern 2 of forbid_text)")
+			assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
+			assert.NotContains(t, strings.Join(result.Refusal, "\n"), "502", "the error text is not in the refusal")
 			assertPostable(t, req, result)
 		})
 	}
@@ -143,7 +123,7 @@ func TestRun_ALineThatAGuardThatPassedSaidIsLeftOutOfTheResult(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 2 of forbid_text)")
-	assert.Equal(t, []string{"REFUSE: checks are not green: c1=fail", "       (above refers to #5)"}, result.Refusal)
+	assert.Equal(t, []string{"REFUSE: checks are not green: 1 not passing", "       (above refers to #5)"}, result.Refusal)
 	assertPostable(t, req, result)
 }
 
@@ -158,7 +138,8 @@ func TestRun_ALineOfForgeTextThatAPatternMatchesIsLeftOutOfTheResult(t *testing.
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	require.NotEmpty(t, result.Refusal)
-	assert.Equal(t, "(a line is left out: it matches pattern 1 of forbid_text)", result.Refusal[0])
+	assert.Contains(t, result.Lines, "(a line is left out: it matches pattern 1 of forbid_text)")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "down", "the error text is not in the refusal")
 	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):])
 }
 
@@ -170,7 +151,7 @@ func TestRun_ARefusalKeepsItsLinesApartFromTheLinesBefore(t *testing.T) {
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, []string{"REFUSE: checks are not green: c1=fail", "       (above refers to #5)"}, result.Refusal)
+	assert.Equal(t, []string{"REFUSE: checks are not green: 1 not passing", "       (above refers to #5)"}, result.Refusal)
 	require.Greater(t, len(result.Lines), len(result.Refusal), "the guards that passed said lines before the refusal")
 	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):])
 	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "OK")

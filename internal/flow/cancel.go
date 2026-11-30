@@ -12,6 +12,7 @@ import (
 const (
 	questionKey  = "question"
 	othersKey    = "others"
+	keptKey      = "kept"
 	othersStep   = "others"
 	mergeKey     = "merge"
 	tickInterval = 2 * time.Second

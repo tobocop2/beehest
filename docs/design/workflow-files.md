@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. `workflow.Builtins` is the one list of these names.
+The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
@@ -46,7 +46,9 @@ DBOS records a step only when the step ends. If the engine stops after the effec
 3. The same value. A repeat sets the value that is set already, and no page states that this is a no-op. The status and comment writes of the `local` tracker use this basis.
 4. The library. DBOS replays the step and not beehest: `spawn`, `wait`, `sleep`, `send` and `recv`.
 
-Four cases are not safe today, and a later change fixes each of them.
+The module table (`stepmodules.go`) lists the kinds that park on a crash. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
+
+Three cases are not safe today, and a later change fixes each of them.
 
 | Builtin | A repeat after a crash | Why |
 | --- | --- | --- |
@@ -57,7 +59,7 @@ Four cases are not safe today, and a later change fixes each of them.
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
-| `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged reads as a landing that is done. |
+| `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
 | `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. |
 | `board_card` | Safe. | The same card with the same column changes nothing on the board. |
@@ -71,11 +73,11 @@ Four cases are not safe today, and a later change fixes each of them.
 | `wait` | Safe. It rests on the library, and no test in this table stops a wait. | The deadline is the output of a recorded DBOS sleep, and the answer is a durable receive. A resume waits for the same answer. |
 | `sleep` | Safe. It rests on the library. | The wake time is the record of a DBOS sleep. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
 | `write` with `read_back` | Safe. | The read-back runs first and finds a write that is done. |
-| `write` with no `read_back` | Not safe today. The program runs again with the same key. | Neither beehest nor the forge can tell if the outside system dropped the repeat. A later change asks the owner before the repeat. |
+| `write` with no `read_back` | Parks. The run records the step `<name>/begin` before the program. A resume that finds the begin record and no record of the step asks the owner for `rerun`, `done` or `stop`. | Neither beehest nor the forge can tell if the outside system dropped the repeat. `rerun` runs the program with the same key. `done` returns `skipped` true and rc 0, and runs nothing. `stop` fails the run. A write that failed and then resumed does not park: the rewind cuts the begin record. |
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
 | `command` with no `host`, and `gate` with a program on this machine | Runs again. | By design. Put an outside effect in `write`. |
 | `sandbox` | Safe. | The call builds a setting value and changes nothing outside the run. |
-| `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Not safe today. A crash after the host accepts the job and before the record submits a second job. | The job has no key that the host honors. A later change adds one. |
+| `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Safe. | The host job is its own recorded step (`gate:job`, and `command:job` for a command with a host and a slot class). A crash during the wait finds the job id on record and waits for the same job. A crash between the submit and its record sends the job again with the same key, and the host starts no second job for a key it holds. A command with a host and retries, or in a build with no slot classes, stays one step. |
 | `host_up` | Not safe today. If the crash came after the launch, the repeat finds the host up and reports `started` false, so `host_teardown` does not stop it. | The step cannot tell its own launch from a host that was up already. A later change adds a start mark. |
 | `host_teardown` on SkyPilot | Not safe today. If the crash came after the delete, the repeat cannot read the work root of the deleted cluster and reports `down` false with a reason. | The step reads the host before it checks that the host exists. A later change makes a missing host count as down. |
 | `host_teardown` on ssh and Slurm | Safe. | The step banks the work and leaves the machine up. The bank reads first and pushes only what is not banked, so a repeat pushes nothing. A test runs the bank once, and none runs it twice. |
@@ -86,7 +88,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read
 #### The folder of a program
 
 - A `command` call, and a `gate` call that names a program, run in the worktree of the item.
-- A round item (`round/<base>`) always has a worktree. The engine makes it after the claim and before `main` runs. The worktree is detached at the tip of `origin/<base>`, and every step of the item uses this one folder. If the remote has no branch `<base>`, the item stops and the error names the base. The worktree is made in a recorded step, which stores the commit that the worktree starts at. A resumed run does not make it again and keeps that commit, even when the base moved. A fresh run that finds the worktree that an earlier run kept moves it to the tip of `origin/<base>` when it is clean. If the kept worktree has tracked or untracked changes, or commits that no remote branch holds, the fresh run stops, and the error names the worktree, those commits and the `git worktree remove --force` command that removes it. The commit that the engine placed the worktree at, and its history, are not work of the item: a force-push of the base alone does not stop the fresh run. Nothing else moves the worktree. If someone removed the worktree, the next step of the item that uses the folder makes it again, detached at the stored commit, never at the newer tip of the base. The commits of earlier steps went with the removed worktree. If the clone no longer holds the stored commit, the step stops with an error that says to start the item again. Two steps that find it removed at the same time make it once. A worktree made again holds no start mark of a lost agent step, so the note to the agent says that the worktree is not the one that the step started in, and claims no change: the work of the step went with the removed worktree. A run of a round item that an older build started does not move to this build with `resume --on-this-build`. A step that needs the newest tip of the base runs `git fetch` itself. A round item of a project with no repository gets no worktree: its programs run in a new empty folder, as below.
+- A round item (`round/<base>`) always has a worktree. The engine makes it after the claim and before `main` runs. The worktree is detached at the tip of `origin/<base>`, and every step of the item uses this one folder. If the remote has no branch `<base>`, the item stops and the error names the base. The worktree is made in a recorded step, which stores the commit that the worktree starts at. A resumed run does not make it again and keeps that commit, even when the base moved. A fresh run that finds the worktree that an earlier run kept moves it to the tip of `origin/<base>` when it is clean. If the kept worktree has tracked or untracked changes, or commits that no remote branch holds, the fresh run moves the whole worktree with `git worktree move` to `<state>/kept/<project>/<item>/<n>`, where `n` is the first number with no folder. Git still lists the moved worktree, with its changes, its untracked and ignored files and its commits. The fresh run then adds a clean worktree, detached at the tip of `origin/<base>`, in the folder of the item. `beehest status` names the kept folder on the line of the run (`kept worktree: <folder>`, the field `kept` in the JSON output), also when the clean worktree cannot be added after the move. Nothing removes a kept folder. If git cannot move the worktree (a locked worktree, for example), the fresh run stops, and the error names the worktree, what it holds and the `git worktree remove --force` command that removes it. A resume keeps the worktree in place with its changes. The commit that the engine placed the worktree at, and its history, are not work of the item: a force-push of the base alone does not make the fresh run move the worktree. Nothing else moves the worktree. If someone removed the worktree, the next step of the item that uses the folder makes it again, detached at the stored commit, never at the newer tip of the base. The commits of earlier steps went with the removed worktree. If the clone no longer holds the stored commit, the step stops with an error that says to start the item again. Two steps that find it removed at the same time make it once. A worktree made again holds no start mark of a lost agent step, so the note to the agent says that the worktree is not the one that the step started in, and claims no change: the work of the step went with the removed worktree. A run of a round item that an older build started does not move to this build with `resume --on-this-build`. A step that needs the newest tip of the base runs `git fetch` itself. A round item of a project with no repository gets no worktree: its programs run in a new empty folder, as below.
 - An item with no worktree, such as the parent of the swarm example, gets a new empty folder in the temporary folder of the system. Beehest removes it when the program ends, so the program never reads or writes the folder where `beehest` started. Such a program reads a repository by its address (`git ls-remote <url>`) or through `gh`.
 - A `gate` call with no program, and an `agent` call, need a worktree and refuse an item that has none.
 
@@ -199,7 +201,7 @@ The `item_` builtins change or read the tracker of the project.
 | `item_create(title, key, body, parent, assignee, severity, operator, forbid_text, shared, name)` | `id`, `created` |
 | `item_status(id, status, name)` | `id`, `status` |
 | `item_comment(id, text, key, forbid_text, name)` | `id` |
-| `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent` |
+| `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent`, `foreign` |
 | `item_stop(step, code, reason, id, name)` | `recorded` |
 
 `item_stop` records the stop of an item in the result of the run, as the stop of a command does: the step, the exit code and the reason. It writes nothing to the tracker. `code` is 1 or more, and `step` and `reason` are not empty. The stop counts only for the item of the run. When `id` names another item, the call records nothing and returns `recorded` false. The library function `claim_stop` calls it.
@@ -230,22 +232,29 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 - `of` is `"self"` (the default, the item of the run) or `"parent"`.
 - `fields` is a dict of the fields that the tracker declares for the item: `id`, `title`, `body` and `severity`.
-- `comments` is the list of the comment texts, oldest first, with no `beehest-key:` line.
+- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text` and `foreign`. `foreign` is true when another account than the owner wrote the comment.
+- `foreign` is true when another account than the owner wrote the item read. It is false when nothing was read.
+- The `title` and the `body` of a foreign item are empty, and so is the `text` of a foreign comment, unless the run may hold foreign text (see [trust](trust.md)). The list keeps its length and its order, so a workflow counts the comments that it cannot read. A comment of the owner on a foreign item passes, because each comment is judged on its own author. The `id`, the `severity` and the `parent` pass.
 - `parent` is the id of the parent of the item read, or an empty text.
 - With `of = "parent"` and an item that has no parent, `found` is false and the other values are empty.
 - A round item has no tracker issue, so `found` is false and the other values are empty, with no tracker read.
 - The read is a recorded step, so a replay returns what the first start read and does not read the tracker again.
-- The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
+- The comments and the parent come from the tracker through the optional reader contract. The `local` tracker and beads serve both, and they write only owner text, so no row of theirs is foreign. GitHub serves both through the REST endpoints for comments and for the parent issue; an issue with no parent gives an empty `parent`.
+- A tracker with no parent link (Trello) serves comments only. With `of = "parent"` the call fails with an error that names the project and the tracker, and `beehest check workflow` reports each literal `of = "parent"` call first. A read of the item itself gives an empty `parent`.
 - A tracker with no reader fails the call with an error that names the tracker.
 - In a dry run an item has no comments and no parent.
 
 ### Pull request builtins
 
-`pr_comment` and `pr_open` refuse a project with no repository. `pr_comment` fails for an item with no pull request. In a dry run they act on the dry-run pull request and write nothing.
+`pr_comment` and `pr_open` refuse a project with no repository. `pr_comment` fails for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
 
 #### `pr_comment`
 
-`pr_comment(text, key, forbid_text)` adds a comment to the pull request of the item and returns `number`. The forge reads the comments first, and posts only when none holds the line `beehest-key: <run id>:<key>`. A replay after a crash therefore posts once.
+`pr_comment(text, key, pr, failure, forbid_text)` adds a comment to the pull request `pr` of the project, or to the pull request of the item when `pr` is left out or is 0, and returns `number` and `error`. The forge reads the comments first, and posts only when none holds the line `beehest-key: <run id>:<key>`. A replay after a crash therefore posts once.
+
+A `pr` below 0 is refused before any post. A round item has no pull request of its own, so a round passes the number that `round_integration` returned to comment on the integration pull request.
+
+`failure` is `"raise"` (the default) or `"return"`, as for `command`. With `"return"`, a post that fails gives the text of the failure as `error`, with `number` 0, and the run goes on. A post that works gives an empty `error`. Any other value is refused before the post.
 
 #### `pr_read`
 
@@ -395,7 +404,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `pr_history`
 
-`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at` and `closing_comment`.
+`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` and the `branch` of a foreign pull request are empty, and so is a `closing_comment` that another account wrote, unless the run may hold foreign text (see [trust](trust.md)).
 
 - The forge lists the pull requests on the branch of the item. For an item that is an issue number, it also lists the pull requests whose title or body names `#N`, and keeps those that name it as a whole word. The two lists join by number.
 - `closing_comment` is the body of the last comment made at or before the close of a closed or merged pull request. A comment after the close does not count. It is empty for an open one and for one with no comment until its close.
@@ -505,6 +514,17 @@ An empty `own` checks no assignee and no author.
 - A stop of the item of the run goes into the `stopped` field of the result of the run, under the step `claim_stop:<name>`.
 - The reason also gives the recovery: leave the item to the holder, or ask the holder first.
 
+#### `hold_item`
+
+`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown)` puts an item on hold with a note for the owner, and returns the text of the note.
+
+- `raw` is the JSON text of one object with the keys `question`, `options` and `recommendation`. `options` is a list of at least two different texts.
+- The call refuses a note with a blank question, a blank recommendation, fewer than two options, a blank option or an option that repeats an earlier one. It refuses text that is not a JSON object, and shows the first 200 characters. Each refusal starts with `REFUSE:` and names the field. A refused note writes no comment and no status.
+- A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `item_status` with the status `hold`. The steps are `<name>-note` and `<name>-status`.
+- `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
+- The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
+- The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
+
 #### Other orchestrators
 
 At the start of a run, the engine lists the other orchestrators that hold items in the claim store of the project. `beehest status` shows them for an open run. A store that cannot be read ends the run, because a failed read is not "nobody else runs".
@@ -550,7 +570,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `item_list`
 
-`item_list(label, name)` reads the open items of the tracker and returns `items`. Each item has `id`, `severity`, `hold`, `parent`, `assignee`, `title` and `labels`. `labels` is an empty list when the item has none.
+`item_list(label, name)` reads the open items of the tracker and returns `items`. Each item has `id`, `severity`, `hold`, `parent`, `assignee`, `title`, `labels` and `foreign`. `labels` is an empty list when the item has none. `foreign` is true when another account than the owner wrote the item. The `title` of a foreign item is empty unless the run may hold foreign text (see [trust](trust.md)).
 
 - A `label` keeps the items that carry that tracker label. The tracker applies the label. An empty `label` keeps every open item.
 - The read is a recorded step. A replay returns the first answer.
@@ -558,7 +578,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `pr_list`
 
-`pr_list(base, name)` reads the open pull requests of the forge and returns `pulls`. Each pull request has `number`, `branch`, `base`, `author`, `draft`, `title`, `labels` and `review_decision`.
+`pr_list(base, name)` reads the open pull requests of the forge and returns `pulls`. Each pull request has `number`, `branch`, `base`, `author`, `draft`, `title`, `labels`, `review_decision` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty unless the run may hold foreign text (see [trust](trust.md)).
 
 - A `base` keeps the pull requests on that base. The forge applies the base. An empty `base` keeps every open pull request.
 - A project with no forge has no pull requests.
@@ -595,7 +615,7 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 - `pr` is the number of the lowest open pull request whose head branch is the item id, or 0.
 - A foreign record matches its keys whatever their case: `Reason`, `PR` and `Findings` read as `reason`, `pr` and `findings`.
 - `pr`, `author` and `changes_requested` of a row, and the hold of a pull request, come from every open pull request, whatever its base.
-- `pulls` lists every open pull request that `pr_list` returned, each with `number`, `branch`, `base`, `author`, `draft`, `title` and `item`. `item` is the open item that the head branch names, or empty. `label` does not filter `pulls`, and an item that `label` leaves out of the rows still joins its pull request.
+- `pulls` lists every open pull request that `pr_list` returned, each with `number`, `branch`, `base`, `author`, `draft`, `title`, `foreign` and `item`. `item` is the open item that the head branch names, or empty. The `branch` of a foreign pull request is empty unless it is the id of an open item. `label` does not filter `pulls`, and an item that `label` leaves out of the rows still joins its pull request.
 - The old `queue` builtin is removed. A file that calls `queue` with no load fails `beehest check workflow` with `undefined: queue` and the load line.
 
 A run that `spawn` started reads the hold of its item in the tracker again before its first step. If the item is on hold, the run stops with the stop `queue` and the code of a held pull request, and `gather` reports it as `stopped`.
@@ -658,6 +678,22 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 - If `integration` is not 0, it also reads the closing references of that pull request with `pr_closing`. An issue that it closes and no landed item names is a finding. A read that fails is the finding "cannot read the closing references of pull request #N: <error>", and the audit goes on.
 - A tracker with no issue numbers gives no findings and the note "issue states: the tracker of the project has no issue numbers, so no read ran." The first issue read tells it. If no landed id is a plain number, `facts()` tells it, and the ids are no findings. A batch that landed nothing reads no issue and gives the note "issue states: no member landed, so no read ran."
 - The audit never closes or reopens an issue. A finding does not fail the call, because the batch has landed. The workflow reads `findings` and decides what to tell the owner.
+
+#### The survival library
+
+`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `subject`, `lost` and `deleted`.
+
+- It reads every merge commit, not only the merge of a pull request, because a read of the pull request merges alone gives a confident zero. A commit that is no merge is not read, so a change that landed as a squash or a rebase has no entry.
+- A merge that brings the base into the branch (each parent after the first is on the base) is not read. The base rewrites its own lines, and a loss of the base is no loss of the round.
+- For a merge, it takes the lines that the merge added against its first parent, with `git diff -U0`.
+- It compares each added line, exactly, with the file at the tip. `lost` lists a struct for each file with `file`, `count` and the first ten lost `lines`.
+- The comparison is a membership test. A line that the tip holds anywhere in the file counts as kept, even when only a copy of it is left. A lost line that an equal line hides is not listed. A blank line counts as kept when the file ends with a newline.
+- A file that the tip does not hold is in `deleted` and not in `lost`, because a retired file is for a person to check. A file renamed after the merge shows as `deleted`.
+- A merge whose lines all survive is listed with empty `lost` and `deleted`. A range with no merge commit gives an empty list.
+- A git command that fails gives the output of git as `error` and an empty `merges`. The call does not end the run. An empty `error` means that the read ran.
+- `examples/remediation/workflow.star` calls it after each landing of the round itself, with the trunk as `base` and the tip of the round branch as `tip`. A hand-off round lands nothing, so it reads nothing, even after the owner merged.
+- The example posts the rows that no earlier landing of the run posted as one `pr_comment` on the integration pull request, and posts nothing when there is no new row. A comment shows 40 rows at most and says how many more there are. A failed git command or a failed post is a line of the run record, and the round goes on.
+- The result is a signal for a person to read. A later commit can rightly change a line, so the call never fails the run because of a lost line.
 
 #### `hand_off`
 
@@ -881,7 +917,7 @@ A `command` step has six settings besides `run`, `timeout`, `host` and `name`: `
 
 The `env` setting of `command` and `write` refuses the name `SSH_AUTH_SOCK` as a key. The check refuses a literal key. The call refuses every other form: a key that the workflow builds, a dict held in a variable and a `**` spread. This refusal is separate from the `env` builtin, which refuses to read the variable.
 
-A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` or `slots` can also submit its host job twice today. A later change fixes this.
+A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job.
 
 #### `slots`
 
@@ -940,8 +976,8 @@ When the exit code of the program is in `stop_on_rc`, the item ends with the nam
 
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.
 
-- A step with `host` has an empty `stderr`, and so has a dry run.
-- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives an empty `stdout`. A log that cannot be read leaves `stdout` empty, and `rc` still says the job failed. The tail can start in the middle of a line.
+- A step with `host` has an empty `stderr`, and so has a dry run. The one exception is a host job whose log cannot be read: its `stderr` is one line that says so.
+- A host job that failed gives the end of its log as `stdout` (the last 16 KiB). A job that succeeded gives its log in the same way, so a workflow reads what the program printed. A log that cannot be read leaves `stdout` empty and says so on `stderr`, and `rc` still says how the job ended. The tail can start in the middle of a line.
 - The engine records `stderr` in the run database like `stdout`, so a program must not print a secret to either stream.
 - A run recorded before the field existed has no `stderr`. A workflow that reads it fails on a replay of that run.
 
@@ -956,7 +992,8 @@ The returned struct also holds `stderr`, the second output stream of the program
 - A try that exits with a code that is not zero, and not in `stop_on_rc`, starts again until the retries are spent. A code in `stop_on_rc` is never retried.
 - An error of the step, such as a program that cannot start, also starts again. A cancel and a lost host are never retried.
 - The result has the field `attempts`, the number of tries. After the last try, `rc` is the code of that try.
-- The step is one record. A replay reads it and does not retry again. A crash during the retries starts the count again: the resume runs the step from the first try.
+- Each try of a call with `retries` is a recorded step `<call>/try<n>`, and the wait before the next try is a durable sleep. The step of the call records the result after the last try. A replay reads the records and runs no try again. A crash during try n resumes at try n, after the rest of its wait, and never runs an earlier try. A call with no `retries` is one step.
+- After the last try fails with an error, the error of that try is the error of the call.
 - With `failure = "return"`, an error of the step that is left after the retries becomes the field `error` of the result, with `rc` -1 and empty `stdout` and `stderr`, and the run goes on. The default ends the run with the error. A cancel of the run always ends it.
 - A step with `slots` takes no `retries`, because it runs as a queued host job.
 - `agent` takes no `retries`.
@@ -1131,7 +1168,7 @@ The engine has no cleanup builtin. The project owns the clean command and the wo
 - When a lane ends, the child run calls `sweep`. It runs `vars.clean_command` as the step `sweep-clean`. The step runs with `host`, so it runs on the build host. The sweep runs no other command: a cleanup of docker volumes belongs in `vars.clean_command`.
 - The sweep runs for each end of the lane that returns a value: an approval, a rejection, a hold and a ruling of the owner. It also runs before the `fail` call of the lane for a missing changelog entry.
 - The sweep step uses `failure = "return"`. A sweep step that cannot run, such as a step on a host that is gone, puts its error in the `sweep` field as `clean: rc=-1 error: <text>` and does not fail the lane.
-- A workflow file cannot catch an error. A lane that the error of an earlier builtin ends, such as a host that is gone at the mutation run, gets no sweep. Issue #753 tracks it.
+- A workflow file cannot catch an error. A lane that the error of an earlier builtin ends, such as a host that is gone at the mutation run, cannot sweep itself. The round sweeps each child run that ended not ok, a cancel too, as the step `sweep-failed-<item>-<n>` (`n` is the pass), one step for each child. A lane that fails on a missing changelog entry has swept already, so it gets a second sweep from the round: the clean command only deletes build output, so a second run is safe. The step uses `failure = "return"`, so a host that is still gone is recorded in the step and does not end the round.
 - With no `vars.clean_command`, the sweep runs no command.
 - The sweep does not fail the lane.
 - The value that the lane returns holds the field `sweep`: the line `clean: rc=<n>` or `clean: not run, vars.clean_command is not set`.
@@ -1145,9 +1182,22 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 - The `host` block of the project lists the class: `slots = {"mutation": 1}`.
 - The command exits with code 0 when the head is clean, and with another code when the run fails. A run that applied no mutant is a failed run, and the command says so.
 - A failed run prints one finding per line on its standard output, as `finding: path:line: text`, for example `finding: internal/cli/check.go:112: a mutant lived: CONDITIONALS_NEGATION`. The output of a failed host job is the end of its log, so it can hold other lines of the tool, such as the `KILLED <TYPE> at file:line:col` lines of gremlins. Only a line that starts with the literal prefix `finding: ` is a finding, and the finding is the text after the prefix. A failed run with no such line gives each non-blank line, the last 20 at most.
-- A failed run that prints no line, or a job whose log cannot be read, gives one finding with its exit code.
+- A failed run that prints no line, or a failed job whose log cannot be read, gives one finding with its exit code.
+- A job that succeeded and whose log cannot be read gives one finding that says the log could not be read. It does not say that the log is cut, because the fault is the host, not the command.
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
-- With exit code 0 the output is ignored.
+- With exit code 0 the step reads the output for two things: whether the log is whole, and whether it reports a lived mutant. A log is whole when its last line that starts with `mutation-pr: ` is the end marker, the `printed` number of the marker equals the number of lines that start with `mutation-pr: lived `, and a result line comes before the marker. A cut log is not a pass, whatever the exit code: the fix lane gets one finding that names the end marker. A command that prints no result line, such as a bare run of a mutation tool with no target, prints a cut log. A whole log with a lived mutant is not a pass either: a counts line with `lived` above 0, or a line that starts with `mutation-pr: lived `, at exit code 0 gives one finding that says a lived mutant must give another exit code than 0. A number in a result line is made of the ten ASCII digits and has at most 9 digits, so any other number makes the log cut. A run with another exit code than 0 gives its findings as above, and its log may be whole or cut.
+- The step never decides "not applicable" or "no candidate". The command decides them and prints the result line. A whole log with one of them and exit code 0 passes.
+- The step line of `beehest status` does not show the counts of the log. They come with a module extension (#1098). A timeout is not a kill, and a suspicious mutant is not a kill.
+- A dry run answers a command in the slot class `mutation` with a whole log: `mutation-pr: not applicable: dry run` and the end marker. So the dry run passes the mutation step.
+
+**The contract of the command.** Any target prints these lines on its standard output, whatever the tool under it. The step reads no file of the tool.
+
+- A result line: `mutation-pr: not applicable: <reason>`, `mutation-pr: no candidate: <reason>`, or the counts line `mutation-pr: applied=N killed=K lived=L timed_out=T`.
+- For each lived mutant, a line `finding: <file>:<line>: a mutant lived: <mutator>` and a line `mutation-pr: lived <file>:<line> <mutator>`.
+- The end marker `mutation-pr: end count=N printed=P` as the last line that starts with `mutation-pr: `.
+- An exit code other than 0 when a mutant lived or the run failed.
+
+A tool that names no mutator for a mutant prints its own key for the mutant in the place of the mutator.
 
 A project with another mutation tool sets another command. This repository uses `scripts/mutation-pr.sh`, which `make mutation-pr BASE=<ref>` also runs. Its results:
 

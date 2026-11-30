@@ -82,7 +82,7 @@ func runPipeline(engine *Engine, file string) (ItemResult, error) {
 
 // runPipelineOf is runPipeline for the item `item`.
 func runPipelineOf(engine *Engine, item, file string) (ItemResult, error) {
-	in, err := pinnedInput(item, testProject, file, modeOff())
+	in, err := pinnedInput(engine.checker, item, testProject, file, modeOff())
 	if err != nil {
 		return ItemResult{}, err
 	}
@@ -158,6 +158,7 @@ func exampleRigLimited(t *testing.T, verdicts, findings, mechanisms func(review 
 
 	rig := newAgentRig(t)
 	rig.h.mutation = exampleMutationCommand
+	rig.h.commands.reply = answerMutationClean
 	rig.h.slots = func(_, _, class string) (SlotGrant, error) {
 		return SlotGrant{Host: "box", Count: map[string]int{"mutation": 1, model.DefaultClass: 1}[class]}, nil
 	}
@@ -242,11 +243,11 @@ func laneKind(request AgentRequest) string {
 }
 
 // putDeclared makes a request of the example rig that is no review answer each output it declares with a clean value: a count of none, no parked
-// finding, no red that the lane did not cause and a whole report. The outputs of a review and of the design step are written by their own rules.
+// finding, no red that the lane did not cause, no note for the owner and a whole report. The outputs of a review and of the design step are written by their own rules.
 // The file holds no value for any other name, so the engine runs the step again on the missing output while output_tries allows,
 // then fails the run, until this table knows it.
 func (rig *agentRig) putDeclared(request AgentRequest) {
-	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "resolved": "[]", "wontfix": "[]", "report": cleanLaneReport(laneKind(request))}
+	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "hold": "", "resolved": "[]", "wontfix": "[]", "report": cleanLaneReport(laneKind(request))}
 	answer := map[string]string{}
 
 	for _, name := range request.Outputs {

@@ -2,7 +2,9 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -23,10 +25,11 @@ var errNoReader = &absentError{
 // itemRead reads the fields, the comments and the parent of the item of the run, or of its parent when of = "parent".
 // The read is a recorded step, so a replay reads the answer of the first start and not the tracker again. The fields are the ones that the tracker declares for an item.
 // An item with no parent gives found = False and empty values when of = "parent".
+// The title and the body of an item that another account wrote, and the text of a comment that another account wrote, are empty unless the run may hold foreign text. Each has foreign set.
 func (s *script) itemRead(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	of, label := "self", ""
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{ofKeyword: &of, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{ofKeyword: &of, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 
@@ -51,13 +54,13 @@ func (s *script) readItem(ctx context.Context, of string) (map[string]any, error
 
 	// A round item has no tracker issue, so it has no fields, no comments and no parent to find.
 	if model.ItemKind(id) == model.KindRound {
-		return readOutputs(false, "", nil, nil, ""), nil
+		return readOutputs(nil, false), nil
 	}
 
 	if of == "parent" {
 		parent, err := s.e.deps.Reader.Parent(ctx, s.in.Project, id)
 		if err != nil || parent == "" {
-			return readOutputs(false, "", nil, nil, ""), err
+			return readOutputs(nil, false), err
 		}
 
 		id = parent
@@ -66,8 +69,34 @@ func (s *script) readItem(ctx context.Context, of string) (map[string]any, error
 	return s.readFound(ctx, id)
 }
 
-// readFound reads the fields, the comments and the parent of the item id.
+// itemView is the item that item_read found: its fields, its comments, its parent, and whether another account wrote the item.
+type itemView struct {
+	id       string
+	fields   map[string]string
+	comments []model.ItemComment
+	parent   string
+	foreign  bool
+}
+
+// foreignRows says whether another account wrote the item or one of its comments.
+func (v *itemView) foreignRows() bool {
+	return v.foreign || slices.ContainsFunc(v.comments, func(c model.ItemComment) bool { return c.Association.Foreign() })
+}
+
+// readFound reads the item id, then withholds the text that another account wrote unless the run may hold foreign text.
 func (s *script) readFound(ctx context.Context, id string) (map[string]any, error) {
+	view, err := s.readView(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	view.foreign = s.authorIsForeign(ctx, id)
+
+	return readOutputs(view, s.e.withholdForeign(ctx, s.in, view.foreignRows())), nil
+}
+
+// readView reads the fields, the comments and the parent of the item id.
+func (s *script) readView(ctx context.Context, id string) (*itemView, error) {
 	fields, err := s.e.deps.Items.Fields(ctx, s.in.Project, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the fields of item %s: %w", id, err)
@@ -78,23 +107,69 @@ func (s *script) readFound(ctx context.Context, id string) (map[string]any, erro
 		return nil, fmt.Errorf("read the comments of item %s: %w", id, err)
 	}
 
-	above, err := s.e.deps.Reader.Parent(ctx, s.in.Project, id)
+	above, err := s.parentOf(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read the parent of item %s: %w", id, err)
+		return nil, err
 	}
 
-	return readOutputs(true, id, fields, comments, above), nil
+	return &itemView{id: id, fields: fields, comments: comments, parent: above}, nil
 }
 
-// readOutputs makes the outputs of item_read. A list or a dict that is nil becomes an empty one, so a workflow file never meets None.
-func readOutputs(found bool, id string, fields map[string]string, comments []string, parent string) map[string]any {
+// parentOf reads the parent of the item id. A tracker with no parent link has no parent for any item: the read gives an empty parent, and only of = "parent" refuses.
+func (s *script) parentOf(ctx context.Context, id string) (string, error) {
+	above, err := s.e.deps.Reader.Parent(ctx, s.in.Project, id)
+	if errors.Is(err, model.ErrNoParentRead) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("read the parent of item %s: %w", id, err)
+	}
+
+	return above, nil
+}
+
+// authorIsForeign says whether another account wrote the issue of the item. A read of the author that fails counts as foreign and does not fail the read.
+func (s *script) authorIsForeign(ctx context.Context, id string) bool {
+	issue, err := s.e.issueAuthor(ctx, s.in.Project, id)
+	_, foreign := foreignPart(model.Origin{Issue: issue}, err)
+
+	return foreign
+}
+
+// readComment is one comment in the result of item_read. Text is empty when the comment is withheld.
+type readComment struct {
+	Text    string `json:"text"`
+	Foreign bool   `json:"foreign"`
+}
+
+// readOutputs makes the outputs of item_read. A nil view is an item that was not found. A list or a dict that is nil becomes an empty one, so a workflow file never meets None.
+// When withhold is true, the title and the body of a foreign item and the text of each foreign comment are empty.
+func readOutputs(view *itemView, withhold bool) map[string]any {
+	if view == nil {
+		view = &itemView{}
+	}
+
+	fields := maps.Clone(view.fields)
 	if fields == nil {
 		fields = map[string]string{}
 	}
 
-	if comments == nil {
-		comments = []string{}
+	if view.foreign && withhold {
+		fields[titleKeyword], fields[bodyKeyword] = "", ""
 	}
 
-	return map[string]any{foundField: found, "id": id, "fields": fields, "comments": comments, "parent": parent}
+	return map[string]any{foundField: view.id != "", "id": view.id, "fields": fields, "comments": readComments(view.comments, withhold), "parent": view.parent, "foreign": view.foreign}
+}
+
+// readComments makes the rows of the comments, in the order of the tracker. A foreign comment has no text when withhold is true.
+func readComments(comments []model.ItemComment, withhold bool) []readComment {
+	rows := make([]readComment, len(comments))
+
+	for i, comment := range comments {
+		foreign := comment.Association.Foreign()
+		rows[i] = readComment{Text: unlessWithheld(comment.Text, foreign && withhold), Foreign: foreign}
+	}
+
+	return rows
 }

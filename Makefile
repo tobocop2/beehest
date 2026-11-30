@@ -18,10 +18,13 @@ GO_CORES := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
 GO_TEST_TIMEOUT ?= 18m
 GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout $(GO_TEST_TIMEOUT) $(if $(GO_TEST_P),-p $(GO_TEST_P))
 # The flow package has about 1500 tests, and under the race detector the run of all of them takes far longer than one run can. "test" lists the tests
-# of the package (FLOW_LIST) and gives the test on line N of the list to shard N mod FLOW_SHARD_COUNT, so every listed test is in exactly one
-# shard and no test is left out of every shard. The tests of one family sit on neighbour lines, so each shard gets a mix of the cheap
-# and the costly tests, and a new test needs no change here. Each shard writes its own coverage profile, and "coverage" merges them
-# with the profile of the other packages (CI jobs hand their profiles on as artifacts), so the gate still measures the whole package.
+# of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
+# first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
+# here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
+# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit) in quiet seconds, the time of the shard divided by the load of the run; "test-times"
+# then writes FLOW_TIMES again from the reports of the last run.
+# Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
+# their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.
 # A flow package that does not build lists no test. "test" then writes the build failure to junit-flow-build.xml and still runs the other
 # packages, so a tree with test files that do not build (the revert run of the gate) gives a report of every package. The shards then find no
@@ -30,6 +33,10 @@ comma := ,
 space := $() $()
 FLOW_PKG := ./internal/flow
 FLOW_LIST := test-flow-list.log
+FLOW_SHARD_FILE := test-flow-shards.log
+FLOW_TIMES := scripts/flow-test-times.txt
+FLOW_SLOW_SECONDS := 30
+FLOW_BAR_SECONDS := 864
 FLOW_SHARD_COUNT := 12
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
@@ -76,7 +83,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -127,6 +134,15 @@ CONTRACT_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 contract-tools-install:  ## Install dolt and bd 1.3.2 (linux amd64) into CONTRACT_TOOLS_DIR for the contract tests against a real bd
 	sh scripts/install-contract-tools.sh "$(CONTRACT_TOOLS_DIR)"
 
+REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
+
+test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd and claude, then run the live suite and print the count of tests and skips. Not part of check
+	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
+
+test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
+	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
+
 ai-rulez-version:  ## Fail unless ai-rulez is the version the gate expects
 	@ai-rulez --version | grep -qx "ai-rulez version $(patsubst v%,%,$(AI_RULEZ_VERSION))" || { echo "ai-rulez $(AI_RULEZ_VERSION) is required, found: $$(ai-rulez --version). Run make ai-rulez-install. A new version can add rules: change AI_RULEZ_VERSION in its own pull request."; exit 1; }
 
@@ -160,9 +176,14 @@ vuln:  ## Fail on a known vulnerability the code can reach
 
 test:  ## Run the Go tests with the race detector and write coverage.out, the flow profiles and the JUnit reports in reports/
 	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml coverage.out coverage-flow-*.out test-*.log
-	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; })
+	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_BAR_SECONDS) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
+
+# test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
+test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
+	@sh scripts/flow-shards.sh times $(FLOW_LIST) $(FLOW_TIMES) $(foreach s,$(FLOW_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml)
 
 # One run of go test each: the other packages, and the flow tests that FLOW_LIST assigns to the shard. "test" starts the runs of the slice
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
@@ -173,7 +194,7 @@ test-run-other:
 
 $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ -s $(FLOW_LIST) ] || { echo "make test: no list of the flow tests in $(FLOW_LIST)" >&2; exit 1; }; \
-	names=$$(awk -v n=$(FLOW_SHARD_COUNT) -v i=$* 'NR % n == i % n { printf "%s%s", sep, $$0; sep = "|" }' $(FLOW_LIST)); \
+	names=$$(awk -v i=$* '$$2 == i { printf "%s%s", sep, $$1; sep = "|" }' $(FLOW_SHARD_FILE)); \
 	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-$*.xml -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-flow-$*.out -run "^($$names)\$$" $(FLOW_PKG) > test-flow-$*.log 2>&1; \
 	rc=$$?; echo "== test-flow-$*.log"; cat test-flow-$*.log; exit $$rc
 
@@ -181,6 +202,7 @@ test-examples:  ## Run the tests of the examples folder alone (a local loop; mak
 	go test -race -count=1 -timeout 120s ./examples/...
 
 coverage:  ## Enforce the coverage gate on coverage.out and the flow profiles (run make test first)
+	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]
 	go-test-coverage --config=.go-test-coverage.yml --profile=$(FLOW_PROFILES)
 
 smoke: build remedy  ## Run the built binary: --version prints and exits 0, and the upload-pack helper of the push answers

@@ -98,8 +98,10 @@ func statusOutputs(id, status string) map[string]any {
 
 func commentOutputs(id string) map[string]any { return map[string]any{"id": id} }
 
-// prCommentOutputs are the fields of pr_comment: the number of the pull request.
-func prCommentOutputs(number int) map[string]any { return map[string]any{numberField: number} }
+// prCommentOutputs are the fields of pr_comment: the number of the pull request, and the cause of a post that failed with failure "return".
+func prCommentOutputs(number int, failure string) map[string]any {
+	return map[string]any{numberField: number, errorField: failure}
+}
 
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).
 func openOutputs(r OpenResult) map[string]any {
@@ -131,8 +133,17 @@ func pushOutputs(branch, head string) map[string]any {
 }
 
 // prHistoryOutputs are the fields of pr_history: the pull requests of the item, an empty list and never null for an item with none.
-func prHistoryOutputs(pulls []model.PriorPull) map[string]any {
-	return map[string]any{pullsField: append([]model.PriorPull{}, pulls...)}
+// When withhold is true, a foreign pull request has no title and no branch, and a closing comment that another account wrote is empty.
+func prHistoryOutputs(pulls []model.PriorPull, withhold bool) map[string]any {
+	listed := append([]model.PriorPull{}, pulls...)
+
+	for i := range listed {
+		listed[i].Title = unlessWithheld(listed[i].Title, listed[i].Foreign && withhold)
+		listed[i].Branch = unlessWithheld(listed[i].Branch, listed[i].Foreign && withhold)
+		listed[i].ClosingComment = unlessWithheld(listed[i].ClosingComment, listed[i].ClosingForeign && withhold)
+	}
+
+	return map[string]any{pullsField: listed}
 }
 
 // prReadOutputs are the fields of pr_read. A pull request that was not found has number 0 and found false, and every list is empty and never null.

@@ -22,7 +22,7 @@ func skillsOf(t *testing.T, files map[string]string) []string {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
 	}
 
-	return RequiredSkills(filepath.Join(dir, "workflow.star"))
+	return FixtureChecker().RequiredSkills(filepath.Join(dir, "workflow.star"))
 }
 
 func TestRequiredSkills_FindsEachSpellingOfTheCheck(t *testing.T) {
@@ -117,7 +117,7 @@ func TestRequiredSkills_ReadsTheFilesThatTheWorkflowLoads(t *testing.T) {
 func TestRequiredSkills_FindsNothingInAFileThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, RequiredSkills(filepath.Join(t.TempDir(), "missing.star")))
+	assert.Empty(t, FixtureChecker().RequiredSkills(filepath.Join(t.TempDir(), "missing.star")))
 }
 
 func writeWorkflow(t *testing.T, source string) string {
@@ -134,8 +134,8 @@ func TestRequiredSkillVars_FindsTheKeyOfAVarsTestAndNoLiteralSkill(t *testing.T)
 
 	file := writeWorkflow(t, "def main(item):\n    if project.vars[\"review\"] not in r.skills:\n        fail('m')\n    if (project.vars['again']) in r.skills:\n        pass\n    else:\n        fail('m')\n")
 
-	assert.Equal(t, []string{"review", "again"}, RequiredSkillVars(file))
-	assert.Empty(t, RequiredSkills(file), "a key is not a skill name")
+	assert.Equal(t, []string{"review", "again"}, FixtureChecker().RequiredSkillVars(file))
+	assert.Empty(t, FixtureChecker().RequiredSkills(file), "a key is not a skill name")
 }
 
 func TestRequiredSkillVars_FindsNothingThatIsNotAVarsKeyTestWithAFail(t *testing.T) {
@@ -153,7 +153,7 @@ func TestRequiredSkillVars_FindsNothingThatIsNotAVarsKeyTestWithAFail(t *testing
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Empty(t, RequiredSkillVars(writeWorkflow(t, source)))
+			assert.Empty(t, FixtureChecker().RequiredSkillVars(writeWorkflow(t, source)))
 		})
 	}
 }

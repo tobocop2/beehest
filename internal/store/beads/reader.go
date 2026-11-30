@@ -7,10 +7,14 @@ import (
 	"github.com/tobocop2/beehest/internal/store"
 )
 
-var _ store.Reader = (*Store)(nil)
+var (
+	_ store.Reader       = (*Store)(nil)
+	_ store.ParentReader = (*Store)(nil)
+)
 
-// Comments returns the text of the comments of the item, oldest first, from bd comments. A marker line that a write added is dropped.
-func (s *Store) Comments(ctx context.Context, id string) ([]string, error) {
+// Comments returns the comments of the item, oldest first, from bd comments. A marker line that a write added is dropped.
+// beads holds only the text of the owner, so each comment has AssociationOwner.
+func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, error) {
 	done := s.run.Run(ctx, []string{argComments, id, argJSON})
 	if done.ExitCode != 0 {
 		return nil, store.Refuse("REFUSE: cannot read the comments of item %s in beads", id)
@@ -21,12 +25,12 @@ func (s *Store) Comments(ctx context.Context, id string) ([]string, error) {
 		return nil, store.Unreadable(err)
 	}
 
-	texts := make([]string, len(rows))
+	comments := make([]model.ItemComment, len(rows))
 	for i, row := range rows {
-		texts[i] = store.Visible(row.Text)
+		comments[i] = model.ItemComment{Text: store.Visible(row.Text), Association: model.AssociationOwner}
 	}
 
-	return texts, nil
+	return comments, nil
 }
 
 // Parent returns the parent field of bd show, or an empty text for an item with no parent.

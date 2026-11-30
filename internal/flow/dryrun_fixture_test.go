@@ -33,7 +33,7 @@ func dryWithFixture(t *testing.T, flowText, fixtureText string) (string, error) 
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFileWithPrompt(t, flowText), "12", nil, &out, WithFixture(fixtureOf(t, fixtureText)))
+	err := DryRun(t.Context(), flowModules(), dryFileWithPrompt(t, flowText), "12", nil, &out, WithFixture(fixtureOf(t, fixtureText)))
 
 	return out.String(), err
 }
@@ -160,7 +160,7 @@ func TestDryRun_ARunWithNoFixtureLeavesEveryAgentCallToTheBaseDefault(t *testing
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), dryFileWithPrompt(t, reviewLoop), "12", nil, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFileWithPrompt(t, reviewLoop), "12", nil, &out), out.String())
 	assert.Equal(t, 1, calls(out.String(), "agent:review"), out.String())
 	assert.Zero(t, calls(out.String(), "agent:fix"), out.String())
 }

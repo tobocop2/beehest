@@ -105,7 +105,7 @@ func TestExample_AFailedCleanShowsItsExitCodeAndDoesNotFailTheLane(t *testing.T)
 			return CommandOutput{RC: 3, Stdout: "no space"}, nil
 		}
 
-		return CommandOutput{}, nil
+		return answerMutationClean(request)
 	}
 
 	result, err := runPipeline(rig.h.engine(t), file)
@@ -126,7 +126,7 @@ func TestExample_ASweepStepThatCannotRunShowsItsErrorAndDoesNotFailTheLane(t *te
 			return CommandOutput{}, fmt.Errorf("the build host is gone: %w", host.ErrLost)
 		}
 
-		return CommandOutput{}, nil
+		return answerMutationClean(request)
 	}
 
 	result, err := runPipeline(rig.h.engine(t), file)

@@ -18,8 +18,8 @@ const (
 
 // Notes returns the notes of the workflow file: facts that the author may want to see, which are no problem and change no exit code.
 // A step with sandbox = None gets a note. It reads the file the way Check does and runs no workflow code.
-func Notes(file string) []Diagnostic {
-	g := scan(file)
+func (c Checker) Notes(file string) []Diagnostic {
+	g := c.scan(file)
 	slices.SortStableFunc(g.notes, byPlace)
 
 	return g.notes
@@ -33,14 +33,14 @@ func byPlace(a, b Diagnostic) int {
 // CheckSandboxNone returns one diagnostic for each agent call with the literal sandbox = None in the workflow file and the files it loads.
 // The project has its sandbox on, and the engine refuses such a step at its call. It returns nothing when the sandbox of the project is off.
 // A value that the file computes is left to the engine. It runs no workflow code.
-func CheckSandboxNone(file, project string, mode model.SandboxMode) []Diagnostic {
+func (c Checker) CheckSandboxNone(file, project string, mode model.SandboxMode) []Diagnostic {
 	if mode != model.SandboxOn {
 		return nil
 	}
 
 	var found []Diagnostic
 
-	for _, at := range scan(file).noneSandboxes {
+	for _, at := range c.scan(file).noneSandboxes {
 		at.Text = "sandbox is None, and project " + project + " has the sandbox on, so the run refuses this step. Write sandbox = sandbox(network = [...]) on the step, or set sandbox = \"off\" in the project file. Then run beehest run for the item."
 		found = append(found, at)
 	}

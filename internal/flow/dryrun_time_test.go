@@ -23,7 +23,7 @@ func TestDryRun_ASleepAWaitAndARecvEndAtOnce(t *testing.T) {
 
 	file := dryFile(t, text)
 
-	go func() { done <- DryRun(t.Context(), file, "12", map[string]string{}, out) }()
+	go func() { done <- DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, out) }()
 
 	select {
 	case err := <-done:
@@ -45,7 +45,7 @@ func TestDryRun_AWaitWithNoDeadlineAndNoEntryIsRefused(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), dryFile(t, "def main(item):\n    wait(name = \"ask\", question = \"Go?\")\n"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    wait(name = \"ask\", question = \"Go?\")\n"), "12", map[string]string{}, &out)
 
 	require.Error(t, err)
 	assert.Contains(t, out.String(), "wait:ask has no deadline")

@@ -21,7 +21,7 @@ const (
 		"author{login} state commit{oid}}}}}}"
 	threadsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){reviewThreads(first:100){totalCount nodes{isResolved path line " +
-		"comments(first:1){nodes{author{login} body}}}}}}}"
+		"comments(first:1){nodes{author{login} url}}}}}}}"
 	stackQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){stack{id}}}}"
 	stackNumberQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
@@ -77,7 +77,7 @@ type threadPage struct {
 
 // graphql runs one query for a pull request. The owner and the name go as strings; the number goes typed.
 func (f *Forge) graphql(ctx context.Context, pr int, query string) model.CommandResult {
-	return f.run.Run(ctx, []string{argAPI, "graphql", flagRaw, "o=" + f.owner, flagRaw, "n=" + f.name, flagTyped, "p=" + strconv.Itoa(pr), flagRaw, "query=" + query})
+	return f.run.Run(ctx, []string{argAPI, argGraphQL, flagRaw, "o=" + f.owner, flagRaw, "n=" + f.name, flagTyped, "p=" + strconv.Itoa(pr), flagRaw, "query=" + query})
 }
 
 // readPull runs a query and decodes the pull request part of the answer. A nil result means the answer holds none.

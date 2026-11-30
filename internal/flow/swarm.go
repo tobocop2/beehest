@@ -121,7 +121,7 @@ type gathered struct {
 func (s *script) spawn(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	call := spawnCall{entry: defaultEntry}
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		workflow.ItemsKeyword: &call.items, "entry": &call.entry, baseKeyword: &call.base, nameKeyword: &call.label, retriesKeyword: &call.retries, workflow.OnOpenKeyword: &call.onOpen,
 	}); err != nil {
 		return nil, err
@@ -271,7 +271,7 @@ func (s *script) checkItem(id string, seen map[string]bool) error {
 }
 
 // planSpawn decides, for each item, which run gather waits for. It is one recorded step, so a replay reads the plan, cancels nothing again and picks no login again.
-// With the policy replace, the open run of an item is canceled first, so planOne finds a canceled run and plans the next attempt.
+// With the policy replace, the open run of an item is canceled first, so planOne finds a canceled run and plans the next attempt. A round item also writes its round and the planned runs to the ledger.
 func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen) ([]spawnedRun, error) {
 	plan := make([]spawnedRun, 0, len(ids))
 
@@ -290,7 +290,7 @@ func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, poli
 		plan = append(plan, one)
 	}
 
-	return plan, nil
+	return plan, e.recordRound(ctx, in.Item, plan)
 }
 
 // spawnCap is the deepest level at which a run of the project may start: its max_spawn_depth, at most the depth of the deepest items queue of the engine.
@@ -437,7 +437,7 @@ type gatherCall struct {
 func unpackGather(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (gatherCall, []spawnedRun, error) {
 	call := gatherCall{fail: failReturn}
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	if err := unpack(b, args, kwargs, map[string]any{
 		runsField: &call.runs, "fail": &call.fail, timeoutKeyword: &call.timeout, workflow.OnTimeoutKeyword: &call.onTimeout, nameKeyword: &call.label,
 	}); err != nil {
 		return call, nil, err

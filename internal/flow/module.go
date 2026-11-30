@@ -47,6 +47,13 @@ func StepModule() step.Module {
 	return module
 }
 
+// unpack reads the arguments of a call of a builtin of this package with the keywords that the flow module declares for it.
+func unpack(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple, into map[string]any) error {
+	params, _ := workflow.Signature(b.Name())
+
+	return workflow.Unpack(params, b.Name(), args, kwargs, into)
+}
+
 // recordsCountedStep is false for the builtins that record no counted step. merge names its steps merge:<name>.<step> and hand_off batch:<name>.<step>#<item>, and sandbox, struct,
 // paths_outside, closing_references and keep_issues record no step: the last three match text, so a replay computes the same answer from the same input.
 // patched records the marker DBOS.patch-<name>, a step of DBOS and no counted step of a module.
@@ -54,7 +61,7 @@ func recordsCountedStep(builtin string) bool {
 	return !slices.Contains([]string{mergeKey, handOffKeyword, recordedSandbox, "struct", "paths_outside", "closing_references", keepIssuesKey, "patched"}, builtin)
 }
 
-// stepDefs lists the builtins of this package. The names are the builtins of workflow.Builtins less json, which is the module of the Starlark library.
+// stepDefs lists the builtins of this package.
 func stepDefs() []builtinDef {
 	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs())
 }
@@ -65,9 +72,9 @@ func repositoryDefs() []builtinDef {
 		{name: "gate", call: (*script).gate, repository: true, exempt: "run"},
 		{name: "merge", call: (*script).mergeCall, repository: true},
 		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
-		{name: "pr_comment", call: (*script).prComment, repository: true},
+		{name: kindPRComment, call: (*script).prComment, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},
-		{name: "pr_open", call: (*script).prOpen, repository: true},
+		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},
 		{name: prStateKind, call: (*script).prState, repository: true},
 		{name: issueAssigneesKind, call: (*script).issueAssignees, repository: true},
@@ -83,10 +90,10 @@ func repositoryDefs() []builtinDef {
 // itemDefs lists the builtins that read or write the tracker.
 func itemDefs() []builtinDef {
 	return []builtinDef{
-		{name: "item_comment", call: (*script).itemComment},
-		{name: "item_create", call: (*script).itemCreate},
-		{name: "item_read", call: (*script).itemRead},
-		{name: "item_status", call: (*script).itemStatus},
+		{name: kindItemComment, call: (*script).itemComment},
+		{name: kindItemCreate, call: (*script).itemCreate},
+		{name: kindItemRead, call: (*script).itemRead},
+		{name: kindItemStatus, call: (*script).itemStatus},
 		{name: itemStopKind, call: (*script).itemStop},
 	}
 }
@@ -106,21 +113,21 @@ func runDefs() []builtinDef {
 		{name: "agent", call: (*script).agent},
 		{name: "closing_references", call: closingReferences},
 		{name: keepIssuesKey, call: keepIssues},
-		{name: "command", call: (*script).command},
-		{name: "earlier_calls", call: (*script).earlierCalls},
+		{name: kindCommand, call: (*script).command},
+		{name: kindEarlierCalls, call: (*script).earlierCalls},
 		{name: earlierReadsKind, call: (*script).earlierReads},
 		{name: "env", call: (*script).env},
-		{name: "facts", call: (*script).facts},
-		{name: "host_teardown", call: (*script).hostTeardown},
-		{name: "host_up", call: (*script).hostUp},
-		{name: "now", call: (*script).now},
+		{name: kindFacts, call: (*script).facts},
+		{name: kindHostTeardown, call: (*script).hostTeardown},
+		{name: kindHostUp, call: (*script).hostUp},
+		{name: kindNow, call: (*script).now},
 		{name: "paths_outside", call: pathsOutside},
 		{name: "patched", call: (*script).patched},
 		{name: "sandbox", call: (*script).sandbox},
 		{name: "sleep", call: (*script).sleep},
 		{name: "struct", call: structCall},
-		{name: "wait", call: (*script).wait},
-		{name: "write", call: (*script).writeOutside},
+		{name: waitStepKind, call: (*script).wait},
+		{name: builtinWrite, call: (*script).writeOutside},
 	}
 }
 
@@ -130,7 +137,7 @@ func swarmDefs() []builtinDef {
 		{name: cancelKind, call: (*script).cancel},
 		{name: firstOfKind, call: (*script).firstOf},
 		{name: gatherKind, call: (*script).gather},
-		{name: "spawn", call: (*script).spawn},
+		{name: kindSpawn, call: (*script).spawn},
 	}
 }
 

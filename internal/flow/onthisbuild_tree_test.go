@@ -160,7 +160,7 @@ func TestClient_ReopenAgainRewindsACanceledRunOntoThisBuild(t *testing.T) {
 	t.Parallel()
 
 	_, _, other := strandedHarness(t)
-	require.NoError(t, other.cancelRun(testItem, mustNewest(t, other)))
+	require.NoError(t, other.cancelRun(t.Context(), testItem, mustNewest(t, other)))
 
 	row, err := other.row(testRun)
 	require.NoError(t, err)

@@ -36,7 +36,7 @@ type undoStep struct {
 type writePlan struct {
 	run, readBack, undo CommandRequest
 	key                 string
-	tries               *tries
+	tries               tries
 }
 
 // writeRaw are the arguments of a write call as the file wrote them.
@@ -49,7 +49,7 @@ type writeRaw struct {
 func writeCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (writeRaw, error) {
 	var w writeRaw
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{
+	err := unpack(b, args, kwargs, map[string]any{
 		runKeyword: &w.run, "read_back": &w.readBack, "undo": &w.undo, "stdin": &w.stdin, envKeyword: &w.own, timeoutKeyword: &w.timeout, nameKeyword: &w.label,
 		retriesKeyword: &w.retries, backoffKeyword: &w.backoff,
 	})
@@ -125,7 +125,7 @@ func (s *script) writeOutside(b *starlark.Builtin, args starlark.Tuple, kwargs [
 		return nil, err
 	}
 
-	done, err := runStep(s.e, s.ctx, step, func(ctx context.Context) (stepResult, error) { return s.runWrite(ctx, plan) }, s.e.retryOptions(plan.tries.policy)...)
+	done, err := s.writeStep(step, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +133,29 @@ func (s *script) writeOutside(b *starlark.Builtin, args starlark.Tuple, kwargs [
 	s.remember(step, plan, done.Outputs)
 
 	return result(done.Outputs)
+}
+
+// writeStep runs the recorded step of a write. tried counts its tries in this process: the workflow library runs the step body again after a failed try.
+// A write with a read_back is its own check, and runs as any step. A write with no read_back parks as its kind does, so its begin step is
+// recorded before the program, and a resume that finds the begin step and no record of the step asks the owner.
+// The answer done gives the result that a read-back gives for a write that is done.
+func (s *script) writeStep(step string, plan writePlan) (stepResult, error) {
+	tried := 0
+	run := func(ctx context.Context) (stepResult, error) {
+		tried++
+
+		return s.runWrite(ctx, plan, tried)
+	}
+	opts := s.e.retryOptions(plan.tries.policy)
+
+	if len(plan.readBack.Run) > 0 {
+		return runStep(s.e, s.ctx, step, run, opts...)
+	}
+
+	subject := "the system that the write changes (the key of the write is " + plan.key + ", in " + writeKeyEnv + ")"
+	skipped := stepResult{Outputs: writeOutputs(CommandOutput{}, 1, plan.key, true)}
+
+	return runByKind(s, builtinWrite, step, parked[stepResult]{subject: subject, done: skipped}, run, opts...)
 }
 
 // remember adds the undo of a write to the undo list of the run. A write that the read-back skipped has no undo: someone else made it.
@@ -146,10 +169,8 @@ func (s *script) remember(step string, plan writePlan, outputs map[string]any) {
 
 // runWrite runs one try: the read-back, then the write when the read-back did not report it done, and records the output with the key.
 // A try whose write exits with a code other than zero returns retriedRC while a try is left, so each new try reads back first.
-func (s *script) runWrite(ctx context.Context, plan writePlan) (stepResult, error) {
-	plan.tries.start()
-
-	if done, found, err := s.readBack(ctx, plan); err != nil || found {
+func (s *script) runWrite(ctx context.Context, plan writePlan, n int) (stepResult, error) {
+	if done, found, err := s.readBack(ctx, plan, n); err != nil || found {
 		return done, err
 	}
 
@@ -158,15 +179,15 @@ func (s *script) runWrite(ctx context.Context, plan writePlan) (stepResult, erro
 		return stepResult{}, err
 	}
 
-	if plan.tries.retry(out.RC, nil) {
+	if plan.tries.retry(n, out.RC, nil) {
 		return stepResult{}, &retriedRC{rc: out.RC}
 	}
 
-	return stepResult{Outputs: writeOutputs(out, plan.tries.n, plan.key, false)}, nil
+	return stepResult{Outputs: writeOutputs(out, n, plan.key, false)}, nil
 }
 
-// readBack runs the read-back of a write when the call names one. found is true when it exits with zero: the write is done, and the result is skipped.
-func (s *script) readBack(ctx context.Context, plan writePlan) (done stepResult, found bool, err error) {
+// readBack runs the read-back of try n of a write when the call names one. found is true when it exits with zero: the write is done, and the result is skipped.
+func (s *script) readBack(ctx context.Context, plan writePlan, n int) (done stepResult, found bool, err error) {
 	if len(plan.readBack.Run) == 0 {
 		return stepResult{}, false, nil
 	}
@@ -176,7 +197,7 @@ func (s *script) readBack(ctx context.Context, plan writePlan) (done stepResult,
 		return stepResult{}, false, err
 	}
 
-	return stepResult{Outputs: writeOutputs(out, plan.tries.n, plan.key, true)}, true, nil
+	return stepResult{Outputs: writeOutputs(out, n, plan.key, true)}, true, nil
 }
 
 // undoAll runs the undo of each finished write, last write first. Each undo is a recorded step named after its write, so a replay after a

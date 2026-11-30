@@ -11,7 +11,7 @@ import (
 const listLimit = 1000
 
 // orphans refuses a merge that would leave open pull requests with no base. A child is an open pull request on the branch of this one.
-// A child in the same native stack is a note, not a block: GitHub retargets it when its parent merges.
+// A child in the same native stack is a note, not a block: the forge retargets it when its parent merges.
 // With Retarget set, the guard only records the children. The move happens in conclude, after every other guard.
 func (a *attempt) orphans() *refusal {
 	if a.replayed() {
@@ -70,8 +70,8 @@ func (a *attempt) retarget() *refusal {
 		if err := a.forge.SetBase(a.ctx, kid, a.req.Base); err != nil {
 			left := listed(hashed(a.kids[i:]))
 
-			return refuse(fmt.Sprintf("REFUSE: cannot move #%d onto %s: %s. Moved: %s. Not moved: %s. #%d is %s. Move %s by hand, then run the merge again.",
-				kid, a.req.Base, err, listed(hashed(a.kids[:i])), left, a.req.PR, a.mergeWord(), left))
+			return refuse(fmt.Sprintf("REFUSE: cannot move #%d onto %s. Moved: %s. Not moved: %s. #%d is %s. Move %s by hand, then run the merge again.",
+				kid, a.req.Base, listed(hashed(a.kids[:i])), left, a.req.PR, a.mergeWord(), left)).detailed(err.Error())
 		}
 
 		a.say(fmt.Sprintf("retargeted #%d onto %s before the merge of #%d", kid, a.req.Base, a.req.PR))
@@ -107,7 +107,7 @@ func (a *attempt) children() ([]int, *refusal) {
 
 	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName")
 	if err != nil {
-		return nil, refuse(err.Error(), "REFUSE: cannot read the open pull requests to check for stacked children")
+		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").detailed(err.Error())
 	}
 
 	if kids := onBranch(rows, branch); len(kids) > 0 {
@@ -165,7 +165,7 @@ func (a *attempt) sameStack(mine string, kid int) (bool, *refusal) {
 	}
 
 	if theirs == mine {
-		a.say(fmt.Sprintf("note: #%d is the next layer of stack %s; GitHub retargets it when #%d merges", kid, mine, a.req.PR))
+		a.say(fmt.Sprintf("note: #%d is the next layer of stack %s; the forge retargets it when #%d merges", kid, mine, a.req.PR))
 	}
 
 	return theirs == mine, nil

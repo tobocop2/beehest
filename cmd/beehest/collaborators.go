@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ var (
 	errHostJob      = errors.New("the host job did not succeed")
 	errNotListed    = errors.New("the folder of the item exists and git does not list it as a worktree")
 	errKeptChanges  = errors.New("a fresh run of a round item does not reuse a worktree with changes")
+	errSharedLayout = errors.New("the worktree of the item is in the clone of the project and has no clone of its own")
 )
 
 // folderMode is the mode of a folder that holds worktrees or clones.
@@ -65,17 +67,21 @@ type worktrees struct {
 	// roles gives a call that reaches the remote of a project the writer role of that project. A project with no credentials reaches it as the owner. A
 	// project with credentials and no loaded role is refused. newWorktrees is the only constructor, so every value holds the roles of its caller.
 	roles *writers
+	// disk is the disk floor that a new worktree or plain folder meets before it is made.
+	disk localDisk
 }
 
 // Ensure returns the worktree of the item. An item with no worktree gets one, cut from base on a new branch named for the item.
 // An empty base means the base branch of the project. A child item of a round passes the base of its round.
 // If the branch of the item exists, the worktree uses it as it is, so earlier commits stay. A resume finds the worktree again and changes nothing.
 // A round item gets a detached worktree at start, or at the tip of its own base branch on the remote when start is empty.
-// With an empty start, a round worktree that exists moves to that tip when it is clean and is refused when it holds changes. Any other item ignores start.
+// With an empty start, a round worktree that exists moves to that tip when it is clean. When it holds work, it moves to the kept folder and a clean one takes
+// its place (see reuse). Any other item ignores start.
 // A round item ignores base. A folder that git does not list as a worktree is an error. Ensure never deletes it. The lookup and the add run under the lock of the clone.
+// A new worktree or plain folder is made only when the disk holds the floor of the project (see localDisk). A resume that finds its folder reads no disk.
 func (w worktrees) Ensure(ctx context.Context, project, item, start, base string) (string, error) {
 	if w.plain(project) {
-		return w.ensurePlain(project, item)
+		return w.ensurePlain(ctx, project, item)
 	}
 
 	found, err := w.project(project)
@@ -107,6 +113,10 @@ func (w worktrees) ensureLocked(ctx context.Context, project config.Project, clo
 		return w.addLocked(ctx, project, clone, item, start, base)
 	}
 
+	if err := refuseSharedLayout(clone, dir, item); err != nil {
+		return "", err
+	}
+
 	if base, round := model.RoundBase(item); round && start == "" {
 		if err := w.moveToTip(ctx, project, clone, dir, base, item); err != nil {
 			return "", err
@@ -116,27 +126,25 @@ func (w worktrees) ensureLocked(ctx context.Context, project config.Project, clo
 	return dir, nil
 }
 
-// moveToTip moves the kept worktree of a round item to the tip of its base on the remote. A worktree with tracked or untracked changes, or with commits
-// that no remote branch holds, is refused, and the error names it, the commits and how to remove it.
+// moveToTip moves the kept worktree of a round item to the tip of its base on the remote. A worktree that holds work moves to the kept folder first,
+// and a clean worktree takes its place (see reuse).
 func (w worktrees) moveToTip(ctx context.Context, project config.Project, clone, dir, base, item string) error {
-	if err := w.refuseChanges(ctx, clone, dir, item, "an earlier run left"); err != nil {
-		return err
-	}
+	lane := laneOf(clone, item)
 
 	if err := w.fetchBase(ctx, project, clone, base, item); err != nil {
 		return err
 	}
 
-	if err := w.refuseUnpushed(ctx, clone, dir, item); err != nil {
+	if err := w.syncLane(ctx, clone, lane); err != nil {
 		return err
 	}
 
-	return w.moveTo(ctx, dir, "origin/"+base)
+	return w.reuse(ctx, project.Name, lane, dir, item, "origin/"+base)
 }
 
 // Place puts the worktree of the item at the commit head, for a fork. A round item gets a detached worktree at head. Any other item gets branch, cut at head,
-// and the branch of the item stays as it is. A commit that the clone lacks is refused and named. So is a worktree with changes, and a round worktree that
-// holds commits that no remote branch holds and that head does not hold. A project with no repository has nothing to place.
+// and the branch of the item stays as it is. A commit that the clone lacks is refused and named. So is a tracker worktree with changes. A round worktree
+// with changes, or with commits that no remote branch holds and that head does not hold, moves to the kept folder (see reuse). A project with no repository has nothing to place.
 func (w worktrees) Place(ctx context.Context, project, item, head, branch string) error {
 	if w.plain(project) {
 		return nil
@@ -152,8 +160,10 @@ func (w worktrees) Place(ctx context.Context, project, item, head, branch string
 
 // placeLocked is Place while Place holds the lock of the clone.
 func (w worktrees) placeLocked(ctx context.Context, project config.Project, clone, item, head, branch string) error {
-	if err := w.run(ctx, clone, "cat-file", "-e", head+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of project %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", project.Name, head, item, err)
+	lane := laneOf(clone, item)
+
+	if err := w.run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
+		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
 	}
 
 	dir, err := w.lookup(ctx, project.Name, item)
@@ -162,16 +172,20 @@ func (w worktrees) placeLocked(ctx context.Context, project config.Project, clon
 	}
 
 	if dir == "" {
-		return w.placeNew(ctx, clone, filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(item)), item, head, branch)
+		if err := w.disk.check(ctx, project.Name); err != nil {
+			return fmt.Errorf("place the worktree of item %s: %w", item, err)
+		}
+
+		return w.placeNew(ctx, lane, filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(item)), item, head, branch)
 	}
 
-	return w.placeKept(ctx, clone, dir, item, head, branch)
+	return w.placeKept(ctx, project.Name, lane, dir, item, head, branch)
 }
 
-// placeNew adds the worktree of the item at head. A tracker item gets branch, which a try of the same attempt before it can have made. Git drops the record of a removed folder first, so that record does not hold the branch.
-func (w worktrees) placeNew(ctx context.Context, clone, dir, item, head, branch string) error {
+// placeNew adds the worktree of the item at head, from the lane of the item. A tracker item gets branch, which a try of the same attempt before it can have made. Git drops the record of a removed folder first, so that record does not hold the branch.
+func (w worktrees) placeNew(ctx context.Context, lane, dir, item, head, branch string) error {
 	if _, round := model.RoundBase(item); round {
-		_, err := w.add(ctx, clone, dir, item, head)
+		_, err := w.add(ctx, lane, dir, item, head)
 
 		return err
 	}
@@ -180,47 +194,144 @@ func (w worktrees) placeNew(ctx context.Context, clone, dir, item, head, branch 
 		return fmt.Errorf("make the folder for the worktree of item %s: %w", item, err)
 	}
 
-	if err := w.prune(ctx, clone); err != nil {
+	if err := w.prune(ctx, lane); err != nil {
 		return err
 	}
 
-	return w.run(ctx, clone, gitWorktree, gitAdd, "-B", branch, dir, head)
+	return w.run(ctx, lane, gitWorktree, gitAdd, "-B", branch, dir, head)
 }
 
 // prune drops the records of the worktrees whose folder is gone, so that no such record holds a branch. A branch that a live worktree holds stays held.
-func (w worktrees) prune(ctx context.Context, clone string) error {
-	return w.run(ctx, clone, gitWorktree, "prune")
+func (w worktrees) prune(ctx context.Context, lane string) error {
+	return w.run(ctx, lane, gitWorktree, "prune")
 }
 
-// placeKept moves the kept worktree of the item to head. The move never takes work off the worktree: changes stop it, and so do the commits of a round worktree that no remote branch holds.
-func (w worktrees) placeKept(ctx context.Context, clone, dir, item, head, branch string) error {
-	if err := w.refuseChanges(ctx, clone, dir, item, "the run before the fork left"); err != nil {
+// placeKept moves the kept worktree of the item to head. A tracker item with changes is refused. A round worktree that holds work moves to the kept folder
+// first (see reuse).
+func (w worktrees) placeKept(ctx context.Context, project, lane, dir, item, head, branch string) error {
+	if _, round := model.RoundBase(item); round {
+		return w.reuse(ctx, project, lane, dir, item, head, head)
+	}
+
+	changes, err := w.changes(ctx, dir, "the run before the fork left")
+	if err != nil {
 		return err
 	}
 
-	if _, round := model.RoundBase(item); !round {
-		return w.run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
+	if changes != "" {
+		return keptTree(lane, dir, item, changes)
 	}
 
-	if err := w.refuseUnpushed(ctx, clone, dir, item, head); err != nil {
-		return err
-	}
-
-	return w.moveTo(ctx, dir, head)
+	return w.run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
 }
 
-// refuseChanges fails when the worktree has tracked or untracked changes. left names who left them.
-func (w worktrees) refuseChanges(ctx context.Context, clone, dir, item, left string) error {
-	status := w.git(dir).Run(ctx, []string{"status", "--porcelain"})
-	if err := gitExit("status", dir, status); err != nil {
+// reuse puts the kept round worktree dir at revision. A worktree that holds work (see held) moves whole to a new folder of the kept folder with git worktree
+// move, so git keeps its changes, its untracked and ignored files and its commits, and a clean worktree is added at dir. A clean worktree moves in place.
+func (w worktrees) reuse(ctx context.Context, project, lane, dir, item, revision string, keep ...string) error {
+	holds, err := w.held(ctx, dir, keep...)
+	if err != nil {
 		return err
 	}
 
-	if strings.TrimSpace(status.Stdout) != "" {
-		return keptTree(clone, dir, item, "changes that "+left+". Save what you need")
+	if holds == "" {
+		return w.moveTo(ctx, dir, revision)
+	}
+
+	if err := w.shelve(ctx, project, lane, dir, item, holds); err != nil {
+		return err
+	}
+
+	_, err = w.add(ctx, lane, dir, item, revision)
+
+	return err
+}
+
+// shelve moves the worktree dir to the first absent numbered folder of the kept folder of the item, once the disk holds the floor for the clean worktree
+// that takes its place. A move that git refuses leaves the worktree where it is and gives the refusal of a kept worktree.
+func (w worktrees) shelve(ctx context.Context, project, lane, dir, item, holds string) error {
+	if err := w.disk.check(ctx, project); err != nil {
+		return fmt.Errorf("add the worktree of item %s: %w", item, err)
+	}
+
+	target, err := w.nextKept(ctx, project, item)
+	if err != nil {
+		return err
+	}
+
+	if err := w.run(ctx, lane, gitWorktree, "move", dir, target); err != nil {
+		return fmt.Errorf("%w. The move to %s failed: %w", keptTree(lane, dir, item, holds), target, err)
 	}
 
 	return nil
+}
+
+// keptFolder is the folder of the state folder that holds the worktrees that a new attempt moved away, one numbered folder for each.
+const keptFolder = "kept"
+
+// keptOf returns the folder that holds the kept worktrees of the item.
+func (w worktrees) keptOf(project, item string) string {
+	return filepath.Join(filepath.Dir(w.root), keptFolder, model.SafeName(project), model.SafeName(item))
+}
+
+// nextKept makes the kept folder of the item and returns its first numbered folder that does not exist.
+func (w worktrees) nextKept(ctx context.Context, project, item string) (string, error) {
+	kept, err := w.Kept(ctx, project, item)
+	if err != nil {
+		return "", err
+	}
+
+	folder := w.keptOf(project, item)
+	if err := os.MkdirAll(folder, folderMode); err != nil {
+		return "", fmt.Errorf("make the kept folder of item %s: %w", item, err)
+	}
+
+	for n := 1; ; n++ {
+		if target := filepath.Join(folder, strconv.Itoa(n)); !slices.Contains(kept, target) {
+			return target, nil
+		}
+	}
+}
+
+// Kept lists each folder of the kept folder of the item: the worktrees that new attempts of the item moved away. An item with none gives an empty list.
+func (w worktrees) Kept(_ context.Context, project, item string) ([]string, error) {
+	folder := w.keptOf(project, item)
+
+	entries, err := os.ReadDir(folder)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read the kept folder of item %s: %w", item, err)
+	}
+
+	kept := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		kept = append(kept, filepath.Join(folder, entry.Name()))
+	}
+
+	return kept, nil
+}
+
+// held returns what the worktree holds that a move would take off it: changes, else commits that no remote branch holds (see unpushed). It is empty when
+// the worktree holds no work.
+func (w worktrees) held(ctx context.Context, dir string, keep ...string) (string, error) {
+	changes, err := w.changes(ctx, dir, "an earlier run left")
+	if err != nil || changes != "" {
+		return changes, err
+	}
+
+	return w.unpushed(ctx, dir, keep...)
+}
+
+// changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
+func (w worktrees) changes(ctx context.Context, dir, left string) (string, error) {
+	status := w.git(dir).Run(ctx, []string{"status", "--porcelain"})
+	if err := gitExit("status", dir, status); err != nil {
+		return "", err
+	}
+
+	if strings.TrimSpace(status.Stdout) != "" {
+		return "changes that " + left + ". Save what you need", nil
+	}
+
+	return "", nil
 }
 
 // moveTo checks the worktree out detached at revision and marks that commit as the one that beehest placed the worktree at.
@@ -237,28 +348,52 @@ func (w worktrees) markPlaced(ctx context.Context, dir string) error {
 	return w.run(ctx, dir, "update-ref", placedMark, "HEAD")
 }
 
-// refuseUnpushed fails when the worktree holds commits that no remote branch holds, and the error names each commit and how to remove the worktree.
+// unpushed names the commits of the worktree that no remote branch holds. It is empty when there are none.
 // The commit that beehest placed the worktree at, and its history, are no work of the item, also after a force-push of the base took them off the remote.
 // A commit that a commit in keep holds is not counted: a move back to that commit leaves it in place. With no keep, every commit counts.
-func (w worktrees) refuseUnpushed(ctx context.Context, clone, dir, item string, keep ...string) error {
+func (w worktrees) unpushed(ctx context.Context, dir string, keep ...string) (string, error) {
 	args := append([]string{"log", "--format=%h %s", "HEAD", "--not"}, keep...)
 
-	unpushed := w.git(dir).Run(ctx, append(args, "--remotes", "--glob="+placedMarks))
-	if err := gitExit("log", dir, unpushed); err != nil {
-		return err
+	found := w.git(dir).Run(ctx, append(args, "--remotes", "--glob="+placedMarks))
+	if err := gitExit("log", dir, found); err != nil {
+		return "", err
 	}
 
-	if commits := strings.TrimSpace(unpushed.Stdout); commits != "" {
-		return keptTree(clone, dir, item, "commits that are on no remote branch ("+strings.ReplaceAll(commits, "\n", "; ")+"). Push or save them")
+	if commits := strings.TrimSpace(found.Stdout); commits != "" {
+		return "commits that are on no remote branch (" + strings.ReplaceAll(commits, "\n", "; ") + "). Push or save them", nil
 	}
 
-	return nil
+	return "", nil
 }
 
-// keptTree is the error for a kept worktree that a fresh run refuses: it names the worktree, what it holds and the command that removes it.
-func keptTree(clone, dir, item, holds string) error {
+// keptTree is the error for a kept worktree that a fresh run cannot reuse: it names the worktree, what it holds and the command that removes it from its lane.
+func keptTree(lane, dir, item, holds string) error {
 	return fmt.Errorf("%w: the worktree %s of item %s holds %s, remove the worktree with git -C %s worktree remove --force %s, then run the item again",
-		errKeptChanges, dir, item, holds, clone, dir)
+		errKeptChanges, dir, item, holds, lane, dir)
+}
+
+// laneMark joins the folder of the clone of a project to the name of an item in the folder of the lane. A name that SafeName makes never holds a dot, so no
+// project clone and no lock file of a clone has the name of a lane.
+const laneMark = ".lane."
+
+// laneOf returns the folder of the private clone of the item, beside the clone of the project.
+func laneOf(clone, item string) string {
+	return clone + laneMark + model.SafeName(item)
+}
+
+// refuseSharedLayout fails when the worktree dir of the item has no lane: git lists it under the clone of the project, where every lane would share its refs.
+// The error names the command that removes it.
+func refuseSharedLayout(clone, dir, item string) error {
+	_, err := os.Lstat(laneOf(clone, item))
+	if err == nil {
+		return nil
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the clone of item %s: %w", item, err)
+	}
+
+	return fmt.Errorf("%w: remove the worktree %s of item %s with git -C %s worktree remove --force %s, then run the item again", errSharedLayout, dir, item, clone, dir)
 }
 
 // cloneLock is the file lock of the clone of each project under the folder repos. Every git worktree command on a clone runs under it, so no two of them
@@ -289,9 +424,16 @@ func (w worktrees) plain(project string) bool {
 	return !repositoryOf(w.projects)(project)
 }
 
-// ensurePlain returns the plain folder of the item and makes it when it is missing. A resume finds the folder again with its files.
-func (w worktrees) ensurePlain(project, item string) (string, error) {
+// ensurePlain returns the plain folder of the item and makes it when it is missing, if the disk holds the floor. A resume finds the folder again with its files.
+func (w worktrees) ensurePlain(ctx context.Context, project, item string) (string, error) {
 	dir := filepath.Join(w.root, model.SafeName(project), model.SafeName(item))
+
+	if _, err := os.Stat(dir); err != nil {
+		if err = w.disk.check(ctx, project); err != nil {
+			return "", fmt.Errorf("make the folder of item %s: %w", item, err)
+		}
+	}
+
 	if err := os.MkdirAll(dir, folderMode); err != nil {
 		return "", fmt.Errorf("make the folder of item %s: %w", item, err)
 	}
@@ -307,12 +449,86 @@ func (w worktrees) addLocked(ctx context.Context, project config.Project, clone,
 		return "", err
 	}
 
+	if err := w.disk.check(ctx, project.Name); err != nil {
+		return "", fmt.Errorf("add the worktree of item %s: %w", item, err)
+	}
+
 	revision, err := w.refresh(ctx, project, clone, item, start, base)
 	if err != nil {
 		return "", err
 	}
 
-	return w.add(ctx, clone, dir, item, revision)
+	lane, err := w.lane(ctx, project, clone, item)
+	if err != nil {
+		return "", err
+	}
+
+	return w.add(ctx, lane, dir, item, revision)
+}
+
+// lane returns the private clone of the item, and makes it when it is missing. The clone is cut from the clone of the project with hard links, so it shares
+// no ref with it and holds no object twice. Its origin is the address of the project, so a fetch in a step reaches the remote as before. Each call copies the
+// remote branches of the clone of the project into the lane.
+func (w worktrees) lane(ctx context.Context, project config.Project, clone, item string) (string, error) {
+	lane := laneOf(clone, item)
+
+	remote, err := cloneSource(project.Project, w.forge)
+	if err != nil {
+		return "", err
+	}
+
+	if err := w.cut(ctx, project.Name, clone, lane); err != nil {
+		return "", err
+	}
+
+	if err := w.run(ctx, lane, "remote", "set-url", "origin", remote); err != nil {
+		return "", err
+	}
+
+	return lane, w.syncLane(ctx, clone, lane)
+}
+
+// cut clones the clone of the project into the folder lane with hard links and no checkout, unless it is there.
+func (w worktrees) cut(ctx context.Context, project, clone, lane string) error {
+	_, err := os.Stat(filepath.Join(lane, ".git"))
+	if err == nil {
+		return nil
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the clone %s: %w", lane, err)
+	}
+
+	return gitExit("clone", w.repos, w.reach(project, w.repos, clone).Run(ctx, []string{"clone", "-q", "--local", "--no-checkout", clone, lane}))
+}
+
+// syncLane copies the remote branches and the tags of the clone of the project into the lane over the file transport. The symbolic ref origin/HEAD stays out,
+// because it names a branch that the same fetch updates.
+func (w worktrees) syncLane(ctx context.Context, clone, lane string) error {
+	return w.run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+remoteRefs+":"+remoteRefs, "+refs/tags/*:refs/tags/*", "^"+remoteHead)
+}
+
+// syncLanes copies the remote branches and the tags of the clone of the project into each lane of the project.
+func (w worktrees) syncLanes(ctx context.Context, clone string) error {
+	return w.eachLane(clone, func(lane string) error { return w.syncLane(ctx, clone, lane) })
+}
+
+// eachLane runs fn for each lane of the project whose clone is clone. A lane that fn fails on stays as it is and does not stop the other lanes: an agent can
+// change the config of its own lane, the engine refuses that lane, and the refusal must not block the gates and the fetches of the other items. The item of
+// that lane meets the refusal at its next call in the lane, with the text of git.
+func (w worktrees) eachLane(clone string, fn func(lane string) error) error {
+	entries, err := os.ReadDir(filepath.Dir(clone))
+	if err != nil {
+		return fmt.Errorf("read the folder of the clones: %w", err)
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(clone)+laneMark) {
+			_ = fn(filepath.Join(filepath.Dir(clone), entry.Name())) //nolint:errcheck // a lane that fails does not stop the others, see the comment of the function
+		}
+	}
+
+	return nil
 }
 
 // refresh makes the clone of the project if it is missing, fetches the branch of the item into it, and returns the revision to add the worktree at.
@@ -367,11 +583,18 @@ func (w worktrees) fetchAll(ctx context.Context, project config.Project, clone s
 		return err
 	}
 
-	return w.run(ctx, clone, "fetch", "-q", "--no-write-fetch-head", repo.dir, "+"+remoteRefs+":"+remoteRefs)
+	if err := w.run(ctx, clone, "fetch", "-q", "--no-write-fetch-head", repo.dir, "+"+remoteRefs+":"+remoteRefs); err != nil {
+		return err
+	}
+
+	return w.syncLanes(ctx, clone)
 }
 
-// remoteRefs are the refs of the branches of the remote, in the push repository and in the clone.
-const remoteRefs = "refs/remotes/origin/*"
+// remoteRefs are the refs of the branches of the remote, in the push repository, the clone and each lane. remoteHead is the symbolic ref that a clone makes for the remote head.
+const (
+	remoteRefs = "refs/remotes/origin/*"
+	remoteHead = "refs/remotes/origin/HEAD"
+)
 
 // fetchBase fetches the base branch of a round item into the clone. A base that the remote lacks gives an error that names it.
 func (w worktrees) fetchBase(ctx context.Context, project config.Project, clone, base, item string) error {
@@ -467,7 +690,14 @@ func (w worktrees) FetchCommit(ctx context.Context, project, remote, sha string)
 			return fmt.Errorf("a fetch by id needs a source that serves a commit by its id (git protocol version 2); if the base moved since the read, run again: %w", err)
 		}
 
-		return w.run(ctx, clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.dir, sha)
+		if err := w.run(ctx, clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.dir, sha); err != nil {
+			return err
+		}
+
+		// A gate reads the commit in the lane of its item, so each lane takes it too.
+		return w.eachLane(clone, func(lane string) error {
+			return w.run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.dir, sha)
+		})
 	})
 }
 
@@ -547,20 +777,20 @@ func absent(dir string) error {
 	return nil
 }
 
-// add makes the worktree dir from the clone. A round item gets a detached worktree at revision, with --force, so git replaces the record of a round
+// add makes the worktree dir from the lane of the item. A round item gets a detached worktree at revision, with --force, so git replaces the record of a round
 // worktree whose folder someone removed and forgets no other record. Any other item first drops the records of removed folders, then uses the branch
-// named item if the clone has one, and else starts that branch at revision. It returns dir.
-func (w worktrees) add(ctx context.Context, clone, dir, item, revision string) (string, error) {
+// named item if the lane has one, and else starts that branch at revision. It returns dir.
+func (w worktrees) add(ctx context.Context, lane, dir, item, revision string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
 		return "", fmt.Errorf("make the folder for the worktree of item %s: %w", item, err)
 	}
 
-	args, err := w.addArgs(ctx, clone, dir, item, revision)
+	args, err := w.addArgs(ctx, lane, dir, item, revision)
 	if err != nil {
 		return "", err
 	}
 
-	if err := w.run(ctx, clone, args...); err != nil {
+	if err := w.run(ctx, lane, args...); err != nil {
 		return "", err
 	}
 
@@ -574,14 +804,14 @@ func (w worktrees) add(ctx context.Context, clone, dir, item, revision string) (
 }
 
 // addArgs returns the git arguments that add the worktree dir of the item at revision. An existing branch of the item is added after a prune, so the record of a removed folder does not hold it.
-func (w worktrees) addArgs(ctx context.Context, clone, dir, item, revision string) ([]string, error) {
+func (w worktrees) addArgs(ctx context.Context, lane, dir, item, revision string) ([]string, error) {
 	if _, round := model.RoundBase(item); round {
 		return []string{gitWorktree, gitAdd, "--force", "--detach", dir, revision}, nil
 	}
 
 	branch := model.ItemBranch(item)
-	if w.git(clone).Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
-		return []string{gitWorktree, gitAdd, dir, branch}, w.prune(ctx, clone)
+	if w.git(lane).Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
+		return []string{gitWorktree, gitAdd, dir, branch}, w.prune(ctx, lane)
 	}
 
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
@@ -778,6 +1008,8 @@ type programs struct {
 	declared func(project, cluster string) (string, error)
 	// sandbox runs a gate under the sandbox of its project.
 	sandbox gateSandbox
+	// disk is the disk floor that a program on this machine meets before it starts. A program on a host meets the floor of the host.
+	disk localDisk
 }
 
 // git runs git of the project with args in dir for at most timeout and returns what it printed, without the space at both ends.
@@ -814,8 +1046,12 @@ func (p programs) Run(ctx context.Context, request flow.CommandRequest) (flow.Co
 }
 
 // folder returns the worktree of the item of the request. A request with a tree start is of a round item, whose worktree someone may have removed:
-// it is made again at that commit. Any other item may have no worktree.
+// it is made again at that commit. Any other item may have no worktree. The folder is found only when the disk of this machine holds the floor of the project.
 func (p programs) folder(ctx context.Context, request flow.CommandRequest) (string, error) {
+	if err := p.disk.check(ctx, request.Project); err != nil {
+		return "", err
+	}
+
 	if request.TreeStart != "" {
 		return p.trees.Ensure(ctx, request.Project, request.Item, request.TreeStart, "")
 	}
@@ -902,17 +1138,60 @@ func commandFolder(dir, item string) (string, func(), error) {
 	return scratch, func() { _ = os.RemoveAll(scratch) }, nil
 }
 
+// onHost runs the command on the host in one call: it submits the job and waits for it. The engine calls Submit and Await as two recorded steps instead.
 func (p programs) onHost(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
 	h, err := p.hosts(request.Project, request.BuildHost)
 	if err != nil {
 		return flow.CommandOutput{}, err
 	}
 
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+	id, err := submitOn(ctx, h, request)
 	if err != nil {
-		return flow.CommandOutput{}, fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
+		return flow.CommandOutput{}, err
 	}
 
+	return awaitOn(ctx, h, request, id)
+}
+
+// HostJobs gives the engine the two calls of a host job. A build with no hosts has none, so the engine runs a call with a host in one call of Run.
+func (p programs) HostJobs() flow.HostJobRunner { //nolint:ireturn // the commands contract of the engine returns the interface
+	if p.hosts == nil {
+		return nil
+	}
+
+	return p
+}
+
+// Submit starts the command of a request on its host and returns the id of the job. The key of the job is the key of the step that calls it.
+func (p programs) Submit(ctx context.Context, request flow.CommandRequest) (model.JobID, error) {
+	h, err := p.hosts(request.Project, request.BuildHost)
+	if err != nil {
+		return "", err
+	}
+
+	return submitOn(ctx, h, request)
+}
+
+// Await waits for the job that Submit started and returns its end as the output of the command.
+func (p programs) Await(ctx context.Context, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
+	h, err := p.hosts(request.Project, request.BuildHost)
+	if err != nil {
+		return flow.CommandOutput{}, err
+	}
+
+	return awaitOn(ctx, h, request, id)
+}
+
+func submitOn(ctx context.Context, h host.Host, request flow.CommandRequest) (model.JobID, error) {
+	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+	if err != nil {
+		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
+	}
+
+	return id, nil
+}
+
+func awaitOn(ctx context.Context, h host.Host, request flow.CommandRequest, id model.JobID) (flow.CommandOutput, error) {
 	state, err := host.WaitJob(ctx, h, id)
 	if err != nil {
 		return flow.CommandOutput{}, fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)
@@ -921,17 +1200,22 @@ func (p programs) onHost(ctx context.Context, request flow.CommandRequest) (flow
 	return withLog(ctx, h, id, state)
 }
 
-// withLog maps the end state of a host job as hostOutput does. A failed job also gives the end of its log as stdout, so a workflow reads what the program printed.
-// A log that cannot be read leaves stdout empty: the exit code still says the job failed.
+// withLog maps the end state of a host job as hostOutput does. A job that succeeded or failed also gives the end of its log as stdout, so a workflow reads what the program printed.
+// A log that cannot be read leaves stdout empty and says so on stderr: the exit code still says how the job ended.
 func withLog(ctx context.Context, h host.Host, id model.JobID, state model.JobState) (flow.CommandOutput, error) {
 	out, err := hostOutput(state)
-	if err != nil || state != model.JobFailed {
+	if err != nil {
 		return out, err
 	}
 
-	if log, logErr := h.Log(ctx, id); logErr == nil {
-		out.Stdout = log
+	log, logErr := h.Log(ctx, id)
+	if logErr != nil {
+		out.Stderr = "beehest: the log of the host job could not be read: " + logErr.Error()
+
+		return out, nil
 	}
+
+	out.Stdout = log
 
 	return out, nil
 }
@@ -1026,6 +1310,8 @@ const namedListLimit = 50
 type pulls struct {
 	projects map[string]config.Project
 	forge    func(model.Project) (forge.Forge, error)
+	// ci gives the CI files that the adapter of a forge guards, for the merge request. Nil gives none.
+	ci func(model.ForgeName) ciPolicy
 	// issues is the GitHub access of the tracker of a project, for the read of who wrote an issue. It needs no forge key.
 	issues  func(model.Project) (forge.Forge, error)
 	runners []string
@@ -1039,13 +1325,28 @@ type pulls struct {
 // an embedded interface hides every method that it does not list, so the merge would not see them without these methods.
 type opened struct{ forge.Forge }
 
-var errNoOptionalRead = errors.New("this forge cannot read it")
+// sideOf returns the forge as the interface T that a step calls, or the error of forge.Need when the forge lacks one of the abilities or its probe denies one.
+// T can need a call that no ability names. A forge that has the abilities and lacks such a call is an error that names the first ability. Give at least one ability.
+// The side is valid only when the error is nil.
+func sideOf[T any](ctx context.Context, f forge.Forge, needs ...forge.Ability) (T, error) { //nolint:ireturn // the optional sides of the forge are interfaces
+	side, held := f.(T)
+
+	if err := forge.Need(ctx, f, needs...); err != nil {
+		return side, err
+	}
+
+	if !held {
+		return side, forge.NoCapability(needs[0], "the forge lacks a call that this step makes")
+	}
+
+	return side, nil
+}
 
 // IssueAssignees reads who holds an issue, when the forge can. A forge that cannot is an error, so preflight never reads it as an issue nobody holds.
 func (o opened) IssueAssignees(ctx context.Context, repo string, number int) ([]string, error) {
-	reads, ok := o.Forge.(forge.AssigneeReads)
-	if !ok {
-		return nil, fmt.Errorf("%w: the assignees of an issue", errNoOptionalRead)
+	reads, err := sideOf[forge.AssigneeReads](ctx, o.Forge, forge.AbilityAssignees)
+	if err != nil {
+		return nil, err
 	}
 
 	return reads.IssueAssignees(ctx, repo, number)
@@ -1053,9 +1354,9 @@ func (o opened) IssueAssignees(ctx context.Context, repo string, number int) ([]
 
 // ReadyMarks reads who marked a pull request ready for review, when the forge can. A forge that cannot is an error, so the poll never reads it as a pull request that nobody marked.
 func (o opened) ReadyMarks(ctx context.Context, pr int) ([]string, error) {
-	reads, ok := o.Forge.(forge.ReadyReads)
-	if !ok {
-		return nil, fmt.Errorf("%w: the ready marks of a pull request", errNoOptionalRead)
+	reads, err := sideOf[forge.ReadyReads](ctx, o.Forge, forge.AbilityReadyMarks)
+	if err != nil {
+		return nil, err
 	}
 
 	return reads.ReadyMarks(ctx, pr)
@@ -1063,19 +1364,19 @@ func (o opened) ReadyMarks(ctx context.Context, pr int) ([]string, error) {
 
 // AutoMergePR queues the merge of a pull request on the forge, when the forge can. A forge that cannot is an error.
 func (o opened) AutoMergePR(ctx context.Context, pr int, sha string) error {
-	queue, ok := o.Forge.(merge.Queuer)
-	if !ok {
-		return fmt.Errorf("%w: a queued merge", errNoOptionalRead)
+	queue, err := sideOf[forge.Queuer](ctx, o.Forge, forge.AbilityQueue)
+	if err != nil {
+		return err
 	}
 
 	return queue.AutoMergePR(ctx, pr, sha)
 }
 
-// Protection reads what the forge requires of a branch, when the forge can. A forge that cannot returns merge.ErrNoProtectionRead.
+// Protection reads what the forge requires of a branch, when the forge can. A forge that cannot returns an error with the cause forge.ErrNoCapability.
 func (o opened) Protection(ctx context.Context, branch string) (model.Protection, error) {
-	reads, ok := o.Forge.(forge.Statuses)
-	if !ok {
-		return model.Protection{}, merge.ErrNoProtectionRead
+	reads, err := sideOf[forge.Statuses](ctx, o.Forge, forge.AbilityStatuses)
+	if err != nil {
+		return model.Protection{}, err
 	}
 
 	return reads.Protection(ctx, branch)
@@ -1083,9 +1384,9 @@ func (o opened) Protection(ctx context.Context, branch string) (model.Protection
 
 // DisableAutoMergePR turns off the queued merge of a pull request, when the forge can queue one. A forge that cannot is an error.
 func (o opened) DisableAutoMergePR(ctx context.Context, pr int) error {
-	queue, ok := o.Forge.(merge.Queuer)
-	if !ok {
-		return fmt.Errorf("%w: a queued merge", errNoOptionalRead)
+	queue, err := sideOf[forge.Queuer](ctx, o.Forge, forge.AbilityQueue)
+	if err != nil {
+		return err
 	}
 
 	return queue.DisableAutoMergePR(ctx, pr)
@@ -1093,9 +1394,9 @@ func (o opened) DisableAutoMergePR(ctx context.Context, pr int) error {
 
 // CommitTree returns the tree id of a commit, when the forge reads trees.
 func (o opened) CommitTree(ctx context.Context, commit string) (string, error) {
-	trees, ok := o.Forge.(merge.Trees)
-	if !ok {
-		return "", fmt.Errorf("%w: trees", errNoOptionalRead)
+	trees, err := sideOf[forge.Trees](ctx, o.Forge, forge.AbilityTrees)
+	if err != nil {
+		return "", err
 	}
 
 	return trees.CommitTree(ctx, commit)
@@ -1103,9 +1404,9 @@ func (o opened) CommitTree(ctx context.Context, commit string) (string, error) {
 
 // TreeBlobs returns the files of a tree, when the forge reads trees.
 func (o opened) TreeBlobs(ctx context.Context, tree string) (map[string]string, error) {
-	trees, ok := o.Forge.(merge.Trees)
-	if !ok {
-		return nil, fmt.Errorf("%w: trees", errNoOptionalRead)
+	trees, err := sideOf[forge.Trees](ctx, o.Forge, forge.AbilityTrees)
+	if err != nil {
+		return nil, err
 	}
 
 	return trees.TreeBlobs(ctx, tree)
@@ -1113,9 +1414,9 @@ func (o opened) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 
 // Compare reads how the forge compares a commit with the base: the status and both counts. It needs a forge that compares commits.
 func (o opened) Compare(ctx context.Context, commit, base string) (model.Comparison, error) {
-	history, ok := o.Forge.(merge.Ancestry)
-	if !ok {
-		return model.Comparison{}, fmt.Errorf("%w: ancestry", errNoOptionalRead)
+	history, err := sideOf[forge.Ancestry](ctx, o.Forge, forge.AbilityAncestry)
+	if err != nil {
+		return model.Comparison{}, err
 	}
 
 	return history.Compare(ctx, commit, base)
@@ -1123,12 +1424,22 @@ func (o opened) Compare(ctx context.Context, commit, base string) (model.Compari
 
 // FailedLog returns the log of a failed check, when the forge reads logs.
 func (o opened) FailedLog(ctx context.Context, link string) (string, error) {
-	logs, ok := o.Forge.(merge.Logs)
-	if !ok {
-		return "", fmt.Errorf("%w: logs", errNoOptionalRead)
+	logs, err := sideOf[forge.Logs](ctx, o.Forge, forge.AbilityLogs)
+	if err != nil {
+		return "", err
 	}
 
 	return logs.FailedLog(ctx, link)
+}
+
+// OpenAlerts reads the open security alerts of a pull request at a commit, when the forge can. A forge that cannot, or whose code scanning is off, is an error.
+func (o opened) OpenAlerts(ctx context.Context, pr int, sha string) ([]model.Alert, error) {
+	reads, err := sideOf[forge.AlertReads](ctx, o.Forge, forge.AbilityAlerts)
+	if err != nil {
+		return nil, err
+	}
+
+	return reads.OpenAlerts(ctx, pr, sha)
 }
 
 // forgeOf builds the forge of the named project.
@@ -1237,8 +1548,17 @@ func closingIssues(ctx context.Context, built opened, number int) ([]model.Issue
 	return append(issues, refs.Elsewhere...), nil
 }
 
-// Comment adds a comment to the pull request of the item, once for each key. A project with no forge and an item with no pull request are errors.
-func (p pulls) Comment(ctx context.Context, project, item, key, text string) (int, error) {
+// Comment adds a comment to the pull request pr of the project, or to the pull request of the item when pr is 0, once for each key. A project with no forge is an error, and so is an item with no pull request.
+func (p pulls) Comment(ctx context.Context, project, item string, pr int, key, text string) (int, error) {
+	if pr > 0 {
+		built, err := p.forgeOf(project)
+		if err != nil {
+			return 0, err
+		}
+
+		return pr, forge.PostOnce(ctx, built, pr, key, text)
+	}
+
 	built, number, err := p.find(ctx, project, item)
 	if err != nil {
 		return 0, err
@@ -1471,8 +1791,18 @@ func (p pulls) request(project config.Project, number int, head string, settings
 		PR: number, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: p.runners,
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
 		Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget, GatedTree: settings.GatedTree, Intent: settings.Intent,
-		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge),
+		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
+		CIPaths: p.ciOf(project.Forge).paths, CIFix: p.ciOf(project.Forge).fix,
 	}
+}
+
+// ciOf returns the CI files that the adapter of the forge guards. A pull request with no CI table gets none.
+func (p pulls) ciOf(name model.ForgeName) ciPolicy {
+	if p.ci == nil {
+		return ciPolicy{}
+	}
+
+	return p.ci(name)
 }
 
 // prepared returns the known project and the compiled forbid_text patterns of a merge step.

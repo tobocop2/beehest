@@ -39,7 +39,7 @@ func (a *attempt) post() *refusal {
 
 	skipped, err := a.req.Post.Post(a.ctx)
 	if err != nil {
-		return transient("REFUSE: " + err.Error())
+		return transient(fmt.Sprintf("REFUSE: the commit statuses of #%d could not be posted", a.req.PR)).detailed(err.Error())
 	}
 
 	if skipped != "" {
@@ -65,7 +65,7 @@ func (a *attempt) mergeNow() *refusal {
 // mergeCall merges the pull request directly, pinned to the gated head.
 func (a *attempt) mergeCall() *refusal {
 	if err := a.forge.MergePR(a.ctx, a.req.PR, a.req.Gated); err != nil {
-		return transient("REFUSE: " + err.Error())
+		return transient(fmt.Sprintf("REFUSE: the merge call for #%d failed", a.req.PR)).detailed(err.Error())
 	}
 
 	return nil
@@ -96,7 +96,7 @@ func (a *attempt) provable() *refusal {
 func (a *attempt) ancestor() *refusal {
 	got, err := a.history.Compare(a.ctx, a.req.Gated, a.req.Base)
 	if err != nil {
-		return stopped(fmt.Sprintf("cannot tell whether %s is in the history of %s: %s", a.req.Gated, a.req.Base, err))
+		return stopped(fmt.Sprintf("cannot tell whether %s is in the history of %s", a.req.Gated, a.req.Base)).detailed(err.Error())
 	}
 
 	if !got.Contains() {
@@ -219,7 +219,7 @@ func (a *attempt) ready() *refusal {
 	}
 
 	if err := a.forge.SetDraft(a.ctx, pr, false); err != nil {
-		return refuse(fmt.Sprintf("REFUSE: cannot mark #%d ready: %s", pr, err))
+		return refuse(fmt.Sprintf("REFUSE: cannot mark #%d ready", pr)).detailed(err.Error())
 	}
 
 	return a.readyNow()

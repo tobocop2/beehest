@@ -1,0 +1,122 @@
+package forgejo
+
+import (
+	"context"
+	"regexp"
+	"slices"
+
+	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// maxStatusDescription is the longest description of a commit status that this adapter sends.
+const maxStatusDescription = 140
+
+// commitID matches a full commit id: 40 lower-case hexadecimal digits.
+var commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// statusBody is the body of the call that posts a commit status.
+type statusBody struct {
+	State       string `json:"state"`
+	Context     string `json:"context"`
+	Description string `json:"description,omitempty"`
+}
+
+// PostStatus sets a commit status on the commit that status.SHA names. The commit id must be the full 40 characters, and the context, a known state
+// and a description of at most 140 characters are checked before any call.
+// https://codeberg.org/swagger.v1.json, operation repoCreateStatus
+func (f *Forge) PostStatus(ctx context.Context, status model.CommitStatus) error {
+	if err := checkStatus(status); err != nil {
+		return err
+	}
+
+	body := statusBody{State: string(status.State), Context: status.Context, Description: status.Description}
+
+	if _, err := f.call(ctx, methodPost, f.repoPath("statuses/"+status.SHA), nil, body); err != nil {
+		return forge.Refusal("cannot post the status "+status.Context+" on commit "+status.SHA, err)
+	}
+
+	return nil
+}
+
+// checkStatus refuses a status that the instance would refuse, or that would stand for no commit.
+func checkStatus(status model.CommitStatus) error {
+	switch {
+	case !commitID.MatchString(status.SHA):
+		return forge.Refuse("cannot post the status %q without the full commit id", status.Context)
+	case status.Context == "":
+		return forge.Refuse("cannot post a status with no context on commit %s", status.SHA)
+	case !slices.Contains([]model.StatusState{model.StatusSuccess, model.StatusFailure, model.StatusPending, model.StatusError}, status.State):
+		return forge.Refuse("cannot post the status %q on commit %s: %q is not a state of a status", status.Context, status.SHA, status.State)
+	case len(status.Description) > maxStatusDescription:
+		return forge.Refuse("cannot post the status %q on commit %s: the description is longer than %d characters", status.Context, status.SHA, maxStatusDescription)
+	}
+
+	return nil
+}
+
+// branchAnswer is the branch read. EffectiveRule is the name of the protection rule that applies to the branch.
+type branchAnswer struct {
+	Protected     bool   `json:"protected"`
+	EffectiveRule string `json:"effective_branch_protection_name"`
+	Commit        struct {
+		ID string `json:"id"`
+	} `json:"commit"`
+}
+
+// ruleAnswer is the protection rule read. A pull request is required when a push is not allowed.
+type ruleAnswer struct {
+	RuleName          string   `json:"rule_name"`
+	EnablePush        bool     `json:"enable_push"`
+	EnableStatusCheck bool     `json:"enable_status_check"`
+	Contexts          []string `json:"status_check_contexts"`
+}
+
+// Protection reads the rule that applies to a branch: whether a pull request is required, and the contexts of the required statuses.
+// A context is returned as the rule writes it, so a pattern is not expanded. A branch with no rule has an empty protection.
+// https://codeberg.org/swagger.v1.json, operations repoGetBranch and repoGetBranchProtection
+func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
+	var found branchAnswer
+	if err := getJSON(ctx, f, f.repoPath("branches/"+escapePath(branch)), nil, "the branch "+branch, &found); err != nil {
+		return model.Protection{}, err
+	}
+
+	if !found.Protected {
+		return model.Protection{RequiredStatuses: []string{}}, nil
+	}
+
+	rule, err := f.ruleOf(ctx, branch, found.EffectiveRule)
+	if err != nil {
+		return model.Protection{}, err
+	}
+
+	protection := model.Protection{PullRequest: !rule.EnablePush, RequiredStatuses: []string{}}
+	if rule.EnableStatusCheck {
+		protection.RequiredStatuses = append(protection.RequiredStatuses, rule.Contexts...)
+	}
+
+	return protection, nil
+}
+
+// ruleOf reads the protection rule with the name that the branch answer gave.
+func (f *Forge) ruleOf(ctx context.Context, branch, name string) (ruleAnswer, error) {
+	var rule ruleAnswer
+
+	if name == "" {
+		return rule, forge.Refuse("cannot read the rule of the branch %s: the answer names no rule. The instance names the rule of a branch only to an account with admin rights on the repository", branch)
+	}
+
+	// The rule is found in the list by its name. The name is a pattern that may hold a slash, which no path of the instance takes.
+	rules, err := getPages[ruleAnswer](ctx, f, f.repoPath("branch_protections"), nil, "the rule of the branch "+branch)
+	if err != nil {
+		return rule, err
+	}
+
+	for _, listed := range rules {
+		if listed.RuleName == name {
+			return listed, nil
+		}
+	}
+
+	return rule, forge.Refuse("cannot read the rule of the branch %s: the instance lists no rule named %q", branch, name)
+}

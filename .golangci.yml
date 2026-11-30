@@ -123,7 +123,7 @@ linters:
             - pkg: go.dbos.dev/dbos-enterprise-go
               desc: the enterprise module opens an outgoing connection; never import it
         no-http-client:
-          files: ["!$test", "!**/internal/sandbox/proxy.go"]
+          files: ["!$test", "!**/internal/sandbox/proxy.go", "!**/internal/store/jira/**", "!**/internal/store/trello/**", "!**/internal/forge/forgejo/**"]
           deny:
             - pkg: net/http
               desc: beehest's own code makes no HTTP calls; gh, bd and the agent CLIs do the network calls
@@ -324,6 +324,7 @@ linters:
             - "**/internal/closing/**"
             - "**/internal/exectest/**"
             - "**/internal/ifacetest/**"
+            - "**/internal/ghcontract/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -337,6 +338,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
+            - github.com/tobocop2/beehest/internal/ghcontract
         layer-1:
           list-mode: lax
           files:
@@ -365,6 +367,7 @@ linters:
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
+            - github.com/tobocop2/beehest/internal/ghcontract
             - github.com/tobocop2/beehest/internal/credential
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
@@ -435,6 +438,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/step/**"
+            - "**/internal/mutation/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: the step contract imports layers 0 to 2 and its own package only, never the engine (docs/design/packages.md)
@@ -467,6 +471,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/flow/**"
+            - "**/internal/realtools/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -479,6 +484,7 @@ linters:
             - github.com/tobocop2/beehest/internal/gotelemetry
             - github.com/tobocop2/beehest/internal/closing
             - github.com/tobocop2/beehest/internal/exectest
+            - github.com/tobocop2/beehest/internal/ghcontract
             - github.com/tobocop2/beehest/internal/store
             - github.com/tobocop2/beehest/internal/forge
             - github.com/tobocop2/beehest/internal/proc
@@ -493,6 +499,7 @@ linters:
             - github.com/tobocop2/beehest/internal/preflight
             - github.com/tobocop2/beehest/internal/workflow
             - github.com/tobocop2/beehest/internal/step
+            - github.com/tobocop2/beehest/internal/mutation
             - github.com/tobocop2/beehest/internal/flow
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
@@ -514,6 +521,8 @@ linters:
             - "!**/internal/closing/**"
             - "!**/internal/exectest/**"
             - "!**/internal/ifacetest/**"
+            - "!**/internal/ghcontract/**"
+            - "!**/internal/realtools/**"
             - "!**/internal/store/**"
             - "!**/internal/forge/**"
             - "!**/internal/proc/**"
@@ -540,6 +549,7 @@ linters:
             - "!**/internal/preflight/**"
             - "!**/internal/workflow/**"
             - "!**/internal/step/**"
+            - "!**/internal/mutation/**"
             - "!**/internal/flow/**"
             - "!**/internal/cli/**"
             - "!**/internal/tui/**"

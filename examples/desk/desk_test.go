@@ -12,6 +12,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 func TestCheckWorkflow_ExitsZeroForBothWorkflowsOfTheDeskExample(t *testing.T) {
@@ -23,7 +25,7 @@ func TestCheckWorkflow_ExitsZeroForBothWorkflowsOfTheDeskExample(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			code := cli.Execute(context.Background(), []string{"check", "workflow", name}, cli.BuildInfo{Registry: config.Adapters{}, Version: "x"}, map[string]string{}, &stdout, &stderr)
+			code := cli.Execute(context.Background(), []string{"check", "workflow", name}, cli.BuildInfo{Registry: config.Adapters{}, Version: "x", Modules: []step.Module{flow.StepModule()}}, map[string]string{}, &stdout, &stderr)
 
 			require.Equal(t, 0, code, stderr.String())
 			require.Empty(t, stdout.String())

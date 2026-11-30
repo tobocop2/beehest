@@ -290,7 +290,7 @@ func TestPrograms_ACapThatCannotBeCountedOrSetFailsTheStepWithItsCause(t *testin
 }
 
 func TestNewPrograms_ACappedProgramThatExits125WithCouldNotKeepsItsResult(t *testing.T) { //nolint:paralleltest // the cap counts every process of the user
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", `echo out; echo "could not open the thing" >&2; exit 125`}, MaxNewProcesses: 1000})
 
@@ -302,7 +302,7 @@ func TestNewPrograms_ACappedProgramThatExits125WithCouldNotKeepsItsResult(t *tes
 func TestNewPrograms_ACommandStepGetsOnlyTheEnvironmentOfItsRequestAndItsStdin(t *testing.T) {
 	t.Setenv("BEEHEST_TEST_SECRET", "secret")
 
-	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(config.Config{}, treeAt(t.TempDir()), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Run: []string{"sh", "-c", "env; cat"}, Stdin: "from stdin\n", Env: []string{"A=1"}})
 
@@ -369,10 +369,10 @@ func TestPrograms_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 		want    flow.CommandOutput
 		wantErr error
 	}{
-		{"succeeded", &fakeHost{state: model.JobSucceeded}, flow.CommandOutput{}, nil},
-		{"failed", &fakeHost{state: model.JobFailed}, flow.CommandOutput{RC: 1}, nil},
+		{"succeeded with an unreadable log", &fakeHost{state: model.JobSucceeded}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure"}, nil},
+		{"failed with an unreadable log", &fakeHost{state: model.JobFailed}, flow.CommandOutput{Stderr: "beehest: the log of the host job could not be read: fake failure", RC: 1}, nil},
 		{"failed with a log", &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, nil},
-		{"succeeded with a log", &fakeHost{state: model.JobSucceeded, log: "noise\n"}, flow.CommandOutput{}, nil},
+		{"succeeded with a log", &fakeHost{state: model.JobSucceeded, log: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, flow.CommandOutput{Stdout: "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\n"}, nil},
 		{"canceled", &fakeHost{state: model.JobCanceled}, flow.CommandOutput{}, errHostJob},
 		{"submit fails", &fakeHost{submitErr: errFake}, flow.CommandOutput{}, errFake},
 		{"wait fails", &fakeHost{waitErr: errFake}, flow.CommandOutput{}, errFake},
@@ -432,11 +432,50 @@ func TestPrograms_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, errFake)
 }
 
+func TestPrograms_TheTwoCallsOfAHostJobSubmitTheCommandAndWaitForItsEnd(t *testing.T) {
+	t.Parallel()
+
+	hosted := &fakeHost{state: model.JobFailed, log: "a.go:3: a mutant lived\n"}
+	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	request := flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}}
+
+	id, err := runs.Submit(t.Context(), request)
+	require.NoError(t, err)
+	assert.Equal(t, model.JobID("job-1"), id)
+	assert.Equal(t, `echo 'it'\''s'`, hosted.spec.Command)
+
+	got, err := runs.Await(t.Context(), request, id)
+	require.NoError(t, err)
+	assert.Equal(t, flow.CommandOutput{Stdout: "a.go:3: a mutant lived\n", RC: 1}, got)
+}
+
+func TestPrograms_TheTwoCallsOfAHostJobReturnTheErrorOfTheirHost(t *testing.T) {
+	t.Parallel()
+
+	noHost := programs{hosts: func(string, string) (host.Host, error) { return nil, errFake }}
+	request := flow.CommandRequest{Item: "1", Host: "h", Run: []string{"x"}}
+
+	_, err := noHost.Submit(t.Context(), request)
+	require.ErrorIs(t, err, errFake)
+
+	_, err = noHost.Await(t.Context(), request, "job-1")
+	require.ErrorIs(t, err, errFake)
+
+	hosted := &fakeHost{submitErr: errFake, waitErr: errFake}
+	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+
+	_, err = runs.Submit(t.Context(), request)
+	require.ErrorIs(t, err, errFake)
+
+	_, err = runs.Await(t.Context(), request, "job-1")
+	require.ErrorIs(t, err, errFake)
+}
+
 func TestNewPrograms_BuildTheHostOfTheProjectOnlyWhenItHasOne(t *testing.T) {
 	t.Parallel()
 
 	cfg := config.Config{Projects: map[string]config.Project{"bare": {}}}
-	runs := newPrograms(cfg, treeAt("/tree"), cloneLock{}, newAdapters(nil, nil, nil), nil)
+	runs := newPrograms(cfg, treeAt("/tree"), cloneLock{}, localDisk{}, newAdapters(nil, nil, nil), nil)
 
 	_, err := runs.hosts("zzz", "")
 	require.ErrorIs(t, err, errUnknownProject)
@@ -458,7 +497,7 @@ func TestNewPrograms_ReturnTheHostThatTheTableBuildsForTheProject(t *testing.T) 
 	}
 
 	project := config.Project{Project: model.Project{Name: "h", Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, table, nil)
+	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, localDisk{}, table, nil)
 
 	got, err := runs.hosts("h", "")
 
@@ -484,7 +523,7 @@ func TestNewPrograms_BuildTheHostOfTheClusterThatTheRunChose(t *testing.T) {
 	}
 
 	project := config.Project{Project: model.Project{Name: "h", BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}, Host: &model.HostConfig{Provider: skypilot.Name}}}
-	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, table, nil)
+	runs := newPrograms(config.Config{Projects: map[string]config.Project{"h": project}}, treeAt("/tree"), cloneLock{}, localDisk{}, table, nil)
 
 	_, err := runs.hosts("h", "gpu-b")
 	require.NoError(t, err)
@@ -608,4 +647,13 @@ func TestTrackerItems_ALocalProjectRefusesAnItemThatWasNeverAdded(t *testing.T) 
 	_, err := items.Fields(t.Context(), "p", "fix-login")
 
 	require.EqualError(t, err, "no item fix-login in project p. Add it: beehest item add")
+}
+
+func TestDepsOn_TheCommandsRunAHostJobInTwoCalls(t *testing.T) {
+	t.Parallel()
+
+	deps := depsOn(config.Config{}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
+
+	assert.NotNil(t, deps.Commands.HostJobs(), "the engine records the host job of a command call as its own step when the commands give a runner")
+	assert.Nil(t, programs{}.HostJobs(), "a build with no hosts runs a call with a host in one call of Run")
 }

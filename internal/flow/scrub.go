@@ -56,6 +56,9 @@ type redactedCommands struct {
 	redact func(string) string
 }
 
+// HostJobs passes the host job runner of the inner commands on. The engine removes the secrets from the output of a host job in claimedAwait.
+func (c redactedCommands) HostJobs() HostJobRunner { return c.inner.HostJobs() } //nolint:ireturn // the commands contract of the engine returns the interface
+
 func (c redactedCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {
 	out, err := c.inner.Run(ctx, request)
 	out.Stdout, out.Stderr = c.redact(out.Stdout), c.redact(out.Stderr)
@@ -101,12 +104,9 @@ func stepKey(ctx context.Context) string {
 	return run + ":" + strconv.Itoa(id)
 }
 
-// withJobKey returns ctx with the job key. A step context stays a step context, so the readers of the run in the step body still find it.
+// withJobKey returns the context of a step with the job key. It stays a step context, so the readers of the run in the step body still find it.
 func withJobKey(ctx context.Context, key string) context.Context {
-	step, isStep := ctx.(dbos.Context) // the context of a step is a DBOS context; any other context is outside a run
-	if !isStep {
-		return host.WithJobKey(ctx, key)
-	}
+	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
 
 	return dbos.From(step, host.WithJobKey(step, key))
 }

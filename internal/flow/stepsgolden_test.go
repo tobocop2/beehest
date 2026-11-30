@@ -24,6 +24,13 @@ func moduleRegistry(t *testing.T) step.Registry {
 	return registry
 }
 
+// moduleChecker is the checker that an engine builds from the module of this package.
+func moduleChecker(t *testing.T) workflow.Checker {
+	t.Helper()
+
+	return workflow.NewChecker(moduleRegistry(t).Table())
+}
+
 // resultShape lists every builtin that has result fields with its sorted fields, one line each. It reads the table of the workflow package,
 // so a builtin added to the table is in the shape at once and cannot be left out of the golden data.
 func resultShape(t *testing.T) []string {
@@ -63,13 +70,13 @@ var goldenShapes = map[string][]string{
 		"item_comment: id",
 		"item_create: created,id",
 		"item_list: items",
-		"item_read: comments,fields,found,id,parent",
+		"item_read: comments,fields,foreign,found,id,parent",
 		"item_status: id,status",
 		"item_stop: recorded",
 		"landing_proof: unproven",
 		"merge: deferred,merged,moved,reason,rejected,rest,tip",
 		"pr_closing: error,forge,found,issues",
-		"pr_comment: number",
+		"pr_comment: error,number",
 		"pr_history: pulls",
 		"pr_list: pulls",
 		"pr_open: created,number,stack",

@@ -433,7 +433,7 @@ func TestTestClaimRows_RunsTheSuiteOnAFactory(t *testing.T) {
 // memReader serves the reader rules. empty answers an empty list and an empty parent and no error.
 type memReader struct{ empty bool }
 
-func (m memReader) Comments(context.Context, string) ([]string, error) {
+func (m memReader) Comments(context.Context, string) ([]model.ItemComment, error) {
 	if m.empty {
 		return nil, nil
 	}
@@ -473,7 +473,7 @@ func TestFailedCommandMethods_CoverEveryMethodOfTheStoreInterfaces(t *testing.T)
 		ran[name] = true
 	}
 
-	declared, err := ifacetest.Methods([]string{"../tracker.go", "../writer.go"}, "Tracker", "Reader", "ClaimRows", "Writer")
+	declared, err := ifacetest.Methods([]string{"../tracker.go", "../writer.go"}, "Tracker", "Reader", "ParentReader", "ClaimRows", "Writer")
 	require.NoError(t, err)
 
 	for _, name := range declared {

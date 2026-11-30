@@ -7,12 +7,13 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// Forge is a code host: pull requests, reviews, threads and checks. GitHub implements it.
+// Forge is a code host: pull requests, reviews, threads and checks. Each backend is a child package.
 // A failed command is an error. Only BranchRef tells a missing branch (found false, no error) from a failure.
 type Forge interface {
 	PullReads
 	PullFactsRead
 	OpenPullsRead
+	HistoryReads
 	Activity
 	Lookup
 	Standing
@@ -20,15 +21,25 @@ type Forge interface {
 	Remote
 }
 
-// Opener is the optional write side of a forge that opens pull requests and links them into native stacks. A forge that lacks it cannot be used by pr_open.
+// Opener is the optional write side of a forge that opens pull requests. A forge that lacks it cannot be used by pr_open.
 // CreatePR opens a draft pull request and returns its number. The caller finds an open pull request on the branch first, so a repeat opens no second one.
+type Opener interface {
+	CreatePR(ctx context.Context, req model.NewPull) (int, error)
+}
+
+// Stacker is the optional side of a forge with native stacks of pull requests. A forge that lacks it opens each pull request on the branch of its parent.
 // LinkStack puts child on top of parent in a native stack, and starts the stack when parent is in none. Linking pull requests that are already linked changes nothing.
 // A non-empty base is the branch that the bottom of the stack targets. An empty base leaves the choice to the forge, which can move the bottom to the default branch.
 // Unstack removes the whole stack that the pull request is in.
-type Opener interface {
-	CreatePR(ctx context.Context, req model.NewPull) (int, error)
+type Stacker interface {
 	LinkStack(ctx context.Context, parent, child int, base string) error
 	Unstack(ctx context.Context, pr int) error
+}
+
+// AlertReads is the optional side of a forge that reads the security alerts of a pull request. A forge that lacks it cannot serve a project that sets security_alerts.
+// OpenAlerts returns the open alerts of the pull request whose most recent instance is at sha, a full 40-character commit id. A failed read is an error, never an empty list.
+type AlertReads interface {
+	OpenAlerts(ctx context.Context, pr int, sha string) ([]model.Alert, error)
 }
 
 // Syncer is the optional side of a forge that brings one branch into another with no checkout. A forge that lacks it cannot sync a branch.
@@ -98,15 +109,19 @@ type PullFactsRead interface {
 	PullRead(ctx context.Context, pr int) (model.PullFacts, error)
 }
 
-// OpenPullLimit is the limit of the search for the open pull requests. A list at the limit is refused, so a caller never reads a cut list.
-const OpenPullLimit = 500
-
 // OpenPullsRead is the typed list read of the open pull requests.
 // OpenPulls returns the open pull requests of the base branch, in the order of the forge, or every open pull request when base is empty. A base with none gives an empty list.
 // A pull request that lacks the number, the head branch or the base branch is a hole. The list still holds it, and the error joins one *model.IncompletePull for each hole.
-// A failed read returns no list. A list at the limit of the forge is a failed read.
+// Each pull request carries the association of its author. A failed read returns no list, and a list that the forge cuts short is a failed read.
 type OpenPullsRead interface {
 	OpenPulls(ctx context.Context, base string) ([]model.OpenPull, error)
+}
+
+// HistoryReads list the pull requests of an item in every state, each with its number, title, body, state, head and base branch, merge and close time, and the association of its author.
+// BranchPulls lists those whose head is the branch. SearchPulls lists those that the search words of the forge find. A failed read, or a list that the forge cuts short, is an error.
+type HistoryReads interface {
+	BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error)
+	SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error)
 }
 
 // PullReads are the reads of one pull request: its reviews, body, fields, checks, threads and overlap.

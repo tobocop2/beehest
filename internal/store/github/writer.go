@@ -37,7 +37,8 @@ type ghState struct {
 
 // ghComment is one comment of `gh api repos/<repo>/issues/<n>/comments`.
 type ghComment struct {
-	Body string `json:"body"`
+	Body              string            `json:"body"`
+	AuthorAssociation model.Association `json:"author_association"`
 }
 
 // Create files an issue for the key. It writes the line `beehest-key: <key>` at the end of the body and, before it writes, searches all issues for that line, so a repeated key returns the first issue.
@@ -295,7 +296,7 @@ func (s *Store) comments(ctx context.Context, id string) ([]ghComment, error) {
 		return nil, err
 	}
 
-	done := s.run.Run(ctx, []string{"api", "--paginate", "--slurp", "repos/" + s.repo + "/issues/" + id + "/comments"})
+	done := s.run.Run(ctx, []string{argAPI, argPaginate, argSlurp, "repos/" + s.repo + "/issues/" + id + "/comments"})
 	if done.ExitCode != 0 {
 		return nil, store.Refuse("REFUSE: cannot read the comments of item %s in %s", id, s.repo)
 	}

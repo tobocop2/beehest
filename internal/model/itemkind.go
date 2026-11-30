@@ -48,6 +48,9 @@ func RoundBase(item string) (string, bool) {
 	return base, true
 }
 
+// RoundItem returns the id of the round item of a base branch: round/<base>.
+func RoundItem(base string) string { return KindRound + "/" + base }
+
 func validPrefix(prefix string) bool {
 	if prefix == "" || strings.IndexFunc(prefix[:1], NotAlnum) >= 0 {
 		return false

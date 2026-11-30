@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "/home/jobs/l429/work-base/venv/bin/mutmut", line 5, in <module>
+    from mutmut.__main__ import cli
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/__main__.py", line 76, in <module>
+    from mutmut.workers.isolation import MutantResult
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/workers/isolation.py", line 56, in <module>
+    from mutmut.utils.safe_setproctitle import safe_setproctitle as setproctitle
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/utils/safe_setproctitle.py", line 15, in <module>
+    if config().use_setproctitle:
+       ^^^^^^^^
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/configuration.py", line 381, in config
+    _config = _load_config()
+              ^^^^^^^^^^^^^^
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/configuration.py", line 191, in _load_config
+    source_paths = source_paths or paths_to_mutate or [Path(path) for path in _guess_source_paths()]
+                                                                              ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/jobs/l429/work-base/venv/lib/python3.12/site-packages/mutmut/configuration.py", line 156, in _guess_source_paths
+    raise FileNotFoundError(
+FileNotFoundError: Could not figure out where the code to mutate is. Please specify it by adding "source_paths=code_dir" in setup.cfg to the [mutmut] section.

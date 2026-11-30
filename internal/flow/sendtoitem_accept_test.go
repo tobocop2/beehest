@@ -102,7 +102,7 @@ func TestSendToItem_ADryRunEndsCleanAtASendToAnItemBecauseNoOtherRunExists(t *te
 
 	var out bytes.Buffer
 
-	err := DryRun(t.Context(), sendFlow(t, "item:30"), "12", map[string]string{}, &out)
+	err := DryRun(t.Context(), flowModules(), sendFlow(t, "item:30"), "12", map[string]string{}, &out)
 
 	require.ErrorIs(t, err, ErrDryRunEndedEarly, out.String())
 	assert.Contains(t, out.String(), "send a message to an item")

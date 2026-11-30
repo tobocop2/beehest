@@ -11,7 +11,6 @@ import (
 
 	forgepkg "github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // prClosingKind is the step kind and the builtin name of pr_closing, itemKeyword is the keyword that names the item whose pull request it reads,
@@ -48,7 +47,7 @@ func (s *script) prClosing(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		pr          int
 	)
 
-	if err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{itemKeyword: &item, prKeyword: &pr, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{itemKeyword: &item, prKeyword: &pr, nameKeyword: &label}); err != nil {
 		return nil, err
 	}
 

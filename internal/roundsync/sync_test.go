@@ -629,7 +629,62 @@ func TestLand_ReadsTheDraftStateOfThePullRequest(t *testing.T) {
 	_, err := land(t, w, mergedTip, baseTip)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"view state,baseRefName,headRefName,isDraft"}, w.reads)
+	assert.Equal(t, []string{"view state,baseRefName,headRefName,headRefOid,isDraft"}, w.reads)
+}
+
+func TestLand_AMergedPullRequestAtThePinnedHeadIsAlreadyLanded(t *testing.T) {
+	t.Parallel()
+
+	merged, head := "MERGED", mergedTip
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid = &merged, &head
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Equal(t, "state=landed branch="+syncName+" head="+mergedTip+" base_tip="+baseTip+" pr=7", result.Line())
+	assert.Empty(t, w.writes, "a replay of a landing that ended after the merge merges nothing again")
+}
+
+func TestLand_AMergedPullRequestAtAnotherHeadIsNotALanding(t *testing.T) {
+	t.Parallel()
+
+	merged, other := "MERGED", "0000000000000000000000000000000000000000"
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid = &merged, &other
+
+	_, err := land(t, w, mergedTip, baseTip)
+
+	require.ErrorContains(t, err, "pull request #7 is not an open pull request")
+	assert.Empty(t, w.writes)
+}
+
+func TestLand_AnOpenPullRequestAtThePinnedHeadIsMergedAndNotReadAsLanded(t *testing.T) {
+	t.Parallel()
+
+	head := mergedTip
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+	w.view.HeadRefOid = &head
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Equal(t, "state=landed branch="+syncName+" head="+mergedTip+" base_tip="+baseTip+" pr=7", result.Line())
+	assert.Equal(t, []string{"draft 7 false", "land 7 " + mergedTip}, w.writes, "an open pull request at the gated head is not a landing that is done, so the merge runs")
+}
+
+func TestLand_AMergedPullRequestWithNoHeadNameStillReadsAsLanded(t *testing.T) {
+	t.Parallel()
+
+	merged, head := "MERGED", mergedTip
+	w := newWorld()
+	w.view.State, w.view.HeadRefOid, w.view.HeadRefName = &merged, &head, nil
+
+	result, err := land(t, w, mergedTip, baseTip)
+
+	require.NoError(t, err)
+	assert.Empty(t, result.Branch)
 }
 
 func TestLand_AMovedBaseIsStaleAndWritesNothing(t *testing.T) {
@@ -732,4 +787,92 @@ func TestCheck_ABranchThatOnlySharesTheStartOfTheSyncPrefixIsNotClosed(t *testin
 		"merge " + syncName + " " + trunk,
 		"pr " + syncName + " " + base + " Merge main into integration/r1",
 	}, w.writes, "round r10 and a branch with no slash after the base are not sync pull requests of round r1")
+}
+
+// statusPoster records each status of a landing in the writes of the world, so a test sees it in order with the ready mark and the merge.
+type statusPoster struct {
+	w        *world
+	statuses []model.CommitStatus
+	skipped  string
+	err      error
+}
+
+func (p statusPoster) Post(context.Context) (string, error) {
+	if p.err != nil || p.skipped != "" {
+		return p.skipped, p.err
+	}
+
+	for _, status := range p.statuses {
+		p.w.writes = append(p.w.writes, "status "+status.Context+" "+string(status.State)+" "+status.SHA)
+	}
+
+	return "", nil
+}
+
+// bothStatuses are the two statuses that the ruleset of the round base requires, on the head.
+func bothStatuses(head string) []model.CommitStatus {
+	return []model.CommitStatus{
+		{SHA: head, Context: model.ContextGate, State: model.StatusSuccess},
+		{SHA: head, Context: model.ContextReview, State: model.StatusSuccess},
+	}
+}
+
+// landPosting lands the pinned head with a poster of both statuses.
+func landPosting(w *world, poster statusPoster) (roundsync.Result, error) {
+	return roundsync.Land(context.Background(), w, roundsync.LandRequest{PR: 7, Head: mergedTip, BaseTip: baseTip, Statuses: poster.statuses, Post: poster})
+}
+
+func TestLand_PostsBothStatusesOnTheHeadBeforeTheReadyMarkAndTheMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+
+	result, err := landPosting(w, statusPoster{w: w, statuses: bothStatuses(mergedTip)})
+
+	require.NoError(t, err)
+	assert.Equal(t, roundsync.Landed, result.State)
+	assert.Empty(t, result.Reason)
+	assert.Equal(t, []string{
+		"status beehest/gate success " + mergedTip, "status beehest/review success " + mergedTip, "draft 7 false", "land 7 " + mergedTip,
+	}, w.writes, "the ruleset reads both statuses at the head when the merge call comes")
+}
+
+func TestLand_APostThatFailsMergesNothingAndLeavesTheDraft(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+
+	_, err := landPosting(w, statusPoster{w: w, statuses: bothStatuses(mergedTip), err: errDown})
+
+	require.ErrorIs(t, err, errDown)
+	assert.Empty(t, w.writes)
+	assert.True(t, *w.view.IsDraft)
+}
+
+func TestLand_APostThatWasSkippedLandsAndSaysWhy(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+
+	result, err := landPosting(w, statusPoster{w: w, statuses: bothStatuses(mergedTip), skipped: "no writer"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "no writer", result.Reason)
+	assert.Equal(t, []string{"draft 7 false", "land 7 " + mergedTip}, w.writes)
+}
+
+func TestLand_AMovedHeadPostsNoStatus(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	w.tips[syncName] = trunkTip
+
+	result, err := landPosting(w, statusPoster{w: w, statuses: bothStatuses(mergedTip)})
+
+	require.NoError(t, err)
+	assert.Equal(t, roundsync.HeadMoved, result.State)
+	assert.Empty(t, w.writes, "a status on a head that is not the gated one would vouch for code no gate ran on")
 }

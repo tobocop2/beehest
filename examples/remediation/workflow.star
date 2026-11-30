@@ -3,8 +3,10 @@
 
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
+load("@beehest//hold.star", "hold_item")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
+load("@beehest//survival.star", "merge_survival")
 load("@beehest//review_fix.star", "DESIGN_AFTER", "FIX_ESCALATE_AFTER", "HOST_LOSS_LIMIT", "VOID_ASKS", "VOID_RERUNS", "candidates_spent", "capped", "is_host_void", "kept_history", "restart_steps", "review_fix", "stopped_before")
 
 # The model of each step of the method. This table is the one place a model is named. A project overrides the model or the runner of a step with vars.round.steps.
@@ -39,6 +41,18 @@ CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolve
 
 # A line of the mutation output is a finding only when it starts with this text. The log of the tool prints other lines, such as the line of a killed mutant that gremlins writes as KILLED TYPE at file:line:col.
 FINDING_PREFIX = "finding: "
+
+# The result lines that the mutation command prints. docs/design/workflow-files.md, "The mutation step of examples/remediation/", states the contract.
+# A log is whole when its last such line is the end marker, the number printed in the marker equals the number of lived lines, and a result line comes before the marker.
+MUTATION_PREFIX = "mutation-pr: "
+MUTATION_END = "mutation-pr: end "
+MUTATION_LIVED = "mutation-pr: lived "
+MUTATION_COUNTS = "mutation-pr: applied="
+MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
+
+# A number in a result line is made of the ten ASCII digits and is at most this long. The limit keeps every number inside the range of a 32-bit count.
+MUTATION_DIGITS = "0123456789"
+MUTATION_MAX_DIGITS = 9
 
 # A hook refuses a command of these kinds before the call. A command that still ran is read from the output stream and recorded in the violations of the agent. The step does not fail.
 # The review loop reads the violations of the latest run of the implementer: a hit sends the run back to a fix round.
@@ -123,6 +137,10 @@ LIMIT_MOST = 100
 # The time that one write of a record file and one run of the acceptance script may take.
 WRITE_TIMEOUT = "1m"
 ACCEPTANCE_TIMEOUT = "30m"
+
+# The survival comment of a landing shows this many rows, and a subject of a merge shows this many characters. The comment says how many rows it leaves out.
+SURVIVAL_ROWS = 40
+SURVIVAL_SUBJECT = 72
 
 ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
@@ -448,25 +466,95 @@ def require_runner_that_loads_skills(project, round_settings, step):
     if known != None and not known["loads_skills"]:
         fail("REFUSE: runner %s of step %s has no line that loads a skill before the first turn, so the sweep step cannot start on it. The step did not start. Set vars.round.steps.%s.runner to a runner of an agent that has one, or to an empty text for the pool." % (runner, step, step))
 
+def _number(word, key):
+    """Returns the whole number in a word of the shape key=digits, or -1 for any other word. The digits are the ten ASCII digits, at most MUTATION_MAX_DIGITS of them, so int() never fails and no number passes that is too big to count."""
+    prefix = key + "="
+    if not word.startswith(prefix):
+        return -1
+
+    digits = word[len(prefix):]
+    if len(digits) == 0 or len(digits) > MUTATION_MAX_DIGITS or [c for c in digits.elems() if c not in MUTATION_DIGITS] != []:
+        return -1
+
+    return int(digits)
+
+def _is_counts(line):
+    """Reports whether the line is a counts line: mutation-pr: applied=N killed=K lived=L timed_out=T."""
+    words = line.split()
+    keys = ["applied", "killed", "lived", "timed_out"]
+    return line.startswith(MUTATION_COUNTS) and len(words) == 5 and [i for i in range(4) if _number(words[i + 1], keys[i]) < 0] == []
+
+def _is_result(line):
+    """Reports whether the line is a result line of the command: a counts line, "not applicable" or "no candidate"."""
+    return _is_counts(line) or [r for r in MUTATION_RESULTS if line.startswith(r)] != []
+
+def mutation_cut(lines):
+    """Returns why the log of the mutation command is cut, or an empty text when it is whole. A log is whole when its last line that starts with "mutation-pr: " is the end marker (mutation-pr: end count=N printed=P),
+    P equals the number of lines that start with "mutation-pr: lived ", and a result line comes before the marker. The reader never decides "not applicable" or "no candidate": the command does."""
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    if len(marks) == 0:
+        return "it printed no line that starts with \"mutation-pr: \", so it has no result line and no end marker"
+
+    words = marks[-1].split()
+    if not marks[-1].startswith(MUTATION_END) or len(words) != 4 or _number(words[2], "count") < 0 or _number(words[3], "printed") < 0:
+        return "its last line that starts with \"mutation-pr: \" is not the end marker \"mutation-pr: end count=N printed=P\": " + marks[-1]
+
+    lived = len([line for line in marks if line.startswith(MUTATION_LIVED)])
+    printed = _number(words[3], "printed")
+    if printed != lived:
+        return "the end marker says printed=%d, but the log holds %d lines that start with \"mutation-pr: lived \", so lines are missing" % (printed, lived)
+
+    if [line for line in marks[:-1] if _is_result(line)] == []:
+        return "no result line (a counts line, \"not applicable\" or \"no candidate\") comes before the end marker"
+
+    return ""
+
+def mutation_lived(lines):
+    """Returns the finding for a whole log that reports a lived mutant, or an empty text. The contract says that a lived mutant gives an exit code other than 0, so a log with a lived line, or with
+    a counts line whose lived number is above 0, at exit code 0 is not trusted. Call it for a log that mutation_cut accepted."""
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    lived_lines = len([line for line in marks if line.startswith(MUTATION_LIVED)])
+    lived_counted = [n for n in [_number(line.split()[3], "lived") for line in marks if _is_counts(line)] if n > 0]
+    if lived_lines == 0 and lived_counted == []:
+        return ""
+
+    return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
+
 def check_mutation(words, base):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
     `base` is vars.round.base: the last word of the command is origin/<base>.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
     A run that applied no mutant is a failed run: the command says so itself. A diff that holds nothing to mutate exits with 0, as "not applicable" or "no candidate".
-    Exit code 0 is a pass, and its output is ignored.
+    Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
+    Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
     A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
     run = command(name = "mutation", run = words + ["origin/" + base], host = "build", slots = "mutation")
-    if run.rc == 0:
-        return ""
-
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
+    if run.rc == 0 and run.stderr.strip() != "":
+        return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
+
+    if run.rc == 0:
+        cut = mutation_cut(lines)
+        if cut == "":
+            lived = mutation_lived(lines)
+            if lived == "":
+                return ""
+
+            return "The mutation run failed. Each line is one finding:\n- " + lived
+
+        return "The mutation run failed. Each line is one finding:\n- The log of the mutation command is cut, so its result is not trusted: " + cut + ". The log must end with the end marker \"mutation-pr: end count=N printed=P\" after a result line. Fix the command so that it prints the result lines of its target, then run it again."
+
     found = [line[len(FINDING_PREFIX):] for line in lines if line.startswith(FINDING_PREFIX)]
     lines = found if len(found) > 0 else lines[-20:]
     if len(lines) == 0:
         return "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
 
     return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in lines])
+
+def lane_hold(lane):
+    """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""
+    return lane.hold
 
 def lane_report(lane):
     """Checks the report that a lane wrote, as the command step candidate-lane-report, and returns the findings as text. An empty text means the report is whole.
@@ -486,11 +574,15 @@ def issue_number(id):
     return 0
 
 def stacked_on_open_parent(parent):
-    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round."""
+    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round.
+    Only a pull request that the owner wrote counts. The history lists every pull request that names the parent, and an open one of another account would turn the Closes line of the child into Addresses."""
     if parent.id == "":
         return False
 
     for pull in pr_history(name = "parent-history", item = parent.id).pulls:
+        if pull["foreign"]:
+            continue
+
         if pull["state"] == "OPEN":
             return True
 
@@ -604,12 +696,13 @@ def uncaused_text(implement, fixes):
 
     return json.encode(joined)
 
-def file_parked(parked, output = "parked"):
+def file_parked(parked, output = "parked", withheld = None):
     """Files one issue for each finding that the review loop leaves open. `parked` is the output of the settle step, or the joined outputs `uncaused` of the lanes: a JSON list. `output` names it in a refusal, and a text that is not JSON is refused with that name and the start of the text.
     Each finding has an id (words in lower case joined by hyphens, the same for the same finding), a title, a body in the template of the repository,
     `found` (how the finding was found, with the commit and the exact command), a severity of P0 to P3, and `operator` (true when an operator hits it in normal use).
     The issue has no assignee, so the queue can give it out. The key is the id of the finding: a resume that files again returns the issue that exists.
-    Every finding is checked before the first issue is filed, so a bad entry files nothing."""
+    Every finding is checked before the first issue is filed, so a bad entry files nothing.
+    `withheld` is a function for a foreign item: after the check it gets the count of the findings, files no issue, and writes the one comment of the item. A list with no finding calls nothing."""
     findings = decode_output(parked, "the output " + output, "[]")
     if type(findings) != "list":
         fail("REFUSE: the output %s is not a JSON list. Write [] when no finding stays open" % output)
@@ -637,6 +730,12 @@ def file_parked(parked, output = "parked"):
         if problem != "":
             fail("REFUSE: the finding %s: %s" % (id, problem))
 
+    if withheld != None:
+        if len(findings) > 0:
+            withheld(len(findings))
+
+        return
+
     for entry in findings:
         item_create(
             name = "file-" + entry["id"],
@@ -653,10 +752,11 @@ def land(approved, project, round_settings, n, run):
     Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). Each member of the batch carries that verdict, so our own pull request
     lands only on the approval of its own review, and the approval of one member never reaches another. The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
-    Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), and moved, which is true when an item merged or was put on hold.
+    Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
+    and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false.
     A deferred item writes nothing, so a pass that only deferred has moved false and the round waits."""
     if not round_settings["merge"]:
-        return struct(host_losses = 0, moved = False)
+        return struct(host_losses = 0, moved = False, landed = False)
 
     base = round_settings["base"]
     prs = []
@@ -702,7 +802,7 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0)
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False)
 
     if round_settings["hand_off"]:
         # The owner merges: the call marks each pull request ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
@@ -750,7 +850,51 @@ def land(approved, project, round_settings, n, run):
         if not accepted.passed:
             fail("REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report))
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0)
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"])
+
+def survival_rows(found):
+    """The table rows of the merges in `found` (the merges of the result of merge_survival) that lost a line or a whole file. A merge that lost nothing has no row."""
+    rows = []
+    for entry in found:
+        subject = entry.subject.replace("|", "/")
+        if len(subject) > SURVIVAL_SUBJECT:
+            subject = subject[:SURVIVAL_SUBJECT] + "..."
+
+        for lost in entry.lost:
+            rows.append("| %s | %s | %s | %d lines gone |" % (entry.merge[:12], subject, lost.file, lost.count))
+        for file in entry.deleted:
+            rows.append("| %s | %s | %s | file gone |" % (entry.merge[:12], subject, file))
+    return rows
+
+def report_survival(project, round_settings, n, pr, posted):
+    """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
+    `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
+    The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
+    tip = base_tip(base = round_settings["base"], name = "survival-tip-%d" % n).commit
+    found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
+    if found.error != "":
+        print("the survival read did not run: " + found.error)
+        return
+
+    rows = [row for row in survival_rows(found.merges) if row not in posted]
+    if len(rows) == 0:
+        return
+
+    shown = rows[:SURVIVAL_ROWS]
+    more = "" if len(rows) == len(shown) else "\n\n%d more rows are not shown. The lost lines of each file are the counts of the rows above and the diff of the merge." % (len(rows) - len(shown))
+    posting = pr_comment(
+        name = "round-survival-%d" % n,
+        key = "survival-%d" % n,
+        pr = pr,
+        text = "After this landing, the tip of %s lacks lines that merges of the round added. There are %d new rows. Read each row. A later commit can rightly change a line, and a file that is gone may be a retirement.\n\n| Merge | Subject | File | Result |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(rows), "\n".join(shown), more),
+        forbid_text = ATTRIBUTION,
+        failure = "return",
+    )
+    if posting.error != "":
+        print("the survival comment was not posted: " + posting.error)
+        return
+
+    posted.extend(rows)
 
 def take_over(item, pr, author, project, round_settings):
     """Takes over the pull request `pr` of somebody else, in this order: the review, the notice, the grace period, the take.
@@ -801,11 +945,34 @@ def wontfix_text(ledger, heading):
 
     return heading + "\n".join(lines)
 
+def wontfix_count(ledger):
+    """The count of the findings of the review ledger in the state wontfix."""
+    return len([entry for entry in ledger if entry["state"] == "wontfix"])
+
+def for_owner(foreign, text, link):
+    """Returns `link` when the item is foreign and `text` when it is not. Every write of agent text to the tracker or the forge passes through it: the credential of the owner makes a write read as the owner's words,
+    so a foreign item gets a fixed sentence and never the text of an agent that the other account may have steered."""
+    return link if foreign else text
+
+def foreign_notes(item, project, pr, head = "", count = 0):
+    """The fixed sentences that a foreign item gets in place of agent text, one for each kind of write. Each holds the item id, whole numbers, and the link `owner/repo#N` of the pull request when `pr` is not 0, and no text of an agent.
+    `head` is the commit that the review approved, and `count` the number of findings that the sentence reports. The text that the sentences withhold stays in the run record, which the owner reads with `beehest status`."""
+    where = "Item %s" % item.id if pr == 0 else "Item %s, pull request %s#%d" % (item.id, project.repo, pr)
+
+    return struct(
+        hold = "Needs the owner. The question, the options and the recommendation are in the run record, not here. %s." % where,
+        rejected = "The review rejected the change. The text of the review is in the run record, not here. %s." % where,
+        design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
+        approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
+        parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
+    )
+
 def foreign_followup(recorded, project):
     """Files one follow-up issue for the findings that a foreign review left open, once the reviewed pull request merged, and returns its id. It returns "" when it files nothing.
     No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path` and a `text`.
     `project` is the value of facts().
+    The body of the issue names the pull request and the count of the findings, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
     The step reads the state of that number. It does not look the pull request up again, so a branch that is not the item id and a base that is not vars.round.base change nothing.
     A review with no open findings files nothing, and so does a pull request that is still open or closed without a merge.
     The key holds the repository and the number and is shared by every run, so a second run on this host for the same pull request files no second issue.
@@ -818,13 +985,12 @@ def foreign_followup(recorded, project):
     if pr_state(name = "foreign-state", pr = pr).state != "MERGED":
         return ""
 
-    lines = ["- %s: %s" % (finding["severity"], finding["text"]) for finding in findings]
     return item_create(
         name = "foreign-followup",
         key = "foreign:%s:%d" % (project.repo, pr),
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
-        body = "Pull request #%d merged with these review findings open:\n\n%s\n" % (pr, "\n".join(lines)),
+        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)),
         forbid_text = ATTRIBUTION,
     ).id
 
@@ -881,7 +1047,7 @@ def sync_check(name, round_settings, project):
     return fields
 
 def sync_land(item, project, round_settings, line, n):
-    """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head.
+    """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head with the statuses of both.
     The gate has no base, so it runs the gate command only: no new-tests check and no mutation step. Its pin_base is the round base, so it reads the pin file there.
     A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the engine counts HOST_LOSS_LIMIT host losses in the tree of the run.
     Returns sync_end with the reason sync-red, sync-review or host-loss when the pass must end, else an empty reason."""
@@ -925,7 +1091,9 @@ def sync_land(item, project, round_settings, line, n):
     if review.verdict != "approve":
         return sync_end("sync-review", losses)
 
-    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"])
+    # The landing posts beehest/gate from this gate and beehest/review on the head, which the ruleset of the round base requires before the merge.
+    # The review approved the head: any other verdict returned above.
+    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = True)
     if landed.state not in SYNC_LAND_STATES:
         fail("REFUSE: the landing of the sync pull request %s gave the state %r. Read the pull request. %s" % (line["pr"], landed.state, restart_steps(item)))
 
@@ -1122,7 +1290,7 @@ def idle_reason(q, round_settings):
 
 def round(item):
     """The round: one entry for the whole round, with one child run (the entry pipeline) for each item. `item` is the round itself, an id that no tracker row uses.
-    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
+    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the round waits in round-wait with the reason.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. CONTINUE sets `acked` to `seen`, so the round asks again only after a newer loss.
@@ -1140,6 +1308,7 @@ def round(item):
     held = ""
     seen = 0
     acked = 0
+    posted = []
 
     for n in range(1, MAX_PASSES + 1):
         if held == "":
@@ -1161,7 +1330,11 @@ def round(item):
                 landing = land(approved, project, round_settings, n, item.id)
                 seen = max(seen, landing.host_losses)
                 landed = landing.moved
-                round_integration(project, round_settings, "round-integration-land-%d" % n)
+                integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+
+                # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
+                if landing.landed:
+                    report_survival(project, round_settings, n, integration.pr, posted)
 
             take = ready_items(q, round_settings)
             if len(take) > 0:
@@ -1175,6 +1348,10 @@ def round(item):
             for result in ended:
                 if result.ok and result.value != None:
                     seen = max(seen, result.value["host_losses"])
+
+                # A child that ended not ok (an error of a builtin, or a cancel) never ran its own sweep. The step returns its error, so a host that is gone does not end the round.
+                if not result.ok:
+                    sweep(project, "sweep-failed-%s-%d" % (result.item, n))
 
         # A pass that merged or held an item reads the queue again: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
         # A pass that only deferred changed no row, so the round waits.
@@ -1240,15 +1417,15 @@ def item_value(item, head, approved, reason, host_losses, pr = 0, closes = []):
     the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), and the issues that the body of the draft closes."""
     return {"item": item.id, "head": head, "approved": approved, "reason": reason, "host_losses": host_losses, "pr": pr, "closes": closes}
 
-def sweep(project):
-    """Runs the sweep of a lane on the build host and returns its result as text: the project command `vars.clean_command` (it deletes the target directory of the lane).
+def sweep(project, step = "sweep-clean"):
+    """Runs the sweep of a lane on the build host as the step `step` and returns its result as text: the project command `vars.clean_command` (it deletes the target directory of the lane).
     A project with no clean command runs nothing, and the text says so. A failed step shows its exit code in the text, and a step that cannot run (a host that is gone)
-    shows its error: failure = "return" gives the error as a result. Neither fails the lane."""
+    shows its error: failure = "return" gives the error as a result. Neither fails the run that calls it."""
     words = project.vars.get("clean_command")
     if words == None:
         return "clean: not run, vars.clean_command is not set"
 
-    clean = command(name = "sweep-clean", run = words, host = "build", failure = "return")
+    clean = command(name = step, run = words, host = "build", failure = "return")
 
     return _swept("clean", clean)
 
@@ -1263,8 +1440,8 @@ def pipeline(item):
     """The child entry: the pipeline of one item. The round starts one child for each item with spawn(entry = "pipeline").
     It returns item_value to the round, which lands the approved heads in one batch. The child never merges.
     The sweep runs when the lane ends: after each verdict, and before each of the two fail calls of the lane. The value that the lane returns carries the sweep result as `sweep`.
-    A sweep step that cannot run returns its error in the sweep text. A lane that an error of an earlier builtin ends (a host that is gone at the mutation run) gets no sweep:
-    Starlark has no way to catch an error."""
+    A sweep step that cannot run returns its error in the sweep text. A lane that an error of an earlier builtin ends (a host that is gone at the mutation run) cannot sweep itself,
+    because Starlark has no way to catch an error: the round sweeps the child that ended not ok (see round)."""
     # The facts of the project file (the plumbing fields and the vars that hold the people, rules, limits, traps and the round settings). The step records them, so a resume keeps the facts the run started with.
     # Each agent of the example gets them as the input `facts`; no agent reads a path for them.
     project = facts()
@@ -1309,6 +1486,13 @@ def _lane(item, project, round_settings):
     # The item this one depends on is the parent of its row. An item with no parent has none.
     parent = item_read(name = "parent", of = "parent")
 
+    # Another account wrote a foreign item, and it may have steered every agent of the lane. A write under the credential of the owner reads as the owner's words, so a foreign item gets no agent text in any write:
+    # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
+    # The read sits behind patched. An open run that passed this point recorded no read, so it replays with no read and takes the foreign branch: it cannot tell, and a guess of owner would write agent text for a foreign item.
+    foreign = True
+    if patched("foreign-judgement"):
+        foreign = item_read(name = "origin").foreign
+
     plan = agent(
         name = "plan",
         prompt = "prompts/plan.md",
@@ -1336,7 +1520,7 @@ def _lane(item, project, round_settings):
         model = _model(round_settings, "implement"),
         runner = _runner(round_settings, "implement"),
         label = "implement",
-        outputs = ["report", "uncaused"],
+        outputs = ["report", "uncaused", "hold"],
         forbid_commands = FORBID,
         protect_paths = protected(round_settings),
         sandbox = lane_box,
@@ -1348,6 +1532,12 @@ def _lane(item, project, round_settings):
     # A cap ended the run (the output `stop` is "turns", "budget" or "context"), so the work may be half done. The item stops here, before the sweep, the gate and the review.
     capped(implement, "implement", item)
     kept_history(implement, "implement", item)
+
+    # A lane that needs the owner writes the output `hold`: the question, the options and a recommendation. The item goes on hold with that note, and the queue goes on with other items.
+    # The item stops before the sweep, the push and the draft. A note with no recommendation or fewer than two options is refused, and the run fails with the field named.
+    if implement.hold != "":
+        hold_item(name = "hold-implement", id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
+        return item_value(item, implement.head_sha, False, "needs-user", 0)
 
     # The review sweep is a step of its own that the engine starts: the agent CLI loads the review skill before the first turn of the model, so no choice of the model is left to check.
     # It resumes the session of the implement step on the same runner, in the same sandbox and with the same limits. It may edit, and it commits each fix.
@@ -1381,8 +1571,8 @@ def _lane(item, project, round_settings):
     stacked = stacked_on_open_parent(parent)
     draft = pr_open(
         name = "draft",
-        title = item.title,
-        body = with_line(item.body, closing_line(project, base, item.id, stacked)),
+        title = for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
+        body = with_line(for_owner(foreign, item.body, ""), closing_line(project, base, item.id, stacked)),
         base = base,
         parent = parent.id,
         forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
@@ -1413,22 +1603,37 @@ def _lane(item, project, round_settings):
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in [implement.violations, sweep_step.violations] if text]))
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", protect = protected(round_settings), design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused"], lane_check = lane_report, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", protect = protected(round_settings), design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
+
+    # A fix lane wrote a note for the owner. The item goes on hold with it, and no more agent starts.
+    if loop.asked != "":
+        hold_item(name = "hold-fix", id = item.id, raw = loop.asked, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        return item_value(item, loop.head, False, "needs-user", loop.host_losses)
 
     # The limit of host losses stopped the loop. The host is at fault and not the item, so the item gets no comment and no hold status, and a later run starts it again.
     if loop.host_lost:
         return item_value(item, loop.head, False, "host-loss", loop.host_losses)
 
     # Each red that a lane says it did not cause is filed as its own item before any verdict, so no approval exists without the item. A refused filing ends the item with no approval.
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused")
+    # A foreign item files no issue: the issue would hold the title and the body that an agent wrote. It gets one comment with the count of the findings and the link.
+    def withhold(key):
+        if not foreign:
+            return None
+
+        def comment(count):
+            item_comment(name = "parked-" + key, id = item.id, key = "parked-" + key, text = foreign_notes(item, project, draft.number, count = count).parked, forbid_text = ATTRIBUTION)
+
+        return comment
+
+    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"))
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
     if loop.rejected:
-        item_comment(name = "rejected", id = item.id, key = "rejected", text = loop.review.text, forbid_text = ATTRIBUTION)
+        item_comment(name = "rejected", id = item.id, key = "rejected", text = for_owner(foreign, loop.review.text, foreign_notes(item, project, draft.number).rejected), forbid_text = ATTRIBUTION)
         item_status(name = "hold-rejected", id = item.id, status = "hold")
         return item_value(item, loop.head, False, "rejected", loop.host_losses)
 
@@ -1447,7 +1652,7 @@ def _lane(item, project, round_settings):
             name = "design",
             id = item.id,
             key = "design",
-            text = "Design decision for %s: %s. %s" % (loop.design.mechanism, loop.design.decision, loop.design.reason),
+            text = for_owner(foreign, "Design decision for %s: %s. %s" % (loop.design.mechanism, loop.design.decision, loop.design.reason), foreign_notes(item, project, draft.number).design),
             forbid_text = ATTRIBUTION,
         )
         item_status(name = "hold-design", id = item.id, status = "hold")
@@ -1483,7 +1688,7 @@ def _lane(item, project, round_settings):
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id)
+        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"))
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
@@ -1499,7 +1704,11 @@ def _lane(item, project, round_settings):
         pr_comment(
             name = "approved",
             key = "approved",
-            text = "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+            text = for_owner(
+                foreign,
+                "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+                foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+            ),
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
 

@@ -394,18 +394,18 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 			setup: func(w *landWorld) {
 				w.requests = []model.ChangeRequest{{Login: "rev", Commit: strings.Repeat("a", 40)}}
 			},
-			refusal: "rev",
+			refusal: "changes requested and still standing",
 		},
 		"an open review thread is refused": {
 			setup: func(w *landWorld) {
-				path, line, body := "a.go", 4, "fix this"
-				w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, Body: &body}}}
+				path, line := "a.go", 4
+				w.threads = []model.ReviewThread{{Path: &path, Line: &line, First: &model.ThreadComment{Author: model.Account{Login: "rev"}, URL: "https://x/c/1"}}}
 			},
 			refusal: "unresolved review threads",
 		},
 		"a failing check is refused": {
 			setup:   func(w *landWorld) { w.checks = []model.Check{{Name: "ci", Bucket: model.CheckFail}} },
-			refusal: "checks are not green: ci=fail",
+			refusal: "checks are not green: 1 not passing",
 		},
 		"a commit with no linked account is refused": {
 			over: map[string]any{"commits": []any{map[string]any{
@@ -419,7 +419,7 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		},
 		"a pull request on another base is refused": {
 			over:    map[string]any{"baseRefName": shipBase},
-			refusal: "base is " + shipBase + ", expected main",
+			refusal: "base is not main",
 		},
 		"a pull request that cannot merge cleanly is refused": {
 			over:    map[string]any{"mergeable": "CONFLICTING"},

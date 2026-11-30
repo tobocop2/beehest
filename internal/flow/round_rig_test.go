@@ -309,6 +309,8 @@ type roundRig struct {
 	questions []string
 	// forge, when set, is the merger of the run in place of the land merger of the batch rig: the real merge over a forge fake.
 	forge merger
+	// folder is the folder of the round item, whose head a gate after a checkout of a sync head judges.
+	folder *roundFolder
 }
 
 // setRound sets the round setting `key` of the project of the rig before the run starts. A nil value removes the key.
@@ -326,15 +328,75 @@ func newRoundRig(t *testing.T, items string) *roundRig {
 }
 
 // itemGate is the gate of a child run: it passes at the head of the branch of the item. The gate of the batch (the run of the round) is the gate of the batch rig.
+// A gate of the round after a checkout of a sync head judges the folder of the round, so it reports the head of that folder, as the host job does.
 type itemGate struct {
 	*treeGate
 
-	kids *children
+	kids  *children
+	round *roundFolder
+}
+
+// roundFolder is the folder of the round item. The sync step puts it at a sync head: from that checkout, each job of the round judges the head of the folder,
+// until one of them gives a result. A lost job gives none, so its rerun judges the folder too. The union of a batch is in the folder of the batch rig.
+type roundFolder struct {
+	head func(context.Context) (string, error)
+
+	mu     sync.Mutex
+	synced bool
+	jobs   map[string]bool
+}
+
+// sync notes a checkout of a sync head in the folder of the round.
+func (f *roundFolder) sync() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.synced = true
+}
+
+// add notes a job of the round that starts while the folder is at a sync head.
+func (f *roundFolder) add(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.synced {
+		f.jobs[id] = true
+	}
+}
+
+// judged says whether the job judged the folder of the round, and ends the sync head when it did.
+func (f *roundFolder) judged(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if !f.jobs[id] {
+		return false
+	}
+
+	f.synced = false
+
+	return true
+}
+
+func (g itemGate) Submit(ctx context.Context, project, item, host, base, pinBase, baseSHA string, slot model.Slot) (GateJob, error) {
+	job, err := g.treeGate.Submit(ctx, project, item, host, base, pinBase, baseSHA, slot)
+	if item == testItem {
+		g.round.add(job.ID)
+	}
+
+	return job, err
 }
 
 func (g itemGate) Run(ctx context.Context, project, item, host string, job GateJob) (GateResult, error) {
 	if item == testItem {
-		return g.treeGate.Run(ctx, project, item, host, job)
+		result, err := g.treeGate.Run(ctx, project, item, host, job)
+		if err != nil || !g.round.judged(job.ID) {
+			return result, err
+		}
+
+		result.Head, err = g.round.head(ctx)
+
+		return result, err
 	}
 
 	g.kids.mu.Lock()
@@ -385,7 +447,7 @@ func (r *roundRig) engineWith(t *testing.T, change func(*Deps)) *Engine {
 	t.Helper()
 
 	deps := r.deps()
-	deps.Gate = itemGate{treeGate: r.gate, kids: r.kids}
+	deps.Gate = r.itemGate()
 
 	if r.forge != nil {
 		deps.Merge = r.forge
@@ -399,6 +461,26 @@ func (r *roundRig) engineWith(t *testing.T, change func(*Deps)) *Engine {
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
 	return engine
+}
+
+// itemGate is the gate of the rig: the gate of the batch rig for the round, and a pass at the head of its branch for a child.
+func (r *roundRig) itemGate() itemGate {
+	return itemGate{treeGate: r.gate, kids: r.kids, round: r.folder}
+}
+
+// folderHead is the head of the folder of the round item.
+func (r *roundRig) folderHead(ctx context.Context) (string, error) {
+	dir, err := r.h.trees.per(ctx, testItem)
+	if err != nil {
+		return "", err
+	}
+
+	result := repoGit{binary: r.repo.binary, dir: dir, home: r.repo.home}.Run(ctx, []string{"rev-parse", "HEAD"})
+	if result.ExitCode != 0 {
+		return "", fmt.Errorf("rev-parse HEAD in the folder of the round: %s", result.Stderr)
+	}
+
+	return strings.TrimSpace(result.Stdout), nil
 }
 
 // loginsOf gives each item its own login. The agent queue runs one agent for each login, so no review waits for the agent of another member.
@@ -468,6 +550,7 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 
 	// A round over items selects them by the item list, so the queue rows need no label. A round over no item keeps the label of the example rig and reads an empty queue.
 	r := &roundRig{batchRig: rig, file: file, kids: kids, project: exampleProject()}
+	r.folder = &roundFolder{head: r.folderHead, jobs: map[string]bool{}}
 	r.setRound("base", "main")
 	r.setRound("owner", shipOwner)
 	r.setRound("owner_email", shipMail)
@@ -480,9 +563,10 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	rig.h.facts = func(string) model.Project { return r.project }
 
 	// Each child runs the mutation step of the example after its green gate, in the one slot of the class mutation. The command fake runs it clean.
+	// The sweep of a lane and the sweep of the round ask for the default class, so the rig grants one slot of every class.
 	rig.h.mutation = exampleMutationCommand
-	rig.h.slots = func(_, _, class string) (SlotGrant, error) {
-		return SlotGrant{Host: "box", Count: map[string]int{"mutation": 1}[class]}, nil
+	rig.h.slots = func(string, string, string) (SlotGrant, error) {
+		return SlotGrant{Host: "box", Count: 1}, nil
 	}
 
 	var rows []model.Item
@@ -532,7 +616,7 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 			return CommandOutput{Stdout: "pr=9 state=OPEN\n"}, nil
 		}
 
-		return CommandOutput{}, nil
+		return answerMutationClean(request)
 	}
 
 	return r

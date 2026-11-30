@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,7 +113,8 @@ func TestMerge_AStatusThatTheForgeRefusesStopsTheMergeBeforeTheMergeCall(t *test
 
 	require.NoError(t, err)
 	assert.Equal(t, merge.Transient, result.Reason)
-	assert.Contains(t, result.Lines[len(result.Lines)-1], "post the status beehest/gate on "+gated)
+	assert.Contains(t, strings.Join(result.Lines, "\n"), "post the status beehest/gate on "+gated, "the error text is in the lines of the run record")
+	assert.NotContains(t, strings.Join(result.Refusal, "\n"), "post the status", "the error text is not in the refusal")
 	assert.Empty(t, f.writes, "no merge call without the statuses")
 }
 

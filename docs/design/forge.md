@@ -1,0 +1,89 @@
+# Forge abilities
+
+A forge is the service that holds the repository and its pull requests. Each backend is a child package of `internal/forge`. The core names no backend.
+
+## Required and optional
+
+The `Forge` interface holds the calls that every backend must make. A backend adds an optional ability by implementing one more interface. The engine finds an ability by type assertion on the forge. There is no registry to keep in step.
+
+`forge.Has` tells whether a forge holds one ability. `forge.Need` checks a list of abilities and returns one error that names each missing ability. The error matches `forge.ErrNoCapability`. A backend can also implement `forge.Prober`, which makes a call to confirm that an ability works for the repository, for example when the host has switched code scanning off.
+
+## Abilities
+
+| Ability | Interface | If the forge lacks it |
+|---|---|---|
+| commit statuses | `Statuses` | The start refuses a project with a writer. The review verdict and the protection read need statuses. |
+| opening pull requests | `Opener` | The step `pr_open` refuses with `ErrNoCapability`. |
+| native stacks | `Stacker` | `pr_open` opens the pull request on the branch of its parent and makes no stack. |
+| syncing a branch | `Syncer` | The round steps `round_sync` and the land step refuse. |
+| issue assignees | `AssigneeReads` | The assignee watch of the preflight refuses. |
+| the association of an author | `AssociationReads` | The engine cannot tell an item of the owner from a foreign one, and refuses. |
+| ready marks | `ReadyReads` | The review poll refuses. |
+| project boards | `Boarder` | The step `board_card` refuses. |
+| queued merges | `Queuer` | A pull request in a stack keeps the old refusal. |
+| commit ancestry | `Ancestry` | The proofs of a merge that need it are not run. |
+| commit trees | `Trees` | The tree proofs of a merge are not run. |
+| check logs | `Logs` | A failed check shows no log. |
+| security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
+
+An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
+
+## Security alerts
+
+A project with `security_alerts = True` makes each merge read the open alerts of the pull request at the gated head. One open alert refuses the merge before any write. A failed read also refuses the merge. The refusal text names each alert.
+
+On GitHub the read is code scanning: `GET repos/{repo}/code-scanning/alerts?state=open&pr={n}`, filtered to the alerts of the gated head. A 403 or 404 means code scanning is off or the token lacks the scope, and the start refuses the project.
+
+An empty alert list does not tell a clean scan from a head that has no scan yet. So the read first lists `GET repos/{repo}/code-scanning/analyses?sha={sha}`. A head with no analysis refuses the merge, and the error names `security_alerts`. A head with an analysis and no alert lets the merge go on. The merge retries a refusal later, so a scan that is still running does not block the pull request for good.
+
+## Mapping
+
+| Ability | GitHub | GitLab | Forgejo and Gitea |
+|---|---|---|---|
+| commit statuses | statuses API | external status checks | statuses API |
+| native stacks | `gh stack` | not available | not available |
+| security alerts | code scanning | vulnerability findings of the merge request | not available. `security_alerts` refuses the start. |
+| draft pull request | draft flag | draft state | title prefix `WIP: ` |
+| ready mark | ready event | draft state change | change of the title that takes the prefix off |
+| author association | `authorAssociation` | not read | derived: owner, organization member, collaborator, none |
+| queued merge | merge queue | merge train | not available |
+
+The GitHub and the Forgejo backends exist. The GitLab column records the intended mapping.
+
+## Forgejo and Gitea
+
+One backend, `internal/forge/forgejo`, serves both. The names `forgejo` and `gitea` in `forge = "..."` select it. Gitea has the same REST paths for every call that the backend makes. The tested instance is Forgejo 17.0.2. A Gitea instance is not tested yet.
+
+The project names the instance in a block:
+
+```
+forgejo(url = "https://git.example")
+```
+
+The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
+
+The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry and trees. It lacks security alerts, native stacks, syncing a branch, project boards, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
+
+How the backend fills the gaps of the instance:
+
+- A draft is a title that starts with `WIP:` or `[WIP]`, in any letter case. `SetDraft` adds or takes off the prefix `WIP: `.
+- A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
+- The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
+- The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the id that `git mktree --missing` gives the top entries of the commit, in a new bare repository that the backend removes after, so it equals the tree id that a gate computes with git. The host needs `git`.
+- A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
+- The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.
+- The instance names the rule of a protected branch only to an admin of the repository. A read with another token is an error, not a guess.
+- The search takes a date as a time in UTC, because the instance refuses a date alone.
+- A list that reaches 100 pages is an error. The backend never cuts a list.
+- A merge at a given head sends `head_commit_id`. The instance refuses a moved head and merges nothing.
+- A queued merge (`merge_when_checks_succeed`) does not check the pin when it arms the merge. So the backend does not claim queued merges. The live test `TestLive_QueuedMergeIgnoresThePin` is the evidence, and it fails the day the instance checks the pin.
+- A Forgejo token has no permission for the files of CI: a token that can push can change a workflow file. So `CanWriteCI` answers from the `has_actions` field of the repository. Actions on is `yes`, and the start refuses whatever `ci_locked` says. Actions off is `no`, and the engine starts. An answer with no `has_actions` field is an error, and the start refuses.
+- A pull request that the instance prints with no draft flag, no label list or no assignee list is an `IncompletePull`, as on GitHub.
+
+The CI files are the folders `.forgejo/workflows/`, `.gitea/workflows/` and `.github/workflows/`. The backend has no command that gives a token the scope to change them.
+
+The live tests run against a real instance. They have the build tag `forgejolive` and the gate does not compile them. The script `acceptance/1061.sh` of the round starts the instance and runs them. The Actions of that instance are off, so `CanWriteCI` answers `no` there and the live suite cannot seed a run. The live suite answers the read of the start of a check itself, and the unit layer covers that read.
+
+## CI policy of a forge
+
+The text of a merge names no forge. The backend registers the paths of its CI files and the command that gives a token the scope to change them. The merge request carries both values, so the refusal for a token that cannot change CI names the right file and the right fix for the forge of the project. A backend can register paths and no command. Then the refusal names the files and gives no fix.

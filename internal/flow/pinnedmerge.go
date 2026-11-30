@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
@@ -53,21 +55,31 @@ func (s *script) keepGate(outputs map[string]any) {
 	s.gates[step] = record
 }
 
-// trustedGate returns the record of the gate that the `gate` value of a merge call names. Only a gate that this run recorded counts, so a value that a workflow made up has no record.
-// The merge reads the verdict and the tree from the record of the run and never from the value, so a value that carries other fields changes nothing.
-// The gate must have passed with every step a pass, on a tree that it read.
-func (s *script) trustedGate(gate starlark.Value) (gateRecord, error) {
-	step, err := gateStepOf(gate)
+// recordedGate returns the record of the gate that a `gate` value names. Only a gate that this run recorded counts, so a value that a workflow made up has no record.
+// The caller reads the verdict, the head and the tree from the record of the run and never from the value, so a value that carries other fields changes nothing.
+func (s *script) recordedGate(gate starlark.Value) (record gateRecord, step string, err error) {
+	step, err = gateStepOf(gate)
 	if err != nil {
-		return gateRecord{}, err
+		return gateRecord{}, step, err
 	}
 
 	record, recorded := s.gates[step]
 	if !recorded {
-		return gateRecord{}, fmt.Errorf("`gate` names the step %s, and no gate call of this run recorded it. Pass the value that gate() returned in this run", step)
+		return gateRecord{}, step, fmt.Errorf("`gate` names the step %s, and no gate call of this run recorded it. Pass the value that gate() returned in this run", step)
 	}
 
-	if !record.Passed || !everyStepIsAPass(record.Steps) {
+	return record, step, nil
+}
+
+// trustedGate returns the record of the gate that the `gate` value of a merge call names. The gate must have passed with every step a pass, or failed a step,
+// on a tree that it read. A gate that neither passed nor failed a step gave no verdict about the code, and the merge posts nothing for it.
+func (s *script) trustedGate(gate starlark.Value) (gateRecord, error) {
+	record, step, err := s.recordedGate(gate)
+	if err != nil {
+		return gateRecord{}, err
+	}
+
+	if !record.green() && !record.failed() {
 		return gateRecord{}, fmt.Errorf("the gate of the step %s did not pass, so the merge posts no status and merges nothing", step)
 	}
 
@@ -93,6 +105,21 @@ func gateStepOf(gate starlark.Value) (string, error) {
 	}
 
 	return step, nil
+}
+
+// green is true when the gate passed with every step a pass.
+func (r *gateRecord) green() bool {
+	return r.Passed && everyStepIsAPass(r.Steps)
+}
+
+// failed is true when a step of the gate failed, so the gate judged the code red.
+func (r *gateRecord) failed() bool {
+	return slices.ContainsFunc(r.Steps, func(step GateStep) bool { return step.Status == failStatus })
+}
+
+// failure is the beehest/gate status of a member of a union whose gate failed a step, on the head of the member.
+func (r *gateRecord) failure(m workflow.PullRequest) model.CommitStatus {
+	return model.CommitStatus{SHA: m.Head, Context: model.ContextGate, State: model.StatusFailure, Description: "The gate failed on the union commit " + r.Head + "."}
 }
 
 // statuses lists the statuses of a member of a union whose gate passed: beehest/gate on its head, and beehest/review on its head when a review approved it.
@@ -206,17 +233,13 @@ func (s *script) mergeUnion(call batchCall) (starlark.Value, error) { //nolint:i
 }
 
 // landUnion checks the gate and the fold of a union, then merges its members in order. A call with no gate merges them with no status and no tree proof.
+// A gate that failed a step on the union posts the failure on each member and merges none.
 func (s *script) landUnion(call batchCall, base *batchBase) (unionOutcome, error) {
 	if !given(call.gate) {
 		return s.mergeInOrder(call, base, nil, nil)
 	}
 
-	record, err := s.trustedGate(call.gate)
-	if err != nil {
-		return unionOutcome{}, err
-	}
-
-	plan, err := s.planUnion(call, base)
+	record, plan, err := s.gatedPlan(call, base)
 	if err != nil {
 		return unionOutcome{}, err
 	}
@@ -225,7 +248,60 @@ func (s *script) landUnion(call batchCall, base *batchBase) (unionOutcome, error
 		return unionOutcome{moved: true, reason: reason}, nil
 	}
 
+	if !record.green() {
+		return s.postRed(base, &record)
+	}
+
 	return s.mergeInOrder(call, base, &plan, &record)
+}
+
+// gatedPlan is the record of the gate of a union call and the fold of its members onto the base tip.
+func (s *script) gatedPlan(call batchCall, base *batchBase) (gateRecord, unionPlan, error) {
+	record, err := s.trustedGate(call.gate)
+	if err != nil {
+		return gateRecord{}, unionPlan{}, err
+	}
+
+	plan, err := s.planUnion(call, base)
+
+	return record, plan, err
+}
+
+// postRed rejects every member of a union whose gate failed a step, and merges nothing. A call of one member posts beehest/gate as a failure on its head,
+// in its own recorded step, and a post that was skipped says why in the reason. A red union of several members blames none of them, so it posts nothing.
+func (s *script) postRed(base *batchBase, record *gateRecord) (unionOutcome, error) {
+	if len(base.call.members) != 1 {
+		return blameNone(base.call.members, record), nil
+	}
+
+	return s.postFailure(base, record, base.call.members[0])
+}
+
+// blameNone rejects each member of a red union of several, with no status posted, because the gate cannot say which member failed.
+func blameNone(members []workflow.PullRequest, record *gateRecord) unionOutcome {
+	var out unionOutcome
+
+	for _, m := range members {
+		out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: "the gate failed on the union commit " + record.Head + ", which holds several members, so no member is blamed and no status is posted."})
+	}
+
+	return out
+}
+
+// postFailure posts beehest/gate as a failure on the head of the one member of a red union, in its own recorded step, and rejects the member.
+func (s *script) postFailure(base *batchBase, record *gateRecord, m workflow.PullRequest) (unionOutcome, error) {
+	var out unionOutcome
+
+	skipped, err := runStep(s.e, s.ctx, base.stepName("red", m.Item), func(ctx context.Context) (string, error) {
+		return s.e.deps.Batch.Post(ctx, s.in.Project, m.Item, base.call.settings.Repo, []model.CommitStatus{record.failure(m)})
+	}, dbos.WithStepMaxRetries(stepRetries))
+	if err != nil {
+		return out, fmt.Errorf("merge %s: %w", m.Item, err)
+	}
+
+	out.rejected = append(out.rejected, landing.Outcome{Item: m.Item, Reason: strings.TrimSuffix("the gate failed on the union commit "+record.Head+". "+skipped, " ")})
+
+	return out, nil
 }
 
 // planUnion folds the member heads onto the base tip in the recorded step merge:<call>.plan, so a replay compares the same fold.
@@ -346,7 +422,7 @@ func (s *script) handOffCall(b *starlark.Builtin, args starlark.Tuple, kwargs []
 
 	set := &call.settings
 
-	err := workflow.Unpack(b.Name(), args, kwargs, map[string]any{"prs": &prs, baseKeyword: &set.Base, repoKeyword: &set.Repo, nameKeyword: &call.name})
+	err := unpack(b, args, kwargs, map[string]any{"prs": &prs, baseKeyword: &set.Base, repoKeyword: &set.Repo, nameKeyword: &call.name})
 	if err != nil {
 		return nil, err
 	}

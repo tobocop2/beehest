@@ -208,7 +208,7 @@ func TestRun_TheRefusalOfASandboxNoneStepTellsTheOwnerHowToStartAgain(t *testing
 func runOldRecord(t *testing.T, rig *agentRig, flow string) (ItemResult, error) {
 	t.Helper()
 
-	in, err := pinnedInput(testItem, testProject, flowFile(t, flow, "x"))
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, flowFile(t, flow, "x"))
 	require.NoError(t, err)
 	require.Empty(t, in.Sandbox)
 
@@ -243,7 +243,7 @@ func TestRun_TheStartOfARunRefusesAnEmptySandboxMode(t *testing.T) {
 		"an entry run with no option": func(t *testing.T, rig *agentRig, file string) error {
 			t.Helper()
 
-			in, err := pinnedInput(testItem, testProject, file)
+			in, err := pinnedInput(moduleChecker(t), testItem, testProject, file)
 			if err != nil {
 				return err
 			}
@@ -452,7 +452,7 @@ func TestDryRun_AProjectWithTheSandboxOnRefusesASandboxNoneStep(t *testing.T) {
 
 			var out bytes.Buffer
 
-			err := DryRun(t.Context(), file, "12", map[string]string{}, &out, test.options...)
+			err := DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out, test.options...)
 
 			if test.refused != "" {
 				require.Error(t, err)
@@ -501,7 +501,7 @@ func interruptedOldRecord(t *testing.T, h *harness, file string) {
 	engine, stop := launchMode(t, h, ModeRun, &out)
 	client := h.client(t, testVersion)
 
-	in, err := pinnedInput(testItem, testProject, file)
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, file)
 	require.NoError(t, err)
 	require.Empty(t, in.Sandbox)
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
+	"github.com/tobocop2/beehest/internal/step"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -33,7 +34,12 @@ type fakeCommands struct {
 	git func(CommandRequest) (CommandOutput, bool)
 	// before runs ahead of the lock, so it may wait for the context or for a signal of the test. A non-nil error fails the command.
 	before func(ctx context.Context, request CommandRequest) error
+	// jobs serves a command call with a host as two calls. A nil jobs runs the call in one call of Run.
+	jobs HostJobRunner
 }
+
+// HostJobs gives the host job runner of the test, nil when it has none.
+func (c *fakeCommands) HostJobs() HostJobRunner { return c.jobs }
 
 // Run refuses a context that is done before the program starts, as exec.Cmd.Start does.
 func (c *fakeCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {
@@ -143,10 +149,16 @@ func lintRCs(codes ...int) func(CommandRequest) (CommandOutput, error) {
 func writeFlow(t *testing.T, text string) string {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "workflow.star")
-	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	dir := t.TempDir()
 
-	return path
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+
+	require.NoError(t, root.WriteFile("workflow.star", []byte(text), 0o600))
+
+	return filepath.Join(dir, "workflow.star")
 }
 
 // bodyFlow wraps the statements in the main function of a workflow file, so a test writes only the steps.
@@ -589,15 +601,21 @@ func TestRunStar_ACommandWithAStopCodeEndsTheItemAsStopped(t *testing.T) {
 	assert.Equal(t, []string{"lint"}, h.commands.ran())
 }
 
-func TestPredeclared_NamesTheSameBuiltinsAsTheWorkflowPackage(t *testing.T) {
+func TestPredeclared_NamesTheBuiltinsOfEveryModuleOfTheListAndJson(t *testing.T) {
 	t.Parallel()
 
+	other := step.Module{Name: "other", Builtins: []step.Builtin{{Name: "polish", Call: nil}}}
+	registry, err := step.NewRegistry([]step.Module{StepModule(), other})
+	require.NoError(t, err)
+
 	var names []string
-	for name := range (&script{e: &Engine{registry: moduleRegistry(t)}}).predeclared() {
+	for name := range (&script{e: &Engine{registry: registry}}).predeclared() {
 		names = append(names, name)
 	}
 
-	assert.ElementsMatch(t, workflow.Builtins(), names)
+	assert.ElementsMatch(t, append(registry.Names(), jsonModule), names)
+	assert.Contains(t, names, "polish", "a builtin of a second module is predeclared with no name list in the engine")
+	assert.True(t, registry.Table().Has("polish"), "and the check knows it")
 }
 
 func TestPredeclared_EveryBuiltinReadsItsKeywordsFromTheSignature(t *testing.T) {

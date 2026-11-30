@@ -19,7 +19,7 @@ func TestDryRun_AnIssueReadFindsNoAssigneeAndAPullReadFindsNoPullRequest(t *test
 		"    pull = pr_read(name = \"p\")\n" +
 		"    if pull.found:\n        fail(\"the dry run found a pull request\")\n"
 
-	require.NoError(t, DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "issue_assignees:a#1")
 	assert.Contains(t, out.String(), "pr_read:p#1")
@@ -37,7 +37,7 @@ func TestDryRun_AReadByAnIdThatIsNoItemIsRefusedAsInTheRun(t *testing.T) {
 
 			var out bytes.Buffer
 
-			err := DryRun(t.Context(), dryFile(t, body), "12", map[string]string{}, &out)
+			err := DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out)
 
 			require.ErrorIs(t, err, ErrBadItem, out.String())
 		})

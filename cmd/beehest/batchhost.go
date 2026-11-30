@@ -193,6 +193,16 @@ func (h batchHost) SetDraft(ctx context.Context, project, item, repo string, dra
 	return built.SetDraft(ctx, number, draft)
 }
 
+// Post posts the statuses on the pull request of the item as the writer role, with the status poster of the merge.
+func (h batchHost) Post(ctx context.Context, project, item, repo string, statuses []model.CommitStatus) (string, error) {
+	built, _, err := h.pulls.target(ctx, project, item, repo)
+	if err != nil {
+		return "", err
+	}
+
+	return statusPost{project: h.pulls.projects[project].Project, forge: built.Forge, statuses: statuses}.Post(ctx)
+}
+
 // closedPull is the standing of an item that has no open or merged pull request: closed when the forge lists a closed one, else the error of the lookup.
 func closedPull(ctx context.Context, built forge.Forge, item string, missing error) (review.Standing, error) {
 	number, err := listed(ctx, built, item, "closed")

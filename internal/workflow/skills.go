@@ -16,14 +16,14 @@ const failName = "fail"
 // X is `<expression>.skills`, or a name that every assignment in the same function binds from `<expression>.skills`.
 // A test that fails when the skill is present is a forbid check and requires nothing. It runs no workflow code.
 // A file that cannot be read or parsed gives no skills: the run reports that error.
-func RequiredSkills(file string) []string {
-	return needsOf(scan(file).skills, false)
+func (c Checker) RequiredSkills(file string) []string {
+	return needsOf(c.scan(file).skills, false)
 }
 
 // RequiredSkillVars returns the keys of the project vars that name a required skill, in the order of the text.
 // A skill is named by a key where the text of the test is `<expression>.vars["key"]`, so the project, not the workflow, names the skill.
-func RequiredSkillVars(file string) []string {
-	return needsOf(scan(file).skills, true)
+func (c Checker) RequiredSkillVars(file string) []string {
+	return needsOf(c.scan(file).skills, true)
 }
 
 // skillNeed is one required skill: the literal text of its name, or the key of the project vars that holds the name.

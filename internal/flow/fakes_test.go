@@ -690,6 +690,7 @@ type harness struct {
 	queue    queueReader // nil unless a test sets it
 	poll     pollReader  // nil unless a test sets it
 	others   *fakeOthers // nil unless a test sets it
+	kept     *fakeKept   // nil unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
 	repository func(project string) bool
 	// facts is the project of a run as the config holds it. It is nil, and so every project has no facts, unless a test sets it.
@@ -814,6 +815,10 @@ func (h *harness) deps() Deps {
 
 	if h.others != nil {
 		deps.Others = h.others
+	}
+
+	if h.kept != nil {
+		deps.KeptTrees = h.kept
 	}
 
 	deps.Repository = h.repository
@@ -1366,6 +1371,8 @@ type fakeForge struct {
 	// onCreate runs with the item when the first Open call of that item creates its pull request, as the forge makes it: a draft.
 	onCreate func(item string)
 	writeErr error
+	// failPR makes a Comment call on a pull request by its number record the call and fail with errFake, and no other write fails.
+	failPR bool
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
@@ -1401,11 +1408,19 @@ func (f *fakeForge) History(_ context.Context, project, item string) ([]model.Pr
 }
 
 // Comment records the call and answers with the number of the standing.
-func (f *fakeForge) Comment(_ context.Context, project, item, key, text string) (int, error) {
+func (f *fakeForge) Comment(_ context.Context, project, item string, pr int, key, text string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if pr > 0 {
+		item = fmt.Sprintf("%s#pr%d", item, pr)
+	}
+
 	f.notes = append(f.notes, project+"|"+item+"|"+key+"|"+text)
+
+	if pr > 0 && f.failPR {
+		return 0, errFake
+	}
 
 	return f.state.Number, f.writeErr
 }
