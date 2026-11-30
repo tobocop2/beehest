@@ -105,6 +105,9 @@ func shapeDrivers() map[string]shapeDriver {
 	d["IssueState"] = func(c context.Context, f *github.Forge) { sink(f.IssueState(c, 7)) }
 	d["IssueAssignees"] = func(c context.Context, f *github.Forge) { sink(f.IssueAssignees(c, repo, 7)) }
 	d["CheckNotStarted"] = func(c context.Context, f *github.Forge) { sink(f.CheckNotStarted(c, shapeJob)) }
+	d["PostReview"] = func(c context.Context, f *github.Forge) {
+		sink(f.PostReview(c, model.NewReview{PR: 7, SHA: shapeSHA, Event: model.ReviewEventComment, Body: "text"}))
+	}
 	d["PostStatus"] = func(c context.Context, f *github.Forge) { sink(f.PostStatus(c, status)) }
 	d["ReadStatuses"] = func(c context.Context, f *github.Forge) { sink(f.ReadStatuses(c, shapeSHA, "beehest/gate")) }
 	d["Protection"] = func(c context.Context, f *github.Forge) { sink(f.Protection(c, "main")) }

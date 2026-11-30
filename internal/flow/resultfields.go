@@ -106,6 +106,11 @@ func prCommentOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
 }
 
+// prReviewOutputs are the fields of pr_review: the number of the pull request that was reviewed, and the cause of a post that failed with failure "return".
+func prReviewOutputs(number int, failure string) map[string]any {
+	return map[string]any{numberField: number, errorField: failure}
+}
+
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).
 func openOutputs(r OpenResult) map[string]any {
 	return map[string]any{numberField: r.Number, "created": r.Created, "stack": r.Stack}

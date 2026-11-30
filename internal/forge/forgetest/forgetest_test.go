@@ -569,11 +569,11 @@ func TestCheckForgeFails_RunsEveryMethodOfTheForgeThatTakesArguments(t *testing.
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which no forge interface has", name)
 	}
 
-	writers, err := ifacetest.Methods([]string{"../forge.go"}, "Opener", "Stacker")
+	writers, err := ifacetest.Methods([]string{"../forge.go"}, "Opener", "Stacker", "Reviewer")
 	require.NoError(t, err)
 
 	for _, name := range writers {
-		assert.False(t, ran[name], "Opener and Stacker only write and are left out, but %s has a case", name)
+		assert.False(t, ran[name], "Opener, Stacker and Reviewer only write and are left out, but %s has a case", name)
 	}
 }
 

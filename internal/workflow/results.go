@@ -45,6 +45,7 @@ const (
 	issueStateName       = "issue_state"
 	prClosingName        = "pr_closing"
 	prCommentName        = "pr_comment"
+	prReviewName         = "pr_review"
 	prOpenName           = "pr_open"
 	prStateName          = "pr_state"
 	pushName             = "push"
@@ -139,6 +140,7 @@ func trackerResultFields() map[string][]string {
 		itemStatusName:     {"id", statusField},
 		prClosingName:      {foundField, "issues", "forge", errorField},
 		prCommentName:      {numberField, errorField},
+		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
 		pushName:           {headField},

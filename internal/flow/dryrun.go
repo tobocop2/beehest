@@ -615,6 +615,11 @@ func (dryForge) Comment(context.Context, string, string, int, string, string) (i
 	return dryPull, nil
 }
 
+// Review shows a review as posted on the dry-run pull request. The dry run reads no head, so it never shows a head that moved.
+func (dryForge) Review(context.Context, string, string, int, ReviewRequest) (int, error) {
+	return dryPull, nil
+}
+
 // Open shows the dry-run pull request as found, in no stack.
 func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, error) {
 	return OpenResult{Number: dryPull}, nil

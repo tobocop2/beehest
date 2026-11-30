@@ -242,6 +242,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `pr_review` | `-` | #415: new, posts a review on a pull request at the head that the workflow read | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `event` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `failure` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `forbid_text` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `head` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `key` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `name` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `pr` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `text` | #415: new | 1: `examples/remediation/workflow.star` |
 | `pr_state` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `name` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `pr` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |

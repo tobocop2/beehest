@@ -41,7 +41,7 @@ func (e *Engine) failureOf(err error) *Failure {
 func productionKnown() []error {
 	return []error{
 		context.Canceled, context.DeadlineExceeded, fs.ErrNotExist,
-		forgepkg.ErrNoForge, forgepkg.ErrNoPull, forgepkg.ErrWorkflowPermission, forgepkg.ErrMergeConflict, ErrMemberNotOpen, forgepkg.ErrNoCapability,
+		forgepkg.ErrNoForge, forgepkg.ErrNoPull, forgepkg.ErrWorkflowPermission, forgepkg.ErrMergeConflict, ErrMemberNotOpen, forgepkg.ErrNoCapability, forgepkg.ErrHeadMoved,
 		gatepkg.ErrNoTests, gatepkg.ErrTreeChanged, gatepkg.ErrNoVerdict, gatepkg.ErrNoHead, gatepkg.ErrNoCloneURL, gatepkg.ErrNoBase, gatepkg.ErrCloneOutsideRoot,
 		host.ErrUnbanked, host.ErrNoRepos, host.ErrDiskLow, host.ErrDiskRead, host.ErrInUse, host.ErrInUseRead, host.ErrJobState, host.ErrLost, host.ErrNotDeleted, host.ErrDiskText,
 	}

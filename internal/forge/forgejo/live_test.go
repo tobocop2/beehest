@@ -32,7 +32,7 @@ func TestLive_DeclaresItsAbilities(t *testing.T) {
 	in := liveInstance(t)
 
 	forgetest.TestForgeAbilities(t, in.forgeOf(t, liveOwner+"/none", liveWriter), []forge.Ability{
-		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees,
+		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityReviews,
 	})
 }
 
