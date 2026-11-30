@@ -552,6 +552,7 @@ func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 	require.NoError(t, err)
 	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, strings.Join(result.Lines, "\n"), "#5 is the base of #7")
 	assert.Empty(t, f.writes)
 }
 
