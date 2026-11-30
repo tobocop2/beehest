@@ -159,7 +159,7 @@ func TestEngineCommands_AGateStepOverProgramsWithNoSandboxWiredRunsAsAPlainProgr
 	_, _, programs, ok := e2eBatch(batchForgeFolder(t), config.Config{})
 	require.True(t, ok)
 
-	got, err := engineCommands{run: programs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
+	got, err := engineCommands{run: programs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Env: []string{"PATH=/usr/bin:/bin"}, Gate: true})
 
 	require.NoError(t, err, "the programs of a script build have no sandbox function, and a gate step must not read it")
 	assert.Zero(t, got.RC)

@@ -285,12 +285,14 @@ func (f *fakeSandbox) sandbox() Sandbox {
 		Asked: func(_ string, box *model.Sandbox) Box {
 			f.asked = box
 
-			return Box{
-				Run:    func(_ context.Context, _, dir string, argv, _ []string, _ time.Duration) (string, int) { return f.record("run", dir, argv) },
-				RunOwn: func(_ context.Context, _, dir string, argv, _ []string, _ time.Duration) (string, int) { return f.record("own", dir, argv) },
-			}
+			return Box{Run: f.runAs("run"), RunOwn: f.runAs("own")}
 		},
 	}
+}
+
+// runAs returns the run of the box that records the kind it is.
+func (f *fakeSandbox) runAs(kind string) SandboxRun {
+	return func(_ context.Context, _, dir string, argv, _ []string, _ time.Duration) (string, int) { return f.record(kind, dir, argv) }
 }
 
 func (f *fakeSandbox) record(kind, dir string, argv []string) (string, int) {

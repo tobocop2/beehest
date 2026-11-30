@@ -37,12 +37,16 @@ type Wiring struct {
 // New runs command steps in the worktree of the item, or on the host of the project.
 func New(cfg config.Config, wiring Wiring) Programs {
 	return Programs{
-		Trees:    wiring.Trees,
-		Disk:     wiring.Disk,
-		Sandbox:  wiring.Sandbox,
-		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
-		Exec:     func(spec proc.ExecRunner) proc.Runner { return spec },
-		Hosts:    func(project, cluster string) (host.Host, error) { return BuildHostOf(cfg, wiring.Host, project, cluster) },
+		Trees:   wiring.Trees,
+		Disk:    wiring.Disk,
+		Sandbox: wiring.Sandbox,
+
+		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
+
+		Exec: func(spec proc.ExecRunner) proc.Runner { return spec },
+
+		Hosts: func(project, cluster string) (host.Host, error) { return BuildHostOf(cfg, wiring.Host, project, cluster) },
+
 		Declared: func(project, cluster string) (string, error) { return DeclaredHostOf(cfg, project, cluster) },
 	}
 }

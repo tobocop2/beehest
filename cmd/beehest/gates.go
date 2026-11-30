@@ -36,7 +36,7 @@ type projectGate struct {
 	programs program.Programs
 	// sandbox runs a gate under the sandbox of its project.
 	sandbox gateSandbox
-	forge    func(model.Project) (forge.Forge, error)
+	forge   func(model.Project) (forge.Forge, error)
 	// timeout is the time that a local gate command may run. Zero means gateTimeout.
 	timeout time.Duration
 	// tools are the programs that the job of a gate_program uses, resolved when the engine starts. toolsErr is the reason when one is missing:
