@@ -61,6 +61,7 @@ type Queue struct {
 	slot   Slot
 	engine *jobwait.Engine
 	limit  time.Duration // the run limit that sbatch gets; zero sends none
+	asks   Resources     // the cores, memory and scratch disk that sbatch gets; an empty field sends no flag
 	bank   func(ctx context.Context) error
 }
 
@@ -70,6 +71,7 @@ type settings struct {
 	bank  func(ctx context.Context) error
 	nonce func() string
 	limit time.Duration
+	asks  Resources
 }
 
 type Option func(*settings)
@@ -83,6 +85,9 @@ func WithNonce(nonce func() string) Option { return func(s *settings) { s.nonce 
 // WithLimit makes sbatch end every job at the run limit, with `--time`. Without it the queue sends no limit.
 func WithLimit(limit time.Duration) Option { return func(s *settings) { s.limit = limit } }
 
+// WithResources makes sbatch ask for the cores, the memory and the scratch disk, each as its own argument. An empty field sends no flag.
+func WithResources(asks Resources) Option { return func(s *settings) { s.asks = asks } }
+
 // New returns the queue of the cluster that the link reaches.
 func New(l *link.Link, config model.HostConfig, slot Slot, opts ...Option) *Queue {
 	q := &Queue{link: l, config: config, slot: slot}
@@ -92,7 +97,7 @@ func New(l *link.Link, config model.HostConfig, slot Slot, opts ...Option) *Queu
 		opt(&s)
 	}
 
-	q.nonce, q.limit, q.bank = s.nonce, s.limit, s.bank
+	q.nonce, q.limit, q.asks, q.bank = s.nonce, s.limit, s.asks, s.bank
 	q.engine = jobwait.New(scheduler{l}, slot.Release, s.clock, jobwait.ScopedBank(s.bank, q.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
 
 	return q
@@ -236,6 +241,8 @@ func (q *Queue) sbatch(ctx context.Context, spec model.JobSpec, name, nonce stri
 	if q.limit > 0 {
 		words = append(words, "--time="+strconv.FormatInt(int64(math.Ceil(q.limit.Minutes())), 10))
 	}
+
+	words = append(words, q.asks.flags()...)
 
 	marker := `"` + path.Join(stateFolder, waitingPrefix) + `$SLURM_JOB_ID"`
 	command := host.SlotWrap(spec.Slot, model.ShellQuote(path.Join(stateFolder, slotsFolder, spec.Slot.Class)), marker, spec.Command)
@@ -485,4 +492,23 @@ func (q *Queue) setNodes(ctx context.Context, state string, extra ...string) err
 	}
 
 	return nil
+}
+
+// flags returns the sbatch argument of each field that is set.
+func (r Resources) flags() []string {
+	var words []string
+
+	if r.CPUs > 0 {
+		words = append(words, "--cpus-per-task="+strconv.Itoa(r.CPUs))
+	}
+
+	if r.Memory != "" {
+		words = append(words, "--mem="+r.Memory)
+	}
+
+	if r.Scratch != "" {
+		words = append(words, "--tmp="+r.Scratch)
+	}
+
+	return words
 }

@@ -19,6 +19,10 @@ func every(t *testing.T) *model.Block {
 
 	for _, arg := range Block().Args {
 		switch {
+		case arg.Key == BlockCPUs:
+			entries = append(entries, model.WholeEntry(arg.Key, 8))
+		case arg.Key == BlockMemory || arg.Key == BlockScratch:
+			entries = append(entries, model.TextEntry(arg.Key, "16G"))
 		case arg.Kind == config.WholeArg:
 			entries = append(entries, model.WholeEntry(arg.Key, 2222))
 		case arg.Key == BlockIdentity || arg.Key == BlockWorkRoot:
@@ -47,7 +51,7 @@ func TestBlock_DeclaresTheKeysOfTheLinkAndOnlyOptionalOnes(t *testing.T) {
 		assert.True(t, arg.Optional, arg.Key)
 	}
 
-	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts"}, keys)
+	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts", "cpus", "memory", "scratch"}, keys)
 }
 
 func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
@@ -59,6 +63,7 @@ func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
 	assert.Equal(t, block{
 		at: "p.star:3:4", address: "address-value", user: "user-value", port: 2222, identity: "/home/ci/identity",
 		workRoot: "/home/ci/work_root", knownHosts: model.KnownHostsAcceptNew,
+		resources: Resources{CPUs: 8, Memory: "16G", Scratch: "16G"},
 	}, got)
 }
 
@@ -84,6 +89,15 @@ func TestDecodeBlock_RefusesAValueThatTheLinkCouldReadWrongAndNamesTheKeyAndTheP
 		"port zero":             {model.WholeEntry(BlockPort, 0), "`host.slurm.port` must be from 1 to 65535; got 0"},
 		"port negative":         {model.WholeEntry(BlockPort, -1), "got -1"},
 		"port over the maximum": {model.WholeEntry(BlockPort, 65536), "got 65536"},
+		"cpus zero":             {model.WholeEntry(BlockCPUs, 0), "`host.slurm.cpus` must be from 1 to 4096; got 0"},
+		"cpus over the maximum": {model.WholeEntry(BlockCPUs, 4097), "got 4097"},
+		"memory empty":          {model.TextEntry(BlockMemory, ""), "`host.slurm.memory` must be a whole number above zero"},
+		"memory without number": {model.TextEntry(BlockMemory, "G"), "got `G`"},
+		"memory zero":           {model.TextEntry(BlockMemory, "0G"), "got `0G`"},
+		"memory two units":      {model.TextEntry(BlockMemory, "4GG"), "got `4GG`"},
+		"memory unit inside":    {model.TextEntry(BlockMemory, "4G2"), "got `4G2`"},
+		"memory a flag":         {model.TextEntry(BlockMemory, "--wrap=x"), "got `--wrap=x`"},
+		"scratch lower case":    {model.TextEntry(BlockScratch, "10g"), "`host.slurm.scratch` must be a whole number above zero"},
 		"identity relative":     {model.TextEntry(BlockIdentity, "key"), "`host.slurm.identity` must be an absolute path or start with ~/; got `key`"},
 		"identity with control": {model.TextEntry(BlockIdentity, "/a\nb"), "`host.slurm.identity` must hold no control character"},
 	} {
@@ -109,4 +123,15 @@ func TestDecodeBlock_TheEdgesOfThePortAndTheHomeRelativeIdentity(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "~/.ssh/ci", got.identity)
+}
+
+func TestDecodeBlock_TheSizeKeysTakeAWholeNumberWithOrWithoutAUnit(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"1", "10", "512M", "16G", "2T", "100K"} {
+		got, err := decodeBlock(model.NewBlock("p.star:3:4", []model.BlockEntry{model.TextEntry(BlockMemory, value), model.TextEntry(BlockScratch, value), model.WholeEntry(BlockCPUs, 4096)}))
+
+		require.NoError(t, err, value)
+		assert.Equal(t, Resources{CPUs: 4096, Memory: value, Scratch: value}, got.resources, value)
+	}
 }
