@@ -52,6 +52,7 @@ type Queue interface {
 	Submit(ctx context.Context, spec model.JobSpec) (model.JobID, error)
 	Wait(ctx context.Context, id model.JobID) (model.JobState, error)
 	Cancel(ctx context.Context, id model.JobID) error
+	LostProof(ctx context.Context, id model.JobID) (model.LostProof, error)
 	WorkRoot(ctx context.Context) (string, error)
 	Log(ctx context.Context, id model.JobID) (string, error)
 	Drain(ctx context.Context) error
@@ -277,12 +278,7 @@ func (h *Host) infra() string {
 // Status reports whether the cluster exists, whether the queue drains its nodes, and its free disk space.
 // A cluster that is in the list but not up, and any answer that beehest does not recognize, is an error.
 func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
-	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json"})
-	if err != nil {
-		return model.HostStatus{}, err
-	}
-
-	exists, err := parseCluster(out, h.cluster)
+	exists, err := h.exists(ctx)
 	if err != nil {
 		return model.HostStatus{}, err
 	}
@@ -294,6 +290,16 @@ func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
 	return h.Readings(ctx)
 }
 
+// exists reads the cluster list with `sky status -r`. It returns false when the cluster is not in the list, and an error when the call fails, the answer is not recognized or the cluster is not up.
+func (h *Host) exists(ctx context.Context) (bool, error) {
+	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json"})
+	if err != nil {
+		return false, err
+	}
+
+	return parseCluster(out, h.cluster)
+}
+
 // Down deletes the cluster. A caller stops a host with host.Teardown, which banks the work first.
 func (h *Host) Down(ctx context.Context) error {
 	_, err := link.Run(ctx, h.sky, "sky down", []string{"down", "-y", h.cluster})
@@ -301,10 +307,20 @@ func (h *Host) Down(ctx context.Context) error {
 	return err
 }
 
-// LostProof gives no proof. The proof for this provider is the state of the cluster, read with `sky status --refresh` and the identity of the launch,
-// and that read is issue #401. Until it lands, a lost job on this provider waits for the owner. A list of the cloud is never a proof.
-func (*Host) LostProof(context.Context, model.JobID) (model.LostProof, error) {
-	return model.LostProof{Note: "the SkyPilot adapter reads no proof of a lost job yet: the read of the cluster state is issue #401"}, nil
+// LostProof reads the cluster with `sky status -r` before it asks the queue. A cluster that the list does not hold is the proof that the job no longer runs (LostGone).
+// A cluster that is up is no proof by itself, so the queue on the head node gives the proof, as the Slurm host does. A `sky status` that fails, an answer that is not recognized
+// and a cluster that is not up (starting or stopped) are no proof, and the note says which; the queue is not asked then.
+func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, error) {
+	exists, err := h.exists(ctx)
+
+	switch {
+	case err != nil:
+		return model.LostProof{Note: fmt.Sprintf("cluster %s: the state cannot be read, so job %s may still run (%v)", h.cluster, id, err)}, nil
+	case !exists:
+		return model.LostProof{Kind: model.LostGone, Note: fmt.Sprintf("cluster %s: SkyPilot lists no cluster of that name, so job %s ended with it", h.cluster, id)}, nil
+	}
+
+	return h.Queue.LostProof(ctx, id)
 }
 
 // Teardown banks the work of the head node to `host.private_remote` and then deletes the cluster. It is host.Teardown with git and find on the head node.

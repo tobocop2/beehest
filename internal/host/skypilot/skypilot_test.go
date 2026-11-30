@@ -338,6 +338,11 @@ func TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost(t *testing.T)
 
 			return err
 		},
+		"LostProof": func(h *Host) error {
+			_, err := h.LostProof(context.Background(), "1")
+
+			return err
+		},
 	}
 
 	for name, read := range reads {
@@ -345,8 +350,10 @@ func TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost(t *testing.T)
 			t.Parallel()
 
 			errRead := errors.New("the queue could not be read")
-			h, queue, _, _ := newHost(t, hostConfig(nil))
+			h, queue, sky, _ := newHost(t, hostConfig(nil))
 			queue.readErr = errRead
+
+			sky.Plan(upList, "status")
 
 			require.ErrorIs(t, read(h), errRead)
 		})

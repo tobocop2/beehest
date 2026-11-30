@@ -231,7 +231,7 @@ A dropped link never submits the job again.
 |---|---|
 | `ssh` | `stopped`, when `systemctl --user stop` answers: exit 0, or exit 5 for a unit that is not loaded. The call writes the cancel marker first, and it makes the state folder if the machine has none. After the stop it resets the unit, so no failed unit stays. |
 | `slurm` | `ended`, when `squeue` or `sacct` names a final state after `scancel`: `succeeded`, `failed`, `canceled` or `timed_out`. A state that is not final is no proof. An empty record (`died`) is no proof, because the accounting record can come late. The exit status of `scancel` is not read. |
-| `skypilot` | No proof. The read of the cluster state is issue #401. |
+| `skypilot` | `gone`, when `sky status -r` lists no cluster of the host name. When the cluster is up, the Slurm proof of its queue (`ended`). A `sky status` that fails, an answer that is not recognized and a cluster that is not up are no proof, and the queue is not asked. |
 
 The key `host.lost_job_wait` is the time that the engine waits for a proof. See the host block below.
 
