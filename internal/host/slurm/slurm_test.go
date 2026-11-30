@@ -445,10 +445,10 @@ func TestSubmit_ResourcesGoToSbatchAsSeparateArgumentsAndAnEmptyFieldSendsNone(t
 		q, ssh := newScripted(t, WithResources(tc.asks))
 		ssh.Plan("77;cluster1\n", "sbatch")
 
-		_, err := q.Submit(context.Background(), model.JobSpec{Name: "gate", Command: "x"})
+		_, err := q.Submit(context.Background(), model.JobSpec{Name: "gate", Command: "make check"})
 		require.NoError(t, err, name)
 
 		want := append([]string{"-o", "BatchMode=yes", "lane-host", "sbatch", "--parsable", "--job-name=gate"}, tc.want...)
-		assert.Equal(t, append(want, "'--wrap=x'"), ssh.Calls[0], name)
+		assert.Equal(t, append(want, "'--wrap=make check'"), ssh.Calls[0], name)
 	}
 }
