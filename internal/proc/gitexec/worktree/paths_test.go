@@ -1,12 +1,14 @@
-package main
+package worktree_test
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
-func TestWorktreePaths(t *testing.T) {
+func TestPaths_ReturnsThePathOfEachWorktreeInAListing(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -25,7 +27,7 @@ func TestWorktreePaths(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, test.want, worktreePaths(test.listing))
+			assert.Equal(t, test.want, worktree.Paths(test.listing))
 		})
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 )
 
@@ -104,7 +105,7 @@ func (w worktrees) Ensure(ctx context.Context, project, item, start, base string
 
 // ensureLocked finds or adds the worktree of the item while Ensure holds the lock of the clone.
 func (w worktrees) ensureLocked(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
-	dir, err := w.lookup(ctx, project.Name, item)
+	dir, err := finderOf(w).Lookup(ctx, project.Name, item)
 	if err != nil {
 		return "", err
 	}
@@ -166,7 +167,7 @@ func (w worktrees) placeLocked(ctx context.Context, project config.Project, clon
 		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
 	}
 
-	dir, err := w.lookup(ctx, project.Name, item)
+	dir, err := finderOf(w).Lookup(ctx, project.Name, item)
 	if err != nil {
 		return err
 	}
@@ -877,109 +878,19 @@ func (w worktrees) Git(dir string) proc.Runner { //nolint:ireturn // the trees c
 	return w.git(dir)
 }
 
-// Path returns the worktree of the item, or an empty path when the item has none. The git call that lists the worktrees runs under the lock of the clone.
+// finderOf returns the finder of the worktrees of w. Its lock is the clone lock of w.
+func finderOf(w worktrees) worktree.Finder {
+	return worktree.Finder{Root: w.root, Git: w.git, Hold: cloneLock{repos: w.repos}.hold, Plain: w.plain}
+}
+
+// Path returns the worktree of the item, or an empty path when the item has none.
 func (w worktrees) Path(ctx context.Context, project, item string) (string, error) {
-	var found string
-
-	if err := w.WithTree(ctx, project, item, func(dir string) { found = dir }); err != nil {
-		return "", err
-	}
-
-	return found, nil
+	return finderOf(w).Path(ctx, project, item)
 }
 
-// WithTree runs fn with the worktree of the item, or with an empty path when the item has none. The lookup and fn run under the lock of the clone, so
-// the release can remove the worktree while no sibling item adds or lists one.
+// WithTree runs fn with the worktree of the item, or with an empty path when the item has none.
 func (w worktrees) WithTree(ctx context.Context, project, item string, fn func(dir string)) error {
-	dir, want, err := w.folder(project, item)
-	if err != nil {
-		return err
-	}
-
-	if dir == "" || w.plain(project) {
-		fn(dir)
-
-		return nil
-	}
-
-	return cloneLock{repos: w.repos}.hold(ctx, project, func(string) error { return w.withListed(ctx, dir, want, fn) })
-}
-
-// withListed runs fn with dir when git lists the folder want as a worktree, and with an empty path when it does not.
-func (w worktrees) withListed(ctx context.Context, dir, want string, fn func(dir string)) error {
-	found, err := w.ifListed(ctx, dir, want)
-	if err != nil {
-		return err
-	}
-
-	fn(found)
-
-	return nil
-}
-
-// lookup is Path for a caller that holds the lock of the clone.
-func (w worktrees) lookup(ctx context.Context, project, item string) (string, error) {
-	dir, want, err := w.folder(project, item)
-	if err != nil || dir == "" {
-		return dir, err
-	}
-
-	return w.ifListed(ctx, dir, want)
-}
-
-// folder returns the item folder and its real path, or empty paths when the folder does not exist.
-func (w worktrees) folder(project, item string) (dir, resolved string, err error) {
-	dir = filepath.Join(w.root, model.SafeName(project), model.SafeName(item))
-
-	resolved, err = filepath.EvalSymlinks(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", "", nil
-	} else if err != nil {
-		return "", "", fmt.Errorf("read the folder %s: %w", dir, err)
-	}
-
-	return dir, resolved, nil
-}
-
-// ifListed returns dir when git lists the folder want as a worktree, and an empty path when it does not.
-func (w worktrees) ifListed(ctx context.Context, dir, want string) (string, error) {
-	listed, err := w.listed(ctx, dir)
-	if err != nil {
-		return "", err
-	}
-
-	if slices.ContainsFunc(listed, func(path string) bool {
-		real, err := filepath.EvalSymlinks(path)
-
-		return err == nil && real == want
-	}) {
-		return dir, nil
-	}
-
-	return "", nil
-}
-
-// listed returns the path of each worktree that git lists for the repository of dir.
-func (w worktrees) listed(ctx context.Context, dir string) ([]string, error) {
-	out := w.git(dir).Run(ctx, []string{gitWorktree, "list", "--porcelain"})
-	if err := gitExit("worktree list", dir, out); err != nil {
-		return nil, err
-	}
-
-	return worktreePaths(out.Stdout), nil
-}
-
-// worktreePaths returns the path of each worktree in the output of git worktree list --porcelain.
-func worktreePaths(listing string) []string {
-	var paths []string
-
-	for line := range strings.Lines(listing) {
-		if path, found := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "worktree "); found {
-			paths = append(paths, path)
-		}
-	}
-
-	return paths
+	return finderOf(w).WithTree(ctx, project, item, fn)
 }
 
 // treeFinder is what the command runner needs of the worktrees.
