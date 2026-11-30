@@ -146,7 +146,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `host_up` | `-` | unchanged | 1: `examples/remediation/workflow.star` |
 | `host_up` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `host_up` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
-| `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer; #1182: a round branch with no commit that the trunk lacks opens none and returns number 0 with state `EMPTY` | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
