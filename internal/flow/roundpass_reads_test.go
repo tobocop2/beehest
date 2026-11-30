@@ -164,4 +164,12 @@ func TestSend_ToTheRoundItemReachesTheOpenPass(t *testing.T) {
 
 	require.NoError(t, err, "the message goes to the pass, which is the open run of the round")
 	assert.Equal(t, "note-1", id)
+
+	var inbox int
+
+	require.NoError(t, sqlOf(t, w.h).QueryRowContext(t.Context(), "SELECT COUNT(*) FROM notifications WHERE destination_uuid = ? AND topic = ?", w.pass, inboxTopic).Scan(&inbox))
+	assert.Equal(t, 1, inbox, "the message is in the inbox of the pass")
+
+	require.NoError(t, sqlOf(t, w.h).QueryRowContext(t.Context(), "SELECT COUNT(*) FROM notifications WHERE destination_uuid = ?", testRoundRun).Scan(&inbox))
+	assert.Zero(t, inbox, "the attempt of the round item gets no message")
 }
