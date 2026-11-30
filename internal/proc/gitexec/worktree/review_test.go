@@ -1,0 +1,196 @@
+package worktree
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
+)
+
+// reviewsIn returns the checkouts under a new folder root, made from the clone source for every project.
+func reviewsIn(root string, source Source) Reviews {
+	return Reviews{Root: root, Source: func(string) Source { return source }}
+}
+
+func noteditable(path string) bool {
+	info, err := os.Stat(path)
+
+	return err == nil && info.Mode().Perm()&0o222 == 0
+}
+
+func TestReviews_CheckoutOfAStepWithEditsOrAFolderWithNoRepositoryIsTheFolderItself(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	reviews := Reviews{Root: filepath.Join(t.TempDir(), "checkouts"), Source: func(string) Source {
+		t.Error("the source of a clone is read for a step that needs no checkout")
+
+		return Source{}
+	}}
+
+	for name, test := range map[string]struct {
+		request Review
+		dir     string
+	}{
+		"a step with edits":            {Review{Project: "p", Item: "i"}, repo},
+		"a folder with no repository":  {Review{Project: "p", Item: "i", NoEdits: true}, t.TempDir()},
+		"a step with edits and no git": {Review{Project: "p", Item: "i"}, t.TempDir()},
+	} {
+		got, done, err := reviews.Checkout(t.Context(), test.request, test.dir)
+		require.NoError(t, err, name)
+
+		done()
+
+		assert.Equal(t, test.dir, got, name)
+	}
+}
+
+func TestReviews_CheckoutIsAFreshWorktreeAtTheHeadWithNoWriteBitForAStepWithNoSandbox(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	root := filepath.Join(t.TempDir(), "checkouts")
+	request := Review{Project: "p", Item: "i", Call: "c", NoEdits: true}
+
+	got, done, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), request, repo)
+	require.NoError(t, err)
+
+	assert.Equal(t, filepath.Join(root, "p", "i", "c", "work"), got)
+	assert.True(t, noteditable(got), "a step with no sandbox gets a checkout with no write bit")
+	assert.Equal(t, 1, worktreeRecords(t, repo))
+
+	done()
+
+	assert.NoDirExists(t, filepath.Join(root, "p", "i", "c"), "the discard removes the copy")
+	assert.Zero(t, worktreeRecords(t, repo), "the discard forgets the record of the copy")
+}
+
+func TestReviews_CheckoutOfASandboxedStepKeepsTheWriteBit(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	request := Review{Project: "p", Item: "i", NoEdits: true, Sandboxed: true}
+
+	got, done, err := reviewsIn(filepath.Join(t.TempDir(), "checkouts"), sourceFor(repo, free)).Checkout(t.Context(), request, repo)
+	require.NoError(t, err)
+
+	defer done()
+
+	assert.False(t, noteditable(got), "only the sandbox denies the write of a sandboxed step")
+}
+
+func TestReviews_CheckoutOfARerunHasTheSamePathAndDiscardsTheCheckoutThatAKilledRunLeft(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	reviews := reviewsIn(filepath.Join(t.TempDir(), "checkouts"), sourceFor(repo, free))
+	request := Review{Project: "p", Item: "i", Call: "c", NoEdits: true, Sandboxed: true}
+
+	first, _, err := reviews.Checkout(t.Context(), request, repo)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(first, "left"), []byte("x"), 0o600))
+
+	second, done, err := reviews.Checkout(t.Context(), request, repo)
+	require.NoError(t, err)
+
+	defer done()
+
+	assert.Equal(t, first, second)
+	assert.NoFileExists(t, filepath.Join(second, "left"), "the checkout of the killed run is gone")
+	assert.Equal(t, 1, worktreeRecords(t, repo))
+}
+
+func TestReviews_FolderNamesTheStepWhenTheCallIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	reviews := Reviews{Root: root}
+
+	named, err := reviews.Folder(Review{Project: "p", Item: "i", Call: "c"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "p", "i", "c"), named)
+
+	unnamed, err := reviews.Folder(Review{Project: "p", Item: "i"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "p", "i", "step"), unnamed)
+
+	info, err := os.Stat(root)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(ownerOnly), info.Mode().Perm())
+}
+
+func TestReviews_FolderIsAnErrorWhenTheRootCannotBeMadeOrAnotherUserCanWriteIt(t *testing.T) {
+	t.Parallel()
+
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+
+	_, err := Reviews{Root: filepath.Join(blocker, "checkouts")}.Folder(Review{})
+	require.Error(t, err, "a root below a file cannot be made")
+
+	open := filepath.Join(t.TempDir(), "open")
+	require.NoError(t, os.Mkdir(open, 0o700))
+	require.NoError(t, exectest.ChmodFolder(open, 0o777))
+
+	_, err = Reviews{Root: open}.Folder(Review{})
+	require.ErrorContains(t, err, "can be written by another user")
+}
+
+func TestReviews_CheckoutStopsTheStepWhenTheFolderCannotBeMade(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	request := Review{Project: "p", Item: "i", NoEdits: true}
+
+	_, done, err := reviewsIn(filepath.Join(blocker, "checkouts"), sourceFor(repo, free)).Checkout(t.Context(), request, repo)
+	require.ErrorContains(t, err, "make the folder for the checkout of the review")
+	assert.Nil(t, done)
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "p"), nil, 0o600), "a file where the folder of the project belongs")
+
+	_, _, err = reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), request, repo)
+	require.ErrorContains(t, err, "make the folder for the checkout of the review")
+	require.ErrorContains(t, err, "not a directory")
+}
+
+func TestReviews_CheckoutOfARepositoryWithNoCommitStopsTheStepAndLeavesNothing(t *testing.T) {
+	t.Parallel()
+
+	repo, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	runGit(t, repo, "init", "-q", "-b", "main")
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	request := Review{Project: "p", Item: "i", NoEdits: true}
+
+	_, done, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), request, repo)
+
+	require.ErrorContains(t, err, "make the checkout of the review: make the worktree for the gate")
+	assert.Nil(t, done)
+	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"))
+}
+
+func TestReviews_CheckoutThatCannotTakeTheWriteBitDiscardsTheCopyAndStopsTheStep(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	repo := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(repo, ".git"), 0o700))
+	// The fake git makes a plain file where the worktree belongs, so the change of its mode fails.
+	gitDir := filepath.Join(t.TempDir(), "g")
+	fakeGit(t, "#!/bin/sh\ncase \"$*\" in\n*\"worktree add\"*) for a; do w2=$w1; w1=$a; done; : > \"$w2\";;\n*rev-parse*) echo '"+gitDir+"'; echo '"+gitDir+"';;\nesac\nexit 0\n")
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	request := Review{Project: "p", Item: "i", NoEdits: true}
+
+	_, done, err := reviewsIn(root, plainSource()).Checkout(t.Context(), request, repo)
+
+	require.ErrorContains(t, err, "make the checkout of the review")
+	assert.Nil(t, done)
+	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"), "a copy that fails leaves nothing in the folder of the step")
+}

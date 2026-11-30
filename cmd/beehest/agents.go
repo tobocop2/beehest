@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -245,7 +244,7 @@ func (a agents) Run(ctx context.Context, request flow.AgentRequest) (agent.Resul
 		return agent.Result{}, err
 	}
 
-	checkout, done, err := a.reviewCheckout(ctx, request, dir)
+	checkout, done, err := reviewsOf(a).Checkout(ctx, reviewOf(request), dir)
 	if err != nil {
 		return agent.Result{}, err
 	}
@@ -263,77 +262,16 @@ func (a agents) Run(ctx context.Context, request flow.AgentRequest) (agent.Resul
 // noSandboxReviewNote is the warning of a review step that runs in its checkout with no sandbox.
 const noSandboxReviewNote = "This review step ran with no sandbox. Its checkout was read only by file mode, which the shell can change back. Isolation needs the sandbox: turn it on for the step."
 
-// reviewCheckout returns the folder that a step with no edits works in: a fresh detached worktree at the head of the item, made with the code of the gate copy,
-// and the function that discards it. The step cannot move a branch or leave a file in the worktree of the item. Any other step, and a project with no repository, works in dir.
-func (a agents) reviewCheckout(ctx context.Context, request flow.AgentRequest, dir string) (string, func(), error) {
-	if !request.NoEdits || !isRepository(dir) {
-		return dir, func() {}, nil
-	}
-
-	clone := gateClone{hold: a.clones.of(request.Project), git: worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos)}
-
-	tmp, err := a.emptyReviewFolder(ctx, request, dir, clone)
-	if err != nil {
-		return "", nil, err
-	}
-
-	return copyForReview(ctx, dir, tmp, clone, request.Sandbox == nil)
+// reviewsOf returns the checkouts of the review steps of a: their folder, and the clone of each project.
+func reviewsOf(a agents) worktree.Reviews {
+	return worktree.Reviews{Root: a.checkouts, Source: func(project string) worktree.Source {
+		return sourceOf(a.clones.of(project), worktree.GitOf(repositoryOf(a.projects), project, a.repos))
+	}}
 }
 
-// copyForReview adds the detached worktree of the review in tmp and returns its folder and the function that discards it. A copy that fails leaves nothing in tmp.
-// A step with no sandbox gets a checkout with no write bit (readOnly), because only the sandbox can deny the write.
-func copyForReview(ctx context.Context, dir, tmp string, clone gateClone, readOnly bool) (string, func(), error) {
-	copied, release, err := disposableTree(ctx, dir, tmp, clone)
-	leave := func() {
-		if release != nil {
-			release()
-		}
-
-		discard(context.WithoutCancel(ctx), tmp, dir, clone)
-	}
-
-	if err == nil && readOnly {
-		err = fstree.ReadOnly(copied.WorkTree)
-	}
-
-	if err != nil {
-		leave()
-
-		return "", nil, fmt.Errorf("make the checkout of the review: %w", err)
-	}
-
-	return copied.WorkTree, leave, nil
-}
-
-// emptyReviewFolder makes the folder of the checkout of the step and leaves it empty: a checkout that an earlier run of the step left there is discarded first.
-func (a agents) emptyReviewFolder(ctx context.Context, request flow.AgentRequest, dir string, clone gateClone) (string, error) {
-	tmp, err := a.reviewFolder(request)
-	if err != nil {
-		return "", fmt.Errorf("make the folder for the checkout of the review: %w", err)
-	}
-
-	discard(ctx, tmp, dir, clone)
-
-	if err = os.MkdirAll(tmp, ownerOnly); err != nil {
-		return "", fmt.Errorf("make the folder for the checkout of the review: %w", err)
-	}
-
-	return tmp, nil
-}
-
-// reviewFolder returns the folder of the checkout of one step of one item. The path is the same on every run of that step, so a rerun that resumes
-// the session of the CLI starts in the working directory that holds the session. The root is a folder that only the owner can write.
-func (a agents) reviewFolder(request flow.AgentRequest) (string, error) {
-	root := a.checkouts
-	if err := os.Mkdir(root, ownerOnly); err != nil && !errors.Is(err, fs.ErrExist) {
-		return "", err
-	}
-
-	if err := fstree.TrustedRoot(root, os.Getuid()); err != nil {
-		return "", err
-	}
-
-	return filepath.Join(root, model.SafeName(request.Project), model.SafeName(request.Item), model.SafeName(cmp.Or(request.Call, "step"))), nil
+// reviewOf returns the step of a request that needs a checkout.
+func reviewOf(request flow.AgentRequest) worktree.Review {
+	return worktree.Review{Project: request.Project, Item: request.Item, Call: request.Call, NoEdits: request.NoEdits, Sandboxed: request.Sandbox != nil}
 }
 
 // runIn starts the agent of the runner in the folder of the item. The step does not start when its sandbox or its skills cannot be made, or when the disk is under its floor.

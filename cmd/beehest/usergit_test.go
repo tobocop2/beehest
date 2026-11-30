@@ -142,9 +142,9 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
 		}},
 		{"add and remove a detached worktree", func() {
-			dir, err := trees.detach(t.Context(), projects["p"], "copy", head)
+			dir, err := detachedOf(trees).Detach(t.Context(), projects["p"], "copy", head)
 			require.NoError(t, err)
-			require.NoError(t, trees.drop(t.Context(), "p", dir))
+			require.NoError(t, detachedOf(trees).Drop(t.Context(), "p", dir))
 		}},
 	}
 

@@ -1,4 +1,4 @@
-package main
+package worktree
 
 import (
 	"context"
@@ -14,9 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
-	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -26,12 +24,13 @@ func TestDisposableTree_DoesNotRunThePostCheckoutHookOfTheRepository(t *testing.
 	t.Parallel()
 
 	dir := repoWithCommit(t)
+	held := func(_ context.Context, fn func() error) error { return fn() }
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
 	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
 	require.NoError(t, exectest.Write(hook, "#!/bin/sh\ntouch '"+marker+"'\n"))
 
-	copied, release, err := disposableTree(t.Context(), dir, t.TempDir(), gateCloneOf(dir, cloneLock{repos: t.TempDir()}.of("p")))
+	copied, release, err := DisposableTree(t.Context(), dir, t.TempDir(), sourceFor(dir, held))
 	require.NoError(t, err)
 
 	defer release()
@@ -81,41 +80,6 @@ func TestGitIn_ACancelReadsAsACancel(t *testing.T) { //nolint:paralleltest // t.
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "was canceled")
-}
-
-func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	bin := t.TempDir()
-	log := filepath.Join(bin, "calls")
-	putGitOnPath(t, "#!/bin/sh\necho \"$@\" >> "+log+"\n")
-
-	// The folder is a clone in the engine layout, so each path pins its repository. The read of the clone settings comes first and runs no hook.
-	state := t.TempDir()
-	repos := filepath.Join(state, "repos")
-	dir := filepath.Join(repos, "p")
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
-
-	paths := map[string]func() model.CommandResult{
-		"gitIn": func() model.CommandResult {
-			out, err := gitIn(t.Context(), gitexec.NewRepositories(repos).Runner(dir, 0), "status")
-
-			return model.CommandResult{Stdout: out, SetupErr: err}
-		},
-		"the item worktrees": func() model.CommandResult {
-			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
-		},
-		"the batch and gate": func() model.CommandResult {
-			return newPrograms(config.Config{Projects: repositoryProject()}, nil, cloneLock{repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
-		},
-	}
-
-	for name, run := range paths {
-		require.NoError(t, os.WriteFile(log, nil, 0o600))
-		assert.NoError(t, run().SetupErr, name)
-		data, err := os.ReadFile(log) //nolint:gosec // a file of the test
-		require.NoError(t, err, name)
-		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
-	}
 }
 
 func TestGitFailure_AToolThatCannotStartNamesTheSetupError(t *testing.T) {

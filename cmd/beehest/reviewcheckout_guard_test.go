@@ -114,7 +114,7 @@ func TestWorktrees_ReviewCheckoutDiscardsTheCheckoutThatAKilledRunLeft(t *testin
 	req := request()
 	req.NoEdits, req.Sandbox = true, &model.Sandbox{}
 
-	folder, err := r.f.agents.reviewFolder(req)
+	folder, err := reviewsOf(r.f.agents).Folder(reviewOf(req))
 	require.NoError(t, err)
 
 	stale := filepath.Join(folder, "work", "stale.txt")
