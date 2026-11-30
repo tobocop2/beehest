@@ -170,3 +170,38 @@ func TestReadStatuses_AFailedReadIsARefusalThatKeepsTheMessageOfTheForge(t *test
 
 	require.ErrorContains(t, err, "cannot read the status beehest/gate on commit "+tip)
 }
+
+func TestReadStatuses_AStatusOnTheSecondPageIsRead(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(toJSON(t, []any{
+		[]fields{{"state": "success", "context": "ci/other", "description": "x", "creator": fields{"login": "someone"}}},
+		[]fields{{"state": "success", "context": "beehest/gate", "description": "deciding", "creator": fields{"login": "writer"}}},
+	}), "api", "--paginate", "--slurp", "repos/"+repo+"/commits/"+tip+"/statuses")
+	f := newForge(t, repo, run)
+
+	got, err := f.ReadStatuses(context.Background(), tip, "beehest/gate")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PostedStatus{
+		{CommitStatus: model.CommitStatus{SHA: tip, Context: "beehest/gate", State: model.StatusSuccess, Description: "deciding"}, Creator: "writer"},
+	}, got)
+}
+
+func TestReadStatuses_ANewerStatusOnThePageOneComesBeforeAnOlderOneOnPageTwo(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(toJSON(t, []any{
+		[]fields{{"state": "failure", "context": "beehest/gate", "description": "newer", "creator": fields{"login": "writer"}}},
+		[]fields{{"state": "success", "context": "beehest/gate", "description": "older", "creator": fields{"login": "writer"}}},
+	}), "api", "--paginate", "--slurp", "repos/"+repo+"/commits/"+tip+"/statuses")
+	f := newForge(t, repo, run)
+
+	got, err := f.ReadStatuses(context.Background(), tip, "beehest/gate")
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{"newer", "older"}, []string{got[0].Description, got[1].Description}, "the order of the forge is kept across pages")
+}
