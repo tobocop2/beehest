@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	igate "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -14,7 +15,7 @@ func TestProjectGate_StateReadsTheHeadTheTreeAndTheChangesOfTheWorktreeOfTheItem
 	t.Parallel()
 
 	calls := &gateCalls{status: " M README\n"}
-	gate := projectGate{projects: localProject(), programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{})}}
+	gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{})}}
 
 	dir, state, err := gate.State(t.Context(), "p", "1")
 
@@ -28,7 +29,7 @@ func TestProjectGate_StateFailsWhenTheItemHasNoWorktreeOrTheReadFails(t *testing
 	t.Parallel()
 
 	cases := map[string]struct {
-		trees programTrees
+		trees program.Trees
 		head  model.CommandResult
 		want  string
 	}{
@@ -41,7 +42,7 @@ func TestProjectGate_StateFailsWhenTheItemHasNoWorktreeOrTheReadFails(t *testing
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			gate := projectGate{projects: localProject(), programs: programs{trees: c.trees, local: gateRunner(&gateCalls{}, c.head, model.CommandResult{})}}
+			gate := projectGate{projects: localProject(), programs: program.Programs{Trees: c.trees, Local: gateRunner(&gateCalls{}, c.head, model.CommandResult{})}}
 
 			_, _, err := gate.State(t.Context(), "p", "1")
 

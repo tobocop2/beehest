@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -80,7 +81,7 @@ func TestProjectGate_AGateProgramJobRunsUnderTheSandboxWhenTheProjectHasItOn(t *
 
 	box, fake, from := programBox(t, "/srv/source")
 	calls := &gateCalls{}
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}
+	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}
 
 	_, code := gate.programShellFor("p")(t.Context(), from, t.TempDir(), "make check")
 	require.Zero(t, code)
@@ -98,7 +99,7 @@ func TestProjectGate_AGateProgramJobRunsInItsFolderWithTheShellWhenTheSandboxIsO
 	found.Sandbox = model.SandboxOff
 	projects["p"] = found
 
-	gate := projectGate{projects: projects, programs: programs{local: gateRunner(calls, model.CommandResult{}, model.CommandResult{Stdout: "ok"})}}
+	gate := projectGate{projects: projects, programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{Stdout: "ok"})}}
 	root := t.TempDir()
 
 	out, code := gate.programShellFor("p")(t.Context(), t.TempDir(), root, "make check")
@@ -113,7 +114,7 @@ func TestProjectGate_AToolThatTheEngineCannotFindAtItsStartStopsTheGateProgramJo
 	t.Parallel()
 
 	calls := &gateCalls{}
-	pg := projectGate{projects: programGateProject("/srv/source", []string{"Makefile"}), programs: programs{local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}.withTools(t.TempDir())
+	pg := projectGate{projects: programGateProject("/srv/source", []string{"Makefile"}), programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}.withTools(t.TempDir())
 
 	out, code := pg.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "make check")
 
@@ -224,8 +225,8 @@ func TestProjectGate_ARunOfASandboxedProjectWithAGateProgramRunsTheJobUnderTheEn
 	found.BaseBranch, found.Gate = "main", "make check"
 	box.projects["p"] = found
 	rig.gate.projects = box.projects
-	rig.gate.programs.trees = treeAt(repo)
-	rig.gate.programs.sandbox = box
+	rig.gate.programs.Trees = treeAt(repo)
+	rig.gate.sandbox = box
 
 	result, err := rig.gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 	require.NoError(t, err)

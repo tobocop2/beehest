@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/store/beads"
@@ -301,15 +302,15 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 		want     error
 	}{
 		"an unknown project":           {projects: map[string]config.Project{}, want: errUnknownProject},
-		"a project with no host block": {projects: map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}, want: errNoNoneHost},
-		"a host with no key":           {projects: declared(""), want: errNoNoneHost},
+		"a project with no host block": {projects: map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}, want: program.ErrNoNoneHost},
+		"a host with no key":           {projects: declared(""), want: program.ErrNoNoneHost},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			var checked []string
 
-			check := noneHostsOf(config.Config{Projects: test.projects}, tableOfCheckedHosts("", &checked))
+			check := program.NoneHostsOf(config.Config{Projects: test.projects}, tableOfCheckedHosts("", &checked).checkHosts)
 
 			require.ErrorIs(t, check(t.Context(), "p"), test.want)
 			assert.Empty(t, checked, "the refusal runs no credential check")
@@ -318,11 +319,11 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 
 	var checked []string
 
-	require.NoError(t, noneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("", &checked))(t.Context(), "p"))
+	require.NoError(t, program.NoneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("", &checked).checkHosts)(t.Context(), "p"))
 	assert.Equal(t, []string{"gpu", "gpu-b"}, checked, "a declared host passes the check of every cluster")
 
 	checked = nil
-	err := noneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("gpu-b", &checked))(t.Context(), "p")
+	err := program.NoneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("gpu-b", &checked).checkHosts)(t.Context(), "p")
 	require.ErrorContains(t, err, "the build host gpu-b gets the SSH agent")
 }
 

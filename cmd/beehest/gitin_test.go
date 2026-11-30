@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -104,7 +104,7 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest
 			return newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(dir).Run(t.Context(), []string{"status"})
 		},
 		"the batch and gate": func() model.CommandResult {
-			return newPrograms(config.Config{Projects: repositoryProject()}, nil, cloneLock{repos: repos}, localDisk{}, adapters{}, nil).local("p", "git", dir, 0).Run(t.Context(), []string{"status"})
+			return program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(repos))("p", "git", dir, 0).Run(t.Context(), []string{"status"})
 		},
 	}
 

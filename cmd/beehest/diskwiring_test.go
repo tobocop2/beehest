@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -51,13 +52,13 @@ func TestLaneStartWiring_TheEngineRefusesEveryLocalStartOnALowDisk(t *testing.T)
 
 	deps := depsOn(config.Config{Projects: floorProjects()}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
 
-	runs, ok := deps.Commands.(programs)
+	runs, ok := deps.Commands.(engineCommands)
 	require.True(t, ok, "the engine builds programs")
-	require.ErrorIs(t, runs.disk.check(t.Context(), "p"), host.ErrDiskLow)
+	require.ErrorIs(t, runs.run.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
 	gates, ok := deps.Gate.(projectGate)
 	require.True(t, ok, "the engine builds a project gate")
-	require.ErrorIs(t, gates.programs.disk.check(t.Context(), "p"), host.ErrDiskLow)
+	require.ErrorIs(t, gates.programs.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
 	built, ok := deps.Agents.(agents)
 	require.True(t, ok, "the engine builds agents")
@@ -78,7 +79,7 @@ func TestLaneStartWiring_TheOwnerGateRefusesItsCloneAndItsWorktreeOnALowDisk(t *
 	own, err := ownGateOf(config.Config{Projects: floorProjects()}, flow.Options{StateDir: t.TempDir()}, table, "p")
 	require.NoError(t, err)
 
-	require.ErrorIs(t, own.gate.programs.disk.check(t.Context(), "p"), host.ErrDiskLow)
+	require.ErrorIs(t, own.gate.programs.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
 	_, err = own.tip(t.Context(), "main")
 	require.ErrorIs(t, err, host.ErrDiskLow)
@@ -134,7 +135,7 @@ func TestLaneStart_AnUnsandboxedGateCommandDoesNotRunUnderTheFloor(t *testing.T)
 	t.Parallel()
 
 	ran := filepath.Join(t.TempDir(), "ran")
-	gate := projectGate{programs: programs{disk: lowDisk(t)}}
+	gate := projectGate{programs: program.Programs{Disk: lowDisk(t).check}}
 
 	out, code := gate.shell(t.Context(), "p", t.TempDir(), "touch "+ran)
 

@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -30,7 +31,7 @@ func TestPrograms_ACommandWithTheSandboxKeywordRunsUnderTheEnforcerWhateverThePr
 
 	fake := &fakeEnforcer{code: 6}
 	dir := t.TempDir()
-	runs := programs{trees: treeAt(dir), sandbox: offProject(t, fake)}
+	runs := commandsOver(program.Programs{Trees: treeAt(dir)}, offProject(t, fake))
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"go", "env", "GOCACHE"}, Sandbox: &model.Sandbox{}})
 
@@ -46,7 +47,7 @@ func TestPrograms_ACommandWithTheSandboxKeywordAndNoItemFolderRunsInAnEmptyFolde
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
-	runs := programs{trees: treeAt(""), sandbox: offProject(t, fake)}
+	runs := commandsOver(program.Programs{Trees: treeAt("")}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 
@@ -63,14 +64,14 @@ func TestPrograms_ACommandWithNoSandboxKeywordRunsOutsideTheEnforcerInAProjectWi
 
 	var spec proc.ExecRunner
 
-	runs := programs{
-		trees: treeAt(dir), sandbox: offProject(t, fake),
-		exec: func(s proc.ExecRunner) proc.Runner {
+	runs := commandsOver(program.Programs{
+		Trees: treeAt(dir),
+		Exec: func(s proc.ExecRunner) proc.Runner {
 			spec = s
 
 			return s
 		},
-	}
+	}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Timeout: time.Minute})
 

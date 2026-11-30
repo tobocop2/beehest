@@ -44,10 +44,10 @@ func TestDepsOn_TheGateOfTheEngineReclaimsAFolderOfAKilledEngineWithThePidOfTheP
 	notRoot(t)
 
 	old := leftover(t, ownTemp(t))
-	runs, ok := engineDeps(t).Commands.(programs)
-	require.True(t, ok, "the engine builds programs")
+	gates, ok := engineDeps(t).Gate.(projectGate)
+	require.True(t, ok, "the engine builds a project gate")
 
-	box := runs.sandbox
+	box := gates.sandbox
 	box.enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }
 
 	_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)

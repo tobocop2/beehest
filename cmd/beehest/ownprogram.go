@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/fstree"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/ownprogram"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -66,7 +67,8 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	}
 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
-	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, &fstree.Folders{})
+	box := newGateSandbox(cfg.Projects, cloneLock{repos: trees.repos}, &fstree.Folders{})
+	commands := program.New(cfg, wiringOf(cfg, trees, box, table))
 
 	programless := maps.Clone(cfg.Projects)
 	off := found
@@ -76,7 +78,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	return ownGate{
 		project: found, forges: table.forge, forge: built, trees: trees,
 		items: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}},
-		gate:  projectGate{projects: programless, programs: commands, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit},
+		gate:  projectGate{projects: programless, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit},
 	}, nil
 }
 

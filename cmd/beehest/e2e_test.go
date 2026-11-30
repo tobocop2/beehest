@@ -24,6 +24,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -142,7 +143,7 @@ func (e2eFiles) IssueAuthor(context.Context, string, string) (model.Authored, er
 func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 
 // CheckCredentials refuses every project: the project of the scripts has no build host.
-func (e2eFiles) CheckCredentials(context.Context, string) error { return errNoNoneHost }
+func (e2eFiles) CheckCredentials(context.Context, string) error { return program.ErrNoNoneHost }
 
 // Comments gives an item no comments: the pipeline of the example reads the parent of its item.
 func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
@@ -380,7 +381,7 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 	}
 
 	if request.Host != "" {
-		runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+		runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
 
 		return runs.Run(ctx, request)
 	}

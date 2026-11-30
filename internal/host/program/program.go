@@ -1,0 +1,249 @@
+// Package program runs the program of a command step on this machine, in the folder of its item or in a new empty folder, or as one job on the host of its project.
+package program
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+)
+
+var (
+	// ErrEmptyCommand is the error of a request with no program to run.
+	ErrEmptyCommand = errors.New("the command step has no program to run")
+	// ErrNoHost is the error of a request that names a host in a project with no host block.
+	ErrNoHost = errors.New("the step names a host, and the project has no host block")
+	// ErrHostJob is the error of a host job that ended in a state other than succeeded or failed.
+	ErrHostJob = errors.New("the host job did not succeed")
+)
+
+// Request is one program that a command step or a gate step runs. Host is empty for the item folder.
+type Request struct {
+	Project string
+	Item    string
+	Run     []string
+	Host    string
+	// BuildHost is the build host that the run recorded in host_up. The gate and a request with Host run there. Empty means the default of the project.
+	BuildHost string
+	Timeout   time.Duration
+	// Gate is true for the program of a gate step with run. A gate on this machine runs under the sandbox of its project.
+	Gate bool
+	// MaxNewProcesses is the number of tasks that the tree of the command may hold besides the command. It is zero for a request that sets no cap.
+	MaxNewProcesses int
+	// SlotClass names the slot class of a request with Host. SlotCount is the count of that class on the host.
+	SlotClass string
+	SlotCount int
+	// Stdin is the text that the program reads. It is empty when the request sets none.
+	Stdin string
+	// Env is the whole environment of the program as NAME=value pairs. It is nil for a request that keeps the environment of the process.
+	Env []string
+	// TreeStart is the commit that the worktree of a round item was made at. A worktree that someone removed is made again there. It is empty for any other item.
+	TreeStart string
+	// Sandbox is the sandbox keyword of a command step. A program on this machine with a Sandbox runs under the enforcer of its project, with the network list of the Sandbox. It is nil for a step with no sandbox.
+	Sandbox *model.Sandbox
+	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
+	EmptyFolder bool
+}
+
+// Output is what a program printed and its exit code. A non-zero RC is data, not an error.
+type Output struct {
+	Stdout string
+	Stderr string
+	RC     int
+}
+
+// Trees finds the tree of an item, and makes the tree of a round item again at its start commit when it is gone.
+type Trees interface {
+	Path(ctx context.Context, project, item string) (string, error)
+	Ensure(ctx context.Context, project, item, start, base string) (string, error)
+}
+
+// SandboxRun is one run of a program under the sandbox of a project: it returns what the program printed and its exit code.
+type SandboxRun func(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int)
+
+// Box is the two runs of a sandbox. RunOwn is for a folder that beehest made for the command alone.
+type Box struct {
+	Run    SandboxRun
+	RunOwn SandboxRun
+}
+
+// Sandbox is what a command step needs of the sandbox of its project.
+type Sandbox struct {
+	// Applies says whether a gate of the project runs under the sandbox on this machine.
+	Applies func(project string, program bool) bool
+	// Asked returns the box for a command step whose keyword is box. A nil box is a gate, which keeps the lists of the project.
+	Asked func(project string, box *model.Sandbox) Box
+}
+
+// Programs runs the programs of command steps. A step with no host runs in the worktree of the item, or in a new empty folder that beehest removes afterwards when the item has none.
+// A step with a host runs as one job on the host of the project. A host job that succeeds has no output to read. A host job that fails has the end of its log as stdout, and its code is 1.
+type Programs struct {
+	Trees Trees
+	// Local runs a program of a project with the environment of the process. The gate uses it.
+	Local func(project, binary, dir string, timeout time.Duration) proc.Runner
+	// Exec runs the program of a command step. Its spec holds the whole environment of the program (Only) and its stdin.
+	Exec func(spec proc.ExecRunner) proc.Runner
+	// Hosts builds the host of a cluster of the project. An empty cluster is the build host of the project.
+	Hosts func(project, cluster string) (host.Host, error)
+	// Declared resolves the cluster a run chose to a cluster the project declares: an empty choice gives the build host, an undeclared one is refused.
+	// A nil Declared passes the choice through.
+	Declared func(project, cluster string) (string, error)
+	// Sandbox runs a gate under the sandbox of its project.
+	Sandbox Sandbox
+	// Disk is the disk floor that a program on this machine meets before it starts. A program on a host meets the floor of the host. A nil Disk is no floor.
+	Disk func(ctx context.Context, project string) error
+}
+
+// CheckDisk refuses a start on this machine when the disk is under the floor of the project. It checks nothing when p has no Disk.
+func (p Programs) CheckDisk(ctx context.Context, project string) error {
+	if p.Disk == nil {
+		return nil
+	}
+
+	return p.Disk(ctx, project)
+}
+
+// Git runs git of the project with args in dir for at most timeout and returns what it printed, without the space at both ends.
+// When git fails, the error starts with failure and ends with what git printed on stderr.
+func (p Programs) Git(ctx context.Context, project, dir string, timeout time.Duration, failure string, args ...string) (string, error) {
+	out := p.Local(project, "git", dir, timeout).Run(ctx, args)
+	if out.ExitCode != 0 {
+		return "", fmt.Errorf("%s in %s: %s", failure, dir, strings.TrimSpace(out.Stderr))
+	}
+
+	return strings.TrimSpace(out.Stdout), nil
+}
+
+// Resolve gives the declared cluster for the choice of a run. Without a Declared function the choice stands as it is.
+func (p Programs) Resolve(project, cluster string) (string, error) {
+	if p.Declared == nil {
+		return cluster, nil
+	}
+
+	return p.Declared(project, cluster)
+}
+
+// Run runs the program of the request and returns what it printed and its exit code.
+func (p Programs) Run(ctx context.Context, request Request) (Output, error) {
+	if len(request.Run) == 0 {
+		return Output{}, ErrEmptyCommand
+	}
+
+	if request.Host != "" {
+		return p.onHost(ctx, request)
+	}
+
+	dir, err := p.folder(ctx, request)
+	if err != nil {
+		return Output{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
+	}
+
+	if request.Sandbox != nil || (request.Gate && p.Sandbox.Applies(request.Project, true)) {
+		return p.sandboxed(ctx, request, dir)
+	}
+
+	return p.inFolder(ctx, request, dir)
+}
+
+// folder returns the worktree of the item of the request, or "" for a request that asks for an empty folder. A request with a tree start is of a round item, whose worktree someone may have removed:
+// it is made again at that commit. Any other item may have no worktree. The folder is found only when the disk of this machine holds the floor of the project.
+func (p Programs) folder(ctx context.Context, request Request) (string, error) {
+	if request.EmptyFolder {
+		return "", nil
+	}
+
+	if err := p.CheckDisk(ctx, request.Project); err != nil {
+		return "", err
+	}
+
+	if request.TreeStart != "" {
+		return p.Trees.Ensure(ctx, request.Project, request.Item, request.TreeStart, "")
+	}
+
+	return p.Trees.Path(ctx, request.Project, request.Item)
+}
+
+// sandboxed runs the program of a gate, or of a command call with the sandbox keyword, under the sandbox of its project. A command call with the keyword
+// reaches the domains of its own network list in place of gate_network. Stdin and the process cap of the request do not apply to a sandboxed program.
+// The output is the plan, then what the program printed, with stdout and stderr in one stream.
+func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (Output, error) {
+	own := dir == ""
+
+	dir, cleanup, err := commandFolder(dir, request.Item)
+	if err != nil {
+		return Output{}, err
+	}
+
+	defer cleanup()
+
+	box := p.Sandbox.Asked(request.Project, request.Sandbox)
+
+	run := box.Run
+	if own {
+		run = box.RunOwn
+	}
+
+	out, code := run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout)
+
+	return Output{Stdout: out, RC: code}, nil
+}
+
+// inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.
+func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Output, error) {
+	dir, cleanup, err := commandFolder(dir, request.Item)
+	if err != nil {
+		return Output{}, err
+	}
+
+	defer cleanup()
+
+	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses}
+	result := p.Exec(spec).Run(ctx, request.Run[1:])
+
+	if result.SetupErr != nil {
+		return Output{}, result.SetupErr
+	}
+
+	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode}, nil
+}
+
+// showsForkFailure reports whether text holds a sign of a failed process start. The texts are the system error for EAGAIN ("Resource temporarily unavailable"), the message of dash ("Cannot fork") and the message of bash ("fork: retry:").
+// A program can print the same words by itself, so the note says only that a start failed under a cap, and it is added only to a failed command.
+func showsForkFailure(text string) bool {
+	return strings.Contains(text, "Resource temporarily unavailable") || strings.Contains(text, "Cannot fork") || strings.Contains(text, "fork: retry:")
+}
+
+// capNote is the line that ends the output of a failed command when the output shows a failed process start under a process cap, so the record names the cap.
+// It is empty for a command with no cap, with exit code 0, or whose failure shows no fork failure text in its output.
+func capNote(limit int, result model.CommandResult) string {
+	if limit == 0 || result.ExitCode == 0 {
+		return ""
+	}
+
+	if !showsForkFailure(result.Stdout + "\n" + result.Stderr) {
+		return ""
+	}
+
+	return fmt.Sprintf("\nbeehest: a process start failed. The command ran with max_new_processes = %d: %s.\n", limit, fmt.Sprintf(proc.CapMeaning, limit))
+}
+
+// commandFolder returns dir, or a new empty folder when dir is empty because the item has no worktree. The program then never touches the folder where beehest started.
+// The returned function removes a new folder, and does nothing for dir.
+func commandFolder(dir, item string) (string, func(), error) {
+	if dir != "" {
+		return dir, func() {}, nil
+	}
+
+	scratch, err := os.MkdirTemp("", "beehest-command-")
+	if err != nil {
+		return "", nil, fmt.Errorf("make an empty folder for the command of item %s: %w", item, err)
+	}
+
+	return scratch, func() { _ = os.RemoveAll(scratch) }, nil
+}

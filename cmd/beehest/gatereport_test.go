@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -29,7 +30,7 @@ func reportGate(t *testing.T, pattern string, write func(dir string)) (gate.Gate
 	tree := func(context.Context, string) (gate.State, error) {
 		return gate.State{Head: "h", Tree: "t", Clean: true}, nil
 	}
-	shell := projectGate{projects: box.projects, programs: programs{sandbox: box}}.shellFor("p")
+	shell := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{}}.shellFor("p")
 
 	return gate.New(shell, tree, nil), found.Project, fake
 }

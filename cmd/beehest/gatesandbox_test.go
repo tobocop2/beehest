@@ -8,6 +8,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -57,7 +58,7 @@ func TestProjectGate_ASandboxOffGateStillRuns(t *testing.T) {
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: sandboxedProject(model.SandboxOff, config.LocalHost),
-		programs: programs{trees: treeAt(t.TempDir()), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt(t.TempDir()), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})

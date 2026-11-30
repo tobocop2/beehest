@@ -8,16 +8,17 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
 func keyedGate(hosted *fakeHost) projectGate {
 	return projectGate{
 		projects: clusterProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return hosted, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return hosted, nil },
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -49,7 +50,7 @@ func TestPrograms_AHostProgramGivesTheJobTheKeyOfTheStep(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
 
 	_, err := runs.Run(host.WithJobKey(t.Context(), "run-1:6"), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"true"}})
 
@@ -61,7 +62,7 @@ func TestPrograms_AHostProgramOutsideAStepHasNoKey(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
-	runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+	runs := program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"true"}})
 

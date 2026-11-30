@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -32,7 +33,9 @@ const headAndTree = 2
 // projectGate gives the gate step of the workflow to internal/gate, with the worktree of the item, the host of the project and the clone URL of its forge.
 type projectGate struct {
 	projects map[string]config.Project
-	programs programs
+	programs program.Programs
+	// sandbox runs a gate under the sandbox of its project.
+	sandbox gateSandbox
 	forge    func(model.Project) (forge.Forge, error)
 	// timeout is the time that a local gate command may run. Zero means gateTimeout.
 	timeout time.Duration
@@ -112,7 +115,7 @@ func (g projectGate) anchor(ctx context.Context, project model.Project, dir, bra
 // hold makes sure that the clone of dir holds the commit sha. When the commit is missing, it fetches that commit by its id from the remote that gave it, once.
 func (g projectGate) hold(ctx context.Context, project, dir, remote, sha string) error {
 	has := func() error {
-		_, err := g.programs.git(ctx, project, dir, gateTimeout, "git cat-file", "cat-file", "-e", sha+"^{commit}")
+		_, err := g.programs.Git(ctx, project, dir, gateTimeout, "git cat-file", "cat-file", "-e", sha+"^{commit}")
 
 		return err
 	}
@@ -189,7 +192,7 @@ func (g projectGate) Submit(ctx context.Context, project, item, cluster, base, p
 }
 
 func (g projectGate) gate(project string) gate.Gate {
-	hosts := func(chosen model.Project) (gate.Remote, error) { return g.programs.hosts(project, chosen.BuildHost) }
+	hosts := func(chosen model.Project) (gate.Remote, error) { return g.programs.Hosts(project, chosen.BuildHost) }
 
 	return gate.New(g.shellFor(project), g.treeOf(project), hosts).WithProgramShell(g.programShellFor(project)).WithTools(g.tools)
 }
@@ -202,15 +205,15 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return g.toolsErr.Error() + "\n", 1
 		}
 
-		if !g.programs.sandbox.applies(project, false) {
+		if !g.sandbox.applies(project, false) {
 			return g.shell(ctx, project, root, command)
 		}
 
-		if err := g.programs.disk.check(ctx, project); err != nil {
+		if err := g.programs.CheckDisk(ctx, project); err != nil {
 			return err.Error() + "\n", 1
 		}
 
-		return g.programs.sandbox.runJob(ctx, project, from, root, []string{"sh", "-c", command}, cmp.Or(g.timeout, gateTimeout))
+		return g.sandbox.runJob(ctx, project, from, root, []string{"sh", "-c", command}, cmp.Or(g.timeout, gateTimeout))
 	}
 }
 
@@ -218,12 +221,12 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 // A sandboxed gate starts only when the disk holds the floor of the project (see localDisk), before the sandbox copies the tree.
 func (g projectGate) shellFor(project string) func(context.Context, string, string) (string, int) {
 	return func(ctx context.Context, dir, command string) (string, int) {
-		if g.programs.sandbox.applies(project, false) {
-			if err := g.programs.disk.check(ctx, project); err != nil {
+		if g.sandbox.applies(project, false) {
+			if err := g.programs.CheckDisk(ctx, project); err != nil {
 				return err.Error() + "\n", 1
 			}
 
-			return g.programs.sandbox.runGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
+			return g.sandbox.runGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
 		}
 
 		return g.shell(ctx, project, dir, command)
@@ -283,7 +286,7 @@ func (g projectGate) request(ctx context.Context, project, item, cluster string)
 		return gate.Request{}, err
 	}
 
-	dir, err := g.programs.trees.Path(ctx, project, item)
+	dir, err := g.programs.Trees.Path(ctx, project, item)
 	if err != nil {
 		return gate.Request{}, fmt.Errorf("find the folder of item %s: %w", item, err)
 	}
@@ -356,11 +359,11 @@ func (g projectGate) cloneURL(project config.Project) (string, error) {
 // shell runs the gate command of the project in dir on this machine and returns its output and exit code. The time limit ends it, and the code is then
 // gate.ExitTimedOut.
 func (g projectGate) shell(ctx context.Context, project, dir, command string) (string, int) {
-	if err := g.programs.disk.check(ctx, project); err != nil {
+	if err := g.programs.CheckDisk(ctx, project); err != nil {
 		return err.Error() + "\n", 1
 	}
 
-	result := g.programs.local(project, "sh", dir, cmp.Or(g.timeout, gateTimeout)).Run(ctx, []string{"-c", command})
+	result := g.programs.Local(project, "sh", dir, cmp.Or(g.timeout, gateTimeout)).Run(ctx, []string{"-c", command})
 
 	if result.TimedOut {
 		return result.Stdout + result.Stderr, gate.ExitTimedOut
@@ -371,7 +374,7 @@ func (g projectGate) shell(ctx context.Context, project, dir, command string) (s
 
 // State reads the worktree of the item with the reader of the project gate: the folder, the head, the tree of the head and whether it is clean.
 func (g projectGate) State(ctx context.Context, project, item string) (string, gate.State, error) {
-	dir, err := g.programs.trees.Path(ctx, project, item)
+	dir, err := g.programs.Trees.Path(ctx, project, item)
 	if err != nil {
 		return "", gate.State{}, fmt.Errorf("find the folder of item %s: %w", item, err)
 	}
@@ -393,7 +396,7 @@ func (g projectGate) treeOf(project string) func(context.Context, string) (gate.
 // tree reads the head of the worktree in dir of the project, the tree of that head and whether it has no uncommitted change.
 func (g projectGate) tree(ctx context.Context, project, dir string) (gate.State, error) {
 	// One call reads both, so the tree always belongs to the head.
-	ids, err := g.programs.git(ctx, project, dir, gateTimeout, "git rev-parse", "rev-parse", "HEAD", "HEAD^{tree}")
+	ids, err := g.programs.Git(ctx, project, dir, gateTimeout, "git rev-parse", "rev-parse", "HEAD", "HEAD^{tree}")
 	if err != nil {
 		return gate.State{}, err
 	}
@@ -405,7 +408,7 @@ func (g projectGate) tree(ctx context.Context, project, dir string) (gate.State,
 
 	head, tree := lines[0], lines[1]
 
-	changes, err := g.programs.git(ctx, project, dir, gateTimeout, "git status", "status", "--porcelain")
+	changes, err := g.programs.Git(ctx, project, dir, gateTimeout, "git status", "status", "--porcelain")
 	if err != nil {
 		return gate.State{}, err
 	}
