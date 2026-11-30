@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
@@ -49,4 +50,16 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
 	}
+}
+
+func TestTheLocalRunnerOfTheWiringPinsGitOfAProjectWithARepositoryToItsClones(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{Projects: repositoryProject()}
+	trees := newWorktrees(cfg.Projects, flow.Options{StateDir: t.TempDir()}, nil, nil)
+	local := program.New(cfg, wiringOf(cfg, trees, sandboxFor(t, &fakeEnforcer{}, nil), newAdapters(nil, nil, nil))).Local
+
+	got := local("p", "git", t.TempDir(), 0).Run(t.Context(), []string{"status"})
+
+	require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "a folder that is no clone of the project is refused")
 }
