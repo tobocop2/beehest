@@ -31,6 +31,9 @@ func vouched() map[string]bool {
 		"a name that the owner sets, or that the project holds": {
 			"name", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "required()",
 		},
+		"the fixed words of the rules that a base lacks": {
+			"protection.Missing(false)",
+		},
 		"a link, a reference or a number that the forge shapes": {
 			"thread.Locator()", "alert.String()", "ref", "kid", "number", "blocking",
 		},
@@ -56,7 +59,7 @@ func vouched() map[string]bool {
 // sealed are the helpers whose result holds fixed words, numbers and ids only. The test does not read their bodies.
 func sealed(name string) bool {
 	switch name {
-	case "len", "min", "notGreen", "listed", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "approvedCommits", "missingOf", "owner":
+	case "len", "min", "notGreen", "listed", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "approvedCommits", "owner":
 		return true
 	}
 

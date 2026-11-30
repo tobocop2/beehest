@@ -756,7 +756,7 @@ func TestCheckStatuses_AcceptsRightAnswersAndFailsWrongOnes(t *testing.T) {
 
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{wrong: true})
-	assert.Contains(t, r.failures, "protection: got {false []}, want {true [beehest/gate beehest/review]}")
+	assert.Contains(t, r.failures, "protection: got {false [] 0 false false}, want {true [beehest/gate beehest/review] 2 true true}")
 
 	r = &recorder{}
 	forgetest.CheckStatuses(r, memStatuses{down: true})
