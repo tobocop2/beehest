@@ -881,12 +881,12 @@ func absentStepOf(info *types.Info, named *types.Named, lit *ast.CompositeLit) (
 	return "", false
 }
 
-// dryWalk is a workflow body that reaches one absent-collaborator error, and the step row that the body must record. A body that becomes a no-op records no row.
-type dryWalk struct{ body, row string }
+// dryBody is a workflow body that reaches one absent-collaborator error, and the step row that the body must record. A body that becomes a no-op records no row.
+type dryBody struct{ body, row string }
 
 // dryWalked maps the step of each absent-collaborator error to a body that reaches it. A dry run must walk each body to the end.
 // A new absent-collaborator error has no row here, so the test below fails until the dry run serves it or dryUnserved says why it does not.
-var dryWalked = map[string]dryWalk{
+var dryWalked = map[string]dryBody{
 	"merge the pull requests":                     {`merge(members = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "merge:b"},
 	"merge a batch of pull requests":              {`hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "b")`, "hand_off:b"},
 	"prove a landing":                             {`landing_proof(base = "main", start = struct(commit = "c", tree = "t"), end = struct(commit = "c", tree = "t"), landed = [], name = "p")`, "landing_proof:p"},
