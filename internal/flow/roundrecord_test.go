@@ -83,6 +83,14 @@ func (f *pullForge) CreatePR(context.Context, model.NewPull) (int, error) {
 
 func (f *pullForge) SetBody(context.Context, int, string) error { return nil }
 
+// BranchRef says the round branch is on the remote.
+func (f *pullForge) BranchRef(context.Context, string) (string, bool, error) {
+	return "tip", true, nil
+}
+
+// CommitsAhead says the round branch holds a commit that the trunk lacks, so the integration opens its pull request.
+func (f *pullForge) CommitsAhead(context.Context, string, string) (int, error) { return 1, nil }
+
 func (f *pullForge) merge(pr int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
