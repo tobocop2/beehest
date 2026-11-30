@@ -12,24 +12,13 @@ import (
 // Review posts a review on the pull request pr of the project, or on the pull request of the item when pr is 0, once for each key.
 // The check of the ability comes first, before any read. The review is posted only if the pull request is open and its head is req.Head, and it is attached to that commit.
 func (p pulls) Review(ctx context.Context, project, item string, pr int, req flow.ReviewRequest) (int, error) {
-	built, err := p.forgeOf(project)
+	built, reviewer, err := p.reviewSide(ctx, project)
 	if err != nil {
 		return 0, err
 	}
 
-	reviewer, err := sideOf[forge.Reviewer](ctx, built.Forge, forge.AbilityReviews)
+	number, err := p.reviewNumber(ctx, built, item, pr, req.Head)
 	if err != nil {
-		return 0, err
-	}
-
-	number := pr
-	if number == 0 {
-		if _, number, err = p.find(ctx, project, item); err != nil {
-			return 0, err
-		}
-	}
-
-	if err = headStill(ctx, built, number, req.Head); err != nil {
 		return 0, err
 	}
 
@@ -39,6 +28,31 @@ func (p pulls) Review(ctx context.Context, project, item string, pr int, req flo
 	}{built.Forge, reviewer}
 
 	return number, forge.PostReviewOnce(ctx, target, number, req.Key, model.NewReview{SHA: req.Head, Event: req.Event, Body: req.Text})
+}
+
+// reviewSide returns the forge of the project and its side that posts reviews. The check of the ability is the first call, before any read.
+func (p pulls) reviewSide(ctx context.Context, project string) (opened, forge.Reviewer, error) {
+	built, err := p.forgeOf(project)
+	if err != nil {
+		return opened{}, nil, err
+	}
+
+	reviewer, err := sideOf[forge.Reviewer](ctx, built.Forge, forge.AbilityReviews)
+
+	return built, reviewer, err
+}
+
+// reviewNumber returns pr, or the number of the pull request of the item when pr is 0. It returns an error unless that pull request is open at head.
+func (p pulls) reviewNumber(ctx context.Context, built opened, item string, pr int, head string) (int, error) {
+	number := pr
+	if number == 0 {
+		var err error
+		if _, number, err = p.numberOf(ctx, built, item); err != nil {
+			return 0, err
+		}
+	}
+
+	return number, headStill(ctx, built, number, head)
 }
 
 // headStill returns nil when the pull request is open and its head is head. A pull request that moved is an error that matches forge.ErrHeadMoved.

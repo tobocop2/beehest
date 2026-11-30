@@ -344,12 +344,12 @@ func TestPRReview_ABadCallIsRefusedBeforeAnyPost(t *testing.T) {
 
 		args[tc.key] = tc.value
 
-		call := "pr_review(name = \"r\""
+		parts := []string{`name = "r"`}
 		for k, v := range args {
-			call += ", " + k + " = " + v
+			parts = append(parts, k+" = "+v)
 		}
 
-		_, err := walkBody(t, h, call+")\n")
+		_, err := walkBody(t, h, "pr_review("+strings.Join(parts, ", ")+")\n")
 
 		require.Error(t, err, name)
 		assert.Contains(t, err.Error(), tc.want, name)

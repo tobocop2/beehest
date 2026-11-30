@@ -47,10 +47,13 @@ type stepWrite struct {
 	written func(h *harness, w *fakeWriter) []string
 }
 
+// reviewWriteCall is a pr_review call that the step write tests make.
+const reviewWriteCall = `pr_review(head = "` + reviewHead + `", event = "comment", text = "hello", key = "k", name = "r")`
+
 func stepWrites() []stepWrite {
 	return []stepWrite{
 		{"pr_comment", `pr_comment(text = "hello", key = "k", name = "c")`, func(h *harness, _ *fakeWriter) []string { return h.forge.notes }},
-		{"pr_review", `pr_review(head = "`+reviewHead+`", event = "comment", text = "hello", key = "k", name = "r")`, func(h *harness, _ *fakeWriter) []string { return h.forge.reviewed }},
+		{"pr_review", reviewWriteCall, func(h *harness, _ *fakeWriter) []string { return h.forge.reviewed }},
 		{"pr_open", `pr_open(title = "t", base = "main", name = "o")`, func(h *harness, _ *fakeWriter) []string { return h.forge.opened }},
 		{"item_create", `item_create(title = "t", key = "k", name = "i")`, func(_ *harness, w *fakeWriter) []string { return w.created }},
 		{"item_status", `item_status(id = "n-1", status = "closed", name = "s")`, func(_ *harness, w *fakeWriter) []string { return w.statuses }},

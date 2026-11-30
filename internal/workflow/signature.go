@@ -511,7 +511,8 @@ func itemSignatures() map[string][]Param {
 // reviewParams are the parameters of pr_review: the head that the workflow read, the event of the review and the text, as for pr_comment.
 func reviewParams() []Param {
 	return []Param{
-		fullCommit("head"), {Name: "event", Kind: KindText, Required: true, Values: ReviewEventWords()},
+		fullCommit("head"),
+		{Name: "event", Kind: KindText, Required: true, Values: ReviewEventWords()},
 		filled("text"), filled("key"), opt("pr", KindInt), one(failureKeyword, FailureModes()), forbidText(), opt(nameKeyword, KindText),
 	}
 }
