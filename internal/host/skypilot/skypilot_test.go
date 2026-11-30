@@ -257,7 +257,7 @@ func TestTeardown_BanksOnTheHeadNodeThenDeletesTheCluster(t *testing.T) {
 
 	require.NoError(t, h.Teardown(t.Context()))
 	assert.True(t, run.ssh.Called("lane-host", "git", "-C", "/home/lane/repo", "worktree", "list", "--porcelain"), "git runs on the head node")
-	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json"}}, run.sky.Calls, "the delete is followed by a read of the status")
+	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json", "lane-host"}}, run.sky.Calls, "the delete is followed by a read of the status that names the cluster")
 }
 
 func TestTeardown_KeepsTheClusterWhileTheHeadNodeHoldsUnbankedWork(t *testing.T) {
@@ -338,6 +338,11 @@ func TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost(t *testing.T)
 
 			return err
 		},
+		"LostProof": func(h *Host) error {
+			_, err := h.LostProof(context.Background(), "1")
+
+			return err
+		},
 	}
 
 	for name, read := range reads {
@@ -345,8 +350,10 @@ func TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost(t *testing.T)
 			t.Parallel()
 
 			errRead := errors.New("the queue could not be read")
-			h, queue, _, _ := newHost(t, hostConfig(nil))
+			h, queue, sky, _ := newHost(t, hostConfig(nil))
 			queue.readErr = errRead
+
+			sky.Plan(upList, "status")
 
 			require.ErrorIs(t, read(h), errRead)
 		})
