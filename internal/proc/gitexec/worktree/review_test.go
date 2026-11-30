@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -179,11 +180,15 @@ func TestReviews_CheckoutOfARepositoryWithNoCommitStopsTheStepAndLeavesNothing(t
 }
 
 func TestReviews_CheckoutThatCannotTakeTheWriteBitDiscardsTheCopyAndStopsTheStep(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	if os.Getuid() == 0 {
+		t.Skip("root ignores file modes")
+	}
+
 	repo := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(repo, ".git"), 0o700))
-	// The fake git makes a plain file where the worktree belongs, so the change of its mode fails.
+	// The fake git makes the folder of the worktree and names a record, so the record is read. It then takes every right from the folder, so the change of its mode fails.
 	gitDir := filepath.Join(t.TempDir(), "g")
-	fakeGit(t, "#!/bin/sh\ncase \"$*\" in\n*\"worktree add\"*) for a; do w2=$w1; w1=$a; done; : > \"$w2\";;\n*rev-parse*) echo '"+gitDir+"'; echo '"+gitDir+"';;\nesac\nexit 0\n")
+	fakeGit(t, "#!/bin/sh\ncase \"$*\" in\n*\"worktree add\"*) for a; do w2=$w1; w1=$a; done; mkdir -p \"$w2\";;\n*rev-parse*) chmod 000 \"$PWD\"; echo '"+gitDir+"'; echo '"+gitDir+"';;\nesac\nexit 0\n")
 
 	root := filepath.Join(t.TempDir(), "checkouts")
 	request := Review{Project: "p", Item: "i", NoEdits: true}
@@ -191,6 +196,7 @@ func TestReviews_CheckoutThatCannotTakeTheWriteBitDiscardsTheCopyAndStopsTheStep
 	_, done, err := reviewsIn(root, plainSource()).Checkout(t.Context(), request, repo)
 
 	require.ErrorContains(t, err, "make the checkout of the review")
+	require.ErrorIs(t, err, fs.ErrPermission, "the step stops at the change of the mode, after the record was read")
 	assert.Nil(t, done)
 	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"), "a copy that fails leaves nothing in the folder of the step")
 }
