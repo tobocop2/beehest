@@ -551,11 +551,11 @@ func TestDryDeps_EveryCollaboratorIsADryOne(t *testing.T) {
 	}
 
 	assert.Empty(t, deps.Kept)
-	assert.Nil(t, deps.Merge)
-	assert.Nil(t, deps.Batch)
-	assert.Nil(t, deps.Queue)
 	assert.Nil(t, deps.Poll)
-	assert.Nil(t, deps.Hosts)
+
+	for name, held := range map[string]any{"Merge": deps.Merge, "Batch": deps.Batch, "Queue": deps.Queue, "Hosts": deps.Hosts} {
+		assert.Contains(t, fmt.Sprintf("%T", held), "flow.dry", name)
+	}
 }
 
 func TestDryLine_ShowsTheErrorOrTheResultOnOneLine(t *testing.T) {
@@ -728,43 +728,47 @@ func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
 	}
 }
 
-func TestDryRun_ARoundRunsWithNoEnvironmentVariables(t *testing.T) {
+func TestDryRun_ARoundRunsWithNoEnvironmentVariablesToTheEndOverTheEmptyDryQueue(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
 
-	// The round reads every setting from the project vars, so the run has no environment at all. The dry queue is empty, so the read of the queue passes and the run goes on past it.
-	_ = DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound)
+	// The round reads every setting from the project vars, so the run has no environment at all.
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound), out.String())
 
 	assert.Contains(t, out.String(), "host_up:round-host#1")
-	assert.Contains(t, out.String(), "item_list:")
-	assert.NotContains(t, out.String(), "not run in a dry run: read the open items of the project")
+	assert.Contains(t, out.String(), "agent:queue-audit-1#1")
+	assert.Contains(t, out.String(), "integration_pull:round-integration#1")
+	assert.Contains(t, out.String(), "host_teardown:round-teardown#1")
+	assert.NotContains(t, out.String(), "not run in a dry run")
 	assert.NotContains(t, out.String(), "FAILED")
 	assert.NotContains(t, out.String(), "env:")
 }
 
-func TestDryRun_TheSwarmExampleFilesItsBacklogAndChecksTheStopFileThenReadsTheOpenWork(t *testing.T) {
+func TestDryRun_TheSwarmExampleFilesItsBacklogAndChecksTheStopFileThenReadsTheEmptyOpenWorkToTheEnd(t *testing.T) {
 	t.Parallel()
 
 	env := map[string]string{"SWARM": "s1", "REPO": "o/r", "BASE": "integration", "OWNER_LOGIN": "owner", "OWNER_EMAIL": "owner@example.com"}
 
 	var out bytes.Buffer
 
-	_ = DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out)
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "swarm", "workflow.star"), "12", env, &out), out.String())
 
-	assert.Contains(t, out.String(), "item_create:create-1")
-	assert.Contains(t, out.String(), "command:stop-0")
-	assert.NotContains(t, out.String(), "not run in a dry run: read the open items of the project")
+	for _, step := range []string{"item_create:create-1#1", "command:stop-0#1", "item_list:q-0-items#1", "pr_list:q-0-pulls#1", "run_read:q-0-runs#1", "item_comment:report#1"} {
+		assert.Contains(t, out.String(), step)
+	}
 }
 
-func TestDryRun_TheQueueExampleReadsTheOpenWorkOverTheEmptyDryQueue(t *testing.T) {
+func TestDryRun_TheQueueExampleReadsTheOpenWorkOverTheEmptyDryQueueToTheEnd(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
 
-	_ = DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out)
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out), out.String())
 
-	assert.NotContains(t, out.String(), "not run in a dry run: read the open items of the project")
+	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "run_read:q-0-runs#1"} {
+		assert.Contains(t, out.String(), step)
+	}
 }
 
 // absentSteps reads the source files of the package and returns the step text of every absent-collaborator error that the engine can return.
