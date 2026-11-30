@@ -35,7 +35,7 @@ const (
 func loosen(t *testing.T, home string) {
 	t.Helper()
 
-	require.NoError(t, os.Chmod(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644)) //nolint:gosec // the test makes a loose file, which the loader refuses
+	require.NoError(t, chmodAt(filepath.Join(home, ".config", "beehest", "credentials", "writer.token"), 0o644)) //nolint:gosec // the test makes a loose file, which the loader refuses
 }
 
 // writerHome makes a home folder with the writer token file and returns the options of an engine that runs with it and the config of a project that names the file.
@@ -69,13 +69,13 @@ func TestWritersStart_ReadsTheWriterTokenOnceAndMakesAnEmptyGhConfigFolder(t *te
 	assert.Equal(t, filepath.Join(opts.StateDir, "roles", "p", "gh"), role.configDir)
 	assert.NoDirExists(t, filepath.Join(opts.StateDir, "roles", "q"))
 
-	entries, err := os.ReadDir(role.configDir)
+	entries, err := readDirAt(role.configDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 
 	require.NoError(t, writeFileAt(filepath.Join(role.configDir, "hosts.yml"), []byte("x"), 0o600))
 	require.NoError(t, roles.start(t.Context(), cfg, opts))
-	entries, err = os.ReadDir(role.configDir)
+	entries, err = readDirAt(role.configDir)
 	require.NoError(t, err)
 	assert.Empty(t, entries, "a new start empties the folder that a call filled")
 }
@@ -218,7 +218,7 @@ func pushAsTheWriter(t *testing.T, rig pushRig) {
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
+	got, err := readFileAt(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
 	assert.Equal(t, "/dev/null|unset|unset|unset|"+writerToken, strings.TrimSpace(string(got)))
 	assert.Equal(t, rig.head, rig.remoteHead(t))
@@ -371,7 +371,7 @@ func TestPushLocal_RunsGitInTheNamedRepositoryWithTheFileTransportOnlyAndNoPromp
 	dir := t.TempDir()
 	pushLocal(dir).Run(t.Context(), []string{"fetch"})
 
-	got, err := os.ReadFile(log) //nolint:gosec // a file of this test
+	got, err := readFileAt(log) //nolint:gosec // a file of this test
 	require.NoError(t, err)
 	assert.Equal(t, "dir="+dir+" prompt=0 allow=file", strings.TrimSpace(string(got)))
 }
@@ -574,7 +574,7 @@ func TestPulls_PushOfAProjectWithNoCredentialsKeepsNoTokenOfTheEnvironmentOfTheO
 
 	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
-	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
+	got, err := readFileAt(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
 	assert.Equal(t, "unset", strings.TrimSpace(string(got)), "a hook of the remote sees no token of the process")
 }

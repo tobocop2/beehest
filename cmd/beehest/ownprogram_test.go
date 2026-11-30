@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -450,7 +449,7 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 	_, err = own.run(t.Context(), "own-dirty")
 	require.ErrorIs(t, err, gate.ErrTreeChanged)
 
-	require.NoError(t, os.RemoveAll(filepath.Join(own.trees.root, "p")))
+	require.NoError(t, removeAllAt(filepath.Join(own.trees.root, "p")))
 	require.NoError(t, writeFileAt(filepath.Join(own.trees.root, "p"), []byte("a file, not a folder"), 0o600))
 
 	_, err = own.trees.detach(t.Context(), own.project, "own-blocked", repo.head)

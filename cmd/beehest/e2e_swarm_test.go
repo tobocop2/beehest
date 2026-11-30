@@ -101,7 +101,7 @@ func (f swarmForgeAt) path(name string) string { return filepath.Join(f.dir, nam
 
 // base is the branch that every pull request targets: the first line of the file base in the forge folder, or main when the script made none.
 func (f swarmForgeAt) base() string {
-	text, err := os.ReadFile(f.path("base"))
+	text, err := readFileAt(f.path("base"))
 	if err != nil || strings.TrimSpace(string(text)) == "" {
 		return "main"
 	}
@@ -111,7 +111,7 @@ func (f swarmForgeAt) base() string {
 
 // opensOnCreate is true when the script made the file open-on-create in the forge folder. A pushed branch is then no pull request until a CreatePR call names it.
 func (f swarmForgeAt) opensOnCreate() bool {
-	_, err := os.Stat(f.path("open-on-create"))
+	_, err := statAt(f.path("open-on-create"))
 
 	return err == nil
 }
@@ -127,7 +127,7 @@ func (f swarmForgeAt) branches(ctx context.Context) ([]string, error) {
 
 // branchesLocked is branches for a caller that holds swarmLock.
 func (f swarmForgeAt) branchesLocked(ctx context.Context) ([]string, error) {
-	text, err := os.ReadFile(f.path("prs"))
+	text, err := readFileAt(f.path("prs"))
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (f swarmForgeAt) writeBranches(known []string) error {
 }
 
 func (f swarmForgeAt) mergedAt(pr int) (string, bool) {
-	text, err := os.ReadFile(f.path("merged-" + strconv.Itoa(pr)))
+	text, err := readFileAt(f.path("merged-" + strconv.Itoa(pr)))
 
 	return strings.TrimSpace(string(text)), err == nil
 }
@@ -346,7 +346,7 @@ func (f swarmForgeAt) Comments(_ context.Context, pr int) ([]model.Comment, erro
 	rows := make([]model.Comment, 0, len(names))
 
 	for _, name := range names {
-		text, err := os.ReadFile(name) //nolint:gosec // G304: a test reads a file of the folder of its own script
+		text, err := readFileAt(name) //nolint:gosec // G304: a test reads a file of the folder of its own script
 		if err != nil {
 			return nil, err
 		}
@@ -408,7 +408,7 @@ func (f swarmForgeAt) BranchRef(ctx context.Context, branch string) (string, boo
 	tip, err := f.git(ctx, "rev-parse", "refs/heads/"+branch)
 
 	// If the file force-pushed exists in the forge folder, each branch except main reads as pushed again after the fold.
-	if _, statErr := os.Stat(f.path("force-pushed")); statErr == nil && branch != "main" {
+	if _, statErr := statAt(f.path("force-pushed")); statErr == nil && branch != "main" {
 		return strings.Repeat("f", len(tip)), true, nil
 	}
 
@@ -482,12 +482,12 @@ func (f swarmForgeAt) MergePR(ctx context.Context, pr int, sha string) error {
 // failsMerge is the stand-in of a landing that the forge defers. If the file fail-merge exists in the forge folder, a merge fails while a task runs,
 // and adds the line "MergeFail <pr>" to calls.log. The cause goes away by itself when the tasks end, as a transient cause does (checks that still run).
 func (f swarmForgeAt) failsMerge(pr int) bool {
-	if _, err := os.Stat(f.path("fail-merge")); err != nil {
+	if _, err := statAt(f.path("fail-merge")); err != nil {
 		return false
 	}
 
 	// A task of the fake claude holds a marker in the folder running while it runs.
-	running, err := os.ReadDir(filepath.Join(f.dir, "..", "running"))
+	running, err := readDirAt(filepath.Join(f.dir, "..", "running"))
 	if err != nil || len(running) == 0 {
 		return false
 	}
@@ -508,7 +508,7 @@ func (f swarmForgeAt) failsMerge(pr int) bool {
 // so the run ends at the moment when the landing goes on, and a script can end a run in the middle of a landing on every run, and not only under load.
 // It waits for that file. It ends when the file is there (nil), when the context of the merge ends (the error of ctx), or at bound (errBarrierClosed).
 func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) error {
-	named, err := os.ReadFile(f.path("pause-after-merge"))
+	named, err := readFileAt(f.path("pause-after-merge"))
 	if err != nil {
 		return nil //nolint:nilerr // no barrier file: the merge goes on at once
 	}
@@ -517,7 +517,7 @@ func (f swarmForgeAt) pauseAfterMerge(ctx context.Context, bound time.Duration) 
 	opened := true
 
 	waitOn(func(string, ...any) { opened = false }, e2eWaiting{what: "the end of the task " + id, ended: ctx.Done(), bound: bound, found: func() bool {
-		_, err := os.Stat(filepath.Join(f.dir, "..", "ended-"+id)) //nolint:gosec // G703: a test reads a file of the folder of its own script
+		_, err := statAt(filepath.Join(f.dir, "..", "ended-"+id)) //nolint:gosec // G703: a test reads a file of the folder of its own script
 
 		return err == nil
 	}})
@@ -542,7 +542,7 @@ func cmdSwarmFakes(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("usage: swarmfakes")
 	}
 
-	text, err := os.ReadFile(filepath.Join("testdata", swarmClaude))
+	text, err := readFileAt(filepath.Join("testdata", swarmClaude))
 	if err != nil {
 		ts.Fatalf("swarmfakes: %v", err)
 	}

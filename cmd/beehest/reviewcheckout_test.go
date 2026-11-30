@@ -56,7 +56,7 @@ func TestWorktrees_ReviewCheckoutIsFreshAtThePin(t *testing.T) {
 		require.NoError(t, err)
 
 		seen, head = spec.Dir, strings.TrimSpace(string(out))
-		_, err = os.Stat(filepath.Join(spec.Dir, "stray.txt"))
+		_, err = statAt(filepath.Join(spec.Dir, "stray.txt"))
 		stray = err == nil
 
 		return inner(ctx, spec)
@@ -175,7 +175,7 @@ func TestWorktrees_ReviewCheckoutMakesTheFolderOfTheCheckoutsForTheOwnerAloneWha
 		_, err := r.f.agents.Run(t.Context(), req)
 		require.NoError(t, err, "umask %03o", mask)
 
-		info, err := os.Stat(r.f.agents.checkouts)
+		info, err := statAt(r.f.agents.checkouts)
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(ownerOnly), info.Mode().Perm(), "umask %03o", mask)
 	}

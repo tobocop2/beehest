@@ -201,7 +201,7 @@ func TestWorktrees_PlaceCutsATrackerWorktreeAgainThatSomeoneRemovedWithItsRecord
 
 	head := workIn(t, dir, "one")
 	require.NoError(t, rig.trees.Place(t.Context(), "p", trackerItem, head, "12-r2"))
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	require.NoError(t, rig.trees.Place(t.Context(), "p", trackerItem, head, "12-r2"))
 
@@ -228,7 +228,7 @@ func TestWorktrees_PlaceRefusesAFolderThatCannotBeRead(t *testing.T) {
 
 	head := workIn(t, loop, "one")
 	rig.removeTree(t, loop)
-	require.NoError(t, os.Symlink(loop, loop))
+	require.NoError(t, symlinkAt(loop, loop))
 
 	require.ErrorContains(t, rig.trees.Place(t.Context(), "p", "loop", head, "loop-r2"), "read the folder")
 }
@@ -254,7 +254,7 @@ func TestWorktrees_PlaceRefusesWhenTheFolderOfTheWorktreesCannotBeWritten(t *tes
 
 	head := workIn(t, dir, "one")
 	rig.removeTree(t, dir)
-	require.NoError(t, os.RemoveAll(filepath.Join(rig.trees.root, "p")))
+	require.NoError(t, removeAllAt(filepath.Join(rig.trees.root, "p")))
 	chmodTest(t, rig.trees.root, 0o500)
 	t.Cleanup(func() { chmodTest(t, rig.trees.root, 0o700) })
 
@@ -269,7 +269,7 @@ func TestWorktrees_PlaceRefusesWhenGitCannotDropTheRecordOfARemovedTrackerWorktr
 	require.NoError(t, err)
 
 	head := workIn(t, dir, "one")
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	real := rig.trees.git
 	rig.trees.git = func(folder string) proc.Runner { return pruneRefused{Runner: real(folder)} }

@@ -137,7 +137,7 @@ func recordRun(tmp string, args []string) error {
 func runRecords(folder string) (gone map[string]bool, live bool) {
 	gone = map[string]bool{}
 
-	entries, err := os.ReadDir(folder)
+	entries, err := readDirAt(folder)
 	if err != nil {
 		return gone, false
 	}
@@ -178,7 +178,7 @@ func e2eStatus(ts *testscript.TestScript) (string, error) {
 	var binary string
 
 	for _, folder := range filepath.SplitList(ts.Getenv("PATH")) {
-		if _, err := os.Stat(filepath.Join(folder, "beehest")); err == nil {
+		if _, err := statAt(filepath.Join(folder, "beehest")); err == nil {
 			binary = filepath.Join(folder, "beehest")
 
 			break

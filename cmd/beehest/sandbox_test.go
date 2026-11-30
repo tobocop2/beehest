@@ -103,7 +103,7 @@ func TestSandboxPlan_ASocketThatIsALinkIsDeniedWithItsTarget(t *testing.T) {
 	folder := evaluated(t, t.TempDir())
 	target, link := filepath.Join(folder, "real.sock"), filepath.Join(folder, "link.sock")
 	require.NoError(t, writeFileAt(target, nil, 0o600))
-	require.NoError(t, os.Symlink(target, link))
+	require.NoError(t, symlinkAt(target, link))
 	r.f.agents.env = map[string]string{"SSH_AUTH_SOCK": link}
 	req := request()
 	req.Sandbox = &model.Sandbox{}
@@ -322,7 +322,7 @@ func TestSandboxPlan_ACloneWhoseGitConfigCannotBeReadStartsNoStepAndTheNoteNames
 	}
 
 	r := newSandboxRig(t)
-	require.NoError(t, os.Chmod(filepath.Join(r.work, ".git", "config"), 0))
+	require.NoError(t, chmodAt(filepath.Join(r.work, ".git", "config"), 0))
 
 	resolved, err := filepath.EvalSymlinks(r.work)
 	require.NoError(t, err)
@@ -364,9 +364,9 @@ func TestSandboxPlan_APathIsComparedWithoutCaseAndAfterSymlinksAreResolved(t *te
 
 	r := newSandboxRig(t)
 	require.NoError(t, mkdirAt(filepath.Join(r.home, ".ssh"), 0o700))
-	require.NoError(t, os.Symlink(filepath.Join(r.work, ".git"), filepath.Join(r.work, "lnk")))
-	require.NoError(t, os.Symlink(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "sshlnk")))
-	require.NoError(t, os.Symlink(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "shared")))
+	require.NoError(t, symlinkAt(filepath.Join(r.work, ".git"), filepath.Join(r.work, "lnk")))
+	require.NoError(t, symlinkAt(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "sshlnk")))
+	require.NoError(t, symlinkAt(filepath.Join(r.home, ".ssh"), filepath.Join(r.work, "shared")))
 
 	req := request()
 

@@ -157,7 +157,7 @@ func TestGateSandbox_AGitThatCannotNameTheRecordOfTheWorktreeRunsNoCommand(t *te
 	assert.Equal(t, sandboxFailed, code)
 	assert.Contains(t, out, "find the git record of the worktree for the gate")
 
-	log, err := os.ReadFile(calls) //nolint:gosec // a test file
+	log, err := readFileAt(calls) //nolint:gosec // a test file
 	require.NoError(t, err)
 	assert.True(t, strings.HasSuffix(string(log), "worktree list --porcelain\n"), "the last call looks for the record that the copy had: %q", log)
 	assert.NotContains(t, string(log), "prune", "no call drops the records of the owner's worktrees")

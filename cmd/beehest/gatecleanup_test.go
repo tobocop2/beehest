@@ -46,7 +46,7 @@ func readOnlyFolder(t *testing.T, path string) {
 func entriesOf(t *testing.T, dir string) []string {
 	t.Helper()
 
-	list, err := os.ReadDir(dir)
+	list, err := readDirAt(dir)
 	require.NoError(t, err)
 
 	names := make([]string, 0, len(list))
@@ -116,7 +116,7 @@ func TestGateSandbox_TheNextGateReclaimsTheCopyOfAGateThatWasKilled(t *testing.T
 
 func TestGateSandbox_AFolderOfGatesThatIsALinkIsRefused(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
 	root := ownTemp(t)
-	require.NoError(t, os.Symlink(t.TempDir(), root))
+	require.NoError(t, symlinkAt(t.TempDir(), root))
 
 	out, code := sandboxFor(t, &fakeEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
@@ -131,7 +131,7 @@ func TestGateSandbox_AGateKeepsTheRecordOfAnOwnerWorktreeWhoseFolderIsAway(t *te
 	// The owner's worktree on a disk that is not mounted: its record stays and its folder is gone.
 	away := filepath.Join(t.TempDir(), "away")
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", away, "HEAD")
-	require.NoError(t, os.RemoveAll(away))
+	require.NoError(t, removeAllAt(away))
 
 	_, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code)
@@ -182,7 +182,7 @@ func TestForgetCopies_AListThatFailsRemovesNoRecord(t *testing.T) { //nolint:par
 
 	forgetCopies(t.Context(), gitexec.New(t.TempDir(), 0), root)
 
-	text, err := os.ReadFile(calls)
+	text, err := readFileAt(calls)
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
 	require.Len(t, lines, 1, "git ran the listing and nothing else")

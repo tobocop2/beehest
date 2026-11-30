@@ -247,7 +247,7 @@ func TestAdapters_TheLocalTrackerOpensLocalDbInTheStateFolderAndRefusesAnUnknown
 	require.True(t, ok, "a local tracker holds a file, so it closes")
 	t.Cleanup(func() { require.NoError(t, closer.Close()) })
 
-	info, err := os.Stat(filepath.Join(state, "local.db"))
+	info, err := statAt(filepath.Join(state, "local.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
@@ -314,7 +314,7 @@ func TestAdapters_ALocalProjectNeedsNoBdAndCheckBuildsNothingOnDisk(t *testing.T
 
 	require.NoError(t, table.check(t.Context(), project))
 
-	_, err := os.Stat(state)
+	_, err := statAt(state)
 	require.ErrorIs(t, err, os.ErrNotExist, "check leaves the state folder alone")
 }
 

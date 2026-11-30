@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -166,7 +165,7 @@ func TestRun_ASkillThatHoldsALinkStopsTheStepBeforeItStarts(t *testing.T) {
 		skill := filepath.Join(r.home, "login", "skills", "review")
 		r.touch(t, filepath.Join(skill, "SKILL.md"))
 		r.touch(t, filepath.Join(skill, "references", "note.md"))
-		require.NoError(t, os.Symlink(filepath.Join(r.home, "login", "settings.json"), filepath.Join(skill, link)))
+		require.NoError(t, symlinkAt(filepath.Join(r.home, "login", "settings.json"), filepath.Join(skill, link)))
 
 		req := request()
 		req.Skills = []string{"review"}
@@ -188,7 +187,7 @@ func TestRun_ASkillFolderThatIsItselfALinkIsCopied(t *testing.T) {
 	source := filepath.Join(r.home, "shared", "review")
 	r.touch(t, filepath.Join(source, "SKILL.md"))
 	require.NoError(t, mkdirAllAt(filepath.Join(r.home, "login", "skills"), 0o700))
-	require.NoError(t, os.Symlink(source, filepath.Join(r.home, "login", "skills", "review")))
+	require.NoError(t, symlinkAt(source, filepath.Join(r.home, "login", "skills", "review")))
 
 	req := request()
 	req.Skills = []string{"review"}

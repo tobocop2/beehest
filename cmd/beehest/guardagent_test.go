@@ -113,7 +113,7 @@ func TestGuardAgent_TheRefusalOfTheCommandIsARefusedCallInTheRecordOfEachAgent(t
 	assert.Equal(t, []string{"git add -A"}, callTexts(adapter.Calls(claudeCall).Shell))
 	assert.Equal(t, []string{"toolu_9"}, adapter.Calls(claudeResult).Refused, "Claude Code: the hook error of the command refuses the call")
 
-	fixture, err := os.ReadFile("../../internal/agent/opencode/testdata/refused.jsonl")
+	fixture, err := readFileAt("../../internal/agent/opencode/testdata/refused.jsonl")
 	require.NoError(t, err)
 
 	line := strings.Split(string(fixture), "\n")[1]

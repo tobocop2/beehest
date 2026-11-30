@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 
 	"github.com/rogpeppe/go-internal/testscript"
@@ -19,7 +18,7 @@ func cmdFakeClaude(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("usage: fakeclaude")
 	}
 
-	text, err := os.ReadFile(filepath.Join("testdata", "research-claude.sh"))
+	text, err := readFileAt(filepath.Join("testdata", "research-claude.sh"))
 	if err != nil {
 		ts.Fatalf("fakeclaude: %v", err)
 	}

@@ -304,7 +304,7 @@ func cmdIsolate(ts *testscript.TestScript, tools string) {
 	var commands string
 
 	for _, folder := range filepath.SplitList(ts.Getenv("PATH")) {
-		if _, err := os.Stat(filepath.Join(folder, "beehestreal")); err == nil {
+		if _, err := statAt(filepath.Join(folder, "beehestreal")); err == nil {
 			commands = folder
 
 			break
@@ -383,7 +383,7 @@ func cmdMode(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Fatalf("mode: %v", err)
 	}
 
-	info, err := os.Stat(ts.MkAbs(args[0]))
+	info, err := statAt(ts.MkAbs(args[0]))
 	if err != nil {
 		ts.Fatalf("mode: %v", err)
 	}

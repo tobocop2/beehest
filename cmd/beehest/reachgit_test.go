@@ -29,7 +29,7 @@ func envGit(t *testing.T) string {
 func envCalls(t *testing.T, log string) []string {
 	t.Helper()
 
-	data, err := os.ReadFile(log) //nolint:gosec // a file of this test
+	data, err := readFileAt(log) //nolint:gosec // a file of this test
 	require.NoError(t, err)
 
 	return strings.Split(strings.TrimSpace(string(data)), "\n")

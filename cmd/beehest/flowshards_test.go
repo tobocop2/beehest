@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -172,7 +171,7 @@ func TestFlowShards_TimesWritesTheLargerOfTheOwnTimeAndTheDirectSubtestsSortedBy
 
 	require.NoError(t, err, got)
 
-	written, err := os.ReadFile(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	written, err := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assert.Equal(t, "0.04 ExampleOne\n0.00 TestAA\n22.75 TestParallel\n7.10 TestSerial\n", string(written), "the nested subtest and the unnamed case add nothing")
 }
@@ -190,7 +189,7 @@ func TestFlowShards_TimesTakesTheLargestTimeOfATestThatTwoReportsHold(t *testing
 
 	require.NoError(t, err, got)
 
-	written, err := os.ReadFile(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	written, err := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assert.Equal(t, "5.00 TestA\n1.00 TestB\n", string(written))
 }
@@ -209,7 +208,7 @@ func TestFlowShards_TimesLeavesTheFileAloneWhenAListedTestHasNoTime(t *testing.T
 	assert.Contains(t, got, "TestLost1")
 	assert.Contains(t, got, "TestLost2")
 
-	kept, readErr := os.ReadFile(out) //nolint:gosec // G304: the path is in the temporary folder of this test
+	kept, readErr := readFileAt(out) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, readErr)
 	assert.Equal(t, "old\n", string(kept), "a run that did not finish must not shrink the file")
 }
@@ -474,8 +473,8 @@ func flowMake(t *testing.T, dir, tools string, env []string, args ...string) (st
 		t.Skip("make is not on the path")
 	}
 
-	require.NoError(t, os.Symlink(flowRepoPath(t, "scripts"), filepath.Join(dir, "scripts")))
-	require.NoError(t, os.Symlink(flowRepoPath(t, "Makefile"), filepath.Join(dir, "Makefile")))
+	require.NoError(t, symlinkAt(flowRepoPath(t, "scripts"), filepath.Join(dir, "scripts")))
+	require.NoError(t, symlinkAt(flowRepoPath(t, "Makefile"), filepath.Join(dir, "Makefile")))
 
 	command := exec.CommandContext(t.Context(), "make", append([]string{"-s", "-C", dir}, args...)...) //nolint:gosec // G204: the arguments are constants and temporary folders of this test
 	command.Env = append([]string{"PATH=" + tools + ":/usr/bin:/bin:/usr/sbin:/sbin"}, env...)
@@ -505,7 +504,7 @@ func TestMakefile_AFlowShardRunsTheTestsThatTheAssignmentGivesIt(t *testing.T) {
 
 	require.NoError(t, err, out)
 
-	got, err := os.ReadFile(args) //nolint:gosec // G304: the path is in the temporary folder of this test
+	got, err := readFileAt(args) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
 	assert.Contains(t, string(got), "-run ^(TestA|TestC)$ ./internal/flow", "shard 3 runs the tests that the assignment names for it, not the tests of every twelfth line")
 }
@@ -680,7 +679,7 @@ func TestMakefile_TestTimesNamesTheReportOfAShardThatDidNotFinish(t *testing.T) 
 func mustReadFlow(t *testing.T, path string) string {
 	t.Helper()
 
-	raw, err := os.ReadFile(path) //nolint:gosec // G304: the path is in the temporary folder of a test
+	raw, err := readFileAt(path) //nolint:gosec // G304: the path is in the temporary folder of a test
 	require.NoError(t, err)
 
 	return string(raw)

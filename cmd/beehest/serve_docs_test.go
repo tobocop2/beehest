@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -19,7 +18,7 @@ const (
 func readDoc(t *testing.T, name string) string {
 	t.Helper()
 
-	text, err := os.ReadFile(filepath.Join("..", "..", "docs", name)) //nolint:gosec // G304: the name is a constant of this test
+	text, err := readFileAt(filepath.Join("..", "..", "docs", name)) //nolint:gosec // G304: the name is a constant of this test
 	require.NoError(t, err)
 
 	return string(text)

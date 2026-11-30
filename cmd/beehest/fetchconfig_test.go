@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sync/atomic"
@@ -63,7 +62,7 @@ var fetchHostiles = map[string]fetchHostile{
 			t.Helper()
 
 			hooks := t.TempDir()
-			require.NoError(t, os.Symlink(marker, filepath.Join(hooks, "reference-transaction")))
+			require.NoError(t, symlinkAt(marker, filepath.Join(hooks, "reference-transaction")))
 			rig.plant(t, "core.hooksPath", hooks)
 		},
 	},

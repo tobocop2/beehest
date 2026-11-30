@@ -123,7 +123,7 @@ func fakeGH(t *testing.T, token string) string {
 func ghCalls(t *testing.T, log string) []string {
 	t.Helper()
 
-	data, err := os.ReadFile(log)
+	data, err := readFileAt(log)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -146,7 +146,7 @@ func TestOwnerLogin_AnHttpsCallTakesTheTokenOfGhAndNoHelperOfAConfigThatAnAgentW
 	require.NoError(t, (&writers{}).start(t.Context(), config.Config{}, opts), "the first start of the owner")
 
 	gitconfig := filepath.Join(planted.home, ".gitconfig")
-	text, err := os.ReadFile(gitconfig)
+	text, err := readFileAt(gitconfig)
 	require.NoError(t, err)
 	require.NoError(t, writeFileAt(gitconfig, append(text, []byte(helper)...), 0o600))
 
@@ -273,7 +273,7 @@ func TestOwnerLogin_ASshRemoteKeepsTheAgentSocketAndTheCallReadsNoGitConfig(t *t
 	_, err = repo.run(t.Context(), "ls-remote", remote)
 	require.Error(t, err)
 
-	data, err := os.ReadFile(seen)
+	data, err := readFileAt(seen)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "ran /agent.sock", "ssh got the agent socket of the engine")
 	assert.Zero(t, runs(t, planted.sshRuns), "the planted ssh command of the global config ran")

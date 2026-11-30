@@ -111,7 +111,7 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) { //nolint:paralleltest
 	for name, run := range paths {
 		require.NoError(t, writeFileAt(log, nil, 0o600))
 		assert.NoError(t, run().SetupErr, name)
-		data, err := os.ReadFile(log)
+		data, err := readFileAt(log)
 		require.NoError(t, err, name)
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
@@ -152,7 +152,7 @@ func TestGitIn_ReturnsWhenAChildOfGitKeepsTheOutputOpen(t *testing.T) {
 func childPid(t *testing.T, pidFile string) int {
 	t.Helper()
 
-	text, err := os.ReadFile(pidFile)
+	text, err := readFileAt(pidFile)
 	require.NoError(t, err)
 
 	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
@@ -165,7 +165,7 @@ func childPid(t *testing.T, pidFile string) int {
 func endChild(t *testing.T, pidFile string) {
 	t.Helper()
 
-	if _, err := os.Stat(pidFile); err != nil {
+	if _, err := statAt(pidFile); err != nil {
 		return
 	}
 

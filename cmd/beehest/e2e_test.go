@@ -337,12 +337,12 @@ func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow
 		return flow.CommandOutput{}, errJoin(err, log.Close())
 	}
 
-	text, err := os.ReadFile(log.Name())
+	text, err := readFileAt(log.Name())
 	if err := errJoin(err, log.Close()); err != nil {
 		return flow.CommandOutput{}, err
 	}
 
-	answers, err := os.ReadFile(filepath.Join(c.dir, "mutations"))
+	answers, err := readFileAt(filepath.Join(c.dir, "mutations"))
 	if err != nil && !os.IsNotExist(err) {
 		return flow.CommandOutput{}, err
 	}
@@ -694,7 +694,7 @@ func writeE2EFile(path string, file e2eFile) error {
 func e2eSetup(env *testscript.Env) error {
 	work := env.WorkDir
 
-	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	example, err := readFileAt(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 	if err != nil {
 		return err
 	}
@@ -756,7 +756,7 @@ func cmdWaitFile(ts *testscript.TestScript, neg bool, args []string) {
 
 	path := ts.MkAbs(args[0])
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, path, func() bool {
-		_, err := os.Stat(path)
+		_, err := statAt(path)
 
 		return err == nil
 	}))
@@ -770,7 +770,7 @@ func cmdWaitSession(ts *testscript.TestScript, neg bool, args []string) {
 	}
 
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, "the engine to save the session "+args[0], func() bool {
-		text, err := os.ReadFile(filepath.Join(ts.Getenv("BEEHEST_STATE_DIR"), "flow.log"))
+		text, err := readFileAt(filepath.Join(ts.Getenv("BEEHEST_STATE_DIR"), "flow.log"))
 
 		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool {
 			return strings.Contains(line, `msg="saved the session of the agent"`) && strings.HasSuffix(line, " session="+args[0])
@@ -787,7 +787,7 @@ func cmdWaitLine(ts *testscript.TestScript, neg bool, args []string) {
 
 	path := ts.MkAbs(args[0])
 	e2eRunWait(ts, neg, e2eWaitingFor(ts, "a line of "+path+" to hold "+args[1], func() bool {
-		text, err := os.ReadFile(filepath.Clean(path))
+		text, err := readFileAt(filepath.Clean(path))
 
 		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool { return strings.Contains(line, args[1]) })
 	}))
@@ -809,7 +809,7 @@ func cmdWaitStatus(ts *testscript.TestScript, neg bool, args []string) {
 func TestE2E_TheOneItemCopyHasOneMain(t *testing.T) {
 	t.Parallel()
 
-	example, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	example, err := readFileAt(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 	require.NoError(t, err)
 
 	copied, err := oneItemCopy(string(example))

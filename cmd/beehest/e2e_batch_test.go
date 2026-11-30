@@ -53,7 +53,7 @@ func (t workTree) Fetch(ctx context.Context, _ string) error {
 
 // e2eBatch returns the merger, the batch host and the command runner of the batch scripts, or false when the script made no forge folder.
 func e2eBatch(dir string, cfg config.Config) (pulls, batchHost, programs, bool) {
-	if _, err := os.Stat(filepath.Join(dir, e2eForgeFolder)); err != nil {
+	if _, err := statAt(filepath.Join(dir, e2eForgeFolder)); err != nil {
 		return pulls{}, batchHost{}, programs{}, false
 	}
 
@@ -112,7 +112,7 @@ func branchNumber(branch string) int {
 }
 
 func (f fileForge) mergedAt(pr int) (string, bool) {
-	text, err := os.ReadFile(f.path("merged-" + strconv.Itoa(pr)))
+	text, err := readFileAt(f.path("merged-" + strconv.Itoa(pr)))
 
 	return strings.TrimSpace(string(text)), err == nil
 }
@@ -282,7 +282,7 @@ func (f fileForge) logCall(format string, args ...any) error {
 
 // isDraft says whether the file draft-N exists: the pull request N is a draft.
 func (f fileForge) isDraft(pr int) bool {
-	_, err := os.Stat(f.path("draft-" + strconv.Itoa(pr)))
+	_, err := statAt(f.path("draft-" + strconv.Itoa(pr)))
 
 	return err == nil
 }
@@ -297,22 +297,22 @@ func (f fileForge) SetDraft(_ context.Context, pr int, draft bool) error {
 		return writeFileAt(f.path("draft-"+strconv.Itoa(pr)), nil, e2eFileMode)
 	}
 
-	return os.Remove(f.path("draft-" + strconv.Itoa(pr)))
+	return removeAt(f.path("draft-" + strconv.Itoa(pr)))
 }
 
 // crashAfter exits the process when the number of merges is the number in the crash file, once.
 func (f fileForge) crashAfter() {
-	want, err := os.ReadFile(f.path(e2eCrashAfter))
+	want, err := readFileAt(f.path(e2eCrashAfter))
 	if err != nil {
 		return
 	}
 
-	calls, err := os.ReadFile(f.path("calls.log"))
+	calls, err := readFileAt(f.path("calls.log"))
 	if err != nil || strconv.Itoa(strings.Count(string(calls), "\n")) != strings.TrimSpace(string(want)) {
 		return
 	}
 
-	if _, err := os.Stat(f.path(e2eCrashed)); err == nil {
+	if _, err := statAt(f.path(e2eCrashed)); err == nil {
 		return
 	}
 

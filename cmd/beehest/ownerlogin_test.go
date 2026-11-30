@@ -62,7 +62,7 @@ func plantConfigAt(t *testing.T, extra, file string) plant {
 func runs(t *testing.T, counter string) int {
 	t.Helper()
 
-	data, err := os.ReadFile(counter)
+	data, err := readFileAt(counter)
 	if os.IsNotExist(err) {
 		return 0
 	}

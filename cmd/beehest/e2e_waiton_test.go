@@ -179,7 +179,7 @@ func TestRecordRun_RecordsTheProcessOfRunAndServeOnly(t *testing.T) {
 		tmp := t.TempDir()
 		require.NoError(t, recordRun(tmp, tc.args))
 
-		_, err := os.Stat(filepath.Join(e2eRunsFolder(tmp), strconv.Itoa(os.Getpid())))
+		_, err := statAt(filepath.Join(e2eRunsFolder(tmp), strconv.Itoa(os.Getpid())))
 		assert.Equal(t, tc.record, err == nil, "args %v", tc.args)
 	}
 }
@@ -309,7 +309,7 @@ func TestCreatePR_RecordsTheBaseOfTheRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, number, "a pushed branch is a pull request without the file open-on-create")
 
-	got, err := os.ReadFile(filepath.Join(forge.dir, "opened-2"))
+	got, err := readFileAt(filepath.Join(forge.dir, "opened-2"))
 	require.NoError(t, err)
 	assert.Equal(t, "integration/s1\n", string(got), "the file holds the base that the call asked for")
 	assert.NoFileExists(t, filepath.Join(forge.dir, "opened-1"), "the other pull request has no record")
@@ -336,7 +336,7 @@ func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"8"}, branches, "only the named branch became a pull request")
 
-	got, err := os.ReadFile(filepath.Join(forge.dir, "opened-1"))
+	got, err := readFileAt(filepath.Join(forge.dir, "opened-1"))
 	require.NoError(t, err)
 	assert.Equal(t, "integration/s1\n", string(got))
 

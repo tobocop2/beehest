@@ -162,7 +162,7 @@ func TestWorktrees_ALinkThatCannotBeFollowedIsAnError(t *testing.T) {
 
 	root := t.TempDir()
 	require.NoError(t, mkdirAllAt(filepath.Join(root, "p"), 0o700))
-	require.NoError(t, os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "p", "1")))
+	require.NoError(t, symlinkAt(filepath.Join(root, "gone"), filepath.Join(root, "p", "1")))
 
 	// os.Stat follows the link and reports a missing target, which is no worktree.
 	got, err := worktrees{root: root}.Path(t.Context(), "p", "1")
@@ -216,7 +216,7 @@ func TestPrograms_ARequestWhoseContextIsDoneStartsNoProgram(t *testing.T) {
 			_, err := runs.Run(ctx, flow.CommandRequest{Project: "p", Item: "1", Run: []string{"touch", marker}, Timeout: time.Minute})
 			require.NoError(t, err)
 
-			_, statErr := os.Stat(marker)
+			_, statErr := statAt(marker)
 			assert.Equal(t, done, os.IsNotExist(statErr), "the real runner starts the program only under a live context")
 		})
 	}
@@ -571,7 +571,7 @@ func TestNewWorktrees_EveryGitCallRefusesToPromptForCredentials(t *testing.T) {
 
 	newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(clone).Run(t.Context(), []string{"status"})
 
-	data, err := os.ReadFile(seen)
+	data, err := readFileAt(seen)
 	require.NoError(t, err)
 	assert.Equal(t, "prompt=0\nprompt=0\n", string(data), "the listing of the settings and the call")
 }

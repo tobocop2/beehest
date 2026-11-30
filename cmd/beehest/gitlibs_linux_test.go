@@ -25,7 +25,7 @@ func TestLddLibraries_GivesTheFileOfEachLibraryWithItsLinksResolvedAndTheCache(t
 		require.NoError(t, writeFileAt(path, nil, 0o600))
 	}
 
-	require.NoError(t, os.Symlink(lib, filepath.Join(dir, "libz.so.1")))
+	require.NoError(t, symlinkAt(lib, filepath.Join(dir, "libz.so.1")))
 
 	out := "\tlinux-vdso.so.1 (0x00007ffd)\n\tlibz.so.1 => " + filepath.Join(dir, "libz.so.1") + " (0x00007f00)\n\t" + linker + " (0x00007f01)\n"
 
@@ -122,7 +122,7 @@ func TestGitLibraries_ASearchPathWithNoLddFindsTheLibraries(t *testing.T) {
 func withInterpreter(t *testing.T, interpreter string) string {
 	t.Helper()
 
-	data, err := os.ReadFile("/bin/sh")
+	data, err := readFileAt("/bin/sh")
 	require.NoError(t, err)
 
 	file, err := elf.Open("/bin/sh")
@@ -151,7 +151,7 @@ func shortDir(t *testing.T) string {
 
 	dir, err := os.MkdirTemp("/tmp", "b")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() { _ = removeAllAt(dir) })
 
 	return dir
 }
@@ -164,7 +164,7 @@ func TestGitLibraries_ALinkerNamedByALinkIsReadAsItsFile(t *testing.T) {
 	require.NoError(t, err)
 
 	link := filepath.Join(shortDir(t), "ld")
-	require.NoError(t, os.Symlink(real, link))
+	require.NoError(t, symlinkAt(real, link))
 
 	found, err := gitLibraries(t.Context(), withInterpreter(t, link))
 	require.NoError(t, err)

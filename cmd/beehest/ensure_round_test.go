@@ -476,7 +476,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainThatSomeoneRemovedAtTheRecorded
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	tip := commitOn(t, rig.origin, "integration/r1")
 	require.NotEqual(t, start, tip, "the base moved")
@@ -498,7 +498,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainWithNoFetchSoABaseThatIsGoneDoe
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 	runGit(t, rig.origin, "branch", "-D", "integration/r1")
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
@@ -536,8 +536,8 @@ func TestWorktrees_EnsureStopsWithAPlainErrorWhenTheCloneMadeAgainLacksTheStartC
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(dir))
-	require.NoError(t, os.RemoveAll(rig.clone()))
+	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, removeAllAt(rig.clone()))
 
 	// A push rewrites the base, and git prunes the commit that the worktree started at.
 	runGit(t, rig.origin, "branch", "-f", "integration/r1", "main")
@@ -561,8 +561,8 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainAtItsStartWhenTheCloneIsGoneAnd
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(dir))
-	require.NoError(t, os.RemoveAll(rig.clone()))
+	require.NoError(t, removeAllAt(dir))
+	require.NoError(t, removeAllAt(rig.clone()))
 	commitOn(t, rig.origin, "integration/r1")
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
@@ -580,7 +580,7 @@ func TestWorktrees_EnsureForManyCallersOfARemovedRoundWorktreeAtOnceGivesEveryCa
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	const callers = 4
 
@@ -637,8 +637,8 @@ func TestWorktrees_EnsureMakesARemovedRoundWorktreeAgainAndKeepsTheRecordOfARemo
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
-	require.NoError(t, os.RemoveAll(sibling))
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(sibling))
+	require.NoError(t, removeAllAt(dir))
 
 	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
 
@@ -656,7 +656,7 @@ func TestWorktrees_EnsureMakesATrackerWorktreeAgainThatSomeoneRemovedOnTheBranch
 	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	again, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 
@@ -689,7 +689,7 @@ func TestWorktrees_EnsureRefusesATrackerWorktreeWhenGitCannotDropTheRecordOfARem
 	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
-	require.NoError(t, os.RemoveAll(dir))
+	require.NoError(t, removeAllAt(dir))
 
 	real := rig.trees.git
 	rig.trees.git = func(folder string) proc.Runner { return pruneRefused{Runner: real(folder)} }

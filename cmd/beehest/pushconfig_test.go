@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -42,7 +41,7 @@ func (r pushRig) plant(t *testing.T, key, value string) {
 }
 
 func markerRan(_ *testing.T, ran, _ string) bool {
-	_, err := os.Stat(ran)
+	_, err := statAt(ran)
 
 	return err == nil
 }
@@ -72,7 +71,7 @@ var hostileConfigs = map[string]hostileConfig{
 			t.Helper()
 
 			hooks := t.TempDir()
-			require.NoError(t, os.Symlink(marker, filepath.Join(hooks, "pre-push")))
+			require.NoError(t, symlinkAt(marker, filepath.Join(hooks, "pre-push")))
 			rig.plant(t, "core.hooksPath", hooks)
 		},
 		took: markerRan,

@@ -42,7 +42,7 @@ func plantedFsmonitor(t *testing.T) string {
 func monitorRuns(t *testing.T, ran string) int {
 	t.Helper()
 
-	data, err := os.ReadFile(ran)
+	data, err := readFileAt(ran)
 	if os.IsNotExist(err) {
 		return 0
 	}

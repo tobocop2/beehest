@@ -84,12 +84,12 @@ func (f swarmForgeAt) CardStatus(_ context.Context, card model.Card) (string, er
 	swarmLock.Lock()
 	defer swarmLock.Unlock()
 
-	calls, err := os.ReadFile(f.path("board-calls"))
+	calls, err := readFileAt(f.path("board-calls"))
 	if err != nil {
 		return "", err
 	}
 
-	wrong, err := os.ReadFile(f.path("board-wrong"))
+	wrong, err := readFileAt(f.path("board-wrong"))
 	if err == nil && strings.Count(string(calls), "PlaceCard") == 1 {
 		return strings.TrimSpace(string(wrong)), nil
 	}

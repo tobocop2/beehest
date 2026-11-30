@@ -84,8 +84,8 @@ var attacks = map[string]attack{
 		require.NoError(t, mkdirAllAt(filepath.Join(stage, "info"), 0o700))
 		list := filepath.Join(git, "objects.old") + "\n" + filepath.Join(store.gitDir, "objects") + "\n"
 		require.NoError(t, writeFileAt(filepath.Join(stage, "info", "alternates"), []byte(list), 0o600))
-		require.NoError(t, os.Rename(filepath.Join(git, "objects"), filepath.Join(git, "objects.old")))
-		require.NoError(t, os.Rename(stage, filepath.Join(git, "objects")))
+		require.NoError(t, renameAt(filepath.Join(git, "objects"), filepath.Join(git, "objects.old")))
+		require.NoError(t, renameAt(stage, filepath.Join(git, "objects")))
 
 		return head
 	},
@@ -93,7 +93,7 @@ var attacks = map[string]attack{
 		t.Helper()
 
 		for _, ext := range []string{".idx", ".pack"} {
-			require.NoError(t, os.Symlink(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
+			require.NoError(t, symlinkAt(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
 		}
 
 		return commitNaming(t, rig.tree, store.blob)
@@ -101,8 +101,8 @@ var attacks = map[string]attack{
 	"the git folder replaced by a link to a foreign one": func(t *testing.T, _ pushRig, store foreignStore, git string) string {
 		t.Helper()
 
-		require.NoError(t, os.Rename(git, filepath.Join(t.TempDir(), "moved")))
-		require.NoError(t, os.Symlink(store.gitDir, git))
+		require.NoError(t, renameAt(git, filepath.Join(t.TempDir(), "moved")))
+		require.NoError(t, symlinkAt(store.gitDir, git))
 
 		return store.commit
 	},
@@ -137,10 +137,10 @@ func TestPulls_APushCarriesNoObjectThatTheCloneReachesOnlyThroughALink(t *testin
 func systemStore(t *testing.T) foreignStore {
 	t.Helper()
 
-	if info, err := os.Stat("/dev/shm"); err == nil && info.IsDir() {
+	if info, err := statAt("/dev/shm"); err == nil && info.IsDir() {
 		dir, err := os.MkdirTemp("/dev/shm", "beehest-store-")
 		require.NoError(t, err)
-		t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
+		t.Cleanup(func() { assert.NoError(t, removeAllAt(dir)) })
 		runGit(t, dir, "init", "-q")
 		require.NoError(t, writeFileAt(filepath.Join(dir, "secret"), []byte("secret of "+t.Name()+"\n"), 0o600))
 		runGit(t, dir, "add", "secret")
@@ -172,7 +172,7 @@ func systemStore(t *testing.T) foreignStore {
 func blobOfPack(t *testing.T, gitDir, pack string) foreignStore {
 	t.Helper()
 
-	index, err := os.ReadFile(pack + ".idx") //nolint:gosec // a test reads the index of a pack that it chose
+	index, err := readFileAt(pack + ".idx") //nolint:gosec // a test reads the index of a pack that it chose
 	require.NoError(t, err)
 
 	var ids strings.Builder
@@ -204,7 +204,7 @@ func TestPulls_APushCarriesNoObjectOfAPackInASystemFolder(t *testing.T) {
 	git := filepath.Join(rig.opts.StateDir, "repos", "p", ".git")
 
 	for _, ext := range []string{".idx", ".pack"} {
-		require.NoError(t, os.Symlink(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
+		require.NoError(t, symlinkAt(store.pack+ext, filepath.Join(git, "objects", "pack", filepath.Base(store.pack)+ext)))
 	}
 
 	head := commitNaming(t, rig.tree, store.blob)
@@ -379,7 +379,7 @@ func TestPulls_ASecondPushCopiesOnlyTheNewObjects(t *testing.T) {
 	after, _ := countObjects(t, repo)
 	assert.Equal(t, packed+3, after, "the copy sent the commit, its tree and the new blob")
 
-	entries, err := os.ReadDir(filepath.Join(rig.opts.StateDir, "push"))
+	entries, err := readDirAt(filepath.Join(rig.opts.StateDir, "push"))
 	require.NoError(t, err)
 	require.Len(t, entries, 1, "one push repository for the project")
 	assert.Equal(t, "p.git", entries[0].Name())
@@ -444,7 +444,7 @@ func TestPulls_APushWhoseRepositoryCannotBeMadeIsRefused(t *testing.T) {
 			rig := newPushRig(t)
 			root := filepath.Join(rig.opts.StateDir, "push")
 			// The fetch that made the worktree of the rig made the folder; each case plants its own.
-			require.NoError(t, os.RemoveAll(root))
+			require.NoError(t, removeAllAt(root))
 			c.plant(t, root)
 
 			err := rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, "")

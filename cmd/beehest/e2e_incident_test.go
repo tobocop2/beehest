@@ -48,7 +48,7 @@ func cmdApprovalsKeys(ts *testscript.TestScript, _ bool, args []string) {
 			ts.Fatalf("approvalskeys: ssh-keygen: %v: %s", err, out)
 		}
 
-		public, err := os.ReadFile(filepath.Clean(path + ".pub"))
+		public, err := readFileAt(filepath.Clean(path + ".pub"))
 		if err != nil {
 			ts.Fatalf("approvalskeys: %v", err)
 		}
@@ -98,11 +98,11 @@ func initExample(ts *testscript.TestScript, command, example string) {
 		ts.Fatalf("%s: %v", command, err)
 	}
 
-	if err := os.RemoveAll(filepath.Join(ops, "tests")); err != nil {
+	if err := removeAllAt(filepath.Join(ops, "tests")); err != nil {
 		ts.Fatalf("%s: %v", command, err)
 	}
 
-	if err := os.Rename(filepath.Join(ops, "config"), filepath.Join(work, "config-"+example)); err != nil {
+	if err := renameAt(filepath.Join(ops, "config"), filepath.Join(work, "config-"+example)); err != nil {
 		ts.Fatalf("%s: %v", command, err)
 	}
 
