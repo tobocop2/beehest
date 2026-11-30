@@ -31,9 +31,9 @@ func TestOwnGate_TheGateCommandRunsUnderTheEnforcerOfTheSandbox(t *testing.T) { 
 	ownTemp(t)
 
 	fake := &fakeEnforcer{}
-	own.gate.programs.sandbox.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
+	own.gate.sandbox.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
 
-	repos := own.gate.programs.sandbox.clones.repos
+	repos := own.trees.repos
 	clone := filepath.Join(repos, "p")
 	require.NoError(t, os.MkdirAll(clone, 0o750))
 	runGit(t, clone, "init", "-q", "-b", "main")
