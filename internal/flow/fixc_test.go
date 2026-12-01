@@ -248,6 +248,7 @@ func cancelAndStop(t *testing.T, harness *harness, item string) {
 
 	shutdownOpeningGate(t, engine, harness.agents.gate)
 }
+
 func TestLaunch_GivesBackARunThatWasCancelledWhileAnEngineStopped(t *testing.T) {
 	t.Parallel()
 
@@ -261,6 +262,7 @@ func TestLaunch_GivesBackARunThatWasCancelledWhileAnEngineStopped(t *testing.T) 
 	waitOn(t, condition(func() bool { return !markedOn(t, engine.ctx, testRun) }))
 	assert.Equal(t, []string{"owner-12"}, harness.life.releasedBy())
 }
+
 func TestSweepCancels_DropsTheMarkOfAnOpenRunThatIsNotCanceled(t *testing.T) {
 	t.Parallel()
 
@@ -281,6 +283,7 @@ func TestSweepCancels_DropsTheMarkOfAnOpenRunThatIsNotCanceled(t *testing.T) {
 	assert.Empty(t, harness.life.releasedBy(), "a run that is not canceled gives nothing back")
 	assert.Equal(t, 1, harness.agents.running(), "the run stays open")
 }
+
 func TestSweepCancels_GoesOnWhenAMarkCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -302,6 +305,7 @@ func TestSweepCancels_GoesOnWhenAMarkCannotBeRead(t *testing.T) {
 	_, _, err := readCancel(engine.ctx, testRun)
 	require.ErrorContains(t, err, "read the cancel mark of run "+testRun)
 }
+
 func TestPendingCancels_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -314,6 +318,7 @@ func TestPendingCancels_ReportsAStoreThatCannotBeRead(t *testing.T) {
 
 	require.ErrorContains(t, err, "read the cancel marks")
 }
+
 func TestLaunch_AnUnreadableMarkDoesNotStopTheSweepOfOtherRuns(t *testing.T) {
 	t.Parallel()
 
@@ -333,6 +338,7 @@ func TestLaunch_AnUnreadableMarkDoesNotStopTheSweepOfOtherRuns(t *testing.T) {
 	_, _, err := readCancel(engine.ctx, runID("13", 1))
 	require.Error(t, err, "the unreadable mark stays for the owner to see")
 }
+
 func TestMarksOf_LogsAndSkipsAMarkThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
@@ -350,6 +356,7 @@ func TestMarksOf_LogsAndSkipsAMarkThatCannotBeRead(t *testing.T) {
 	assert.Equal(t, map[string]cancelMark{testRun: itemMark()}, marks, "a cleared mark and a run with no mark read as no mark")
 	assert.Contains(t, out.String(), "aaa-corrupt")
 }
+
 func TestSweepCancels_DropsTheMarkOfARunWhenTheItemHasANewerRun(t *testing.T) {
 	t.Parallel()
 
@@ -373,6 +380,7 @@ func TestSweepCancels_DropsTheMarkOfARunWhenTheItemHasANewerRun(t *testing.T) {
 	assert.Equal(t, []string{"owner-12"}, harness.life.releasedBy(), "the sweep gives nothing back for the older run")
 	assert.Equal(t, 1, harness.agents.running(), "the agents of the newer run keep running")
 }
+
 func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -452,6 +460,7 @@ func TestReadCancel_ReportsAStoreThatCannotBeRead(t *testing.T) {
 
 	require.ErrorContains(t, err, "read run "+testRun)
 }
+
 func TestMarkRunCancel_ATokenFileThatCannotBeReadStopsTheMarker(t *testing.T) {
 	t.Parallel()
 
@@ -507,6 +516,7 @@ func TestSweepCancels_LeavesTheMarkWhenTheStoreCannotBeRead(t *testing.T) {
 	assert.True(t, markedOn(t, harness.client(t, testVersion).flow, testRun))
 	assert.Empty(t, harness.life.releasedBy())
 }
+
 func TestForget_LogsAFileThatCannotBeRemoved(t *testing.T) {
 	t.Parallel()
 
@@ -668,6 +678,7 @@ func TestMarkRunCancel_TheMarkWaitsForAProcessThatHoldsTheOwnersLock(t *testing.
 	require.True(t, set, "the earlier give-back cleared the mark that the cancel of the resumed run set")
 	assert.Equal(t, "owner-2", mark.Owner)
 }
+
 // isClosedErr reports whether done holds a result. It keeps the result for the next receive.
 func isClosedErr(done chan error) bool {
 	select {
