@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -237,4 +238,73 @@ func TestAnswerOnce_TheQuestionThatStillShowsIsNotAnsweredAgainWithoutAnAnnounce
 
 	assert.Equal(t, 1, owner.given, "no announce came, so the answered question is not a new one")
 	assert.Len(t, client.replies, 1)
+}
+
+// lateQuestion is an owner client whose status shows no question until the test shows it. It reports each status read on reads and each reply on answered.
+type lateQuestion struct {
+	shown    atomic.Bool
+	reads    chan struct{}
+	answered chan struct{}
+	once     sync.Once
+}
+
+func (c *lateQuestion) Status() ([]RunInfo, error) {
+	c.reads <- struct{}{}
+
+	if !c.shown.Load() {
+		return nil, nil
+	}
+
+	return []RunInfo{{ID: "run-1", Question: "ship it?"}}, nil
+}
+
+func (c *lateQuestion) Steps(string) (RunSteps, error) { return RunSteps{}, nil }
+
+func (c *lateQuestion) Reply(string, Reply) error {
+	c.once.Do(func() { close(c.answered) })
+
+	return nil
+}
+
+func (c *lateQuestion) records(string) ([]dbos.StepInfo, error) {
+	return []dbos.StepInfo{{StepName: sleepStep}}, nil
+}
+
+func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t *testing.T) {
+	t.Parallel()
+
+	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
+	client := &lateQuestion{reads: make(chan struct{}, 64), answered: make(chan struct{})}
+	owner := &answering{}
+	done := make(chan struct{})
+
+	var ended sync.WaitGroup
+
+	ended.Add(1)
+
+	go func() {
+		defer ended.Done()
+
+		waitOn(t, waiting[struct{}]{what: "the end of the test", ch: done, wake: rig.h.wake, settling: owner.due, read: func() (struct{}, bool, error) {
+			rig.answerOnce(t, client, owner)
+
+			return struct{}{}, false, nil
+		}})
+	}()
+
+	defer func() {
+		close(done)
+		ended.Wait()
+	}()
+
+	<-client.reads // the read at the start of the wait finds no question
+	rig.h.wake.fire()
+	<-client.reads // the read after the announce finds none either
+	client.shown.Store(true)
+
+	select {
+	case <-client.answered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the owner did not answer a question that showed after the announce, and no announce came again")
+	}
 }

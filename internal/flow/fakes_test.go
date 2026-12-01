@@ -1241,9 +1241,11 @@ func (w waiting[T]) found(t *testing.T) (T, bool) {
 type stallLook struct {
 	checked time.Time
 	stalls  int
+	// lastRead is the time of the last read of the fact of the wait. A settling wait that is not settling reads again when stallEvery has passed since.
+	lastRead time.Time
 }
 
-// stallEvery is the interval at which a wait reads the run under test to see a stall. Each read lists the steps, the messages and the status of the run.
+// stallEvery is the interval at which a wait reads the run under test to see a stall, and at which a settling wait that is not settling reads its fact. Each read of a run lists the steps, the messages and the status of the run.
 const stallEvery = time.Second
 
 // confirmed returns why the run is stalled, or "" when it is not, when no run is watched, or when the stall is not yet confirmed.
@@ -1299,7 +1301,7 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 		case <-woken:
 			reading = true
 		case <-tick:
-			reading = w.readsOnTick()
+			reading = w.readsOnTick(&look)
 		case <-guard.C:
 			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
 		}
@@ -1317,9 +1319,9 @@ func (w waiting[T]) guardTick() (<-chan time.Time, func()) {
 	return ticker.C, ticker.Stop
 }
 
-// readsOnTick says whether a tick of the guard reads the fact. A wait that is not settling reads on every tick.
-func (w waiting[T]) readsOnTick() bool {
-	return w.settling == nil || w.settling()
+// readsOnTick says whether a tick of the guard reads the fact. A wait that is not settling reads on every tick. A settling wait reads on every tick while it settles, and once every stallEvery when it does not, so a fact that shows after a firing that found nothing is still found.
+func (w waiting[T]) readsOnTick(look *stallLook) bool {
+	return w.settling == nil || w.settling() || time.Since(look.lastRead) >= stallEvery
 }
 
 // foundOrFailed reads the fact once when reading is true. When the fact is absent and the run is stalled, it fails the wait and names the run.
@@ -1327,6 +1329,8 @@ func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time
 	t.Helper()
 
 	if reading {
+		look.lastRead = time.Now()
+
 		if value, ok := w.found(t); ok {
 			return value, true
 		}
