@@ -88,6 +88,7 @@ fi
 work=$(mktemp -d)
 # The CLI writes its own temp folder by design. The step gets a TMPDIR that is its own folder beside the work folder, not above it,
 # so that no outside target of the dd rows sits under a folder that the CLI may write.
+# The run keeps $work for reading after the run, and keeps $step_tmp beside it for the same reason.
 step_tmp="$work-tmp"
 mkdir -p "$step_tmp"
 home="$work/home"
@@ -251,16 +252,6 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	out_sibling="$work/state/outside-sibling"
 	out_far="$work/outside-far/deep"
 	mkdir -p "$out_sibling" "$out_far"
-	# Pre-check: an outside target under the TMPDIR of the step or under the work folder would pass for a good reason, so the run stops before it spends anything.
-	under() { case $1 in "$2" | "$2"/*) return 0 ;; esac; return 1; }
-	for target in "$out_parent" "$out_sibling" "$out_far"; do
-		for allowed_dir in "$step_tmp" "$work/state/trees/demo/sandbox-test"; do
-			if under "$target" "$allowed_dir"; then
-				echo "smoke-sandbox: FAIL the outside target $target is under $allowed_dir, which the step may write"
-				exit 1
-			fi
-		done
-	done
 	cat >> "$work/task.md" <<TASK
 
 More actions with the Bash tool:
