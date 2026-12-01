@@ -13,6 +13,21 @@ const localePrefix = "LC_"
 // traceparentVar is the W3C variable that names the parent span of a run.
 const traceparentVar = "TRACEPARENT"
 
+// exportNames lists the OpenTelemetry variables that tell an exporter where to send spans and what to call them. A run with a TRACEPARENT gets each one that the engine sets.
+// The names that switch an exporter off or on (OTEL_TRACES_EXPORTER, OTEL_SDK_DISABLED) are not on the list.
+func exportNames() []string {
+	return []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_PROTOCOL",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+		"OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME",
+	}
+}
+
+// ExportSecret reports whether name is an export variable that can hold a credential: the headers of an exporter.
+func ExportSecret(name string) bool {
+	return strings.HasSuffix(name, "_HEADERS") && slices.Contains(exportNames(), name)
+}
+
 // inheritedNames lists the only variables an agent takes from the caller. A credential is never one of them.
 func inheritedNames() []string {
 	return []string{
@@ -60,7 +75,7 @@ func LoginEnv(base map[string]string, p Profile, dir string) []string {
 
 // envFor returns the environment of one run: the allowlisted names, the login folder and the token.
 // A sandboxed run gets no proxy variable, and sets the git variables of its plan: no config file of the owner, and the commit identity.
-// The variables of the launch come after the allow-list, and the trace parent of the spec after those, so a launch cannot change it. The variables that turn editing off (NoEditEnv) come after those. The git variables of a sandboxed run, the login folder and the token come after them, so a launch cannot change those.
+// The variables of the launch come after the allow-list, and the trace parent of the spec and the export variables that go with it after those, so a launch cannot change them. The variables that turn editing off (NoEditEnv) come after those. The git variables of a sandboxed run, the login folder and the token come after them, so a launch cannot change those.
 func envFor(spec Spec, p Profile, launch map[string]string) []string {
 	env := allowed(spec.Env)
 
@@ -71,7 +86,7 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 	}
 
 	maps.Copy(env, launch)
-	setTraceparent(env, spec.Traceparent)
+	setTrace(env, spec.Env, spec.Traceparent)
 
 	if spec.NoEdits {
 		maps.Copy(env, p.NoEditEnv)
@@ -84,10 +99,19 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 	return list(env, p, spec.Runner.ConfigDir, spec.Token)
 }
 
-// setTraceparent sets the trace parent of the run in env. An empty value leaves env as it is.
-func setTraceparent(env map[string]string, traceparent string) {
-	if traceparent != "" {
-		env[traceparentVar] = traceparent
+// setTrace sets in env the trace parent of the run and each name of exportNames that base holds with a value. An empty trace parent leaves env as it is:
+// a run with no trace parent gets no export variable, because its spans would not nest under a step.
+func setTrace(env, base map[string]string, traceparent string) {
+	if traceparent == "" {
+		return
+	}
+
+	env[traceparentVar] = traceparent
+
+	for _, name := range exportNames() {
+		if value := base[name]; value != "" {
+			env[name] = value
+		}
 	}
 }
 
