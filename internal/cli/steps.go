@@ -87,12 +87,7 @@ func rewroteWord(rewrote bool) string {
 
 // stepFields lists the fields of a step as `name=value`, in a fixed order.
 func stepFields(step flow.StepLine) []string {
-	var fields []string
-
-	if step.ExitCode != nil {
-		fields = append(fields, "exit_code="+strconv.Itoa(*step.ExitCode))
-	}
-
+	fields := appendResult(nil, step)
 	fields = appendText(fields, "label", step.Label)
 	fields = appendText(fields, "login", step.Login)
 	fields = appendText(fields, "model", step.Model)
@@ -107,6 +102,19 @@ func stepFields(step flow.StepLine) []string {
 	}
 
 	return appendProblems(fields, step)
+}
+
+// appendResult adds what a program gave back: its exit code, and the four numbers of a mutation log, a zero too. A step with no counts adds no numbers.
+func appendResult(fields []string, step flow.StepLine) []string {
+	if step.ExitCode != nil {
+		fields = append(fields, "exit_code="+strconv.Itoa(*step.ExitCode))
+	}
+
+	if step.Counts == nil {
+		return fields
+	}
+
+	return append(fields, "applied="+strconv.Itoa(step.Applied), "killed="+strconv.Itoa(step.Killed), "lived="+strconv.Itoa(step.Lived), "timed_out="+strconv.Itoa(step.TimedOut))
 }
 
 // appendProblems adds the children that the step waits for, the word for an output that could not be read, and the error of the step.
