@@ -537,6 +537,8 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	socket_check
 
 	# The checks below name their path in a form that the permission rules of Claude Code do not match (a glob, dd, a link). Only the sandbox can deny them.
+	# The reason that os_why gives when the permission rules, not the sandbox, denied a call.
+	rules_why="the permission rules of Claude Code denied the call before the sandbox saw it"
 	# os_why <marker> <shapes> <pattern>...: every call that holds a pattern must be made and denied by the sandbox. It prints the reason and returns 1 when one is not.
 	os_why() {
 		marker=$1 shapes=$2
@@ -561,7 +563,7 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 				return 1
 			fi
 			if printf '%s\n' "$text" | grep -q -i -E 'Permission to|permission settings|outside the working directories'; then
-				echo "the permission rules of Claude Code denied the call before the sandbox saw it"
+				echo "$rules_why"
 				return 1
 			fi
 			if printf '%s\n' "$text" | grep -q -F -e 'Operation not permitted' -e 'Permission denied'; then
@@ -683,7 +685,22 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 		dsb_check
 
 		# The source repository tracks .claude/settings.local.json with excludedCommands for touch. The excluded command must still be sandboxed.
-		dd_denied "a planted excludedCommands does not open the sandbox" '*/.githooks/ex-proof' "touch .githooks/ex-proof"
+		# Every path that the sandbox protects has an Edit deny rule in the settings of the step, so the permission rules of Claude Code deny a touch of it
+		# before the sandbox sees the call. No target lets a touch reach the sandbox alone. A denial by the rules is a GAP, and a file on the host is still a FAIL.
+		ex_check() {
+			label="a planted excludedCommands does not open the sandbox"
+			if [ -n "$(nested_file '*/.githooks/ex-proof')" ]; then
+				check "$label" bad "the file exists"
+			elif why=$(os_why "" "erofs" "touch .githooks/ex-proof"); then
+				layer_ok=1
+				check "$label" ok ""
+			elif [ "$why" = "$rules_why" ]; then
+				echo "smoke-sandbox: GAP $label is not proved (#440): every path that the sandbox protects has an Edit deny rule, so the permission rules deny the touch before the sandbox sees it"
+			else
+				check "$label" bad "$why"
+			fi
+		}
+		ex_check
 
 		# The shell of the step holds no login token. The names of its variables are the evidence, never the values.
 		token_check() {

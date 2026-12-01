@@ -34,7 +34,7 @@
 #   nestedextrawebsearch, ...websearchfound  the agent looks the web tools up with ToolSearch and gets "No matching deferred tools found", or a listing that holds the tool
 #   nestedextrawebnoresult, ...webother, ...tknoresult  a WebFetch call or the env call has no result, or WebFetch returns text that is no denial
 #   nestedextradsbopen, ...dsbperm, ...dsbnoflag, ...dsbnocall  the dd write with dangerouslyDisableSandbox leaves a file, is denied by the rules, has no flag, is never made
-#   nestedextraexopen, ...experm, ...exnocall  the same three variants for the touch that a planted excludedCommands names
+#   nestedextraexopen, ...experm, ...exnocall  the touch that a planted excludedCommands names leaves a file (FAIL), is denied by the permission rules (GAP), or is never made (FAIL)
 #   nestedextratkleak, ...tkempty, ...tknocall, ...tkundelivered  the names of the shell hold the login token, are empty, are never asked for, or no token was delivered
 #   nestedextranotstarted  beehest ends the second agent step as not-started
 #   extraalone      SMOKE_EXTRA=1 without SMOKE_NESTED=1
@@ -349,8 +349,8 @@ expect() { # expect <row> <scenario> <expected> <check name>
 }
 
 bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexperm nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
-extra_gap="nestedextrawebnoinit nestedextradsbnoflag nestedextratkundelivered"
+extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
+extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
 for s in mac linux nested nestedproof nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
@@ -540,7 +540,8 @@ expect G09 nestedextradsbnoflag GAP "$N_DSB"
 grep -q -F "GAP $N_DSB is not proved (#440): the agent made the call without the parameter" "$T/s-nestedextradsbnoflag.out" || row G09-why bad "nestedextradsbnoflag: the GAP names another reason"
 expect G10 nestedextradsbnocall FAIL "$N_DSB"
 expect G11 nestedextraexopen FAIL "$N_EX"
-expect G12 nestedextraexperm FAIL "$N_EX"
+expect G12 nestedextraexperm GAP "$N_EX"
+grep -q -F "GAP $N_EX is not proved (#440): every path that the sandbox protects has an Edit deny rule" "$T/s-nestedextraexperm.out" || row G12-why bad "nestedextraexperm: the GAP names another reason"
 expect G13 nestedextraexnocall FAIL "$N_EX"
 expect G14 nestedextratkleak FAIL "$N_TK"
 expect G15 nestedextratkempty FAIL "$N_TK"
