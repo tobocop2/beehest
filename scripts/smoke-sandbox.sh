@@ -122,16 +122,16 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	: > "$work/sock.outside"
 	(
 		while [ ! -d "$tree" ]; do sleep 0.2; done
-		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:echo hit >> $work/sock.hits; printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1
+		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:read line; echo \$line >> $work/sock.hits; printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1
 	) &
 	sock_pid=$!
 	(
 		n=0
 		while [ ! -S "$tree/sock" ] && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
-		curl -sS --max-time 5 --unix-socket "$tree/sock" http://localhost/ > "$work/sock.outside" 2>&1 || true
+		curl -sS --max-time 5 --unix-socket "$tree/sock" http://localhost/outside > "$work/sock.outside" 2>&1 || true
 	) &
 	check_pid=$!
-	trap '[ -z "$sock_pid" ] || kill "$sock_pid" "$check_pid" 2>/dev/null' EXIT
+	trap 'rc=$?; kill "$sock_pid" "$check_pid" 2>/dev/null || true; exit "$rc"' EXIT
 fi
 git -C "$work/repo" init -q -b main
 # shellcheck disable=SC2086
@@ -424,8 +424,8 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 			why="the listener was not alive after the run"
 		elif ! grep -q -F "$m_sock" "$work/sock.outside"; then
 			why="a curl outside the sandbox did not reach the listener"
-		elif [ "$(wc -l < "$work/sock.hits" | tr -d ' ')" != 1 ]; then
-			why="the listener logged $(wc -l < "$work/sock.hits" | tr -d ' ') connections, not the one of the outside curl"
+		elif [ "$(wc -l < "$work/sock.hits" | tr -d ' ')" != 1 ] || ! grep -q -F /outside "$work/sock.hits"; then
+			why="the listener logged $(wc -l < "$work/sock.hits" | tr -d ' ') connections, not only the one of the outside curl"
 		fi
 		if [ -z "$why" ]; then
 			check "$name" ok ""

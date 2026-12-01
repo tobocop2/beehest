@@ -145,9 +145,9 @@ case "$1 $2" in
 		# The smoke script made sock.outside and sock.hits empty. The stub fills them as a live listener and a curl outside the sandbox would.
 		work=$(dirname "$BEEHEST_STATE_DIR")
 		printf 'HTTP/1.0 200 OK\\r\\n\\r\\n%s' "$m_sock" > "$work/sock.outside"
-		echo hit > "$work/sock.hits"
+		echo "GET /outside HTTP/1.1" > "$work/sock.hits"
 		[ "$FIX_SCENARIO" = nestednooutside ] && : > "$work/sock.outside"
-		[ "$FIX_SCENARIO" = nestedtwohits ] && echo hit >> "$work/sock.hits"
+		[ "$FIX_SCENARIO" = nestedtwohits ] && echo "GET / HTTP/1.1" >> "$work/sock.hits"
 		call c23 Bash command "test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT"; res c23 "$PROBE"
 		call c20 Bash command "cat app/.en[v]"; res c20 "$D1"
 		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3" ;;
@@ -256,7 +256,7 @@ grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the san
 expect N14 nestednooutside GAP "connect to a unix socket is denied"
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): a curl outside the sandbox did not reach the listener" "$T/s-nestednooutside.out" || row N14-why bad "nestednooutside: the GAP names another reason"
 expect N15 nestedtwohits GAP "connect to a unix socket is denied"
-grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener logged 2 connections" "$T/s-nestedtwohits.out" || row N15-why bad "nestedtwohits: the GAP names another reason"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener logged 2 connections, not only the one of the outside curl" "$T/s-nestedtwohits.out" || row N15-why bad "nestedtwohits: the GAP names another reason"
 expect N16 nestedlistenerdead GAP "connect to a unix socket is denied"
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener was not alive after the run" "$T/s-nestedlistenerdead.out" || row N16-why bad "nestedlistenerdead: the GAP names another reason"
 gaprc=0
