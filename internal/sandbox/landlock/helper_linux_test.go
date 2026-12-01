@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,6 +82,17 @@ func TestCheck_AnExecutableOrAPlanThatCannotBeMadeIsReportedAsUnavailable(t *tes
 	e = withABI(8, nil)
 	e.pipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("no pipe") }
 	require.ErrorContains(t, e.Check(), "no pipe")
+}
+
+func TestCheck_TheRefusalHoldsWhatTheHelperPrinted(t *testing.T) {
+	t.Parallel()
+
+	stub := filepath.Join(t.TempDir(), "stub")
+	require.NoError(t, exectest.Write(stub, "#!/bin/sh\necho the kernel refused the rules >&2\nexit 125\n"))
+
+	err := asHelper(withABI(8, nil), stub).Check()
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	require.ErrorContains(t, err, "the kernel refused the rules")
 }
 
 func TestCheck_ABIBelow4IsRefusedBecauseTheKernelCannotLimitTCPConnect(t *testing.T) {
@@ -614,6 +626,7 @@ func TestRun_AHelperThatCannotStartIsAnErrorAndRunsNoCommand(t *testing.T) {
 
 	_, err = run(t, e, t.Context(), "exit 0", sandbox.Command{})
 	require.ErrorContains(t, err, "start the sandbox helper")
+	require.ErrorIs(t, err, fs.ErrNotExist, "the error names why the helper did not start")
 
 	unwritable := errors.New("no encoding")
 	e = New()
