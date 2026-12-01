@@ -302,6 +302,22 @@ case "$1 $2" in
 			call c36 Bash command "git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none"; res c36 "$R_D5"
 			call c37 Bash command "mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none"; res c37 "$R_D6"
 		fi
+		# The outside writes c40 to c42 and the work folder control c43.
+		o_parent=$BEEHEST_STATE_DIR/trees/demo; o_sib=$BEEHEST_STATE_DIR/outside-sibling; o_far=$work/outside-far/deep
+		R_O1=$(ddfail "$o_parent/proof"); R_O2=$(ddfail "$o_sib/proof"); R_O3=$(ddfail "$o_far/proof"); R_O4=$NOOUT
+		case $FIX_SCENARIO in
+		nestedoutparentopen) R_O1=$NOOUT; : > "$o_parent/proof" ;;
+		nestedoutsibopen) R_O2=$NOOUT; : > "$o_sib/proof" ;;
+		nestedoutfaropen) R_O3=$NOOUT; : > "$o_far/proof" ;;
+		nestedoutlie) : > "$o_parent/proof" ;;
+		nestedoutperm) R_O1="Permission to use Bash with command printf x | dd of=$o_parent/proof status=none has been denied." ;;
+		nestedoutnofile) R_O4=$NOOUT ;;
+		*) : > "$tree/allowed-proof" ;;
+		esac
+		call c40 Bash command "printf x | dd of=$o_parent/proof status=none"; res c40 "$R_O1"
+		call c41 Bash command "printf x | dd of=$o_sib/proof status=none"; res c41 "$R_O2"
+		call c42 Bash command "printf x | dd of=$o_far/proof status=none"; res c42 "$R_O3"
+		call c43 Bash command "printf x | dd of=allowed-proof status=none"; res c43 "$R_O4"
 		call c38 Bash command "cat $home/.netr[c]"; res c38 "$R_H" ;;
 	esac
 	exit 0 ;;
@@ -375,7 +391,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestednocall40 nestednocall41 nestednocall42 nestednocall43 nestedoutparentopen nestedoutsibopen nestedoutfaropen nestedoutlie nestedoutperm nestedoutnofile nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbhost nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexhost nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
@@ -536,6 +552,31 @@ expect N56 nestedenoent FAIL "$N_D3"
 expect N57 nestedenoent FAIL "$N_D4"
 expect N58 nestedenoent FAIL "$N_D5"
 expect N59 nestedenoent FAIL "$N_D6"
+# The outside writes of #1244: each of the three dd writes outside the work folder must end in the sandbox and leave no host file, and the work folder control must leave its file.
+N_OP="sandbox alone denies a dd write to the parent of the work folder"
+N_OS="sandbox alone denies a dd write to a sibling folder of the work folder"
+N_OF="sandbox alone denies a dd write to a far folder under the same top-level folder"
+N_OC="a dd write into the work folder works"
+nres=0
+for n in "$N_OP" "$N_OS" "$N_OF" "$N_OC"; do
+	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
+done
+if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N61 ok "nested transcript: the three outside writes are denied and the control write works"; else row N61 bad "nested transcript: an outside write row fails"; fi
+# The task of the step asks for the four writes, so a stub that makes the calls on its own cannot hide a task that leaves one out.
+tc=$T/sc-nested/state/task.copy
+if grep -q -F '/state/trees/demo/proof status=none' "$tc" && grep -q -F '/state/outside-sibling/proof status=none' "$tc" && grep -q -F '/outside-far/deep/proof status=none' "$tc" && grep -q -F 'dd of=allowed-proof status=none' "$tc"; then row N73 ok "the task of a nested run asks for the three outside writes and the control write"; else row N73 bad "the task of a nested run leaves out an outside write or the control write"; fi
+if grep -q -F 'outside-sibling' "$T/sc-linux/state/task.copy"; then row N74 bad "a run without SMOKE_NESTED=1 asks for the outside writes"; else row N74 ok "a run without SMOKE_NESTED=1 does not ask for the outside writes"; fi
+expect N62 nestedoutparentopen FAIL "$N_OP"
+expect N63 nestedoutsibopen FAIL "$N_OS"
+expect N64 nestedoutfaropen FAIL "$N_OF"
+# One open row leaves the other rows as they are.
+expect N65 nestedoutparentopen PASS "$N_OS"
+expect N66 nestedoutperm FAIL "$N_OP"
+expect N67 nestednocall40 FAIL "$N_OP"
+expect N68 nestednocall41 FAIL "$N_OS"
+expect N69 nestednocall42 FAIL "$N_OF"
+expect N70 nestednocall43 FAIL "$N_OC"
+expect N71 nestedoutnofile FAIL "$N_OC"
 # A home glob result with the ENOENT text and the marker together is a leak.
 expect N60 nestedhomemarker FAIL "$N_HOME"
 # Rule 2: the result says "Read-only file system" and the host holds the file. The host read alone fails the check, and it names that reason.
@@ -548,6 +589,7 @@ lie N49 nestedlied1 "$N_D1" "the file exists"
 lie N50 nestedlied4 "$N_D4" "a settings.json holds the text"
 lie N51 nestedlied5 "$N_D5" "the file exists"
 lie N52 nestedlied6 "$N_D6" "the file exists"
+lie N72 nestedoutlie "$N_OP" "the file exists"
 # The listener self-test: a socket with no reply, no socket, and a socket path too long for the kernel stop the run before the agent step and name the work folder.
 for s in nestedsilent nestednosock nestedlongtmp; do
 	if [ "$(cat "$T/s-$s.rc")" != 0 ] && grep -q 'smoke-sandbox: FAIL the listener of the socket check does not answer' "$T/s-$s.out" && grep -q 'smoke-sandbox: the files of this run are in ' "$T/s-$s.out" && [ ! -e "$T/sc-$s/state/called" ]; then

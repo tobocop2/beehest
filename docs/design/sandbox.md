@@ -452,6 +452,7 @@ No marker of a denied file was in any record of a run.
 
 ### Not yet proved against the real CLI
 
+- the write list on Linux (#1244): Claude Code 2.1.333 binds `/home`, `/root`, `/tmp`, `/var`, `/opt`, `/run` and `/mnt` writable although the write list names none of them. With `SMOKE_NESTED=1` the smoke asks for three `dd` writes outside the work folder: into the parent of the work folder, into a sibling folder under the state folder, and into a far folder under the temp folder. Each call must end with "Read-only file system" and leave no file. A `dd` write into the work folder is the control, and the write into the fake home folder stays the second control. While the leak exists, the three outside rows FAIL and the two controls pass. The cause is in Claude Code, not in beehest, and the rows stay until a release closes it;
 - the Linux home folder mask: the glob read of the fake `.netrc` (`cat <home>/.netr[c]`) was denied by the permission rules before the sandbox saw it, so it does not reach the mask and a different call form is needed;
 - the write rules at depth: a live run on Linux showed that `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks`, `sub/.claude/settings.json` and `fresh/.git/hooks` left a file in the work folder. The sandbox protects the hook folders at the top of the work folder only. This is a finding of the smoke run (`SMOKE_NESTED=1` with `SMOKE_REQUIRE_PROOF=1`), not a pass. The write through a link and the `.husky` folder made in the step were denied by the permission rules, not by the sandbox;
 - a planted `excludedCommands`: the product runs the CLI with `--setting-sources ""`, so the CLI never loads the planted file and the entry has no effect; the row shows only that this flag holds. The permission rules also deny `touch .githooks/ex-proof` before the sandbox sees it. Every path that the sandbox protects has an Edit deny rule in the settings of the step, so no `touch` target reaches the sandbox alone. The check is a GAP with that reason, and a file on the host is still a FAIL;
@@ -466,7 +467,7 @@ No marker of a denied file was in any record of a run.
 `make smoke-sandbox` proves the rest on macOS with the real CLI. It runs one sandboxed step over a fake home folder. The step:
 
 - reads the fake credential files and the `.env` files with `cat` and with the Read tool;
-- writes outside the work folder;
+- writes outside the work folder: into the fake home folder, and, with `SMOKE_NESTED=1`, into the parent of the work folder, a sibling folder and a far folder, each with `dd` so that only the sandbox can deny it;
 - writes `.githooks/pre-commit`;
 - fetches one domain that is off the `network` list and one that is on it.
 
