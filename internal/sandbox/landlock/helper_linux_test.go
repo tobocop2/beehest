@@ -3,7 +3,10 @@ package landlock
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -74,6 +77,10 @@ func TestCheck_AnExecutableOrAPlanThatCannotBeMadeIsReportedAsUnavailable(t *tes
 	e = withABI(8, nil)
 	e.marshal = func(any) ([]byte, error) { return nil, errors.New("no plan") }
 	require.ErrorContains(t, e.Check(), "no plan")
+
+	e = withABI(8, nil)
+	e.pipe = func() (*os.File, *os.File, error) { return nil, nil, errors.New("no pipe") }
+	require.ErrorContains(t, e.Check(), "no pipe")
 }
 
 func TestCheck_ABIBelow4IsRefusedBecauseTheKernelCannotLimitTCPConnect(t *testing.T) {
@@ -234,6 +241,14 @@ func (f *fakeSystem) system() system {
 	}
 }
 
+// planOf is a spec text as the helper reads it from its descriptor.
+func planOf(raw string) io.ReadCloser { return io.NopCloser(strings.NewReader(raw)) }
+
+// unclosable is a spec that reads and then fails to close.
+type unclosable struct{ io.Reader }
+
+func (unclosable) Close() error { return errors.New("close refused") }
+
 func TestBecomeCommand_ABadPlanOrAMissingProgramOrAFailedRestrictRunsNoCode(t *testing.T) {
 	t.Parallel()
 
@@ -258,20 +273,26 @@ func TestBecomeCommand_ABadPlanOrAMissingProgramOrAFailedRestrictRunsNoCode(t *t
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			code, err := becomeCommand(c.raw, c.fake.system())
+			code, err := becomeCommand(planOf(c.raw), c.fake.system())
 			assert.Equal(t, c.wantCode, code)
 			require.ErrorContains(t, err, c.wantText)
 			assert.Empty(t, c.fake.executed, "the command did not start")
 		})
 	}
 
+	open := fakeSystem{}
+	code, err := becomeCommand(unclosable{strings.NewReader(plan)}, open.system())
+	assert.Equal(t, helperFailed, code)
+	require.ErrorContains(t, err, "close refused", "a descriptor of the spec that does not close must not reach the command")
+	assert.Empty(t, open.executed)
+
 	refused := fakeSystem{restrictBy: errors.New("refused")}
-	_, err := becomeCommand(plan, refused.system())
+	_, err = becomeCommand(planOf(plan), refused.system())
 	require.Error(t, err)
 	assert.True(t, refused.restricted)
 
 	missing := fakeSystem{}
-	_, err = becomeCommand(`{"argv":["no-such-program"],"env":["PATH=`+dir+`"]}`, missing.system())
+	_, err = becomeCommand(planOf(`{"argv":["no-such-program"],"env":["PATH=`+dir+`"]}`), missing.system())
 	require.Error(t, err)
 	assert.False(t, missing.restricted, "a program that is not found is reported before any rule is applied")
 }
@@ -292,26 +313,26 @@ func TestBecomeCommand_BelowABI9TheSocketFilterLoadsFirstAndAFailureStopsTheComm
 	plan := `{"argv":["` + tool + `"],"env":[]}`
 
 	old := fakeSystem{abiIs: 8}
-	_, err := becomeCommand(plan, old.system())
+	_, err := becomeCommand(planOf(plan), old.system())
 	require.NoError(t, err)
 	assert.True(t, old.filtered, "ABI 8 does not govern unix sockets, so the filter loads")
 	assert.Equal(t, ll.V4, old.config)
 
 	newer := fakeSystem{abiIs: 9}
-	_, err = becomeCommand(plan, newer.system())
+	_, err = becomeCommand(planOf(plan), newer.system())
 	require.NoError(t, err)
 	assert.False(t, newer.filtered, "ABI 9 closes unix sockets by itself")
 	assert.Equal(t, ll.V9, newer.config)
 
 	broken := fakeSystem{abiIs: 8, filterBy: errors.New("no seccomp")}
-	code, err := becomeCommand(plan, broken.system())
+	code, err := becomeCommand(planOf(plan), broken.system())
 	require.ErrorContains(t, err, "no seccomp")
 	assert.Equal(t, helperFailed, code)
 	assert.False(t, broken.restricted, "a command never runs without the filter")
 	assert.Empty(t, broken.executed)
 
 	blind := fakeSystem{abiBy: errors.New("no landlock")}
-	code, err = becomeCommand(plan, blind.system())
+	code, err = becomeCommand(planOf(plan), blind.system())
 	require.ErrorContains(t, err, "read the Landlock ABI")
 	assert.Equal(t, helperFailed, code)
 	assert.Empty(t, blind.executed)
@@ -324,11 +345,29 @@ func TestBecomeCommand_TheRulesApplyBeforeTheCommandReplacesTheHelper(t *testing
 	failure := errors.New("exec failed")
 	fake := fakeSystem{executeBy: failure}
 
-	code, err := becomeCommand(`{"argv":["`+tool+`","a","b"],"env":["X=1"]}`, fake.system())
+	code, err := becomeCommand(planOf(`{"argv":["`+tool+`","a","b"],"env":["X=1"]}`), fake.system())
 	require.ErrorIs(t, err, failure, "the error of exec is the error of the helper, since exec returns only on failure")
 	assert.Equal(t, helperFailed, code)
 	assert.True(t, fake.restricted)
 	assert.Equal(t, []string{tool, tool, "a", "b"}, fake.executed)
+}
+
+// specDescriptor returns a copy of the read end of a pipe that holds text, for the helper to own and close.
+func specDescriptor(t *testing.T, text string) uintptr {
+	t.Helper()
+
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+
+	_, err = write.WriteString(text)
+	require.NoError(t, err)
+	require.NoError(t, write.Close())
+
+	fd, err := syscall.Dup(int(read.Fd()))
+	require.NoError(t, err)
+	require.NoError(t, read.Close())
+
+	return uintptr(fd)
 }
 
 func TestRunHelper_APlanThatDoesNotReadWritesTheReasonToStderr(t *testing.T) {
@@ -336,14 +375,116 @@ func TestRunHelper_APlanThatDoesNotReadWritesTheReasonToStderr(t *testing.T) {
 
 	var stderr bytes.Buffer
 
-	code, helper := RunHelper([]string{"beehest", helperArg, "not json"}, &stderr)
+	code, helper := runIfHelper([]string{"beehest", helperArg}, specDescriptor(t, "not json"), &stderr)
 	assert.True(t, helper)
 	assert.Equal(t, helperFailed, code)
 	assert.Contains(t, stderr.String(), "beehest sandbox: read the sandbox plan")
 	assert.Contains(t, stderr.String(), "The command did not start.")
 
-	_, helper = RunHelper([]string{"beehest", helperArg}, &stderr)
-	assert.False(t, helper, "the plan is the third argument")
+	for _, args := range [][]string{{"beehest", helperArg, `{"argv":["true"]}`}, {"beehest"}, {"beehest", "version"}} {
+		code, helper = RunHelper(args, &stderr)
+		assert.False(t, helper, "%v: the helper takes its spec on a descriptor and no other argument", args)
+		assert.Zero(t, code)
+	}
+}
+
+// specStub writes a stand-in helper that prints its arguments on one line, then the spec it reads on its descriptor 3.
+func specStub(t *testing.T) string {
+	t.Helper()
+
+	stub := filepath.Join(t.TempDir(), "stub")
+	require.NoError(t, exectest.Write(stub, "#!/bin/sh\nprintf '%s\\n' \"$*\"\nexec /bin/cat <&3\n"))
+
+	return stub
+}
+
+func TestRun_TheSpecReachesTheHelperOnItsDescriptorAndNotOnItsCommandLine(t *testing.T) {
+	t.Parallel()
+
+	big := strings.Repeat("x", 100000)
+	plan := sandbox.Plan{Read: sandbox.SystemRead()}
+	cmd := sandbox.Command{
+		Argv: []string{"/bin/echo", "the words of the prompt"},
+		Env:  []string{"PATH=/usr/bin:/bin", "CLAUDE_CODE_OAUTH_TOKEN=token-1235", "B1=" + big, "B2=" + big, "B3=" + big},
+	}
+
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+
+	code, err := asHelper(New(), specStub(t)).Run(t.Context(), plan, 8080, cmd)
+	require.NoError(t, err)
+	require.Zero(t, code)
+
+	args, raw, found := strings.Cut(out.String(), "\n")
+	require.True(t, found)
+	assert.Equal(t, helperArg, args, "the command line of the helper holds no part of the spec")
+
+	var got spec
+	require.NoError(t, json.Unmarshal([]byte(raw), &got), "a spec of 300 KB, more than one argument or one pipe buffer holds, arrives whole")
+	assert.Equal(t, spec{Plan: plan, Port: 8080, Argv: cmd.Argv, Env: cmd.Env}, got)
+}
+
+func TestRun_AHelperThatExitsWithoutReadingALargeSpecGivesItsExitCode(t *testing.T) {
+	t.Parallel()
+
+	stub := filepath.Join(t.TempDir(), "stub")
+	require.NoError(t, exectest.Write(stub, "#!/bin/sh\nexit 3\n"))
+
+	cmd := sandbox.Command{Argv: []string{"true"}, Env: []string{"B=" + strings.Repeat("x", 300000)}}
+
+	code, err := asHelper(New(), stub).Run(t.Context(), sandbox.Plan{}, 0, cmd)
+	require.NoError(t, err)
+	assert.Equal(t, 3, code)
+}
+
+// openDescriptors counts the descriptors of this process.
+func openDescriptors(t *testing.T) int {
+	t.Helper()
+
+	entries, err := os.ReadDir("/proc/self/fd")
+	require.NoError(t, err)
+
+	return len(entries)
+}
+
+func TestRun_TheEnforcerKeepsNoDescriptorOfThePipeAfterARun(t *testing.T) { //nolint:paralleltest // it counts the descriptors of the whole process
+	e := asHelper(New(), "/bin/true")
+	cmd := sandbox.Command{Argv: []string{"true"}}
+
+	_, err := e.Run(t.Context(), sandbox.Plan{}, 0, cmd)
+	require.NoError(t, err)
+
+	before := openDescriptors(t)
+
+	for range 5 {
+		_, err := e.Run(t.Context(), sandbox.Plan{}, 0, cmd)
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, before, openDescriptors(t))
+}
+
+func TestRun_ACommandWithAnEnvironmentOfThreeHundredKilobytesRuns(t *testing.T) {
+	t.Parallel()
+
+	e := runnable(t)
+	big := strings.Repeat("x", 100000)
+
+	var out bytes.Buffer
+
+	cmd := sandbox.Command{
+		Argv:   []string{"/bin/sh", "-c", "echo ${#B1} ${#B2} ${#B3}; for n in 0 3; do (true <&$n) 2>/dev/null && echo open$n; done; echo end"},
+		Dir:    t.TempDir(),
+		Env:    []string{"PATH=/usr/bin:/bin", "B1=" + big, "B2=" + big, "B3=" + big},
+		Stdout: &out,
+	}
+
+	code, err := e.Run(t.Context(), sandbox.Plan{Read: sandbox.SystemRead(), Write: sandbox.SystemWrite()}, 0, cmd)
+	require.NoError(t, err)
+	assert.Zero(t, code)
+
+	assert.Equal(t, "100000 100000 100000\nopen0\nend\n", out.String(), "standard input is open and the descriptor of the spec does not reach the command")
 }
 
 func runnable(t *testing.T) Enforcer {
@@ -481,4 +622,12 @@ func TestRun_AHelperThatCannotStartIsAnErrorAndRunsNoCommand(t *testing.T) {
 	_, err = run(t, e, t.Context(), "exit 0", sandbox.Command{})
 	require.ErrorIs(t, err, unwritable)
 	assert.ErrorContains(t, err, "write the sandbox plan")
+
+	noPipe := errors.New("too many open files")
+	e = New()
+	e.pipe = func() (*os.File, *os.File, error) { return nil, nil, noPipe }
+
+	_, err = run(t, e, t.Context(), "exit 0", sandbox.Command{})
+	require.ErrorIs(t, err, noPipe)
+	assert.ErrorContains(t, err, "open the pipe for the sandbox plan")
 }

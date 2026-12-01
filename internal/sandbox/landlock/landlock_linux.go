@@ -45,8 +45,11 @@ import (
 // Name is the name of this enforcer in sandbox_enforcer.
 const Name = "landlock"
 
-// helperArg is the first argument that makes beehest act as the helper.
+// helperArg is the one argument that makes beehest act as the helper.
 const helperArg = "--beehest-landlock-helper"
+
+// specFD is the descriptor on which the helper reads its spec: the first extra file of the helper process.
+const specFD = 3
 
 // minABI is the first Landlock ABI that limits TCP connect.
 const minABI = 4
@@ -63,17 +66,18 @@ const signalBase = 128
 // notFound is the exit code of a shell for a program that is not found.
 const notFound = 127
 
-// Enforcer runs a command under Landlock. The three functions are the kernel report, the path of this program and the writer of the plan text, which a test
-// replaces.
+// Enforcer runs a command under Landlock. The four functions are the kernel report, the path of this program, the writer of the plan text and the maker of
+// the pipe that carries it, which a test replaces.
 type Enforcer struct {
 	abi        func() (int, error)
 	executable func() (string, error)
 	marshal    func(any) ([]byte, error)
+	pipe       func() (*os.File, *os.File, error)
 }
 
 // New returns the Landlock enforcer.
 func New() Enforcer {
-	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal}
+	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal, pipe: os.Pipe}
 }
 
 // Name returns Name.
@@ -109,23 +113,21 @@ func (e Enforcer) probe() error {
 	ctx, cancel := context.WithTimeout(context.Background(), probeLimit)
 	defer cancel()
 
-	child, err := e.helperCommand(ctx, spec{Plan: sandbox.Plan{Read: sandbox.SystemRead()}, Argv: []string{"true"}, Env: []string{"PATH=/usr/bin:/bin"}}, sandbox.Command{})
+	var out bytes.Buffer
+
+	child, raw, err := e.helperCommand(ctx, spec{Plan: sandbox.Plan{Read: sandbox.SystemRead()}, Argv: []string{"true"}, Env: []string{"PATH=/usr/bin:/bin"}}, sandbox.Command{Stdout: &out, Stderr: &out})
 	if err != nil {
 		return err
 	}
 
-	var out bytes.Buffer
-
-	child.Stdout, child.Stderr = &out, &out
-
-	if err := child.Run(); err != nil {
+	if err := e.runHelper(child, raw); err != nil {
 		return fmt.Errorf("a child cannot apply the confinement here (%w): %s", err, strings.TrimSpace(out.String()))
 	}
 
 	return nil
 }
 
-// spec is what the parent gives the helper in its second argument.
+// spec is what the parent writes to the helper on descriptor specFD.
 type spec struct {
 	Plan sandbox.Plan `json:"plan"`
 	Port int          `json:"port"`
@@ -135,12 +137,12 @@ type spec struct {
 
 // Run starts the helper in its own process group and waits for it. The helper becomes the command, so the exit code is the one of the command.
 func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (int, error) {
-	child, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
+	child, raw, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
 	if err != nil {
 		return 0, err
 	}
 
-	err = child.Run()
+	err = e.runHelper(child, raw)
 	if err == nil {
 		return 0, nil
 	}
@@ -153,24 +155,51 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 	return codeOf(exited), nil
 }
 
-// helperCommand makes the process that runs this program as the helper, in its own process group. The helper gets the environment of the command in its
-// plan and starts with none of its own, so no variable of beehest reaches the command.
-func (e Enforcer) helperCommand(ctx context.Context, s spec, cmd sandbox.Command) (*exec.Cmd, error) {
+// helperCommand makes the process that runs this program as the helper, in its own process group, and the spec text that it reads. The helper gets the
+// environment of the command in its spec and starts with none of its own, so no variable of beehest reaches the command.
+func (e Enforcer) helperCommand(ctx context.Context, s spec, cmd sandbox.Command) (*exec.Cmd, []byte, error) {
 	self, err := e.executable()
 	if err != nil {
-		return nil, fmt.Errorf("find the beehest program to start the sandbox helper: %w", err)
+		return nil, nil, fmt.Errorf("find the beehest program to start the sandbox helper: %w", err)
 	}
 
 	raw, err := e.marshal(s)
 	if err != nil {
-		return nil, fmt.Errorf("write the sandbox plan: %w", err)
+		return nil, nil, fmt.Errorf("write the sandbox plan: %w", err)
 	}
 
-	child := proc.GroupCommand(ctx, self, []string{helperArg, string(raw)}, cmd.Dir)
+	child := proc.GroupCommand(ctx, self, []string{helperArg}, cmd.Dir)
 	child.Env = []string{}
 	child.Stdin, child.Stdout, child.Stderr = cmd.Stdin, sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
 
-	return child, nil
+	return child, raw, nil
+}
+
+// runHelper starts child with the read end of a pipe as its descriptor specFD, writes raw to the pipe while the helper reads it, and waits for the helper.
+func (e Enforcer) runHelper(child *exec.Cmd, raw []byte) error {
+	read, write, err := e.pipe()
+	if err != nil {
+		return fmt.Errorf("open the pipe for the sandbox plan: %w", err)
+	}
+
+	child.ExtraFiles = []*os.File{read}
+
+	go writeSpec(write, raw)
+
+	err = child.Start()
+	_ = read.Close() // the helper holds its own copy; with this one closed, a write to a helper that exited fails at once
+
+	if err != nil {
+		return err
+	}
+
+	return child.Wait()
+}
+
+// writeSpec writes raw to the pipe and closes it, so the helper reads to the end of the spec.
+func writeSpec(pipe *os.File, raw []byte) {
+	_, _ = pipe.Write(raw) //nolint:errcheck // a helper that gets part of the spec cannot read it and exits 125
+	_ = pipe.Close()       // the close only ends the pipe; the helper reports a spec that did not arrive whole
 }
 
 // codeOf returns the exit code, or 128 plus the signal number for a command that a signal ended.
@@ -187,11 +216,17 @@ func codeOf(exited *exec.ExitError) int {
 // and returns the exit code to use and true: 127 for a program that is not found, and 125 (helperFailed) for a plan that it cannot read, a plan with no command,
 // a confinement that fails, and an exec that fails. When the program was not started as the helper, it returns 0 and false at once.
 func RunHelper(args []string, stderr io.Writer) (int, bool) {
-	if len(args) != 3 || args[1] != helperArg {
+	return runIfHelper(args, specFD, stderr)
+}
+
+// runIfHelper runs the helper with its spec on the descriptor specIn when args start it as the helper.
+// The descriptor becomes an os.File only in the helper: an os.File closes its descriptor when the garbage collector frees it.
+func runIfHelper(args []string, specIn uintptr, stderr io.Writer) (int, bool) {
+	if len(args) != 2 || args[1] != helperArg {
 		return 0, false
 	}
 
-	code, err := becomeCommand(args[2], system{abi: ABI, filter: newKernel().install, restrict: ll.Config.Restrict, execve: syscall.Exec})
+	code, err := becomeCommand(os.NewFile(specIn, "sandbox plan"), system{abi: ABI, filter: newKernel().install, restrict: ll.Config.Restrict, execve: syscall.Exec})
 	fmt.Fprintf(stderr, "beehest sandbox: %v. The command did not start.\n", err)
 
 	return code, true
@@ -217,10 +252,10 @@ func configFor(abi int) ll.Config {
 }
 
 // becomeCommand returns only when the command could not start. The code is the exit code of the helper then.
-func becomeCommand(raw string, sys system) (int, error) {
-	var s spec
-	if err := json.Unmarshal([]byte(raw), &s); err != nil {
-		return helperFailed, fmt.Errorf("read the sandbox plan: %w", err)
+func becomeCommand(plan io.ReadCloser, sys system) (int, error) {
+	s, err := readSpec(plan)
+	if err != nil {
+		return helperFailed, err
 	}
 
 	if len(s.Argv) == 0 {
@@ -238,6 +273,17 @@ func becomeCommand(raw string, sys system) (int, error) {
 	}
 
 	return helperFailed, sys.execve(program, s.Argv, s.Env)
+}
+
+// readSpec reads the spec from plan and closes it, so the command holds no descriptor of the pipe.
+func readSpec(plan io.ReadCloser) (spec, error) {
+	var s spec
+
+	if err := errors.Join(json.NewDecoder(plan).Decode(&s), plan.Close()); err != nil {
+		return s, fmt.Errorf("read the sandbox plan: %w", err)
+	}
+
+	return s, nil
 }
 
 // confine locks this process. Below ABI 9 the kernel does not govern unix sockets, so a filter that refuses to make one loads first, and a failure stops

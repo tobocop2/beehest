@@ -64,6 +64,32 @@ func TestRunner_ASandboxedRunGetsTheSandboxArgumentsInOneSettingsObject(t *testi
 	assert.Equal(t, 1, countWord(args, "--settings"))
 }
 
+// collectorArgs runs one sandboxed step that exports traces to collector.example, with network as its domain list, and returns its recorded arguments.
+func collectorArgs(t *testing.T, network []string) string {
+	t.Helper()
+
+	f := boxed(t)
+	f.spec.Sandbox.Network = network
+	f.spec.Traceparent = stepTrace
+	f.spec.Env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://collector.example:4318"
+
+	got := agent.Runner{Version: seen("2.1.330 (Claude Code)\n")}.Run(context.Background(), f.spec)
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+
+	return record(t, f.records, "args")
+}
+
+func TestRunner_ATraceCollectorThatTheStepListsIsInTheDomainList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	assert.Contains(t, collectorArgs(t, []string{"collector.example"}), `"allowedDomains":["collector.example"]`)
+}
+
+func TestRunner_ATraceCollectorThatTheStepDoesNotListIsNotAddedToTheDomainList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	args := collectorArgs(t, []string{"api.example.org"})
+
+	assert.Contains(t, args, `"allowedDomains":["api.example.org"]`)
+	assert.NotContains(t, args, "collector.example", "the engine adds no domain of its own")
+}
+
 func TestRunner_ASandboxedRunThatMayEditAllowsTheFileToolsInItsWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	for name, noEdits := range map[string]bool{"edits": false, "no_edits": true} {
 		f := boxed(t)

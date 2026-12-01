@@ -372,6 +372,12 @@ Removal:
 
 `Check` runs a child that applies the same filter and the same Landlock configuration to a command that does nothing. A kernel or a container that refuses either makes the enforcer unavailable. The gate is then refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot read, a plan with no command, a confinement that fails, and an exec that fails (for example EAGAIN or ENOMEM under a process or memory limit). After the exec the exit code is the one of the command, or 128 plus the signal number when a signal ended it.
 
+### How the Linux helper gets its plan
+
+The enforcer starts a copy of beehest with one argument, `--beehest-landlock-helper`. The plan, the words of the command and its environment go to the helper as one JSON text on a pipe, which the helper gets as descriptor 3. The command line of a process is readable by every user in `/proc/<pid>/cmdline` until the helper replaces itself with the command, so no part of the plan goes there: a login token or an `OTEL_EXPORTER_OTLP_HEADERS` value in the environment of a step stays off it. One argument holds at most 128 KiB, and a pipe has no such limit.
+
+The enforcer writes the text while the helper reads it, because a pipe buffer holds 64 KiB. The helper reads the text, closes descriptor 3, and only then applies the plan, so the command holds no descriptor above 2. A text that does not arrive whole is a plan that the helper cannot read: it exits 125.
+
 ### When no enforcer can run
 
 When no enforcer can run here, `beehest` runs no gate command outside a sandbox that the project asked for, and the gate does not run. The refusal text ends with the reason of the enforcer. The engine push is refused too, in every project, because its copy of the head always runs under an enforcer.
@@ -422,6 +428,8 @@ A step with `edits = False` and no sandbox runs in the same checkout with the wr
 ### Listed domains
 
 A listed domain is a channel out. `github.com` in `network` means the agent can push to any fork if a token is in its environment. A step lists the domains it needs and no token variable it does not need.
+
+A sandboxed step that exports traces reaches its collector only through the allow list. If the engine sets `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, list the host of that address in the `network` list of the step. The engine adds no domain of its own.
 
 ### What the sandbox does not cover
 
