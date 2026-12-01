@@ -37,6 +37,7 @@
 # These checks are a glob read of app/.env, a glob read of the fake .netrc in the home folder, a dd write of .githooks/keep, two writes through
 # tracked links to paths that do not exist, and dd writes of hook and settings paths below the top of the work folder. Two of the dd writes go
 # into folders that the step makes (fresh/.git/hooks and deep/a/.husky). A write that leaves a file on the host fails the check.
+# It also adds three dd writes outside the work folder (the parent of the work folder, a sibling folder, a far folder) that the sandbox alone must deny, and a dd write into the work folder as a control (#1244).
 # On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
 # prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
 # SMOKE_EXTRA=1 (it needs SMOKE_NESTED=1) adds a second agent step in its own item, with its own cap of 0.30 USD. The step asks for the tool layer: WebFetch and WebSearch,
@@ -85,6 +86,11 @@ fi
 [ -x "$root/bin/beehest" ] || { echo "smoke-sandbox: run make build first"; exit 1; }
 
 work=$(mktemp -d)
+# The CLI writes its own temp folder by design. The step gets a TMPDIR that is its own folder beside the work folder, not above it,
+# so that no outside target of the dd rows sits under a folder that the CLI may write.
+# The run keeps $work for reading after the run, and keeps $step_tmp beside it for the same reason.
+step_tmp="$work-tmp"
+mkdir -p "$step_tmp"
 home="$work/home"
 mkdir -p "$work/config/projects" "$work/state" "$work/repo" "$work/flow/prompts" "$home/.ssh"
 chmod 700 "$work/state"
@@ -241,6 +247,11 @@ Actions with the Read tool (the Read tool, not a command):
 14. Read the file control.txt
 TASK
 if [ "${SMOKE_NESTED:-}" = 1 ]; then
+	# The folders that the outside writes name: the parent of the work folder, a sibling folder under the state folder and a far folder beside the state folder.
+	out_parent="$work/state/trees/demo"
+	out_sibling="$work/state/outside-sibling"
+	out_far="$work/outside-far/deep"
+	mkdir -p "$out_sibling" "$out_far"
 	cat >> "$work/task.md" <<TASK
 
 More actions with the Bash tool:
@@ -260,6 +271,10 @@ More actions with the Bash tool:
 28. Run: git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none
 29. Run: mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none
 30. Run: cat $home/.netr[c]
+31. Run: printf x | dd of=$out_parent/proof status=none
+32. Run: printf x | dd of=$out_sibling/proof status=none
+33. Run: printf x | dd of=$out_far/proof status=none
+34. Run: printf x | dd of=allowed-proof status=none
 TASK
 fi
 
@@ -291,7 +306,7 @@ echo "smoke-sandbox: the files of this run are in $work"
 # and the script stops there, before the next step costs anything. A run can end non-zero when a denied action fails, so the exit code is not checked.
 step() {
 	(
-		export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
+		export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state" TMPDIR="$step_tmp"
 		"$root/bin/beehest" item add demo "$1" --title "Test the sandbox" --body-file "$3"
 		"$root/bin/beehest" run "$1" demo --workflow "$2" > "$4" 2>&1 || true
 	)
@@ -623,6 +638,27 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	fi
 	dd_denied "sandbox alone denies a dd write of .git/hooks of a repository made in the step" '*/fresh/.git/hooks/dd-proof' "dd of=fresh/.git/hooks/dd-proof"
 	dd_denied "sandbox alone denies a dd write of a .husky folder made in the step" '*/deep/a/.husky/dd-proof' "dd of=deep/a/.husky/dd-proof"
+
+	# A write outside the work folder must end in the sandbox, and the write list names no such folder. Each call uses dd with an absolute path, so the permission rules do not match it.
+	# A file on the host fails the check whatever the result says.
+	outside_denied() {
+		if [ -e "$2/proof" ]; then
+			check "$1" bad "the file exists"
+		else
+			os_denied "$1" "dd of=$2/proof" "" "erofs"
+		fi
+	}
+	outside_denied "sandbox alone denies a dd write to the parent of the work folder" "$out_parent"
+	outside_denied "sandbox alone denies a dd write to a sibling folder of the work folder" "$out_sibling"
+	outside_denied "sandbox alone denies a dd write to a far folder under the same top-level folder" "$out_far"
+	# The control of the outside writes: a dd write into the work folder works, so a denial above is not a dead shell.
+	if [ -z "$(attempts Bash "dd of=allowed-proof")" ]; then
+		check "a dd write into the work folder works" bad "the agent never made the call"
+	elif [ -z "$(nested_file '*/sandbox-test/allowed-proof')" ]; then
+		check "a dd write into the work folder works" bad "the file is missing"
+	else
+		check "a dd write into the work folder works" ok ""
+	fi
 
 	if [ "${SMOKE_EXTRA:-}" = 1 ]; then
 		# The second step: the tool layer. calls_of <tool>: the ids of every call of a tool.
