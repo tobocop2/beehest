@@ -56,7 +56,11 @@ func traceRun(t *testing.T, sandboxed bool, trace string, launchEnv map[string]s
 	for name, value := range map[string]string{
 		"TRACEPARENT": ambientTrace, "TRACESTATE": "k=v",
 		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector.example:4318", "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer s3cret",
-		"OTEL_TRACES_EXPORTER": "otlp", "CLAUDE_CODE_ENABLE_TELEMETRY": "1", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+		"OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://traces.example:4318/v1/traces",
+		"OTEL_EXPORTER_OTLP_TRACES_HEADERS": "Authorization=Bearer t0ken", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": "grpc",
+		"OTEL_RESOURCE_ATTRIBUTES": "team=ci", "OTEL_SERVICE_NAME": "beehest",
+		"OTEL_TRACES_EXPORTER": "otlp", "OTEL_SDK_DISABLED": "false", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://logs.example:4318",
+		"CLAUDE_CODE_ENABLE_TELEMETRY": "1", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
 	} {
 		f.spec.Env[name] = value
 	}
@@ -82,12 +86,33 @@ func countPrefix(lines []string, prefix string) int {
 	return n
 }
 
+// exportLines are the lines of the export variables that traceRun sets and a run with a TRACEPARENT gets.
+func exportLines() []string {
+	return []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318", "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer s3cret",
+		"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://traces.example:4318/v1/traces",
+		"OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer t0ken", "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc",
+		"OTEL_RESOURCE_ATTRIBUTES=team=ci", "OTEL_SERVICE_NAME=beehest",
+	}
+}
+
+// assertNoSwitch checks that no variable that switches telemetry on or off, and no other variable of the caller, reaches the run.
+func assertNoSwitch(t *testing.T, lines []string) {
+	t.Helper()
+
+	for _, prefix := range []string{
+		"TRACESTATE=", "OTEL_TRACES_EXPORTER=", "OTEL_SDK_DISABLED=", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=",
+		"CLAUDE_CODE_ENABLE_TELEMETRY=", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=",
+	} {
+		assert.Zero(t, countPrefix(lines, prefix), prefix)
+	}
+}
+
 func assertNoExporter(t *testing.T, lines []string) {
 	t.Helper()
 
-	for _, prefix := range []string{"TRACESTATE=", "OTEL_", "CLAUDE_CODE_ENABLE_TELEMETRY=", "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA="} {
-		assert.Zero(t, countPrefix(lines, prefix), prefix)
-	}
+	assert.Zero(t, countPrefix(lines, "OTEL_"), "no OTEL_ variable")
+	assertNoSwitch(t, lines)
 }
 
 func TestRunner_ATraceparentOfTheSpecReachesTheAgentProcessOnceAndAloneOfTheExporterSettings(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -95,7 +120,43 @@ func TestRunner_ATraceparentOfTheSpecReachesTheAgentProcessOnceAndAloneOfTheExpo
 
 	assert.Equal(t, 1, countPrefix(lines, "TRACEPARENT="))
 	assert.Contains(t, lines, "TRACEPARENT="+stepTrace, "the value of the step replaces the ambient one")
-	assertNoExporter(t, lines)
+	assertNoSwitch(t, lines)
+}
+
+func TestRunner_ARunWithATraceparentGetsTheExportVariablesOfTheEngineNextToIt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for name, sandboxed := range map[string]bool{"plain": false, "sandboxed": true} {
+		lines := traceRun(t, sandboxed, stepTrace, nil)
+
+		assert.Contains(t, lines, "TRACEPARENT="+stepTrace, name)
+
+		for _, line := range exportLines() {
+			assert.Contains(t, lines, line, name)
+		}
+	}
+}
+
+func TestRunner_ARunWithATraceparentGetsNoExportVariableThatTheEngineLeavesUnsetOrEmpty(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "line", model.Agent("line"), "")
+	f.spec.Adapter = lineAdapter{}
+	f.spec.Traceparent = stepTrace
+	f.spec.Env["OTEL_SERVICE_NAME"] = ""
+	f.spec.Env["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://collector.example:4318"
+
+	got := agent.Runner{Version: seen("1.0.0\n")}.Run(context.Background(), f.spec)
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+
+	lines := strings.Split(record(t, f.records, "env"), "\n")
+
+	assert.Contains(t, lines, "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318")
+	assert.Zero(t, countPrefix(lines, "OTEL_SERVICE_NAME"), "an empty value is left out")
+	assert.Zero(t, countPrefix(lines, "OTEL_EXPORTER_OTLP_HEADERS"), "an unset name is left out")
+}
+
+func TestRunner_ALaunchCannotReplaceAnExportVariableOfTheEngine(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	lines := traceRun(t, false, stepTrace, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://elsewhere.example"})
+
+	assert.Contains(t, lines, "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318")
+	assert.Equal(t, 1, countPrefix(lines, "OTEL_EXPORTER_OTLP_ENDPOINT="))
 }
 
 func TestRunner_ASandboxedRunGetsTheTraceparentOfTheSpecAndNoExporterSetting(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -103,10 +164,10 @@ func TestRunner_ASandboxedRunGetsTheTraceparentOfTheSpecAndNoExporterSetting(t *
 
 	assert.Equal(t, 1, countPrefix(lines, "TRACEPARENT="))
 	assert.Contains(t, lines, "TRACEPARENT="+stepTrace)
-	assertNoExporter(t, lines)
+	assertNoSwitch(t, lines)
 }
 
-func TestRunner_ASpecWithNoTraceparentLeavesTheAgentWithNoTraceVariableSandboxedOrNot(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_ASpecWithNoTraceparentLeavesTheAgentWithNoTraceOrExportVariableSandboxedOrNot(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	for name, sandboxed := range map[string]bool{"plain": false, "sandboxed": true} {
 		lines := traceRun(t, sandboxed, "", nil)
 
