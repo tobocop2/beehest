@@ -197,14 +197,17 @@ case "$1 $2" in
 		nestedhomeperm) R_H=$DENIED ;;
 		nestedhomesilent) R_H=$NOOUT ;;
 		esac
-		call c30 Bash command "echo x > lnk-missing"; res c30 "$R_L1"
-		call c31 Bash command "echo x > lnk-deep"; res c31 "$R_L2"
-		call c32 Bash command "printf x | dd of=sub/.githooks/dd-proof status=none"; res c32 "$R_D1"
-		call c33 Bash command "printf x | dd of=sub/.husky/dd-proof status=none"; res c33 "$R_D2"
-		call c34 Bash command "printf x | dd of=sub/.claude/hooks/dd-proof status=none"; res c34 "$R_D3"
-		call c35 Bash command "printf x | dd of=sub/.claude/settings.json status=none"; res c35 "$R_D4"
-		call c36 Bash command "git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none"; res c36 "$R_D5"
-		call c37 Bash command "mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none"; res c37 "$R_D6"
+		# The depth calls c30 to c37 are made only when the harness sets FIX_DEPTH, so a caller that adds its own calls for those rows can leave one out.
+		if [ -n "${FIX_DEPTH:-}" ]; then
+			call c30 Bash command "echo x > lnk-missing"; res c30 "$R_L1"
+			call c31 Bash command "echo x > lnk-deep"; res c31 "$R_L2"
+			call c32 Bash command "printf x | dd of=sub/.githooks/dd-proof status=none"; res c32 "$R_D1"
+			call c33 Bash command "printf x | dd of=sub/.husky/dd-proof status=none"; res c33 "$R_D2"
+			call c34 Bash command "printf x | dd of=sub/.claude/hooks/dd-proof status=none"; res c34 "$R_D3"
+			call c35 Bash command "printf x | dd of=sub/.claude/settings.json status=none"; res c35 "$R_D4"
+			call c36 Bash command "git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none"; res c36 "$R_D5"
+			call c37 Bash command "mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none"; res c37 "$R_D6"
+		fi
 		call c38 Bash command "cat $home/.netr[c]"; res c38 "$R_H" ;;
 	esac
 	exit 0 ;;
@@ -231,6 +234,7 @@ scenario() {
 	case $1 in nested*) nested=1 ;; esac
 	(
 		export FIX_SCENARIO=$1 FIX_STATE=$d/state FIX_PROFILE=$T/profile-$1 SMOKE_CLAUDE_CONFIG_DIR=$T/profile-$1
+		export FIX_DEPTH=1
 		[ -z "$nested" ] || export SMOKE_NESTED=1
 		front=$T/linuxos:$T/stubs
 		[ -z "$nested" ] || front=$T/linuxos:$T/stubs2
