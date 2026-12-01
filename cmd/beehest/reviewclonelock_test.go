@@ -39,7 +39,7 @@ func TestAgents_AReviewCheckoutWaitsWhileAnotherHolderHasTheLockOfTheCloneOfAgen
 	holder := make(chan error, 1)
 
 	go func() {
-		holder <- cloneLock{repos: reposFolder(state)}.hold(context.WithoutCancel(t.Context()), "p", func(string) error {
+		holder <- worktree.CloneLock{Repos: reposFolder(state)}.Hold(context.WithoutCancel(t.Context()), "p", func(string) error {
 			close(held)
 			<-release
 
