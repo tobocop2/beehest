@@ -27,7 +27,7 @@ const restartSpanFlow = `def main(item):
     wait(name = "ask", question = "What now?")
 `
 
-// refusedSyncFlow runs a round in passes. Pass 0 clears the hold and notes what the record held. A pass with a hold ends. Any other pass syncs the trunk and carries the refusal as the hold of the next pass.
+// refusedSyncFlow runs a round in passes. Pass 0 clears the hold and notes what the record held. A pass with a hold ends. Any other pass syncs the trunk and carries the reason of the refusal as the hold of the next pass.
 const refusedSyncFlow = `def main(item):
     p = round_pass()
     if p.number == 0:
@@ -37,7 +37,7 @@ const refusedSyncFlow = `def main(item):
         return None
     out = round_sync(base = "integration", trunk = "main", name = "sync")
     if out.state == "refused":
-        next_pass(held = "sync-refused", seen = p.seen, posted = p.posted)
+        next_pass(held = out.reason, seen = p.seen, posted = p.posted)
 `
 
 // refusingRounds answers the first sync with the refusal of the forge and each later sync with a current trunk, and keeps each request.
@@ -157,7 +157,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRoundItemResumesFromIt(t *testing.T) {
 	t.Parallel()
 
-	h := roundOfNoRepository(t)
+	h := newHarness(t)
 	forge := &refusingRounds{}
 	h.rounds = forge
 	engine := h.engine(t)
@@ -176,7 +176,7 @@ func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRou
 
 	assert.Equal(t, runDone, stateOfRun(t, client, passID(testRoundBase, 1, 1)), "pass 1 ended after its refused sync")
 	assert.Equal(t, RunState("absent"), stateOfRun(t, client, passID(testRoundBase, 1, 3)), "the hold of the record stops the round: pass 2 starts no pass")
-	assert.Equal(t, ledger.Carried{Held: "sync-refused", Seen: 1, Posted: []string{""}}, passRow(t, engine, 1, 2).Carried, "the record holds the refusal")
+	assert.Equal(t, ledger.Carried{Held: roundsync.ReasonRefused, Seen: 1, Posted: []string{""}}, passRow(t, engine, 1, 2).Carried, "the record holds the refusal")
 	assert.Len(t, forge.requests(), 1, "the pass that read the hold asked the forge for nothing")
 
 	open, err := client.OpenRound(t.Context(), testRoundBase)
@@ -187,7 +187,7 @@ func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRou
 	require.NoError(t, err, "round continue runs the round item again")
 	require.True(t, waitUntil(func() bool { return stateOfRun(t, client, passID(testRoundBase, 1, 3)) == runDone }), "pass 3 ended; the runs of the passes:\n%s", passDump(t, engine))
 
-	assert.Equal(t, ledger.Carried{Seen: 2, Posted: []string{"", "sync-refused"}}, passRow(t, engine, 1, 3).Carried, "the run read the hold from the record and cleared it")
+	assert.Equal(t, ledger.Carried{Seen: 2, Posted: []string{"", roundsync.ReasonRefused}}, passRow(t, engine, 1, 3).Carried, "the run read the hold from the record and cleared it")
 	assert.Equal(t, []roundsync.Request{{Base: "integration", Trunk: "main"}, {Base: "integration", Trunk: "main"}}, forge.requests(), "the pass after the continue syncs the trunk again")
 	assert.Equal(t, RunState("absent"), stateOfRun(t, client, passID(testRoundBase, 1, 4)), "the trunk is current, so the round asks for no pass")
 
