@@ -117,6 +117,23 @@ func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]
 	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found.Project)
 }
 
+// admissionText lists the admission keys of the host block of the project. It is empty for a project with no host block or no key.
+func admissionText(project model.Project) string {
+	if project.Host == nil {
+		return ""
+	}
+
+	return project.Host.AdmissionText()
+}
+
+// printAdmissionNote prints a note that lists the admission keys of the host of the project. A project with no key gets no note.
+func printAdmissionNote(stderr io.Writer, project model.Project) {
+	if keys := admissionText(project); keys != "" {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "note: project %s sets these admission keys on its host: %s\n", project.Name, keys)
+	}
+}
+
 // dryFlags holds the flags of a dry run: whether to run, and the fixture file that scripts the agent calls and the gate calls.
 type dryFlags struct {
 	run     bool
@@ -129,6 +146,8 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
 		return err
 	}
+
+	printAdmissionNote(cmd.ErrOrStderr(), project)
 
 	if !dry.run {
 		return refuseFixtureWithoutDryRun(cmd.ErrOrStderr(), dry)
@@ -148,7 +167,7 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
 func dryOptions(stderr io.Writer, dry dryFlags, project model.Project) ([]flow.DryOption, error) {
-	options := []flow.DryOption{flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode())}
+	options := []flow.DryOption{flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project))}
 	if dry.fixture == "" {
 		return options, nil
 	}

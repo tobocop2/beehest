@@ -51,12 +51,16 @@ type rawHost struct {
 	GateSlots     int
 	Credentials   text
 	SetupCommand  text
-	Blocks        map[string]*model.Block
+	// MaxMemoryPressure, TargetLoad and SlotMemory are the admission keys. Each one records whether the block wrote it.
+	MaxMemoryPressure pressureKey
+	TargetLoad        loadKey
+	SlotMemory        memoryKey
+	Blocks            map[string]*model.Block
 }
 
 // hostSpec is the schema of the host constructor: the keys every provider shares, and one optional argument for each provider block that the registry declares.
 func hostSpec(declared []Block) spec {
-	args := []string{"provider", "disk_floor_gb", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?"}
+	args := []string{"provider", "disk_floor_gb", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?"}
 
 	return spec{hostSpecName, append(args, blockArgs(declared)...)}
 }
@@ -69,7 +73,7 @@ func newHost(declared []Block) func(at syntax.Position, kwargs []starlark.Tuple)
 	return func(at syntax.Position, kwargs []starlark.Tuple) (*rawHost, error) {
 		raw := &rawHost{At: at, GateSlots: 1, IdleMinutes: idleUnset, StaleMinutes: defaultStaleMins, MaxRun: defaultMaxRun, BankBudget: defaultBankBudget, LostJobWait: defaultLostJobWaitText(), LostAfter: minutesText(DefaultLostAfter), StopLimit: minutesText(DefaultStopLimit)}
 		held := holders(declared)
-		dests := []any{&raw.Provider, &raw.DiskFloorGB, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand}
+		dests := []any{&raw.Provider, &raw.DiskFloorGB, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory}
 
 		err := hostSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
 		raw.Blocks = heldBlocks(declared, held)
@@ -139,6 +143,10 @@ func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) 
 	entry := registry.Hosts[provider]
 
 	if err = checkBlocks(raw, provider, entry); err != nil {
+		return nil, err
+	}
+
+	if err = checkAdmissionKeys(raw, provider, entry, registry); err != nil {
 		return nil, err
 	}
 
@@ -214,6 +222,10 @@ func fillKeys(raw rawHost, host *model.HostConfig) error {
 	}
 
 	if err := fillCredentials(raw, host); err != nil {
+		return err
+	}
+
+	if err := fillAdmission(raw, host); err != nil {
 		return err
 	}
 

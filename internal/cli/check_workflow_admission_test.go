@@ -24,7 +24,7 @@ func TestCheckWorkflow_ListsTheAdmissionKeys(t *testing.T) {
 
 	require.Equal(t, 0, code, "a note changes no exit code")
 	require.Empty(t, stdout)
-	require.Equal(t, "note: project far admits a job to its host by max_memory_pressure = 20, target_load = 1.5, slot_memory = {\"default\": \"2G\"}\n", stderr)
+	require.Equal(t, "note: project far sets these admission keys on its host: max_memory_pressure = 20, target_load = 1.5, slot_memory = {\"default\": \"2G\"}\n", stderr)
 }
 
 func TestCheckWorkflow_AHostWithNoAdmissionKeyPrintsNoNote(t *testing.T) {
@@ -49,8 +49,8 @@ func TestDryRun_ShowsTheAdmissionKeysOfTheHost(t *testing.T) {
 	writeConfig(t, dir, "projects/plain.star", admissionProject(""))
 
 	_, stdout, _ := runDry(t, map[string]string{}, "--config", dir, "--project", "far", "--item", "12", filepath.Join(dir, "workflow.star"))
-	require.Contains(t, stdout, "host admission: target_load = 1.5\n")
+	require.Contains(t, stdout, "host admission keys: target_load = 1.5\n")
 
 	_, stdout, _ = runDry(t, map[string]string{}, "--config", dir, "--project", "plain", "--item", "12", filepath.Join(dir, "workflow.star"))
-	require.NotContains(t, stdout, "host admission")
+	require.NotContains(t, stdout, "host admission keys")
 }

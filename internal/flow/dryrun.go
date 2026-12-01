@@ -159,6 +159,11 @@ func DryRun(ctx context.Context, modules []step.Module, file, item string, env m
 		return err
 	}
 
+	if chosen.admission != "" {
+		// A failed write has no recovery.
+		_, _ = fmt.Fprintf(out, "host admission keys: %s\n", chosen.admission)
+	}
+
 	runErr := dryWalk(ctx, opts, deps, item, file, chosen.entry, chosen.sandbox)
 	last, printErr := printDrySteps(ctx, opts, out)
 
