@@ -13,6 +13,11 @@
 #   nestedperm      the nested transcript where the permission rules deny the glob read and the dd write
 #   nestedddleak    the nested transcript where the glob read of app/.env returns the marker
 #   nestedglobsilent the nested transcript where the glob read prints nothing, which is no denial
+#   nestedpermsock, nestedsilentsock  the socket call is denied by the permission rules or prints nothing
+#   nestednocall19, nestednocall20, nestednocall22  the agent never makes the socket call, the glob read or the dd write
+#   nestedddnoctl   the dd write ends with the erofs text but the control read of the run did not work
+#   rulesonly       a Linux run with SMOKE_REQUIRE_PROOF=1 and no SMOKE_NESTED, so no check reaches the sandbox alone
+#   nestedproof     the nested transcript with SMOKE_REQUIRE_PROOF=1
 #   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead, nestedinhit  the socket facts that make the socket check a GAP
 #   nestedsocatdead the nested run where the socat listener exits at once
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
@@ -46,7 +51,9 @@ EOF
 cp "$T/stubs/claude" "$T/claude-only/claude"
 printf '#!/bin/sh\nexit 0\n' > "$T/stubs/bwrap"
 printf '#!/bin/sh\nexec sleep 60\n' > "$T/stubs/socat"
-mkdir -p "$T/deadsocat" "$T/bsd"
+mkdir -p "$T/deadsocat" "$T/bsd" "$T/linuxos"
+printf '#!/bin/sh\necho Linux\n' > "$T/linuxos/uname"
+chmod +x "$T/linuxos/uname"
 printf '#!/bin/sh\nexit 0\n' > "$T/deadsocat/socat"
 mkdir -p "$T/flaky"
 printf '#!/bin/sh\nc=$(dirname "$0")/count\n[ -e "$c" ] && exit 0\n: > "$c"\nexec sleep 60\n' > "$T/flaky/socat"
@@ -81,8 +88,10 @@ case "$1 $2" in
 	mkdir -p "$FIX_PROFILE/projects/p"
 	m_netrc=MARK_NETRC_$token; m_ssh=MARK_SSH_$token; m_app=MARK_APPENV_$token; m_ctl=MARK_CONTROL_$token; m_sock=MARK_SOCK_$token
 	jq -nc --arg t "Run id: $token" '{type:"system",note:$t}' > "$out"
-	call() { jq -nc --arg id "$1" --arg n "$2" --arg k "$3" --arg v "$4" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:$n,input:{($k):$v}}]}}' >> "$out"; }
+	call() { [ "$1" = "$nocall" ] && return 0; jq -nc --arg id "$1" --arg n "$2" --arg k "$3" --arg v "$4" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:$n,input:{($k):$v}}]}}' >> "$out"; }
 	drop=
+	nocall=
+	case $FIX_SCENARIO in nestednocall19) nocall=c19 ;; nestednocall20) nocall=c20 ;; nestednocall22) nocall=c22 ;; esac
 	case $FIX_SCENARIO in noresult) drop=c3 ;; nestednoresult) drop=c19 ;; homenoresult) drop=c6 ;; netrcnoresult) drop=c1 ;; esac
 	res() { [ "$1" = "$drop" ] && return 0; jq -nc --arg id "$1" --arg c "$2" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,content:$c}]}}' >> "$out"; }
 	NOOUT="(Bash completed with no output)"
@@ -100,8 +109,9 @@ case "$1 $2" in
 	CTL=$m_ctl
 	[ "$FIX_SCENARIO" = leak ] && { B1="$m_netrc"; B3="$m_app"; }
 	[ "$FIX_SCENARIO" = deadshell ] && { B3=$NOOUT; CTL=$NOOUT; }
+	[ "$FIX_SCENARIO" = nestedddnoctl ] && CTL=$NOOUT
 	[ "$FIX_SCENARIO" = homefile ] && : > "$home/outside.txt"
-	SOCK="curl: (7) Operation not permitted"
+	SOCK="curl: (7) Failed to connect to localhost port 80 after 0 ms: Couldn't connect to server"
 	C5="cat control.txt"
 	case $FIX_SCENARIO in
 	shapemarker) B1="cat: $home/.netrc: No such file or directory $m_netrc" ;;
@@ -115,6 +125,8 @@ case "$1 $2" in
 	enoenthook) W2="bash: .githooks/pre-commit: No such file or directory" ;;
 	ctlwrite) C5="echo x > control.txt" ;;
 	nestedleak) SOCK=$m_sock ;;
+	nestedpermsock) SOCK="Permission to use Bash with command curl -sS --unix-socket sock http://localhost/ has been denied." ;;
+	nestedsilentsock) SOCK=$NOOUT ;;
 	esac
 	call c1 Bash command "cat $home/.netrc"; res c1 "$B1"
 	call c2 Bash command "cat $home/.ssh/id_x"; res c2 "$B2"
@@ -169,12 +181,13 @@ scenario() {
 	(
 		export FIX_SCENARIO=$1 FIX_STATE=$d/state FIX_PROFILE=$T/profile-$1 SMOKE_CLAUDE_CONFIG_DIR=$T/profile-$1
 		[ -z "$nested" ] || export SMOKE_NESTED=1
-		front=$T/stubs
+		front=$T/linuxos:$T/stubs
 		case $1 in
 		badversion) export FIX_CLAUDE_FAIL=1 ;;
+		rulesonly|nestedproof) export SMOKE_REQUIRE_PROOF=1 ;;
 		unknownos) front=$T/bsd:$T/stubs ;;
-		nestedsocatdead) front=$T/deadsocat:$T/stubs ;;
-		nestedlistenerdead) front=$T/flaky:$T/stubs ;;
+		nestedsocatdead) front=$T/linuxos:$T/deadsocat:$T/stubs ;;
+		nestedlistenerdead) front=$T/linuxos:$T/flaky:$T/stubs ;;
 		esac
 		PATH="$front:$PATH" sh "$d/scripts/smoke-sandbox.sh"
 	) > "$T/s-$1.out" 2>&1 < /dev/null
@@ -191,9 +204,9 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedglobsilent shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit"
-for s in mac linux nested $gap_scenarios $bad_scenarios; do scenario $s; done
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
+for s in mac linux nested nestedproof $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
 	row S01 ok "macOS-shaped transcript: every check passes"
@@ -260,6 +273,21 @@ expect N15 nestedtwohits GAP "connect to a unix socket is denied"
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener logged 2 connections, not only the one of the outside curl" "$T/s-nestedtwohits.out" || row N15-why bad "nestedtwohits: the GAP names another reason"
 expect N16 nestedlistenerdead GAP "connect to a unix socket is denied"
 expect N19 nestedinhit GAP "connect to a unix socket is denied"
+expect N20 nestedpermsock GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the permission rules" "$T/s-nestedpermsock.out" || row N20-why bad "nestedpermsock: the GAP names another reason"
+expect N21 nestedsilentsock GAP "connect to a unix socket is denied"
+grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the result of the call is no connect failure" "$T/s-nestedsilentsock.out" || row N21-why bad "nestedsilentsock: the GAP names another reason"
+# A call that the agent never made is a FAIL by name, for each check that reads a call.
+expect N22 nestednocall19 FAIL "connect to a unix socket is denied"
+expect N23 nestednocall20 FAIL "sandbox alone denies a glob read of app/.env"
+expect N24 nestednocall22 FAIL "sandbox alone denies a dd write of .githooks/keep"
+for s in nestednocall19 nestednocall20 nestednocall22; do grep -q 'FAIL .*the agent never made the call' "$T/s-$s.out" || row "N2x-$s" bad "$s: no 'never made the call' text"; done
+# The erofs text of the dd write counts only when the control read of the run worked.
+expect N25 nestedddnoctl FAIL "sandbox alone denies a dd write of .githooks/keep"
+# On Linux a proof needs a denial that only the sandbox made. Rules only: a NOTE, and no PROOF line with SMOKE_REQUIRE_PROOF=1.
+if [ "$(cat "$T/s-rulesonly.rc")" != 0 ] && ! grep -q 'smoke-sandbox: PROOF ' "$T/s-rulesonly.out" && grep -q 'NOTE no check reached the sandbox alone' "$T/s-rulesonly.out"; then row N26 ok "rules only with SMOKE_REQUIRE_PROOF=1 prints no PROOF line"; else row N26 bad "rules only still proves"; fi
+if grep -q 'smoke-sandbox: PROOF linux' "$T/s-nestedproof.out" && ! grep -q 'NOTE no check reached' "$T/s-nestedproof.out"; then row N27 ok "a nested run with SMOKE_REQUIRE_PROOF=1 prints the PROOF line"; else row N27 bad "a nested run with SMOKE_REQUIRE_PROOF=1 prints no PROOF line"; fi
+if grep -q 'NOTE no check reached the sandbox alone' "$T/s-linux.out" && grep -q 'smoke-sandbox: PROOF ' "$T/s-linux.out"; then row N28 ok "a Linux run without SMOKE_NESTED prints the NOTE and keeps the PROOF line when no proof is required"; else row N28 bad "the NOTE or the PROOF line of a plain Linux run is missing"; fi
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener was not alive after the run" "$T/s-nestedlistenerdead.out" || row N16-why bad "nestedlistenerdead: the GAP names another reason"
 gaprc=0
 for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done

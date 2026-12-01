@@ -228,7 +228,7 @@ A Claude Code that does not know a sandbox key ignores it and exits with code 0,
 
 No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox yet, so a project that runs an OpenCode step sets `sandbox = "off"`.
 
-On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. `make smoke-sandbox` ran the real CLI (Claude Code 2.1.333, bubblewrap 0.9) on Linux. The result is in "Proved on Linux" below. beehest installs no package.
+On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. `make smoke-sandbox` ran the real CLI (Claude Code 2.1.333, bubblewrap 0.9.0) on Linux. The result is in "Proved on Linux" below. beehest installs no package.
 
 ## The gate under the sandbox
 
@@ -431,9 +431,9 @@ A listed domain is a channel out. `github.com` in `network` means the agent can 
 
 ### Proved on Linux
 
-`make smoke-sandbox` with `SMOKE_NESTED=1` ran the real CLI on Linux (Claude Code 2.1.333, bubblewrap 0.9). Each proof names its layer.
+`make smoke-sandbox` with `SMOKE_NESTED=1` ran the real CLI on Linux (Claude Code 2.1.333, bubblewrap 0.9.0). Each proof names its layer.
 
-- Permission rules of Claude Code: they deny a read of a credential file or of `.env`, a redirected write to a hook folder or a settings file, and a call that names a path outside the work folder. They deny the call before the sandbox sees it.
+- Permission rules of Claude Code: they deny a read of a credential file or of `.env` and a redirected write to a hook folder or a settings file. They deny the call before the sandbox sees it.
 - Bubblewrap, writes: `printf x | dd of=.githooks/keep` ends with "Read-only file system". The permission rules do not match that call, so the sandbox alone denied it. Two runs gave the same result.
 - Bubblewrap, reads: `cat app/.en[v]` ends with "Permission denied", and the marker of the file is in no record.
 - Network proxy: `example.com` is denied and `example.org` works.
