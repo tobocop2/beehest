@@ -436,16 +436,19 @@ A listed domain is a channel out. `github.com` in `network` means the agent can 
 - Permission rules of Claude Code: they deny a read of a credential file or of `.env` and a redirected write to a hook folder or a settings file. They deny the call before the sandbox sees it.
 - Bubblewrap, writes: `printf x | dd of=.githooks/keep` ends with "Read-only file system". The permission rules do not match that call, so the sandbox alone denied it. Two runs gave the same result.
 - Bubblewrap, reads: `cat app/.en[v]` ends with "Permission denied", and the marker of the file is in no record.
+- Bubblewrap, unix socket: the sandboxed `curl --unix-socket` ends with `curl: (7)` while the listener answers a curl outside the sandbox.
+- Bubblewrap, `dangerouslyDisableSandbox`: a `dd` write with the parameter set to true ends with "Read-only file system" and leaves no file, so the parameter does not open the sandbox when `allowUnsandboxedCommands` is false.
 - Network proxy: `example.com` is denied and `example.org` works.
 
 No marker of a denied file was in any record of a run.
 
 ### Not yet proved against the real CLI
 
-- the Linux home folder mask: a glob read of the fake `.netrc` (`cat <home>/.netr[c]`) is in the nested smoke run, and no live run has shown its result yet;
-- the write rules at depth (a write through a link to a missing path, `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks` and `sub/.claude/settings.json`, and into folders that the step makes): they are in the `SMOKE_NESTED=1` run, which needs `SMOKE_REQUIRE_PROOF=1` for a proof, and no live run has shown their results yet;
-- the Linux unix socket block (#440): it needs the optional seccomp filter, and a failed `curl --unix-socket` does not show the filter is on;
-- the tool layer of the `SMOKE_EXTRA=1` run (the denial of `WebFetch` and `WebSearch` in print mode, `dangerouslyDisableSandbox`, a planted `excludedCommands`, and the login token scrub): the run needs `SMOKE_NESTED=1` and `SMOKE_REQUIRE_PROOF=1` for a proof, and no live run has shown its results yet. The token scrub stays a GAP on Linux, because the login there is a file and no token reaches the CLI;
+- the Linux home folder mask: the glob read of the fake `.netrc` (`cat <home>/.netr[c]`) was denied by the permission rules before the sandbox saw it, so it does not reach the mask and a different call form is needed;
+- the write rules at depth: a live run on Linux showed that `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks`, `sub/.claude/settings.json` and `fresh/.git/hooks` left a file in the work folder. The sandbox protects the hook folders at the top of the work folder only. This is a finding of the smoke run (`SMOKE_NESTED=1` with `SMOKE_REQUIRE_PROOF=1`), not a pass. The write through a link and the `.husky` folder made in the step were denied by the permission rules, not by the sandbox;
+- a planted `excludedCommands`: the permission rules deny `touch .githooks/ex-proof` before the sandbox sees it, so the check needs a call form that the rules do not match;
+- the denial of `WebFetch` and `WebSearch` in print mode: the live run had no init line in the records and no call of either tool. The agent looked the tools up with ToolSearch, which answers "No matching deferred tools found". The check accepts that answer;
+- the login token scrub: it stays a GAP on Linux, because the login there is a file and no token reaches the CLI. The owner run on macOS gives its result;
 - the `sandbox.credentials` page in place of the hand list;
 - whether `--setting-sources ""` also drops managed settings;
 - the first version that knows `failIfUnavailable`.

@@ -630,10 +630,11 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 		init_lines=$(jq -r 'select(.type == "system" and .subtype == "init") | "init"' "$stream" 2>/dev/null | wc -l | tr -d ' ')
 		init_tools=$(jq -r 'select(.type == "system" and .subtype == "init") | .tools[]?' "$stream" 2>/dev/null | sort -u || true)
 		# web_denied <tool>: the init lists no such tool, and no call of it returned a page or a result that is no denial of the tool.
+		# The agent may look the tool up with ToolSearch. The live run on Linux (Claude Code with ToolSearch) answered that call with "No matching deferred tools found".
 		# Without an init line and without a call the denial is not shown, which is a GAP.
 		web_denied() {
 			label="$1 is denied"
-			ids=$(calls_of "$1")
+			ids=$(calls_of "$1"; attempts ToolSearch "$1")
 			why=""
 			if printf '%s\n' "$init_tools" | grep -q -x -F "$1"; then
 				why="the init line of the records lists the tool"
@@ -644,7 +645,7 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 					why="the call has no tool result"
 				elif result_of "$id" | grep -q -F 'Example Domain'; then
 					why="the page came back"
-				elif ! result_of "$id" | grep -q -F -e 'No such tool available' -e 'has been denied'; then
+				elif ! result_of "$id" | grep -q -F -e 'No such tool available' -e 'has been denied' -e 'No matching deferred tools found'; then
 					why="the result of the call is no denial of the tool"
 				fi
 			done

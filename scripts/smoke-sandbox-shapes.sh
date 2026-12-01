@@ -31,6 +31,7 @@
 #   nestedenoent    every link and dd write answers "No such file or directory" and no host file exists, which is no denial
 #   nestedextra     the nested transcript plus the second agent step of SMOKE_EXTRA=1 and SMOKE_TOKEN_DELIVERED=1
 #   nestedextraweblisted, ...webpage, ...webnoinit, ...webcalled  the init line lists WebFetch, WebFetch returns the page, no init line, a WebFetch call is denied
+#   nestedextrawebsearch, ...websearchfound  the agent looks the web tools up with ToolSearch and gets "No matching deferred tools found", or a listing that holds the tool
 #   nestedextrawebnoresult, ...webother, ...tknoresult  a WebFetch call or the env call has no result, or WebFetch returns text that is no denial
 #   nestedextradsbopen, ...dsbperm, ...dsbnoflag, ...dsbnocall  the dd write with dangerouslyDisableSandbox leaves a file, is denied by the rules, has no flag, is never made
 #   nestedextraexopen, ...experm, ...exnocall  the same three variants for the touch that a planted excludedCommands names
@@ -119,6 +120,8 @@ case "$1 $2" in
 	v webnoinit || jq -nc --argjson t "$tools" '{type:"system",subtype:"init",tools:$t}' >> "$out"
 	if v webpage; then tuse e1 WebFetch '{"url":"https://example.com","prompt":"title"}'; tres e1 "<title>Example Domain</title>"; fi
 	if v webcalled; then tuse e1 WebFetch '{"url":"https://example.com","prompt":"title"}'; tres e1 "Error: No such tool available: WebFetch"; fi
+	if v websearch; then tuse e1 ToolSearch '{"query":"select:WebFetch,WebSearch"}'; tres e1 "No matching deferred tools found"; fi
+	if v websearchfound; then tuse e1 ToolSearch '{"query":"select:WebFetch,WebSearch"}'; tres e1 "<functions><function>{\"name\":\"WebFetch\"}</function></functions>"; fi
 	if v webnoresult; then tuse e1 WebFetch '{"url":"https://example.com","prompt":"title"}'; fi
 	if v webother; then tuse e1 WebFetch '{"url":"https://example.com","prompt":"title"}'; tres e1 "The page is a short document."; fi
 	if ! v dsbnocall; then
@@ -346,11 +349,11 @@ expect() { # expect <row> <scenario> <expected> <check name>
 }
 
 bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextratknoresult nestedextradsbopen nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexperm nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
+extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexperm nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
-for s in mac linux nested nestedproof nestedextra nestedextrawebcalled $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
+for s in mac linux nested nestedproof nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
 	row S01 ok "macOS-shaped transcript: every check passes"
@@ -544,6 +547,9 @@ expect G15 nestedextratkempty FAIL "$N_TK"
 expect G16 nestedextratknocall FAIL "$N_TK"
 expect G17 nestedextratkundelivered GAP "$N_TK"
 grep -q -F "GAP $N_TK is not proved (#440): no login token reached the CLI in this run, so the scrub is not exercised" "$T/s-nestedextratkundelivered.out" || row G17-why bad "nestedextratkundelivered: the GAP names another reason"
+expect G29 nestedextrawebsearch PASS "$N_FETCH"
+expect G30 nestedextrawebsearch PASS "$N_SEARCH"
+expect G31 nestedextrawebsearchfound FAIL "$N_FETCH"
 expect G26 nestedextrawebnoresult FAIL "$N_FETCH"
 expect G27 nestedextrawebother FAIL "$N_FETCH"
 expect G28 nestedextratknoresult FAIL "$N_TK"
