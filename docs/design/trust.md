@@ -221,7 +221,7 @@ The key `credentials = "none"` is the statement of the owner that the host holds
 
 | Gap | macOS | Linux |
 |---|---|---|
-| Agent sandbox | Seatbelt through Claude Code. `make smoke-sandbox` proves it. | bubblewrap through Claude Code. Not proven (#199). Until it is, a step ends `not-started` if the CLI reports no sandbox. |
+| Agent sandbox | Seatbelt through Claude Code. `make smoke-sandbox` proves it. | bubblewrap through Claude Code. `make smoke-sandbox` proved these live on Linux with Claude Code 2.1.333: the permission rules deny credential reads and hook writes first; bubblewrap blocks a write that the rules let through and a glob read of `.env`; the network proxy denies `example.com` and allows `example.org`. Not proved: the home folder mask and the unix socket block (#440). A step ends `not-started` if the CLI reports no sandbox. |
 | Gate sandbox | `sandbox-exec` (deprecated by Apple, present) | Landlock ABI 4 (Linux 6.7 and later). ABI 9 socket scope is not verified (#252). |
 | Unsandboxed step | Can read the login keychain. | Can read the Secret Service keyring if a session bus is reachable. |
 | Same-user process reads | `ps eww` shows the environment of processes of the owner, so a token in the child `gh` of the engine is visible to an unsandboxed agent. | `/proc/<pid>/environ` is readable by the same user. |
@@ -335,5 +335,5 @@ Run these as the owner, in order. No step creates an account.
 
 - The ruleset `main` keeps the role bypass `always` and requires signed commits. The engine does not sign its commits. So `integration/*` lands in `main` as a merge commit that the owner makes on github.com with the role bypass, where GitHub signs the commit. The trust work does not change `main`.
 - A lane cannot change `.github/workflows/`. The owner lands such a change by hand. To let lanes change CI, the forge must pin the source of a status, and that needs an App token source.
-- The agent sandbox on Linux waits on #199. Until it passes, an agent step on Linux can refuse to start. That is fail-closed.
+- The agent sandbox on Linux has two gaps: the home folder mask and the unix socket block (#440). An agent step on Linux can refuse to start when the CLI reports no sandbox. That is fail-closed.
 - On GitLab, whether a commit status from the API counts under "Pipelines must succeed" on lower tiers is not documented. No GitLab adapter exists yet.

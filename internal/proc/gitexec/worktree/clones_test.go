@@ -40,6 +40,17 @@ func (f failing) Run(ctx context.Context, args []string) model.CommandResult {
 	return gitexec.New(f.dir, 0).Run(ctx, args)
 }
 
+// pruneRefused refuses the git command worktree prune and runs every other git command for real.
+type pruneRefused struct{ dir string }
+
+func (p pruneRefused) Run(ctx context.Context, args []string) model.CommandResult {
+	if len(args) > 1 && args[0] == "worktree" && args[1] == "prune" {
+		return model.CommandResult{ExitCode: 1, Stderr: "boom\n"}
+	}
+
+	return gitexec.New(p.dir, 0).Run(ctx, args)
+}
+
 // urlForge is a forge that knows only the clone URL.
 type urlForge struct {
 	forge.Forge

@@ -121,7 +121,7 @@ func TestLaneStart_AForkDoesNotPlaceANewWorktreeUnderTheFloor(t *testing.T) {
 
 	trees, git := gitFixture(t, lowDisk(t))
 
-	err := trees.Place(t.Context(), "p", "bb-1", "abc", "bb-1")
+	err := lanesOf(trees).Place(t.Context(), "p", "bb-1", "abc", "bb-1")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.NoDirExists(t, filepath.Join(trees.root, "p", "bb-1"))

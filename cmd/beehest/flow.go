@@ -215,7 +215,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	box, commands := commandsOf(cfg, trees, folders, table)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: trees, Beats: life, Others: life,
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
@@ -297,7 +297,7 @@ func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.Rele
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.

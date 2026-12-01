@@ -6,11 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,20 +25,7 @@ import (
 	"github.com/tobocop2/beehest/internal/review"
 )
 
-var (
-	errNoHost      = program.ErrNoHost
-	errKeptChanges = errors.New("a fresh run of a round item does not reuse a worktree with changes")
-)
-
-// folderMode is the mode of a folder that holds worktrees or clones.
-const (
-	folderMode  = 0o700
-	gitWorktree = "worktree"
-	gitAdd      = "add"
-	// placedMarks is the folder of the per-worktree ref that marks the commit that beehest placed a round worktree at. Git deletes it with the worktree.
-	placedMarks = "refs/worktree/beehest/placed"
-	placedMark  = placedMarks + "/tree"
-)
+var errNoHost = program.ErrNoHost
 
 // worktrees finds the worktree of an item under root, in the folder <root>/<project>/<item>. The folder must be a worktree that git lists.
 // git returns the runner of git for a folder. The lanes of the value add a missing worktree from the clone of the project in <repos>/<project> (see lanesOf).
@@ -62,236 +46,6 @@ type worktrees struct {
 	roles *writers
 	// disk is the disk floor that a new worktree or plain folder meets before it is made.
 	disk localDisk
-}
-
-// Place puts the worktree of the item at the commit head, for a fork. A round item gets a detached worktree at head. Any other item gets branch, cut at head,
-// and the branch of the item stays as it is. A commit that the clone lacks is refused and named. So is a tracker worktree with changes. A round worktree
-// with changes, or with commits that no remote branch holds and that head does not hold, moves to the kept folder (see reuse). A project with no repository has nothing to place.
-func (w worktrees) Place(ctx context.Context, project, item, head, branch string) error {
-	if finderOf(w).Plain(project) {
-		return nil
-	}
-
-	found, err := clonesOf(w).Project(project)
-	if err != nil {
-		return err
-	}
-
-	return clonesOf(w).Hold(ctx, project, func(clone string) error { return w.placeLocked(ctx, found, clone, item, head, branch) })
-}
-
-// placeLocked is Place while Place holds the lock of the clone.
-func (w worktrees) placeLocked(ctx context.Context, project config.Project, clone, item, head, branch string) error {
-	lane := worktree.LaneOf(clone, item)
-
-	if err := clonesOf(w).Run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
-	}
-
-	dir, err := finderOf(w).Lookup(ctx, project.Name, item)
-	if err != nil {
-		return err
-	}
-
-	if dir == "" {
-		if err := w.disk.check(ctx, project.Name); err != nil {
-			return fmt.Errorf("place the worktree of item %s: %w", item, err)
-		}
-
-		return w.placeNew(ctx, lane, filepath.Join(w.root, model.SafeName(project.Name), model.SafeName(item)), item, head, branch)
-	}
-
-	return w.placeKept(ctx, project.Name, lane, dir, item, head, branch)
-}
-
-// placeNew adds the worktree of the item at head, from the lane of the item. A tracker item gets branch, which a try of the same attempt before it can have made. Git drops the record of a removed folder first, so that record does not hold the branch.
-func (w worktrees) placeNew(ctx context.Context, lane, dir, item, head, branch string) error {
-	if _, round := model.RoundBase(item); round {
-		_, err := lanesOf(w).Add(ctx, lane, dir, item, head)
-
-		return err
-	}
-
-	if err := os.MkdirAll(filepath.Dir(dir), folderMode); err != nil {
-		return fmt.Errorf("make the folder for the worktree of item %s: %w", item, err)
-	}
-
-	if err := w.prune(ctx, lane); err != nil {
-		return err
-	}
-
-	return clonesOf(w).Run(ctx, lane, gitWorktree, gitAdd, "-B", branch, dir, head)
-}
-
-// prune drops the records of the worktrees whose folder is gone, so that no such record holds a branch. A branch that a live worktree holds stays held.
-func (w worktrees) prune(ctx context.Context, lane string) error {
-	return clonesOf(w).Run(ctx, lane, gitWorktree, "prune")
-}
-
-// placeKept moves the kept worktree of the item to head. A tracker item with changes is refused. A round worktree that holds work moves to the kept folder
-// first (see reuse).
-func (w worktrees) placeKept(ctx context.Context, project, lane, dir, item, head, branch string) error {
-	if _, round := model.RoundBase(item); round {
-		return w.reuse(ctx, project, lane, dir, item, head, head)
-	}
-
-	changes, err := w.changes(ctx, dir, "the run before the fork left")
-	if err != nil {
-		return err
-	}
-
-	if changes != "" {
-		return keptTree(lane, dir, item, changes)
-	}
-
-	return clonesOf(w).Run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
-}
-
-// reuse puts the kept round worktree dir at revision. A worktree that holds work (see held) moves whole to a new folder of the kept folder with git worktree
-// move, so git keeps its changes, its untracked and ignored files and its commits, and a clean worktree is added at dir. A clean worktree moves in place.
-func (w worktrees) reuse(ctx context.Context, project, lane, dir, item, revision string, keep ...string) error {
-	holds, err := w.held(ctx, dir, keep...)
-	if err != nil {
-		return err
-	}
-
-	if holds == "" {
-		return w.moveTo(ctx, dir, revision)
-	}
-
-	if err := w.shelve(ctx, project, lane, dir, item, holds); err != nil {
-		return err
-	}
-
-	_, err = lanesOf(w).Add(ctx, lane, dir, item, revision)
-
-	return err
-}
-
-// shelve moves the worktree dir to the first absent numbered folder of the kept folder of the item, once the disk holds the floor for the clean worktree
-// that takes its place. A move that git refuses leaves the worktree where it is and gives the refusal of a kept worktree.
-func (w worktrees) shelve(ctx context.Context, project, lane, dir, item, holds string) error {
-	if err := w.disk.check(ctx, project); err != nil {
-		return fmt.Errorf("add the worktree of item %s: %w", item, err)
-	}
-
-	target, err := w.nextKept(ctx, project, item)
-	if err != nil {
-		return err
-	}
-
-	if err := clonesOf(w).Run(ctx, lane, gitWorktree, "move", dir, target); err != nil {
-		return fmt.Errorf("%w. The move to %s failed: %w", keptTree(lane, dir, item, holds), target, err)
-	}
-
-	return nil
-}
-
-// keptFolder is the folder of the state folder that holds the worktrees that a new attempt moved away, one numbered folder for each.
-const keptFolder = "kept"
-
-// keptOf returns the folder that holds the kept worktrees of the item.
-func (w worktrees) keptOf(project, item string) string {
-	return filepath.Join(filepath.Dir(w.root), keptFolder, model.SafeName(project), model.SafeName(item))
-}
-
-// nextKept makes the kept folder of the item and returns its first numbered folder that does not exist.
-func (w worktrees) nextKept(ctx context.Context, project, item string) (string, error) {
-	kept, err := w.Kept(ctx, project, item)
-	if err != nil {
-		return "", err
-	}
-
-	folder := w.keptOf(project, item)
-	if err := os.MkdirAll(folder, folderMode); err != nil {
-		return "", fmt.Errorf("make the kept folder of item %s: %w", item, err)
-	}
-
-	for n := 1; ; n++ {
-		if target := filepath.Join(folder, strconv.Itoa(n)); !slices.Contains(kept, target) {
-			return target, nil
-		}
-	}
-}
-
-// Kept lists each folder of the kept folder of the item: the worktrees that new attempts of the item moved away. An item with none gives an empty list.
-func (w worktrees) Kept(_ context.Context, project, item string) ([]string, error) {
-	folder := w.keptOf(project, item)
-
-	entries, err := os.ReadDir(folder)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read the kept folder of item %s: %w", item, err)
-	}
-
-	kept := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		kept = append(kept, filepath.Join(folder, entry.Name()))
-	}
-
-	return kept, nil
-}
-
-// held returns what the worktree holds that a move would take off it: changes, else commits that no remote branch holds (see unpushed). It is empty when
-// the worktree holds no work.
-func (w worktrees) held(ctx context.Context, dir string, keep ...string) (string, error) {
-	changes, err := w.changes(ctx, dir, "an earlier run left")
-	if err != nil || changes != "" {
-		return changes, err
-	}
-
-	return w.unpushed(ctx, dir, keep...)
-}
-
-// changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
-func (w worktrees) changes(ctx context.Context, dir, left string) (string, error) {
-	status := w.git(dir).Run(ctx, []string{"status", "--porcelain"})
-	if err := worktree.GitExit("status", dir, status); err != nil {
-		return "", err
-	}
-
-	if strings.TrimSpace(status.Stdout) != "" {
-		return "changes that " + left + ". Save what you need", nil
-	}
-
-	return "", nil
-}
-
-// moveTo checks the worktree out detached at revision and marks that commit as the one that beehest placed the worktree at.
-func (w worktrees) moveTo(ctx context.Context, dir, revision string) error {
-	if err := clonesOf(w).Run(ctx, dir, "checkout", "--quiet", "--detach", revision); err != nil {
-		return err
-	}
-
-	return w.markPlaced(ctx, dir)
-}
-
-// markPlaced marks the commit at HEAD of the worktree as the one that beehest placed it at.
-func (w worktrees) markPlaced(ctx context.Context, dir string) error {
-	return clonesOf(w).Run(ctx, dir, "update-ref", placedMark, "HEAD")
-}
-
-// unpushed names the commits of the worktree that no remote branch holds. It is empty when there are none.
-// The commit that beehest placed the worktree at, and its history, are no work of the item, also after a force-push of the base took them off the remote.
-// A commit that a commit in keep holds is not counted: a move back to that commit leaves it in place. With no keep, every commit counts.
-func (w worktrees) unpushed(ctx context.Context, dir string, keep ...string) (string, error) {
-	args := append([]string{"log", "--format=%h %s", "HEAD", "--not"}, keep...)
-
-	found := w.git(dir).Run(ctx, append(args, "--remotes", "--glob="+placedMarks))
-	if err := worktree.GitExit("log", dir, found); err != nil {
-		return "", err
-	}
-
-	if commits := strings.TrimSpace(found.Stdout); commits != "" {
-		return "commits that are on no remote branch (" + strings.ReplaceAll(commits, "\n", "; ") + "). Push or save them", nil
-	}
-
-	return "", nil
-}
-
-// keptTree is the error for a kept worktree that a fresh run cannot reuse: it names the worktree, what it holds and the command that removes it from its lane.
-func keptTree(lane, dir, item, holds string) error {
-	return fmt.Errorf("%w: the worktree %s of item %s holds %s, remove the worktree with git -C %s worktree remove --force %s, then run the item again",
-		errKeptChanges, dir, item, holds, lane, dir)
 }
 
 // clonesOf returns the clones of w. Its lock is the clone lock of w, and its push repository is the push repository of w.
@@ -335,9 +89,9 @@ func finderOf(w worktrees) worktree.Finder {
 	}
 }
 
-// lanesOf returns the lanes of w. Its clones are the clones of w, its finder is the finder of w, and the steps of a kept tree are the methods of w.
+// lanesOf returns the lanes of w. Its clones are the clones of w, and its finder is the finder of w.
 func lanesOf(w worktrees) worktree.Lanes {
-	return worktree.Lanes{Clones: clonesOf(w), Finder: finderOf(w), Root: w.root, Disk: w.disk.check, Reuse: w.reuse, MarkPlaced: w.markPlaced, Prune: w.prune}
+	return worktree.Lanes{Clones: clonesOf(w), Finder: finderOf(w), Root: w.root, Disk: w.disk.check}
 }
 
 // Path returns the worktree of the item, or an empty path when the item has none.

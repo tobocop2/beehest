@@ -21,16 +21,12 @@ const (
 
 // Lanes lays out the worktrees of the items under Root, in the folder <Root>/<project>/<item>, and adds a missing one from the lane of its item.
 // Clones runs git in the clones and their lanes. Finder finds a worktree that git lists. Disk refuses a new worktree or plain folder when the disk is under the
-// floor of the project. Reuse, MarkPlaced and Prune are the steps of a round worktree that a kept tree takes: Reuse puts a kept round worktree at a revision,
-// MarkPlaced marks the commit at HEAD of a worktree as the one that the worktree was placed at, and Prune drops the records of the worktrees whose folder is gone.
+// floor of the project.
 type Lanes struct {
-	Clones     Clones
-	Finder     Finder
-	Root       string
-	Disk       func(ctx context.Context, project string) error
-	Reuse      func(ctx context.Context, project, lane, dir, item, revision string, keep ...string) error
-	MarkPlaced func(ctx context.Context, dir string) error
-	Prune      func(ctx context.Context, lane string) error
+	Clones Clones
+	Finder Finder
+	Root   string
+	Disk   func(ctx context.Context, project string) error
 }
 
 // Ensure returns the worktree of the item. An item with no worktree gets one, cut from base on a new branch named for the item.
@@ -173,7 +169,7 @@ func (l Lanes) Add(ctx context.Context, lane, dir, item, revision string) (strin
 	}
 
 	if _, round := model.RoundBase(item); round {
-		if err := l.MarkPlaced(ctx, dir); err != nil {
+		if err := l.markPlaced(ctx, dir); err != nil {
 			return "", err
 		}
 	}
@@ -189,7 +185,7 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 
 	branch := model.ItemBranch(item)
 	if l.Clones.Local(lane).Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
-		return []string{gitWorktree, gitAdd, dir, branch}, l.Prune(ctx, lane)
+		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
