@@ -100,7 +100,7 @@ func (o ownGate) tip(ctx context.Context, base string) (string, error) {
 		return "", err
 	}
 
-	if err := (cloneLock{repos: o.trees.repos}).hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
+	if err := (worktree.CloneLock{Repos: o.trees.repos}).Hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
 		return "", err
 	}
 
@@ -247,5 +247,5 @@ func (o ownGate) post(ctx context.Context, statuses []model.CommitStatus) (strin
 
 // detachedOf returns the detached worktrees of w: its folder, the clones and their lock, the disk floor and the check for a folder that is absent.
 func detachedOf(w worktrees) worktree.Detached {
-	return worktree.Detached{Root: w.root, Clones: clonesOf(w), Check: w.disk.check, Absent: absent}
+	return worktree.Detached{Root: w.root, Clones: clonesOf(w), Check: w.disk.check, Absent: worktree.Absent}
 }

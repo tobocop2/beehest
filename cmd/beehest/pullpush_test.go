@@ -40,7 +40,7 @@ func newPushRig(t *testing.T) pushRig {
 	opts := flow.Options{StateDir: evaluated(t, t.TempDir())}
 	trees := newWorktrees(projects, opts, nil, nil)
 
-	tree, err := trees.Ensure(t.Context(), "p", pushItem, "", "")
+	tree, err := lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.NoError(t, err)
 
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
@@ -214,7 +214,7 @@ func TestPulls_CopyHeadReadsTheLaneClone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, rig.head, gitOut(t, dir, "rev-parse", "refs/heads/"+pushItem), "the push repository holds the head")
-	assert.Equal(t, rig.head, gitOut(t, laneOf(clone, pushItem), "rev-parse", "refs/heads/"+model.ItemBranch(pushItem)), "the lane of the item holds the commit")
+	assert.Equal(t, rig.head, gitOut(t, worktree.LaneOf(clone, pushItem), "rev-parse", "refs/heads/"+model.ItemBranch(pushItem)), "the lane of the item holds the commit")
 	require.Error(t, exec.CommandContext(t.Context(), "git", "-C", clone, "cat-file", "-e", rig.head+"^{commit}").Run(), //nolint:gosec // a test runs git on its own temporary folder
 		"the clone of the project never held the commit, so only a read of the lane can copy it")
 }

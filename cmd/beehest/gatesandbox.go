@@ -39,7 +39,7 @@ type gateSandbox struct {
 	// environ is the environment of a gate command whose request holds none.
 	environ []string
 	// clones is the lock of the clone of each project. The gate adds, lists and removes the worktree of its copy under it.
-	clones cloneLock
+	clones worktree.CloneLock
 	// folders is the set of the folders that the engine made. The engine builds one set, and a second set on one root removes the live folders of the first.
 	folders *fstree.Folders
 	// ownGit is true for a command call: git reads the identity of the engine in place of the config file of the owner, which the plan closes.
@@ -48,7 +48,7 @@ type gateSandbox struct {
 	developer string
 }
 
-func newGateSandbox(projects map[string]config.Project, clones cloneLock, folders *fstree.Folders) gateSandbox {
+func newGateSandbox(projects map[string]config.Project, clones worktree.CloneLock, folders *fstree.Folders) gateSandbox {
 	environ := model.EnvPairs(config.ProcessEnv())
 
 	return gateSandbox{
@@ -142,18 +142,11 @@ func (g gateSandbox) runAt(ctx context.Context, project string, at folder, argv,
 		return notStarted(fmt.Sprintf("make the temporary folder: %v", err))
 	}
 
-	clone := sourceOf(g.clones.of(project), worktree.GitOf(repositoryOf(g.projects), project, gitexec.NewRepositories(g.clones.repos)))
+	clone := sourceOf(g.clones.Of(project), worktree.GitOf(repositoryOf(g.projects), project, gitexec.NewRepositories(g.clones.Repos)))
 
 	defer func() { out += worktree.Discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
 	return g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
-}
-
-// of returns the lock of the clone of the project as an UnderLock.
-func (l cloneLock) of(project string) worktree.UnderLock {
-	return func(ctx context.Context, fn func() error) error {
-		return l.hold(ctx, project, func(string) error { return fn() })
-	}
 }
 
 // sourceOf returns the clone that a disposable copy is made from, with its lock and the git of its project.

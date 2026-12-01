@@ -43,10 +43,6 @@ type Clones struct {
 	Hold func(ctx context.Context, project string, fn func(clone string) error) error
 	// PushCheck checks the config of the push repository before each call that reaches a remote; nil means the allow list.
 	PushCheck func(ctx context.Context, dir string) error
-	// SyncLanes copies the branches of a clone into each lane of it.
-	SyncLanes func(ctx context.Context, clone string) error
-	// EachLane runs a function for each lane of a clone.
-	EachLane func(clone string, fn func(lane string) error) error
 }
 
 // Fetch fetches every branch of the remote of the project onto refs/remotes/origin of its clone, and the tags that point into them, as git fetch origin does. It runs under the lock of the clone, and the fetch from the remote runs in the push repository.

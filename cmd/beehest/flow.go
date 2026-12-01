@@ -201,7 +201,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gateSandbox, program.Programs) {
-	box := newGateSandbox(cfg.Projects, cloneLock{repos: trees.repos}, folders)
+	box := newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
 
 	return box, program.New(cfg, wiringOf(cfg, trees, box, table))
 }
@@ -328,15 +328,16 @@ func newWorktrees(projects map[string]config.Project, opts flow.Options, forges 
 	}
 }
 
-// engineTrees is the trees contract of the engine: the worktrees of the items, and git in the clones that hold them.
+// engineTrees is the trees contract of the engine: the worktrees of the items, the lanes that add them, and git in the clones that hold them.
 type engineTrees struct {
 	worktrees
+	worktree.Lanes
 	worktree.Clones
 }
 
 // treesOf returns the trees contract of the engine over w.
 func treesOf(w worktrees) engineTrees {
-	return engineTrees{worktrees: w, Clones: clonesOf(w)}
+	return engineTrees{worktrees: w, Lanes: lanesOf(w), Clones: clonesOf(w)}
 }
 
 // reposFolder returns the folder of the clones of the projects in the state folder.

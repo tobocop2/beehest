@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -53,7 +54,7 @@ func (brokenEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command) (
 func TestNewGateSandbox_ANameThatNoEnforcerHasIsRefusedWithTheNames(t *testing.T) {
 	t.Parallel()
 
-	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), cloneLock{}, nil)
+	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil)
 
 	_, err := box.enforcer("nope")
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
