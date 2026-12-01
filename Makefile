@@ -21,7 +21,7 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
 # here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit) in quiet seconds, the time of the shard divided by the load of the run; "test-times"
+# take more than FLOW_MARGIN_PERCENT over the planned time of a shard in quiet seconds, the time of the shard divided by the load of the run; "test-times"
 # then writes FLOW_TIMES again from the reports of the last run.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
@@ -36,7 +36,7 @@ FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
 FLOW_SLOW_SECONDS := 30
-FLOW_BAR_SECONDS := 864
+FLOW_MARGIN_PERCENT := 12
 FLOW_SHARD_COUNT := 12
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
@@ -178,7 +178,7 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml coverage.out coverage-flow-*.out test-*.log
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
-	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_BAR_SECONDS) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_MARGIN_PERCENT) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
