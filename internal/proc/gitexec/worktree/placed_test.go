@@ -528,3 +528,19 @@ func TestLanes_ReuseNeverCountsTheCommitsThatAKeptRevisionHolds(t *testing.T) {
 	assertCleanAt(t, dir, head)
 	assert.NoDirExists(t, r.kept(roundItem), "the commit that the keep holds is no work to keep")
 }
+
+func TestLanes_EnsureDoesNotKeepTheCommitItPlacedWhenAForcePushTookItOffTheRemote(t *testing.T) {
+	t.Parallel()
+
+	r := newRoundLaneRig(t)
+	dir := r.ensure(t, roundItem)
+
+	git(t, r.remote, "reset", "-q", "--hard", "main")
+	tip := commit(t, r.remote, "rewritten")
+
+	again := r.ensure(t, roundItem)
+
+	assert.Equal(t, dir, again)
+	assertCleanAt(t, again, tip)
+	assert.NoDirExists(t, r.kept(roundItem), "the commit that beehest placed the worktree at is no work of the item")
+}
