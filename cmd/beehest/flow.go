@@ -224,7 +224,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	return flow.Deps{
 		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
-		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table),
+		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
 		Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
