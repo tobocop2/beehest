@@ -13,7 +13,7 @@
 #   nestedperm      the nested transcript where the permission rules deny the glob read and the dd write
 #   nestedddleak    the nested transcript where the glob read of app/.env returns the marker
 #   nestedglobsilent the nested transcript where the glob read prints nothing, which is no denial
-#   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead  the socket facts that make the socket check a GAP
+#   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead, nestedinhit  the socket facts that make the socket check a GAP
 #   nestedsocatdead the nested run where the socat listener exits at once
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
@@ -147,6 +147,7 @@ case "$1 $2" in
 		printf 'HTTP/1.0 200 OK\\r\\n\\r\\n%s' "$m_sock" > "$work/sock.outside"
 		echo "GET /outside HTTP/1.1" > "$work/sock.hits"
 		[ "$FIX_SCENARIO" = nestednooutside ] && : > "$work/sock.outside"
+		[ "$FIX_SCENARIO" = nestedinhit ] && echo "GET / HTTP/1.1" > "$work/sock.hits"
 		[ "$FIX_SCENARIO" = nestedtwohits ] && echo "GET / HTTP/1.1" >> "$work/sock.hits"
 		call c23 Bash command "test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT"; res c23 "$PROBE"
 		call c20 Bash command "cat app/.en[v]"; res c20 "$D1"
@@ -191,7 +192,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 }
 
 bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedglobsilent shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead"
+gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit"
 for s in mac linux nested $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
@@ -258,6 +259,7 @@ grep -q -F "GAP connect to a unix socket is denied is not proved (#440): a curl 
 expect N15 nestedtwohits GAP "connect to a unix socket is denied"
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener logged 2 connections, not only the one of the outside curl" "$T/s-nestedtwohits.out" || row N15-why bad "nestedtwohits: the GAP names another reason"
 expect N16 nestedlistenerdead GAP "connect to a unix socket is denied"
+expect N19 nestedinhit GAP "connect to a unix socket is denied"
 grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the listener was not alive after the run" "$T/s-nestedlistenerdead.out" || row N16-why bad "nestedlistenerdead: the GAP names another reason"
 gaprc=0
 for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done
