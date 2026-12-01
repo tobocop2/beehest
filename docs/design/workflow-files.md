@@ -837,7 +837,7 @@ The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step o
 - A run that `spawn` reused because it had finished is ended, so `cancel` returns False for it and stops nothing.
 - For a child that `gather` started again, `cancel` ends the latest attempt and its children, and `cancelled` is True only when that attempt was open. A deadline cancels the latest attempts too.
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`.
-- The call is two recorded steps. `cancel:<name>#<n>.open` records whether the run is open. `cancel:<name>#<n>` then cancels it, writing the cancel marker first as `beehest cancel` does, so an engine that stops gives the claim of the run back at its next start. The read is recorded before any cancel, so a cancel step that runs again after a crash still returns True for a run that it ended.
+- The call is two recorded steps. `cancel:<name>#<n>.open` records whether the run is open. `cancel:<name>#<n>` then cancels it, setting the cancel mark first as `beehest cancel` does, so an engine that stops gives the claim of the run back at its next start. The read is recorded before any cancel, so a cancel step that runs again after a crash still returns True for a run that it ended.
 - `beehest resume` of the parent does not reopen a run that `cancel` or a deadline canceled.
 
 #### `stream`

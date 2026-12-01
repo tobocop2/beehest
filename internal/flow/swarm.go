@@ -865,7 +865,7 @@ func succeeded(ref spawnedRun, row dbos.WorkflowStatus) childOutcome {
 	return childOutcome{Item: ref.Item, OK: true, Merge: result.Merge, SentBack: result.SentBack, Closed: result.Closed, Stopped: result.Stopped, Value: result.Value}
 }
 
-// cancelOpen cancels the runs that are still open, as beehest cancel does: the cancel marker first, so an engine that stops before the release leaves it for the next start.
+// cancelOpen cancels the runs that are still open, as beehest cancel does: the cancel mark first, so an engine that stops before the release leaves it for the next start.
 // The cancel reaches the phases of each run, so none waits in the queue. The tick of the engine ends each local run and gives its claim back.
 // It cancels the children of a canceled run again, and returns the ids of the open runs it canceled.
 func (e *Engine) cancelOpen(project string, looks []look) ([]string, error) {
@@ -905,7 +905,7 @@ func (e *Engine) cancelLook(project string, l look) error {
 	return nil
 }
 
-// cancelRun writes the cancel marker of one run and cancels the run with its children.
+// cancelRun sets the cancel mark of one run and cancels the run with its children.
 func (e *Engine) cancelRun(project string, ref spawnedRun) error {
 	if _, err := markRunCancel(e.ctx, e.dir, ref.Run, ItemInput{Item: ref.Item, Project: project}); err != nil {
 		return err

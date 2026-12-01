@@ -2,8 +2,6 @@ package flow
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -55,7 +53,7 @@ func resumedAndCanceledRig(t *testing.T) (harness *harness, serve *Engine) {
 	cli := commandLineClient(t, harness, otherBuild, cliLife)
 	require.NoError(t, cli.ResumeOnThisBuild(testItem))
 	require.NoError(t, cli.CancelRun(testRun), "the cancel leaves the release to the engine that holds the state folder")
-	require.FileExists(t, cancelPath(serve.dir, testRun), "the engine has not released the run yet")
+	require.True(t, markedOn(t, serve.ctx, testRun), "the engine has not released the run yet")
 
 	return harness, serve
 }
@@ -66,7 +64,7 @@ func TestCancel_TheNextRunOfAnotherOwnerTakesTheItemAfterAResumeAndACancelFromTh
 	harness, serve := resumedAndCanceledRig(t)
 
 	harness.tick(t)
-	soon(t, func() bool { return !fileExists(cancelPath(serve.dir, testRun)) }, "the tick gives back the canceled run that the engine does not execute")
+	soon(t, func() bool { return !markedOn(t, serve.ctx, testRun) }, "the tick gives back the canceled run that the engine does not execute")
 
 	result, err := serve.Run(testItem, testProject)
 
@@ -83,7 +81,7 @@ func soon(t *testing.T, check func() bool, what string) {
 
 const soonBound = 20 * time.Second
 
-func TestCancel_AMarkerOfARunThatIsOpenAndNotCanceledYetStaysForTheCancelThatIsAboutToCome(t *testing.T) {
+func TestCancel_AMarkOfARunThatIsOpenAndNotCanceledYetStaysForTheCancelThatIsAboutToCome(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -94,15 +92,15 @@ func TestCancel_AMarkerOfARunThatIsOpenAndNotCanceledYetStaysForTheCancelThatIsA
 	waitOn(t, ownerAsks(t, harness))
 
 	in := ItemInput{Item: testItem, Project: testProject}
-	require.NoError(t, markCancel(engine.dir, testRun, cancelMark{ItemInput: in}))
+	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: in}))
 
 	engine.giveBackStray(&attempt{id: testRun, in: in})
 
-	assert.FileExists(t, cancelPath(engine.dir, testRun), "the run is open, so the cancel may still come")
+	assert.True(t, markedOn(t, engine.ctx, testRun), "the run is open, so the cancel may still come")
 	assert.Empty(t, harness.life.releasedBy())
 }
 
-func TestCancel_AMarkerOfARunThatEndedWithoutACancelIsDropped(t *testing.T) {
+func TestCancel_AMarkOfARunThatEndedWithoutACancelIsDropped(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -112,11 +110,11 @@ func TestCancel_AMarkerOfARunThatEndedWithoutACancelIsDropped(t *testing.T) {
 	require.NoError(t, err)
 
 	in := ItemInput{Item: testItem, Project: testProject}
-	require.NoError(t, markCancel(engine.dir, testRun, cancelMark{ItemInput: in}))
+	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: in}))
 
 	engine.giveBackStray(&attempt{id: testRun, in: in})
 
-	assert.NoFileExists(t, cancelPath(engine.dir, testRun), "the run ended, so no cancel comes and the tick reads the store for it no more")
+	assert.False(t, markedOn(t, engine.ctx, testRun), "the run ended, so no cancel comes and the tick reads the store for it no more")
 }
 
 func TestCancel_TheReleaseRecordOfACanceledLocalRunEndsWithItsGiveBack(t *testing.T) {
@@ -167,16 +165,17 @@ func TestCancels_BeginRefusesARunThatThisProcessExecutesOrReleases(t *testing.T)
 	assert.True(t, list.begin(&attempt{id: "gate"}), "a gate has no give-back, so a cut gate is not held")
 }
 
-func TestCancel_AnUnreadableCancelFolderIsLoggedAndTheTickGoesOn(t *testing.T) {
+func TestCancel_AnUnreadableStoreIsLoggedAndTheTickGoesOn(t *testing.T) {
 	t.Parallel()
 
 	var logged bytes.Buffer
 
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, cancelsDir), nil, ownerMode))
+	harness := newHarness(t)
+	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
 
-	engine := &Engine{dir: dir, logger: newLogger(&logged, runRedactor(nil))}
-
+	engine.logger = newLogger(&logged, runRedactor(nil))
 	engine.giveBackStrayCancels()
 
 	assert.Contains(t, logged.String(), "cannot read the canceled runs")

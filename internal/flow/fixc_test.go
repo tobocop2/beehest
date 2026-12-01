@@ -15,8 +15,6 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 const (
@@ -231,7 +229,7 @@ func TestLaunch_AReusedRunIdTakesItsOwnClaim(t *testing.T) {
 	assert.Equal(t, "owner-12#3", released[len(released)-1], "the new run releases its own claim")
 }
 
-// cancelAndStop runs an item, cancels it and stops the engine before its tick gives the item back. The cancel marker stays.
+// cancelAndStop runs an item, cancels it and stops the engine before its tick gives the item back. The cancel mark stays.
 func cancelAndStop(t *testing.T, harness *harness, item string) {
 	t.Helper()
 
@@ -246,7 +244,7 @@ func cancelAndStop(t *testing.T, harness *harness, item string) {
 	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
 
 	require.NoError(t, client.Cancel(item))
-	require.FileExists(t, cancelPath(harness.opts.StateDir, runID(item, 1)), "the cancel leaves a marker for the release")
+	require.True(t, markedOn(t, client.flow, runID(item, 1)), "the cancel leaves a mark for the release")
 
 	shutdownOpeningGate(t, engine, harness.agents.gate)
 }
@@ -258,137 +256,108 @@ func TestLaunch_GivesBackARunThatWasCancelledWhileAnEngineStopped(t *testing.T) 
 	cancelAndStop(t, harness, testItem)
 	require.Empty(t, harness.life.releasedBy(), "the engine stopped before its tick")
 
-	harness.engine(t)
+	engine := harness.engine(t)
 
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
-	waitOn(t, condition(func() bool { return !fileExists(cancelPath(harness.opts.StateDir, testRun)) }))
+	waitOn(t, condition(func() bool { return !markedOn(t, engine.ctx, testRun) }))
 	assert.Equal(t, []string{"owner-12"}, harness.life.releasedBy())
 }
 
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-
-	return err == nil
-}
-
-func TestLaunch_DropsTheMarkerOfARunThatIsNotCancelled(t *testing.T) {
+func TestSweepCancels_DropsTheMarkOfAnOpenRunThatIsNotCanceled(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
-	require.NoError(t, markCancel(harness.opts.StateDir, "item-99-r1", cancelMark{ItemInput: ItemInput{Item: "99", Project: testProject}}))
+	engine := harness.engine(t)
 
-	harness.engine(t)
+	harness.agents.gate = make(chan struct{})
+	t.Cleanup(func() { close(harness.agents.gate) })
 
-	assert.NoFileExists(t, cancelPath(harness.opts.StateDir, "item-99-r1"))
+	_ = runInBackground(engine, testItem)
+	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
+
+	require.NoError(t, markCancel(engine.ctx, testRun, itemMark()))
+
+	engine.sweepCancels()
+
+	assert.False(t, markedOn(t, engine.ctx, testRun))
 	assert.Empty(t, harness.life.releasedBy(), "a run that is not canceled gives nothing back")
+	assert.Equal(t, 1, harness.agents.running(), "the run stays open")
 }
 
-func TestLaunch_StartsWhenACancelMarkerCannotBeRead(t *testing.T) {
+func TestSweepCancels_GoesOnWhenAMarkCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(harness.opts.StateDir, cancelsDir), ownersMode))
-	require.NoError(t, os.WriteFile(cancelPath(harness.opts.StateDir, "item-99-r1"), []byte("not json"), ownerMode))
+	engine := harness.engine(t)
 
-	harness.engine(t)
+	harness.agents.gate = make(chan struct{})
+	t.Cleanup(func() { close(harness.agents.gate) })
+
+	_ = runInBackground(engine, testItem)
+	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
+
+	require.NoError(t, dbos.SetWorkflowAttributes(engine.ctx, testRun, map[string]any{cancelAttribute: "not a mark"}, dbos.WithMergeAttributes()))
+
+	engine.sweepCancels()
 
 	assert.Empty(t, harness.life.releasedBy())
-	assert.FileExists(t, cancelPath(harness.opts.StateDir, "item-99-r1"), "an unreadable marker stays for the owner to see")
+
+	_, _, err := readCancel(engine.store(), testRun)
+	require.ErrorContains(t, err, "read the cancel mark of run "+testRun)
 }
 
-func TestLaunch_StartsWhenTheMarkerFolderCannotBeRead(t *testing.T) {
+func TestPendingCancels_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
-	require.NoError(t, os.MkdirAll(harness.opts.StateDir, ownersMode))
-	require.NoError(t, os.WriteFile(filepath.Join(harness.opts.StateDir, cancelsDir), nil, ownerMode))
+	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
 
-	harness.engine(t)
+	_, err = engine.pendingCancels(dbos.WorkflowStatusCancelled)
 
-	assert.Empty(t, harness.life.releasedBy())
+	require.ErrorContains(t, err, "read the cancel marks")
 }
 
-func TestLaunch_AnUnreadableMarkerDoesNotStopTheSweepOfOtherRuns(t *testing.T) {
+func TestLaunch_AnUnreadableMarkDoesNotStopTheSweepOfOtherRuns(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	cancelAndStop(t, harness, "13")
+
+	client := harness.client(t, testVersion)
+	require.NoError(t, dbos.SetWorkflowAttributes(client.flow, runID("13", 1), map[string]any{cancelAttribute: "not a mark"}, dbos.WithMergeAttributes()))
+
 	cancelAndStop(t, harness, testItem)
-	require.NoError(t, os.WriteFile(cancelPath(harness.opts.StateDir, "aaa-corrupt"), nil, ownerMode))
 
-	harness.engine(t)
+	engine := harness.engine(t)
 
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
-	waitOn(t, condition(func() bool { return !fileExists(cancelPath(harness.opts.StateDir, testRun)) }))
-	assert.FileExists(t, cancelPath(harness.opts.StateDir, "aaa-corrupt"), "the unreadable marker stays for the owner to see")
+	waitOn(t, condition(func() bool { return !markedOn(t, engine.ctx, testRun) }))
+
+	_, _, err := readCancel(engine.store(), runID("13", 1))
+	require.Error(t, err, "the unreadable mark stays for the owner to see")
 }
 
-func TestPendingCancels_SkipsAMarkerThatIsNotCompleteAndSaysNothing(t *testing.T) {
+func TestMarksOf_LogsAndSkipsAMarkThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	require.NoError(t, markCancel(dir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, cancelsDir, tempPrefix+"123"), []byte(`{"Item"`), ownerMode))
+	rows := []dbos.WorkflowStatus{
+		{ID: testRun, Attributes: map[string]any{cancelAttribute: itemMark()}},
+		{ID: "aaa-corrupt", Attributes: map[string]any{cancelAttribute: "not a mark"}},
+		{ID: "bbb-cleared", Attributes: map[string]any{cancelAttribute: nil}},
+		{ID: "ccc-none"},
+	}
 
 	var out bytes.Buffer
 
-	pending, err := pendingCancels(dir, newLogger(&out, runRedactor(nil)))
+	marks := marksOf(rows, newLogger(&out, runRedactor(nil)))
 
-	require.NoError(t, err)
-	assert.Equal(t, map[string]cancelMark{testRun: {ItemInput: ItemInput{Item: testItem, Project: testProject}}}, pending)
-	assert.Empty(t, out.String(), "a temporary file is not a marker, so it is not a warning")
-}
-
-func TestPendingCancels_LogsAndSkipsAMarkerThatCannotBeRead(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, markCancel(dir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
-	require.NoError(t, os.WriteFile(cancelPath(dir, "aaa-corrupt"), nil, ownerMode))
-
-	var out bytes.Buffer
-
-	pending, err := pendingCancels(dir, newLogger(&out, runRedactor(nil)))
-
-	require.NoError(t, err)
-	assert.Len(t, pending, 1)
+	assert.Equal(t, map[string]cancelMark{testRun: itemMark()}, marks, "a cleared mark and a run with no mark read as no mark")
 	assert.Contains(t, out.String(), "aaa-corrupt")
 }
 
-func TestMarkCancel_WritesTheMarkerWithModeOwnerOnly(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	require.NoError(t, markCancel(dir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
-
-	info, err := os.Stat(cancelPath(dir, testRun))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-}
-
-func TestMarkCancel_LeavesNoTemporaryFileAndAFolderThatCannotBeWrittenIsAnError(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, markCancel(dir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
-	require.NoError(t, os.Mkdir(cancelPath(dir, "blocked"), ownersMode))
-	require.Error(t, markCancel(dir, "blocked", cancelMark{}), "the rename onto a folder fails")
-
-	entries, err := os.ReadDir(filepath.Join(dir, cancelsDir))
-	require.NoError(t, err)
-	require.Len(t, entries, 2, "the marker and the blocking folder stay; no temporary file stays after a failed rename")
-	assert.Equal(t, "blocked", entries[0].Name())
-	assert.Equal(t, runFile(testRun), entries[1].Name())
-
-	folder := filepath.Join(dir, cancelsDir)
-
-	require.NoError(t, exectest.ChmodFolder(folder, 0o500)) // the test makes its own folder read-only
-	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(folder, ownersMode)) })
-
-	require.ErrorContains(t, markCancel(dir, "item-13-r1", cancelMark{}), "mark the cancel of run item-13-r1")
-}
-
-func TestSweepCancels_DropsTheMarkerOfARunWhenTheItemHasANewerRun(t *testing.T) {
+func TestSweepCancels_DropsTheMarkOfARunWhenTheItemHasANewerRun(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -403,11 +372,11 @@ func TestSweepCancels_DropsTheMarkerOfARunWhenTheItemHasANewerRun(t *testing.T) 
 	_ = runInBackground(engine, testItem)
 	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
 
-	require.NoError(t, markCancel(harness.opts.StateDir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
+	require.NoError(t, markCancel(engine.ctx, testRun, itemMark()))
 
 	engine.sweepCancels()
 
-	assert.NoFileExists(t, cancelPath(harness.opts.StateDir, testRun))
+	assert.False(t, markedOn(t, engine.ctx, testRun))
 	assert.Equal(t, []string{"owner-12"}, harness.life.releasedBy(), "the sweep gives nothing back for the older run")
 	assert.Equal(t, 1, harness.agents.running(), "the agents of the newer run keep running")
 }
@@ -436,7 +405,7 @@ func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == markers }))
 
 	for _, item := range items {
-		require.NoError(t, markCancel(harness.opts.StateDir, runID(item, 1), cancelMark{ItemInput: ItemInput{Item: item, Project: testProject}}))
+		require.NoError(t, markCancel(engine.ctx, runID(item, 1), cancelMark{ItemInput: ItemInput{Item: item, Project: testProject}}))
 	}
 
 	harness.life.mu.Lock()
@@ -448,17 +417,6 @@ func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	engine.sweepCancels()
 
 	assert.Less(t, time.Since(began), 2*limit, "one hung tracker delays the start once, not once for each marker")
-}
-
-func TestPendingCancels_ReportsAFolderThatCannotBeRead(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, cancelsDir), nil, ownerMode))
-
-	_, err := pendingCancels(dir, newLogger(&bytes.Buffer{}, runRedactor(nil)))
-
-	require.ErrorContains(t, err, "read the cancel markers")
 }
 
 func TestForgetDeleted_KeepsTheFilesOfRunsThatCouldNotBeDeleted(t *testing.T) {
@@ -477,28 +435,45 @@ func TestForgetDeleted_KeepsTheFilesOfRunsThatCouldNotBeDeleted(t *testing.T) {
 	assert.NoFileExists(t, ownerPath(dir, testRun))
 }
 
-func TestMarkCancel_ReportsAFolderAndAFileThatCannotBeWritten(t *testing.T) {
+func TestMarkCancel_ReportsARunThatTheStoreDoesNotHold(t *testing.T) {
 	t.Parallel()
 
-	blocked := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(blocked, cancelsDir), nil, ownerMode))
-	require.ErrorContains(t, markCancel(blocked, testRun, cancelMark{}), "mark the cancel of run "+testRun)
+	engine := newHarness(t).engine(t)
 
-	taken := t.TempDir()
-	require.NoError(t, os.MkdirAll(cancelPath(taken, testRun), ownersMode))
-	require.ErrorContains(t, markCancel(taken, testRun, cancelMark{}), "mark the cancel of run "+testRun)
+	require.ErrorContains(t, markCancel(engine.ctx, "item-99-r1", cancelMark{}), "mark the cancel of run item-99-r1")
+	require.ErrorContains(t, clearCancel(engine.ctx, "item-99-r1"), "clear the cancel mark of run item-99-r1")
+
+	_, set, err := readCancel(engine.store(), "item-99-r1")
+	require.NoError(t, err)
+	assert.False(t, set, "a run that the store does not hold has no mark")
+}
+
+func TestReadCancel_ReportsAStoreThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
+
+	_, _, err = readCancel(engine.store(), testRun)
+
+	require.ErrorContains(t, err, "read run "+testRun)
 }
 
 func TestMarkRunCancel_ATokenFileThatCannotBeReadStopsTheMarker(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(ownerPath(dir, testRun), ownersMode))
+	harness := newHarness(t)
+	engine := harness.engine(t)
+	startOpenRun(t, harness, engine, testItem, testProject)
+	require.NoError(t, os.RemoveAll(ownerPath(engine.dir, testRun)))
+	require.NoError(t, os.MkdirAll(ownerPath(engine.dir, testRun), ownersMode))
 
-	_, err := markRunCancel(nil, dir, testRun, ItemInput{Item: testItem, Project: testProject})
+	_, err := markRunCancel(engine.ctx, engine.dir, testRun, ItemInput{Item: testItem, Project: testProject})
 
 	require.ErrorContains(t, err, "read the claim of run "+testRun)
-	assert.NoFileExists(t, cancelPath(dir, testRun))
+	assert.False(t, markedOn(t, engine.ctx, testRun), "no mark is set")
 }
 
 func TestSaveOwner_ReportsAStateFolderThatCannotHoldTheOwnersLock(t *testing.T) {
@@ -509,7 +484,7 @@ func TestSaveOwner_ReportsAStateFolderThatCannotHoldTheOwnersLock(t *testing.T) 
 	require.ErrorContains(t, saveOwner(dir, testRun, testOwner), "lock "+ownersLockName)
 }
 
-func TestCancel_RefusesToCancelWhenItCannotWriteTheMarker(t *testing.T) {
+func TestCancel_RefusesToCancelWhenItCannotSetTheMark(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -519,29 +494,30 @@ func TestCancel_RefusesToCancelWhenItCannotWriteTheMarker(t *testing.T) {
 
 	_ = runInBackground(engine, testItem)
 	waitOn(t, waiting[struct{}]{what: "the agents of the run to start", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, harness.agents.running() == 1, nil }})
-	require.NoError(t, os.WriteFile(filepath.Join(harness.opts.StateDir, cancelsDir), nil, ownerMode))
+	refuseAttributes(t, harness, refuseSetting)
 
 	require.ErrorContains(t, client.Cancel(testItem), "mark the cancel")
 
 	rows, err := client.Status()
 	require.NoError(t, err)
-	assert.Equal(t, runRunning, rows[0].State, "a cancel that left no marker does not cancel")
+	assert.Equal(t, runRunning, rows[0].State, "a cancel that left no mark does not cancel")
 
 	close(harness.agents.gate)
 }
 
-func TestSweepCancels_LeavesTheMarkerWhenTheStoreCannotBeRead(t *testing.T) {
+func TestSweepCancels_LeavesTheMarkWhenTheStoreCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	cancelAndStop(t, harness, testItem)
+
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, markCancel(harness.opts.StateDir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
 	require.NoError(t, engine.Shutdown())
 
 	engine.sweepCancels()
 
-	assert.FileExists(t, cancelPath(harness.opts.StateDir, testRun))
+	assert.True(t, markedOn(t, harness.client(t, testVersion).flow, testRun))
 	assert.Empty(t, harness.life.releasedBy())
 }
 
@@ -676,48 +652,34 @@ func TestScrub_KeepsTheCauseOfAChangedError(t *testing.T) {
 	require.ErrorIs(t, engine.scrub(errFake), errFake)
 }
 
-func TestPendingCancels_LogsAndSkipsAMarkerWhoseFileNameIsNotAnEscapedRunId(t *testing.T) {
+func TestMarkRunCancel_TheMarkWaitsForAProcessThatHoldsTheOwnersLock(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	require.NoError(t, markCancel(dir, testRun, cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, cancelsDir, "%zz"), nil, ownerMode))
+	harness := newHarness(t)
+	engine := harness.engine(t)
+	startOpenRun(t, harness, engine, testItem, testProject)
+	require.NoError(t, saveOwner(engine.dir, testRun, "owner-2"))
 
-	var out bytes.Buffer
-
-	pending, err := pendingCancels(dir, newLogger(&out, runRedactor(nil)))
-
-	require.NoError(t, err)
-	assert.Len(t, pending, 1)
-	assert.Contains(t, out.String(), "bad file name")
-}
-
-func TestMarkRunCancel_TheMarkerWaitsForAProcessThatHoldsTheOwnersLock(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	require.NoError(t, saveOwner(dir, testRun, "owner-2"))
-
-	// The test plays an earlier give-back: it holds the owners lock between its compare and its remove of the marker.
-	held := lockFile(dir, ownersLockName)
+	// The test plays an earlier give-back: it holds the owners lock between its compare and its clear of the mark.
+	held := lockFile(engine.dir, ownersLockName)
 	require.NoError(t, held.Lock())
 
 	done := make(chan error, 1)
 
 	go func() {
-		_, err := markRunCancel(nil, dir, testRun, ItemInput{Item: testItem, Project: testProject})
+		_, err := markRunCancel(engine.ctx, engine.dir, testRun, ItemInput{Item: testItem, Project: testProject})
 		done <- err
 	}()
 
-	soon(t, func() bool { return isClosedErr(done) || waitsForOwnersLock(t.Name()) }, "the cancel waits for the owners lock or writes its marker")
-	require.False(t, isClosedErr(done), "the cancel wrote its marker while an earlier give-back held the owners lock")
+	soon(t, func() bool { return isClosedErr(done) || waitsForOwnersLock(t.Name(), "markRunCancel") }, "the cancel waits for the owners lock or sets its mark")
+	require.False(t, isClosedErr(done), "the cancel set its mark while an earlier give-back held the owners lock")
 
-	require.NoError(t, removeFile(cancelPath(dir, testRun)), "the earlier give-back removes the marker it compared")
+	require.NoError(t, clearCancel(engine.ctx, testRun), "the earlier give-back clears the mark it compared")
 	require.NoError(t, held.Unlock())
 	require.NoError(t, receive(t, done))
 
-	mark, err := readCancel(dir, testRun)
-	require.NoError(t, err, "the earlier give-back removed the marker that the cancel of the resumed run wrote")
+	mark, set := markOn(t, engine.ctx, testRun)
+	require.True(t, set, "the earlier give-back cleared the mark that the cancel of the resumed run set")
 	assert.Equal(t, "owner-2", mark.Owner)
 }
 
@@ -733,10 +695,10 @@ func isClosedErr(done chan error) bool {
 	}
 }
 
-// waitsForOwnersLock reports whether a goroutine that the function creator started waits in the lock of a file while it writes a cancel marker.
-func waitsForOwnersLock(creator string) bool {
+// waitsForOwnersLock reports whether a goroutine that the function creator started waits in the lock of a file inside the function caller.
+func waitsForOwnersLock(creator, caller string) bool {
 	for _, stack := range strings.Split(string(goroutineStacks()), "\n\n") {
-		if strings.Contains(stack, "/internal/flow."+creator+" in goroutine") && strings.Contains(stack, "markRunCancel") && strings.Contains(stack, "(*Flock).Lock") {
+		if strings.Contains(stack, "/internal/flow."+creator+" in goroutine") && strings.Contains(stack, caller) && strings.Contains(stack, "(*Flock).Lock") {
 			return true
 		}
 	}

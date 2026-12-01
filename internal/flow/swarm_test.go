@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -895,8 +894,8 @@ func TestSpawnGather_AFailedCancelOfAnOpenChildIsReportedWithItsRun(t *testing.T
 	_, err := engine.RunFile("22", testProject, writeFlow(t, bodyFlow(`command(name = "w", run = ["w"])`)), modeOff())
 	require.Error(t, err)
 
-	// A file where the folder of the cancel markers belongs makes every marker fail.
-	require.NoError(t, os.WriteFile(filepath.Join(engine.dir, cancelsDir), nil, 0o600))
+	// A store that refuses the cancel mark makes every cancel fail.
+	refuseAttributes(t, h, refuseSetting)
 
 	refs := []spawnedRun{{Item: "21", Run: "item-21-r1"}, {Item: "22", Run: "item-22-r1"}}
 	_, err = engine.gather(t.Context(), ItemInput{Item: testItem, Project: testProject}, refs, gatherRule{raise: true})
