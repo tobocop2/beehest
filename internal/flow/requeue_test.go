@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -169,6 +171,13 @@ func requeueSettings(t *testing.T, value any) (string, string) {
 	return shown, ""
 }
 
+// requeueSpawned reports whether pass n of the round recorded a spawn step.
+func requeueSpawned(t *testing.T, engine *Engine, n int) bool {
+	t.Helper()
+
+	return strings.Contains(strings.Join(stepNames(t, engine), " "), fmt.Sprintf("spawn:round-spawn-%d#", n))
+}
+
 func requeueStateOf(t *testing.T, out ItemResult) string {
 	t.Helper()
 
@@ -250,9 +259,14 @@ func TestRound_TheRequeueTimerStartsAPassThatSpawnsAReadyRowIntoAFreeLaneWhileAC
 
 	p := startRequeue(t, "1 "+requeueReady, true, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("10")) })
 
-	ok := requeueUntil(8*time.Second, func() bool { return p.reads() >= 2 && p.started(requeueReady) })
+	ok := requeueUntil(8*time.Second, func() bool { return p.reads() >= 2 && requeueSpawned(t, p.engine, 2) })
 	assert.True(t, ok, "the timer starts pass 2 while child 1 is held, and pass 2 spawns the ready row: reads=%d", p.reads())
-	assert.False(t, p.started("1"), "child 1 is still held at its first command, not cancelled")
+
+	select {
+	case <-p.done:
+		t.Error("the round ended: the open child 1 was cancelled or lost")
+	default:
+	}
 
 	_, _ = p.finish(t, 60*time.Second)
 }
@@ -276,14 +290,15 @@ func TestRound_TheRequeueTimerSpawnsNothingWhenEveryLaneIsBusy(t *testing.T) {
 	t.Parallel()
 
 	p := startRequeue(t, "1 "+requeueReady, true, true, func(rig *roundRig) {
-		rig.setRound("lane_cap", json.Number("1"))
+		rig.h.opts.MaxConcurrent = 1
+		rig.h.opts.PerLogin = 1
 		rig.setRound(requeueKey, json.Number("10"))
 	})
 
 	ok := requeueUntil(8*time.Second, func() bool { return p.reads() >= 3 })
 	assert.True(t, ok, "the timer reads the queue again: reads=%d", p.reads())
-	assert.False(t, p.started(requeueReady), "the ready row waits: the one lane holds child 1")
-	assert.NotContains(t, strings.Join(stepNames(t, p.engine), " "), "round-spawn-2", "no spawn step after the first pass")
+	assert.False(t, requeueSpawned(t, p.engine, 2), "the ready row waits: the one slot of the items queue holds child 1")
+	assert.False(t, requeueSpawned(t, p.engine, 3), "no spawn in a later pass either")
 
 	_, _ = p.finish(t, 60*time.Second)
 }
@@ -327,10 +342,20 @@ func TestRound_AnAnswerBeforeTheRequeueTimerEndsTheOwnerWaitAsToday(t *testing.T
 func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	t.Parallel()
 
-	p := startRequeue(t, "1", false, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("1")) })
+	// The test lowers the bound of the copy of the example to 2, so that a few timer passes stand for 500.
+	p := startRequeue(t, "1", false, true, func(rig *roundRig) {
+		rig.setRound(requeueKey, json.Number("1"))
 
-	ok := requeueUntil(120*time.Second, func() bool { return p.reads() >= 520 })
-	assert.True(t, ok, "more than 500 timer passes: reads=%d", p.reads())
+		text, err := os.ReadFile(rig.file)
+		require.NoError(t, err)
+
+		lowered := strings.Replace(string(text), "MAX_PASSES = 500\n", "MAX_PASSES = 2\n", 1)
+		require.NotEqual(t, string(text), lowered)
+		require.NoError(t, os.WriteFile(rig.file, []byte(lowered), 0o600)) //nolint:gosec // the copy of the example goes to a temporary folder of the test
+	})
+
+	ok := requeueUntil(60*time.Second, func() bool { return p.reads() >= 8 })
+	assert.True(t, ok, "more timer passes than the bound of 2: reads=%d", p.reads())
 
 	select {
 	case out := <-p.done:
@@ -410,7 +435,7 @@ func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.
 
 	names := strings.Join(stepNames(t, second), " ")
 	assert.Contains(t, names, "item_list:round-queue-2-items#", "the end of the child starts pass 2")
-	assert.NotContains(t, names, "item_list:round-queue-3-items#", "the timer of a day did not fire: one queue read after the end of the child")
+	assert.NotContains(t, names, "round-gather-2", "the timer of a day did not fire: pass 2 had no child to gather")
 }
 
 func TestRound_ADryRunWithTheRequeueTimerOnEndsAtOnce(t *testing.T) {
