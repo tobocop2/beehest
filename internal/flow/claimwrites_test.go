@@ -62,7 +62,6 @@ func stepWrites() []stepWrite {
 		{"round_land", `round_land(pr = 7, head = "h", base_tip = "t", name = "rl")`, roundCalls},
 		{"round_cut", `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main", name = "rc")`, roundCalls},
 		{"integration_pull", `integration_pull(base = "round-i", into = "main", pr = 9, name = "ip")`, roundCalls},
-		{"board_card", `board_card(board = 3, status = "Done", pr = 7, name = "bc")`, roundCalls},
 		{"pr_take", `pr_take(pr = 7, me = "me", idle = "24", grace = "1", step = "apply", name = "pt")`, roundCalls},
 	}
 }
@@ -75,7 +74,7 @@ func roundCalls(h *harness, _ *fakeWriter) []string {
 	var calls []string
 
 	for _, request := range h.commands.requests {
-		if len(request.Run) > 0 && slices.Contains([]string{boardProgram, takeProgram, syncProgram, landProgram, cutProgram, integrationProgram}, request.Run[0]) {
+		if len(request.Run) > 0 && slices.Contains([]string{takeProgram, syncProgram, landProgram, cutProgram, integrationProgram}, request.Run[0]) {
 			calls = append(calls, strings.Join(request.Run, " "))
 		}
 	}
@@ -348,7 +347,7 @@ func TestClaimWrites_ARoundWriteAfterTheLeaseLapsedWithNoTickWritesNothing(t *te
 	t.Parallel()
 
 	for _, w := range stepWrites() {
-		if !strings.HasPrefix(w.name, "round_") && w.name != "integration_pull" && w.name != "board_card" && w.name != "pr_take" {
+		if !strings.HasPrefix(w.name, "round_") && w.name != "integration_pull" && w.name != "pr_take" {
 			continue
 		}
 

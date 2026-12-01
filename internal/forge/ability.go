@@ -21,7 +21,6 @@ const (
 	AbilityAssignees   Ability = "issue assignees"
 	AbilityAssociation Ability = "the association of an author"
 	AbilityReadyMarks  Ability = "ready marks"
-	AbilityBoards      Ability = "project boards"
 	AbilityQueue       Ability = "queued merges"
 	AbilityAncestry    Ability = "commit ancestry"
 	AbilityTrees       Ability = "commit trees"
@@ -34,7 +33,7 @@ const (
 func Abilities() []Ability {
 	return []Ability{
 		AbilityStatuses, AbilityOpener, AbilityStacks, AbilitySyncer, AbilityAssignees, AbilityAssociation, AbilityReadyMarks,
-		AbilityBoards, AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews,
+		AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews,
 	}
 }
 
@@ -98,7 +97,6 @@ func holders() map[Ability]func(any) bool {
 		AbilityAssignees:   implements[AssigneeReads],
 		AbilityAssociation: implements[AssociationReads],
 		AbilityReadyMarks:  implements[ReadyReads],
-		AbilityBoards:      implements[Boarder],
 		AbilityQueue:       implements[Queuer],
 		AbilityAncestry:    implements[Ancestry],
 		AbilityTrees:       implements[Trees],

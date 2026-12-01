@@ -53,7 +53,6 @@ func sink(...any) {}
 
 // shapeDrivers calls every public method of the forge with arguments that pass its own checks. A method that needs no gh call is listed in shapeNoCall.
 func shapeDrivers() map[string]shapeDriver {
-	card := model.Card{Board: 3, Number: 7, Pull: true, Status: "Todo"}
 	search := model.SearchRequest{Kind: model.SearchPulls, Involves: "me", Since: "2026-01-01", Limit: 5}
 	pull := model.NewPull{Head: "topic", Base: "main", Title: "title", Body: "body", Label: "label"}
 	overlap := model.OverlapRequest{PR: "7", Files: "a.go", Since: "2026-01-01", Base: "main", Integration: "main", Now: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
@@ -61,8 +60,6 @@ func shapeDrivers() map[string]shapeDriver {
 
 	d := map[string]shapeDriver{}
 
-	d["PlaceCard"] = func(c context.Context, f *github.Forge) { sink(f.PlaceCard(c, card)) }
-	d["CardStatus"] = func(c context.Context, f *github.Forge) { sink(f.CardStatus(c, card)) }
 	d["CommitTree"] = func(c context.Context, f *github.Forge) { sink(f.CommitTree(c, shapeSHA)) }
 	d["Compare"] = func(c context.Context, f *github.Forge) { sink(f.Compare(c, shapeSHA, "main")) }
 	d["TreeBlobs"] = func(c context.Context, f *github.Forge) { sink(f.TreeBlobs(c, shapeSHA)) }

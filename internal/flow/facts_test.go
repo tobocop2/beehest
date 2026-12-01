@@ -47,9 +47,9 @@ func TestFacts_TheFactsHoldTheTenFieldsOfThePlumbingTheVarsAndTheRunnersAndNothi
 
 	h := newHarness(t)
 	h.facts = func(project string) model.Project {
-		return model.Project{Name: project, Vars: map[string]any{"board": map[string]any{"number": json.Number("3")}}}
+		return model.Project{Name: project, Vars: map[string]any{"lanes": map[string]any{"number": json.Number("3")}}}
 	}
-	h.flowIs(t, "def main(item):\n    f = facts()\n    fail(\"FIELDS=\" + \",\".join(sorted(dir(f))) + \" N=%d\" % f.vars[\"board\"][\"number\"])\n")
+	h.flowIs(t, "def main(item):\n    f = facts()\n    fail(\"FIELDS=\" + \",\".join(sorted(dir(f))) + \" N=%d\" % f.vars[\"lanes\"][\"number\"])\n")
 
 	outcome := receive(t, runInBackground(h.engine(t), testItem))
 

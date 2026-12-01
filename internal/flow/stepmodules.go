@@ -127,7 +127,8 @@ const trackerVersion = 6
 // Version 15 adds the foreign field to each row of pr_list and pr_history, and withholds the title of a foreign row and a closing comment that another account wrote.
 // Version 16 adds the pr_review step: a review at the head that the workflow read, with the number of the pull request and an error field.
 // Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
-const forgeVersion = 17
+// Version 18 retires the kind board_card, which version 17 recorded: the forge's own project workflows move the cards.
+const forgeVersion = 18
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -205,7 +206,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 

@@ -77,20 +77,6 @@ func (r roundWrites) Integrate(ctx context.Context, project string, req roundint
 	return roundintegration.Run(ctx, built, req)
 }
 
-// Place puts the card on the board and returns the column that the board shows for it.
-func (r roundWrites) Place(ctx context.Context, project string, card model.Card) (string, error) {
-	boarder, err := optionalSide[forge.Boarder](ctx, r.pulls, project, forge.AbilityBoards)
-	if err != nil {
-		return "", err
-	}
-
-	if err := boarder.PlaceCard(ctx, card); err != nil {
-		return "", err
-	}
-
-	return boarder.CardStatus(ctx, card)
-}
-
 // Take runs one step of the takeover. The run holds the claim of the item, so the claim read always passes. gh runs as the writer on the repository of the project.
 func (r roundWrites) Take(ctx context.Context, project string, req flow.TakeRequest) (takeover.Result, error) {
 	built, err := r.pulls.forgeOf(project)

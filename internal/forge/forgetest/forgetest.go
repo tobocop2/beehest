@@ -680,13 +680,13 @@ func CheckForgeFails(r Reporter, target forge.Forge) {
 	check{r: r}.allFail(forgeCalls(target))
 }
 
-// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads, AlertReads and Boarder.
+// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads and AlertReads.
 // A method of those interfaces that is not in the list has no failed-command case.
 // Opener and Stacker are left out: their methods only write, so no read can turn an error into an empty answer, and the adapter tests prove each write.
 func FailedCommandMethods() []string {
 	var names []string
 
-	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil), boarderCalls(nil)} {
+	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil)} {
 		for _, one := range calls {
 			names = append(names, one.name)
 		}
@@ -828,25 +828,6 @@ func TestForgeAbilities(t *testing.T, target any, want []forge.Ability) {
 	t.Helper()
 
 	CheckAbilities(t, target, want)
-}
-
-// sevenCard is the card of pull request 7 on board 1, for the board calls of a forge whose commands all fail.
-func sevenCard() model.Card {
-	return model.Card{Board: 1, Number: Seven, Pull: true, Status: "Todo"}
-}
-
-// CheckBoarderFails runs both methods of a Boarder whose commands all fail. Each must return an error and never a guess.
-func CheckBoarderFails(r Reporter, target forge.Boarder) {
-	r.Helper()
-
-	check{r: r}.allFail(boarderCalls(target))
-}
-
-func boarderCalls(target forge.Boarder) []call {
-	return []call{
-		{"PlaceCard", func(ctx context.Context) error { return target.PlaceCard(ctx, sevenCard()) }},
-		{"CardStatus", func(ctx context.Context) error { _, err := target.CardStatus(ctx, sevenCard()); return err }},
-	}
 }
 
 // What the fake behind a Syncer serves: the count of commits that SyncHead has and SyncBase lacks, and the merge commit of the merge.

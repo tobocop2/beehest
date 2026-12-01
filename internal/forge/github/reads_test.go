@@ -42,7 +42,6 @@ func failedReads() []failedRead {
 		{"PullCounts", "cannot read the counts of pull request 7", func(f *github.Forge) error { _, _, err := f.PullCounts(ctx, 7); return err }},
 		{"PRList", "cannot list pull requests (--json number)", func(f *github.Forge) error { return drop(f.PRList(ctx, 50, "--json", "number")) }},
 		{"PRChecks", "cannot read the checks of pull request 7", func(f *github.Forge) error { return drop(f.PRChecks(ctx, 7)) }},
-		{"CardStatus_boardRead", "gh project item-list failed", func(f *github.Forge) error { return drop(f.CardStatus(ctx, model.Card{Board: 1, Number: 7})) }},
 		{"CommitTree_text", "cannot read the tree of commit " + readCommit, func(f *github.Forge) error { return drop(f.CommitTree(ctx, readCommit)) }},
 		{"Compare_text", "cannot compare commit " + readCommit + " with main", func(f *github.Forge) error { return drop(f.Compare(ctx, readCommit, "main")) }},
 		{"Login_text", "cannot read the login of the active account", func(f *github.Forge) error { return drop(f.Login(ctx)) }},

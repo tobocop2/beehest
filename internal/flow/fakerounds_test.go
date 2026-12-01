@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	"github.com/tobocop2/beehest/internal/roundintegration"
 	"github.com/tobocop2/beehest/internal/roundsync"
@@ -24,7 +23,6 @@ const (
 	landProgram        = "round_land"
 	cutProgram         = "round_cut"
 	integrationProgram = "integration_pull"
-	boardProgram       = "board_card"
 	takeProgram        = "pr_take"
 )
 
@@ -128,31 +126,6 @@ func (f fakeRounds) Integrate(ctx context.Context, _ string, req roundintegratio
 	}
 
 	return roundintegration.Result{PR: pr, State: words["state"]}, nil
-}
-
-// Place answers the column that the fake commands print in stdout. A reply with exit code 2 shows the column that the reply names as "shows", else the empty column.
-func (f fakeRounds) Place(ctx context.Context, _ string, card model.Card) (string, error) {
-	words := []string{"--board", strconv.Itoa(card.Board), "--status", card.Status}
-	if card.Owner != "" {
-		words = append(words, "--owner", card.Owner)
-	}
-
-	if card.Pull {
-		words = append(words, "--pr", strconv.Itoa(card.Number))
-	} else {
-		words = append(words, "--issue", strconv.Itoa(card.Number))
-	}
-
-	out, err := f.ask(ctx, boardProgram, words...)
-	if err != nil {
-		return "", err
-	}
-
-	if out.RC == refusedRC {
-		return "Todo", nil
-	}
-
-	return card.Status, nil
 }
 
 func (f fakeRounds) Take(ctx context.Context, _ string, req TakeRequest) (takeover.Result, error) {

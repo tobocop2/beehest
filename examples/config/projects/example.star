@@ -44,12 +44,6 @@ project(
     #     "changelog": "CHANGELOG.md",                  # the changelog file; the example workflow refuses a merge that leaves it untouched
     #     "mutation_command": ["sh", "scripts/mutation-pr.sh"],  # required by the example: the command of your mutation tool, a list of words. It runs on the build host in the slot class "mutation" (see the host block below), with the base ref as its last word
     #     "review_skill": "your-review-skill",  # required by the example: the name of the skill that the sweep step loads after the implement step. The engine starts the sweep with this skill loaded
-    #     "board": {
-    #         "number": 3,                  # the number of the GitHub Project (v2) board; required
-    #         "started": "In Progress",     # the Status column that the remediation example sets when the draft pull request opens; required
-    #         "merged": "Done",             # the Status column that it sets after the merge; required
-    #         "owner": "your-org",          # the login that owns the board; the default is the owner of `repo`
-    #     },                                # optional. With no board key the example makes no board call. The token needs the `project` scope
     # },
     # The remediation example reads the settings of a round from the key `round` of `vars`. The engine reads none of them, and the example refuses a missing or wrong one. A project has one `vars`, so put the key `round` in the same dict as your other keys:
     # vars = {"round": {

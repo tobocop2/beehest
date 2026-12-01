@@ -1,6 +1,5 @@
 agent
 base_tip repository
-board_card repository
 cancel
 closing_references
 command

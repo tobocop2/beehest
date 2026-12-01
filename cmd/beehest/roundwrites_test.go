@@ -29,10 +29,8 @@ var errRoundForge = errors.New("the forge answered 502")
 type roundForge struct {
 	forge.Forge
 
-	err    error
-	ahead  int
-	status string
-	placed []model.Card
+	err   error
+	ahead int
 
 	// created holds each pull request that a call opened.
 	created []model.NewPull
@@ -70,14 +68,6 @@ func (f *roundForge) BranchRef(context.Context, string) (string, bool, error) {
 
 func (f *roundForge) SetBody(context.Context, int, string) error { return f.err }
 
-func (f *roundForge) PlaceCard(_ context.Context, card model.Card) error {
-	f.placed = append(f.placed, card)
-
-	return f.err
-}
-
-func (f *roundForge) CardStatus(context.Context, model.Card) (string, error) { return f.status, nil }
-
 // roundPulls returns the pulls of the project p, which has the forge built.
 func roundPulls(built forge.Forge, label string) pulls {
 	return pulls{
@@ -111,9 +101,6 @@ func TestRoundWrites_AFailedReadOfTheForgeEndsEachWriteWithItsError(t *testing.T
 
 	_, err = writes.Integrate(ctx, "p", roundintegration.Request{Base: "round-i", Into: "main"})
 	require.ErrorIs(t, err, errRoundForge)
-
-	_, err = writes.Place(ctx, "p", model.Card{Board: 3, Status: "Done", Number: 7, Pull: true})
-	require.ErrorIs(t, err, errRoundForge)
 }
 
 func TestRoundWrites_ACutThatCannotReadThePullRequestIsRefusedWithLines(t *testing.T) {
@@ -126,19 +113,6 @@ func TestRoundWrites_ACutThatCannotReadThePullRequestIsRefusedWithLines(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, roundcut.Refused, result.Stop)
 	assert.NotEmpty(t, result.Lines)
-}
-
-func TestRoundWrites_APlacedCardReturnsTheColumnThatTheBoardShows(t *testing.T) {
-	t.Parallel()
-
-	built := &roundForge{status: "In Progress"}
-	card := model.Card{Board: 3, Status: "Done", Number: 7, Pull: true}
-
-	shown, err := roundWrites{pulls: roundPulls(built, "")}.Place(t.Context(), "p", card)
-
-	require.NoError(t, err)
-	assert.Equal(t, "In Progress", shown)
-	assert.Equal(t, []model.Card{card}, built.placed)
 }
 
 func TestRoundWrites_AForgeWithoutAWriteSideRefusesTheWriteThatNeedsIt(t *testing.T) {
@@ -154,9 +128,6 @@ func TestRoundWrites_AForgeWithoutAWriteSideRefusesTheWriteThatNeedsIt(t *testin
 	require.ErrorIs(t, err, forge.ErrNoCapability)
 
 	_, err = writes.Integrate(ctx, "p", roundintegration.Request{})
-	require.ErrorIs(t, err, forge.ErrNoCapability)
-
-	_, err = writes.Place(ctx, "p", model.Card{})
 	require.ErrorIs(t, err, forge.ErrNoCapability)
 }
 
@@ -176,9 +147,6 @@ func TestRoundWrites_AProjectThatTheConfigLacksIsRefusedByEachWrite(t *testing.T
 	require.ErrorIs(t, err, errUnknownProject)
 
 	_, err = writes.Integrate(ctx, "missing", roundintegration.Request{})
-	require.ErrorIs(t, err, errUnknownProject)
-
-	_, err = writes.Place(ctx, "missing", model.Card{})
 	require.ErrorIs(t, err, errUnknownProject)
 
 	_, err = writes.Take(ctx, "missing", flow.TakeRequest{})

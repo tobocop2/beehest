@@ -8,7 +8,7 @@ import (
 // movedKey reports whether a key was an argument of project() before the free settings moved into vars.
 func movedKey(key string) bool {
 	switch key {
-	case "people", "epics", "gate_files", "conventions", "brief_rules", "stacked_rules", "limits", "traps", "token_rules", "changelog", "board":
+	case "people", "epics", "gate_files", "conventions", "brief_rules", "stacked_rules", "limits", "traps", "token_rules", "changelog":
 		return true
 	}
 

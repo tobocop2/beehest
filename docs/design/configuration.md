@@ -88,21 +88,11 @@ The project also takes `credentials`, a dict from a role name to a `credential(f
 
 `credential` also takes `ci_locked`, `True` or `False`, default `False`. The owner sets `ci_locked = True` to state that a fine-grained writer token has no Workflows permission, which the engine cannot read. At start, the engine refuses a writer token that the forge shows can change CI, whatever `ci_locked` says. It starts with a token whose permission the forge does not show only when `ci_locked = True`. The config refuses a value that is not `True` or `False`, and the refusal names `ci_locked`. See [trust](trust.md#the-ci-lock).
 
-The project also takes `vars`, a dict of the settings of one workflow. It is optional and is empty when left out. The engine reads no key and no value. The remediation example reads its people, epics, rules, limits, traps, changelog and board from `vars`. The example checks each of these keys once, at the start of a run and before any step: a list or dict of the wrong type or with a blank entry, a `changelog` that is not a relative path to a file (no leading `/` or `./`, no `..`, no trailing `/`), and a `board` with a missing or wrong key. Each refusal names the key.
+The project also takes `vars`, a dict of the settings of one workflow. It is optional and is empty when left out. The engine reads no key and no value. The remediation example reads its people, epics, rules, limits, traps and changelog from `vars`. The example checks each of these keys once, at the start of a run and before any step: a list or dict of the wrong type or with a blank entry, a `changelog` that is not a relative path to a file (no leading `/` or `./`, no `..`, no trailing `/`). Each refusal names the key.
 
-If a project file writes `people`, `epics`, `gate_files`, `conventions`, `brief_rules`, `stacked_rules`, `limits`, `traps`, `token_rules`, `changelog` or `board` at the top of `project()`, the loader refuses the file. The message names the key and says to move it into `vars`.
+If a project file writes `people`, `epics`, `gate_files`, `conventions`, `brief_rules`, `stacked_rules`, `limits`, `traps`, `token_rules` or `changelog` at the top of `project()`, the loader refuses the file. The message names the key and says to move it into `vars`.
 
 The `vars` keys must be strings. The values must be `None`, a bool, a string, a number, a list, a tuple or a dict, nested to any depth. The loader refuses a function, a non-finite number and a key that is not a string, because a run records the facts as JSON. A workflow reads `vars` with `facts().vars`.
-
-#### The board
-
-The remediation example reads the GitHub Project board of the project from the key `board` of `vars`: `vars = {"board": {"number": 3, "started": "In Progress", "merged": "Done"}}`. With no `board` key, the example makes no board call.
-
-| Key | Meaning |
-| --- | --- |
-| `number` | A whole number above 0. |
-| `started`, `merged` | The Status columns that the example sets. |
-| `owner` | Optional. The login that owns the board. It defaults to the owner of the repository. |
 
 #### The round settings
 
