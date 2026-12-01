@@ -3,6 +3,7 @@
 package slurmtest
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -312,19 +313,22 @@ func newRow(id, state string) row {
 	return row{id: id, state: state, exit: "0:0"}
 }
 
-// column is the cell of a sacct column name, which Slurm reads in any letter case and with an optional width suffix such as %20 or %-20. It reports false for a name the fake does not know.
+// column is the cell of a sacct column name as sacct reads it: any prefix of a field name in any letter case, and an optional width suffix (%20, %-20, or text that reads as width 0).
+// It reports false for a name that no field the fake knows starts with.
 func (r row) column(name string) (string, bool) {
-	name, width, _ := strings.Cut(name, "%")
-	if strings.TrimLeft(strings.TrimPrefix(width, "-"), "0123456789") != "" {
-		return "", false
+	name, _, _ = strings.Cut(name, "%")
+
+	for _, field := range []struct{ name, cell string }{{"JobID", r.id}, {"State", r.state}, {"ExitCode", r.exit}} {
+		if name != "" && len(name) <= len(field.name) && strings.EqualFold(field.name[:len(name)], name) {
+			return field.cell, true
+		}
 	}
 
-	cell, known := map[string]string{"jobid": r.id, "state": r.state, "exitcode": r.exit}[strings.ToLower(name)]
-
-	return cell, known
+	return "", false
 }
 
 // render prints the row in the order that the format of the command asks for: the %i and %T codes of squeue, or the comma list of the sacct -P columns JobID, State and ExitCode.
+// sacct skips white space before a column and an empty element, such as the one after a trailing comma.
 // It reports false for a format with a field that the fake does not know, such as the squeue code %t that Slurm accepts and the fake does not print.
 func (r row) render(command, format string) (string, bool) {
 	if command == "squeue" {
@@ -333,23 +337,31 @@ func (r row) render(command, format string) (string, bool) {
 		return line, !strings.Contains(line, "%")
 	}
 
-	cells := strings.Split(format, ",")
+	var cells []string
 
-	for i, name := range cells {
+	for _, name := range strings.Split(format, ",") {
+		if name = strings.TrimLeft(name, " \t"); name == "" {
+			continue
+		}
+
 		cell, known := r.column(name)
 		if !known {
 			return "", false
 		}
 
-		cells[i] = cell
+		cells = append(cells, cell)
 	}
 
 	return strings.Join(cells, "|"), true
 }
 
-// answer prints the rows in the format, one line each in the order of the ids, or fails as Slurm does for a format it does not know.
+// answer prints the rows in the format, one line each in the order of the id numbers, or fails as Slurm does for a format it does not know.
 func answer(command, format string, rows []row) model.CommandResult {
 	lines := make([]string, 0, len(rows))
+
+	slices.SortFunc(rows, func(a, b row) int {
+		return cmp.Or(cmp.Compare(len(a.id), len(b.id)), cmp.Compare(a.id, b.id))
+	})
 
 	for _, r := range rows {
 		line, known := r.render(command, format)
@@ -360,34 +372,33 @@ func answer(command, format string, rows []row) model.CommandResult {
 		lines = append(lines, line)
 	}
 
-	slices.Sort(lines)
-
 	return ok(strings.Join(lines, "\n") + "\n")
 }
 
 // flagValue returns the value of an option as getopt reads it: the word after the short or long name, the text joined to the short name (-ojobid), or the text after the long name and an equals sign (--format=jobid).
-// It strips the single quotes that the adapter puts around a word with a shell character, and returns an empty text when the line has no such option or no value.
+// It returns an empty text when the line has no such option or no value.
 func flagValue(words []string, short, long string) string {
 	for i, word := range words {
 		switch {
 		case word == short || word == long:
 			if i+1 < len(words) {
-				return strings.Trim(words[i+1], "'")
+				return words[i+1]
 			}
 
 			return ""
 		case strings.HasPrefix(word, short):
-			return strings.Trim(strings.TrimPrefix(word, short), "'")
+			return strings.TrimPrefix(word, short)
 		case strings.HasPrefix(word, long+"="):
-			return strings.Trim(strings.TrimPrefix(word, long+"="), "'")
+			return strings.TrimPrefix(word, long+"=")
 		}
 	}
 
 	return ""
 }
 
-// query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns, and so does a read of an id that no job has.
+// query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns, and so does a read with no id or, for squeue, an id that no job has.
 func (f *Cluster) query(words []string) model.CommandResult {
+	words = dequote(words)
 	format := flagValue(words, "-o", "--format")
 	if format == "" {
 		return failure(words[0] + ": no output format")
@@ -399,7 +410,7 @@ func (f *Cluster) query(words []string) model.CommandResult {
 
 	id := flagValue(words, "-j", "--jobs")
 	if f.Jobs[id] == nil {
-		return failure(words[0] + ": no job to read: pass -j with the id of a job that sbatch printed")
+		return unknownJob(words[0], id)
 	}
 
 	if words[0] == "squeue" {
@@ -407,6 +418,30 @@ func (f *Cluster) query(words []string) model.CommandResult {
 	}
 
 	return f.sacct(id, format)
+}
+
+// dequote removes the single quotes around a whole word, as the shell on the head node does for the words that the adapter quotes.
+func dequote(words []string) []string {
+	plain := make([]string, len(words))
+
+	for i, word := range words {
+		plain[i] = word
+
+		if len(word) >= 2 && strings.HasPrefix(word, "'") && strings.HasSuffix(word, "'") {
+			plain[i] = word[1 : len(word)-1]
+		}
+	}
+
+	return plain
+}
+
+// unknownJob answers a read of an id that no job has: sacct prints nothing and succeeds, and squeue fails. A read with no id fails for both.
+func unknownJob(command, id string) model.CommandResult {
+	if command == "sacct" && id != "" {
+		return ok("")
+	}
+
+	return failure(command + ": no job to read: pass -j with the id of a job that sbatch printed")
 }
 
 // byName answers squeue or sacct for a job name. squeue lists the jobs the controller still knows, and sacct lists every job of the name that accounting holds.

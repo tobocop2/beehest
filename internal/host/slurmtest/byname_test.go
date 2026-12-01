@@ -51,3 +51,20 @@ func TestCluster_ListsTheJobsOfOneNameInTheOrderOfTheirIds(t *testing.T) {
 		assert.Equal(t, want, call(c, "sacct", "-X", "-n", "-P", "--name=g", "-o", "JobID,State").Stdout)
 	}
 }
+
+func TestCluster_ListsTheJobsInTheOrderOfTheIdNumbersNotOfTheText(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	c.Next = 97
+
+	var rows strings.Builder
+
+	for range 4 {
+		rows.WriteString(submit(c, hosttest.PassingCommand) + "|RUNNING\n")
+	}
+
+	assert.Equal(t, "98|RUNNING\n99|RUNNING\n100|RUNNING\n101|RUNNING\n", rows.String())
+	assert.Equal(t, rows.String(), call(c, "squeue", "-h", "--name=g", "-o", "%i|%T").Stdout)
+	assert.Equal(t, rows.String(), call(c, "sacct", "-X", "-n", "-P", "--name=g", "-o", "JobID,State").Stdout)
+}

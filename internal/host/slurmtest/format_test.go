@@ -24,6 +24,7 @@ func TestCluster_AnswersInTheOrderOfTheFormatItGets(t *testing.T) {
 	assert.Equal(t, "0:0|RUNNING|"+id+"\n", byName("sacct", "ExitCode,State,JobID"))
 	assert.Equal(t, "RUNNING\n", call(c, "squeue", "-h", "-j", id, "-o", "%T").Stdout)
 	assert.Equal(t, id+"|RUNNING\n", byName("squeue", "'%i|%T'"), "the adapter puts single quotes around a format with a shell character")
+	assert.Equal(t, "'"+id+"|RUNNING\n", byName("squeue", "'%i|%T"), "a quote at one end of a word is not a pair of quotes")
 }
 
 func TestCluster_AReadByIdPrintsTheColumnsInTheOrderOfTheList(t *testing.T) {
@@ -54,7 +55,8 @@ func TestCluster_RefusesAFormatWithAFieldItDoesNotKnow(t *testing.T) {
 		"squeue_flag_without_value":  {"squeue", "-h", "-j", id, "-o"},
 		"sacct_unknown_column":       {"sacct", "-X", "-n", "-P", "--name=g", "-o", "JobID,Elapsed"},
 		"sacct_unknown_with_width":   {"sacct", "-X", "-n", "-P", "-j", id, "-o", "Elapsed%20"},
-		"sacct_width_not_a_number":   {"sacct", "-X", "-n", "-P", "-j", id, "-o", "State%wide"},
+		"sacct_name_longer_than_all": {"sacct", "-X", "-n", "-P", "-j", id, "-o", "ExitCodeX"},
+		"sacct_width_without_name":   {"sacct", "-X", "-n", "-P", "-j", id, "-o", "%5"},
 		"sacct_flag_without_value":   {"sacct", "-X", "-n", "-P", "-j", id, "-o"},
 		"sacct_no_format":            {"sacct", "-X", "-n", "-P", "-j", id},
 	} {
@@ -82,7 +84,13 @@ func TestCluster_AcceptsEveryFormOfAColumnListThatSacctAccepts(t *testing.T) {
 		"long_flag_word":     {"sacct", "-X", "-n", "-P", "-j", id, "--format", "jobid,state"},
 		"joined_job_id":      {"sacct", "-X", "-n", "-P", "-j" + id, "-o", "JobID,State"},
 		"long_job_id":        {"sacct", "-X", "-n", "-P", "--jobs", id, "-o", "JobID,State"},
-		"quoted_joined_flag": {"sacct", "-X", "-n", "-P", "-j", id, "-o'jobid,state'"},
+		"quoted_joined_flag": {"sacct", "-X", "-n", "-P", "-j", id, "'-ojobid,state'"},
+		"quoted_long_flag":   {"sacct", "-X", "-n", "-P", "-j", id, "'--format=jobid,state'"},
+		"quoted_word_value":  {"sacct", "-X", "-n", "-P", "-j", id, "-o", "'jobid,state'"},
+		"prefix_names":       {"sacct", "-X", "-n", "-P", "-j", id, "-o", "Job,Stat"},
+		"space_after_comma":  {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID, State"},
+		"trailing_comma":     {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID,State,"},
+		"width_not_a_number": {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID,State%wide"},
 	} {
 		got := call(c, words...)
 
@@ -110,7 +118,8 @@ func TestCluster_AcceptsEveryFormOfASqueueFormatThatSqueueAccepts(t *testing.T) 
 		"joined_job_id":      {"squeue", "-h", "-j" + id, "-o", "%i|%T"},
 		"long_job_id":        {"squeue", "-h", "--jobs=" + id, "-o", "%i|%T"},
 		"by_name_joined":     {"squeue", "-h", "--name=g", "-o%i|%T"},
-		"quoted_joined_flag": {"squeue", "-h", "-j", id, "-o'%i|%T'"},
+		"quoted_joined_flag": {"squeue", "-h", "-j", id, "'-o%i|%T'"},
+		"quoted_long_flag":   {"squeue", "-h", "-j", id, "'--format=%i|%T'"},
 	} {
 		got := call(c, words...)
 
@@ -129,7 +138,6 @@ func TestCluster_RefusesAReadWithNoJobToRead(t *testing.T) {
 		"squeue_no_job_id":      {"squeue", "-h", "-o", "%T"},
 		"sacct_no_job_id":       {"sacct", "-X", "-n", "-P", "-o", "State"},
 		"squeue_unknown_job_id": {"squeue", "-h", "-j", "999", "-o", "%T"},
-		"sacct_unknown_job_id":  {"sacct", "-X", "-n", "-P", "-j", "999", "-o", "State"},
 	} {
 		got := call(c, words...)
 
@@ -137,4 +145,17 @@ func TestCluster_RefusesAReadWithNoJobToRead(t *testing.T) {
 		assert.Empty(t, got.Stdout, name)
 		assert.Contains(t, got.Stderr, "no job to read", name)
 	}
+}
+
+func TestCluster_ASacctReadOfAnIdNoJobHasPrintsNothingAndSucceeds(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	submit(c, hosttest.PassingCommand)
+
+	got := call(c, "sacct", "-X", "-n", "-P", "-j", "999", "-o", "State")
+
+	assert.Equal(t, 0, got.ExitCode)
+	assert.Empty(t, got.Stdout)
+	assert.Empty(t, got.Stderr)
 }
