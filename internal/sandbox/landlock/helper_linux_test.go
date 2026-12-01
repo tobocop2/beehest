@@ -621,7 +621,7 @@ func TestRun_AHelperThatCannotStartIsAnErrorAndRunsNoCommand(t *testing.T) {
 
 	_, err = run(t, e, t.Context(), "exit 0", sandbox.Command{})
 	require.ErrorIs(t, err, unwritable)
-	assert.ErrorContains(t, err, "write the sandbox plan")
+	require.ErrorContains(t, err, "write the sandbox plan")
 
 	noPipe := errors.New("too many open files")
 	e = New()
@@ -629,5 +629,5 @@ func TestRun_AHelperThatCannotStartIsAnErrorAndRunsNoCommand(t *testing.T) {
 
 	_, err = run(t, e, t.Context(), "exit 0", sandbox.Command{})
 	require.ErrorIs(t, err, noPipe)
-	assert.ErrorContains(t, err, "open the pipe for the sandbox plan")
+	require.ErrorContains(t, err, "open the pipe for the sandbox plan")
 }
