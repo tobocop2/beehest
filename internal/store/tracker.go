@@ -33,6 +33,15 @@ type ParentReader interface {
 	Parent(ctx context.Context, id string) (string, error)
 }
 
+// AuthorReader is a tracker that names who created an item. A tracker whose items come only from the owner implements it and gives AssociationOwner.
+// Any other tracker that can name an author implements it too, so the engine never reads an item as the owner's by default.
+//
+// Author returns how the creator of the item stands to the account of the token. An item with no known creator gives an association that counts as foreign.
+// A read that fails is an error, never an association.
+type AuthorReader interface {
+	Author(ctx context.Context, id string) (model.Association, error)
+}
+
 // ClaimRows stores the claim rows of the project. The claim store keeps one row for each item and grants the lease, which bd renews on Beat.
 // beads and the local store fill it, whatever tracker the project uses, because both have atomic operations and leases.
 //

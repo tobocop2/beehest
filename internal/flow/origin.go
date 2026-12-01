@@ -77,6 +77,8 @@ func foreignPart(origin model.Origin, read error) (string, bool) {
 	switch {
 	case read != nil:
 		return fmt.Sprintf("beehest cannot read who wrote it (%v)", read), true
+	case origin.Issue.Foreign() && origin.Issue.Number == 0:
+		return fmt.Sprintf("the item comes from another account (%s)", origin.Issue.Association), true
 	case origin.Issue.Foreign():
 		return fmt.Sprintf("its issue #%d comes from another account (%s)", origin.Issue.Number, origin.Issue.Association), true
 	case origin.Pull.Foreign():

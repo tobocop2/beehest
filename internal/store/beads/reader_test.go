@@ -101,3 +101,12 @@ func TestParent_AnItemWithNoParentGivesNothingAndAFailedReadIsARefusal(t *testin
 	_, err = readerOver(t, run).Parent(t.Context(), "p-1")
 	require.ErrorContains(t, err, "cannot read item p-1")
 }
+
+func TestAuthor_BeadsHoldsOnlyTheTextOfTheOwner(t *testing.T) {
+	t.Parallel()
+
+	got, err := readerOver(t, &proctest.Scripted{}).Author(t.Context(), "p-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, model.AssociationOwner, got)
+}

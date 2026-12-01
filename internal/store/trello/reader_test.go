@@ -120,3 +120,49 @@ func TestStore_HasNoParentRead(t *testing.T) {
 	assert.True(t, isReader)
 	assert.Contains(t, trello.Shapes(), "Card")
 }
+
+func TestAuthor_SaysHowTheCreatorOfTheCardStandsToTheAccountOfTheToken(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		id   string
+		want model.Association
+	}{
+		"a card that the account of the token created": {first, model.AssociationOwner},
+		"a card that another member created":           {"tr-def67890", model.AssociationMember},
+		"a card that no createCard action names":       {"tr-mno22222", model.AssociationNone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := open(t, board(t)).Author(t.Context(), test.id)
+
+			require.NoError(t, err)
+			assert.Equal(t, test.want, got)
+		})
+	}
+}
+
+func TestAuthor_ABadIdAndAFailedReadAreErrors(t *testing.T) {
+	t.Parallel()
+
+	_, err := open(t, board(t)).Author(t.Context(), "5")
+	require.ErrorContains(t, err, "is not a Trello card")
+
+	fake := board(t)
+	fake.FailRoute(http.MethodGet, "/boards/b1/actions", http.StatusInternalServerError)
+
+	got, err := open(t, fake).Author(t.Context(), first)
+	require.ErrorContains(t, err, "HTTP 500", "the createCard actions fail")
+	assert.Empty(t, got, "a read that fails names no author")
+}
+
+func TestStore_IsAnAuthorReader(t *testing.T) {
+	t.Parallel()
+
+	var tracker store.Tracker = open(t, board(t))
+
+	_, isAuthorReader := tracker.(store.AuthorReader)
+
+	assert.True(t, isAuthorReader)
+}

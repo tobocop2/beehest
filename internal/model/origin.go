@@ -41,13 +41,15 @@ func ParseAssociation(text string) (Association, error) {
 func (a Association) Foreign() bool { return a != AssociationOwner }
 
 // Authored is one issue or pull request of an item and the association of its author. Number 0 is an item with no such thing.
+// Named is true for an item that its tracker keys with no issue number and whose author the tracker named.
 type Authored struct {
 	Number      int
 	Association Association
+	Named       bool
 }
 
 // Foreign reports whether another account than the owner wrote it.
-func (a Authored) Foreign() bool { return a.Number != 0 && a.Association.Foreign() }
+func (a Authored) Foreign() bool { return (a.Number != 0 || a.Named) && a.Association.Foreign() }
 
 // Authored is the pull request of the facts with the association of its author. Facts with number 0 have no pull request.
 func (f PullFacts) Authored() Authored { return Authored{Number: f.Number, Association: f.Association} }

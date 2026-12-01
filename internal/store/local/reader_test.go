@@ -91,3 +91,14 @@ func TestReader_AClosedFileIsAnError(t *testing.T) {
 	_, err = s.Parent(t.Context(), "p-1")
 	require.Error(t, err)
 }
+
+func TestAuthor_TheLocalStoreHoldsOnlyTheTextOfTheOwner(t *testing.T) {
+	t.Parallel()
+
+	s, _ := newWriter(t)
+
+	got, err := s.Author(t.Context(), "p-1")
+
+	require.NoError(t, err)
+	assert.Equal(t, model.AssociationOwner, got)
+}

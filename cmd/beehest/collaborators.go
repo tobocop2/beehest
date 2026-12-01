@@ -162,7 +162,9 @@ type pulls struct {
 	// ci gives the CI files that the adapter of a forge guards, for the merge request. Nil gives none.
 	ci func(model.ForgeName) ciPolicy
 	// issues is the GitHub access of the tracker of a project, for the read of who wrote an issue. It needs no forge key.
-	issues  func(model.Project) (forge.Forge, error)
+	issues func(model.Project) (forge.Forge, error)
+	// tracker builds the tracker of a project, for the read of who created an item of a tracker other than GitHub. Nil reads none.
+	tracker trackerBuilder
 	runners []string
 	trees   worktrees
 	// writers gives the push of a project the writer role of that project. A project with none pushes with the login of the owner.
