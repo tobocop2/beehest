@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/slurmtest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 // spy records the ssh calls and can answer one command with a failure that is not a dropped link.
@@ -307,6 +308,41 @@ func TestSubmit_BoundsTheJobByMaxRunAndHoldsNoSlot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, s.count("--time=120"), "max_run of two hours is 120 minutes for sbatch")
 	assert.Empty(t, f.Slots, "no slot job: the cluster is not deleted when idle")
+}
+
+func TestSubmit_AProjectThatSetsCoresMemoryAndScratchGetsEachAsItsOwnSbatchArgument(t *testing.T) {
+	t.Parallel()
+
+	cfg := hostConfigWith(model.WholeEntry(BlockCPUs, 8), model.TextEntry(BlockMemory, "16G"), model.TextEntry(BlockScratch, "100G"))
+	h, _, s, _ := newClusterHost(t, hosttest.Working, cfg)
+
+	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: hosttest.PassingCommand})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, s.count("--parsable --job-name=gate --time=120 --cpus-per-task=8 --mem=16G --tmp=100G "), "each key is a separate word after the run limit")
+}
+
+func TestSubmit_AProjectThatSetsNoResourceKeyGetsNoResourceArgument(t *testing.T) {
+	t.Parallel()
+
+	h, _, s, _ := newClusterHost(t, hosttest.Working, hostConfig())
+
+	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: hosttest.PassingCommand})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, s.count("sbatch"), "the job was submitted")
+	assert.Zero(t, s.count("--cpus-per-task"))
+	assert.Zero(t, s.count("--mem="))
+	assert.Zero(t, s.count("--tmp="))
+}
+
+func TestNewHost_ARefusedResourceKeyBuildsNoHost(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewHost(slurmtest.Target, hostConfigWith(model.TextEntry(BlockMemory, "lots")), &proctest.Scripted{})
+
+	require.ErrorIs(t, err, link.ErrConfig)
+	assert.Contains(t, err.Error(), "`host.slurm.memory`")
 }
 
 func TestSubmit_RoundsTheRunLimitUpToWholeMinutes(t *testing.T) {

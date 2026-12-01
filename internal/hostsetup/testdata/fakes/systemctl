@@ -1,6 +1,15 @@
 #!/bin/sh
-# Fake systemctl: the user manager runs, and the watchdog state comes from FAKE_WD_* or from the file watchdog-active in FAKE_STATE.
+# Fake systemctl: a --user call fails without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS, like the real bus. The user manager runs, and the watchdog state comes from FAKE_WD_* or from the file watchdog-active in FAKE_STATE.
 printf 'systemctl %s\n' "$*" >>"$FAKE_LOG"
+case " $* " in
+*' --user '*)
+	printf 'env-seen systemctl XDG=%s DBUS=%s\n' "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" >>"$FAKE_LOG"
+	if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+		echo 'Failed to connect to bus: No medium found' >&2
+		exit 1
+	fi
+	;;
+esac
 active=${FAKE_WD_ACTIVE:-active}
 if [ -f "$FAKE_STATE/watchdog-active" ]; then active=$(cat "$FAKE_STATE/watchdog-active"); fi
 enabled=${FAKE_WD_ENABLED:-enabled}

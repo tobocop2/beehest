@@ -320,12 +320,11 @@ func TestRoundTree_AProjectGateWhoseRemovedWorktreeCannotBeMadeAgainStopsBeforeT
 	assert.Equal(t, gateStart{}, start)
 	assert.Zero(t, gate.keyReads, "the key of the gate is not read in a folder that is missing")
 
-	finished, key, err := engine.finishProjectGate(t.Context(), ExclusiveInput{Request: request}, gateStart{Key: GateKey{ID: "k"}})
+	finished, err := engine.finishProjectGate(t.Context(), ExclusiveInput{Request: request}, gateStart{Key: GateKey{ID: "k"}})
 
 	require.ErrorIs(t, err, errFake)
 	require.ErrorContains(t, err, "find the folder of item "+testRound)
 	assert.Equal(t, gateFinish{}, finished)
-	assert.Empty(t, key)
 	assert.Empty(t, gate.jobs, "the gate does not run in a folder that is missing")
 }
 

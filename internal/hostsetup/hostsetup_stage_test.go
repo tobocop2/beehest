@@ -328,7 +328,6 @@ func TestHostSetupRoot_RefusesBeforeAnyChange(t *testing.T) {
 			t.Helper()
 			h.write(h.jobKey, "")
 		}},
-		{name: "a_work_root_argument", message: "--work-root is an argument of the job stage", args: []string{"--stage", "root", "--work-root", "/srv/w"}},
 		{name: "no_watchdog", message: "--watchdog is required", args: []string{"--stage", "root", "--job-key", "<key>"}},
 	}
 
@@ -636,5 +635,555 @@ func TestHostTools_RefusesAStageThatIsNotNamed(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, out, "name the stage: sh scripts/host-tools.sh system")
 		assert.NotContains(t, h.read(h.log), "apt-get", "the refusal comes before any change")
+	}
+}
+
+// jobsFolder makes the folder that holds the work roots, inside the folder that stands for /, and returns it with the work root.
+func (h *fakeHost) jobsFolder() (parent, workRoot string) {
+	h.t.Helper()
+
+	parent = filepath.Join(h.sysroot, "home/jobs")
+	require.NoError(h.t, h.root.MkdirAll(h.rel(parent), 0o755))
+
+	return parent, filepath.Join(parent, "dogfood")
+}
+
+// userFolder makes the folder /run/user/<uid> in the folder that stands for /.
+func (h *fakeHost) userFolder(uid string) {
+	h.t.Helper()
+	require.NoError(h.t, h.root.MkdirAll(h.rel(filepath.Join(h.sysroot, "run/user", uid)), 0o750))
+}
+
+// withoutUserFolder removes the folder /run/user/<uid> of the test user, which exists once linger is on.
+func (h *fakeHost) withoutUserFolder() {
+	h.t.Helper()
+	require.NoError(h.t, h.root.Remove(h.rel(filepath.Join(h.sysroot, "run/user", strconv.Itoa(os.Getuid())))))
+}
+
+// rootSetupAt runs the root stage with a work root.
+func (h *fakeHost) rootSetupAt(workRoot string, extra ...string) (string, error) {
+	h.t.Helper()
+
+	env := append([]string{"FAKE_UID=0", "SUDO_UID=" + strconv.Itoa(os.Getuid())}, extra...)
+
+	return h.sh(env, filepath.Join(h.clone, "scripts/host-setup.sh"),
+		"--stage", "root", "--watchdog", watchdogUnit, "--job-key", h.jobKey, "--work-root", workRoot)
+}
+
+// workRootInstall returns the sudo install call that makes the work root as a folder of the job user, or an empty string.
+func workRootInstall(log, workRoot string) string {
+	want := "sudo install -d -m 0755 -o " + jobUser + " -- " + workRoot
+
+	for line := range strings.SplitSeq(log, "\n") {
+		if line == want {
+			return line
+		}
+	}
+
+	return ""
+}
+
+// assertRefusedBeforeAnyChange checks a root stage refusal that comes before the first change.
+func assertRefusedBeforeAnyChange(t *testing.T, h *fakeHost, out string, err error, message string) {
+	t.Helper()
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, message)
+	assert.NotContains(t, out, rootDone)
+	assert.NotContains(t, h.read(h.log), "apt-get", "the refusal comes before any change")
+	assert.NotContains(t, h.read(h.log), "useradd", "the refusal comes before any change")
+}
+
+// assertMadeNoWorkRoot checks a root stage refusal that made no work root.
+func assertMadeNoWorkRoot(t *testing.T, h *fakeHost, out string, err error, message, workRoot string) {
+	t.Helper()
+
+	require.Error(t, err, out)
+	assert.Contains(t, out, message)
+	assert.NotContains(t, out, rootDone)
+	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the refusal makes no folder")
+}
+
+func TestHostSetupRoot_MakesNoWorkRootWithoutTheArgument(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	out, err := h.rootSetup()
+
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.NotContains(t, h.read(h.log), " -o "+jobUser)
+}
+
+func TestHostSetupRoot_MakesAMissingWorkRootForTheJobUser(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.NotEmpty(t, workRootInstall(h.read(h.log), workRoot), h.read(h.log))
+
+	info, err := h.root.Stat(h.rel(workRoot))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the job user owns the folder")
+}
+
+func TestHostSetupRoot_MakesTheWorkRootAfterTheJobUser(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+
+	log := h.read(h.log)
+	line := workRootInstall(log, workRoot)
+	require.NotEmpty(t, line, log)
+	assert.Positive(t, strings.Index(log, "\nuseradd "))
+	assert.Greater(t, strings.Index(log, "\n"+line), strings.Index(log, "\nuseradd "), "the owner must exist before the folder is made")
+}
+
+func TestHostSetupRoot_ASecondRunMakesNoWorkRoot(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+
+	h.write(h.log, "")
+	out, err = h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "a work root that the job user owns is left as it is")
+}
+
+func TestHostSetupRoot_LeavesAnExistingWorkRootAsItIs(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	require.NoError(t, exectest.ChmodFolder(workRoot, 0o700))
+
+	h.write(h.log, "")
+	out, err = h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+
+	info, err := h.root.Stat(h.rel(workRoot))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	assert.NotContains(t, h.read(h.log), "chown ")
+	assert.NotContains(t, h.read(h.log), "chmod ")
+	assert.NotContains(t, h.read(h.log), "install -d")
+}
+
+func TestHostSetupRoot_RefusesAWorkRootThatIsNotTheJobUsers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("another_owner", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+		h.owns("0", parent)
+		h.owns("4242", workRoot)
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, "is not owned by the job user "+jobUser, workRoot)
+		assert.NotContains(t, h.read(h.log), "chown ")
+	})
+
+	t.Run("a_file", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+		h.write(workRoot, "")
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, "is not a folder", workRoot)
+	})
+
+	t.Run("a_link", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+		require.NoError(t, h.root.MkdirAll(h.rel(filepath.Join(h.sysroot, "srv/elsewhere")), 0o755))
+		require.NoError(t, h.root.Symlink(filepath.Join(h.sysroot, "srv/elsewhere"), h.rel(workRoot)))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, "is not a canonical path")
+	})
+
+	for _, workRoot := range []string{"/", "/usr", "/home"} {
+		t.Run("system_folder"+strings.ReplaceAll(workRoot, "/", "_"), func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			out, err := h.rootSetupAt(workRoot)
+			assertRefusedBeforeAnyChange(t, h, out, err, "is a system folder")
+		})
+	}
+}
+
+func TestHostSetupRoot_MakesTheJobUserBeforeItJudgesTheOwnerOfAnExistingWorkRoot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an_owner_that_is_the_job_user", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+		h.owns("0", parent)
+		h.owns("1001", workRoot)
+
+		out, err := h.rootSetupAt(workRoot)
+		require.NoError(t, err, out)
+		assert.Equal(t, rootDone, lastLine(out))
+		assert.Contains(t, h.read(h.log), jobUserLog, "useradd makes the job user, so the owner of the folder can be judged")
+	})
+
+	t.Run("another_owner", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+		h.owns("0", parent)
+		h.owns("4242", workRoot)
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, "is not owned by the job user "+jobUser, workRoot)
+		assert.Contains(t, h.read(h.log), jobUserLog, "the refusal comes after useradd made the job user")
+	})
+}
+
+func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a_parent_that_every_user_can_write", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, exectest.ChmodFolder(parent, 0o777))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
+	})
+
+	t.Run("a_sticky_parent_that_every_user_can_write", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		require.NoError(t, exectest.ChmodFolder(parent, 0o777|os.ModeSticky))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
+		assert.NotContains(t, h.read(h.log), "mkdir ", "the refusal makes no folder")
+	})
+
+	t.Run("a_sticky_folder_above_the_parent", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+		require.NoError(t, exectest.ChmodFolder(filepath.Dir(parent), 0o777|os.ModeSticky))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
+	})
+
+	t.Run("a_parent_of_another_user", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("4242", parent)
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+	})
+
+	t.Run("a_folder_above_the_parent_of_another_user", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+		h.owns("4242", filepath.Dir(parent))
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+	})
+
+	t.Run("a_missing_parent", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		workRoot := filepath.Join(h.sysroot, "home/nojobs/dogfood")
+
+		out, err := h.rootSetupAt(workRoot)
+		assertMadeNoWorkRoot(t, h, out, err, "Make the parent folder first", workRoot)
+	})
+}
+
+func TestHostSetupJob_KeepsItsRefusalOfAStickyParentOfAnotherUser(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	parent, workRoot := h.jobsFolder()
+	h.owns("0", parent)
+	require.NoError(t, exectest.ChmodFolder(parent, 0o777|os.ModeSticky))
+
+	out, err := h.run(nil, "--work-root", workRoot, "--watchdog", watchdogUnit)
+
+	require.Error(t, err)
+	assert.Contains(t, out, "makes it by hand", "the job stage tells the owner of the parent to make the folder")
+	assert.Empty(t, rootActions(h.read(h.log)))
+}
+
+func TestHostSetupRoot_LeavesAWorkRootUnderTheJobHomeToTheJobStage(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	home := filepath.Join(h.sysroot, "home/jobhome")
+	require.NoError(t, h.root.MkdirAll(h.rel(home), 0o755))
+	h.owns("1001", home)
+	workRoot := filepath.Join(home, "work")
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the job user owns the parent, so the job stage makes the folder")
+
+	_, err = h.root.Stat(h.rel(workRoot))
+	assert.Error(t, err)
+}
+
+func TestHostSetupRoot_LeavesAWorkRootUnderAJobHomeThatDoesNotExistYet(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	workRoot := filepath.Join(h.sysroot, "home", jobUser, "work")
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.Contains(t, h.read(h.log), jobUserLog, "useradd makes the home of the job user")
+	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the job stage makes the folder in the home of the job user")
+}
+
+func TestHostSetupRoot_RefusesAWorkRootTextTheAdapterRefuses(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ name, suffix, message string }{
+		{"percent", "a%b", "must not hold a percent or dollar sign"},
+		{"dollar", "a$b", "must not hold a percent or dollar sign"},
+		{"control", "a\tb", "no control character"},
+		{"quote", "a'b", "single quote"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			parent, _ := h.jobsFolder()
+
+			out, err := h.rootSetupAt(filepath.Join(parent, tc.suffix))
+			assertRefusedBeforeAnyChange(t, h, out, err, tc.message)
+		})
+	}
+
+	t.Run("relative", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		out, err := h.rootSetupAt("home/jobs")
+		assertRefusedBeforeAnyChange(t, h, out, err, "must be an absolute path")
+	})
+}
+
+func TestHostSetup_TheRootStageThenTheJobStageNeedNoManualStep(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a_parent_that_root_owns", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		h.userFolder("1001")
+		parent, workRoot := h.jobsFolder()
+		h.owns("0", parent)
+
+		out, err := h.rootSetupAt(workRoot)
+		require.NoError(t, err, out)
+
+		h.write(h.log, "")
+		out, err = h.run([]string{"FAKE_LOGIN_UID=1001"}, "--work-root", workRoot, "--watchdog", watchdogUnit)
+		require.NoError(t, err, out)
+		assert.Equal(t, done, lastLine(out))
+		assert.Empty(t, rootActions(h.read(h.log)), "the job stage still uses no sudo")
+	})
+
+	t.Run("a_parent_of_the_job_user", func(t *testing.T) {
+		t.Parallel()
+
+		h := newFakeHost(t)
+		h.userFolder("1001")
+		home := filepath.Join(h.sysroot, "home/jobhome")
+		require.NoError(t, h.root.MkdirAll(h.rel(home), 0o755))
+		h.owns("1001", home)
+		workRoot := filepath.Join(home, "work")
+
+		out, err := h.rootSetupAt(workRoot)
+		require.NoError(t, err, out)
+
+		h.write(h.log, "")
+		out, err = h.run([]string{"FAKE_LOGIN_UID=1001"}, "--work-root", workRoot, "--watchdog", watchdogUnit)
+		require.NoError(t, err, out)
+		assert.Equal(t, done, lastLine(out))
+		assert.Contains(t, h.read(h.log), "mkdir -m 0755 -- "+workRoot+"\n", "the job stage makes the folder")
+	})
+}
+
+func (h *fakeHost) assertSeenEnvironment(xdg, dbus string) {
+	h.t.Helper()
+
+	var seen []string
+
+	for line := range strings.SplitSeq(h.read(h.log), "\n") {
+		if strings.HasPrefix(line, "env-seen ") {
+			seen = append(seen, line)
+		}
+	}
+
+	require.NotEmpty(h.t, seen, "the stage made no --user call")
+
+	for _, line := range seen {
+		assert.True(h.t, strings.HasSuffix(line, " XDG="+xdg+" DBUS="+dbus), line)
+	}
+}
+
+func TestHostSetupJob_SetsTheSessionVariablesWhenTheyAreEmpty(t *testing.T) {
+	t.Parallel()
+
+	xdg := "/run/user/" + strconv.Itoa(os.Getuid())
+	bus := "unix:path=" + xdg + "/bus"
+
+	cases := []struct {
+		name, xdg, dbus string
+		env             []string
+	}{
+		{name: "both_empty", xdg: xdg, dbus: bus},
+		{name: "only_the_bus_address_empty", env: []string{"XDG_RUNTIME_DIR=" + xdg}, xdg: xdg, dbus: bus},
+		{name: "only_the_runtime_folder_empty", env: []string{"DBUS_SESSION_BUS_ADDRESS=" + bus}, xdg: xdg, dbus: bus},
+		{name: "a_bus_address_of_the_caller_stays", env: []string{"DBUS_SESSION_BUS_ADDRESS=unix:path=/custom/bus"}, xdg: xdg, dbus: "unix:path=/custom/bus"},
+		{name: "a_runtime_folder_of_the_caller_gives_the_bus_address", env: []string{"XDG_RUNTIME_DIR=/custom/run"}, xdg: "/custom/run", dbus: "unix:path=/custom/run/bus"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			out, err := h.setup(tc.env...)
+
+			require.NoError(t, err, out)
+			assert.Equal(t, done, lastLine(out))
+			h.assertSeenEnvironment(tc.xdg, tc.dbus)
+		})
+	}
+}
+
+func TestHostSetupJob_ARunWithNoVariablesEqualsARunWithBoth(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	xdg := "/run/user/" + strconv.Itoa(os.Getuid())
+
+	out, err := h.setup("XDG_RUNTIME_DIR="+xdg, "DBUS_SESSION_BUS_ADDRESS=unix:path="+xdg+"/bus")
+	require.NoError(t, err, out)
+	set := withoutTime(h.record())
+
+	out, err = h.setup()
+	require.NoError(t, err, out)
+	assert.Equal(t, set, withoutTime(h.record()))
+}
+
+func TestHostSetupJob_FailsAtOnceWithoutTheUserFolder(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	h.withoutUserFolder()
+
+	out, err := h.setup()
+
+	require.Error(t, err)
+	assert.Contains(t, out, "linger is not active for the user builder")
+	assert.NotContains(t, out, "60 seconds")
+	assert.NotContains(t, h.read(h.log), "systemctl --user", "the stage skips the wait")
+	assert.NotContains(t, h.read(h.log), "sleep ", "the stage skips the wait")
+}
+
+func TestHostSetupJob_KeepsTheVariablesOfTheCaller(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	h.withoutUserFolder()
+
+	out, err := h.setup("XDG_RUNTIME_DIR=/custom/run", "DBUS_SESSION_BUS_ADDRESS=unix:path=/custom/bus")
+
+	require.NoError(t, err, out)
+	h.assertSeenEnvironment("/custom/run", "unix:path=/custom/bus")
+}
+
+func TestHostSetupJob_RefusesBeforeItReadsTheUserFolder(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, message string
+		env           []string
+	}{
+		{name: "root", message: "not as root", env: []string{"FAKE_UID=0", "FAKE_SUDO_RC=0"}},
+		{name: "a_user_with_sudo", message: "can run sudo without a password", env: []string{"FAKE_SUDO_RC=0"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			h.withoutUserFolder()
+
+			out, err := h.setup(tc.env...)
+
+			require.Error(t, err)
+			assert.Contains(t, out, tc.message)
+			assert.NotContains(t, out, "does not exist")
+		})
 	}
 }

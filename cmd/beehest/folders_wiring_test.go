@@ -44,13 +44,14 @@ func TestDepsOn_TheGateOfTheEngineReclaimsAFolderOfAKilledEngineWithThePidOfTheP
 	notRoot(t)
 
 	old := leftover(t, ownTemp(t))
-	runs, ok := engineDeps(t).Commands.(programs)
-	require.True(t, ok, "the engine builds programs")
+	stated, ok := engineDeps(t).Gate.(gateWithState)
+	require.True(t, ok, "the engine builds a project gate")
+	gates := stated.projectGate
 
-	box := runs.sandbox
-	box.enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }
+	box := gates.sandbox
+	box.Enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }
 
-	_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.NoDirExists(t, old, "the set of the engine did not make the folder, so it is a leftover")

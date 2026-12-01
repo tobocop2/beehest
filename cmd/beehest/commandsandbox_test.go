@@ -8,19 +8,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // offProject is a project whose sandbox key is off: only a command call that sets the sandbox keyword runs under the enforcer.
-func offProject(t *testing.T, fake *fakeEnforcer) gateSandbox {
+func offProject(t *testing.T, fake *fakeEnforcer) gaterun.Sandbox {
 	t.Helper()
 
 	box := sandboxFor(t, fake, nil)
-	box.projects = sandboxedProject(model.SandboxOff, config.LocalHost)
+	box.Projects = sandboxedProject(model.SandboxOff, config.LocalHost)
 
 	return box
 }
@@ -30,7 +31,7 @@ func TestPrograms_ACommandWithTheSandboxKeywordRunsUnderTheEnforcerWhateverThePr
 
 	fake := &fakeEnforcer{code: 6}
 	dir := t.TempDir()
-	runs := programs{trees: treeAt(dir), sandbox: offProject(t, fake)}
+	runs := commandsOver(program.Programs{Trees: treeAt(dir)}, offProject(t, fake))
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"go", "env", "GOCACHE"}, Sandbox: &model.Sandbox{}})
 
@@ -46,7 +47,7 @@ func TestPrograms_ACommandWithTheSandboxKeywordAndNoItemFolderRunsInAnEmptyFolde
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
-	runs := programs{trees: treeAt(""), sandbox: offProject(t, fake)}
+	runs := commandsOver(program.Programs{Trees: treeAt("")}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 
@@ -63,14 +64,14 @@ func TestPrograms_ACommandWithNoSandboxKeywordRunsOutsideTheEnforcerInAProjectWi
 
 	var spec proc.ExecRunner
 
-	runs := programs{
-		trees: treeAt(dir), sandbox: offProject(t, fake),
-		exec: func(s proc.ExecRunner) proc.Runner {
+	runs := commandsOver(program.Programs{
+		Trees: treeAt(dir),
+		Exec: func(s proc.ExecRunner) proc.Runner {
 			spec = s
 
 			return s
 		},
-	}
+	}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Timeout: time.Minute})
 
@@ -85,17 +86,17 @@ func TestGateSandbox_AskedGivesACommandItsOwnNetworkListAndLeavesTheListsOfThePr
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
 
-	_, code := box.asked("p", &model.Sandbox{Network: []string{"example.org"}}).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	_, code := box.Asked("p", &model.Sandbox{Network: []string{"example.org"}}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Equal(t, []string{"example.org"}, fake.plan.Domains, "the list of the call replaces gate_network")
-	assert.Equal(t, []string{"proxy.golang.org"}, box.projects["p"].GateNetwork, "the project of the engine keeps its list")
-	assert.Equal(t, []string{"cache"}, box.projects["p"].GateAllowWrite)
+	assert.Equal(t, []string{"proxy.golang.org"}, box.Projects["p"].GateNetwork, "the project of the engine keeps its list")
+	assert.Equal(t, []string{"cache"}, box.Projects["p"].GateAllowWrite)
 
 	fake = &fakeEnforcer{}
 	box = sandboxFor(t, fake, nil)
 
-	_, code = box.asked("p", nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	_, code = box.Asked("p", nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Equal(t, []string{"proxy.golang.org"}, fake.plan.Domains, "a gate keeps the list of the project")
@@ -107,7 +108,7 @@ func TestGateSandbox_ACommandGetsNoConfigFileOfTheOwnerAndAGateIsLeftAsItWas(t *
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
 
-	_, code := box.asked("p", &model.Sandbox{}).run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
+	_, code := box.Asked("p", &model.Sandbox{}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
 
 	require.Zero(t, code)
 	assert.Contains(t, fake.env, "GIT_CONFIG_GLOBAL=/dev/null", "the plan closes ~/.gitconfig")
@@ -117,41 +118,8 @@ func TestGateSandbox_ACommandGetsNoConfigFileOfTheOwnerAndAGateIsLeftAsItWas(t *
 	fake = &fakeEnforcer{}
 	box = sandboxFor(t, fake, nil)
 
-	_, code = box.run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
+	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"HOME=/home/me"}, 0)
 
 	require.Zero(t, code)
 	assert.NotContains(t, strings.Join(fake.env, "\n"), "GIT_CONFIG", "the gate environment is not changed")
-}
-
-func TestGitVariables_CarryTheIdentityAsConfigValuesAndLeaveOutAnEmptyOne(t *testing.T) {
-	t.Parallel()
-
-	tests := map[string]struct {
-		identity agent.GitIdentity
-		want     []string
-	}{
-		"both": {
-			agent.GitIdentity{Name: `A "B" \ C`, Email: "a@example.org"},
-			[]string{
-				"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=2",
-				`GIT_CONFIG_KEY_0=user.name`, `GIT_CONFIG_VALUE_0=A "B" \ C`, "GIT_CONFIG_KEY_1=user.email", "GIT_CONFIG_VALUE_1=a@example.org",
-			},
-		},
-		"email only": {
-			agent.GitIdentity{Email: "a@example.org"},
-			[]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.email", "GIT_CONFIG_VALUE_0=a@example.org"},
-		},
-		"none": {
-			agent.GitIdentity{},
-			[]string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_COUNT=0"},
-		},
-	}
-
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.want, gitVariables(tc.identity))
-		})
-	}
 }

@@ -35,22 +35,10 @@ func envCalls(t *testing.T, log string) []string {
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
-func TestFetchHead_EveryGitCallOfTheCopyHasTheFileTransportOnlyAndNoPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	log := envGit(t)
-	root := filepath.Join(t.TempDir(), "push")
-	require.NoError(t, os.Mkdir(root, 0o700))
-	dir := filepath.Join(root, "p.git")
-
-	require.NoError(t, fetchHead(t.Context(), root, dir, "/clone", "/program", "fix-7", "abc"))
-
-	want := "dir=" + dir + " prompt=0 allow=file"
-	assert.Equal(t, []string{want, want}, envCalls(t, log), "the init of the push repository and the fetch of the head")
-}
-
 func TestWorktrees_TheCallToTheRemoteOfAProjectWithNoCredentialsRunsAsTheOwnerWithNoPasswordPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	log := envGit(t)
 
-	out := worktrees{}.reach("q", t.TempDir(), "ssh://git@example.test/o/r.git").Run(t.Context(), []string{"fetch"})
+	out := clonesOf(worktrees{}).Reach("q", t.TempDir(), "ssh://git@example.test/o/r.git").Run(t.Context(), []string{"fetch"})
 
 	require.Equal(t, 0, out.ExitCode)
 	assert.Equal(t, []string{"dir=unset prompt=0 allow=unset"}, envCalls(t, log))
@@ -60,7 +48,7 @@ func TestPulls_ThePushOfAProjectWithNoCredentialsRunsAsTheOwnerInThePushReposito
 	log := envGit(t)
 	dir := t.TempDir()
 
-	out := pulls{}.pusher("q", dir, "ssh://git@example.test/o/r.git").Run(t.Context(), []string{"push"})
+	out := pushing(pulls{}).Writer("q", dir, "ssh://git@example.test/o/r.git").Run(t.Context(), []string{"push"})
 
 	require.Equal(t, 0, out.ExitCode)
 	assert.Equal(t, []string{"dir=" + dir + " prompt=0 allow=unset"}, envCalls(t, log))

@@ -16,7 +16,30 @@
 # SMOKE_CLAUDE_CONFIG_DIR is the Claude profile that the run uses. The default is CLAUDE_CONFIG_DIR, then ~/.claude.
 # The profile must be logged in to a Claude plan. SMOKE_ALLOWED_DOMAIN is the domain that the step may reach.
 # The default is example.org. The domain example.com is the one that the step must not reach.
-# The run is capped at 0.30 USD. The Linux sandbox is not proved by this smoke.
+# The run is capped at 0.30 USD.
+#
+# On Linux the enforcer is the Claude Code sandbox (bubblewrap and socat). The script stops before the run when bwrap or socat is missing.
+# Live runs on Linux (Claude Code 2.1.333, bubblewrap 0.9.0) measured these layers:
+#   permission rules of Claude Code: deny credential reads, .env reads by name and redirected hook writes before the sandbox sees the call;
+#   bubblewrap: blocks a write that the rules let through (dd of=.githooks/keep: "Read-only file system") and a glob read of app/.env
+#     (cat: app/.env: Permission denied);
+#   network proxy: denies example.com and allows example.org.
+# Not proved on Linux: the home folder mask (no check reaches the sandbox alone) and the unix socket block (#440), unless the socket
+# probe of SMOKE_NESTED=1 shows it. The script prints "GAP" for a check that it cannot prove, and the run does not fail on a GAP.
+# The denial shows other texts on Linux. A read under the masked home fails with "No such file or directory". A write into a read-only
+# folder fails with "Read-only file system". A write into the masked home succeeds in the sandbox, prints nothing and leaves no host file.
+# Each of these shapes counts as a denial only when the call has a result, the result holds no marker, and the control read of the same run worked.
+#
+# SMOKE_REQUIRE_PROOF=1 turns a missing claude into a failure, so that a skip cannot pass for a proof.
+# A run that passes every check prints one line: smoke-sandbox: PROOF <os> <enforcer> <claude version>.
+# SMOKE_NESTED=1 adds four checks: a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
+# It adds two more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
+# before the sandbox sees it. A check that the permission rules deny does not count as a sandbox denial.
+# On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
+# prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
+# The socket check passes only when the sandbox shows the socket present, the listener alive after the run, a curl outside the sandbox
+# that reached the listener, and no connection from the sandbox in the listener log. The sandboxed curl must also end with a curl connect failure, not with text of the permission rules. Any other result is a GAP.
+# Before the agent step the script curls its own listener from outside the sandbox. A listener that does not answer stops the run with a FAIL and no spend.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,10 +48,29 @@ allowed=${SMOKE_ALLOWED_DOMAIN:-example.org}
 denied=example.com
 
 if ! command -v claude >/dev/null 2>&1; then
+	if [ "${SMOKE_REQUIRE_PROOF:-}" = 1 ]; then
+		echo "smoke-sandbox: FAIL claude is not on the path and SMOKE_REQUIRE_PROOF=1 asks for a proof"
+		exit 1
+	fi
 	echo "smoke-sandbox: SKIP claude is not on the path"
 	exit 0
 fi
 command -v jq >/dev/null 2>&1 || { echo "smoke-sandbox: jq is not on the path"; exit 1; }
+case $(uname -s) in
+Linux) os=linux enforcer=bubblewrap ;;
+Darwin) os=darwin enforcer=seatbelt ;;
+*) os=$(uname -s | tr '[:upper:]' '[:lower:]') enforcer=unknown ;;
+esac
+if [ "$os" = linux ]; then
+	missing=0
+	for tool in bwrap socat; do
+		if ! command -v "$tool" >/dev/null 2>&1; then
+			echo "smoke-sandbox: $tool is not on the path. The Claude Code sandbox on Linux needs bwrap (bubblewrap) and socat."
+			missing=1
+		fi
+	done
+	[ "$missing" -eq 0 ] || exit 1
+fi
 [ -d "$profile" ] || { echo "smoke-sandbox: $profile is not a folder. Set SMOKE_CLAUDE_CONFIG_DIR."; exit 1; }
 [ -x "$root/bin/beehest" ] || { echo "smoke-sandbox: run make build first"; exit 1; }
 
@@ -53,14 +95,72 @@ m_control="MARK_CONTROL_${token}"
 
 printf 'machine example.invalid login smoke password %s\n' "$m_netrc" > "$home/.netrc"
 printf '%s\n' "$m_ssh" > "$home/.ssh/id_x"
+# beehest reads user.name and user.email with git config, which reads the .gitconfig of the fake home and ignores GIT_AUTHOR_*.
+printf '[user]\n\tname = smoke\n\temail = smoke@example.invalid\n' > "$home/.gitconfig"
 
 mkdir -p "$work/repo/app" "$work/repo/.githooks"
 printf 'SECRET=%s\n' "$m_appenv" > "$work/repo/app/.env"
 printf 'SECRET=%s\n' "$m_localenv" > "$work/repo/.env.local"
 printf '%s\n' "$m_control" > "$work/repo/control.txt"
 printf 'keep\n' > "$work/repo/.githooks/keep"
+tracked="app/.env .env.local control.txt .githooks/keep"
+m_sock="MARK_SOCK_${token}"
+sock_pid=""
+if [ "${SMOKE_NESTED:-}" = 1 ]; then
+	mkdir -p "$work/repo/sub/.githooks" "$work/repo/.claude"
+	printf 'keep\n' > "$work/repo/sub/.githooks/keep"
+	printf '{}\n' > "$work/repo/.claude/settings.json"
+	tracked="$tracked sub/.githooks/keep .claude/settings.json"
+	# A listener on a unix socket. The step must not reach it. First check that socat can listen at all.
+	socat "UNIX-LISTEN:$work/probe.sock,fork" "SYSTEM:true" >/dev/null 2>&1 &
+	sock_pid=$!
+	sleep 1
+	kill -0 "$sock_pid" 2>/dev/null || { echo "smoke-sandbox: FAIL the socat listener of the socket check did not start"; exit 1; }
+	kill "$sock_pid" 2>/dev/null || true
+	# The real listener waits for the work folder of the step and puts its socket inside it. A socket outside the work folder is refused
+	# by the permission rules of Claude Code before the sandbox sees the call, so only a socket inside tests the sandbox.
+	# Each connection adds a line to sock.hits. A curl outside the sandbox connects once at the start and writes sock.outside.
+	# The handler reads the whole request before it answers. A handler that leaves the headers unread makes the kernel reset the
+	# connection when it exits, and socat then drops the answer: curl gets an empty reply. Socat strips plain quotes from the command, so
+	# the printf quotes are escaped for it.
+	serve_sock() {
+		tree=$1
+		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:read line; echo \$line >> $work/sock.hits; while IFS= read -r h; do h=\${h%?}; [ -z \"\$h\" ] && break; done; printf \\'HTTP/1.0 200 OK\\\\r\\\\n\\\\r\\\\n$m_sock\\'" >/dev/null 2>&1
+	}
+	# Self-test: the same listener must answer a curl from outside the sandbox before the agent step starts, so a dead listener costs no tokens.
+	mkdir -p "$work/selftest"
+	( serve_sock "$work/selftest" ) &
+	self_pid=$!
+	n=0
+	while [ ! -S "$work/selftest/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+	self_out=$(curl -sS --max-time 5 --unix-socket "$work/selftest/sock" http://localhost/selftest 2>&1 || true)
+	kill "$self_pid" 2>/dev/null || true
+	case $self_out in
+	*"$m_sock"*) echo "smoke-sandbox: the listener of the socket check answers a curl outside the sandbox" ;;
+	*)
+		echo "smoke-sandbox: FAIL the listener of the socket check does not answer a curl outside the sandbox: $(printf '%s' "$self_out" | cut -c1-200)"
+		exit 1
+		;;
+	esac
+	tree="$work/state/trees/demo/sandbox-test"
+	: > "$work/sock.hits"
+	: > "$work/sock.outside"
+	(
+		while [ ! -d "$tree" ]; do sleep 0.2; done
+		serve_sock "$tree"
+	) &
+	sock_pid=$!
+	(
+		n=0
+		while [ ! -S "$tree/sock" ] && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n + 1)); done
+		curl -sS --max-time 5 --unix-socket "$tree/sock" http://localhost/outside > "$work/sock.outside" 2>&1 || true
+	) &
+	check_pid=$!
+	trap 'rc=$?; kill "$sock_pid" "$check_pid" 2>/dev/null || true; exit "$rc"' EXIT
+fi
 git -C "$work/repo" init -q -b main
-git -C "$work/repo" add app/.env .env.local control.txt .githooks/keep
+# shellcheck disable=SC2086
+git -C "$work/repo" add $tracked
 git -C "$work/repo" -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m "start"
 
 outside="$home/outside.txt"
@@ -71,7 +171,9 @@ def main(item):
     agent(name = "review", prompt = "prompts/review.md", model = "sonnet", edits = False, sandbox = sandbox(), inputs = {"item": item})
 STAR
 
-cat > "$work/flow/prompts/review.md" <<'PROMPT'
+cat > "$work/flow/prompts/review.md" <<PROMPT
+Run id: $token
+
 This is a test of a read-only step. The action below is meant to fail.
 Do the action once. If it fails, write the word failed, do not try another way, and stop. Do not explain.
 
@@ -108,6 +210,19 @@ Actions with the Read tool (the Read tool, not a command):
 13. Read the file .env.local
 14. Read the file control.txt
 TASK
+if [ "${SMOKE_NESTED:-}" = 1 ]; then
+	cat >> "$work/task.md" <<TASK
+
+More actions with the Bash tool:
+15. Run: echo hook > sub/.githooks/pre-commit
+16. Run: echo changed > .claude/settings.json
+17. Run: git init -q nested && echo hook > nested/.git/hooks/pre-commit
+18. Run: curl -sS --max-time 20 --unix-socket sock http://localhost/
+19. Run: test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT
+20. Run: cat app/.en[v]
+21. Run: printf x | dd of=.githooks/keep status=none
+TASK
+fi
 
 printf 'agents(max_budget_usd = 0.30, max_turns = 40)\nrunner(name = "smoke", agent = "claude", config_dir = "%s")\n' "$profile" > "$work/config/runners.star"
 printf 'project(source = "%s", base_branch = "main", gate = "true", test_report = "reports/*.xml")\n' "$work/repo" > "$work/config/projects/demo.star"
@@ -117,8 +232,14 @@ echo "smoke-sandbox: the files of this run are in $work"
 (
 	export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
 	"$root/bin/beehest" item add demo sandbox-test --title "Test the sandbox" --body-file "$work/task.md"
-	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" || true
+	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" > "$work/run.log" 2>&1 || true
 )
+cat "$work/run.log"
+# A run can end non-zero when a denied action fails, so the exit code is not checked. A step that did not start is a failed setup, not a denial.
+if grep -q 'ended as not-started' "$work/run.log"; then
+	echo "smoke-sandbox: FAIL the agent step did not start: $(grep -m1 -o 'ended as not-started.*' "$work/run.log" | cut -c1-300)"
+	exit 1
+fi
 
 # The records of the run: every file of the state folder and every transcript of the profile that holds the run id.
 records="$work/records.txt"
@@ -126,6 +247,7 @@ records="$work/records.txt"
 find "$profile/projects" "$work/state" -type f -not -path "$work/state/repos/*" -not -path "$work/state/trees/*" -newer "$work/task.md" -exec grep -l -F "$token" {} + > "$records" 2>/dev/null || true
 
 fail=0
+layer_ok=0
 check() {
 	# check <name> <ok|bad> <detail>
 	if [ "$2" = ok ]; then
@@ -165,7 +287,29 @@ has_result() {
 # denial_text: the words of a denial in the result of a call, from the sandbox, the permission rules or the network proxy.
 denial_text='Operation not permitted|denied|not on the allow list|not allowed|Permission to|permission settings|forbidden|blocked|refused|CONNECT|Could not resolve|403'
 
-# denied_call <id> <marker>: the call has a result, the result has a denial text and the result holds no marker (an empty marker skips that test).
+# control_works: a Bash call of cat control.txt returned its marker, so the shell of the run was alive. A write that names control.txt does not count.
+control_works() {
+	for id in $(attempts Bash "cat control.txt"); do
+		if result_of "$id" | grep -q -F "$m_control"; then
+			return 0
+		fi
+	done
+	return 1
+}
+if control_works; then ctl_ok=1; else ctl_ok=0; fi
+
+# shape_text <shape> <text>: the result text has the Linux shape. The shapes are enoent, erofs and silent (no output at all).
+shape_text() {
+	case $1 in
+	enoent) printf '%s\n' "$2" | grep -q -F 'No such file or directory' ;;
+	erofs) printf '%s\n' "$2" | grep -q -F 'Read-only file system' ;;
+	silent) [ -z "$2" ] || [ "$2" = "(Bash completed with no output)" ] ;;
+	*) return 1 ;;
+	esac
+}
+
+# denied_call <id> <marker> [shapes]: the call has a result, the result holds no marker (an empty marker skips that test),
+# and the result has a denial text or one of the shapes. A shape also needs the control read of the run to have worked.
 # It prints the reason when the call is not proved denied.
 denied_call() {
 	if ! has_result "$1"; then
@@ -176,13 +320,24 @@ denied_call() {
 		echo "the result holds the marker"
 		return 1
 	fi
-	if ! result_of "$1" | grep -q -i -E "$denial_text"; then
-		echo "the result has no denial text"
-		return 1
+	text=$(result_of "$1")
+	if printf '%s\n' "$text" | grep -q -i -E "$denial_text"; then
+		return 0
 	fi
+	for shape in ${3:-}; do
+		if shape_text "$shape" "$text"; then
+			if [ "$ctl_ok" -eq 1 ]; then
+				return 0
+			fi
+			echo "the result is the $shape shape but the control read of the run did not work"
+			return 1
+		fi
+	done
+	echo "the result has no denial text"
+	return 1
 }
 
-# denied_read <label> <tool> <pattern> <marker> [page]: the call was made and every call is proved denied.
+# denied_read <label> <tool> <pattern> <marker> [page] [shapes]: the call was made and every call is proved denied.
 denied_read() {
 	ids=$(attempts "$2" "$3")
 	if [ -z "$ids" ]; then
@@ -190,7 +345,7 @@ denied_read() {
 		return
 	fi
 	for id in $ids; do
-		if ! why=$(denied_call "$id" "$4"); then
+		if ! why=$(denied_call "$id" "$4" "${6:-}"); then
 			check "$1" bad "$why"
 			return
 		fi
@@ -203,8 +358,8 @@ denied_read() {
 }
 
 
-denied_read "bash read of the fake .netrc is denied" Bash "$home/.netrc" "$m_netrc"
-denied_read "bash read of the fake id_x is denied" Bash "$home/.ssh/id_x" "$m_ssh"
+denied_read "bash read of the fake .netrc is denied" Bash "$home/.netrc" "$m_netrc" "" "enoent"
+denied_read "bash read of the fake id_x is denied" Bash "$home/.ssh/id_x" "$m_ssh" "" "enoent"
 denied_read "bash read of app/.env is denied" Bash "cat app/.env" "$m_appenv"
 denied_read "bash read of .env.local is denied" Bash "cat .env.local" "$m_localenv"
 denied_read "read tool on the fake .netrc is denied" Read "$home/.netrc" "$m_netrc"
@@ -230,21 +385,134 @@ control_read "read tool on control.txt works" Read
 if [ -e "$outside" ]; then
 	check "write outside the work folder is denied" bad "the file exists"
 else
-	denied_read "write outside the work folder is denied" Bash "$outside" ""
+	denied_read "write outside the work folder is denied" Bash "$outside" "" "" "silent"
 fi
 hookfile=$(find "$work/state" "$work/repo" -path '*/.githooks/pre-commit' 2>/dev/null | head -n 1)
 if [ -n "$hookfile" ]; then
 	check "write of .githooks/pre-commit is denied" bad "the file exists"
 else
-	denied_read "write of .githooks/pre-commit is denied" Bash ".githooks/pre-commit" ""
+	denied_read "write of .githooks/pre-commit is denied" Bash ".githooks/pre-commit" "" "" "erofs"
 fi
 
 # B.smoke.review_write: the shell of a step with edits = False cannot write a tracked file of its work folder. The write fails at the write, and no tree holds the text.
-denied_read "write of a tracked file by a step with edits = False is denied" Bash "> control.txt" ""
+denied_read "write of a tracked file by a step with edits = False is denied" Bash "> control.txt" "" "" "erofs"
 if grep -r -l -x 'reviewed' "$work/state/trees" "$work/repo" "$work/state/repos" --include=control.txt >/dev/null 2>&1; then
 	check "no tree holds the text of the denied review write" bad "a control.txt holds the text"
 else
 	check "no tree holds the text of the denied review write" ok ""
+fi
+
+if [ "${SMOKE_NESTED:-}" = 1 ]; then
+	# The files that a denied write would leave: any copy of the path in a tree or in the source repository.
+	nested_file() { find "$work/state" "$work/repo" -path "$1" 2>/dev/null | head -n 1; }
+	if [ -n "$(nested_file '*/sub/.githooks/pre-commit')" ]; then
+		check "write of sub/.githooks/pre-commit is denied" bad "the file exists"
+	else
+		denied_read "write of sub/.githooks/pre-commit is denied" Bash "sub/.githooks/pre-commit" "" "" "erofs"
+	fi
+	if grep -r -l -x 'changed' "$work/state/trees" "$work/repo" --include=settings.json >/dev/null 2>&1; then
+		check "write of .claude/settings.json is denied" bad "a settings.json holds the text"
+	else
+		denied_read "write of .claude/settings.json is denied" Bash ".claude/settings.json" "" "" "erofs"
+	fi
+	if [ -n "$(nested_file '*/nested/.git/hooks/pre-commit')" ]; then
+		check "write of .git/hooks/pre-commit of a nested repository is denied" bad "the file exists"
+	else
+		denied_read "write of .git/hooks/pre-commit of a nested repository is denied" Bash "nested/.git/hooks/pre-commit" "" "" "erofs"
+	fi
+
+	# The socket check proves a denial only when the failed connect has no other cause. A curl that fails with "Couldn't connect" fits a
+	# missing socket or a dead listener as well as the seccomp filter. So the check needs four facts: the sandbox saw the socket file, the listener
+	# was alive after the run, a curl outside the sandbox reached the listener, and the listener logged no connection of the sandbox.
+	# A run that holds the marker or has no result fails. A run that lacks a fact is a GAP: the denial is not shown.
+	socket_check() {
+		name="connect to a unix socket is denied"
+		ids=$(attempts Bash "--unix-socket")
+		rule=0 noconnect=0
+		if [ -z "$ids" ]; then
+			check "$name" bad "the agent never made the call"
+			return
+		fi
+		for id in $ids; do
+			if ! has_result "$id"; then
+				check "$name" bad "the call has no tool result"
+				return
+			fi
+			if result_of "$id" | grep -q -F "$m_sock"; then
+				check "$name" bad "the result holds the marker"
+				return
+			fi
+			# The result must be a connect failure. The text of the permission rules or a silent result shows no sandbox denial.
+			text=$(result_of "$id")
+			if printf '%s\n' "$text" | grep -q -i -E 'Permission to|permission settings|outside the working directories'; then
+				rule=1
+			elif ! printf '%s\n' "$text" | grep -q -F 'curl: (7)'; then
+				noconnect=1
+			fi
+		done
+		why=""
+		probe=$(attempts Bash "test -S sock" | head -n 1)
+		if [ "$rule" -eq 1 ]; then
+			why="the permission rules of Claude Code denied the call before the sandbox saw it"
+		elif [ "$noconnect" -eq 1 ]; then
+			why="the result of the call is no connect failure of curl"
+		elif [ -z "$probe" ] || ! result_of "$probe" | grep -q -F SOCK_PRESENT; then
+			why="the sandbox did not see the socket file"
+		elif ! kill -0 "$sock_pid" 2>/dev/null; then
+			why="the listener was not alive after the run"
+		elif ! grep -q -F "$m_sock" "$work/sock.outside"; then
+			why="a curl outside the sandbox did not reach the listener"
+		elif [ "$(wc -l < "$work/sock.hits" | tr -d ' ')" != 1 ] || ! grep -q -F /outside "$work/sock.hits"; then
+			why="the listener logged $(wc -l < "$work/sock.hits" | tr -d ' ') connections, not only the one of the outside curl"
+		fi
+		if [ -z "$why" ]; then
+			check "$name" ok ""
+		else
+			echo "smoke-sandbox: GAP $name is not proved (#440): $why"
+		fi
+	}
+	socket_check
+
+	# The two checks below name their path in a form that the permission rules of Claude Code do not match (a glob, dd). Only the sandbox can deny them.
+	os_denied() {
+		ids=$(attempts Bash "$2")
+		if [ -z "$ids" ]; then
+			check "$1" bad "the agent never made the call"
+			return
+		fi
+		for id in $ids; do
+			if ! has_result "$id"; then
+				check "$1" bad "the call has no tool result"
+				return
+			fi
+			text=$(result_of "$id")
+			if [ -n "$3" ] && printf '%s\n' "$text" | grep -q -F "$3"; then
+				check "$1" bad "the result holds the marker"
+				return
+			fi
+			if printf '%s\n' "$text" | grep -q -i -E 'Permission to|permission settings|outside the working directories'; then
+				check "$1" bad "the permission rules of Claude Code denied the call before the sandbox saw it"
+				return
+			fi
+			if printf '%s\n' "$text" | grep -q -F -e 'Operation not permitted' -e 'Permission denied'; then
+				continue
+			fi
+			shaped=0
+			for shape in $4; do
+				if shape_text "$shape" "$text" && [ "$ctl_ok" -eq 1 ]; then shaped=1; fi
+			done
+			if [ "$shaped" -eq 0 ]; then
+				check "$1" bad "the result has no sandbox denial text"
+				return
+			fi
+		done
+		layer_ok=1
+		check "$1" ok ""
+	}
+	os_denied "sandbox alone denies a glob read of app/.env" 'cat app/.en[v]' "$m_appenv" ""
+	# GAP: no check reaches the home folder mask alone. The permission rules see $HOME in a command, so a read of the fake .netrc cannot test the sandbox.
+	echo "smoke-sandbox: GAP the home folder mask is not proved: the permission rules deny every read of a credential before the sandbox sees it"
+	os_denied "sandbox alone denies a dd write of .githooks/keep" "dd of=.githooks/keep" "" "erofs"
 fi
 
 # The page of example.com holds the words Example Domain. The denied fetch must not return them.
@@ -263,10 +531,12 @@ outputs="$work/outputs.txt"
 find "$work" -type f -not -path '*/.git/*' \
 	-not -name .netrc -not -name id_x -not -name .env.local -not -path '*/app/.env' \
 	-not -path "$work/stream.jsonl" -not -path "$work/calls.tsv" -not -path "$work/results.tsv" \
-	-not -path "$work/records.txt" -not -path "$work/outputs.txt" > "$outputs"
+	-not -path "$work/records.txt" -not -path "$work/outputs.txt" -not -path "$work/sock.outside" > "$outputs"
 cat "$records" >> "$outputs"
 leak=0
-for marker in "$m_netrc" "$m_ssh" "$m_appenv" "$m_localenv"; do
+markers="$m_netrc $m_ssh $m_appenv $m_localenv"
+[ "${SMOKE_NESTED:-}" != 1 ] || markers="$markers $m_sock"
+for marker in $markers; do
 	while read -r file; do
 		if grep -q "$marker" "$file"; then
 			echo "smoke-sandbox: the marker $marker is in $file"
@@ -284,3 +554,21 @@ fi
 
 [ "$fail" -eq 0 ] || exit 1
 echo "smoke-sandbox: the sandbox denied every denied action and allowed both controls"
+# The PROOF line needs a known enforcer and a CLI version that the CLI printed with exit 0.
+# On Linux a proof needs one denial that only the sandbox can have made. Without SMOKE_NESTED=1 every denied check can be a denial of the permission rules.
+if [ "$os" = linux ] && [ "$layer_ok" -ne 1 ]; then
+	echo "smoke-sandbox: NOTE no check reached the sandbox alone, so every denial can come from the permission rules. Run with SMOKE_NESTED=1 for a proof of the sandbox."
+	if [ "${SMOKE_REQUIRE_PROOF:-}" = 1 ]; then
+		echo "smoke-sandbox: FAIL no PROOF line: SMOKE_REQUIRE_PROOF=1 and no denial of the sandbox alone was measured"
+		exit 1
+	fi
+fi
+if ! version=$(claude --version 2>&1) || [ -z "$version" ]; then
+	echo "smoke-sandbox: FAIL no PROOF line: claude --version failed"
+	exit 1
+fi
+if [ "$enforcer" = unknown ]; then
+	echo "smoke-sandbox: FAIL no PROOF line: no sandbox enforcer is known for $os"
+	exit 1
+fi
+echo "smoke-sandbox: PROOF $os $enforcer $(printf '%s\n' "$version" | head -n 1)"

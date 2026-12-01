@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // sandboxRig is an agents value over a real home folder and a real work folder.
@@ -46,7 +47,7 @@ func newFolderRig(t *testing.T) *sandboxRig {
 	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
 	f.agents.trees = treeAt(work)
 	f.agents.repos = gitexec.NewRepositories(filepath.Dir(work))
-	f.agents.clones, f.agents.checkouts = cloneLock{repos: filepath.Dir(work)}, filepath.Join(t.TempDir(), "checkouts")
+	f.agents.clones, f.agents.checkouts = worktree.CloneLock{Repos: filepath.Dir(work)}, filepath.Join(t.TempDir(), "checkouts")
 	f.agents.home = func() (string, error) { return home, nil }
 	f.agents.identity = func(context.Context, gitexec.Runner) agent.GitIdentity { return rigIdentity() }
 	f.agents.projects = repositoryProject()
@@ -168,7 +169,7 @@ func (r *sandboxRig) writeNote(t *testing.T, paths ...string) ([]string, string)
 	t.Helper()
 
 	deny := credentialPaths(r.home, filepath.Join(r.home, "login"), nil)
-	closed, err := closedPaths(t.Context(), r.git(), r.work, r.home)
+	closed, err := worktree.ClosedPaths(t.Context(), r.git(), r.work, r.home)
 	require.NoError(t, err)
 
 	return writablePaths(paths, r.home, r.work, slices.Concat(deny, closed))
@@ -395,35 +396,6 @@ func TestSandboxPlan_APathIsComparedWithoutCaseAndAfterSymlinksAreResolved(t *te
 // git returns the runner of the engine for the clone at the work folder of the rig.
 func (r *sandboxRig) git() gitexec.Runner {
 	return r.f.agents.repos.Runner(r.work, 0)
-}
-
-func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) {
-	global := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", global)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-
-	r := newSandboxRig(t)
-
-	hooks := func() string {
-		path, err := hooksPath(t.Context(), r.git(), r.work, r.home)
-		require.NoError(t, err)
-
-		return path
-	}
-
-	assert.Empty(t, hooks(), "not set")
-
-	runGit(t, r.work, "config", "--file", global, "core.hooksPath", "")
-	assert.Empty(t, hooks(), "set empty")
-
-	runGit(t, r.work, "config", "--file", global, "core.hooksPath", "tools/hooks")
-	assert.Equal(t, filepath.Join(r.work, "tools", "hooks"), hooks())
-
-	runGit(t, r.work, "config", "--file", global, "core.hooksPath", "~/shared-hooks")
-	assert.Equal(t, filepath.Join(r.home, "shared-hooks"), hooks())
-
-	runGit(t, r.work, "config", "--file", global, "core.hooksPath", "/opt/hooks")
-	assert.Equal(t, "/opt/hooks", hooks())
 }
 
 func TestSandboxPlan_ASandboxReadPathMayNotOpenTheHomeFolderTheFileSystemOrACredentialPath(t *testing.T) {

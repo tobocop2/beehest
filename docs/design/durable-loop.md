@@ -238,6 +238,10 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
 
+Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`: the token counts that the agent CLI reported for the run. `input_tokens` holds the cached tokens and `output_tokens` holds the reasoning tokens. Claude Code reports the counts of the whole run on its result line, with no reasoning count, so `reasoning_tokens` is 0 for it. A usage object with none of the four counts is a shape that beehest does not know, so it gives null counts. A stream with more than one result line gives the counts of the last one, as it gives the cost of the last one. OpenCode reports the counts of each step, and beehest adds them. A CLI that reports no counts, a dry run and a step record made before version 17 of the agent module give null for each count, which is not the same as a count of 0. A count that a record holds below 0 reads as 0.
+
+The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
+
 When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
 
 The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost.
@@ -490,6 +494,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `to = ["ana", "bo"]` | The people the wait asks. |
 | `quorum = 2` | The number of them that must answer. The default is 1. |
 | `choices = ["yes", "no"]` | The closed set of answers. |
+| `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
@@ -498,6 +503,7 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A missing name when `to` is set.
 - A name when the wait sets no `to`.
 - A text that is not in `choices`.
+- A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
 The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
 
@@ -528,7 +534,7 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - `remind` with no `timeout` or no `to`.
 - A share outside the range, out of order or twice.
 
-`beehest status` shows the people, how many of the quorum answered and who, and the choices.
+`beehest status` shows the people, how many of the quorum answered and who, the choices and the schema.
 
 #### Answer many waits: `beehest answer --all`
 
@@ -810,7 +816,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 
@@ -1023,6 +1029,17 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 - A fork stores the keys `fork:<new run id>` and `fork-pushed:<new run id>` on the row of the source run. A fork that fails removes them. Setting an attribute moves `updated_at` of the old row. Its status, output and `completed_at` stay as they were.
 - The overlay reaches the run that the fork made and no run that this run spawns. A spawn child reads its own recorded facts.
 - Two forks of one run at the same time make one run. The second fork finds the open run and is refused, and it takes no claim.
+
+### The passes of a round
+
+A round can run as a chain of short pass runs. Pass n of round k of a base is an item run of the round item `round/<base>` under the fixed id `round-<base>-r<k>-p<n>`. It claims, plays and releases the round item as any run of the item does. `beehest status`, `beehest steps`, the caps and the retention read it as an item run. `beehest fork` refuses it: fork the run of the round item.
+
+- `round_pass(name)` reads, in one recorded step, the `round`, the pass `number` (`pass` is a word of the Starlark language, so the field has another name), the `id` of the run, the loop state that the pass before it carried (`held`, `seen`, `acked`, `posted`) and the open runs of the round (`runs`). The open runs are the `round_items` rows of the round in the state `running`. `gather` and `first_of` take each of them as a run of this pass, by its run id, so a pass waits for the children that an earlier pass spawned. The run of the round item itself is pass 0. A later run of the round item, as after `beehest round restart` on a new build, is pass 0 too, and reads the state that the last pass of the open round carried, so the round goes on from the record.
+- `next_pass(held, seen, acked, posted, name)` writes the row of the next pass to the `passes` table of `ledger.db`, in the state `running`, with the loop state, and returns its `id`. A run calls it once. The call records two steps. The step `next_pass:<name>#<n>.number` decides the round and the number of the pass, and the step `next_pass:<name>#<n>` writes the row of that slot. A replay of the call reads the slot from its record and writes the same row again, so a crash between the write of the row and its record queues no second pass.
+- When the run ends with no error and after its release, the step `pass:end` marks a pass run `done` and starts the pass that `next_pass` wrote, as a run of its own and no child. DBOS keeps one run for one id, so a replay of the step or a second start of the same pass starts nothing.
+- The run of the round is the newest attempt of the round item, or a pass of the base that started after it. `beehest round close <base>` cancels that run, then marks every running pass of the round `cancelled` before it closes the round. `beehest round restart <base>` cancels that run when another build started it, and then marks every running pass of the round `cancelled`: the cancelled pass, and a pass that `next_pass` recorded and no run started. A restart is safe to run again: whether or not it cancelled the round run now, it cancels each open item run of the round that another build started, by its run id, and gives its row the state `cancelled`. A run that ended keeps its row, and a run of this build stays untouched. The reason: a pass adopts such a run from the ledger, so it is no child of the pass and the cancel of the pass does not reach it. A start of the round item, as `beehest round continue` or `beehest run round/<base>`, reads the run of the round the same way: it joins an open pass of this build, and it refuses an open pass of another build and names `beehest round restart <base>`, so one round never runs two chains of passes. `spawn` of the round item reads it the same way: it refuses an open pass, of this build or of another, and names the pass run. The queue read shows an open pass as `running`. `beehest answer` and `beehest send` to the round item reach the open pass of this build, and an open pass of another build gives the stranded error. `cancel`, `resume`, `status` and `follow` of the round item still read the newest attempt.
+- `integration_pull` with no `pr` in a round item takes the integration pull request that the round recorded in `ledger.db`. A round with none takes an open one only, because a merged one is of an earlier round on the branch, and opens one when there is none. The round records the number that the step returns, so a new round on the same base opens a new integration pull request.
+- The cancel of a pass gives back the claim of the round item as the cancel of any run of the item does. A run of the round item that started after the pass supersedes it.
 
 ### One engine for each state folder
 

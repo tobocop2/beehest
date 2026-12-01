@@ -93,7 +93,7 @@ A `command` step runs code that an agent wrote (`make`, tests, the gate program)
 
 Two rules close it.
 
-- A forge write is not a `command` step. The round writes (`pr_take`, `round_sync`, `round_land`, `integration_pull`, `round_cut`) are engine builtins that run as `writer`. The `remedy` step that stays (`report`) and `beehest check gate-list` only read.
+- A forge write is not a `command` step. The round writes (`pr_take`, `round_sync`, `round_land`, `integration_pull`, `round_cut`) are engine builtins that run as `writer`, and so is `pr_review`, which posts a review on a foreign pull request at the head that the workflow read. It posts no approval until the `reviewer` credential exists. The `remedy` step that stays (`report`) and `beehest check gate-list` only read.
 - A `command` step that runs agent-written code sets `sandbox = sandbox()` (see [`sandbox` of `command`](workflow-files.md#sandbox)). It reuses the enforcer of the gate (`cmd/beehest/gatesandbox.go`), and its plan is the plan of the gate: the system folders, the work folder and the `sandbox_read` and `gate_allow_write` paths of the project. The Go folders come only from those two keys, and the home folder of the owner is never granted. A step that leaves `sandbox` out keeps today's behavior.
 
 An unsandboxed `command` step that is left is a limit. Until the sandbox covers it, the ruleset stays unposted while such a step can run agent code.
@@ -221,7 +221,7 @@ The key `credentials = "none"` is the statement of the owner that the host holds
 
 | Gap | macOS | Linux |
 |---|---|---|
-| Agent sandbox | Seatbelt through Claude Code. `make smoke-sandbox` proves it. | bubblewrap through Claude Code. Not proven (#199). Until it is, a step ends `not-started` if the CLI reports no sandbox. |
+| Agent sandbox | Seatbelt through Claude Code. `make smoke-sandbox` proves it. | bubblewrap through Claude Code. `make smoke-sandbox` proved these live on Linux with Claude Code 2.1.333: the permission rules deny credential reads and hook writes first; bubblewrap blocks a write that the rules let through and a glob read of `.env`; the network proxy denies `example.com` and allows `example.org`. Not proved: the home folder mask and the unix socket block (#440). A step ends `not-started` if the CLI reports no sandbox. |
 | Gate sandbox | `sandbox-exec` (deprecated by Apple, present) | Landlock ABI 4 (Linux 6.7 and later). ABI 9 socket scope is not verified (#252). |
 | Unsandboxed step | Can read the login keychain. | Can read the Secret Service keyring if a session bus is reachable. |
 | Same-user process reads | `ps eww` shows the environment of processes of the owner, so a token in the child `gh` of the engine is visible to an unsandboxed agent. | `/proc/<pid>/environ` is readable by the same user. |
@@ -229,7 +229,11 @@ The key `credentials = "none"` is the statement of the owner that the host holds
 
 ## The gate result comes from the forge
 
-After the candidate gate passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that names the gate key and the run id. A red gate posts `failure`. A void gate posts nothing.
+After a project gate with no `base` passes on head `H`, the engine posts `POST repos/<repo>/statuses/H` with `state = success`, `context = beehest/gate` and a description that holds the digest of the gate key. A red gate posts nothing. A void gate posts nothing. A gate with a `base` posts nothing.
+
+The engine posts this status when the gate passes, before any landing. So `beehest/gate` is green earlier than the landing. `beehest/review` still blocks the merge. The owner can rule that the status is posted at the landing only.
+
+A later gate with the same key reads the status. It reuses the pass only when the newest `beehest/gate` status of the head from the account of the engine is a success with the same digest. A status of another account, a status with another digest and a status with no digest are never reused. A GitHub App installation token cannot read the account endpoint, so the engine cannot tell its login, and the gate always runs for that token.
 
 The review step posts `beehest/review` the same way, with the run id in the description.
 
@@ -275,7 +279,8 @@ An agent step inserts its `spend` row with plain SQL when the agent starts, with
 A base has at most one open round: a partial unique index on `rounds (base) WHERE status = 'open'` refuses a second one. The index came with schema version 2 of the ledger, so the build refuses a `ledger.db` of version 1, as v0.1.0-alpha.4 wrote it, and names the file to move away. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
 
 - `beehest round continue <base> [project]` runs the round item as `beehest run round/<base>` does. Without `--workflow`, it refuses a base with no open round, and the error names the base and the command that starts a round. With `--workflow`, it starts the round on that file.
-- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round item with its children, as `beehest cancel` does. Then it cancels each open run of a `running` item by its run id, as `beehest cancel --run <run id>` does, because a run that the spawn joined is no child of the round run. It refuses an open item run that another build started, and the round stays open. Each `running` item then takes the end state of its run: `done`, `failed` or `cancelled`, the words of the run state. A run that ended with a stop is written `done`, though `beehest status` shows it as `stopped`. Each item that is still `running`, with a run that is gone, then becomes `cancelled`, and the round becomes `closed`. The items change first, so a close that stops between the writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
+- `beehest round restart <base> [project]` refuses a base with no open round. Else, when another build started the open run of the round item, it cancels that run with its children, as `beehest cancel` does. A run of this build stays, and the command joins it. Then it runs the round item as `round continue` does, and the round stays open. After an update of beehest, no run of the old build stays open. The new run starts a new attempt of each item whose run the cancel stopped.
+- `beehest round close <base>` refuses a base with no open round. Else it cancels the open run of the round with its children, the newest attempt of the round item or a pass, as `beehest cancel` does, and marks each running pass `cancelled`. Then it cancels each open run of a `running` item by its run id, as `beehest cancel --run <run id>` does, because a run that the spawn joined is no child of the round run. It refuses an open item run that another build started, and the round stays open. Each `running` item then takes the end state of its run: `done`, `failed` or `cancelled`, the words of the run state. A run that ended with a stop is written `done`, though `beehest status` shows it as `stopped`. Each item that is still `running`, with a run that is gone, then becomes `cancelled`, and the round becomes `closed`. The items change first, so a close that stops between the writes leaves the round open, and a second close ends it. The rows stay. `beehest round continue <base> --workflow <file>` then starts a new run of the round item, and its spawn opens a new round with the next number.
 
 Not held yet: DBOS cancel does not stop a step body that already runs. A close that lands while the spawn step of the round runs lets that step open the next round with `running` items that no live run owns. The chain of passes closes this window: the rounds row records the run of its pass, and a spawn of a run whose round is closed opens no round.
 
@@ -330,5 +335,5 @@ Run these as the owner, in order. No step creates an account.
 
 - The ruleset `main` keeps the role bypass `always` and requires signed commits. The engine does not sign its commits. So `integration/*` lands in `main` as a merge commit that the owner makes on github.com with the role bypass, where GitHub signs the commit. The trust work does not change `main`.
 - A lane cannot change `.github/workflows/`. The owner lands such a change by hand. To let lanes change CI, the forge must pin the source of a status, and that needs an App token source.
-- The agent sandbox on Linux waits on #199. Until it passes, an agent step on Linux can refuse to start. That is fail-closed.
+- The agent sandbox on Linux has two gaps: the home folder mask and the unix socket block (#440). An agent step on Linux can refuse to start when the CLI reports no sandbox. That is fail-closed.
 - On GitLab, whether a commit status from the API counts under "Pipelines must succeed" on lower tiers is not documented. No GitLab adapter exists yet.

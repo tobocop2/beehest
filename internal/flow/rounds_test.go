@@ -406,6 +406,38 @@ func TestRoundLandStep_PostsTheGateAndTheReviewStatusOfTheRealChecksOnTheLandedH
 	}
 }
 
+func TestRoundLandStep_TheGateStatusOfTheLandingCarriesTheDigestOfTheKeyOfTheGate(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		keys []GateKey
+		want string
+	}{
+		"a gate with a key":     {[]GateKey{gateKey("k", "h1")}, model.GatePassedDescription(model.GateKeyDigest("k"))},
+		"a gate with no key":    {nil, "The gate passed on this head."},
+		"a key of another tree": {[]GateKey{{ID: "k", Head: "h1", Tree: "other-tree"}}, "The gate passed on this head."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
+			result := passOn("h1")
+			result.Tree = "tree-1"
+
+			h := newHarness(t)
+			h.rounds = spy
+			h.gate = &fakeGate{results: []GateResult{result}, keys: tc.keys}
+			call := "def main(item):\n    g = gate(name = \"sync-gate\")\n    round_land(pr = 7, head = \"h1\", base_tip = \"t1\", gate = g)\n"
+
+			_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, call), modeOff())
+
+			require.NoError(t, err)
+			require.Len(t, spy.landReq.Statuses, 1)
+			assert.Equal(t, tc.want, spy.landReq.Statuses[0].Description)
+		})
+	}
+}
+
 func TestRoundLandStep_AGateThatDidNotPassOnTheLandedHeadPostsNothingAndLandsNothing(t *testing.T) {
 	t.Parallel()
 

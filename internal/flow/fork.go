@@ -177,7 +177,7 @@ func (c *Client) forkable(source run) (ItemInput, error) {
 		return ItemInput{}, err
 	}
 
-	if source.Status.Name != itemName || in.Depth > 0 {
+	if _, _, isPass := passOfRun(source.Status.ID); isPass || source.Status.Name != itemName || in.Depth > 0 {
 		return ItemInput{}, fmt.Errorf("%w: %s is a pass run or a child run. Fork the root run of the item", errBadFork, source.Status.ID)
 	}
 

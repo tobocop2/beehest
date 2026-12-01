@@ -56,8 +56,9 @@ type agentArgs struct {
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
 	startHead string
-	declared  []string
-	resume    string
+	// declared are the outputs of the call, each with the schema of its value when the call gave one.
+	declared []workflow.Output
+	resume   string
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
 	skillLine string
@@ -161,7 +162,7 @@ func (a *agentArgs) limits(raw agentRaw) (err error) {
 
 // lists reads the list arguments of an agent call.
 func (a *agentArgs) lists(raw agentRaw) (err error) {
-	if a.declared, err = workflow.Words("outputs", raw.outputs); err != nil {
+	if a.declared, err = workflow.Outputs(raw.outputs); err != nil {
 		return err
 	}
 
@@ -438,7 +439,7 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInp
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, Forbid: a.forbid, Protect: a.protect, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
-		NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
+		NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
 }
@@ -751,18 +752,18 @@ func (a agentArgs) readOutputs(outputs map[string]any, denials []agent.Denial) s
 		return problem
 	}
 
-	return addDeclared(outputs, a.declared, written)
+	return a.addDeclared(outputs, written)
 }
 
-// addDeclared adds the named outputs from the JSON object the agent wrote to outputs. It returns what is wrong with the object, or an empty text.
-func addDeclared(outputs map[string]any, names []string, written map[string]any) string {
-	for _, name := range names {
-		text, problem := stringOutput(written, name)
+// addDeclared adds each declared output from the JSON object the agent wrote to outputs. It returns what is wrong with the object, or an empty text.
+func (a agentArgs) addDeclared(outputs map[string]any, written map[string]json.RawMessage) string {
+	for _, declared := range a.declared {
+		value, problem := declaredValue(written, declared)
 		if problem != "" {
 			return problem
 		}
 
-		outputs[name] = text
+		outputs[declared.Name] = value
 	}
 
 	return ""
@@ -770,13 +771,13 @@ func addDeclared(outputs map[string]any, names []string, written map[string]any)
 
 // writtenObject reads the JSON object in the output file. The second result says what is wrong with the file. A missing or empty file names the tools whose
 // calls to write it the permission check of the agent CLI refused.
-func writtenObject(file string, denials []agent.Denial) (map[string]any, string) {
+func writtenObject(file string, denials []agent.Denial) (map[string]json.RawMessage, string) {
 	raw, err := fs.ReadFile(os.DirFS(filepath.Dir(file)), filepath.Base(file))
 	if err != nil || len(raw) == 0 {
 		return nil, "the agent wrote no output file at " + file + refusedWrites(file, denials)
 	}
 
-	var written map[string]any
+	var written map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &written); err != nil {
 		return nil, fmt.Sprintf("the output file %s is not a JSON object: %v", file, err)
 	}
@@ -898,16 +899,26 @@ func samePath(a, b string) bool {
 	return errA == nil && errB == nil && folderA == folderB && filepath.Base(a) == filepath.Base(b)
 }
 
-// stringOutput returns one declared output of the output file. The second result says what is wrong with it.
-func stringOutput(written map[string]any, name string) (string, string) {
-	v := written[name]
-	if v == nil {
-		return "", fmt.Sprintf("the agent did not write the output %q", name)
+// declaredValue returns one declared output of the output file. The second result says what is wrong with it. A name that the file lacks is missing.
+// A typed output must fit its schema, null included, and keeps its JSON text, so the workflow reads it with its JSON type. An output of the list form is text,
+// and a null is missing.
+func declaredValue(written map[string]json.RawMessage, declared workflow.Output) (any, string) {
+	raw, found := written[declared.Name]
+	if !found || (declared.Schema == nil && string(raw) == "null") {
+		return nil, fmt.Sprintf("the agent did not write the output %q", declared.Name)
 	}
 
-	text, ok := v.(string)
-	if !ok {
-		return "", fmt.Sprintf("the output %q must be a string", name)
+	if declared.Schema != nil {
+		if err := declared.Schema.Check(raw); err != nil {
+			return nil, fmt.Sprintf("the output %q does not fit its schema: %v", declared.Name, err)
+		}
+
+		return raw, ""
+	}
+
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return nil, fmt.Sprintf("the output %q must be a string", declared.Name)
 	}
 
 	return text, ""

@@ -19,7 +19,9 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 const roundItem = "round/integration/r1"
@@ -81,7 +83,7 @@ func TestWorktrees_EnsureCutsARoundItemDetachedAtTheTipOfItsOwnBase(t *testing.T
 	tip := gitOut(t, rig.origin, "rev-parse", "integration/r1")
 	require.NotEqual(t, tip, gitOut(t, rig.origin, "rev-parse", "main"), "the base differs from the project base")
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(rig.trees.root, "p", model.SafeName(roundItem)), dir)
@@ -95,14 +97,14 @@ func TestWorktrees_EnsureWithNoStartMovesACleanKeptRoundWorktreeToTheNewTipOfIts
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
 	moved := commitOn(t, rig.origin, "integration/r1")
 	require.NotEqual(t, first, moved)
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, again)
@@ -114,13 +116,13 @@ func TestWorktrees_EnsureWithAStartNeverMovesAnExistingRoundWorktreeWhenTheBaseM
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
 	commitOn(t, rig.origin, "integration/r1")
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, first, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, first, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, again)
@@ -129,7 +131,7 @@ func TestWorktrees_EnsureWithAStartNeverMovesAnExistingRoundWorktreeWhenTheBaseM
 
 // keptTreeOf returns the numbered folder n of the kept folder of the round item of the rig.
 func (r roundRig) keptTreeOf(n int) string {
-	return filepath.Join(filepath.Dir(r.trees.root), keptFolder, "p", model.SafeName(roundItem), strconv.Itoa(n))
+	return filepath.Join(filepath.Dir(r.trees.root), worktree.KeptFolder, "p", model.SafeName(roundItem), strconv.Itoa(n))
 }
 
 // assertCleanAt asserts that the worktree dir is clean, detached and at the commit want.
@@ -145,7 +147,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
@@ -153,7 +155,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	tip := commitOn(t, rig.origin, "integration/r1")
 
-	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, got, "the new attempt works in the same folder")
@@ -165,9 +167,9 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	assert.Contains(t, status, "M TIP", "the tracked change is kept")
 	assert.Contains(t, status, "?? stray.txt", "the untracked file is kept")
 	assert.Contains(t, gitOut(t, kept, "diff"), "+changed", "the kept change holds the text of the old attempt")
-	assert.Contains(t, gitOut(t, laneOf(rig.clone(), roundItem), "worktree", "list", "--porcelain"), "worktree "+kept, "git still lists the kept worktree")
+	assert.Contains(t, gitOut(t, worktree.LaneOf(rig.clone(), roundItem), "worktree", "list", "--porcelain"), "worktree "+kept, "git still lists the kept worktree")
 
-	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	listed, err := lanesOf(rig.trees).Kept(t.Context(), "p", roundItem)
 	require.NoError(t, err)
 	assert.Equal(t, []string{kept}, listed)
 }
@@ -178,15 +180,15 @@ func TestWorktrees_EnsureWithNoStartMovesASecondKeptRoundWorktreeToTheNextAbsent
 	rig := newRoundRig(t)
 
 	for range 2 {
-		dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+		dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 	}
 
-	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	_, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
-	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	listed, err := lanesOf(rig.trees).Kept(t.Context(), "p", roundItem)
 	require.NoError(t, err)
 	assert.Equal(t, []string{rig.keptTreeOf(1), rig.keptTreeOf(2)}, listed, "the second move takes folder 2, and folder 1 stays")
 }
@@ -207,7 +209,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithCommitsOnNoRemote
 			t.Parallel()
 
 			rig := newRoundRig(t)
-			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
 
 			for i := range test.commits {
@@ -224,7 +226,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithCommitsOnNoRemote
 
 			tip := commitOn(t, rig.origin, "integration/r1")
 
-			got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 			require.NoError(t, err)
 			assertCleanAt(t, got, tip)
@@ -250,7 +252,7 @@ func TestWorktrees_EnsureWithNoStartKeepsOnlyTheWorkOfTheItemAfterAForcePushOfIt
 			rig := newRoundRig(t)
 			old := commitOn(t, rig.origin, "integration/r1")
 
-			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
 			require.Equal(t, old, gitOut(t, dir, "rev-parse", "HEAD"))
 
@@ -265,7 +267,7 @@ func TestWorktrees_EnsureWithNoStartKeepsOnlyTheWorkOfTheItemAfterAForcePushOfIt
 			tip := gitOut(t, rig.origin, "rev-parse", "HEAD")
 			require.NotEqual(t, old, tip, "the force-push took the old tip off the base")
 
-			got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 			require.NoError(t, err)
 			assert.Equal(t, tip, gitOut(t, got, "rev-parse", "HEAD"))
@@ -283,19 +285,19 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeThatGitCannotMoveAndLeavesItWh
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	first := gitOut(t, dir, "rev-parse", "HEAD")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
-	runGit(t, laneOf(rig.clone(), roundItem), "worktree", "lock", dir)
+	runGit(t, worktree.LaneOf(rig.clone(), roundItem), "worktree", "lock", dir)
 	commitOn(t, rig.origin, "integration/r1")
 
-	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
-	require.ErrorIs(t, err, errKeptChanges)
+	require.ErrorIs(t, err, worktree.ErrKeptChanges)
 	require.ErrorContains(t, err, "the worktree "+dir+" of item "+roundItem+" holds changes")
-	require.ErrorContains(t, err, "git -C "+laneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
+	require.ErrorContains(t, err, "git -C "+worktree.LaneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
 	require.ErrorContains(t, err, "The move to "+rig.keptTreeOf(1)+" failed")
 	assert.Empty(t, got)
 	assert.Equal(t, first, gitOut(t, dir, "rev-parse", "HEAD"), "the refused tree does not move")
@@ -306,13 +308,13 @@ func TestWorktrees_EnsureMovesNoKeptRoundWorktreeWhenTheDiskIsUnderTheFloor(t *t
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 
 	rig.trees.disk = lowDisk(t)
 
-	_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	_, err = lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.ErrorContains(t, err, "add the worktree of item "+roundItem)
 	assert.FileExists(t, filepath.Join(dir, "stray.txt"), "the worktree stays where it is")
@@ -340,12 +342,12 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeWhenTheKeptFolderCannotBeReadO
 			t.Parallel()
 
 			rig := newRoundRig(t)
-			dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray"), 0o600))
 			block(t, filepath.Dir(rig.keptTreeOf(1)))
 
-			_, err = rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+			_, err = lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 			require.ErrorContains(t, err, "the kept folder of item "+roundItem)
 			assert.FileExists(t, filepath.Join(dir, "stray.txt"), "the worktree stays where it is")
@@ -359,11 +361,11 @@ func TestWorktrees_EnsureWithNoStartKeepsTheTipOfAMoveOutOfTheCommitsOfTheItemWh
 	rig := newRoundRig(t)
 	commitOn(t, rig.origin, "integration/r1")
 
-	_, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	_, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	moved := commitOn(t, rig.origin, "integration/r1")
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 	require.Equal(t, moved, gitOut(t, dir, "rev-parse", "HEAD"), "the first run after the move placed the tree at the new tip")
 
@@ -371,7 +373,7 @@ func TestWorktrees_EnsureWithNoStartKeepsTheTipOfAMoveOutOfTheCommitsOfTheItemWh
 	runGit(t, rig.origin, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "rewritten base")
 	tip := gitOut(t, rig.origin, "rev-parse", "HEAD")
 
-	got, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.NoError(t, err, "the tip that the engine moved the tree to is no work of the item, also after a force-push took it off the base")
 	assert.Equal(t, tip, gitOut(t, got, "rev-parse", "HEAD"))
@@ -383,7 +385,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailedWhenItMovesAKeptRoundWorktree(
 	for _, step := range []string{"status", "fetch", "log", "checkout", "update-ref"} {
 		trees, git, _ := ensureFixture(t)
 
-		kept, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+		kept, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 		require.NoError(t, err)
 
 		git.fail = step
@@ -391,7 +393,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailedWhenItMovesAKeptRoundWorktree(
 			git.failIn = kept
 		}
 
-		got, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+		got, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 		require.ErrorContains(t, err, "git "+step, step)
 		assert.Empty(t, got, step)
@@ -409,7 +411,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailedWhenItMarksANewRoundWorktree(t
 	tree := filepath.Join(state, "trees", "p", model.SafeName(roundItem))
 	git.fail, git.failIn = "update-ref", tree
 
-	got, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.ErrorContains(t, err, "git update-ref in "+tree+" exited with code 128", "the placed mark of the new tree fails, not the ref of the clone")
 	assert.Empty(t, got)
@@ -420,7 +422,7 @@ func TestWorktrees_EnsureRefusesARoundItemWhoseBaseTheRemoteLacksAndNamesTheBase
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "round/release/none", "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "round/release/none", "", "")
 
 	require.ErrorContains(t, err, `"release/none"`)
 	require.ErrorContains(t, err, "Push the base branch to the remote")
@@ -433,7 +435,7 @@ func TestWorktrees_EnsureCutsAnItemThatIsNotARoundFromTheBaseOfTheProjectOnItsOw
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, gitOut(t, rig.origin, "rev-parse", "main"), gitOut(t, dir, "rev-parse", "HEAD"))
@@ -447,15 +449,15 @@ func TestWorktrees_EnsureCallsGitInTheOrderThatCutsARoundItemFromItsBase(t *test
 	clone := filepath.Join(state, "repos", "p")
 	want := filepath.Join(state, "trees", "p", model.SafeName(roundItem))
 
-	got, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	calls := []string{filepath.Join(state, "repos") + ": clone https://example.test/owner/name.git " + clone}
 	calls = append(calls, baseFetch(state, "integration/r1")...)
 	assert.Equal(t, append(append(calls, laneCalls(state, roundItem)...),
-		laneOf(clone, roundItem)+": worktree add --force --detach "+want+" origin/integration/r1",
-		want+": update-ref "+placedMark+" HEAD",
+		worktree.LaneOf(clone, roundItem)+": worktree add --force --detach "+want+" origin/integration/r1",
+		want+": update-ref "+worktree.PlacedMark+" HEAD",
 	), git.calls)
 }
 
@@ -464,7 +466,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainThatSomeoneRemovedAtTheRecorded
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
@@ -473,7 +475,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainThatSomeoneRemovedAtTheRecorded
 	tip := commitOn(t, rig.origin, "integration/r1")
 	require.NotEqual(t, start, tip, "the base moved")
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, again)
@@ -486,14 +488,14 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainWithNoFetchSoABaseThatIsGoneDoe
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
 	require.NoError(t, os.RemoveAll(dir))
 	runGit(t, rig.origin, "branch", "-D", "integration/r1")
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, start, gitOut(t, again, "rev-parse", "HEAD"))
@@ -506,7 +508,7 @@ func TestWorktrees_EnsureCallsGitInTheOrderThatMakesARoundItemAgainAtItsStart(t 
 	clone := filepath.Join(state, "repos", "p")
 	want := filepath.Join(state, "trees", "p", model.SafeName(roundItem))
 
-	got, err := trees.Ensure(t.Context(), "p", roundItem, "abc123", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "abc123", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
@@ -514,8 +516,8 @@ func TestWorktrees_EnsureCallsGitInTheOrderThatMakesARoundItemAgainAtItsStart(t 
 		filepath.Join(state, "repos") + ": clone https://example.test/owner/name.git " + clone,
 		clone + ": cat-file -e abc123^{commit}",
 	}, laneCalls(state, roundItem)...),
-		laneOf(clone, roundItem)+": worktree add --force --detach "+want+" abc123",
-		want+": update-ref "+placedMark+" HEAD",
+		worktree.LaneOf(clone, roundItem)+": worktree add --force --detach "+want+" abc123",
+		want+": update-ref "+worktree.PlacedMark+" HEAD",
 	), git.calls)
 }
 
@@ -524,7 +526,7 @@ func TestWorktrees_EnsureStopsWithAPlainErrorWhenTheCloneMadeAgainLacksTheStartC
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
@@ -536,7 +538,7 @@ func TestWorktrees_EnsureStopsWithAPlainErrorWhenTheCloneMadeAgainLacksTheStartC
 	runGit(t, rig.origin, "reflog", "expire", "--expire=now", "--all")
 	runGit(t, rig.origin, "gc", "-q", "--prune=now")
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "")
 
 	require.ErrorContains(t, err, "the clone of project p does not hold the commit "+start+" that the worktree of item "+roundItem+" was made at")
 	require.ErrorContains(t, err, "End the failed run first: beehest cancel "+roundItem+". Start the item again: beehest run "+roundItem)
@@ -549,7 +551,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainAtItsStartWhenTheCloneIsGoneAnd
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
@@ -557,7 +559,7 @@ func TestWorktrees_EnsureMakesARoundWorktreeAgainAtItsStartWhenTheCloneIsGoneAnd
 	require.NoError(t, os.RemoveAll(rig.clone()))
 	commitOn(t, rig.origin, "integration/r1")
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, start, gitOut(t, again, "rev-parse", "HEAD"), "the new clone holds the start commit, so the worktree is made there and not at the new tip")
@@ -568,7 +570,7 @@ func TestWorktrees_EnsureForManyCallersOfARemovedRoundWorktreeAtOnceGivesEveryCa
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
@@ -581,7 +583,7 @@ func TestWorktrees_EnsureForManyCallersOfARemovedRoundWorktreeAtOnceGivesEveryCa
 	var wg sync.WaitGroup
 
 	for i := range callers {
-		wg.Go(func() { dirs[i], errs[i] = rig.trees.Ensure(t.Context(), "p", roundItem, start, "") })
+		wg.Go(func() { dirs[i], errs[i] = lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "") })
 	}
 
 	wg.Wait()
@@ -603,7 +605,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailedForARoundItem(t *testing.T) {
 		failing := (&fakeGit{fail: step}).runner
 		trees.git, trees.remote = failing, failing
 
-		got, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+		got, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 		require.ErrorContains(t, err, "git "+step)
 		assert.Empty(t, got)
@@ -612,7 +614,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailedForARoundItem(t *testing.T) {
 	trees, _, _ := ensureFixture(t)
 	trees.remote = (&fakeGit{fail: "fetch"}).runner
 
-	_, err := trees.Ensure(t.Context(), "p", roundItem, "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", roundItem, "", "")
 
 	require.ErrorContains(t, err, `base branch "integration/r1" of round item `+roundItem, "the error names the base")
 }
@@ -622,21 +624,21 @@ func TestWorktrees_EnsureMakesARemovedRoundWorktreeAgainAndKeepsTheRecordOfARemo
 
 	rig := newRoundRig(t)
 
-	sibling, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	sibling, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	start := gitOut(t, dir, "rev-parse", "HEAD")
 	require.NoError(t, os.RemoveAll(sibling))
 	require.NoError(t, os.RemoveAll(dir))
 
-	again, err := rig.trees.Ensure(t.Context(), "p", roundItem, start, "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, start, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, again)
-	assert.Contains(t, gitOut(t, laneOf(rig.clone(), "bb-1"), "worktree", "list", "--porcelain"), "worktree "+sibling+"\n",
+	assert.Contains(t, gitOut(t, worktree.LaneOf(rig.clone(), "bb-1"), "worktree", "list", "--porcelain"), "worktree "+sibling+"\n",
 		"git keeps the record of the removed sibling worktree in the lane of the sibling")
 }
 
@@ -645,12 +647,12 @@ func TestWorktrees_EnsureMakesATrackerWorktreeAgainThatSomeoneRemovedOnTheBranch
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
 	require.NoError(t, os.RemoveAll(dir))
 
-	again, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	again, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, again)
@@ -662,11 +664,11 @@ func TestWorktrees_EnsureStillRefusesABranchThatALiveWorktreeOnAnotherPathHolds(
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
 	other := filepath.Join(rig.trees.root, "p", "elsewhere")
-	_, err = rig.trees.add(t.Context(), laneOf(rig.clone(), "bb-1"), other, "bb-1", "origin/main")
+	_, err = lanesOf(rig.trees).Add(t.Context(), worktree.LaneOf(rig.clone(), "bb-1"), other, "bb-1", "origin/main")
 
 	require.ErrorContains(t, err, "bb-1")
 	assert.NoDirExists(t, other, "no second worktree holds the branch")
@@ -678,7 +680,7 @@ func TestWorktrees_EnsureRefusesATrackerWorktreeWhenGitCannotDropTheRecordOfARem
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
 	require.NoError(t, os.RemoveAll(dir))
@@ -686,7 +688,7 @@ func TestWorktrees_EnsureRefusesATrackerWorktreeWhenGitCannotDropTheRecordOfARem
 	real := rig.trees.git
 	rig.trees.git = func(folder string) proc.Runner { return pruneRefused{Runner: real(folder)} }
 
-	_, err = rig.trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err = lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorContains(t, err, "fatal: refused")
 }
@@ -695,7 +697,7 @@ func TestWorktrees_PathOfAnItemNeverFailsWhileSiblingItemsAddTheirWorktrees(t *t
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	const (
@@ -711,7 +713,7 @@ func TestWorktrees_PathOfAnItemNeverFailsWhileSiblingItemsAddTheirWorktrees(t *t
 		defer close(done)
 
 		for i := range siblings {
-			_, addErr := rig.trees.Ensure(t.Context(), "p", "bb-"+strconv.Itoa(i), "", "")
+			_, addErr := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-"+strconv.Itoa(i), "", "")
 			assert.NoError(t, addErr, "sibling %d", i)
 		}
 	})
@@ -735,11 +737,11 @@ func TestGateSandbox_AGateCopiesTheRoundWorktreeWhileSiblingItemsAddAndLookUpThe
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil)
-	box.clones = cloneLock{repos: rig.trees.repos}
+	box.Clones = worktree.CloneLock{Repos: rig.trees.repos}
 
 	done := make(chan struct{})
 
@@ -749,7 +751,7 @@ func TestGateSandbox_AGateCopiesTheRoundWorktreeWhileSiblingItemsAddAndLookUpThe
 		defer close(done)
 
 		for i := range 30 {
-			_, addErr := rig.trees.Ensure(t.Context(), "p", "bb-"+strconv.Itoa(i), "", "")
+			_, addErr := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-"+strconv.Itoa(i), "", "")
 			assert.NoError(t, addErr, "sibling %d", i)
 		}
 	})
@@ -779,10 +781,10 @@ func TestWorktrees_WithTreeRunsFnWhileItHoldsTheLockOfTheClone(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
-	dir, err := rig.trees.Ensure(t.Context(), "p", roundItem, "", "")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
-	clones := cloneLock{repos: rig.trees.repos}
+	clones := worktree.CloneLock{Repos: rig.trees.repos}
 	free := func(string) error { return nil }
 
 	var got string
@@ -795,16 +797,16 @@ func TestWorktrees_WithTreeRunsFnWhileItHoldsTheLockOfTheClone(t *testing.T) {
 		short, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 		defer cancel()
 
-		inside = clones.hold(short, "p", free)
+		inside = clones.Hold(short, "p", free)
 	}))
 
 	assert.Equal(t, dir, got)
 	require.ErrorIs(t, inside, context.DeadlineExceeded, "a second holder took the lock of the clone while fn ran")
-	require.NoError(t, clones.hold(t.Context(), "p", free), "the lock is free once WithTree returns")
+	require.NoError(t, clones.Hold(t.Context(), "p", free), "the lock is free once WithTree returns")
 }
 
 // gateUntil runs a sandboxed gate in dir until done closes or a gate fails. It returns the count of gates that succeeded.
-func gateUntil(t *testing.T, box gateSandbox, done <-chan struct{}, dir string) int {
+func gateUntil(t *testing.T, box gaterun.Sandbox, done <-chan struct{}, dir string) int {
 	t.Helper()
 
 	for count := 0; ; count++ {
@@ -815,9 +817,9 @@ func gateUntil(t *testing.T, box gateSandbox, done <-chan struct{}, dir string) 
 		}
 
 		fake := &fakeEnforcer{}
-		box.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
+		box.Enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
 
-		if out, code := box.run(t.Context(), "p", dir, []string{"true"}, nil, 0); !assert.Equal(t, 0, code, "gate %d: %s", count, out) {
+		if out, code := box.Run(t.Context(), "p", dir, []string{"true"}, nil, 0); !assert.Equal(t, 0, code, "gate %d: %s", count, out) {
 			return count
 		}
 	}
@@ -852,7 +854,7 @@ func TestWorktrees_EnsureCutsAChildItemOfARoundFromTheBaseOfTheRoundOnItsOwnBran
 	tip := gitOut(t, rig.origin, "rev-parse", "integration/r1")
 	require.NotEqual(t, tip, gitOut(t, rig.origin, "rev-parse", "main"), "the base of the round differs from the project base")
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "integration/r1")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "integration/r1")
 
 	require.NoError(t, err)
 	assert.Equal(t, tip, gitOut(t, dir, "rev-parse", "HEAD"))
@@ -864,7 +866,7 @@ func TestWorktrees_EnsureRefusesAChildItemWhoseRoundBaseTheRemoteLacksAndNamesTh
 
 	rig := newRoundRig(t)
 
-	dir, err := rig.trees.Ensure(t.Context(), "p", "bb-1", "", "integration/none")
+	dir, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-1", "", "integration/none")
 
 	require.ErrorContains(t, err, "integration/none")
 	assert.Empty(t, dir)

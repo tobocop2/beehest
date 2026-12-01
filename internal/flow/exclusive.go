@@ -73,10 +73,6 @@ type ExclusiveOutput struct {
 	// Command is the output of a command call with a slot class.
 	Command CommandOutput `json:"command"`
 	Failure *Failure      `json:"failure,omitempty"`
-	// Key names the gate of a gate run that passed on every step; a later gate with the same key reuses the pass. Empty for every other run.
-	Key string `json:"key,omitempty"`
-	// Project is the project of a run that holds a Key; the lookup reads a pass only from a run of the same project.
-	Project string `json:"project,omitempty"`
 	// Lost is the host job of a gate whose wait ended as lost, after the wait for its proof. It is nil for every other run.
 	Lost *LostJob `json:"lost,omitempty"`
 	// HostStarted is the cluster that this gate started because host_up had left it for the first gate. It is empty for every other run.
@@ -143,20 +139,15 @@ func (e *Engine) exclusiveCall(ctx dbos.Context, in ExclusiveInput, out *Exclusi
 	return e.onHost(ctx, in, out)
 }
 
-// reuseBeforeHost reuses the pass of an earlier gate with the same key, in a recorded step, and says whether it did. Only a project gate has a key.
-// The job checks again when it starts, so a pass that ends while the gate waits for the host still stands in for it.
+// reuseBeforeHost reuses a green beehest/gate status of the head, in a recorded step, and says whether it did. Only a project gate has a key.
+// The job checks again when it starts, so a status that lands while the gate waits for the host still stands in for the gate.
 func (e *Engine) reuseBeforeHost(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (bool, error) {
 	if in.Kind != kindGate || len(in.Request.Run) > 0 {
 		return false, nil
 	}
 
 	start, err := runStep(e, ctx, gateReuseName, func(c context.Context) (gateStart, error) {
-		started, err := e.reuseProjectGate(c, in.Request)
-		if started.Reused != nil {
-			out.setKey(started.Key.ID, in.Request.Project)
-		}
-
-		return started, err
+		return e.reuseProjectGate(c, in.Request)
 	})
 	if err != nil || start.Reused == nil {
 		return false, err
@@ -252,16 +243,13 @@ func (e *Engine) refuseGate(project string, program bool) error {
 // projectGateCall is the two steps of a project gate, see gateCall. A gate step that recorded a lost job is followed by the wait for its proof (endLost),
 // in this run, so the host slot and the exclusive slot of the project stay held while the job may still run.
 func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (map[string]any, error) {
-	start, err := e.gateJobStep(ctx, in, out)
+	start, err := e.gateJobStep(ctx, in)
 	if err != nil || start.Reused != nil {
 		return start.Reused, err
 	}
 
 	finished, err := runStep(e, ctx, kindGate, func(c context.Context) (gateFinish, error) {
-		finished, key, err := e.finishProjectGate(c, in, start)
-		out.setKey(key, in.Request.Project)
-
-		return finished, err
+		return e.finishProjectGate(c, in, start)
 	})
 	if err != nil || finished.Lost == nil {
 		return finished.Outputs, err
@@ -270,15 +258,10 @@ func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *Exclu
 	return e.endLost(ctx, in, *finished.Lost, out)
 }
 
-// gateJobStep is the first step of a project gate (gate:job): it reuses an earlier pass and stores its key in out, or submits the host job.
-func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (gateStart, error) {
+// gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
+func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (gateStart, error) {
 	return runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
-		started, err := e.startProjectGate(c, in.Request, in.gateSlot())
-		if started.Reused != nil {
-			out.setKey(started.Key.ID, in.Request.Project)
-		}
-
-		return started, err
+		return e.startProjectGate(c, in.Request, in.gateSlot())
 	})
 }
 
@@ -423,14 +406,6 @@ func (e *Engine) awaitJob(ctx dbos.Context, handle dbos.WorkflowHandle[Exclusive
 	out.Failure = nil
 
 	return done.Failure.err(e.knownErrors())
-}
-
-func (o *ExclusiveOutput) setKey(key, project string) {
-	o.Key = key
-
-	if key != "" {
-		o.Project = project
-	}
 }
 
 // queueExclusive runs a gate or a merge as a child workflow on the exclusive queue, keyed by the repository, and waits for it.

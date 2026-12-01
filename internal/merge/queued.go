@@ -20,7 +20,7 @@ func (a *attempt) queued() *refusal {
 // and a push by a user with write access keeps it armed. So every read compares the head with the gated head, and a head that moved disarms the queued merge.
 //
 // The result is Queued while the pull request is open at the gated head: read again later. Last is true for the final read of the wait: a pull request that is still open
-// then is disarmed, and the result is Transient. A MERGED pull request at the gated head moves its children when the request says so, then goes to the ancestor and tree proofs.
+// then is disarmed, and the result is Transient. A MERGED pull request at the gated head goes to the ancestor and tree proofs.
 // A MERGED pull request at any other head is a refusal that says commits were merged that no review saw.
 func Poll(ctx context.Context, forge Forge, req Request, last bool) Result {
 	run := &attempt{ctx: ctx, forge: forge, req: req}
@@ -57,19 +57,14 @@ func (a *attempt) poll(last bool) *refusal {
 	return &refusal{stop: Refused, reason: Queued, lines: []string{fmt.Sprintf("#%d is queued at %s and not merged yet", a.req.PR, a.req.Gated)}}
 }
 
-// readPoll makes the typed read that the verdict rests on, and reads the branch name that moving the children needs.
+// readPoll makes the typed read that the verdict rests on.
 func (a *attempt) readPoll(last bool) *refusal {
 	facts, err := pins(a.ctx, a.forge, a.req.PR)
 	if err != nil {
 		return a.unread(err, last)
 	}
 
-	view, err := a.forge.PRView(a.ctx, a.req.PR, "headRefName")
-	if err != nil {
-		return a.unread(err, last)
-	}
-
-	a.view, a.facts = view, facts
+	a.facts = facts
 
 	return nil
 }
@@ -94,27 +89,7 @@ func (a *attempt) mergedQueued(head string) *refusal {
 		return stop
 	}
 
-	if stop := a.retargetMerged(); stop != nil {
-		return stop
-	}
-
 	return a.landed(a.merged())
-}
-
-// retargetMerged moves the children of a pull request that is merged onto the base. A request that does not retarget moves none.
-func (a *attempt) retargetMerged() *refusal {
-	if !a.req.Retarget {
-		return nil
-	}
-
-	kids, stop := a.children()
-	if stop != nil {
-		return stop
-	}
-
-	a.kids = kids
-
-	return a.retarget()
 }
 
 // disarmed turns off the queued merge on the forge, then returns the refusal. A refusal must not leave a merge armed that can land later.

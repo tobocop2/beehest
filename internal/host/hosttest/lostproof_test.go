@@ -1,6 +1,7 @@
 package hosttest_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -64,18 +65,34 @@ func lostSlurm(t *testing.T) (host.Host, hosttest.LostJob) {
 	}
 }
 
-// lostSkyPilot returns the SkyPilot adapter. It reads no proof yet (issue #401), so its link has no switch that changes the answer.
+// lostSkyPilot returns the SkyPilot adapter over a fake cluster that sky lists as up, and a job that it queued.
+// The link switch drops the ssh link to the head node: the proof then comes from the queue, so it is no proof until the link is back.
 func lostSkyPilot(t *testing.T) (host.Host, hosttest.LostJob) {
 	t.Helper()
 
+	f := slurmtest.New(hosttest.Working)
+	f.Up = true
+
+	sky := &proctest.Scripted{}
+	sky.Plan(fmt.Sprintf(`[{"name": %q, "status": "UP"}]`, slurmtest.Target), "status")
+	sky.Plan("", "exec")
+
 	cfg := model.HostConfig{Provider: skypilot.Name, IdleMinutes: 60, MaxRun: 2 * time.Hour}
 
-	h, err := skypilot.New("lane-host", cfg, &proctest.Scripted{}, &proctest.Scripted{}, func(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue {
+	h, err := skypilot.New(slurmtest.Target, cfg, sky, f.SSH(), func(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue {
 		return slurm.New(l, config, slot, slurm.WithLimit(config.MaxRun))
 	})
 	require.NoError(t, err)
 
-	return h, hosttest.LostJob{ID: "1-n", LinkDown: func() {}, LinkUp: func() {}}
+	id, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: hosttest.PassingCommand})
+	require.NoError(t, err)
+
+	return h, hosttest.LostJob{
+		ID:       id,
+		LinkDown: func() { f.Mu.Lock(); defer f.Mu.Unlock(); f.Drops = -1 },
+		LinkUp:   func() { f.Mu.Lock(); defer f.Mu.Unlock(); f.Drops = 0 },
+		Proof:    model.LostEnded,
+	}
 }
 
 func TestHostConformance_ALostJobGivesNoProofWhileTheLinkIsDownOnEveryAdapter(t *testing.T) {

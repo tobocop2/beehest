@@ -13,28 +13,21 @@ import (
 // The tests hold one link of a stack at a time, because the world fake answers for one pull request. They do not hold the three links of a stack
 // in one forge: what they prove is the poll of a merged link and the refusal of a link that was pushed to.
 
-// mergedParent runs the poll that finds a link merged at its gated head, and returns its world after the poll moved its child onto main.
-// The poll writes only the base of the direct child.
-func mergedParent(t *testing.T, child int, parentBranch string) *queuedWorld {
+// mergedParent runs the poll that finds a link merged at its gated head. The poll writes nothing: the forge moves the child.
+func mergedParent(t *testing.T) {
 	t.Helper()
 
 	parent := queued(t, "MERGED")
-	parent.children = kids(t, parentBranch, child)
-	req := queuing()
-	req.Retarget = true
-
-	result := parent.poll(req, false)
+	result := parent.poll(queuing(), false)
 
 	require.Equal(t, merge.Done, result.Stop, result.Lines)
-	require.Equal(t, []string{fmt.Sprintf("SetBase %d main", child)}, parent.writes)
-
-	return parent
+	require.Empty(t, parent.writes)
 }
 
 func TestStack_ForcePushOfALinkAfterItsParentMergedRefusesItAndQueuesNothing(t *testing.T) {
 	t.Parallel()
 
-	mergedParent(t, 7, "feat")
+	mergedParent(t)
 
 	pushed := queued(t, "OPEN")
 	pushed.set(t, map[string]any{"headRefOid": moved})
@@ -54,9 +47,7 @@ func TestStack_AReadThatFailsRefusesTheLinkAndQueuesNothing(t *testing.T) {
 
 			link := queued(t, "OPEN")
 			link.fails[read] = true
-			req := queuing()
-			req.Retarget = true
-			result := link.run(req)
+			result := link.run(queuing())
 
 			assert.Equal(t, merge.Refused, result.Stop)
 			assert.NotContains(t, link.writes, fmt.Sprintf("AutoMergePR %d %s", pr, sha), "a failed read never queues the merge")

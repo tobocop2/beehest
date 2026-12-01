@@ -26,6 +26,7 @@ func holders() map[forge.Ability]any {
 		forge.AbilityTrees:       struct{ forge.Trees }{},
 		forge.AbilityLogs:        struct{ forge.Logs }{},
 		forge.AbilityAlerts:      struct{ forge.AlertReads }{},
+		forge.AbilityReviews:     struct{ forge.Reviewer }{},
 	}
 }
 

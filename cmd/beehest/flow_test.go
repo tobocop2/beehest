@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store/local"
 )
 
@@ -179,4 +181,21 @@ func TestRegistry_TheAgentEntryHoldsTheUsageWindowsOfTheProfile(t *testing.T) {
 
 	require.Equal(t, []model.WindowSpec{{Name: "five_hour", DefaultMax: 90}, {Name: "seven_day", DefaultMax: 95}}, agents[claude.Name].Windows)
 	require.Empty(t, agents[opencode.Name].Windows, "OpenCode cannot report usage")
+}
+
+func TestDepsOn_TheEngineListsTheKeptFoldersOfAnItemFromTheStateFolder(t *testing.T) {
+	t.Parallel()
+
+	state := t.TempDir()
+	kept := filepath.Join(state, worktree.KeptFolder, "p", "bb-1", "1")
+	require.NoError(t, os.MkdirAll(kept, 0o700))
+
+	cfg := config.Config{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}}
+	deps := depsOn(cfg, flow.Options{StateDir: state}, logins{}, newAdapters(nil, nil, nil))
+	require.NotNil(t, deps.KeptTrees, "a build with a state folder lists the kept worktrees")
+
+	got, err := deps.KeptTrees.Kept(t.Context(), "p", "bb-1")
+
+	require.NoError(t, err)
+	require.Equal(t, []string{kept}, got)
 }

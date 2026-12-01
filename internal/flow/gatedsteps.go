@@ -35,5 +35,9 @@ func (s *script) recordGate(label string, outputs map[string]any) (starlark.Valu
 
 	s.keepGate(recorded)
 
-	return result(recorded)
+	// The digest of the gate key is for the status that a landing posts. The workflow sees no such field.
+	visible := maps.Clone(recorded)
+	delete(visible, gateKeyField)
+
+	return result(visible)
 }

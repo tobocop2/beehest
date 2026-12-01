@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge16.land16.gate8.host1.round7", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent16.tracker6.forge16.land16.gate7.host1.round7", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent17.tracker6.forge18.land16.gate8.host1.round9", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent17.tracker6.forge18.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
@@ -97,10 +97,10 @@ func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
 		"and a write with no read_back records the step <name>/begin before its program, and the host job of a command call is the step command:job, at core22")
 }
 
-func TestStepModules_TheAgentModuleIsAtVersionSixteen(t *testing.T) {
+func TestStepModules_TheAgentModuleIsAtVersionSeventeen(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent16", "the cost of a failed agent run comes from the record of the failed phase at agent16, and the cost event of agent15 is gone")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent17", "the result of an agent call holds the token counts at agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
 }
 
 func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
@@ -128,10 +128,16 @@ func TestStepModules_TheGateModuleIsAtVersionEight(t *testing.T) {
 		"and a gate with a program records the head and the tree of the worktree that it read, at gate8")
 }
 
-func TestStepModules_TheRoundModuleIsAtVersionSeven(t *testing.T) {
+func TestStepModules_TheRoundModuleIsAtVersionNine(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "round7", "the kind queue is retired at round6, and the kind scope is retired at round7: the library scope.star records pr_closing, earlier_reads and wait steps in its place")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "round9", "the kind queue is retired at round6, the kind scope is retired at round7, round8 adds the steps round_pass, next_pass and pass:end, and round9 records the slot of the next pass in the step next_pass:<name>#<n>.number")
+
+	for _, kind := range []string{roundPassKind, nextPassKind, passStepKind} {
+		module, found := moduleOfKind(kind)
+		assert.True(t, found, kind)
+		assert.Equal(t, moduleRound, module, kind)
+	}
 
 	module, found := moduleOfKind("scope")
 	assert.True(t, found)

@@ -428,3 +428,27 @@ func TestScheduler_AdviceNamesTheJobAndTheCancel(t *testing.T) {
 	assert.Contains(t, scheduler{}.LostAdvice(job), "Run it again only after the cancel")
 	assert.Contains(t, scheduler{}.StuckAdvice(job), "`scancel 7`")
 }
+
+func TestSubmit_ResourcesGoToSbatchAsSeparateArgumentsAndAnEmptyFieldSendsNone(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		asks Resources
+		want []string
+	}{
+		"all three":    {Resources{CPUs: 4, Memory: "8G", Scratch: "50G"}, []string{"--cpus-per-task=4", "--mem=8G", "--tmp=50G"}},
+		"memory only":  {Resources{Memory: "512M"}, []string{"--mem=512M"}},
+		"scratch only": {Resources{Scratch: "1T"}, []string{"--tmp=1T"}},
+		"cores only":   {Resources{CPUs: 2}, []string{"--cpus-per-task=2"}},
+		"none":         {Resources{}, nil},
+	} {
+		q, ssh := newScripted(t, WithResources(tc.asks))
+		ssh.Plan("77;cluster1\n", "sbatch")
+
+		_, err := q.Submit(context.Background(), model.JobSpec{Name: "gate", Command: "make check"})
+		require.NoError(t, err, name)
+
+		want := append([]string{"-o", "BatchMode=yes", "lane-host", "sbatch", "--parsable", "--job-name=gate"}, tc.want...)
+		assert.Equal(t, append(want, "'--wrap=make check'"), ssh.Calls[0], name)
+	}
+}

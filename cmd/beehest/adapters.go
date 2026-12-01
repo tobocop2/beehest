@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
@@ -357,7 +358,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.Host
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
-			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block())}},
+			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
 			build:        newSSHHost,
 			sentinels:    []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
 		},
@@ -448,7 +449,7 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 	var options []skypilot.Option
 
 	if project.Host.SetupCommand != "" {
-		url, err := cloneSource(project, forges)
+		url, err := worktree.CloneSource(project, forges)
 		if err != nil {
 			return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
 		}

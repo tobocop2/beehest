@@ -24,11 +24,13 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/review"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
@@ -48,8 +50,8 @@ const (
 
 func TestMain(m *testing.M) {
 	// The test binary acts as the upload-pack helper of the push, as beehest does in main.
-	std := helperIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr}
-	if code, helper := runUploadPack(context.Background(), os.Args, config.ProcessEnv(), machineTools(), std); helper {
+	std := gitreads.HelperIO{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	if code, helper := gitreads.RunUploadPack(context.Background(), os.Args, config.ProcessEnv(), gitreads.MachineTools(), std); helper {
 		os.Exit(code)
 	}
 
@@ -141,7 +143,7 @@ func (e2eFiles) IssueAuthor(context.Context, string, string) (model.Authored, er
 func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 
 // CheckCredentials refuses every project: the project of the scripts has no build host.
-func (e2eFiles) CheckCredentials(context.Context, string) error { return errNoNoneHost }
+func (e2eFiles) CheckCredentials(context.Context, string) error { return program.ErrNoNoneHost }
 
 // Comments gives an item no comments: the pipeline of the example reads the parent of its item.
 func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
@@ -199,6 +201,10 @@ func (e2eFiles) ClosingIssues(context.Context, string, string) ([]model.IssueRef
 }
 
 func (e2eFiles) Comment(context.Context, string, string, int, string, string) (int, error) {
+	return 0, nil
+}
+
+func (e2eFiles) Review(context.Context, string, string, int, flow.ReviewRequest) (int, error) {
 	return 0, nil
 }
 
@@ -375,7 +381,7 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 	}
 
 	if request.Host != "" {
-		runs := programs{hosts: func(string, string) (host.Host, error) { return hosted, nil }}
+		runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
 
 		return runs.Run(ctx, request)
 	}

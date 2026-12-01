@@ -53,7 +53,7 @@ FIX_ESCALATE_AFTER = 3
 STEPS_NEEDED = ["implement", "review", "fix"]
 STEPS_OPTIONAL = ["fix_late", "design"]
 
-def checked_steps(steps, design_prompt):
+def _checked_steps(steps, design_prompt):
     """Returns the steps with a runner in each entry. The library holds no model: a missing or blank model of a needed step is a refusal that names the step."""
     if type(steps) != "dict":
         fail("REFUSE: review_fix got steps %r, of type %s. Pass a dict from a step name to {\"model\": <model>, \"runner\": <runner>}." % (steps, type(steps)))
@@ -114,43 +114,43 @@ def void_names(check):
     names = [s["name"] for s in check.steps if s["status"] == "unknown"]
     return ", ".join(names) if names else "unknown"
 
-def verdict_of(loop, review):
+def _verdict_of(loop, review):
     """The verdict of a review. With follow_ups = "forbid", a review that leaves any finding open in its output `open` has the verdict changes, unless the agent wrote reject."""
     if loop.follow_ups == "forbid" and review.verdict != "reject" and review.open != "":
         return "changes"
     return review.verdict
 
-def labelled(loop, kind, cap):
+def _labelled(loop, kind, cap):
     """The label of the next agent call of a kind: the kind and the number of the call against the cap, for example fix 2/6."""
     loop.calls[kind] += 1
     return "%s %d/%d" % (kind, loop.calls[kind], cap)
 
-def ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = ""):
+def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = ""):
     """The result of the loop. head is the commit that the last step of the loop judged. gate is the last gate of a candidate, and it is None when the loop ended before the first one.
     asked is the note for the owner that a fix lane wrote, and it is empty when no lane asked.
     verdict is the verdict of the last full review, and it is empty when the loop ended before one.
     host_losses is the highest count that a gate of the loop read, and host_lost is true when HOST_LOSS_LIMIT stopped the reruns.
     lanes holds the result of each fix agent that ran, in order."""
-    verdict = verdict_of(loop, review) if review != None else ""
+    verdict = _verdict_of(loop, review) if review != None else ""
     return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
 
-def sent_back(findings, mechanism = "", gate = None, review = None, due = True):
+def _sent_back(findings, mechanism = "", gate = None, review = None, due = True):
     """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix."""
     return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review)
 
 def is_host_void(check):
     return is_void(check) and len(check.host_loss) > 0
 
-def note_losses(loop, check):
+def _note_losses(loop, check):
     """Keeps the highest host_losses that a gate of the loop read."""
     loop.host["losses"] = max(loop.host["losses"], check.host_losses)
 
-def check_gate(loop):
+def _check_gate(loop):
     """Runs the gate of the candidate on the base and reruns it while it is void. Returns the first result that is not void, or stops the item after the bound.
     A void gate with a host cause reruns as candidate-gate-host-<k> and takes no plain attempt. The loop returns it once its host_losses reach HOST_LOSS_LIMIT.
     The highest host_losses of every gate that ran goes to loop.host."""
     check = gate(name = "candidate-gate", base = loop.base)
-    note_losses(loop, check)
+    _note_losses(loop, check)
     hosts = 0
     attempt = 0
     for _ in range(HOST_LOSS_LIMIT + loop.void_reruns + loop.void_asks + 1):
@@ -163,7 +163,7 @@ def check_gate(loop):
 
             hosts += 1
             check = gate(name = "candidate-gate-host-%d" % hosts, base = loop.base)
-            note_losses(loop, check)
+            _note_losses(loop, check)
             continue
 
         attempt += 1
@@ -177,7 +177,7 @@ def check_gate(loop):
             )
 
         check = gate(name = "candidate-gate-void-%d" % attempt, base = loop.base)
-        note_losses(loop, check)
+        _note_losses(loop, check)
 
     # A gate that is still void after the reruns and the asks gave no verdict about the code. No fix agent reads its report.
     if is_void(check):
@@ -189,7 +189,7 @@ def check_gate(loop):
 RECORD = "\x1e"
 FIELD = "\x1f"
 
-def secret_findings(code):
+def _secret_findings(code):
     """The finding of the secret scan of the gate: none for a clean exit, one for another exit or for a log that holds no exit code."""
     if code == None:
         return ["the log of the gate job has no exit code of the secret scan, so the scan proves nothing"]
@@ -197,7 +197,7 @@ def secret_findings(code):
         return ["the secret scan of the head exited with code %d. Remove the secret from every commit of the branch" % code]
     return []
 
-def revert_findings(check):
+def _revert_findings(check):
     """The findings of the revert run of the gate, for a head with new tests: a test that passed or was skipped on the base code, or a run that proves nothing."""
     checks = check.checks
     if not checks["complete"] or checks["new"] == 0 or check.revert == "pass":
@@ -210,7 +210,7 @@ def revert_findings(check):
         findings.append("the revert run proves nothing: " + (checks.get("revert_problem") or "the log of the gate job has no end marker of the revert run"))
     return findings
 
-def gate_findings(check):
+def _gate_findings(check):
     """The findings that the checks of the gate job give: the new tests, the revert run and the secret scan. A cut log proves nothing."""
     checks = check.checks
     findings = []
@@ -223,23 +223,23 @@ def gate_findings(check):
     if checks["failed_count"] > len(checks["failed"]):
         findings.append("%d new tests failed a check in all, and the log names the first %d" % (checks["failed_count"], len(checks["failed"])))
 
-    return findings + revert_findings(check) + secret_findings(checks.get("secrets_rc"))
+    return findings + _revert_findings(check) + _secret_findings(checks.get("secrets_rc"))
 
-def git_step(name, run, ok = [0]):
+def _git_step(name, run, ok = [0]):
     """Runs git in the item folder in a command step. An exit code outside ok is an error of git and stops the item, never a finding."""
     done = command(run = ["git"] + run, name = name)
     if done.rc not in ok:
         fail("REFUSE: before_review could not run git %s (exit %d): %s" % (" ".join(run), done.rc, done.stderr.strip()))
     return done
 
-def changed_outside(allow, base, head, name):
+def _changed_outside(allow, base, head, name):
     """The paths that the head changed since the merge base and that no glob of allow covers, sorted. git lists the paths and the builtin paths_outside matches them, so allow has the dialect of the allow_paths of an agent."""
-    done = git_step(name, ["diff", "--name-only", "--no-renames", "-z", base + "..." + head])
+    done = _git_step(name, ["diff", "--name-only", "--no-renames", "-z", base + "..." + head])
     return paths_outside(allow = allow, paths = [path for path in done.stdout.split("\x00") if path])
 
-def closing_findings(base, head, name):
+def _closing_findings(base, head, name):
     """One finding for each commit between base and head whose message has a closing keyword. closing_references reads the grammar of the merge guard."""
-    done = git_step(name, ["log", "--format=" + RECORD + "%H" + FIELD + "%B", base + ".." + head])
+    done = _git_step(name, ["log", "--format=" + RECORD + "%H" + FIELD + "%B", base + ".." + head])
     findings = []
     for record in done.stdout.split(RECORD)[1:]:
         sha, _, message = record.partition(FIELD)
@@ -248,7 +248,7 @@ def closing_findings(base, head, name):
             findings.append("the commit %s (%s) closes %s with a closing keyword. Only the integration pull request may close an issue" % (sha[:7], message.strip().split("\n")[0], ", ".join(refs)))
     return findings
 
-def checked_allow(allow):
+def _checked_allow(allow):
     """Stops the item when allow is a list that the allow_paths of an agent refuses. None is no scope."""
     if allow != None:
         paths_outside(allow = allow, paths = [])
@@ -264,25 +264,25 @@ def before_review(check, base, allow = None, name = "before-review"):
     if project.source == "" and project.forge == "":
         fail("REFUSE: before_review needs a repository, and this project has no repository. Set `source` or `forge` in the project file, or remove the before_review call.")
 
-    checked_allow(allow)
+    _checked_allow(allow)
 
     head = check.head
-    findings = gate_findings(check)
+    findings = _gate_findings(check)
 
-    descends = git_step(name + "-ancestor", ["merge-base", "--is-ancestor", base, head], ok = [0, 1])
+    descends = _git_step(name + "-ancestor", ["merge-base", "--is-ancestor", base, head], ok = [0, 1])
     if descends.rc == 1:
         return struct(ok = False, findings = findings + ["the head %s is not a descendant of the base %s. Rebase the work on the base" % (head, base)], unrepairable = [])
 
     if allow != None:
-        outside = changed_outside(allow, base, head, name + "-paths")
+        outside = _changed_outside(allow, base, head, name + "-paths")
         if outside:
             findings.append("the head changed %d path(s) outside allow [%s]: %s" % (len(outside), ", ".join(allow), ", ".join(outside)))
 
-    closing = closing_findings(base, head, name + "-keywords")
+    closing = _closing_findings(base, head, name + "-keywords")
 
     return struct(ok = len(findings) + len(closing) == 0, findings = findings + closing, unrepairable = closing)
 
-def check_before_review(loop, check):
+def _check_before_review(loop, check):
     """Runs the checks before review on the head that the gate passed. Returns an empty text when the head is clean, or the findings as text.
     A finding that no new commit repairs stops the item at once: no fix round is spent on it."""
     judged = before_review(check, base = "origin/" + loop.base, allow = loop.allow, name = "candidate-before-review")
@@ -294,17 +294,17 @@ def check_before_review(loop, check):
 
     return "The checks before review refused the head:\n" + "\n".join(["- " + finding for finding in judged.findings])
 
-def with_violations(findings, *violations):
+def _with_violations(findings, *violations):
     """Puts the lines of the violations before the findings, latest first."""
     for lines in violations:
         if lines != "":
             findings = lines + "\n\n" + findings
     return findings
 
-def review_args(loop, head, violations, scope, outputs, since):
+def _review_args(loop, head, violations, scope, outputs, since):
     """The arguments of a fresh read-only review of the head, other than its name. scope tells the review what it judges, and since...head is the diff range of that scope."""
     return dict(
-        label = labelled(loop, "review", loop.review_cap),
+        label = _labelled(loop, "review", loop.review_cap),
         prompt = loop.review_prompt,
         model = loop.steps["review"]["model"],
         runner = loop.steps["review"]["runner"],
@@ -315,7 +315,7 @@ def review_args(loop, head, violations, scope, outputs, since):
         output_tries = 2,
         edits = False,
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head},
-        data = data_of(loop, False),
+        data = _data_of(loop, False),
     )
 
 # The outputs that the ledger adds to a review and to a fix, and the keys of a finding in the output findings.
@@ -323,21 +323,21 @@ LEDGER_REVIEW_OUTPUT = "findings"
 LEDGER_FIX_OUTPUTS = ["resolved", "wontfix"]
 FINDING_KEYS = ["id", "severity", "path", "text"]
 
-def ledger_list(text, name):
+def _ledger_list(text, name):
     """Decodes the JSON list that an output of the ledger holds. Anything else stops the item."""
     decoded = json.decode(text, default = None)
     if type(decoded) != "list":
         fail("REFUSE: the output %s is %r, and it is not a JSON list. Write the list as JSON text, and [] for none." % (name, text))
     return decoded
 
-def ledger_entry(loop, id, source):
+def _ledger_entry(loop, id, source):
     """The entry of the ledger with the id. An id that the ledger does not hold stops the item."""
     for entry in loop.book["entries"]:
         if entry["id"] == id:
             return entry
     fail("REFUSE: %s names the id %s, which the ledger does not hold. Use an id from the data file, and leave id empty for a new finding." % (source, id))
 
-def ledger_finding(finding):
+def _ledger_finding(finding):
     """Stops the item when a finding of the output findings is not an object with the text keys id, severity, path and text."""
     if type(finding) != "dict":
         fail("REFUSE: the output findings holds %r, and a finding is an object with the keys %s." % (finding, ", ".join(FINDING_KEYS)))
@@ -346,13 +346,13 @@ def ledger_finding(finding):
             fail("REFUSE: a finding in the output findings has no text for the key %s: %r." % (key, finding))
     return finding
 
-def absorb_review(loop, review):
+def _absorb_review(loop, review):
     """Records a review in the ledger. A listed id goes to open with its new path and text, an empty id gets the next id, and an open entry that the review omits goes to fixed.
     A wontfix entry that the review omits stays wontfix, and the call number of the review is raised_in and last_raised."""
     book = loop.book
     call = loop.calls["review"]
     seen = []
-    for finding in [ledger_finding(f) for f in ledger_list(review.findings, LEDGER_REVIEW_OUTPUT)]:
+    for finding in [_ledger_finding(f) for f in _ledger_list(review.findings, LEDGER_REVIEW_OUTPUT)]:
         id = finding["id"]
         if id == "":
             book["count"] += 1
@@ -361,7 +361,7 @@ def absorb_review(loop, review):
         elif id in seen:
             fail("REFUSE: the review raised the id %s twice. Raise each finding once." % id)
 
-        entry = ledger_entry(loop, id, "the review")
+        entry = _ledger_entry(loop, id, "the review")
         entry.update(path = finding["path"], severity = finding["severity"], text = finding["text"], state = "open", last_raised = call)
         seen.append(id)
 
@@ -369,89 +369,89 @@ def absorb_review(loop, review):
         if entry["id"] not in seen and entry["state"] == "open":
             entry["state"] = "fixed"
 
-def absorb_fix(loop, fix):
+def _absorb_fix(loop, fix):
     """Checks the outputs resolved and wontfix of a fix against the ledger. A wontfix gives the entry its state and reason. A resolved id is a claim, and the next review decides."""
-    for id in ledger_list(fix.resolved, "resolved"):
-        ledger_entry(loop, id, "the output resolved")
+    for id in _ledger_list(fix.resolved, "resolved"):
+        _ledger_entry(loop, id, "the output resolved")
 
-    for item in ledger_list(fix.wontfix, "wontfix"):
+    for item in _ledger_list(fix.wontfix, "wontfix"):
         if type(item) != "dict" or type(item.get("id")) != "string" or type(item.get("reason")) != "string":
             fail("REFUSE: the output wontfix holds %r, and an entry is an object with the text keys id and reason." % (item,))
-        entry = ledger_entry(loop, item["id"], "the output wontfix")
+        entry = _ledger_entry(loop, item["id"], "the output wontfix")
         if item["reason"].strip() == "":
             fail("REFUSE: the output wontfix gives no reason for the id %s. Write why the finding stays." % item["id"])
         entry.update(state = "wontfix", reason = item["reason"])
 
-def data_of(loop, open_only):
+def _data_of(loop, open_only):
     """The data keyword of a review or a fix. It is the data of the caller plus the key ledger: every entry for a review, the open entries for a fix."""
     return dict(loop.data or {}, ledger = [entry for entry in loop.book["entries"] if not open_only or entry["state"] == "open"])
 
-def mechanism_of(loop, review):
+def _mechanism_of(loop, review):
     """The file that the findings of the review are about: the text before the first colon. Without a design round it is empty."""
     return review.mechanism.split(":")[0].strip() if loop.design_prompt != "" else ""
 
-def check_review(loop, check, inner, outer):
+def _check_review(loop, check, inner, outer):
     """Runs the full review of the candidate that passed every other check. Returns the end of the loop, or the findings for the next fix."""
     lane = inner.lane
     if stopped_before(loop.item, "before-review-%d" % outer, check.head, loop.guard) != None:
-        return struct(end = ended(loop, check.head, stopped = True, gate = check))
+        return struct(end = _ended(loop, check.head, stopped = True, gate = check))
 
-    review = agent(name = "candidate-review", **review_args(loop, check.head, lane.violations, "the whole pull request", loop.review_outputs, "origin/" + loop.base))
+    review = agent(name = "candidate-review", **_review_args(loop, check.head, lane.violations, "the whole pull request", loop.review_outputs, "origin/" + loop.base))
     capped(review, "review", loop.item)
-    absorb_review(loop, review)
+    _absorb_review(loop, review)
 
     # A reject ends the loop with no fix round. The caller holds the item with the text of the review as the reason.
     if review.verdict == "reject":
-        return struct(end = ended(loop, check.head, rejected = True, gate = check, review = review))
+        return struct(end = _ended(loop, check.head, rejected = True, gate = check, review = review))
 
     # The hook sees every full review at once, so a bad round ends the loop before the next fix lane starts.
     held = loop.review_check(review) if loop.review_check != None else ""
     if held != "":
-        return struct(end = ended(loop, check.head, held = held, gate = check, review = review))
+        return struct(end = _ended(loop, check.head, held = held, gate = check, review = review))
 
     # A read-only step that changed the folder is a violation of this round, the last scoped review included: the approve of that review is not clean.
-    if verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "" and inner.breach == "":
-        return struct(end = ended(loop, check.head, gate = check, review = review))
+    if _verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "" and inner.breach == "":
+        return struct(end = _ended(loop, check.head, gate = check, review = review))
 
-    return sent_back(with_violations(review.text, inner.breach, review.violations, lane.violations), mechanism_of(loop, review), check, review)
+    return _sent_back(_with_violations(review.text, inner.breach, review.violations, lane.violations), _mechanism_of(loop, review), check, review)
 
-def check_candidate(loop, inner, outer):
+def _check_candidate(loop, inner, outer):
     """Runs the full checks of the candidate once, in order: the gate on the base, the checks before review, the check of the lane, each check of the caller, then the full review.
     The first entry with findings sends the candidate back, and the entries after it do not run. Findings that the last scoped review left open go with them."""
-    check = check_gate(loop)
+    check = _check_gate(loop)
 
     # A host report is no finding of the code: a fix agent never reads it. The item stops, and the caller decides what the loss costs.
     if is_host_void(check):
         loop.host["lost"] = True
-        return struct(end = ended(loop, check.head, gate = check))
+        return struct(end = _ended(loop, check.head, gate = check))
 
     if not check.passed:
-        return sent_back(with_violations(check.report, inner.open), gate = check)
+        return _sent_back(_with_violations(check.report, inner.open), gate = check)
 
-    findings = check_before_review(loop, check)
+    findings = _check_before_review(loop, check)
     if findings != "":
-        return sent_back(with_violations(findings, inner.open), gate = check)
+        return _sent_back(_with_violations(findings, inner.open), gate = check)
 
     if loop.lane_check != None:
         findings = loop.lane_check(inner.lane)
         if findings != "":
-            return sent_back(with_violations(findings, inner.open), gate = check)
+            return _sent_back(_with_violations(findings, inner.open), gate = check)
 
     for entry in loop.checks:
         findings = entry(check)
         if findings != "":
-            return sent_back(with_violations(findings, inner.open), gate = check)
+            return _sent_back(_with_violations(findings, inner.open), gate = check)
 
-    return check_review(loop, check, inner, outer)
+    return _check_review(loop, check, inner, outer)
 
-def design_round(loop, pending, fixes, decided, outer, lane):
+def _design_round(loop, pending, fixes, decided, outer, lane):
     """Runs the design step when the mechanism of the findings had design_after fixes. Returns the end of the loop for a replace or a delete, or the findings for the fix."""
     mechanism = pending.mechanism
     if mechanism == "" or fixes.get(mechanism, 0) < loop.design_after or mechanism in decided:
         return pending
 
     if stopped_before(loop.item, "before-design-%d" % outer, lane.head_sha, loop.guard) != None:
-        return struct(end = ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
+        return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
 
     design = agent(
         name = "design",
@@ -475,19 +475,19 @@ def design_round(loop, pending, fixes, decided, outer, lane):
         fail("REFUSE: the design step wrote the decision %r. Use one of: %s. %s" % (design.decision, ", ".join(DECISIONS), restart_steps(loop.item)))
 
     if design.decision != "keep":
-        return struct(end = ended(loop, lane.head_sha, gate = pending.gate, review = pending.review, design =struct(mechanism = mechanism, decision = design.decision, reason = design.reason)))
+        return struct(end = _ended(loop, lane.head_sha, gate = pending.gate, review = pending.review, design =struct(mechanism = mechanism, decision = design.decision, reason = design.reason)))
 
     decided[mechanism] = True
-    return sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
+    return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
 
-def scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
+def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane."""
-    pending = design_round(loop, pending, fixes, decided, outer, lane)
+    pending = _design_round(loop, pending, fixes, decided, outer, lane)
     if pending.end != None:
         return pending
 
     if stopped_before(loop.item, "before-fix-%d" % outer, lane.head_sha, loop.guard) != None:
-        return struct(end = ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
+        return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
 
     # The fixes after candidate k are fix round k, and the fixes inside candidate 1 are round 1. The rounds up to escalate_after run on the step fix, and they resume the session of the implementer
     # when both steps name the same runner: a session belongs to one login. Later rounds start a fresh agent on the step fix_late, or on fix when the project names no fix_late.
@@ -496,7 +496,7 @@ def scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     chosen = loop.steps["fix"] if early else loop.steps.get("fix_late", loop.steps["fix"])
     fix = agent(
         name = "fix-scoped-%d" % inner,
-        label = labelled(loop, "fix", loop.fix_cap),
+        label = _labelled(loop, "fix", loop.fix_cap),
         prompt = loop.fix_prompt,
         model = chosen["model"],
         runner = chosen["runner"],
@@ -505,7 +505,7 @@ def scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         protect_paths = loop.protect,
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
-        data = data_of(loop, True),
+        data = _data_of(loop, True),
         **loop.scope
     )
     capped(fix, "fix", loop.item)
@@ -515,9 +515,9 @@ def scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     # A fix that wrote a note for the owner ends the loop. The caller holds the item with the note, and no agent starts after it.
     asked = loop.lane_asks(fix) if loop.lane_asks != None else ""
     if asked != "":
-        return struct(end = ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
+        return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
 
-    absorb_fix(loop, fix)
+    _absorb_fix(loop, fix)
 
     # The engine pushes the head of the fix. The lease is the head of the lane before it, which the caller or the last fix pushed.
     if loop.push_branch != "":
@@ -528,7 +528,7 @@ def scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
 
     return struct(end = None, lane = fix)
 
-def fix_until_candidate(loop, pending, fixes, decided, outer, lane):
+def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
     """The scoped loop: a fix of the open findings, then a scoped review of the head, up to MAX_INNER times. It runs no gate.
     Returns the end of the loop, or the lane whose head is the candidate. open holds the findings that the last scoped review left, and breach its read-only violations."""
     for inner in range(1, MAX_INNER + 1):
@@ -536,27 +536,27 @@ def fix_until_candidate(loop, pending, fixes, decided, outer, lane):
         first = not pending.due
         before = lane.head_sha
         if pending.due:
-            fixed = scoped_fix(loop, pending, fixes, decided, outer, inner, lane)
+            fixed = _scoped_fix(loop, pending, fixes, decided, outer, inner, lane)
             if fixed.end != None:
                 return fixed
             lane = fixed.lane
 
         if stopped_before(loop.item, "before-scoped-review-%d" % outer, lane.head_sha, loop.guard) != None:
-            return struct(end = ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
+            return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
 
         name = FIRST_REVIEW if first else "scoped-review-%d" % inner
         scope = "the diff of the implementer" if first else "the diff of the last fix"
         since = "origin/" + loop.base if first else before
-        review = agent(name = name, **review_args(loop, lane.head_sha, lane.violations, scope, [], since))
+        review = agent(name = name, **_review_args(loop, lane.head_sha, lane.violations, scope, [], since))
         capped(review, "review", loop.item)
-        absorb_review(loop, review)
+        _absorb_review(loop, review)
         if review.verdict == "reject":
-            return struct(end = ended(loop, lane.head_sha, rejected = True, gate = pending.gate, review = review))
+            return struct(end = _ended(loop, lane.head_sha, rejected = True, gate = pending.gate, review = review))
 
-        if verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "":
+        if _verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "":
             return struct(end = None, lane = lane, open = "", breach = "")
 
-        pending = sent_back(with_violations(review.text, review.violations, lane.violations), mechanism_of(loop, review), pending.gate, review)
+        pending = _sent_back(_with_violations(review.text, review.violations, lane.violations), _mechanism_of(loop, review), pending.gate, review)
 
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
@@ -599,7 +599,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         if name in LEDGER_FIX_OUTPUTS:
             fail("REFUSE: fix_outputs lists the output %s, which the ledger writes. Remove it from fix_outputs." % name)
 
-    checked_allow(allow)
+    _checked_allow(allow)
     kept_history(impl, "implement", item)
 
     loop = struct(
@@ -614,7 +614,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         scope = {"allow_paths": allow} if allow != None else {},
         allow = allow,
         design_prompt = design_prompt,
-        steps = checked_steps(steps, design_prompt),
+        steps = _checked_steps(steps, design_prompt),
         design_after = design_after,
         void_reruns = void_reruns,
         void_asks = void_asks,
@@ -637,18 +637,18 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         fix_cap = rounds * MAX_INNER,
     )
     lane = impl
-    pending = sent_back(impl.violations, due = impl.violations != "")
+    pending = _sent_back(impl.violations, due = impl.violations != "")
     fixes = {}
     decided = {}
 
     for outer in range(1, rounds + 1):
-        inner = fix_until_candidate(loop, pending, fixes, decided, outer, lane)
+        inner = _fix_until_candidate(loop, pending, fixes, decided, outer, lane)
         if inner.end != None:
             return inner.end
 
         lane = inner.lane
-        pending = check_candidate(loop, inner, outer)
+        pending = _check_candidate(loop, inner, outer)
         if pending.end != None:
             return pending.end
 
-    return ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review)
+    return _ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review)

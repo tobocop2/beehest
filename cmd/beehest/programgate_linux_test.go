@@ -14,11 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
 // realProgramGates returns a program gate runner that uses the real Landlock enforcer and the real home folder, with the domains as the gate_network list.
-func realProgramGates(t *testing.T, folder string, domains ...string) programs {
+func realProgramGates(t *testing.T, folder string, domains ...string) engineCommands {
 	t.Helper()
 
 	if err := landlock.New().Check(); err != nil {
@@ -30,12 +31,12 @@ func realProgramGates(t *testing.T, folder string, domains ...string) programs {
 	}
 
 	box := sandboxFor(t, landlock.New(), nil)
-	box.home = os.UserHomeDir
-	project := box.projects["p"]
+	box.Home = os.UserHomeDir
+	project := box.Projects["p"]
 	project.GateNetwork, project.GateAllowWrite = domains, []string{"cache"}
-	box.projects["p"] = project
+	box.Projects["p"] = project
 
-	return programs{trees: treeAt(folder), sandbox: box}
+	return commandsOver(program.Programs{Trees: treeAt(folder)}, box)
 }
 
 // secretInHome writes a file with a marker under the real home folder and removes it at the end.
@@ -68,7 +69,7 @@ func pong(t *testing.T) (listed, unlisted string) {
 	return server.URL, "http://localhost:" + port
 }
 
-func gateLine(t *testing.T, runs programs, line string) (string, int) {
+func gateLine(t *testing.T, runs engineCommands, line string) (string, int) {
 	t.Helper()
 
 	got, err := runs.Run(t.Context(), flow.CommandRequest{

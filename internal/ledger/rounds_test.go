@@ -168,6 +168,40 @@ func TestRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing
 
 	_, err = held.RunningItems(ctx, testBase, 1)
 	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
+
+	_, err = held.IntegrationPR(ctx, testBase, 1)
+	require.ErrorContains(t, err, "read the integration pull request of round 1 of base "+testBase+" in the ledger")
+
+	require.ErrorContains(t, held.SetIntegrationPR(ctx, testBase, 1, 7), "record the integration pull request of round 1 of base "+testBase+" in the ledger")
+}
+
+func TestIntegrationPR_ARoundStartsWithNoneAndKeepsTheNumberItRecordsApartFromTheNextRound(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	first, err := held.BeginRound(ctx, testBase, "v1", "core1")
+	require.NoError(t, err)
+
+	pr, err := held.IntegrationPR(ctx, testBase, first)
+	require.NoError(t, err)
+	assert.Zero(t, pr, "a new round has no integration pull request")
+
+	require.NoError(t, held.SetIntegrationPR(ctx, testBase, first, 41))
+	_, err = held.CloseRound(ctx, testBase)
+	require.NoError(t, err)
+
+	second, err := held.BeginRound(ctx, testBase, "v1", "core1")
+	require.NoError(t, err)
+
+	pr, err = held.IntegrationPR(ctx, testBase, first)
+	require.NoError(t, err)
+	assert.Equal(t, 41, pr, "the closed round keeps its pull request")
+
+	pr, err = held.IntegrationPR(ctx, testBase, second)
+	require.NoError(t, err)
+	assert.Zero(t, pr, "the next round starts with none")
 }
 
 func TestBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow(t *testing.T) {

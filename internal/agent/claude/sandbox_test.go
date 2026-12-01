@@ -69,7 +69,7 @@ func TestSandbox_TheShellReadsTheGitVariablesOfTheEngineFromAnEnvFile(t *testing
 
 	// A POSIX shell that sources the file holds each git variable of the engine with its value unchanged.
 	shell := exec.CommandContext(t.Context(), "sh", "-c", `. "$1" && env`, "sh", envFile) //nolint:gosec // a test sources its own temporary file
-	shell.Env = []string{"PATH=/usr/bin:/bin"}
+	shell.Env = []string{"PATH=/usr/bin:/bin", "TMPDIR=" + t.TempDir()}
 	out, err := shell.Output()
 	require.NoError(t, err)
 

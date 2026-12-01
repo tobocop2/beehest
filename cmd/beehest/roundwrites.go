@@ -67,7 +67,7 @@ func (r roundWrites) Cut(ctx context.Context, project string, req roundcut.Reque
 
 // Integrate finds or opens the integration pull request and writes its body.
 func (r roundWrites) Integrate(ctx context.Context, project string, req roundintegration.Request) (roundintegration.Result, error) {
-	built, err := optionalSide[roundintegration.Forge](ctx, r.pulls, project, forge.AbilityOpener)
+	built, err := optionalSide[roundintegration.Forge](ctx, r.pulls, project, forge.AbilityOpener, forge.AbilitySyncer)
 	if err != nil {
 		return roundintegration.Result{}, err
 	}

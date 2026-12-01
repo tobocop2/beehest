@@ -10,8 +10,11 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // repositoryProject returns the project p with a source, so the engine keeps a clone of it and pins its git calls to the records of the clones.
@@ -34,20 +37,6 @@ func ownerGlobal(t *testing.T, text string) {
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 }
 
-func TestProjectGit_AProjectWithARepositoryRefusesAFolderNoCloneKnowsAndAPlainProjectRunsThere(t *testing.T) {
-	t.Parallel()
-
-	dir := repoWithCommit(t)
-	found := gitexec.NewRepositories(t.TempDir())
-
-	pinned := gitOf(repositoryProject(), "p", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
-	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone or its worktree")
-
-	plain := gitOf(plainProject(), "p", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
-	require.Zero(t, plain.ExitCode, plain.Stderr)
-	assert.NotEmpty(t, plain.Stdout)
-}
-
 func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKnows(t *testing.T) {
 	t.Parallel()
 
@@ -55,11 +44,11 @@ func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKno
 	found := gitexec.NewRepositories(t.TempDir())
 
 	for name, projects := range map[string]map[string]config.Project{"no config": nil, "another project": plainProject()} {
-		got := gitOf(projects, "ghost", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
+		got := worktree.GitOf(repositoryOf(projects), "ghost", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 		require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "%s: a project the config does not hold counts as one with a repository", name)
 	}
 
-	got := localRunner(plainProject(), found)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
+	got := program.LocalRunner(repositoryOf(plainProject()), found)("ghost", "git", dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, got.SetupErr, gitexec.ErrUnknownRepository, "the project gate head read of a project the config does not hold is pinned")
 }
 
@@ -68,7 +57,7 @@ func TestSandboxPlan_AStepOfAProjectThatTheConfigDoesNotHoldDoesNotStartInAFolde
 
 	r := newFolderRig(t)
 	r.f.agents.projects = nil
-	r.f.agents.identity = gitIdentity
+	r.f.agents.identity = worktree.GitIdentity
 
 	req := request()
 	req.Sandbox = &model.Sandbox{}
@@ -85,9 +74,9 @@ func TestGateSandbox_AGateOfAProjectThatTheConfigDoesNotHoldDoesNotStartInAFolde
 
 	fake := &fakeEnforcer{}
 
-	out, code := sandboxFor(t, fake, nil).run(t.Context(), "ghost", repoWithCommit(t), []string{"true"}, nil, 0)
+	out, code := sandboxFor(t, fake, nil).Run(t.Context(), "ghost", repoWithCommit(t), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code, out)
+	assert.Equal(t, gaterun.SandboxFailed, code, out)
 	assert.Nil(t, fake.argv, "the gate ran no code: a project the config does not hold counts as one with a repository")
 }
 
@@ -97,27 +86,11 @@ func TestProjectGit_TheCopyOfAPlainGitFolderNamesItsRecordAndTheCommonFolder(t *
 	fake := &fakeEnforcer{}
 	dir := repoWithCommit(t)
 
-	_, code := sandboxFor(t, fake, nil).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	_, code := sandboxFor(t, fake, nil).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Contains(t, fake.plan.Read, filepath.Join(dir, ".git"), "the gate in the copy reads the objects of the folder, as git reads them")
 	assert.NoDirExists(t, filepath.Join(dir, ".git", "worktrees", "work"), "the record of the copy goes when the gate ends")
-}
-
-func TestProjectGit_ACopyRecordThatGitCannotReadIsAnError(t *testing.T) {
-	t.Parallel()
-
-	_, err := gitOf(plainProject(), "p", gitexec.NewRepositories(t.TempDir())).copyRecord(t.Context(), t.TempDir())
-
-	require.ErrorContains(t, err, "git rev-parse in")
-}
-
-func TestProjectGit_ACopyRecordOfOneLineIsAnError(t *testing.T) { //nolint:paralleltest // t.Setenv puts the fake git on the path
-	putGitOnPath(t, "#!/bin/sh\necho /one/line\n")
-
-	_, err := gitOf(plainProject(), "p", gitexec.NewRepositories(t.TempDir())).copyRecord(t.Context(), t.TempDir())
-
-	require.ErrorContains(t, err, "not a git dir and a common dir")
 }
 
 func TestSandboxPlan_AStepOfAPlainProjectCarriesTheOwnerGlobalIdentity(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
@@ -125,7 +98,7 @@ func TestSandboxPlan_AStepOfAPlainProjectCarriesTheOwnerGlobalIdentity(t *testin
 
 	r := newSandboxRig(t)
 	r.f.agents.projects = plainProject()
-	r.f.agents.identity = gitIdentity
+	r.f.agents.identity = worktree.GitIdentity
 
 	req := request()
 	req.Sandbox = &model.Sandbox{}
@@ -159,13 +132,13 @@ func TestGateSandbox_AGateOfAPlainProjectRefusesAWritePathInTheGlobalHooksFolder
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	project := box.projects["p"]
+	project := box.Projects["p"]
 	project.GateAllowWrite = []string{hooks}
-	box.projects["p"] = project
+	box.Projects["p"] = project
 
-	out, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Nil(t, fake.argv, "the gate ran no code")
 }
@@ -174,7 +147,7 @@ func TestProjectGate_TheGateOfAPlainProjectReadsTheHeadOfItsGitFolder(t *testing
 	t.Parallel()
 
 	dir := repoWithCommit(t)
-	gate := projectGate{programs: newPrograms(config.Config{Projects: plainProject()}, nil, cloneLock{repos: filepath.Join(t.TempDir(), "repos")}, localDisk{}, adapters{}, nil)}
+	gate := projectGate{programs: program.New(config.Config{Projects: plainProject()}, program.Wiring{Repos: filepath.Join(t.TempDir(), "repos"), Repository: repositoryOf(plainProject())})}
 
 	state, err := gate.treeOf("p")(t.Context(), dir)
 

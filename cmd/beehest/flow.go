@@ -12,20 +12,21 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/fstree"
-	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
 var (
-	errUnknownProject = errors.New("the config has no project of this name")
+	errUnknownProject = program.ErrUnknownProject
 	errUnknownRunner  = errors.New("the config has no runner of this name")
-	errNoNoneHost     = errors.New(`the project declares no build host with credentials = "none"`)
 )
 
 // logins picks the runner of an agent step that names none, from the pool.
@@ -199,24 +200,39 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 	return flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table))
 }
 
+// commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
+func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gaterun.Sandbox, program.Programs) {
+	box := newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+
+	return box, program.New(cfg, wiringOf(cfg, trees, box, table))
+}
+
+// trackerReaderOf builds the reader of the item reads. Its refusals offer the trackers of the table that can read and the trackers that have a parent link.
+func trackerReaderOf(cfg config.Config, table adapters) trackerReader {
+	registered := table.registry()
+
+	return trackerReader{projects: cfg.Projects, tracker: table.tracker, withReaders: registered.TrackersWithReaders(), withParents: registered.TrackersWithParents()}
+}
+
 // depsOn builds the deps of the engine over a pool pick and a table of adapters.
 func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) flow.Deps {
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
-	commands := newPrograms(cfg, trees, cloneLock{repos: trees.repos}, trees.disk, table, folders)
+	box, commands := commandsOf(cfg, trees, folders, table)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, forge: table.forge, tip: trees.BaseTip, fetch: trees.FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: trees, KeptTrees: trees, Beats: life, Others: life,
-		Commands: commands, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
-		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
-		Batch: batchHost{pulls: life.pulls, programs: commands, base: trees},
-		Hosts: hostStop{programs: commands, credentials: noneHostsOf(cfg, table)},
+		Agents: newAgents(cfg, opts, trees, table, folders), Gate: gateWithState{projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])}, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
+		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
+		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
+		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
+		Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
 		Kept:  table.hostErrors(),
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
+		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}
@@ -288,7 +304,7 @@ func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.Rele
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: trees, Place: trees, Repository: repositoryOf(cfg.Projects), Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.
@@ -301,7 +317,7 @@ func newLife(cfg config.Config, table adapters, trees worktrees) itemLife {
 
 	return itemLife{
 		leases: leases{projects: cfg.Projects, rows: table.leases, owner: ownerToken},
-		pulls:  pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, copier: newHeadCopy(), writers: table.writers},
+		pulls:  pushing(pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, runners: runners, trees: trees, writers: table.writers}),
 	}
 }
 
@@ -320,84 +336,19 @@ func newWorktrees(projects map[string]config.Project, opts flow.Options, forges 
 	}
 }
 
+// engineTrees is the trees contract of the engine: the worktrees of the items, the lanes that add them, and git in the clones that hold them.
+type engineTrees struct {
+	worktrees
+	worktree.Lanes
+	worktree.Clones
+}
+
+// treesOf returns the trees contract of the engine over w.
+func treesOf(w worktrees) engineTrees {
+	return engineTrees{worktrees: w, Lanes: lanesOf(w), Clones: clonesOf(w)}
+}
+
 // reposFolder returns the folder of the clones of the projects in the state folder.
 func reposFolder(stateDir string) string {
 	return filepath.Join(stateDir, "repos")
-}
-
-// noPromptEnv is the git setting that fails a call that would ask for a password.
-const noPromptEnv = "GIT_TERMINAL_PROMPT=0"
-
-// localRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,
-// with the git of the project (see gitOf), and it is local (see gitexec).
-func localRunner(projects map[string]config.Project, found gitexec.Repositories) func(project, binary, dir string, timeout time.Duration) proc.Runner {
-	return func(project, binary, dir string, timeout time.Duration) proc.Runner {
-		if gitexec.IsGit(binary) {
-			return gitOf(projects, project, found).Runner(dir, timeout)
-		}
-
-		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}
-	}
-}
-
-// newPrograms runs command steps in the worktree of the item, or on the host of the project.
-// The sandbox of a gate holds the lock of the clone, clones, while it adds or removes the worktree of its copy. disk is the floor that a program on this machine meets before it starts.
-func newPrograms(cfg config.Config, trees programTrees, clones cloneLock, disk localDisk, table adapters, folders *fstree.Folders) programs {
-	return programs{
-		trees:    trees,
-		disk:     disk,
-		sandbox:  newGateSandbox(cfg.Projects, clones, folders),
-		local:    localRunner(cfg.Projects, gitexec.NewRepositories(clones.repos)),
-		exec:     func(spec proc.ExecRunner) proc.Runner { return spec },
-		hosts:    func(project, cluster string) (host.Host, error) { return buildHostOf(cfg, table, project, cluster) },
-		declared: func(project, cluster string) (string, error) { return declaredHostOf(cfg, project, cluster) },
-	}
-}
-
-// buildHostOf builds the host of the cluster that a run chose for the project. The adapter gets the project with that cluster as its build host.
-func buildHostOf(cfg config.Config, table adapters, project, cluster string) (host.Host, error) { //nolint:ireturn // the host contract
-	found, ok := cfg.Projects[project]
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", errUnknownProject, project)
-	}
-
-	if found.Host == nil {
-		return nil, errNoHost
-	}
-
-	chosen, err := found.HostFor(cluster)
-	if err != nil {
-		return nil, err
-	}
-
-	found.BuildHost = chosen
-
-	return table.host(found.Project)
-}
-
-// noneHostsOf checks that a project declares its build host credentials = "none" and that every cluster of the project passes the credential check.
-// A project with no host block, or with a host that does not declare the key, is refused without a check.
-func noneHostsOf(cfg config.Config, table adapters) func(ctx context.Context, project string) error {
-	return func(ctx context.Context, project string) error {
-		found, ok := cfg.Projects[project]
-		if !ok {
-			return fmt.Errorf("%w: %q", errUnknownProject, project)
-		}
-
-		if found.Host == nil || found.Host.Credentials != model.HostCredentialsNone {
-			return errNoNoneHost
-		}
-
-		return table.checkHosts(ctx, found.Project)
-	}
-}
-
-// declaredHostOf gives the cluster a run chose for the project, or refuses a cluster that the project file does not declare.
-func declaredHostOf(cfg config.Config, project, cluster string) (string, error) {
-	found, ok := cfg.Projects[project]
-	if !ok {
-		return "", fmt.Errorf("%w: %q", errUnknownProject, project)
-	}
-
-	return found.HostFor(cluster)
 }

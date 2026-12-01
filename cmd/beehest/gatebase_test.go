@@ -17,9 +17,11 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // realGate is the gate of project p of the rig as main.go builds it, whose source is the address source: the base read and the fetch of a missing
@@ -30,9 +32,9 @@ func realGate(rig fetchRig, source string) projectGate {
 
 	return projectGate{
 		projects: projects,
-		programs: programs{trees: trees, local: localRunner(projects, gitexec.NewRepositories(trees.repos))},
-		tip:      trees.BaseTip,
-		fetch:    trees.FetchCommit,
+		programs: program.Programs{Trees: treesOf(trees), Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
+		tip:      clonesOf(trees).BaseTip,
+		fetch:    clonesOf(trees).FetchCommit,
 	}
 }
 
@@ -66,7 +68,7 @@ func TestWorktrees_AFailedCopyIntoTheCloneCarriesNoHintAboutTheSource(t *testing
 	rig.config = filepath.Join(trees.repos, "p", ".git", "config")
 	rig.plant(t, "url."+rig.decoy+".insteadOf", rig.remote)
 
-	err := trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip)
+	err := clonesOf(trees).FetchCommit(t.Context(), "p", rig.remote, rig.tip)
 
 	require.ErrorContains(t, err, "which beehest does not allow", "the copy into the clone fails on the clone config")
 	assert.NotContains(t, err.Error(), "a fetch by id needs a source", "the hint names the source, and the copy does not read it")
@@ -99,15 +101,15 @@ func TestWorktrees_BaseTipReadsTheBranchAtTheSourceAndNamesAMissingOrUnreadableO
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
 
-	tip, err := trees.BaseTip(t.Context(), "p", rig.remote, "main")
+	tip, err := clonesOf(trees).BaseTip(t.Context(), "p", rig.remote, "main")
 	require.NoError(t, err)
 	assert.Equal(t, rig.tip, tip)
 
-	_, err = trees.BaseTip(t.Context(), "p", rig.remote, "release")
+	_, err = clonesOf(trees).BaseTip(t.Context(), "p", rig.remote, "release")
 	require.ErrorIs(t, err, gitexec.ErrNoTip)
 	require.ErrorContains(t, err, "refs/heads/release")
 
-	_, err = trees.BaseTip(t.Context(), "p", filepath.Join(t.TempDir(), "absent"), "main")
+	_, err = clonesOf(trees).BaseTip(t.Context(), "p", filepath.Join(t.TempDir(), "absent"), "main")
 	require.Error(t, err)
 	require.NotErrorIs(t, err, gitexec.ErrNoTip)
 	require.ErrorContains(t, err, "ls-remote")
@@ -119,13 +121,13 @@ func TestWorktrees_FetchCommitFailsForACommitTheSourceLacksAndForAClonePastTheAl
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
 
-	err := trees.FetchCommit(t.Context(), "p", rig.remote, gitOut(t, rig.decoy, "rev-parse", "refs/heads/main"))
+	err := clonesOf(trees).FetchCommit(t.Context(), "p", rig.remote, gitOut(t, rig.decoy, "rev-parse", "refs/heads/main"))
 	require.ErrorContains(t, err, "git fetch in", "the source does not hold the commit of the decoy")
 
 	rig.config = filepath.Join(trees.repos, "p", ".git", "config")
 	rig.plant(t, "url."+rig.decoy+".insteadOf", rig.remote)
 
-	err = trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip)
+	err = clonesOf(trees).FetchCommit(t.Context(), "p", rig.remote, rig.tip)
 	require.ErrorContains(t, err, "which beehest does not allow", "the copy into the clone refuses a clone config past the allow list")
 }
 
@@ -137,14 +139,14 @@ func TestWorktrees_AFetchByIdThatASourceOfProtocolVersionZeroRefusesSaysThatTheS
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
 	trees.pushCheck = noPushCheck
-	_, err := trees.BaseTip(t.Context(), "p", rig.remote, "main")
+	_, err := clonesOf(trees).BaseTip(t.Context(), "p", rig.remote, "main")
 	require.NoError(t, err, "the read makes the push repository")
 
-	_, dir := pushRepository(trees.repos, "p")
+	_, dir := worktree.PushRepository(trees.repos, "p")
 	runGit(t, dir, "config", "protocol.version", "0")
 
 	moved := strings.TrimSpace(gitOut(t, rig.remote, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", rig.tip+"^{tree}", "-p", rig.tip, "-m", "moved away"))
-	err = trees.FetchCommit(t.Context(), "p", rig.remote, moved)
+	err = clonesOf(trees).FetchCommit(t.Context(), "p", rig.remote, moved)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "a fetch by id needs a source that serves a commit by its id (git protocol version 2); if the base moved since the read, run again")
@@ -195,7 +197,7 @@ func TestWorktrees_TwoReadsOfTheBaseTipOfOneProjectReachTheSourceAtTheSameTime(t
 
 	for range 2 {
 		go func() {
-			_, err := rig.pulls.trees.BaseTip(context.Background(), "p", source, "main")
+			_, err := clonesOf(rig.pulls.trees).BaseTip(context.Background(), "p", source, "main")
 			reads <- err
 		}()
 	}
@@ -213,10 +215,10 @@ func TestWorktrees_TheBaseReadAndFetchOfAProjectWithUnloadedCredentialsFailClose
 	project := model.Project{Name: "p", Source: "/src", BaseBranch: "main", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "f"}}}
 	trees := newWorktrees(map[string]config.Project{"p": {Project: project}}, flow.Options{StateDir: t.TempDir()}, nil, nil)
 
-	_, err := trees.BaseTip(t.Context(), "p", "https://example.invalid/r.git", "main")
+	_, err := clonesOf(trees).BaseTip(t.Context(), "p", "https://example.invalid/r.git", "main")
 	require.ErrorContains(t, err, reach.ErrNotLoaded.Error())
 
-	err = trees.FetchCommit(t.Context(), "p", "https://example.invalid/r.git", anchorOld)
+	err = clonesOf(trees).FetchCommit(t.Context(), "p", "https://example.invalid/r.git", anchorOld)
 	require.ErrorContains(t, err, reach.ErrNotLoaded.Error())
 }
 
@@ -226,12 +228,12 @@ func TestWorktrees_FetchCommitCopiesTheCommitIntoEachLaneOfTheProject(t *testing
 	rig := newFetchRig(t)
 	trees := rig.pulls.trees
 	clone := filepath.Join(trees.repos, "p")
-	lane := laneOf(clone, "bb-1")
+	lane := worktree.LaneOf(clone, "bb-1")
 	runGit(t, trees.repos, "clone", "-q", "--local", "--no-checkout", clone, lane)
 
 	assert.Contains(t, plainGit(t, lane, "cat-file", "-t", rig.tip), "fatal", "control: the lane lacks the commit before the fetch")
 
-	require.NoError(t, trees.FetchCommit(t.Context(), "p", rig.remote, rig.tip))
+	require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", rig.remote, rig.tip))
 
 	assert.Equal(t, "commit", gitOut(t, clone, "cat-file", "-t", rig.tip), "the clone of the project holds the commit")
 	assert.Equal(t, "commit", gitOut(t, lane, "cat-file", "-t", rig.tip), "the lane of the item holds the commit, so a gate in the lane reads it")

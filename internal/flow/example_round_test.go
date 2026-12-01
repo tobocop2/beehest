@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -313,4 +314,17 @@ func TestRound_ARoundWhoseItemBaseIsNotItsBaseSettingSpawnsNoChildAndNamesBothBa
 
 	require.ErrorContains(t, err, "the round item "+testRound+" has the base integration/s1, and the base given to spawn is main")
 	assert.Empty(t, rig.kids.started(), "no child started")
+}
+
+func TestDryRun_TheRoundPassesExampleWalksTheRunOfTheRoundItemAndEndsClean(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	file := filepath.Join("..", "..", "examples", "round-passes", "workflow.star")
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "round/main", map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), "round_pass:read#1")
+	assert.Contains(t, out.String(), "next_pass:next#1")
+	assert.NotContains(t, out.String(), "gather:open#1", "the run of the round item finds no open run")
 }

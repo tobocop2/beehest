@@ -21,6 +21,7 @@ const (
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
 // A NULL cost means the cost is unknown. The index rounds_one_open lets a base hold at most one open round.
+// A pass row is one pass workflow of a round, with the loop state that the pass before it carried.
 const schema = `
 CREATE TABLE IF NOT EXISTS rounds (
 	base           TEXT NOT NULL,
@@ -57,6 +58,15 @@ CREATE TABLE IF NOT EXISTS spend (
 	cost         REAL,
 	at           INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS passes (
+	base    TEXT NOT NULL,
+	round   INTEGER NOT NULL,
+	pass    INTEGER NOT NULL,
+	run_id  TEXT NOT NULL,
+	state   TEXT NOT NULL,
+	carried TEXT NOT NULL,
+	PRIMARY KEY (base, round, pass)
+);
 PRAGMA user_version = 2;
 `
 
@@ -76,7 +86,7 @@ func Open(ctx context.Context, stateDir string) (*Ledger, error) {
 		Name:    FileName,
 		Schema:  schema,
 		Version: schemaVersion,
-		Owned:   []string{"rounds", "round_items", "spend"},
+		Owned:   []string{"rounds", "round_items", "spend", "passes"},
 		BusyMs:  busyTimeoutMs,
 	})
 	if err != nil {

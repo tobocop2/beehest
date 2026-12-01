@@ -281,6 +281,63 @@ func (g *fakeGate) Key(_ context.Context, _, _, host, base, pinBase string) (Gat
 	return g.keys[index], g.keyErr
 }
 
+// fakeGateStatuses is the forge side of a gate reuse. It holds one posted status for each project and head, as the digest of the gate key that the status carries.
+// GatePassed is true when the status of the head carries the digest asked for. PostPassed stores a status, and fails with postErr when that is set. err fails every read.
+type fakeGateStatuses struct {
+	mu      sync.Mutex
+	posted  map[string]string
+	err     error
+	postErr error
+	reads   []string
+	posts   []string
+}
+
+func statusKey(project, head string) string { return project + "|" + head }
+
+// greenOn puts a status on the head of the test project, as if the engine had posted it for the gate key with the id.
+func (f *fakeGateStatuses) greenOn(head, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.posted == nil {
+		f.posted = map[string]string{}
+	}
+
+	f.posted[statusKey(testProject, head)] = model.GateKeyDigest(id)
+}
+
+func (f *fakeGateStatuses) GatePassed(_ context.Context, project, sha, digest string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads = append(f.reads, sha)
+
+	if f.err != nil {
+		return false, f.err
+	}
+
+	return digest != "" && f.posted[statusKey(project, sha)] == digest, nil
+}
+
+func (f *fakeGateStatuses) PostPassed(_ context.Context, project, sha, digest string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.posts = append(f.posts, sha+" "+digest)
+
+	if f.postErr != nil {
+		return f.postErr
+	}
+
+	if f.posted == nil {
+		f.posted = map[string]string{}
+	}
+
+	f.posted[statusKey(project, sha)] = digest
+
+	return nil
+}
+
 // The gates below run a tree of their own and give no key, so the engine never reuses a pass for them.
 
 func (*treeGate) Key(context.Context, string, string, string, string, string) (GateKey, error) {
@@ -686,11 +743,14 @@ type harness struct {
 	items    *fakeItems
 	writer   writer      // nil unless a test sets it
 	reader   reader      // nil unless a test sets it
+	readers  []string    // the trackers that a nil reader offers in its refusal
 	hosts    hostKeeper  // nil unless a test sets it
 	queue    queueReader // nil unless a test sets it
 	poll     pollReader  // nil unless a test sets it
 	others   *fakeOthers // nil unless a test sets it
 	kept     *fakeKept   // nil unless a test sets it
+
+	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
 	repository func(project string) bool
 	// facts is the project of a run as the config holds it. It is nil, and so every project has no facts, unless a test sets it.
@@ -788,7 +848,7 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) deps() Deps {
 	deps := Deps{
-		Agents: h.agents, Gate: h.gate, Logins: h.logins, Lifecycle: h.life, Forge: h.forge, Trees: h.trees, Beats: h.beats, Commands: h.commands, Rounds: fakeRounds{commands: h.commands}, Items: h.items, Writer: h.writer, Reader: h.reader,
+		Agents: h.agents, Gate: h.gate, Logins: h.logins, Lifecycle: h.life, Forge: h.forge, Trees: h.trees, Beats: h.beats, Commands: h.commands, Rounds: fakeRounds{commands: h.commands}, Items: h.items, Writer: h.writer, Reader: h.reader, ReaderTrackers: h.readers,
 		Kept:  []error{errFake},
 		Clock: clock{Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
 	}
@@ -812,6 +872,7 @@ func (h *harness) deps() Deps {
 	deps.Hosts = h.hosts
 	deps.Queue = h.queue
 	deps.Poll = h.poll
+	deps.GateStatus = h.gateStatus
 
 	if h.others != nil {
 		deps.Others = h.others
@@ -1373,6 +1434,9 @@ type fakeForge struct {
 	writeErr error
 	// failPR makes a Comment call on a pull request by its number record the call and fail with errFake, and no other write fails.
 	failPR bool
+	// reviewed holds each Review call as project|item|key|head|event|text. reviewErr fails it.
+	reviewed  []string
+	reviewErr error
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
@@ -1423,6 +1487,24 @@ func (f *fakeForge) Comment(_ context.Context, project, item string, pr int, key
 	}
 
 	return f.state.Number, f.writeErr
+}
+
+// Review records the call as project|item|key|head|event|text and answers with the number of the standing.
+func (f *fakeForge) Review(_ context.Context, project, item string, pr int, req ReviewRequest) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if pr > 0 {
+		item = fmt.Sprintf("%s#pr%d", item, pr)
+	}
+
+	f.reviewed = append(f.reviewed, strings.Join([]string{project, item, req.Key, req.Head, string(req.Event), req.Text}, "|"))
+
+	if f.reviewErr != nil {
+		return 0, f.reviewErr
+	}
+
+	return f.state.Number, nil
 }
 
 // Open records the call as project|item|title|body|issue|base|parent. The first call creates the pull request and the later ones find it.

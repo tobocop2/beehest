@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	igate "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -62,7 +63,7 @@ func TestProjectGate_TheHeadAndItsTreeAreReadByOneGitCall(t *testing.T) {
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
@@ -92,7 +93,7 @@ func TestProjectGate_AnAnswerWithoutTheHeadAndTheTreeFailsTheGateBeforeItRuns(t 
 			return model.CommandResult{Stdout: "abc123\n"}
 		}}
 	}
-	gate := projectGate{projects: localProject(), programs: programs{trees: treeAt("/tree"), local: local}}
+	gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: local}}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 
@@ -134,7 +135,7 @@ func TestProjectGate_ALocalGateReportsAPassOnTheHeadOfTheWorktree(t *testing.T) 
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 
 	got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
@@ -152,7 +153,7 @@ func TestProjectGate_KeyNamesTheHeadAndTheTreeAndStartsNoGate(t *testing.T) {
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 
 	got, err := gate.Key(t.Context(), "p", "1", "", "", "")
@@ -178,7 +179,7 @@ func TestProjectGate_KeyReadsThePinFileAtTheBaseOfTheCallAndAtTheBaseOfTheProjec
 
 		gate := projectGate{
 			projects: projects, tip: recordingTip(&branches, anchorOld),
-			programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "gofake 1.0\n"})},
+			programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "gofake 1.0\n"})},
 		}
 
 		_, err := gate.Key(t.Context(), "p", "1", "", base, "")
@@ -207,7 +208,7 @@ func TestProjectGate_KeyRefusesWhatItCannotReadWithoutRunningTheGate(t *testing.
 			t.Parallel()
 
 			calls := &gateCalls{}
-			gate := projectGate{projects: localProject(), programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, test.head, model.CommandResult{})}}
+			gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, test.head, model.CommandResult{})}}
 
 			_, err := gate.Key(t.Context(), test.project, "1", "", "", "")
 
@@ -223,7 +224,7 @@ func TestProjectGate_ATreeWithUncommittedChangesIsRefusedAndTheGateNeverRuns(t *
 	calls := &gateCalls{status: " M main.go\n"}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
@@ -239,7 +240,7 @@ func TestProjectGate_ALocalGateThatFailsKeepsTheTailOfItsOutput(t *testing.T) {
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123"}, model.CommandResult{Stdout: long, Stderr: " and more", ExitCode: 2})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123"}, model.CommandResult{Stdout: long, Stderr: " and more", ExitCode: 2})},
 	}
 
 	got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
@@ -266,7 +267,7 @@ func TestProjectGate_ATreeThatCannotBeReadFailsTheGateBeforeItRuns(t *testing.T)
 			return model.CommandResult{Stdout: "abc123"}
 		}}
 	}
-	gate := projectGate{projects: localProject(), programs: programs{trees: treeAt("/tree"), local: local}}
+	gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: local}}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 
@@ -295,10 +296,10 @@ func TestProjectGate_AHostGateChecksOutTheHeadItReportsAndRunsNothingHere(t *tes
 			calls := &gateCalls{}
 			gate := projectGate{
 				projects: clusterProject(),
-				programs: programs{
-					trees: treeAt("/tree"),
-					local: gateRunner(calls, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-					hosts: func(string, string) (host.Host, error) { return hosted, nil },
+				programs: program.Programs{
+					Trees: treeAt("/tree"),
+					Local: gateRunner(calls, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+					Hosts: func(string, string) (host.Host, error) { return hosted, nil },
 				},
 				forge: forgeAt("https://example.test/repo.git"),
 			}
@@ -326,10 +327,10 @@ func TestProjectGate_ASubmittedHostJobIsWaitedOnByItsIDAndNotSubmittedAgain(t *t
 	hosted := &fakeHost{state: model.JobSucceeded}
 	gate := projectGate{
 		projects: clusterProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return hosted, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return hosted, nil },
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -355,10 +356,10 @@ func TestProjectGate_SubmitRefusesAProjectItCannotFindAndAHostThatRefusesTheJob(
 	refusing := &fakeHost{submitErr: errFake}
 	gate := projectGate{
 		projects: clusterProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return refusing, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return refusing, nil },
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -381,10 +382,10 @@ func TestProjectGate_TheCloneURLIsTheSourceOfTheProjectAndTheForgeIsNotAsked(t *
 	hosted := &fakeHost{state: model.JobSucceeded}
 	gate := projectGate{
 		projects: projects,
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return hosted, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return hosted, nil },
 		},
 		forge: func(model.Project) (forge.Forge, error) { return nil, errFake },
 		tip:   fixedTip(anchorOld, nil),
@@ -402,10 +403,10 @@ func TestProjectGate_AHostThatCannotRunTheJobEndsTheGateWithAnError(t *testing.T
 
 	gate := projectGate{
 		projects: clusterProject(),
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return &fakeHost{state: model.JobCanceled}, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return &fakeHost{state: model.JobCanceled}, nil },
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}
@@ -423,7 +424,7 @@ func TestProjectGate_RefusesWhatItCannotRunWithoutRunningTheGate(t *testing.T) {
 		name     string
 		projects map[string]config.Project
 		project  string
-		trees    programTrees
+		trees    program.Trees
 		head     model.CommandResult
 		forge    func(model.Project) (forge.Forge, error)
 		wantErr  string
@@ -439,7 +440,7 @@ func TestProjectGate_RefusesWhatItCannotRunWithoutRunningTheGate(t *testing.T) {
 			t.Parallel()
 
 			calls := &gateCalls{}
-			gate := projectGate{projects: test.projects, programs: programs{trees: test.trees, local: gateRunner(calls, test.head, model.CommandResult{})}, forge: test.forge}
+			gate := projectGate{projects: test.projects, programs: program.Programs{Trees: test.trees, Local: gateRunner(calls, test.head, model.CommandResult{})}, forge: test.forge}
 
 			_, err := gate.Run(t.Context(), test.project, "1", "", flow.GateJob{})
 
@@ -455,15 +456,33 @@ func TestProjectGate_ALocalGateThatTheTimeoutKillsIsNotAnExitCode(t *testing.T) 
 	local := func(_, binary, dir string, timeout time.Duration) proc.Runner {
 		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}
 	}
-	gate := projectGate{programs: programs{local: local}, timeout: 200 * time.Millisecond}
+	gate := projectGate{programs: program.Programs{Local: local}, timeout: 200 * time.Millisecond}
 
 	started := time.Now()
-	_, code := gate.shell(t.Context(), "p", t.TempDir(), "echo partial; exec sleep 30")
+	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "echo partial; exec sleep 30")
 
 	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
-	_, own := gate.shell(t.Context(), "p", t.TempDir(), "exit 124")
+	_, own := gate.shellFor("p")(t.Context(), t.TempDir(), "exit 124")
+	assert.Equal(t, 124, own, "a command that exits 124 on its own is a failure, not a timeout")
+}
+
+func TestProjectGate_AGateProgramJobThatTheTimeoutKillsIsNotAnExitCode(t *testing.T) {
+	t.Parallel()
+
+	local := func(_, binary, dir string, timeout time.Duration) proc.Runner {
+		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}
+	}
+	gate := projectGate{programs: program.Programs{Local: local}, timeout: 200 * time.Millisecond}
+
+	started := time.Now()
+	_, code := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "echo partial; exec sleep 30")
+
+	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
+	assert.Less(t, time.Since(started), 20*time.Second)
+
+	_, own := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "exit 124")
 	assert.Equal(t, 124, own, "a command that exits 124 on its own is a failure, not a timeout")
 }
 
@@ -479,7 +498,7 @@ func TestProjectGate_AStatusThatGitCannotReadEndsTheGate(t *testing.T) {
 			return model.CommandResult{Stdout: "abc\ntree-of-abc\n"}
 		}}
 	}
-	gate := projectGate{projects: localProject(), programs: programs{trees: treeAt("/tree"), local: runner}}
+	gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: runner}}
 
 	_, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 
@@ -495,8 +514,8 @@ func TestProjectGate_APinBaseNamesTheBranchThatKeyAndSubmitReadThePinFileAt(t *t
 	projects["p"] = pinned
 
 	keyCalls, submitCalls := &gateCalls{}, &gateCalls{}
-	programsOf := func(calls *gateCalls) programs {
-		return programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "gofake 1.0\n"})}
+	programsOf := func(calls *gateCalls) program.Programs {
+		return program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "gofake 1.0\n"})}
 	}
 
 	var keyBranches, submitBranches []string

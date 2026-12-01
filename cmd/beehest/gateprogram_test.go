@@ -11,7 +11,10 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 func programGateProject(source string, program []string) map[string]config.Project {
@@ -24,14 +27,14 @@ func programGateProject(source string, program []string) map[string]config.Proje
 }
 
 // programBox is a sandbox over a project with a gate_program whose item repository is a clone that the engine made: it returns the box, the enforcer and the repository.
-func programBox(t *testing.T, source string) (gateSandbox, *fakeEnforcer, string) {
+func programBox(t *testing.T, source string) (gaterun.Sandbox, *fakeEnforcer, string) {
 	t.Helper()
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
 	repo := repoWithCommit(t)
-	box.projects = programGateProject(source, []string{"Makefile"})
-	box.clones = cloneLock{repos: filepath.Dir(repo)}
+	box.Projects = programGateProject(source, []string{"Makefile"})
+	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
 	return box, fake, repo
 }
@@ -42,7 +45,7 @@ func TestGateSandbox_TheJobOfAGateProgramMayReadTheItemRepositoryAndTheSourceAnd
 	box, fake, from := programBox(t, "/srv/source")
 	root := t.TempDir()
 
-	out, code := box.runJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, 0)
+	out, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, 0)
 	require.Zero(t, code, out)
 
 	assert.Contains(t, fake.plan.Read, from)
@@ -57,7 +60,7 @@ func TestGateSandbox_AJobWhoseSourceIsAForgeUrlReadsOnlyTheItemRepository(t *tes
 
 	box, fake, from := programBox(t, "https://example.invalid/r.git")
 
-	out, code := box.runJob(t.Context(), "p", from, t.TempDir(), []string{"true"}, 0)
+	out, code := box.RunJob(t.Context(), "p", from, t.TempDir(), []string{"true"}, 0)
 	require.Zero(t, code, out)
 
 	assert.Contains(t, fake.plan.Read, from)
@@ -69,7 +72,7 @@ func TestGateSandbox_ACommandThatIsNotAJobReadsNothingBeyondItsPlan(t *testing.T
 
 	box, fake, repo := programBox(t, "/srv/source")
 
-	out, code := box.run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	out, code := box.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code, out)
 
 	assert.NotContains(t, fake.plan.Read, "/srv/source")
@@ -80,7 +83,7 @@ func TestProjectGate_AGateProgramJobRunsUnderTheSandboxWhenTheProjectHasItOn(t *
 
 	box, fake, from := programBox(t, "/srv/source")
 	calls := &gateCalls{}
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}
 
 	_, code := gate.programShellFor("p")(t.Context(), from, t.TempDir(), "make check")
 	require.Zero(t, code)
@@ -98,7 +101,7 @@ func TestProjectGate_AGateProgramJobRunsInItsFolderWithTheShellWhenTheSandboxIsO
 	found.Sandbox = model.SandboxOff
 	projects["p"] = found
 
-	gate := projectGate{projects: projects, programs: programs{local: gateRunner(calls, model.CommandResult{}, model.CommandResult{Stdout: "ok"})}}
+	gate := projectGate{projects: projects, programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{Stdout: "ok"})}}
 	root := t.TempDir()
 
 	out, code := gate.programShellFor("p")(t.Context(), t.TempDir(), root, "make check")
@@ -113,7 +116,7 @@ func TestProjectGate_AToolThatTheEngineCannotFindAtItsStartStopsTheGateProgramJo
 	t.Parallel()
 
 	calls := &gateCalls{}
-	pg := projectGate{projects: programGateProject("/srv/source", []string{"Makefile"}), programs: programs{local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}.withTools(t.TempDir())
+	pg := projectGate{projects: programGateProject("/srv/source", []string{"Makefile"}), programs: program.Programs{Local: gateRunner(calls, model.CommandResult{}, model.CommandResult{})}}.withTools(t.TempDir())
 
 	out, code := pg.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "make check")
 
@@ -168,8 +171,9 @@ func TestResolveGateTools_TakesShasumWhenThereIsNoSha256sumAndRefusesWhenThereIs
 func TestDepsOn_TheGateOfTheEngineHoldsTheToolsOfTheGateProgramJob(t *testing.T) {
 	t.Parallel()
 
-	pg, ok := engineDeps(t).Gate.(projectGate)
+	stated, ok := engineDeps(t).Gate.(gateWithState)
 	require.True(t, ok, "the engine builds a project gate")
+	pg := stated.projectGate
 
 	require.NoError(t, pg.toolsErr)
 	assert.True(t, filepath.IsAbs(pg.tools.Git), pg.tools.Git)
@@ -220,12 +224,12 @@ func TestProjectGate_ARunOfASandboxedProjectWithAGateProgramRunsTheJobUnderTheEn
 
 	box, fake, repo := programBox(t, "/src")
 	rig := newAnchorRig(t)
-	found := box.projects["p"]
+	found := box.Projects["p"]
 	found.BaseBranch, found.Gate = "main", "make check"
-	box.projects["p"] = found
-	rig.gate.projects = box.projects
-	rig.gate.programs.trees = treeAt(repo)
-	rig.gate.programs.sandbox = box
+	box.Projects["p"] = found
+	rig.gate.projects = box.Projects
+	rig.gate.programs.Trees = treeAt(repo)
+	rig.gate.sandbox = box
 
 	result, err := rig.gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 	require.NoError(t, err)

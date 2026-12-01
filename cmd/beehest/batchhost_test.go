@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -188,9 +189,9 @@ func hostOver(dir string, f hostForge, treeErr error) batchHost {
 			projects: map[string]config.Project{"p": {Project: model.Project{Repo: "o/r"}}},
 			forge:    func(model.Project) (forge.Forge, error) { return f, nil },
 		},
-		programs: programs{
-			trees: hostTrees{dir: dir, err: treeErr},
-			local: func(_, binary, folder string, timeout time.Duration) proc.Runner {
+		programs: program.Programs{
+			Trees: hostTrees{dir: dir, err: treeErr},
+			Local: func(_, binary, folder string, timeout time.Duration) proc.Runner {
 				return proc.ExecRunner{Binary: binary, Dir: folder, Timeout: timeout}
 			},
 		},
