@@ -2,12 +2,14 @@ package flow
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -76,6 +78,35 @@ func roundStatusOf(t *testing.T, engine *Engine, round int) ledger.RoundStatus {
 	return status
 }
 
+// passDump describes each run of a pass of the round: its status, its error and its steps, for the message of a failed wait.
+func passDump(t *testing.T, engine *Engine) string {
+	t.Helper()
+
+	rows, err := engine.store().List(dbos.WithFilterWorkflowIDPrefix(passPrefix))
+	if err != nil {
+		return "list the passes: " + err.Error()
+	}
+
+	var out strings.Builder
+
+	for _, row := range rows {
+		fmt.Fprintf(&out, "run %s status=%s error=%v\n", row.ID, row.Status, row.Error)
+
+		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, row.ID)
+		if stepsErr != nil {
+			out.WriteString("  steps: " + stepsErr.Error() + "\n")
+
+			continue
+		}
+
+		for _, step := range steps {
+			fmt.Fprintf(&out, "  step %d %s error=%v\n", step.StepID, step.StepName, step.Error)
+		}
+	}
+
+	return out.String()
+}
+
 func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRoundTwoOpensANewRecordOnTheSameEngine(t *testing.T) {
 	t.Parallel()
 
@@ -135,7 +166,13 @@ func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRou
 
 	_, err := engine.RunFile(testRound, testProject, file, modeOff())
 	require.NoError(t, err)
-	pollRunState(t, client, passID(testRoundBase, 1, 2), runDone)
+	// A failed pass 1 ends the wait at once, so the message names the failure and the test does not wait out the timeout.
+	settled := waitUntil(func() bool {
+		first := stateOfRun(t, client, passID(testRoundBase, 1, 1))
+
+		return first == runFailed || first == runDone && stateOfRun(t, client, passID(testRoundBase, 1, 2)) == runDone
+	})
+	require.True(t, settled && stateOfRun(t, client, passID(testRoundBase, 1, 1)) == runDone, "pass 1 and pass 2 ended; the runs of the passes:\n%s", passDump(t, engine))
 
 	assert.Equal(t, runDone, stateOfRun(t, client, passID(testRoundBase, 1, 1)), "pass 1 ended after its refused sync")
 	assert.Equal(t, RunState("absent"), stateOfRun(t, client, passID(testRoundBase, 1, 3)), "the hold of the record stops the round: pass 2 starts no pass")
@@ -148,7 +185,7 @@ func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRou
 
 	_, err = engine.RunFile(testRound, testProject, file, modeOff(), RunOnOpen(workflow.OnOpenJoin))
 	require.NoError(t, err, "round continue runs the round item again")
-	pollRunState(t, client, passID(testRoundBase, 1, 3), runDone)
+	require.True(t, waitUntil(func() bool { return stateOfRun(t, client, passID(testRoundBase, 1, 3)) == runDone }), "pass 3 ended; the runs of the passes:\n%s", passDump(t, engine))
 
 	assert.Equal(t, ledger.Carried{Seen: 2, Posted: []string{"", "sync-refused"}}, passRow(t, engine, 1, 3).Carried, "the run read the hold from the record and cleared it")
 	assert.Equal(t, []roundsync.Request{{Base: "integration", Trunk: "main"}, {Base: "integration", Trunk: "main"}}, forge.requests(), "the pass after the continue syncs the trunk again")
