@@ -646,7 +646,7 @@ func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 	client := r.h.client(t, testVersion)
 	owner := &answering{}
 
-	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, read: func() (runOutcome, bool, error) {
+	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, wake: r.h.wake, read: func() (runOutcome, bool, error) {
 		r.answerOnce(t, client, owner)
 
 		return runOutcome{}, false, nil

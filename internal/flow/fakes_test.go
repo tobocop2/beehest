@@ -83,6 +83,8 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
+	// wake is fired after each start and each end of an agent. It is nil for a fake that no harness owns.
+	wake *wakeups
 }
 
 // sayAll gives each entry of said to the request, as the agent says it.
@@ -141,6 +143,7 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	a.mu.Unlock()
+	a.wake.fire()
 
 	sayAll(request, said)
 
@@ -150,6 +153,8 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	a.holdAtGate(ctx, request)
+
+	defer a.wake.fire()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -749,6 +754,8 @@ type harness struct {
 	poll     pollReader  // nil unless a test sets it
 	others   *fakeOthers // nil unless a test sets it
 	kept     *fakeKept   // nil unless a test sets it
+	// wake is the broadcast that the agents, the commands and the facts of the harness fire after each call, and that a wait on a fake fact reads on.
+	wake *wakeups
 
 	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
@@ -821,16 +828,18 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "prompts", "work.md"), []byte("Work on the item.\n"), 0o600))
 
 	life := &fakeLifecycle{failing: map[string]bool{}}
+	wake := newWakeups()
 
 	h := &harness{
-		agents:   &fakeAgents{perLogin: map[string]int{}},
+		wake:     wake,
+		agents:   &fakeAgents{perLogin: map[string]int{}, wake: wake},
 		gate:     &fakeGate{results: []GateResult{{Passed: true}}},
 		logins:   fakeLogins{login: testLogin},
 		life:     life,
 		forge:    &fakeForge{life: life, state: review.Standing{Number: testPull}},
 		trees:    &fakeTrees{dir: tree},
 		beats:    &fakeBeats{},
-		commands: &fakeCommands{},
+		commands: &fakeCommands{wake: wake},
 		items:    &fakeItems{fields: map[string]string{"id": testItem, "title": "a title", "body": "a body"}},
 		ticks:    make(chan time.Time),
 		opts: Options{
@@ -883,7 +892,13 @@ func (h *harness) deps() Deps {
 	}
 
 	deps.Repository = h.repository
-	deps.Facts = h.factsWithMutation()
+	facts := h.factsWithMutation()
+	deps.Facts = func(project string) model.Project {
+		h.wake.fire()
+
+		return facts(project)
+	}
+
 	deps.RefuseGate = h.refuseGate
 	deps.Slots = h.slots
 	deps.SkillLine = h.skillLine
@@ -1156,6 +1171,41 @@ type waiting[T any] struct {
 	ch   <-chan T
 	read func() (value T, found bool, err error)
 	last func() string
+	// wake is the broadcast of the harness that each fake fires after it records a fact. A nil wake never fires, and the wait reads on its tick only.
+	wake *wakeups
+}
+
+// wakeups is the one broadcast of a harness. A fake fires it after it records a fact, and each wait that holds it reads once after each firing.
+type wakeups struct {
+	mu     sync.Mutex
+	coming chan struct{}
+}
+
+func newWakeups() *wakeups { return &wakeups{coming: make(chan struct{})} }
+
+// fire wakes every wait that took next before now. A nil wakeups fires nothing.
+func (w *wakeups) fire() {
+	if w == nil {
+		return
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	close(w.coming)
+	w.coming = make(chan struct{})
+}
+
+// next returns the channel that the next firing closes. A nil wakeups returns a nil channel, which blocks for ever.
+func (w *wakeups) next() <-chan struct{} {
+	if w == nil {
+		return nil
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.coming
 }
 
 // found reads the fact once without blocking.
@@ -1209,20 +1259,16 @@ func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
 }
 
 // waitOn is the one wait of the flow tests. It returns when the fact is recorded. When the run under test ends, or parks until after the bound, while the fact is still absent, it fails at once and names the run.
-// The bound of eventTimeout stays only as a guard against a real hang.
+// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery. The bound of eventTimeout stays only as a guard against a real hang.
 func waitOn[T any](t *testing.T, w waiting[T]) T {
 	t.Helper()
 
-	// The ticker wakes the wait to read the fact or the run. Only the channel of the fact wakes a wait with neither.
+	look := stallLook{checked: time.Now()}
+
+	// The tick is the guard of a fact that no firing announces, such as a step row. Only the channel of the fact wakes a wait with no read and no run.
 	var tick <-chan time.Time
 
-	switch {
-	case w.read != nil:
-		ticker := time.NewTicker(pollEvery)
-		defer ticker.Stop()
-
-		tick = ticker.C
-	case w.run != nil:
+	if w.read != nil || w.run != nil {
 		ticker := time.NewTicker(runCheckEvery)
 		defer ticker.Stop()
 
@@ -1234,28 +1280,28 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 
 	defer guard.Stop()
 
-	var look stallLook
-
 	for {
-		select {
-		case value := <-w.ch:
+		// The wake is taken before the read, so a firing between the read and the select is not lost.
+		woken := w.wake.next()
+
+		if value, ok := w.found(t); ok {
 			return value
-		case <-tick:
-			if value, ok := w.found(t); ok {
-				return value
-			}
+		}
 
-			why := look.confirmed(w.run, bound)
-			if why == "" {
-				continue
-			}
-
+		if why := look.confirmed(w.run, bound); why != "" {
 			// The fact is read after the stall is seen, so a fact written by the end of the run is not missed.
 			if value, ok := w.found(t); ok {
 				return value
 			}
 
 			t.Fatalf("%s, and %s is not there%s", why, w.what, w.lastText())
+		}
+
+		select {
+		case value := <-w.ch:
+			return value
+		case <-woken:
+		case <-tick:
 		case <-guard.C:
 			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
 		}
@@ -1354,7 +1400,7 @@ func ownerAsks(t *testing.T, h *harness) waiting[struct{}] {
 	client := h.client(t, testVersion)
 	read := newStatusRead(client)
 
-	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, read: func() (struct{}, bool, error) {
+	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, wake: h.wake, read: func() (struct{}, bool, error) {
 		infos := read.next()
 
 		return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].Question != "", nil

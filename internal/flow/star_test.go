@@ -36,6 +36,8 @@ type fakeCommands struct {
 	before func(ctx context.Context, request CommandRequest) error
 	// jobs serves a command call with a host as two calls. A nil jobs runs the call in one call of Run.
 	jobs HostJobRunner
+	// wake is fired after each request is recorded. It is nil for a fake that no harness owns.
+	wake *wakeups
 }
 
 // HostJobs gives the host job runner of the test, nil when it has none.
@@ -52,6 +54,8 @@ func (c *fakeCommands) Run(ctx context.Context, request CommandRequest) (Command
 			return CommandOutput{}, err
 		}
 	}
+
+	defer c.wake.fire()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
