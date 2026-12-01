@@ -37,11 +37,16 @@ func (p pulls) IssueAuthor(ctx context.Context, project, item string) (model.Aut
 		return model.Authored{}, err
 	}
 
-	if found.Tracker != storegithub.Tracker {
-		return p.trackerAuthor(ctx, found, item)
+	if found.Tracker == storegithub.Tracker {
+		return p.githubAuthor(ctx, found, item)
 	}
 
-	number, err := issueNumber(found.Tracker, item)
+	return p.trackerAuthor(ctx, found, item)
+}
+
+// githubAuthor reads who wrote the issue of the item through the GitHub access of the tracker. An item that is not an issue has none.
+func (p pulls) githubAuthor(ctx context.Context, project config.Project, item string) (model.Authored, error) {
+	number, err := issueNumber(project.Tracker, item)
 	if err != nil || number == 0 {
 		return model.Authored{}, err
 	}
@@ -50,7 +55,7 @@ func (p pulls) IssueAuthor(ctx context.Context, project, item string) (model.Aut
 		return model.Authored{}, errNoIssueReads
 	}
 
-	reads, err := p.issues(found.Project)
+	reads, err := p.issues(project.Project)
 	if err != nil {
 		return model.Authored{}, err
 	}
@@ -64,26 +69,38 @@ func (p pulls) trackerAuthor(ctx context.Context, project config.Project, item s
 		return model.Authored{}, nil
 	}
 
-	if p.tracker == nil {
-		return model.Authored{}, errNoAuthorReads
-	}
-
-	built, err := p.tracker(ctx, project.Project)
+	association, err := p.authorOf(ctx, project, item)
 	if err != nil {
 		return model.Authored{}, err
 	}
 
+	return model.Authored{Association: association, Named: true}, nil
+}
+
+// authorOf opens the tracker of the project, asks it who created the item, and closes it.
+func (p pulls) authorOf(ctx context.Context, project config.Project, item string) (model.Association, error) {
+	if p.tracker == nil {
+		return "", errNoAuthorReads
+	}
+
+	built, err := p.tracker(ctx, project.Project)
+	if err != nil {
+		return "", err
+	}
+
+	association, err := askAuthor(ctx, built, project, item)
+
+	return association, closeAfter(err, built)
+}
+
+// askAuthor asks the tracker who created the item. A tracker with no such read is an error.
+func askAuthor(ctx context.Context, built store.Tracker, project config.Project, item string) (model.Association, error) {
 	reads, ok := built.(store.AuthorReader)
 	if !ok {
-		return model.Authored{}, closeAfter(fmt.Errorf("project %s: the tracker %q cannot read who created an item", project.Name, project.Tracker), built)
+		return "", fmt.Errorf("project %s: the tracker %q cannot read who created an item", project.Name, project.Tracker)
 	}
 
-	association, err := reads.Author(ctx, item)
-	if err != nil {
-		return model.Authored{}, closeAfter(err, built)
-	}
-
-	return model.Authored{Association: association, Named: true}, closeAfter(nil, built)
+	return reads.Author(ctx, item)
 }
 
 // issueNumber returns the number of the GitHub issue of the item, or 0 when the tracker keeps no GitHub issues or the item is not one.
