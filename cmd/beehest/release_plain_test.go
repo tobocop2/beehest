@@ -37,7 +37,7 @@ func TestReleaseDeps_TheClientPlacesAForkInTheWorktreesOfTheEngine(t *testing.T)
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Repo: "owner/name", Forge: forgegithub.Name}}}
 	deps := releaseDeps(config.Config{Projects: projects}, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
 
-	_, ok := deps.Place.(worktrees)
+	_, ok := deps.Place.(engineTrees)
 
 	assert.True(t, ok)
 }

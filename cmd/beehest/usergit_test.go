@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // plantedFsmonitor writes a global git config that names a core.fsmonitor command, in the HOME and XDG_CONFIG_HOME of the test, and returns the file that
@@ -134,10 +135,7 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.NoError(t, pushes.Push(t.Context(), "p", pushItem, pushItem, head, ""))
 		}},
 		{"move the worktree", func() {
-			require.NoError(t, trees.moveTo(t.Context(), tree, "HEAD"))
-			unpushed, err := trees.unpushed(t.Context(), tree)
-			require.NoError(t, err)
-			require.Empty(t, unpushed, "the commit that moveTo placed holds no work of the item")
+			require.NoError(t, lanesOf(trees).Reuse(t.Context(), "p", worktree.LaneOf(filepath.Join(trees.repos, "p"), pushItem), tree, pushItem, "HEAD", "HEAD"))
 		}},
 		{"fetch the head by its id", func() {
 			require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
