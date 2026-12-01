@@ -119,6 +119,7 @@ The engine has no round settings. The remediation example keeps its own under th
 | `union_gate` | Optional list of words. The program that gates the union of a batch, in place of the gate of the project. Empty means the gate of the project. |
 | `integration_pr` | Optional. A whole number of 0 or more. 0 means the round finds the pull request. |
 | `wait_hours` | Optional. A whole number of 1 or more. The default is 24. |
+| `requeue_minutes` | Optional. A whole number from 0 to 1440. The default is 10. While child runs are open, the round reads the queue again after this many minutes and spawns each ready row into a free lane, so a free lane does not sit idle until a child ends. The open children keep running. 0 turns the timer off: the round then reads the queue only when a child ends. The timer does not run during the wait for the owner. |
 | `merge` | Optional bool. The default is false. |
 | `hand_off` | Optional bool. The default is false. Set it when the owner merges the approved pull requests: the round calls `merge` with `hand_off`, which marks them ready and waits for the owner, and lands none itself. An item whose pull request is closed, whose head moves after the ready mark, or that gets a change request, a conflict or an unresolved thread holds with the reason. It takes effect only when `merge` is true. |
 | `base_reds`, `allow_paths` | Optional lists. The globs of `allow_paths` follow [the setting `allow_paths`](agent-runs.md#the-setting-allow_paths) of an `agent` step, which lists the patterns that it refuses. |
