@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/mutation"
 )
 
 func intPtr(n int) *int { return &n }
@@ -366,4 +367,23 @@ func TestRun_GivesTheEngineStderrForTheLinesOfTheRun(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "progress line\n", stderr)
 	assert.NotContains(t, stdout, "progress line")
+}
+
+func TestStatus_AMutationStepShowsItsFourNumbersBesideItsExitCode(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{
+		{Name: "command:mutation#1", State: "done", Started: time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC), Seconds: secs(1), ExitCode: intPtr(0), Counts: &mutation.Counts{Applied: 8, Killed: 6, Lived: 0, TimedOut: 2}},
+	}}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "command:mutation#1\t2026-10-31T09:00:00Z\t1s\tdone\texit_code=0 applied=8 killed=6 lived=0 timed_out=2\nrun\tdone\n", stdout)
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "item-14-r1", "--json")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `"applied":8,"killed":6,"lived":0,"timed_out":2`)
 }

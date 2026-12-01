@@ -1,0 +1,2 @@
+uv run --with mutmut==3.8.1 python scripts/mutation_pr.py bedf62b2bb87bd7e146ed70b3f4cfdbfa09f6e47
+mutation-pr: error: no test file names src/lilbee/retrieval/query/zz_probe.py, so no test would judge a mutant

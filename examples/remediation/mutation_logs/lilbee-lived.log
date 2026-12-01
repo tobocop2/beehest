@@ -1,0 +1,7 @@
+uv run --with mutmut==3.8.1 python scripts/mutation_pr.py bedf62b2bb87bd7e146ed70b3f4cfdbfa09f6e47
+mutation-pr: applied=7 killed=5 lived=2 timed_out=0
+finding: src/lilbee/retrieval/query/tokenize.py:19: a mutant lived: STRING
+finding: src/lilbee/retrieval/query/tokenize.py:19: a mutant lived: MUTATION
+mutation-pr: lived src/lilbee/retrieval/query/tokenize.py:19 STRING
+mutation-pr: lived src/lilbee/retrieval/query/tokenize.py:19 MUTATION
+mutation-pr: end count=2 printed=2

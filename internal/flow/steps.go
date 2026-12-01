@@ -14,6 +14,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/mutation"
 )
 
 // errNoSuchRun is returned when the store holds no run of the given id.
@@ -55,6 +56,9 @@ type StepLine struct {
 	WaitsOn  []string `json:"waits_on,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	ExitCode *int     `json:"exit_code,omitempty"`
+	// Counts holds the four numbers of the counts line of a whole mutation log: applied, killed, lived and timed_out. They show beside exit_code, a zero too.
+	// It is nil for a step whose output holds no such log.
+	*mutation.Counts
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -525,9 +529,23 @@ func (l *StepLine) fromGate(result GateResult) {
 func (l *StepLine) fromCommand(result recorded[CommandOutput]) {
 	l.ExitCode = &result.Outputs.RC
 
+	if counts, ok := countsOf(result.Outputs); ok {
+		l.Counts = &counts
+	}
+
 	if result.Stopped != nil {
 		l.Stop = stopOnRC
 	}
+}
+
+// countsOf returns the numbers of the mutation log that a command printed. A command with exit code 0 and text on its standard error has no readable log:
+// the host could not read it, so the step refuses it and the line shows no numbers.
+func countsOf(out CommandOutput) (mutation.Counts, bool) {
+	if out.RC == 0 && strings.TrimSpace(out.Stderr) != "" {
+		return mutation.Counts{}, false
+	}
+
+	return mutation.ReadCounts(out.Stdout)
 }
 
 // unfinishedLine makes the line of the step that has no ending record. It is empty when the run is at a clean point between two steps and is not open.

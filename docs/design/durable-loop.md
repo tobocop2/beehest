@@ -858,6 +858,7 @@ A line shows the step name, the start time, the duration and the outcome: done, 
 The line then shows the fields that decide the flow, when the step has them:
 
 - `exit_code`
+- `applied`, `killed`, `lived` and `timed_out`: the four numbers of the counts line of a whole mutation log. A command step shows them when its output is a whole log with a counts line, a zero too. A cut log, and a log with no counts line (not applicable, no candidate), show none. See "The mutation step of `examples/remediation/`" in workflow-files.md.
 - `label`: the free label of an agent step
 - `login`: the runner that an agent step runs on. It is the runner that the call names with `runner`, or the login that the pool picked when the call names none. The line shows it while the step runs and after the step fails.
 - `model`: the model that an agent step sets. The line shows it while the step runs and after the step fails. A step that sets no model shows none.
@@ -877,7 +878,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed` and `gate` (a list of `name` and `status`).
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `applied`, `killed`, `lived`, `timed_out`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed` and `gate` (a list of `name` and `status`).
 
 #### `beehest status --item <item>`: the lanes of one item
 
