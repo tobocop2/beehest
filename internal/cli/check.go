@@ -126,11 +126,11 @@ func admissionText(project model.Project) string {
 	return project.Host.AdmissionText()
 }
 
-// printAdmissionNote prints a note that lists the admission keys of the host of the project. A project with no key gets no note.
+// printAdmissionNote prints a note that lists the admission keys of the host of the project and says that a run does not use them yet. A project with no key gets no note. A dry run prints the keys itself, so it prints no note.
 func printAdmissionNote(stderr io.Writer, project model.Project) {
 	if keys := admissionText(project); keys != "" {
 		// A failed write to stderr has no recovery.
-		_, _ = fmt.Fprintf(stderr, "note: project %s sets these admission keys on its host: %s\n", project.Name, keys)
+		_, _ = fmt.Fprintf(stderr, "note: project %s sets these admission keys on its host: %s (the keys are read, but a run does not use them yet)\n", project.Name, keys)
 	}
 }
 
@@ -147,9 +147,9 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 		return err
 	}
 
-	printAdmissionNote(cmd.ErrOrStderr(), project)
-
 	if !dry.run {
+		printAdmissionNote(cmd.ErrOrStderr(), project)
+
 		return refuseFixtureWithoutDryRun(cmd.ErrOrStderr(), dry)
 	}
 

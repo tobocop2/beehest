@@ -37,6 +37,18 @@ func TestLoadFolder_SSHHostTakesTheThreeAdmissionKeys(t *testing.T) {
 		{"memory_that_fills_sixty_four_bits", `, slot_memory = {"default": "17179869183G"}`, func(h *model.HostConfig) {
 			h.SlotMemory = map[string]string{"default": "17179869183G"}
 		}},
+		{"memory_at_the_bound_in_bytes", `, slot_memory = {"default": "18446744073709551615"}`, func(h *model.HostConfig) {
+			h.SlotMemory = map[string]string{"default": "18446744073709551615"}
+		}},
+		{"memory_at_the_bound_in_kilobytes", `, slot_memory = {"default": "18014398509481983K"}`, func(h *model.HostConfig) {
+			h.SlotMemory = map[string]string{"default": "18014398509481983K"}
+		}},
+		{"memory_at_the_bound_in_megabytes", `, slot_memory = {"default": "17592186044415M"}`, func(h *model.HostConfig) {
+			h.SlotMemory = map[string]string{"default": "17592186044415M"}
+		}},
+		{"memory_at_the_bound_in_terabytes", `, slot_memory = {"default": "16777215T"}`, func(h *model.HostConfig) {
+			h.SlotMemory = map[string]string{"default": "16777215T"}
+		}},
 		{"an_empty_memory_dict_holds_none", ", slot_memory = {}", func(*model.HostConfig) {}},
 		{"all_three", `, slots = {"mutation": 2}, max_memory_pressure = 20, target_load = 1.5, slot_memory = {"mutation": "4G", "default": "2G", "gate": "3G"}`, func(h *model.HostConfig) {
 			h.Slots, h.MaxMemoryPressure, h.TargetLoad = map[string]int{"mutation": 2}, 20, 1.5
@@ -85,6 +97,10 @@ func TestLoadFolder_AdmissionKeysRefuseABadValueAndNameTheKey(t *testing.T) {
 		{"memory_zero", slots + `, slot_memory = {"mutation": "0G"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
 		{"memory_empty", slots + `, slot_memory = {"mutation": ""}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
 		{"memory_past_sixty_four_bits", slots + `, slot_memory = {"mutation": "17179869184G"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
+		{"memory_one_past_the_bound_in_bytes", slots + `, slot_memory = {"mutation": "18446744073709551616"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
+		{"memory_one_past_the_bound_in_kilobytes", slots + `, slot_memory = {"mutation": "18014398509481984K"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
+		{"memory_one_past_the_bound_in_megabytes", slots + `, slot_memory = {"mutation": "17592186044416M"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
+		{"memory_one_past_the_bound_in_terabytes", slots + `, slot_memory = {"mutation": "16777216T"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
 		{"memory_digits_past_sixty_four_bits", slots + `, slot_memory = {"mutation": "99999999999999999999"}`, "`host.slot_memory` class \"mutation\" must be a whole number above zero"},
 		{"memory_a_string", `, slot_memory = "4G"`, "`host.slot_memory`: got string, want a dict of class names to sizes"},
 		{"memory_a_number_as_size", slots + `, slot_memory = {"mutation": 4}`, "`host.slot_memory` holds"},

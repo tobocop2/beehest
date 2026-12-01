@@ -1337,7 +1337,7 @@ func TestDryRun_ShowsTheAdmissionKeysOfTheHostBeforeTheSteps(t *testing.T) {
 	var out bytes.Buffer
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, bodyFlow("x = 1\n")), "12", map[string]string{}, &out, WithHostAdmission("target_load = 1.5")), out.String())
-	require.True(t, strings.HasPrefix(out.String(), "host admission keys: target_load = 1.5\n"), out.String())
+	require.True(t, strings.HasPrefix(out.String(), "host admission keys (read, but a run does not use them yet): target_load = 1.5\n"), out.String())
 
 	out.Reset()
 
