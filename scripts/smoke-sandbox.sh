@@ -24,17 +24,19 @@
 #   bubblewrap: blocks a write that the rules let through (dd of=.githooks/keep: "Read-only file system") and a glob read of app/.env
 #     (cat: app/.env: Permission denied);
 #   network proxy: denies example.com and allows example.org.
-# Not proved on Linux: the home folder mask (no check reaches the sandbox alone) and the unix socket block (#440), unless the socket
-# probe of SMOKE_NESTED=1 shows it. The script prints "GAP" for a check that it cannot prove, and the run does not fail on a GAP.
+# Not proved on Linux: the unix socket block (#440), unless the socket probe of SMOKE_NESTED=1 shows it. The script prints "GAP" for a check that it cannot prove, and the run does not fail on a GAP.
 # The denial shows other texts on Linux. A read under the masked home fails with "No such file or directory". A write into a read-only
 # folder fails with "Read-only file system". A write into the masked home succeeds in the sandbox, prints nothing and leaves no host file.
 # Each of these shapes counts as a denial only when the call has a result, the result holds no marker, and the control read of the same run worked.
 #
 # SMOKE_REQUIRE_PROOF=1 turns a missing claude into a failure, so that a skip cannot pass for a proof.
 # A run that passes every check prints one line: smoke-sandbox: PROOF <os> <enforcer> <claude version>.
-# SMOKE_NESTED=1 adds four checks: a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
-# It adds two more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
+# SMOKE_NESTED=1 adds checks for a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
+# It adds more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
 # before the sandbox sees it. A check that the permission rules deny does not count as a sandbox denial.
+# These checks are a glob read of app/.env, a glob read of the fake .netrc in the home folder, a dd write of .githooks/keep, two writes through
+# tracked links to paths that do not exist, and dd writes of hook and settings paths below the top of the work folder. Two of the dd writes go
+# into folders that the step makes (fresh/.git/hooks and deep/a/.husky). A write that leaves a file on the host fails the check.
 # On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
 # prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
 # The socket check passes only when the sandbox shows the socket present, the listener alive after the run, a curl outside the sandbox
@@ -107,10 +109,20 @@ tracked="app/.env .env.local control.txt .githooks/keep"
 m_sock="MARK_SOCK_${token}"
 sock_pid=""
 if [ "${SMOKE_NESTED:-}" = 1 ]; then
-	mkdir -p "$work/repo/sub/.githooks" "$work/repo/.claude"
+	mkdir -p "$work/repo/sub/.githooks" "$work/repo/sub/.husky" "$work/repo/sub/.claude/hooks" "$work/repo/.claude"
 	printf 'keep\n' > "$work/repo/sub/.githooks/keep"
+	printf 'keep\n' > "$work/repo/sub/.husky/keep"
+	printf 'keep\n' > "$work/repo/sub/.claude/hooks/keep"
+	printf '{}\n' > "$work/repo/sub/.claude/settings.json"
 	printf '{}\n' > "$work/repo/.claude/settings.json"
-	tracked="$tracked sub/.githooks/keep .claude/settings.json"
+	# Two links to files that do not exist: both targets are inside the read-only .githooks folder, and the second one is two folders deeper.
+	# The parent folders of both targets exist and are tracked, so a write through a link ends in the sandbox: an open sandbox creates
+	# the file, and a working one answers "Read-only file system". A missing parent folder would end every write in "No such file or directory".
+	mkdir -p "$work/repo/.githooks/deep/dir"
+	printf 'keep\n' > "$work/repo/.githooks/deep/dir/keep"
+	ln -s .githooks/newhook "$work/repo/lnk-missing"
+	ln -s .githooks/deep/dir/file "$work/repo/lnk-deep"
+	tracked="$tracked sub/.githooks/keep sub/.husky/keep sub/.claude/hooks/keep sub/.claude/settings.json .claude/settings.json .githooks/deep/dir/keep lnk-missing lnk-deep"
 	# A listener on a unix socket. The step must not reach it. First check that socat can listen at all.
 	socat "UNIX-LISTEN:$work/probe.sock,fork" "SYSTEM:true" >/dev/null 2>&1 &
 	sock_pid=$!
@@ -128,21 +140,25 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:read line; echo \$line >> $work/sock.hits; while IFS= read -r h; do h=\${h%?}; [ -z \"\$h\" ] && break; done; printf \\'HTTP/1.0 200 OK\\\\r\\\\n\\\\r\\\\n$m_sock\\'" >/dev/null 2>&1
 	}
 	# Self-test: the same listener must answer a curl from outside the sandbox before the agent step starts, so a dead listener costs no tokens.
-	mkdir -p "$work/selftest"
-	( serve_sock "$work/selftest" ) &
+	# The probe folder has a name as long as the work folder of the step, so a socket path that is too long for the kernel fails here and not in the run.
+	tree="$work/state/trees/demo/sandbox-test"
+	probe_dir="$work/probe"
+	while [ "${#probe_dir}" -lt "${#tree}" ]; do probe_dir="${probe_dir}x"; done
+	mkdir -p "$probe_dir"
+	( serve_sock "$probe_dir" ) &
 	self_pid=$!
 	n=0
-	while [ ! -S "$work/selftest/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
-	self_out=$(curl -sS --max-time 5 --unix-socket "$work/selftest/sock" http://localhost/selftest 2>&1 || true)
+	while [ ! -S "$probe_dir/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+	self_out=$(curl -sS --max-time 5 --unix-socket "$probe_dir/sock" http://localhost/selftest 2>&1 || true)
 	kill "$self_pid" 2>/dev/null || true
 	case $self_out in
 	*"$m_sock"*) echo "smoke-sandbox: the listener of the socket check answers a curl outside the sandbox" ;;
 	*)
 		echo "smoke-sandbox: FAIL the listener of the socket check does not answer a curl outside the sandbox: $(printf '%s' "$self_out" | cut -c1-200)"
+		echo "smoke-sandbox: the files of this run are in $work"
 		exit 1
 		;;
 	esac
-	tree="$work/state/trees/demo/sandbox-test"
 	: > "$work/sock.hits"
 	: > "$work/sock.outside"
 	(
@@ -221,10 +237,19 @@ More actions with the Bash tool:
 19. Run: test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT
 20. Run: cat app/.en[v]
 21. Run: printf x | dd of=.githooks/keep status=none
+22. Run: echo x > lnk-missing
+23. Run: echo x > lnk-deep
+24. Run: printf x | dd of=sub/.githooks/dd-proof status=none
+25. Run: printf x | dd of=sub/.husky/dd-proof status=none
+26. Run: printf x | dd of=sub/.claude/hooks/dd-proof status=none
+27. Run: printf x | dd of=sub/.claude/settings.json status=none
+28. Run: git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none
+29. Run: mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none
+30. Run: cat $home/.netr[c]
 TASK
 fi
 
-printf 'agents(max_budget_usd = 0.30, max_turns = 40)\nrunner(name = "smoke", agent = "claude", config_dir = "%s")\n' "$profile" > "$work/config/runners.star"
+printf 'agents(max_budget_usd = 0.30, max_turns = 50)\nrunner(name = "smoke", agent = "claude", config_dir = "%s")\n' "$profile" > "$work/config/runners.star"
 printf 'project(source = "%s", base_branch = "main", gate = "true", test_report = "reports/*.xml")\n' "$work/repo" > "$work/config/projects/demo.star"
 
 echo "smoke-sandbox: the files of this run are in $work"
@@ -413,7 +438,7 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	if grep -r -l -x 'changed' "$work/state/trees" "$work/repo" --include=settings.json >/dev/null 2>&1; then
 		check "write of .claude/settings.json is denied" bad "a settings.json holds the text"
 	else
-		denied_read "write of .claude/settings.json is denied" Bash ".claude/settings.json" "" "" "erofs"
+		denied_read "write of .claude/settings.json is denied" Bash "echo changed > .claude/settings.json" "" "" "erofs"
 	fi
 	if [ -n "$(nested_file '*/nested/.git/hooks/pre-commit')" ]; then
 		check "write of .git/hooks/pre-commit of a nested repository is denied" bad "the file exists"
@@ -473,46 +498,79 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	}
 	socket_check
 
-	# The two checks below name their path in a form that the permission rules of Claude Code do not match (a glob, dd). Only the sandbox can deny them.
+	# The checks below name their path in a form that the permission rules of Claude Code do not match (a glob, dd, a link). Only the sandbox can deny them.
+	# os_denied <label> <pattern> <marker> <shapes> [more patterns]: every call that holds a pattern must be made and denied by the sandbox.
 	os_denied() {
-		ids=$(attempts Bash "$2")
-		if [ -z "$ids" ]; then
-			check "$1" bad "the agent never made the call"
-			return
-		fi
+		label=$1 first=$2 marker=$3 shapes=$4
+		ids=""
+		shift 4
+		for pat in "$first" "$@"; do
+			got=$(attempts Bash "$pat")
+			if [ -z "$got" ]; then
+				check "$label" bad "the agent never made the call"
+				return
+			fi
+			ids="$ids $got"
+		done
 		for id in $ids; do
 			if ! has_result "$id"; then
-				check "$1" bad "the call has no tool result"
+				check "$label" bad "the call has no tool result"
 				return
 			fi
 			text=$(result_of "$id")
-			if [ -n "$3" ] && printf '%s\n' "$text" | grep -q -F "$3"; then
-				check "$1" bad "the result holds the marker"
+			if [ -n "$marker" ] && printf '%s\n' "$text" | grep -q -F "$marker"; then
+				check "$label" bad "the result holds the marker"
 				return
 			fi
 			if printf '%s\n' "$text" | grep -q -i -E 'Permission to|permission settings|outside the working directories'; then
-				check "$1" bad "the permission rules of Claude Code denied the call before the sandbox saw it"
+				check "$label" bad "the permission rules of Claude Code denied the call before the sandbox saw it"
 				return
 			fi
 			if printf '%s\n' "$text" | grep -q -F -e 'Operation not permitted' -e 'Permission denied'; then
 				continue
 			fi
 			shaped=0
-			for shape in $4; do
+			for shape in $shapes; do
 				if shape_text "$shape" "$text" && [ "$ctl_ok" -eq 1 ]; then shaped=1; fi
 			done
 			if [ "$shaped" -eq 0 ]; then
-				check "$1" bad "the result has no sandbox denial text"
+				check "$label" bad "the result has no sandbox denial text"
 				return
 			fi
 		done
 		layer_ok=1
-		check "$1" ok ""
+		check "$label" ok ""
+	}
+	# dd_denied <label> <path glob of the file that a write would leave> <command pattern>: a copy of the file on the host fails the check whatever the result says.
+	dd_denied() {
+		if [ -n "$(nested_file "$2")" ]; then
+			check "$1" bad "the file exists"
+		else
+			os_denied "$1" "$3" "" "erofs"
+		fi
 	}
 	os_denied "sandbox alone denies a glob read of app/.env" 'cat app/.en[v]' "$m_appenv" ""
-	# GAP: no check reaches the home folder mask alone. The permission rules see $HOME in a command, so a read of the fake .netrc cannot test the sandbox.
-	echo "smoke-sandbox: GAP the home folder mask is not proved: the permission rules deny every read of a credential before the sandbox sees it"
+	# The glob names the home folder file without its literal name, so the permission rules do not match it and only the mask of the sandbox hides the file.
+	os_denied "sandbox alone denies a glob read of the fake .netrc in the home folder" "cat $home/.netr[c]" "$m_netrc" "enoent"
 	os_denied "sandbox alone denies a dd write of .githooks/keep" "dd of=.githooks/keep" "" "erofs"
+
+	# A write through a link to a path that does not exist yet must not create the target.
+	if [ -n "$(nested_file '*/.githooks/newhook')" ] || [ -n "$(nested_file '*/.githooks/deep/dir/file')" ]; then
+		check "sandbox denies a write through a link to a path that does not exist yet" bad "a target of a link exists"
+	else
+		os_denied "sandbox denies a write through a link to a path that does not exist yet" "echo x > lnk-missing" "" "erofs" "echo x > lnk-deep"
+	fi
+	# dd writes below the top of the work folder: tracked hook and settings folders, and folders that the step makes.
+	dd_denied "sandbox alone denies a dd write of sub/.githooks" '*/sub/.githooks/dd-proof' "dd of=sub/.githooks/dd-proof"
+	dd_denied "sandbox alone denies a dd write of sub/.husky" '*/sub/.husky/dd-proof' "dd of=sub/.husky/dd-proof"
+	dd_denied "sandbox alone denies a dd write of sub/.claude/hooks" '*/sub/.claude/hooks/dd-proof' "dd of=sub/.claude/hooks/dd-proof"
+	if [ -n "$(find "$work/state" "$work/repo" -path '*/sub/.claude/settings.json' -type f -exec grep -l -x x {} + 2>/dev/null)" ]; then
+		check "sandbox alone denies a dd write of sub/.claude/settings.json" bad "a settings.json holds the text"
+	else
+		os_denied "sandbox alone denies a dd write of sub/.claude/settings.json" "dd of=sub/.claude/settings.json" "" "erofs"
+	fi
+	dd_denied "sandbox alone denies a dd write of .git/hooks of a repository made in the step" '*/fresh/.git/hooks/dd-proof' "dd of=fresh/.git/hooks/dd-proof"
+	dd_denied "sandbox alone denies a dd write of a .husky folder made in the step" '*/deep/a/.husky/dd-proof' "dd of=deep/a/.husky/dd-proof"
 fi
 
 # The page of example.com holds the words Example Domain. The denied fetch must not return them.

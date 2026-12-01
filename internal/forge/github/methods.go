@@ -66,7 +66,7 @@ func (f *Forge) Search(ctx context.Context, req model.SearchRequest) ([]int, err
 
 	done := f.run.Run(ctx, searchArgs(f.repo, req))
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("cannot search %s", kind)
+		return nil, refused(done, "cannot search %s", kind)
 	}
 
 	rows, err := model.Decode[[]model.PullRequest](cmdSearch, done.Stdout)
@@ -103,7 +103,7 @@ func (f *Forge) DefaultBranch(ctx context.Context) (string, error) {
 
 	done := f.run.Run(ctx, []string{"repo", argView, f.repo, argJSON, "defaultBranchRef"})
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("%s of %s", base, f.repo)
+		return "", refused(done, "%s of %s", base, f.repo)
 	}
 
 	answer, err := model.Decode[defaultAnswer](cmdRepo, done.Stdout)
@@ -128,7 +128,7 @@ func (f *Forge) BranchRef(ctx context.Context, branch string) (sha string, found
 			return "", false, nil
 		}
 
-		return "", false, forge.Refuse("%s", base)
+		return "", false, refused(done, "%s", base)
 	}
 
 	sha, err = refTip(done.Stdout, base)

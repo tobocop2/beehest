@@ -20,5 +20,5 @@ func TestCluster_AJobWithAFinalStateIsReportedByNameInAccountingOnly(t *testing.
 	assert.Equal(t, "42|FAILED\n", call(c, "sacct", "-X", "-n", "-P", "-S", "now-7days", "--name=gate-a", "-o", "JobID,State").Stdout)
 
 	c.Jobs["42"].Canceled = true
-	assert.Contains(t, call(c, "sacct", "--name=gate-a").Stdout, "42|CANCELLED", "a cancel wins over the final state") //nolint:misspell // Slurm's spelling
+	assert.Contains(t, call(c, "sacct", "--name=gate-a", "-o", "JobID,State").Stdout, "42|CANCELLED", "a cancel wins over the final state") //nolint:misspell // Slurm's spelling
 }

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -38,15 +39,37 @@ func refused(done model.CommandResult, format string, args ...any) *forge.Error 
 	return refusal
 }
 
-// firstLine returns the first non-blank line of the text, trimmed.
+// maxDetail is the most bytes of a gh line that an error keeps.
+const maxDetail = 200
+
+// firstLine returns the first non-blank line of the text, trimmed and cut to maxDetail bytes at a character boundary.
 func firstLine(text string) string {
 	for line := range strings.Lines(text) {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			return trimmed
+			return cut(trimmed)
 		}
 	}
 
 	return ""
+}
+
+// cut returns the line, or its first maxDetail bytes with an ellipsis when it is longer.
+// The cut moves back to the start of a character, at most utf8.UTFMax-1 bytes. A line with no character start in that span is not valid text, and the cut stays at maxDetail.
+func cut(line string) string {
+	if len(line) <= maxDetail {
+		return line
+	}
+
+	end := maxDetail
+	for end > maxDetail-utf8.UTFMax && !utf8.RuneStart(line[end]) {
+		end--
+	}
+
+	if !utf8.RuneStart(line[end]) {
+		end = maxDetail
+	}
+
+	return line[:end] + "..."
 }
 
 // MergePR merges a pull request with a merge commit, and only if its head is still sha.

@@ -179,7 +179,7 @@ func (f *Forge) Title(ctx context.Context, number int) (string, error) {
 func (f *Forge) issueField(ctx context.Context, number int, field, message string) (string, error) {
 	done := f.run.Run(ctx, []string{"issue", argView, strconv.Itoa(number), "-R", f.repo, argJSON, field, argJQ, "." + field})
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("%s", message)
+		return "", refused(done, "%s", message)
 	}
 
 	return done.Stdout, nil
@@ -212,7 +212,7 @@ func (f *Forge) IssueAssignees(ctx context.Context, repo string, number int) ([]
 
 	done := f.run.Run(ctx, []string{"issue", argView, strconv.Itoa(number), "-R", repo, argJSON, "assignees", argJQ, ".assignees[].login"})
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("%s", base)
+		return nil, refused(done, "%s", base)
 	}
 
 	return strings.Fields(done.Stdout), nil
@@ -231,7 +231,7 @@ func (f *Forge) CheckNotStarted(ctx context.Context, link string) (bool, error) 
 
 	done := f.run.Run(ctx, []string{argAPI, "repos/" + f.repo + "/check-runs/" + id + "/annotations"})
 	if done.ExitCode != 0 {
-		return false, forge.Refuse("cannot read the annotations of check run %s", id)
+		return false, refused(done, "cannot read the annotations of check run %s", id)
 	}
 
 	notes, err := model.Decode[[]annotation](cmdAnnotate, done.Stdout)

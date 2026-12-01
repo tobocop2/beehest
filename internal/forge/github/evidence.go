@@ -108,7 +108,7 @@ func (f *Forge) TreeBlobs(ctx context.Context, tree string) (map[string]string, 
 
 	done := f.run.Run(ctx, []string{argAPI, "repos/" + f.repo + "/git/trees/" + tree + "?recursive=1"})
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("%s", base)
+		return nil, refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[treeAnswer](cmdTree, done.Stdout)
@@ -146,7 +146,7 @@ func (f *Forge) FailedLog(ctx context.Context, link string) (string, error) {
 
 	done := f.run.Run(ctx, []string{"run", argView, "--job", id, "--log-failed", argRepo, f.repo})
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("cannot read the failed log of job %s", id)
+		return "", refused(done, "cannot read the failed log of job %s", id)
 	}
 
 	return done.Stdout, nil

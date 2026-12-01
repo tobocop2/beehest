@@ -52,7 +52,7 @@ func Refuse(format string, args ...any) *Error {
 	return &Error{Code: CodeRefused, Message: fmt.Sprintf(format, args...)}
 }
 
-// Refusal builds a refusal from base. An answer of the wrong shape adds the command that sent it.
+// Refusal builds a refusal from base. An answer of the wrong shape adds the command that sent it, and a cause that is a refusal lends its detail.
 func Refusal(base string, cause error) *Error {
 	message := base
 
@@ -61,5 +61,12 @@ func Refusal(base string, cause error) *Error {
 		message += ": " + bad.Error()
 	}
 
-	return &Error{Code: CodeRefused, Message: message, Err: cause}
+	refusal := &Error{Code: CodeRefused, Message: message, Err: cause}
+
+	var inner *Error
+	if errors.As(cause, &inner) {
+		refusal.Detail = inner.Detail
+	}
+
+	return refusal
 }

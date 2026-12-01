@@ -63,7 +63,7 @@ func readList[T any](ctx context.Context, f *Forge, base, query string, vars []s
 
 	done := f.run.Run(ctx, append(args, flagRaw, "query="+query))
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("%s", base)
+		return nil, refused(done, "%s", base)
 	}
 
 	rows, err := model.DecodeGraphPages[T](cmdGraphQL, done.Stdout)

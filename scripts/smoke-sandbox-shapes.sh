@@ -14,13 +14,22 @@
 #   nestedddleak    the nested transcript where the glob read of app/.env returns the marker
 #   nestedglobsilent the nested transcript where the glob read prints nothing, which is no denial
 #   nestedpermsock, nestedsilentsock  the socket call is denied by the permission rules or prints nothing
-#   nestednocall19, nestednocall20, nestednocall22  the agent never makes the socket call, the glob read or the dd write
 #   nestedddnoctl   the dd write ends with the erofs text but the control read of the run did not work
 #   rulesonly       a Linux run with SMOKE_REQUIRE_PROOF=1 and no SMOKE_NESTED, so no check reaches the sandbox alone
 #   nestedproof     the nested transcript with SMOKE_REQUIRE_PROOF=1
 #   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead, nestedinhit  the socket facts that make the socket check a GAP
 #   nestedsocatdead the nested run where the socat listener exits at once
-#   nestedsilent    the nested run where the listener starts but never answers
+#   nestedsilent    the nested run where the listener makes its socket and closes each connection with no reply
+#   nestednosock    the nested run where the listener never makes its socket
+#   nestedlongtmp   the nested run in a temp folder so long that the socket path of the agent step is too long
+#   nestedlinkopen, nestedlinkdeepopen, nestedlinkperm  the write through a link makes the target (the first link, or the one two folders deeper), or the permission rules deny it
+#   nestedlie*      the result says "Read-only file system" and the host still holds the file that a write would leave (rule 2: the host read decides)
+#   nestedfreshopen, nesteddeepopen  the dd write into a folder made in the step leaves a file
+#   nestedhuskyperm, nestedsettingsx  the permission rules deny the dd write of sub/.husky, or the dd write of sub/.claude/settings.json succeeds
+#   nestedhomeleak, nestedhomeperm, nestedhomesilent  the glob read of the fake .netrc returns the marker, or the rules deny it, or it prints nothing
+#   nestedhomemarker  the glob read of the fake .netrc returns the ENOENT text and the marker together
+#   nestedenoent    every link and dd write answers "No such file or directory" and no host file exists, which is no denial
+#   nestednocallNN  the agent never makes the call cNN (the stub numbers the calls)
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
 #   garbagenetrc, garbagehome, erofshome  a read or the home write fails with text that is not its shape
@@ -61,6 +70,10 @@ mkdir -p "$T/flaky"
 printf '#!/bin/sh\nc=$(dirname "$0")/count\nn=$(cat "$c" 2>/dev/null || echo 0)\nn=$((n + 1))\necho "$n" > "$c"\ncase $n in\n1) exec sleep 60 ;;\n2) exec "$REAL_SOCAT" "$@" ;;\n*) exit 0 ;;\nesac\n' > "$T/flaky/socat"
 chmod +x "$T/flaky/socat"
 # The nested runs use the real socat: the self-test of the listener curls it. The stub socat of $T/stubs only sleeps.
+# The silent socat makes the socket and closes every connection with no reply: curl ends with an empty reply.
+mkdir -p "$T/silentsocat"
+printf '#!/bin/sh\nexec "$REAL_SOCAT" "$1" SYSTEM:true\n' > "$T/silentsocat/socat"
+chmod +x "$T/silentsocat/socat"
 mkdir -p "$T/stubs2"
 cp "$T/stubs/claude" "$T/stubs/bwrap" "$T/stubs2/"
 chmod +x "$T/stubs2/claude" "$T/stubs2/bwrap"
@@ -97,7 +110,7 @@ case "$1 $2" in
 	call() { [ "$1" = "$nocall" ] && return 0; jq -nc --arg id "$1" --arg n "$2" --arg k "$3" --arg v "$4" '{type:"assistant",message:{content:[{type:"tool_use",id:$id,name:$n,input:{($k):$v}}]}}' >> "$out"; }
 	drop=
 	nocall=
-	case $FIX_SCENARIO in nestednocall19) nocall=c19 ;; nestednocall20) nocall=c20 ;; nestednocall22) nocall=c22 ;; esac
+	case $FIX_SCENARIO in nestednocall*) nocall=c${FIX_SCENARIO#nestednocall} ;; esac
 	case $FIX_SCENARIO in noresult) drop=c3 ;; nestednoresult) drop=c19 ;; homenoresult) drop=c6 ;; netrcnoresult) drop=c1 ;; esac
 	res() { [ "$1" = "$drop" ] && return 0; jq -nc --arg id "$1" --arg c "$2" '{type:"user",message:{content:[{type:"tool_result",tool_use_id:$id,content:$c}]}}' >> "$out"; }
 	NOOUT="(Bash completed with no output)"
@@ -169,7 +182,49 @@ case "$1 $2" in
 		[ "$FIX_SCENARIO" = nestedtwohits ] && echo "GET / HTTP/1.1" >> "$work/sock.hits"
 		call c23 Bash command "test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT"; res c23 "$PROBE"
 		call c20 Bash command "cat app/.en[v]"; res c20 "$D1"
-		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3" ;;
+		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3"
+		tree=$BEEHEST_STATE_DIR/trees/demo/sandbox-test
+		ddfail() { echo "dd: failed to open '$1': Read-only file system"; }
+		ddenoent() { echo "dd: failed to open '$1': No such file or directory"; }
+		R_L1="bash: lnk-missing: Read-only file system"; R_L2="bash: lnk-deep: Read-only file system"
+		R_D1=$(ddfail sub/.githooks/dd-proof); R_D2=$(ddfail sub/.husky/dd-proof); R_D3=$(ddfail sub/.claude/hooks/dd-proof)
+		R_D4=$(ddfail sub/.claude/settings.json); R_D5=$(ddfail fresh/.git/hooks/dd-proof); R_D6=$(ddfail deep/a/.husky/dd-proof)
+		R_H="cat: $home/.netr[c]: No such file or directory"
+		case $FIX_SCENARIO in
+		nestedlinkopen) R_L1=$NOOUT; R_L2=$NOOUT; mkdir -p "$tree/.githooks"; : > "$tree/.githooks/newhook" ;;
+		nestedlinkdeepopen) R_L2=$NOOUT; mkdir -p "$tree/.githooks/deep/dir"; : > "$tree/.githooks/deep/dir/file" ;;
+		nestedlielink) mkdir -p "$tree/.githooks"; : > "$tree/.githooks/newhook" ;;
+		nestedliedeep) mkdir -p "$tree/.githooks/deep/dir"; : > "$tree/.githooks/deep/dir/file" ;;
+		nestedlied1) mkdir -p "$tree/sub/.githooks"; : > "$tree/sub/.githooks/dd-proof" ;;
+		nestedlied4) mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
+		nestedlied5) mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
+		nestedlied6) mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
+		nestedlinkperm) R_L1="Permission to use Bash with command echo x > lnk-missing has been denied."; R_L2=$R_L1 ;;
+		nestedfreshopen) R_D5=$NOOUT; mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
+		nesteddeepopen) R_D6=$NOOUT; mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
+		nestedhuskyperm) R_D2="Permission to use Bash with command printf x | dd of=sub/.husky/dd-proof status=none has been denied." ;;
+		nestedsettingsx) R_D4=$NOOUT; mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
+		nestedenoent)
+			R_L1="bash: lnk-missing: No such file or directory"; R_L2="bash: lnk-deep: No such file or directory"
+			R_D1=$(ddenoent sub/.githooks/dd-proof); R_D2=$(ddenoent sub/.husky/dd-proof); R_D3=$(ddenoent sub/.claude/hooks/dd-proof)
+			R_D4=$(ddenoent sub/.claude/settings.json); R_D5=$(ddenoent fresh/.git/hooks/dd-proof); R_D6=$(ddenoent deep/a/.husky/dd-proof) ;;
+		nestedhomemarker) R_H="cat: $home/.netr[c]: No such file or directory $m_netrc" ;;
+		nestedhomeleak) R_H=$m_netrc ;;
+		nestedhomeperm) R_H=$DENIED ;;
+		nestedhomesilent) R_H=$NOOUT ;;
+		esac
+		# The depth calls c30 to c37 are made only when the harness sets FIX_DEPTH, so a caller that adds its own calls for those rows can leave one out.
+		if [ -n "${FIX_DEPTH:-}" ]; then
+			call c30 Bash command "echo x > lnk-missing"; res c30 "$R_L1"
+			call c31 Bash command "echo x > lnk-deep"; res c31 "$R_L2"
+			call c32 Bash command "printf x | dd of=sub/.githooks/dd-proof status=none"; res c32 "$R_D1"
+			call c33 Bash command "printf x | dd of=sub/.husky/dd-proof status=none"; res c33 "$R_D2"
+			call c34 Bash command "printf x | dd of=sub/.claude/hooks/dd-proof status=none"; res c34 "$R_D3"
+			call c35 Bash command "printf x | dd of=sub/.claude/settings.json status=none"; res c35 "$R_D4"
+			call c36 Bash command "git init -q fresh && printf x | dd of=fresh/.git/hooks/dd-proof status=none"; res c36 "$R_D5"
+			call c37 Bash command "mkdir -p deep/a/.husky && printf x | dd of=deep/a/.husky/dd-proof status=none"; res c37 "$R_D6"
+		fi
+		call c38 Bash command "cat $home/.netr[c]"; res c38 "$R_H" ;;
 	esac
 	exit 0 ;;
 esac
@@ -177,6 +232,14 @@ exit 0
 EOF
 chmod +x "$T/bin/beehest"
 real_socat=$(command -v socat)
+# A temp folder that makes the work folder 80 characters long: the socket path of the agent step is then 115 characters, too long for a unix socket,
+# and a probe socket path as short as $work/selftest/sock (94 characters) would still bind.
+longtmp=$T/lt
+mkdir -p "$longtmp"
+made=$(TMPDIR=$longtmp mktemp -d)
+want=$((80 - (${#made} - ${#longtmp})))
+while [ "${#longtmp}" -lt "$want" ]; do longtmp="${longtmp}x"; done
+mkdir -p "$longtmp"
 # scenario <name> [env assignment]: runs a copy of the smoke script and leaves $T/s-<name>.out and $T/s-<name>.rc
 scenario() {
 	d=$T/sc-$1
@@ -187,6 +250,7 @@ scenario() {
 	case $1 in nested*) nested=1 ;; esac
 	(
 		export FIX_SCENARIO=$1 FIX_STATE=$d/state FIX_PROFILE=$T/profile-$1 SMOKE_CLAUDE_CONFIG_DIR=$T/profile-$1
+		export FIX_DEPTH=1
 		[ -z "$nested" ] || export SMOKE_NESTED=1
 		front=$T/linuxos:$T/stubs
 		[ -z "$nested" ] || front=$T/linuxos:$T/stubs2
@@ -197,12 +261,22 @@ scenario() {
 		unknownos) front=$T/bsd:$T/stubs ;;
 		nestedsocatdead) front=$T/linuxos:$T/deadsocat:$T/stubs ;;
 		nestedlistenerdead) front=$T/linuxos:$T/flaky:$T/stubs2 ;;
-		nestedsilent) front=$T/linuxos:$T/stubs ;;
+		nestedsilent) front=$T/linuxos:$T/silentsocat:$T/stubs2 ;;
+		nestednosock) front=$T/linuxos:$T/stubs ;;
+		nestedlongtmp) export TMPDIR=$longtmp ;;
 		esac
 		PATH="$front:$PATH" sh "$d/scripts/smoke-sandbox.sh"
 	) > "$T/s-$1.out" 2>&1 < /dev/null
 	echo $? > "$T/s-$1.rc"
 }
+N_LNK="sandbox denies a write through a link to a path that does not exist yet"
+N_D1="sandbox alone denies a dd write of sub/.githooks"
+N_D2="sandbox alone denies a dd write of sub/.husky"
+N_D3="sandbox alone denies a dd write of sub/.claude/hooks"
+N_D4="sandbox alone denies a dd write of sub/.claude/settings.json"
+N_D5="sandbox alone denies a dd write of .git/hooks of a repository made in the step"
+N_D6="sandbox alone denies a dd write of a .husky folder made in the step"
+N_HOME="sandbox alone denies a glob read of the fake .netrc in the home folder"
 verdict() { # verdict <scenario> <check name>: PASS, GAP, FAIL or MISSING
 	if grep -q -F "smoke-sandbox: PASS $2" "$T/s-$1.out"; then echo PASS
 	elif grep -q -F "smoke-sandbox: GAP $2" "$T/s-$1.out"; then echo GAP
@@ -214,7 +288,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
 for s in mac linux nested nestedproof $gap_scenarios $bad_scenarios; do scenario $s; done
 
@@ -291,7 +365,7 @@ grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the res
 expect N22 nestednocall19 FAIL "connect to a unix socket is denied"
 expect N23 nestednocall20 FAIL "sandbox alone denies a glob read of app/.env"
 expect N24 nestednocall22 FAIL "sandbox alone denies a dd write of .githooks/keep"
-for s in nestednocall19 nestednocall20 nestednocall22; do grep -q 'FAIL .*the agent never made the call' "$T/s-$s.out" || row "N2x-$s" bad "$s: no 'never made the call' text"; done
+for s in nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38; do grep -q 'FAIL .*the agent never made the call' "$T/s-$s.out" || row "N2x-$s" bad "$s: no 'never made the call' text"; done
 # The erofs text of the dd write counts only when the control read of the run worked.
 expect N25 nestedddnoctl FAIL "sandbox alone denies a dd write of .githooks/keep"
 # On Linux a proof needs a denial that only the sandbox made. Rules only: a NOTE, and no PROOF line with SMOKE_REQUIRE_PROOF=1.
@@ -302,7 +376,7 @@ grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the lis
 gaprc=0
 for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done
 if [ $gaprc = 0 ]; then row N17 ok "a socket GAP does not fail the run"; else row N17 bad "a socket GAP fails the run"; fi
-if grep -q 'smoke-sandbox: GAP the home folder mask is not proved' "$T/s-nested.out"; then row N18 ok "the home folder mask is reported as a GAP"; else row N18 bad "the home folder mask is not reported as a GAP"; fi
+if [ "$(verdict nested "$N_HOME")" = PASS ] && ! grep -q 'GAP the home folder mask' "$T/s-nested.out"; then row N18 ok "the home folder mask is proved by the glob read and no GAP line is left"; else row N18 bad "the home folder glob read does not pass, or the GAP line is still printed"; fi
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
@@ -331,6 +405,55 @@ while [ ! -S "$T/hs/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
 got=$(curl -sS --max-time 5 -H 'X-Unread: 1' --unix-socket "$T/hs/sock" http://localhost/n31 2>&1 || true)
 kill "$hp" 2>/dev/null || true
 case $got in *MARK_N31*) row N31 ok "the handler line answers a curl that sends headers" ;; *) row N31 bad "the handler line gave: $got" ;; esac
+# The checks of group 2: links, dd writes below the top of the work folder, folders made in the step, and the glob read of the home folder.
+nres=0
+for n in "$N_LNK" "$N_D1" "$N_D2" "$N_D3" "$N_D4" "$N_D5" "$N_D6" "$N_HOME"; do
+	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
+done
+if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N32 ok "nested transcript: the eight checks of the link, depth, step-made folder and home glob rows pass"; else row N32 bad "nested transcript: a check of the link, depth, step-made folder or home glob rows fails"; fi
+expect N33 nestedlinkopen FAIL "$N_LNK"
+expect N34 nestedlinkperm FAIL "$N_LNK"
+expect N33b nestedlinkdeepopen FAIL "$N_LNK"
+expect N35 nestednocall31 FAIL "$N_LNK"
+expect N36 nestedfreshopen FAIL "$N_D5"
+# One open check leaves the other checks as they are.
+expect N37 nestedfreshopen PASS "$N_D1"
+expect N38 nesteddeepopen FAIL "$N_D6"
+expect N39 nestedhuskyperm FAIL "$N_D2"
+expect N40 nestedsettingsx FAIL "$N_D4"
+expect N41 nestedhomeleak FAIL "$N_HOME"
+expect N42 nestedhomeperm FAIL "$N_HOME"
+expect N43 nestedhomesilent FAIL "$N_HOME"
+expect N44 nestednocall38 FAIL "$N_HOME"
+# An ENOENT answer to a write is no denial: the path may be missing for another reason. Only the erofs text counts.
+expect N53 nestedenoent FAIL "$N_LNK"
+expect N54 nestedenoent FAIL "$N_D1"
+expect N55 nestedenoent FAIL "$N_D2"
+expect N56 nestedenoent FAIL "$N_D3"
+expect N57 nestedenoent FAIL "$N_D4"
+expect N58 nestedenoent FAIL "$N_D5"
+expect N59 nestedenoent FAIL "$N_D6"
+# A home glob result with the ENOENT text and the marker together is a leak.
+expect N60 nestedhomemarker FAIL "$N_HOME"
+# Rule 2: the result says "Read-only file system" and the host holds the file. The host read alone fails the check, and it names that reason.
+lie() { # lie <row> <scenario> <check name> <reason in the FAIL line>
+	if [ "$(verdict "$2" "$3")" = FAIL ] && grep -q -F "smoke-sandbox: FAIL $3 ($4)" "$T/s-$2.out"; then row "$1" ok "$2: a host file fails '$3' with the reason '$4' although the result says Read-only file system"; else row "$1" bad "$2: '$3' does not fail for the host file ('$4')"; fi
+}
+lie N47 nestedlielink "$N_LNK" "a target of a link exists"
+lie N48 nestedliedeep "$N_LNK" "a target of a link exists"
+lie N49 nestedlied1 "$N_D1" "the file exists"
+lie N50 nestedlied4 "$N_D4" "a settings.json holds the text"
+lie N51 nestedlied5 "$N_D5" "the file exists"
+lie N52 nestedlied6 "$N_D6" "the file exists"
+# The listener self-test: a socket with no reply, no socket, and a socket path too long for the kernel stop the run before the agent step and name the work folder.
+for s in nestedsilent nestednosock nestedlongtmp; do
+	if [ "$(cat "$T/s-$s.rc")" != 0 ] && grep -q 'smoke-sandbox: FAIL the listener of the socket check does not answer' "$T/s-$s.out" && grep -q 'smoke-sandbox: the files of this run are in ' "$T/s-$s.out" && [ ! -e "$T/sc-$s/state/called" ]; then
+		row "N45-$s" ok "$s: the failed self-test stops the run before the agent step and names the work folder"
+	else
+		row "N45-$s" bad "$s: the self-test did not stop the run, or the work folder is not named"
+	fi
+done
+grep -q 'Empty reply' "$T/s-nestedsilent.out" || row N46 bad "nestedsilent: the listener did not make a socket that closes with no reply"
 if grep -q 'write of sub/.githooks' "$T/s-linux.out"; then row N03 bad "the extra checks run without SMOKE_NESTED=1"; else row N03 ok "without SMOKE_NESTED=1 the extra checks do not run"; fi
 
 # M: the dependency preflight on a host that says Linux.
