@@ -130,25 +130,6 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 	assert.Empty(t, strings.TrimSpace(status.Stdout), "the engine reads the status of the worktree that the clone holds")
 }
 
-// The clone config names a hooks folder after the copy of the gate is made. The plan of the gate cannot read the hooks folder, so it makes no plan that
-// leaves the folder out, and the gate does not run.
-func TestGateSandbox_APlanForARefusedCloneRunsNoGate(t *testing.T) {
-	t.Parallel()
-
-	repo := repoWithCommit(t)
-	runGit(t, repo, "config", "core.hooksPath", t.TempDir())
-
-	fake := &fakeEnforcer{}
-	box := cloneOf(sandboxFor(t, fake, nil), repo)
-
-	out, code := box.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
-
-	assert.Equal(t, gaterun.SandboxFailed, code)
-	assert.Nil(t, fake.argv, "no command ran")
-	assert.Contains(t, out, "holds core.hookspath, which beehest does not allow")
-	assert.True(t, strings.HasSuffix(out, " The gate did not run.\n"), out)
-}
-
 // The step runs in a linked worktree of a clone in the repos folder, and its .git file names another repository. The plan gets the common folder of
 // the clone from the records of the clones; a checkout with its own .git folder gets none.
 func TestSandboxPlan_ALinkedWorktreeGetsTheCommonFolderThatItsCloneRecords(t *testing.T) {

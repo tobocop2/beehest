@@ -80,18 +80,24 @@ func testPolicy() Policy {
 	}
 	policy.RepositoryOf = func(map[string]config.Project) func(string) bool { return func(string) bool { return false } }
 	policy.SharedGitDirs = func(gitexec.Repositories, string) []string { return []string{"/shared"} }
-	policy.CredentialPaths = func(home, _ string, extra []string) []string { return append([]string{filepath.Join(home, ".ssh")}, extra...) }
+	policy.CredentialPaths = func(home, _ string, extra []string) []string {
+		return append([]string{filepath.Join(home, ".ssh")}, extra...)
+	}
 	policy.WithSocket = func(deny []string, socket string) []string { return append(deny, socket) }
 	policy.SocketOf = func([]string) string { return "/sock" }
 	policy.ExpandAll = func(paths []string, _ string) []string { return paths }
 	policy.ReadNote = func([]string, string, []string) string { return "" }
 	policy.WritablePaths = func(paths []string, _, _ string, _ []string) ([]string, string) { return paths, "" }
 	policy.CommonOf = func(gitexec.Repository) []string { return []string{"/common"} }
-	policy.ClosedPaths = func(context.Context, gitexec.Runner, string, string) ([]string, error) { return []string{"/closed"}, nil }
+	policy.ClosedPaths = func(context.Context, gitexec.Runner, string, string) ([]string, error) {
+		return []string{"/closed"}, nil
+	}
 	policy.WithoutSocket = func(env []string) []string {
 		return slices.DeleteFunc(slices.Clone(env), func(pair string) bool { return strings.HasPrefix(pair, "SSH_AUTH_SOCK=") })
 	}
-	policy.GitIdentity = func(context.Context, gitexec.Runner) agent.GitIdentity { return agent.GitIdentity{Name: "E", Email: "e@example.org"} }
+	policy.GitIdentity = func(context.Context, gitexec.Runner) agent.GitIdentity {
+		return agent.GitIdentity{Name: "E", Email: "e@example.org"}
+	}
 	policy.StartCarry = func(string, string, string) (Settle, error) {
 		return func(out string, code int) (string, int) { return out + "settled\n", code }, nil
 	}
@@ -301,7 +307,7 @@ func TestSandbox_AnEnforcerThatCannotBeChosenRunsNoCommand(t *testing.T) {
 	assert.Equal(t, "beehest sandbox: no enforcer here\n", out)
 }
 
-func TestSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+func TestSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
 
 	rec := &recorder{}
@@ -346,7 +352,9 @@ func TestSandbox_APlanThatCannotBeMadeRunsNoCommandAndSaysTheGateDidNotRun(t *te
 			"cannot find the home folder, so the sandbox cannot deny it. The gate did not run.",
 		},
 		"a read path that the rules refuse": {
-			func(box *Sandbox) { box.Policy.ReadNote = func([]string, string, []string) string { return "sandbox_read holds ~/.ssh." } },
+			func(box *Sandbox) {
+				box.Policy.ReadNote = func([]string, string, []string) string { return "sandbox_read holds ~/.ssh." }
+			},
 			"sandbox_read holds ~/.ssh.",
 		},
 		"a clone that git refuses": {
@@ -390,7 +398,9 @@ func TestSandbox_ATestReportThatCannotBeCarriedRunsNoCommand(t *testing.T) {
 
 	rec := &recorder{}
 	box := boxOver(t, rec)
-	box.Policy.StartCarry = func(string, string, string) (Settle, error) { return nil, errors.New("test_report is not inside the work folder") }
+	box.Policy.StartCarry = func(string, string, string) (Settle, error) {
+		return nil, errors.New("test_report is not inside the work folder")
+	}
 
 	out, code := box.RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
@@ -523,4 +533,23 @@ func TestGitVariables_CarryTheIdentityAsConfigValuesAndLeaveOutAnEmptyOne(t *tes
 			assert.Equal(t, tc.want, gitVariables(tc.identity))
 		})
 	}
+}
+
+// The clone config names a hooks folder after the copy of the gate is made. The plan of the gate cannot read the hooks folder, so it makes no plan that
+// leaves the folder out, and the gate does not run.
+func TestSandbox_APlanForARefusedCloneIsEmptyAndSaysTheGateDidNotRun(t *testing.T) {
+	t.Parallel()
+
+	box := boxOver(t, &recorder{})
+	box.Policy.ClosedPaths = func(context.Context, gitexec.Runner, string, string) ([]string, error) {
+		return nil, errors.New("the git config holds core.hookspath, which beehest does not allow")
+	}
+	repo := t.TempDir()
+	git := worktree.GitOf(func(string) bool { return false }, "p", gitexec.NewRepositories(box.Clones.Repos))
+
+	plan, note := box.plan(t.Context(), box.Projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
+
+	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")
+	assert.Contains(t, note, "holds core.hookspath, which beehest does not allow")
+	assert.True(t, strings.HasSuffix(note, " The gate did not run."), note)
 }
