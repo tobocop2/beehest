@@ -1284,17 +1284,8 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 		// The wake is taken before the read, so a firing between the read and the select is not lost.
 		woken := w.wake.next()
 
-		if value, ok := w.found(t); ok {
+		if value, ok := w.foundOrFailed(t, &look, bound); ok {
 			return value
-		}
-
-		if why := look.confirmed(w.run, bound); why != "" {
-			// The fact is read after the stall is seen, so a fact written by the end of the run is not missed.
-			if value, ok := w.found(t); ok {
-				return value
-			}
-
-			t.Fatalf("%s, and %s is not there%s", why, w.what, w.lastText())
 		}
 
 		select {
@@ -1306,6 +1297,29 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
 		}
 	}
+}
+
+// foundOrFailed reads the fact once. When the fact is absent and the run is stalled, it fails the wait and names the run.
+func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time) (T, bool) {
+	t.Helper()
+
+	if value, ok := w.found(t); ok {
+		return value, true
+	}
+
+	why := look.confirmed(w.run, bound)
+	if why == "" {
+		return *new(T), false
+	}
+
+	// The fact is read after the stall is seen, so a fact written by the end of the run is not missed.
+	if value, ok := w.found(t); ok {
+		return value, true
+	}
+
+	t.Fatalf("%s, and %s is not there%s", why, w.what, w.lastText())
+
+	return *new(T), false
 }
 
 // lastText is the text of last after a semicolon, or "" when the wait has no last.
