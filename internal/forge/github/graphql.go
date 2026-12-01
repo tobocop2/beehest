@@ -84,7 +84,7 @@ func (f *Forge) graphql(ctx context.Context, pr int, query string) model.Command
 func readPull[T any](ctx context.Context, f *Forge, pr int, query, base string) (*T, error) {
 	done := f.graphql(ctx, pr, query)
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("%s", base)
+		return nil, refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[envelope[T]](cmdGraphQL, done.Stdout)
@@ -244,7 +244,7 @@ func (f *Forge) ClosingRefs(ctx context.Context, pr int) (model.ClosingRefs, err
 
 	done := f.graphql(ctx, pr, closingQuery)
 	if done.ExitCode != 0 {
-		return model.ClosingRefs{}, forge.Refuse("%s", base)
+		return model.ClosingRefs{}, refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[closingAnswer](cmdGraphQL, done.Stdout)
@@ -437,7 +437,7 @@ func (f *Forge) Association(ctx context.Context, number int) (model.Association,
 
 	done := f.graphql(ctx, number, associationQuery)
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("%s", base)
+		return "", refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[associationAnswer](cmdGraphQL, done.Stdout)

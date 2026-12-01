@@ -149,7 +149,7 @@ func TestListReads_RefuseAFailedCutOrUnreadableList(t *testing.T) {
 
 	down, _ := failing(t, "HTTP 502")
 	_, err := down.OpenPulls(context.Background(), "")
-	require.EqualError(t, err, "cannot list the open pull requests")
+	require.EqualError(t, err, "cannot list the open pull requests: HTTP 502")
 
 	cut, _ := fixed(t, `[{"data":{"repository":{"list":{"totalCount":3,"nodes":[{"number":1}]}}}}]`)
 	_, err = cut.BranchPulls(context.Background(), "41")

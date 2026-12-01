@@ -76,6 +76,17 @@ func TestRefusal_AddsTheCommandOnlyForAnAnswerOfTheWrongShape(t *testing.T) {
 	}
 }
 
+func TestRefusal_TakesTheDetailOfACauseThatIsARefusal(t *testing.T) {
+	t.Parallel()
+
+	cause := forge.Refuse("the command failed")
+	cause.Detail = "HTTP 502"
+
+	err := forge.Refusal("forge: cannot read", cause)
+	require.EqualError(t, err, "forge: cannot read: HTTP 502")
+	require.ErrorIs(t, err, cause)
+}
+
 func TestError_ShowsTheMessageOfTheForgeAfterItsOwnMessage(t *testing.T) {
 	t.Parallel()
 

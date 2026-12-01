@@ -160,7 +160,7 @@ func boardRead[T any](ctx context.Context, f *Forge, name string, args []string)
 
 	done := f.run.Run(ctx, args)
 	if done.ExitCode != 0 {
-		return zero, forge.Refuse("gh project %s failed. The token needs the project scope, and the board must exist", name)
+		return zero, refused(done, "gh project %s failed. The token needs the project scope, and the board must exist", name)
 	}
 
 	out, err := model.Decode[T]("gh project "+name, done.Stdout)
