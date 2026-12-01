@@ -57,8 +57,9 @@ func TestLaneStartWiring_TheEngineRefusesEveryLocalStartOnALowDisk(t *testing.T)
 	require.True(t, ok, "the engine builds programs")
 	require.ErrorIs(t, runs.run.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
-	gates, ok := deps.Gate.(projectGate)
+	stated, ok := deps.Gate.(gateWithState)
 	require.True(t, ok, "the engine builds a project gate")
+	gates := stated.projectGate
 	require.ErrorIs(t, gates.programs.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
 	built, ok := deps.Agents.(agents)

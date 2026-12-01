@@ -171,8 +171,9 @@ func TestResolveGateTools_TakesShasumWhenThereIsNoSha256sumAndRefusesWhenThereIs
 func TestDepsOn_TheGateOfTheEngineHoldsTheToolsOfTheGateProgramJob(t *testing.T) {
 	t.Parallel()
 
-	pg, ok := engineDeps(t).Gate.(projectGate)
+	stated, ok := engineDeps(t).Gate.(gateWithState)
 	require.True(t, ok, "the engine builds a project gate")
+	pg := stated.projectGate
 
 	require.NoError(t, pg.toolsErr)
 	assert.True(t, filepath.IsAbs(pg.tools.Git), pg.tools.Git)

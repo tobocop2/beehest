@@ -174,7 +174,7 @@ func ownChain(own ownGate) (ownprogram.Deps, *[]string) {
 	shown := &[]string{}
 
 	return ownprogram.Deps{
-		Pull: own.pull, OpenItems: own.openItems, Tip: own.tip, Changed: own.changed, Diff: own.diff, Judge: own.judge, Post: own.post,
+		Pull: own.pull, OpenItems: own.openItems, Tip: own.reads.Tip, Changed: ownChanged(own.reads), Diff: ownDiff(own.reads), Judge: own.judge, Post: own.post,
 		Confirm: func(_ context.Context, _ int, _, diff string) error {
 			*shown = append(*shown, diff)
 

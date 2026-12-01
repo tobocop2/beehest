@@ -332,3 +332,13 @@ func (g projectGate) treeOf(project string) func(context.Context, string) (gate.
 		return gate.State(state), err
 	}
 }
+
+// gateWithState is the project gate with the read of the worktree state that the engine asks of its gate.
+type gateWithState struct{ projectGate }
+
+// State reads the worktree of the item with the reader of the project gate: the folder, the head, the tree of the head and whether it is clean.
+func (g gateWithState) State(ctx context.Context, project, item string) (string, gate.State, error) {
+	dir, state, err := g.reads().State(ctx, project, item)
+
+	return dir, gate.State(state), err
+}
