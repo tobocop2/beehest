@@ -130,7 +130,7 @@ func TestWorktrees_EnsureWithAStartNeverMovesAnExistingRoundWorktreeWhenTheBaseM
 
 // keptTreeOf returns the numbered folder n of the kept folder of the round item of the rig.
 func (r roundRig) keptTreeOf(n int) string {
-	return filepath.Join(filepath.Dir(r.trees.root), keptFolder, "p", model.SafeName(roundItem), strconv.Itoa(n))
+	return filepath.Join(filepath.Dir(r.trees.root), worktree.KeptFolder, "p", model.SafeName(roundItem), strconv.Itoa(n))
 }
 
 // assertCleanAt asserts that the worktree dir is clean, detached and at the commit want.
@@ -168,7 +168,7 @@ func TestWorktrees_EnsureWithNoStartMovesAKeptRoundWorktreeWithChangesToTheKeptF
 	assert.Contains(t, gitOut(t, kept, "diff"), "+changed", "the kept change holds the text of the old attempt")
 	assert.Contains(t, gitOut(t, worktree.LaneOf(rig.clone(), roundItem), "worktree", "list", "--porcelain"), "worktree "+kept, "git still lists the kept worktree")
 
-	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	listed, err := lanesOf(rig.trees).Kept(t.Context(), "p", roundItem)
 	require.NoError(t, err)
 	assert.Equal(t, []string{kept}, listed)
 }
@@ -187,7 +187,7 @@ func TestWorktrees_EnsureWithNoStartMovesASecondKeptRoundWorktreeToTheNextAbsent
 	_, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 	require.NoError(t, err)
 
-	listed, err := rig.trees.Kept(t.Context(), "p", roundItem)
+	listed, err := lanesOf(rig.trees).Kept(t.Context(), "p", roundItem)
 	require.NoError(t, err)
 	assert.Equal(t, []string{rig.keptTreeOf(1), rig.keptTreeOf(2)}, listed, "the second move takes folder 2, and folder 1 stays")
 }
@@ -294,7 +294,7 @@ func TestWorktrees_EnsureRefusesAKeptRoundWorktreeThatGitCannotMoveAndLeavesItWh
 
 	got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", roundItem, "", "")
 
-	require.ErrorIs(t, err, errKeptChanges)
+	require.ErrorIs(t, err, worktree.ErrKeptChanges)
 	require.ErrorContains(t, err, "the worktree "+dir+" of item "+roundItem+" holds changes")
 	require.ErrorContains(t, err, "git -C "+worktree.LaneOf(rig.clone(), roundItem)+" worktree remove --force "+dir)
 	require.ErrorContains(t, err, "The move to "+rig.keptTreeOf(1)+" failed")
@@ -456,7 +456,7 @@ func TestWorktrees_EnsureCallsGitInTheOrderThatCutsARoundItemFromItsBase(t *test
 	calls = append(calls, baseFetch(state, "integration/r1")...)
 	assert.Equal(t, append(append(calls, laneCalls(state, roundItem)...),
 		worktree.LaneOf(clone, roundItem)+": worktree add --force --detach "+want+" origin/integration/r1",
-		want+": update-ref "+placedMark+" HEAD",
+		want+": update-ref "+worktree.PlacedMark+" HEAD",
 	), git.calls)
 }
 
@@ -516,7 +516,7 @@ func TestWorktrees_EnsureCallsGitInTheOrderThatMakesARoundItemAgainAtItsStart(t 
 		clone + ": cat-file -e abc123^{commit}",
 	}, laneCalls(state, roundItem)...),
 		worktree.LaneOf(clone, roundItem)+": worktree add --force --detach "+want+" abc123",
-		want+": update-ref "+placedMark+" HEAD",
+		want+": update-ref "+worktree.PlacedMark+" HEAD",
 	), git.calls)
 }
 

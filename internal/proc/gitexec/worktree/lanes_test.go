@@ -28,7 +28,7 @@ func (l listing) Run(context.Context, []string) model.CommandResult {
 	return model.CommandResult{Stdout: "worktree " + l.dir + "\n"}
 }
 
-// laneRig is the cloneRig with the Lanes over it. The Lanes read the disk, the lock and the steps of a kept tree through functions that record their calls.
+// laneRig is the cloneRig with the Lanes over it. The Lanes read the disk and the lock through functions that record their calls.
 // locked tells whether the lock of the clone is held; lockedAt holds its value at each read of the disk.
 type laneRig struct {
 	*cloneRig
@@ -38,12 +38,18 @@ type laneRig struct {
 	lockedAt []bool
 	disks    []string
 	diskErr  error
-	reused   []string
-	reuseErr error
-	marked   []string
-	markErr  error
-	pruned   []string
-	pruneErr error
+}
+
+// kept returns the kept folder of the item of the rig.
+func (r *laneRig) kept(item string) string {
+	return filepath.Join(filepath.Dir(r.root), worktree.KeptFolder, "p", model.SafeName(item))
+}
+
+// placedMarkOf asks git for the placed mark of the worktree dir.
+func placedMarkOf(t *testing.T, dir string) model.CommandResult {
+	t.Helper()
+
+	return gitexec.New(dir, 0).Run(t.Context(), []string{"rev-parse", "--verify", "--quiet", worktree.PlacedMark})
 }
 
 func newLaneRig(t *testing.T) *laneRig {
@@ -78,24 +84,6 @@ func (r *laneRig) build() worktree.Lanes {
 			r.lockedAt = append(r.lockedAt, r.locked)
 
 			return r.diskErr
-		},
-		Reuse: func(_ context.Context, project, lane, dir, item, revision string, _ ...string) error {
-			r.reused = append(r.reused, strings.Join([]string{project, lane, dir, item, revision}, "|"))
-
-			return r.reuseErr
-		},
-		MarkPlaced: func(_ context.Context, dir string) error {
-			r.marked = append(r.marked, dir)
-
-			return r.markErr
-		},
-		Prune: func(ctx context.Context, lane string) error {
-			r.pruned = append(r.pruned, lane)
-			if r.pruneErr != nil {
-				return r.pruneErr
-			}
-
-			return r.clones.Run(ctx, lane, "worktree", "prune")
 		},
 	}
 }
@@ -136,7 +124,7 @@ func TestLanes_EnsureAddsTheWorktreeOfAnItemOnItsOwnBranchInALaneOfItsOwn(t *tes
 	assert.Equal(t, resolved(t, filepath.Join(lane, ".git")), resolved(t, out(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")), "the worktree belongs to the lane")
 	assert.Equal(t, []string{"p"}, r.disks, "the disk floor is read once for the new worktree")
 	assert.Equal(t, []bool{true}, r.lockedAt, "the add runs under the lock of the clone")
-	assert.Empty(t, r.marked, "an item that is no round item has no placed mark")
+	assert.NotZero(t, placedMarkOf(t, dir).ExitCode, "an item that is no round item has no placed mark")
 }
 
 func TestLanes_EnsureFindsTheWorktreeAgainAndChangesNothing(t *testing.T) {
@@ -155,7 +143,7 @@ func TestLanes_EnsureFindsTheWorktreeAgainAndChangesNothing(t *testing.T) {
 	assert.Equal(t, first, again)
 	assert.Equal(t, work, out(t, again, "rev-parse", "HEAD"), "the commits of the item stay")
 	assert.Equal(t, []string{"p"}, r.disks, "a resume reads no disk")
-	assert.Empty(t, r.reused, "an item that is no round item has no tip to move to")
+	assert.NoDirExists(t, r.kept("bb-1"), "an item that is no round item has no tip to move to")
 }
 
 func TestLanes_EnsureUsesTheBranchOfAnItemWhoseWorktreeWasRemovedAndPrunesFirst(t *testing.T) {
@@ -167,15 +155,13 @@ func TestLanes_EnsureUsesTheBranchOfAnItemWhoseWorktreeWasRemovedAndPrunesFirst(
 	require.NoError(t, err)
 
 	work := commit(t, first, "work")
-	lane := worktree.LaneOf(r.clone, "bb-1")
-	git(t, lane, "worktree", "remove", "--force", first)
+	require.NoError(t, os.RemoveAll(first))
 
 	again, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
 	assert.Equal(t, first, again)
-	assert.Equal(t, work, out(t, again, "rev-parse", "HEAD"), "the worktree is made again on the branch that holds the earlier commits")
-	assert.Equal(t, []string{lane}, r.pruned, "the record of the removed folder goes before the branch is added")
+	assert.Equal(t, work, out(t, again, "rev-parse", "HEAD"), "the worktree is made again on the branch that holds the earlier commits, which the record of the removed folder held until the prune")
 }
 
 func TestLanes_EnsureCutsAnItemFromTheBaseThatTheCallerNames(t *testing.T) {
@@ -208,7 +194,7 @@ func TestLanes_EnsureAddsTheWorktreeOfARoundItemDetachedAtTheTipOfItsBase(t *tes
 	assert.Equal(t, filepath.Join(r.root, "p", model.SafeName(item)), dir)
 	assert.Equal(t, tip, out(t, dir, "rev-parse", "HEAD"))
 	assert.Equal(t, "HEAD", out(t, dir, "rev-parse", "--abbrev-ref", "HEAD"), "a round worktree is detached")
-	assert.Equal(t, []string{dir}, r.marked, "the commit that the worktree was placed at is marked")
+	assert.Equal(t, tip, out(t, dir, "rev-parse", worktree.PlacedMark), "the commit that the worktree was placed at is marked")
 }
 
 func TestLanes_EnsureAddsTheWorktreeOfARoundItemAtItsStartAndMovesNothingOnAResume(t *testing.T) {
@@ -225,11 +211,14 @@ func TestLanes_EnsureAddsTheWorktreeOfARoundItemAtItsStartAndMovesNothingOnAResu
 
 	assert.Equal(t, start, out(t, dir, "rev-parse", "HEAD"), "the worktree is made again at the commit that it was first made at")
 
+	work := commit(t, dir, "work")
+
 	again, err := r.lanes.Ensure(t.Context(), "p", item, start, "")
 	require.NoError(t, err)
 
 	assert.Equal(t, dir, again)
-	assert.Empty(t, r.reused, "a round item with a start is not moved to the tip of its base")
+	assert.Equal(t, work, out(t, dir, "rev-parse", "HEAD"), "a round item with a start is not moved to the tip of its base")
+	assert.NoDirExists(t, r.kept(item), "nothing moved to the kept folder")
 }
 
 func TestLanes_EnsureRefusesAStartThatTheCloneDoesNotHoldAndNamesTheCommandThatEndsTheRun(t *testing.T) {
@@ -265,7 +254,7 @@ func TestLanes_EnsureMovesAKeptRoundWorktreeToTheTipOfItsBaseThroughTheKeptTreeS
 	assert.Equal(t, dir, again)
 	assert.Equal(t, tip, out(t, r.clone, "rev-parse", "refs/remotes/origin/integration/r1"), "the clone takes the new tip")
 	assert.Equal(t, tip, out(t, lane, "rev-parse", "refs/remotes/origin/integration/r1"), "the lane takes the new tip")
-	assert.Equal(t, []string{strings.Join([]string{"p", lane, dir, item, "origin/integration/r1"}, "|")}, r.reused, "the step puts the worktree at the new tip")
+	assert.Equal(t, tip, out(t, dir, "rev-parse", "HEAD"), "the worktree is at the new tip")
 }
 
 func TestLanes_EnsureOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {
@@ -293,7 +282,16 @@ func TestLanes_EnsureOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {
 			}
 			r.lanes = r.build()
 		}, "git fetch in %LANE% exited with code 1: boom"},
-		"the kept tree step fails": {func(_ *testing.T, r *laneRig, _ string) { r.reuseErr = errNoLane }, errNoLane.Error()},
+		"the kept tree step fails": {func(_ *testing.T, r *laneRig, _ string) {
+			r.clones.Local = func(dir string) proc.Runner {
+				if dir == filepath.Join(r.root, "p", model.SafeName(item)) {
+					return failing{dir: dir, fails: []string{"status"}}
+				}
+
+				return gitexec.New(dir, 0)
+			}
+			r.lanes = r.build()
+		}, "git status in %TREE% exited with code 1: boom"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -310,7 +308,7 @@ func TestLanes_EnsureOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {
 			_, err = r.lanes.Ensure(t.Context(), "p", item, "", "")
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), strings.ReplaceAll(test.want, "%LANE%", lane))
+			assert.Contains(t, err.Error(), strings.ReplaceAll(strings.ReplaceAll(test.want, "%LANE%", lane), "%TREE%", filepath.Join(r.root, "p", model.SafeName(item))))
 		})
 	}
 }
@@ -589,13 +587,13 @@ func TestLanes_AddMakesTheWorktreeFromTheLaneAndMarksOnlyARoundWorktree(t *testi
 
 	assert.Equal(t, other, got)
 	assert.Equal(t, out(t, first, "rev-parse", "HEAD"), out(t, other, "rev-parse", "HEAD"))
-	assert.Empty(t, r.marked)
+	assert.NotZero(t, placedMarkOf(t, other).ExitCode)
 
 	round := filepath.Join(r.root, "p", "round")
 	_, err = r.lanes.Add(t.Context(), lane, round, model.RoundItem("main"), "origin/main")
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{round}, r.marked)
+	assert.Equal(t, out(t, round, "rev-parse", "HEAD"), out(t, round, "rev-parse", worktree.PlacedMark))
 	assert.Equal(t, "HEAD", out(t, round, "rev-parse", "--abbrev-ref", "HEAD"))
 }
 
@@ -622,7 +620,7 @@ func TestLanes_AddIsAnErrorWhenAStepFails(t *testing.T) {
 		_, err := r.lanes.Add(t.Context(), r.lane, filepath.Join(r.root, "p", "bb-1"), "bb-1", "origin/absent")
 
 		require.ErrorContains(t, err, "git worktree in "+r.lane+" exited with code")
-		assert.Empty(t, r.marked)
+		assert.NoDirExists(t, filepath.Join(r.root, "p", "bb-1"))
 	})
 
 	t.Run("the mark of a round worktree fails", func(t *testing.T) {
@@ -632,11 +630,19 @@ func TestLanes_AddIsAnErrorWhenAStepFails(t *testing.T) {
 		_, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
 		require.NoError(t, err)
 
-		r.markErr = errNoLane
+		round := filepath.Join(r.root, "p", "round")
+		r.clones.Local = func(dir string) proc.Runner {
+			if dir == round {
+				return failing{dir: dir, fails: []string{"update-ref"}}
+			}
 
-		_, err = r.lanes.Add(t.Context(), worktree.LaneOf(r.clone, "bb-1"), filepath.Join(r.root, "p", "round"), model.RoundItem("main"), "origin/main")
+			return gitexec.New(dir, 0)
+		}
+		lanes := r.build()
 
-		require.ErrorIs(t, err, errNoLane)
+		_, err = lanes.Add(t.Context(), worktree.LaneOf(r.clone, "bb-1"), round, model.RoundItem("main"), "origin/main")
+
+		require.ErrorContains(t, err, "git update-ref in "+round+" exited with code 1: boom")
 	})
 
 	t.Run("the records of removed folders cannot be pruned", func(t *testing.T) {
@@ -648,11 +654,18 @@ func TestLanes_AddIsAnErrorWhenAStepFails(t *testing.T) {
 
 		lane := worktree.LaneOf(r.clone, "bb-1")
 		git(t, lane, "worktree", "remove", "--force", first)
-		r.pruneErr = errNoLane
+		r.clones.Local = func(dir string) proc.Runner {
+			if dir == lane {
+				return pruneRefused{dir: dir}
+			}
 
-		_, err = r.lanes.Add(t.Context(), lane, first, "bb-1", "origin/main")
+			return gitexec.New(dir, 0)
+		}
+		lanes := r.build()
 
-		require.ErrorIs(t, err, errNoLane)
+		_, err = lanes.Add(t.Context(), lane, first, "bb-1", "origin/main")
+
+		require.ErrorContains(t, err, "git worktree in "+lane+" exited with code 1: boom")
 		assert.NoDirExists(t, first, "no worktree is added when the prune fails")
 	})
 }
