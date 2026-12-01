@@ -156,6 +156,8 @@ func TestReads_ALongStderrLineIsCutAtACharacterBoundary(t *testing.T) {
 		{"cuts_inside_a_character_back_to_its_start", long, "a" + strings.Repeat("é", 99) + "..."},
 		{"keeps_a_line_of_exactly_the_limit", exact, exact},
 		{"cuts_a_line_one_byte_over_the_limit", exact + "c", exact + "..."},
+		{"cuts_inside_a_three_byte_character_back_to_its_start", strings.Repeat("b", 198) + "世世", strings.Repeat("b", 198) + "..."},
+		{"cuts_inside_a_four_byte_character_back_to_its_start", strings.Repeat("b", 197) + "😀😀", strings.Repeat("b", 197) + "..."},
 		{"cuts_a_line_of_only_continuation_bytes_at_the_limit", continuation, continuation[:200] + "..."},
 		{"cuts_an_ascii_byte_then_continuation_bytes_at_the_limit", "x" + continuation, "x" + continuation[:199] + "..."},
 	}
