@@ -288,13 +288,14 @@ func TestReplace_AReaderUnderProbeLockNeverSeesTheItemWithNoOpenRunBetweenTheCan
 	assert.Empty(t, gaps, "a reader that holds probe.lock saw a newest run that was ended, between the cancel and the start of the next attempt")
 }
 
-func TestReplace_TheClaimWaitEndsAtTheReleaseTimeWhenTheMarkerOfTheEarlierAttemptStays(t *testing.T) {
+func TestReplace_TheClaimWaitEndsAtTheReleaseTimeWhenTheMarkOfTheEarlierAttemptStays(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 	engine := h.engineWith(t, func(e *Engine) { e.deps.Clock.Release = 100 * time.Millisecond })
+	startOpenRun(t, h, engine, testItem, testProject)
 
-	require.NoError(t, markCancel(engine.dir, runID(testItem, 1), cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
+	require.NoError(t, markCancel(engine.ctx, runID(testItem, 1), itemMark()))
 
 	start := time.Now()
 
@@ -307,8 +308,9 @@ func TestReplace_TheClaimWaitEndsWithTheContextOfTheRun(t *testing.T) {
 
 	h := newHarness(t)
 	engine := h.engineWith(t, func(*Engine) {})
+	startOpenRun(t, h, engine, testItem, testProject)
 
-	require.NoError(t, markCancel(engine.dir, runID(testItem, 1), cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
+	require.NoError(t, markCancel(engine.ctx, runID(testItem, 1), itemMark()))
 
 	ctx, stop := context.WithCancel(t.Context())
 	stop()
@@ -316,16 +318,45 @@ func TestReplace_TheClaimWaitEndsWithTheContextOfTheRun(t *testing.T) {
 	require.ErrorIs(t, engine.awaitRelease(ctx, testItem, runID(testItem, 2)), context.Canceled)
 }
 
-func TestReplace_TheClaimWaitIgnoresTheMarkerOfAnotherItemAndTheMarkerOfItsOwnRun(t *testing.T) {
+func TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 	engine := h.engineWith(t, func(*Engine) {})
+	startOpenRun(t, h, engine, testItem, testProject)
+	startOpenRun(t, h, engine, "13", testProject)
 
-	require.NoError(t, markCancel(engine.dir, runID("13", 1), cancelMark{ItemInput: ItemInput{Item: "13", Project: testProject}}))
-	require.NoError(t, markCancel(engine.dir, runID(testItem, 2), cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}}))
+	require.NoError(t, markCancel(engine.ctx, runID("13", 1), cancelMark{ItemInput: ItemInput{Item: "13", Project: testProject}}))
+	require.NoError(t, markCancel(engine.ctx, runID(testItem, 1), itemMark()))
+
+	require.NoError(t, engine.awaitRelease(t.Context(), testItem, runID(testItem, 1)))
+}
+
+func TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Clock.Release = time.Minute })
+
+	_, err := engine.Run(testItem, testProject)
+	require.NoError(t, err)
+	require.NoError(t, markCancel(engine.ctx, runID(testItem, 1), itemMark()))
+
+	start := time.Now()
 
 	require.NoError(t, engine.awaitRelease(t.Context(), testItem, runID(testItem, 2)))
+	assert.Less(t, time.Since(start), 30*time.Second, "a mark on a run that ended does not hold the claim")
+}
+
+func TestReplace_TheClaimWaitReportsAStoreThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
+
+	assert.False(t, engine.otherMarked(t.Context(), testItem, runID(testItem, 2)), "the claim does not wait for a store that it cannot read")
 }
 
 func TestReplace_TheLateReleaseOfAttemptOneKeepsTheWorktreeOfAttemptTwo(t *testing.T) {

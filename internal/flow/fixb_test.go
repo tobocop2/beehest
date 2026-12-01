@@ -50,8 +50,7 @@ func cancelledRunWaitingForTheOwner(t *testing.T) (*harness, *Engine, *Client) {
 	require.Error(t, receive(t, done).err)
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
 	waitOn(t, waiting[struct{}]{what: "the give-back of the canceled claim to end", read: func() (struct{}, bool, error) {
-		pending, err := pendingCancels(engine.dir, engine.logger)
-		_, marked := pending[testRun]
+		_, marked, err := readCancel(engine.ctx, testRun)
 
 		return struct{}{}, err == nil && !marked, err
 	}})

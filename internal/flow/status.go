@@ -661,8 +661,8 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 		return err
 	}
 
-	// The marker comes first. An engine that stops before its release ends leaves it, and the next start finishes the release.
-	// A marker for a run that stays open is harmless: the engine drops it when the run ends or a newer run replaces it, and the start drops it.
+	// The mark comes first. An engine that stops before its release ends leaves it, and the next start finishes the release.
+	// A mark on a run that stays open is harmless: the engine drops it when the run ends or a newer run replaces it, and the start drops it.
 	mark, err := c.markCancel(item, last)
 	if err != nil {
 		return err
@@ -764,7 +764,7 @@ func (c *Client) underProbe(f func() error) error {
 	return errors.Join(f(), probe.Unlock())
 }
 
-// markCancel writes the cancel marker of a run and returns what it holds.
+// markCancel sets the cancel mark of a run and returns what it holds.
 func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 	project, err := last.project()
 	if err != nil {
@@ -775,8 +775,8 @@ func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 }
 
 // releaseUnowned releases the worktree and the claim of a canceled run, under probe.lock, when it takes the engine lock: no engine runs.
-// A running engine does it on its next tick, and an engine that stops first leaves the cancel marker, so the next start does it.
-// a is the attempt of the cancel marker: the run with the token it held at the cancel.
+// A running engine does it on its next tick, and an engine that stops first leaves the cancel mark, so the next start does it.
+// a is the attempt of the cancel mark: the run with the token it held at the cancel.
 // The release keeps the values of ctx and drops its cancel, so a caller that stops does not cut a release in half.
 func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 	held, err := holdEngine(c.dir)
@@ -807,7 +807,7 @@ func (c *Client) giveBack(ctx context.Context, a *attempt) error {
 		return err
 	}
 
-	return forgetAttempt(c.dir, a.id, owner)
+	return forgetAttempt(c.flow, c.dir, a.id, owner)
 }
 
 // giveOwned releases the claim of the attempt with its token, and removes the worktree unless a newer run of the item uses it.

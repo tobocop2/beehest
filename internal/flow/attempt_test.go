@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -239,43 +240,48 @@ func TestAttempt_TheGiveBackOfTheEarlierAttemptKeepsTheTokenThatResumeSavedForTh
 	require.NoError(t, receive(t, resumed), "beehest resume took the item once the give-back freed it")
 	require.Error(t, first.err, "the first attempt ended at its cancel")
 
-	// The give-back ends with the removal of the cancel marker.
-	soon(t, func() bool { return !fileExists(cancelPath(engine.dir, testRun)) }, "the give-back of the earlier attempt ends")
+	// The give-back ends with the clear of the cancel mark.
+	soon(t, func() bool { return !markedOn(t, engine.ctx, testRun) }, "the give-back of the earlier attempt ends")
 
 	saved, err := os.ReadFile(ownerPath(engine.dir, testRun))
 	require.NoError(t, err, "the give-back of the earlier attempt removed the token that beehest resume saved for the resumed run")
 	require.Equal(t, testOwner+testItem+"#2", string(saved))
 }
 
-func TestAttempt_TheGiveBackOfACancelMarkerKeepsTheTokenAndTheMarkerOfTheResumedRun(t *testing.T) {
+func TestAttempt_TheGiveBackOfACancelMarkKeepsTheTokenAndTheMarkOfTheResumedRun(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
-	engine := idleEngine(t, harness)
-
 	in := ItemInput{Item: testItem, Project: testProject}
+
+	var engine *Engine
+
+	// Inside the release, beehest resume saves a fresh token and a cancel of the resumed run sets its mark.
+	engine = harness.engineWith(t, func(e *Engine) {
+		e.deps.Lifecycle = &resumingLifecycle{lifecycle: e.deps.Lifecycle, resume: func() {
+			require.NoError(t, saveOwner(e.dir, testRun, "owner-2"))
+			require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: in, Owner: "owner-2"}))
+		}}
+	})
+	startOpenRun(t, harness, engine, testItem, testProject)
+
 	require.NoError(t, saveOwner(engine.dir, testRun, "owner-1"))
-	require.NoError(t, markCancel(engine.dir, testRun, cancelMark{ItemInput: in, Owner: "owner-1"}))
+	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: in, Owner: "owner-1"}))
 
-	// The sweep and the stray give-back make their attempt from the marker they read, and give it back. Inside the release, beehest resume saves a fresh token
-	// and a cancel of the resumed run writes its marker.
-	pending, err := pendingCancels(engine.dir, engine.logger)
+	// The sweep and the stray give-back make their attempt from the mark they read, and give it back.
+	pending, err := engine.pendingCancels(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued)
 	require.NoError(t, err)
-
-	engine.deps.Lifecycle = &resumingLifecycle{lifecycle: engine.deps.Lifecycle, resume: func() {
-		require.NoError(t, saveOwner(engine.dir, testRun, "owner-2"))
-		require.NoError(t, markCancel(engine.dir, testRun, cancelMark{ItemInput: in, Owner: "owner-2"}))
-	}}
+	require.Contains(t, pending, testRun)
 
 	engine.giveBack(t.Context(), pending[testRun].attempt(testRun))
 
-	assert.Equal(t, []string{"owner-1"}, harness.life.releasedBy(), "the sweep releases the token of its marker")
+	assert.Equal(t, []string{"owner-1"}, harness.life.releasedBy(), "the sweep releases the token of its mark")
 
 	saved, err := savedOwner(engine.dir, testRun)
 	require.NoError(t, err)
 	assert.Equal(t, "owner-2", saved, "the sweep removed the token that beehest resume saved for the resumed run")
 
-	mark, err := readCancel(engine.dir, testRun)
-	require.NoError(t, err, "the sweep removed the cancel marker of the resumed run")
+	mark, set := markOn(t, engine.ctx, testRun)
+	require.True(t, set, "the sweep cleared the cancel mark of the resumed run")
 	assert.Equal(t, "owner-2", mark.Owner)
 }

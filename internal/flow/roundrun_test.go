@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -41,7 +40,7 @@ func stateOfRun(t *testing.T, client *Client, id string) RunState {
 	return "absent"
 }
 
-func TestRoundRun_ARoundItemKeepsItsSlashesOutOfTheRunIdAndTheCancelMarkerFolder(t *testing.T) {
+func TestRoundRun_ARoundItemKeepsItsSlashesInTheRunIdAndTheCancelMark(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -56,10 +55,9 @@ func TestRoundRun_ARoundItemKeepsItsSlashesOutOfTheRunIdAndTheCancelMarkerFolder
 	require.NoError(t, client.Cancel(testRound))
 	assert.Equal(t, runCancelled, stateOfRun(t, client, "item-round/integration/s1-r1"))
 
-	markers, err := os.ReadDir(filepath.Join(harness.opts.StateDir, cancelsDir))
-	require.NoError(t, err)
-	require.Len(t, markers, 1, "the marker is one file, not a folder tree")
-	assert.False(t, markers[0].IsDir())
+	mark, set := markOn(t, client.flow, "item-round/integration/s1-r1")
+	require.True(t, set, "the cancel mark sits on the run with the round id as it is")
+	assert.Equal(t, testRound, mark.Item)
 
 	harness.tick(t)
 	receive(t, done)

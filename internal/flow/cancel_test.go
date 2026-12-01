@@ -75,7 +75,7 @@ func TestCancel_WithNoEngineTheCancelReleasesTheClaimItself(t *testing.T) {
 	assert.Equal(t, 1, countOf(harness.life.seen(), "release"))
 }
 
-func TestCancel_WithNoEngineAReleaseThatFailsReportsItAndKeepsTheCancelMarker(t *testing.T) {
+func TestCancel_WithNoEngineAReleaseThatFailsReportsItAndKeepsTheCancelMark(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -97,7 +97,7 @@ func TestCancel_WithNoEngineAReleaseThatFailsReportsItAndKeepsTheCancelMarker(t 
 
 	require.ErrorIs(t, client.Cancel(testItem), errFake, "the cancel reports the release of the claim that failed")
 	assert.Equal(t, 1, countOf(harness.life.seen(), "release"))
-	assert.True(t, fileExists(cancelPath(engine.dir, testRun)), "a release that failed removed the cancel marker, so no later start gives the item back")
+	assert.True(t, markedOn(t, client.flow, testRun), "a release that failed cleared the cancel mark, so no later start gives the item back")
 }
 
 func TestShutdown_AnInterruptLeavesTheRunOpenAndTheNextRunContinuesIt(t *testing.T) {

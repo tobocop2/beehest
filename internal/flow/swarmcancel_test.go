@@ -2,8 +2,6 @@ package flow
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -325,7 +323,7 @@ func TestRaised_SkipsTheDeadlineStepAndAStepOfAnotherKind(t *testing.T) {
 	assert.Equal(t, map[string]bool{"item-21-r1": true, "item-22-r2": true}, raised(steps), "the wait after a retry counts, the deadline and its cancel step do not")
 }
 
-func TestCancel_AndTheDeadlineReportACancelMarkerThatCannotBeWritten(t *testing.T) {
+func TestCancel_AndTheDeadlineReportACancelMarkThatCannotBeSet(t *testing.T) {
 	t.Parallel()
 
 	for name, file := range map[string]string{"cancel": cancelFlow, "deadline": deadlineFlow("1s", "cancel")} {
@@ -338,8 +336,8 @@ func TestCancel_AndTheDeadlineReportACancelMarkerThatCannotBeWritten(t *testing.
 			defer close(release)
 
 			engine := h.engine(t)
-			// A file where the folder of the cancel markers belongs makes every marker fail.
-			require.NoError(t, os.WriteFile(filepath.Join(engine.dir, cancelsDir), nil, 0o600))
+			// A store that refuses the cancel mark makes every cancel fail.
+			refuseAttributes(t, h, refuseSetting)
 
 			_, err := engine.RunFile(testItem, testProject, writeFlow(t, file), modeOff())
 
