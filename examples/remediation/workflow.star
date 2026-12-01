@@ -98,6 +98,7 @@ ROUND_KEYS = {
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "wait_hours": ("int", "the hours that the round waits for the owner, 1 or more"),
+    "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
@@ -124,6 +125,7 @@ ROUND_DEFAULTS = {
     "lane_kind": "impl",
     "allow_paths": [],
     "wait_hours": 24,
+    "requeue_minutes": 10,
     "steps": {},
     "design_after": DESIGN_AFTER,
     "void_reruns": VOID_RERUNS,
@@ -133,6 +135,9 @@ ROUND_DEFAULTS = {
 
 # The most that a limit takes.
 LIMIT_MOST = 100
+
+# The most that requeue_minutes takes: one day.
+REQUEUE_MOST = 1440
 
 # The time that one write of a record file and one run of the acceptance script may take.
 WRITE_TIMEOUT = "1m"
@@ -194,6 +199,9 @@ def _round_numbers(got):
     for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("wait_hours", 1), ("integration_pr", 0)]:
         if got[key] < least:
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
+
+    if got["requeue_minutes"] < 0 or got["requeue_minutes"] > REQUEUE_MOST:
+        _round_refuse("requeue_minutes", "is %d. Write %s." % (got["requeue_minutes"], ROUND_KEYS["requeue_minutes"][1]))
 
     for key, least in [("design_after", 1), ("void_reruns", 0), ("void_asks", 0), ("escalate_after", 0)]:
         if got[key] < least or got[key] > LIMIT_MOST:
@@ -1221,6 +1229,9 @@ def derive_gate_list(project):
 # A bound for the loop of the round, because Starlark has no while. A pass ends one run or starts one, so the bound is far above the work of any real round.
 MAX_PASSES = 500
 
+# The passes that the requeue timer adds to the bound, so that a round that waits for a long time on its children never uses the bound up. At a requeue of one minute they cover 69 days.
+MAX_TIMER_PASSES = 100000
+
 def queue_audit(item, project, round_settings, n, q):
     """Runs the agent step queue-audit-<n> after the queue read `q` of the pass and before every spawn, also when the queue is empty.
     The agent audits the rows and the open pull requests that the engine read, from the data file: it holds no forge tool and reads no forge itself."""
@@ -1296,7 +1307,7 @@ def idle_reason(q, round_settings):
 
 def round(item):
     """The round: one entry for the whole round, with one child run (the entry pipeline) for each item. `item` is the round itself, an id that no tracker row uses.
-    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
+    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends or, with requeue_minutes above 0, until that many minutes pass, takes every run that ended in the same read and counts its host losses; a timer ends the wait with no run and starts the next pass, which reads the queue and spawns the ready rows into the free lanes). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the round waits in round-wait with the reason.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. CONTINUE sets `acked` to `seen`, so the round asks again only after a newer loss.
@@ -1316,7 +1327,10 @@ def round(item):
     acked = 0
     posted = []
 
-    for n in range(1, MAX_PASSES + 1):
+    requeue = round_settings["requeue_minutes"]
+    passes = MAX_PASSES + (MAX_TIMER_PASSES if requeue > 0 else 0)
+
+    for n in range(1, passes + 1):
         if held == "":
             held = host_hold(seen, acked)
 
@@ -1348,7 +1362,7 @@ def round(item):
 
         gathered = len(runs) > 0
         if gathered:
-            ended = [e.outcome for e in first_of(runs = runs, name = "round-gather-%d" % n).runs]
+            ended = [e.outcome for e in first_of(runs = runs, timeout = "%dm" % requeue if requeue > 0 else "", name = "round-gather-%d" % n).runs]
             ended_items = [e.item for e in ended]
             runs = [r for r in runs if r.item not in ended_items]
             for result in ended:

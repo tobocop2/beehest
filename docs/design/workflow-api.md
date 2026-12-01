@@ -119,7 +119,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `name` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `first_of` | `timeout` | #591: new | 1: `examples/planner/workflow.star` |
+| `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
 | `gate` | `-` | unchanged | 6: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 4 more |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
