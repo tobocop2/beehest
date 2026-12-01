@@ -13,6 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	// frameCancelWrite and frameBeginTx are the frames of a store cancel that waits to begin its write transaction.
+	frameCancelWrite = "sysdb.(*SysDB).CancelWorkflows"
+	frameBeginTx     = "database/sql.(*DB).BeginTx"
+	// frameOwnersLock, frameMarkWrite and frameAttributeWrite are the frames of a cancel mark that waits for the store under the owners lock.
+	frameOwnersLock     = "flow.underOwners("
+	frameMarkWrite      = "flow.markCancel("
+	frameAttributeWrite = "(*dbosContext).SetWorkflowAttributes"
+)
+
 var errNoOldGate = errors.New("the stop of the old gates canceled no gate")
 
 // goroutineID reads the id of the calling goroutine from the first line of its stack.
@@ -24,12 +34,12 @@ func goroutineID() string {
 	return string(fields[1])
 }
 
-// waitsForTheStoreLock is true when the goroutine with this id runs the DBOS cancel and waits to begin a write transaction.
-func waitsForTheStoreLock(id string) func() bool {
+// waitsForTheStoreLock is true when the stack of the goroutine with this id holds every one of these frames.
+func waitsForTheStoreLock(id string, frames ...string) func() bool {
 	return func() bool {
 		for _, stack := range strings.Split(string(goroutineStacks()), "\n\n") {
 			if strings.HasPrefix(stack, "goroutine "+id+" [") {
-				return strings.Contains(stack, "sysdb.(*SysDB).CancelWorkflows") && strings.Contains(stack, "database/sql.(*DB).BeginTx")
+				return holdsEvery(stack, frames)
 			}
 		}
 
@@ -37,9 +47,20 @@ func waitsForTheStoreLock(id string) func() bool {
 	}
 }
 
+// holdsEvery is true when the stack holds each of the frames. No frame at all is false, so a wait that names none never ends.
+func holdsEvery(stack string, frames []string) bool {
+	for _, frame := range frames {
+		if !strings.Contains(stack, frame) {
+			return false
+		}
+	}
+
+	return len(frames) > 0
+}
+
 // startJobDuringCancel starts a build job under parent while cancel runs, and returns the status of the job after the cancel.
-// The job row commits while the cancel waits for the write lock of the store, so the row is not visible to any read that the cancel made before its first write.
-func startJobDuringCancel(t *testing.T, h *harness, parent string, cancel func() error) dbos.WorkflowStatusType {
+// The job row commits while the cancel waits for the write lock of the store, with the frames of frozen on its stack, so the row is not visible to any read that the cancel made before that write.
+func startJobDuringCancel(t *testing.T, h *harness, parent string, frozen []string, cancel func() error) dbos.WorkflowStatusType {
 	t.Helper()
 
 	ctx := t.Context()
@@ -64,7 +85,7 @@ func startJobDuringCancel(t *testing.T, h *harness, parent string, cancel func()
 		canceled <- cancel()
 	}()
 
-	waitOn(t, condition(waitsForTheStoreLock(receive(t, ids))))
+	waitOn(t, condition(waitsForTheStoreLock(receive(t, ids), frozen...)))
 
 	_, err = conn.ExecContext(ctx, "COMMIT")
 	require.NoError(t, err)
@@ -102,14 +123,34 @@ func endsAfterTheCancel(t *testing.T, h *harness, done <-chan runOutcome) {
 	require.Error(t, receive(t, done).err)
 }
 
+// endsMarked asserts that the run is canceled and still holds its cancel mark, which the next tick of the engine gives back.
+func endsMarked(t *testing.T, client *Client, run string) {
+	t.Helper()
+
+	assert.Equal(t, dbos.WorkflowStatusCancelled, mustNewest(t, client).Status.Status, "the cancel ended the run")
+	assert.True(t, markedOn(t, client.flow, run), "the run holds the mark that the cancel set before it canceled")
+}
+
 func TestCancel_ABuildJobThatStartsDuringTheCancelOfItsRunIsCanceledWithIt(t *testing.T) {
 	t.Parallel()
 
 	h, _, client, run, done := openItemRun(t)
 
-	status := startJobDuringCancel(t, h, run, func() error { return client.Cancel(testItem) })
+	status := startJobDuringCancel(t, h, run, []string{frameCancelWrite, frameBeginTx}, func() error { return client.cancelTree(run) })
 
 	assert.Equal(t, dbos.WorkflowStatusCancelled, status, "beehest cancel reached the job that started while it listed the children of the run")
+	endsAfterTheCancel(t, h, done)
+}
+
+func TestCancel_ABuildJobThatStartsDuringTheMarkOfItsRunIsCanceledWithIt(t *testing.T) {
+	t.Parallel()
+
+	h, _, client, run, done := openItemRun(t)
+
+	status := startJobDuringCancel(t, h, run, []string{frameOwnersLock, frameMarkWrite, frameAttributeWrite}, func() error { return client.Cancel(testItem) })
+
+	assert.Equal(t, dbos.WorkflowStatusCancelled, status, "beehest cancel marked the run under the owners lock before it canceled the run and the job that started during the mark")
+	endsMarked(t, client, run)
 	endsAfterTheCancel(t, h, done)
 }
 
@@ -119,9 +160,21 @@ func TestSwarm_ABuildJobThatStartsDuringTheCancelOfAnOpenRunIsCanceledWithIt(t *
 
 	h, engine, _, run, done := openItemRun(t)
 
-	status := startJobDuringCancel(t, h, run, func() error { return engine.cancelRun(testProject, spawnedRun{Item: testItem, Run: run}) })
+	status := startJobDuringCancel(t, h, run, []string{frameCancelWrite, frameBeginTx}, func() error { return engine.cancelTree(run) })
 
 	assert.Equal(t, dbos.WorkflowStatusCancelled, status, "the cancel of a swarm reached the job that started while it listed the children of the run")
+	endsAfterTheCancel(t, h, done)
+}
+
+func TestSwarm_ABuildJobThatStartsDuringTheMarkOfAnOpenRunIsCanceledWithIt(t *testing.T) {
+	t.Parallel()
+
+	h, engine, client, run, done := openItemRun(t)
+
+	status := startJobDuringCancel(t, h, run, []string{frameOwnersLock, frameMarkWrite, frameAttributeWrite}, func() error { return engine.cancelRun(testProject, spawnedRun{Item: testItem, Run: run}) })
+
+	assert.Equal(t, dbos.WorkflowStatusCancelled, status, "the cancel of a swarm marked the run under the owners lock before it canceled the run and the job that started during the mark")
+	endsMarked(t, client, run)
 	endsAfterTheCancel(t, h, done)
 }
 
@@ -148,7 +201,7 @@ func TestSuperseded_ABuildJobThatStartsDuringTheCancelOfTheOldGateIsCanceledWith
 		return nil
 	}
 
-	status := startJobDuringCancel(t, h, gates[0].ID, stop)
+	status := startJobDuringCancel(t, h, gates[0].ID, []string{frameCancelWrite, frameBeginTx}, stop)
 
 	assert.Equal(t, dbos.WorkflowStatusCancelled, status, "the cancel of the old gate reached the job that started while it listed the children of the gate")
 	require.ErrorIs(t, endsAfterTicks(t, h, old).err, errSuperseded)
@@ -162,5 +215,5 @@ func TestGoroutineID_IsTheNumberOnTheFirstLineOfTheStack(t *testing.T) {
 
 	_, err := strconv.Atoi(id)
 	require.NoError(t, err)
-	assert.False(t, waitsForTheStoreLock(id)(), "this goroutine runs no cancel")
+	assert.False(t, waitsForTheStoreLock(id, frameCancelWrite, frameBeginTx)(), "this goroutine runs no cancel")
 }

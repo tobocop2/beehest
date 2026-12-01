@@ -668,13 +668,18 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 		return err
 	}
 
-	if err := dbos.CancelWorkflow(c.flow, last.Status.ID, dbos.WithCancelChildren(), dbos.WithCancelFailed()); err != nil {
+	if err := c.cancelTree(last.Status.ID); err != nil {
 		return err
 	}
 
 	c.tellParent(last)
 
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
+}
+
+// cancelTree cancels a run, its children and a failed run. The store walks the tree, a canceled run included, so a second call reaches the children that a first one left open.
+func (c *Client) cancelTree(id string) error {
+	return dbos.CancelWorkflow(c.flow, id, dbos.WithCancelChildren(), dbos.WithCancelFailed())
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
