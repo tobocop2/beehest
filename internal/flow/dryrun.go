@@ -88,6 +88,8 @@ type dryChoice struct {
 	spawnDepth int
 	// sandbox is the sandbox mode that the run stores: off unless WithSandbox gives the mode of a project.
 	sandbox model.SandboxMode
+	// admission is the text of the admission keys of the host of the project. It is empty for a host with no key.
+	admission string
 }
 
 // DryOption is a choice for a dry run.
@@ -116,6 +118,10 @@ func WithSpawnDepth(depth int) DryOption { return func(c *dryChoice) { c.spawnDe
 // WithSandbox gives the dry run the sandbox mode of a project, so that it records the sandbox of a step that sets none and refuses a sandbox = None step, as a run does.
 func WithSandbox(mode model.SandboxMode) DryOption { return func(c *dryChoice) { c.sandbox = mode } }
 
+// WithHostAdmission gives the dry run the admission keys of the host of a project, as the text that model.HostConfig.AdmissionText returns. The dry run prints the text before its first step.
+// The dry run calls no host, so the keys change no step.
+func WithHostAdmission(text string) DryOption { return func(c *dryChoice) { c.admission = text } }
+
 // WithEntry starts the dry run at the named entry of the file, as a run of the engine does, so that a test walks the file it tests.
 // An entry run skips the finish function. The command beehest check has no flag for it: the option is for tests of the library.
 func WithEntry(name string) DryOption { return func(c *dryChoice) { c.entry = name } }
@@ -137,7 +143,7 @@ func chooseDry(options []DryOption) dryChoice {
 // The dry fakes return fixed values and never reach a real service. The fakes of the tests keep their own knobs and are a separate set.
 // Every gate passes, unless the fixture scripts it.
 func DryRun(ctx context.Context, modules []step.Module, file, item string, env map[string]string, out io.Writer, options ...DryOption) (err error) {
-	chosen := chooseDry(options)
+	chosen := printDryAdmission(out, chooseDry(options))
 
 	root, err := os.MkdirTemp("", "beehest-dry-run-")
 	if err != nil {
@@ -157,6 +163,16 @@ func DryRun(ctx context.Context, modules []step.Module, file, item string, env m
 	last, printErr := printDrySteps(ctx, opts, out)
 
 	return errors.Join(printErr, dryFailure(out, last, runErr), dryLeftover(out, chosen.script, runErr))
+}
+
+// printDryAdmission prints the admission keys of the host of the project, when it has any, and says that a run does not use them yet. It returns the choice.
+func printDryAdmission(out io.Writer, chosen dryChoice) dryChoice {
+	if chosen.admission != "" {
+		// A failed write has no recovery.
+		_, _ = fmt.Fprintf(out, "host admission keys (read, but a run does not use them yet): %s\n", chosen.admission)
+	}
+
+	return chosen
 }
 
 // dryLeftover reports each result of the fixture that no call used. A run that failed or ended early reports none, because it did not reach the calls that would use them.

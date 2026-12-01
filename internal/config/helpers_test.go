@@ -25,7 +25,7 @@ func registry() config.Adapters {
 		Forges:   map[model.ForgeName]*config.Entry{"github": github()},
 		Hosts: map[model.HostProvider]*config.Entry{
 			"skypilot": {Idle: true, StartsWithOwnerCredentials: true, Block: &config.Block{Name: "skypilot", Args: []config.Arg{{Key: "cloud", Optional: true}, {Key: "region", Optional: true}, {Key: "instance_type", Optional: true}}}},
-			"ssh":      {Block: machineBlock("ssh")},
+			"ssh":      {Admission: true, Block: machineBlock("ssh")},
 			"slurm":    {Block: machineBlock("slurm")},
 		},
 		Agents: map[model.Agent]*config.Entry{"claude": {Windows: []model.WindowSpec{{Name: "five_hour", DefaultMax: 90}, {Name: "seven_day", DefaultMax: 95}}}, "opencode": {}},

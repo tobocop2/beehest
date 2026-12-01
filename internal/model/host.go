@@ -47,6 +47,9 @@ const DefaultClass = "default"
 // DefaultSlots is the count of the default slot class when `host.slots` does not name it.
 const DefaultSlots = 1
 
+// MaxTargetLoad is the largest host.target_load, in load average per core.
+const MaxTargetLoad = 1000
+
 // HostConfig is the [host] table of a project: the keys every provider shares, and the block of the chosen provider.
 type HostConfig struct {
 	Provider     HostProvider
@@ -68,6 +71,13 @@ type HostConfig struct {
 	Slots map[string]int
 	// GateSlots is the number of gates that the host builds at once. The loader always sets it, from 1 to 1048576, and 1 is the default.
 	GateSlots int
+	// MaxMemoryPressure is the highest memory pressure, in percent, at which a job takes a slot. The loader sets it from 0 to 100. Zero turns the check off.
+	MaxMemoryPressure int
+	// TargetLoad is the highest load average per core at which a job takes a slot. The loader sets it from 0 to MaxTargetLoad. Zero turns the check off.
+	TargetLoad float64
+	// SlotMemory is the soft memory limit of a job, by slot class, as the project file writes the size: a whole number with an optional K, M, G or T.
+	// A class that is not a key has no limit. It is nil when the block names none.
+	SlotMemory map[string]string
 	// SetupCommand is the command that runs once, in a clone of the project, when beehest creates the machine. Empty means no set-up. Only a provider that beehest creates takes it.
 	SetupCommand string
 	// Block is the config block of the chosen provider, when the provider declares one and the project gave it. The provider reads its keys once, in its constructor.
