@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // envEnforcer keeps the environment of the command it ran.
@@ -56,11 +57,11 @@ func TestNewGateSandbox_ANameThatNoEnforcerHasIsRefusedWithTheNames(t *testing.T
 
 	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil)
 
-	_, err := box.enforcer("nope")
+	_, err := box.Enforcer("nope")
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
 	require.ErrorContains(t, err, `"nope"`)
 
-	found, err := box.enforcer("auto")
+	found, err := box.Enforcer("auto")
 	if err != nil {
 		require.ErrorIs(t, err, sandbox.ErrUnavailable, "a machine without an enforcer refuses with the reason")
 
@@ -76,9 +77,9 @@ func TestGateSandbox_ACommandWithNoEnvironmentGetsTheOneTheSandboxWasMadeWithAnd
 
 	fake := &envEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	box.environ = []string{"E=1"}
+	box.Environ = []string{"E=1"}
 
-	_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 	require.Zero(t, code)
 	assert.Contains(t, fake.env, "E=1")
 	assert.Condition(t, func() bool {
@@ -91,7 +92,7 @@ func TestGateSandbox_ACommandWithNoEnvironmentGetsTheOneTheSandboxWasMadeWithAnd
 		return false
 	}, "the command gets a TMPDIR of its own")
 
-	_, code = box.run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"ONLY=1"}, 0)
+	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"ONLY=1"}, 0)
 	require.Zero(t, code)
 	assert.Contains(t, fake.env, "ONLY=1")
 	assert.NotContains(t, fake.env, "E=1", "an environment in the request replaces the default")
@@ -100,7 +101,7 @@ func TestGateSandbox_ACommandWithNoEnvironmentGetsTheOneTheSandboxWasMadeWithAnd
 func TestGateSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCode(t *testing.T) {
 	t.Parallel()
 
-	out, code := sandboxFor(t, stuckEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
+	out, code := sandboxFor(t, stuckEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
 
 	assert.Equal(t, gate.ExitTimedOut, code)
 	assert.Contains(t, out, "sandbox stuck plan: {", "the plan is recorded even when the command times out")
@@ -109,9 +110,9 @@ func TestGateSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCode(t *testi
 func TestGateSandbox_AnEnforcerThatCannotRunTheCommandGivesTheReasonAfterThePlan(t *testing.T) {
 	t.Parallel()
 
-	out, code := sandboxFor(t, brokenEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := sandboxFor(t, brokenEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "sandbox broken plan: {")
 	assert.Contains(t, out, "beehest sandbox: the helper did not start")
 }
@@ -120,22 +121,22 @@ func TestGateSandbox_APlanThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	t.Parallel()
 
 	noHome := sandboxFor(t, &envEnforcer{}, nil)
-	noHome.home = func() (string, error) { return "", errors.New("no home") }
+	noHome.Home = func() (string, error) { return "", errors.New("no home") }
 
-	out, code := noHome.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code := noHome.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "cannot find the home folder")
 
 	box := sandboxFor(t, &envEnforcer{}, nil)
-	home, err := box.home()
+	home, err := box.Home()
 	require.NoError(t, err)
 
-	found := box.projects["p"]
+	found := box.Projects["p"]
 	found.GateAllowWrite = []string{filepath.Join(home, ".ssh")}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code = box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Contains(t, out, "The gate did not run.")
 	assert.NotContains(t, out, "The step did not start.")
@@ -144,9 +145,9 @@ func TestGateSandbox_APlanThatCannotBeMadeRunsNoCommand(t *testing.T) {
 func TestGateSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
 
-	out, code := sandboxFor(t, &envEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := sandboxFor(t, &envEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "make the temporary folder")
 }
 
@@ -179,7 +180,7 @@ func TestProjectGate_ASandboxedProjectGateRunsTheCommandUnderTheEnforcer(t *test
 
 	fake := &fakeEnforcer{code: 5}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{}}
 
 	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 

@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -200,7 +201,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 }
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
-func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gateSandbox, program.Programs) {
+func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gaterun.Sandbox, program.Programs) {
 	box := newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
 
 	return box, program.New(cfg, wiringOf(cfg, trees, box, table))

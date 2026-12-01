@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // noEnforcer is the refusal of a machine where no enforcer can run: every gate that the sandbox covers is refused.
@@ -53,15 +54,15 @@ func (f *fakeEnforcer) Run(_ context.Context, plan sandbox.Plan, port int, cmd s
 	return f.code, nil
 }
 
-func sandboxFor(t *testing.T, e sandbox.Enforcer, err error) gateSandbox {
+func sandboxFor(t *testing.T, e sandbox.Enforcer, err error) gaterun.Sandbox {
 	t.Helper()
 
 	home := t.TempDir()
 	projects := sandboxedProject(model.SandboxOn, config.LocalHost)
 
-	return gateSandbox{
-		projects: projects, enforcer: func(string) (sandbox.Enforcer, error) { return e, err }, home: func() (string, error) { return home, nil },
-		clones: worktree.CloneLock{Repos: t.TempDir()},
+	return gaterun.Sandbox{
+		Projects: projects, Enforcer: func(string) (sandbox.Enforcer, error) { return e, err }, Home: func() (string, error) { return home, nil },
+		Clones: worktree.CloneLock{Repos: t.TempDir()}, Policy: gatePolicy(),
 	}
 }
 
@@ -71,7 +72,7 @@ func TestGateSandbox_RunsTheCommandUnderTheEnforcerAndRecordsThePlanFirst(t *tes
 	fake := &fakeEnforcer{code: 3}
 	dir := t.TempDir()
 
-	out, code := sandboxFor(t, fake, nil).run(t.Context(), "p", dir, []string{"sh", "-c", "make check"}, []string{"A=1"}, 0)
+	out, code := sandboxFor(t, fake, nil).Run(t.Context(), "p", dir, []string{"sh", "-c", "make check"}, []string{"A=1"}, 0)
 
 	assert.Equal(t, 3, code, "the exit code passes through")
 	assert.Equal(t, []string{"sh", "-c", "make check"}, fake.argv)
@@ -87,9 +88,9 @@ func TestGateSandbox_RunsTheCommandUnderTheEnforcerAndRecordsThePlanFirst(t *tes
 func TestGateSandbox_NoEnforcerGivesTheReasonAndRunsNoCode(t *testing.T) {
 	t.Parallel()
 
-	out, code := sandboxFor(t, nil, errors.New("not here")).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := sandboxFor(t, nil, errors.New("not here")).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: not here")
 }
 
@@ -102,9 +103,9 @@ func TestGateSandbox_TheCommandGetsNoSocketOfTheSSHAgentFromTheEngineOrTheReques
 
 			fake := &fakeEnforcer{}
 			box := sandboxFor(t, fake, nil)
-			box.environ = []string{"PATH=/bin", "SSH_AUTH_SOCK=/tmp/agent.sock"}
+			box.Environ = []string{"PATH=/bin", "SSH_AUTH_SOCK=/tmp/agent.sock"}
 
-			_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, env, 0)
+			_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, env, 0)
 
 			require.Equal(t, 0, code)
 			assert.NotEmpty(t, fake.env)
@@ -118,15 +119,15 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheSocketOfTheSSHAgentIsRefused(t 
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil)
 	socket := filepath.Join(t.TempDir(), "agent.sock")
-	box.environ = []string{"SSH_AUTH_SOCK=" + socket}
+	box.Environ = []string{"SSH_AUTH_SOCK=" + socket}
 
-	found := box.projects["p"]
+	found := box.Projects["p"]
 	found.SandboxRead = []string{socket}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the credential path "+socket)
 }
 
@@ -134,24 +135,24 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheHomeFolderIsRefused(t *testing.
 	t.Parallel()
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil)
-	home, err := box.home()
+	home, err := box.Home()
 	require.NoError(t, err)
 
-	found := box.projects["p"]
+	found := box.Projects["p"]
 	found.SandboxRead = []string{home}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "holds the home folder")
 }
 
 func TestGateSandbox_AppliesOnlyToAProjectWithTheSandboxOnThatBuildsHere(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil).applies("p", false))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).applies("p", false))
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).applies("p", true))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil).applies("p", true))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil).Applies("p", false))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", false))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", true))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil).Applies("p", true))
 }

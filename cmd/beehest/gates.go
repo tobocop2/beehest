@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // gateTimeout is the time that the gate command of a project may run on this machine.
@@ -35,7 +36,7 @@ type projectGate struct {
 	projects map[string]config.Project
 	programs program.Programs
 	// sandbox runs a gate under the sandbox of its project.
-	sandbox gateSandbox
+	sandbox gaterun.Sandbox
 	forge   func(model.Project) (forge.Forge, error)
 	// timeout is the time that a local gate command may run. Zero means gateTimeout.
 	timeout time.Duration
@@ -205,7 +206,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return g.toolsErr.Error() + "\n", 1
 		}
 
-		if !g.sandbox.applies(project, false) {
+		if !g.sandbox.Applies(project, false) {
 			return g.shell(ctx, project, root, command)
 		}
 
@@ -213,7 +214,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return err.Error() + "\n", 1
 		}
 
-		return g.sandbox.runJob(ctx, project, from, root, []string{"sh", "-c", command}, cmp.Or(g.timeout, gateTimeout))
+		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, cmp.Or(g.timeout, gateTimeout))
 	}
 }
 
@@ -221,12 +222,12 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 // A sandboxed gate starts only when the disk holds the floor of the project (see localDisk), before the sandbox copies the tree.
 func (g projectGate) shellFor(project string) func(context.Context, string, string) (string, int) {
 	return func(ctx context.Context, dir, command string) (string, int) {
-		if g.sandbox.applies(project, false) {
+		if g.sandbox.Applies(project, false) {
 			if err := g.programs.CheckDisk(ctx, project); err != nil {
 				return err.Error() + "\n", 1
 			}
 
-			return g.sandbox.runGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
+			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
 		}
 
 		return g.shell(ctx, project, dir, command)

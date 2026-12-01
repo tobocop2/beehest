@@ -11,32 +11,24 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
-// The plan records the developer folder, so the enforcer knows that a shim of Apple may run.
-func TestPlanOf_RecordsTheDeveloperFolder(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "/d", planOf(nil, "/w", "/t", nil, nil, false, "/d").Developer)
-	assert.Empty(t, planOf(nil, "/w", "/t", nil, nil, false, "").Developer)
-}
-
 // A gate plan reads the developer folder, its bundle and the preferences file, and the command env wins over the request env.
 func TestGateSandbox_ADeveloperFolderIsReadOnlyInThePlanAndAnEnvInTheRequestCannotChangeIt(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	box.developer = "/Applications/Xcode.app/Contents/Developer"
+	box.Developer = "/Applications/Xcode.app/Contents/Developer"
 	dir := t.TempDir()
 
-	_, code := box.run(t.Context(), "p", dir, []string{"true"}, []string{"DEVELOPER_DIR=/elsewhere", "xcrun_db=/elsewhere/db"}, 0)
+	_, code := box.Run(t.Context(), "p", dir, []string{"true"}, []string{"DEVELOPER_DIR=/elsewhere", "xcrun_db=/elsewhere/db"}, 0)
 	require.Zero(t, code)
 
-	assert.Equal(t, box.developer, fake.plan.Developer)
-	assert.Subset(t, fake.plan.Read, gitreads.DeveloperReads(box.developer))
-	assert.NotContains(t, fake.plan.Write, box.developer)
+	assert.Equal(t, box.Developer, fake.plan.Developer)
+	assert.Subset(t, fake.plan.Read, gitreads.DeveloperReads(box.Developer))
+	assert.NotContains(t, fake.plan.Write, box.Developer)
 	assert.NotContains(t, fake.plan.Write, "/Applications/Xcode.app")
 
-	assert.Equal(t, box.developer, lastValue(fake.env, "DEVELOPER_DIR"), "the engine value comes after the request value, so it wins")
+	assert.Equal(t, box.Developer, lastValue(fake.env, "DEVELOPER_DIR"), "the engine value comes after the request value, so it wins")
 
 	cache := lastValue(fake.env, "xcrun_db")
 	assert.Equal(t, "xcrun_db", filepath.Base(cache))
@@ -63,7 +55,7 @@ func TestGateSandbox_NoDeveloperFolderAddsNothingToThePlanOrTheEnv(t *testing.T)
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
 
-	_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"A=1"}, 0)
+	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"A=1"}, 0)
 	require.Zero(t, code)
 
 	assert.Empty(t, fake.plan.Developer)

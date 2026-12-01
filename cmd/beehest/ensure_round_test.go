@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 const roundItem = "round/integration/r1"
@@ -740,7 +741,7 @@ func TestGateSandbox_AGateCopiesTheRoundWorktreeWhileSiblingItemsAddAndLookUpThe
 	require.NoError(t, err)
 
 	box := sandboxFor(t, &fakeEnforcer{}, nil)
-	box.clones = worktree.CloneLock{Repos: rig.trees.repos}
+	box.Clones = worktree.CloneLock{Repos: rig.trees.repos}
 
 	done := make(chan struct{})
 
@@ -805,7 +806,7 @@ func TestWorktrees_WithTreeRunsFnWhileItHoldsTheLockOfTheClone(t *testing.T) {
 }
 
 // gateUntil runs a sandboxed gate in dir until done closes or a gate fails. It returns the count of gates that succeeded.
-func gateUntil(t *testing.T, box gateSandbox, done <-chan struct{}, dir string) int {
+func gateUntil(t *testing.T, box gaterun.Sandbox, done <-chan struct{}, dir string) int {
 	t.Helper()
 
 	for count := 0; ; count++ {
@@ -816,9 +817,9 @@ func gateUntil(t *testing.T, box gateSandbox, done <-chan struct{}, dir string) 
 		}
 
 		fake := &fakeEnforcer{}
-		box.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
+		box.Enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
 
-		if out, code := box.run(t.Context(), "p", dir, []string{"true"}, nil, 0); !assert.Equal(t, 0, code, "gate %d: %s", count, out) {
+		if out, code := box.Run(t.Context(), "p", dir, []string{"true"}, nil, 0); !assert.Equal(t, 0, code, "gate %d: %s", count, out) {
 			return count
 		}
 	}

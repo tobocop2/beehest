@@ -31,7 +31,7 @@ func TestOwnGate_TheGateCommandRunsUnderTheEnforcerOfTheSandbox(t *testing.T) { 
 	ownTemp(t)
 
 	fake := &fakeEnforcer{}
-	own.gate.sandbox.enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
+	own.gate.sandbox.Enforcer = func(string) (sandbox.Enforcer, error) { return fake, nil }
 
 	repos := own.trees.repos
 	clone := filepath.Join(repos, "p")

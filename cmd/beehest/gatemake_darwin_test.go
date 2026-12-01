@@ -31,17 +31,17 @@ func makeGate(t *testing.T, command string) (string, int) {
 	}
 
 	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{Repos: t.TempDir()}, nil)
-	box.enforcer = func(string) (sandbox.Enforcer, error) { return enforcer, nil }
-	box.home = func() (string, error) { return t.TempDir(), nil }
+	box.Enforcer = func(string) (sandbox.Enforcer, error) { return enforcer, nil }
+	box.Home = func() (string, error) { return t.TempDir(), nil }
 
-	require.NotEmpty(t, box.developer, "xcrun finds make, so xcode-select names the developer folder")
+	require.NotEmpty(t, box.Developer, "xcrun finds make, so xcode-select names the developer folder")
 
 	dir := repoWithCommit(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Makefile"), []byte("check:\n\t@echo make-ran\n"), 0o600))
 	runGit(t, dir, "add", "Makefile")
 	runGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "make")
 
-	return box.cloneOf(dir).run(t.Context(), "p", dir, []string{"sh", "-c", command}, nil, 0)
+	return cloneOf(box, dir).Run(t.Context(), "p", dir, []string{"sh", "-c", command}, nil, 0)
 }
 
 // A sandboxed gate runs make under Seatbelt: the plan opens the developer folder that the engine found at start, so the shim of make finds the real make.

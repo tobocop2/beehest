@@ -31,10 +31,10 @@ func realProgramGates(t *testing.T, folder string, domains ...string) engineComm
 	}
 
 	box := sandboxFor(t, landlock.New(), nil)
-	box.home = os.UserHomeDir
-	project := box.projects["p"]
+	box.Home = os.UserHomeDir
+	project := box.Projects["p"]
 	project.GateNetwork, project.GateAllowWrite = domains, []string{"cache"}
-	box.projects["p"] = project
+	box.Projects["p"] = project
 
 	return commandsOver(program.Programs{Trees: treeAt(folder)}, box)
 }

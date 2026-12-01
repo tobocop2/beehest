@@ -304,7 +304,7 @@ func TestLaneStart_AGateUnderTheSandboxDoesNotStartUnderTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{Disk: lowDisk(t).check}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{Disk: lowDisk(t).check}}
 
 	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 
@@ -324,7 +324,7 @@ func TestLaneStart_AGateUnderTheSandboxRunsAboveTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, sandbox: box, programs: program.Programs{Disk: roomyDisk(t).check}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{Disk: roomyDisk(t).check}}
 
 	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 
