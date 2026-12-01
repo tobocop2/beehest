@@ -115,7 +115,7 @@ func assertNoExporter(t *testing.T, lines []string) {
 	assertNoSwitch(t, lines)
 }
 
-func TestRunner_ATraceparentOfTheSpecReachesTheAgentProcessOnceAndAloneOfTheExporterSettings(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_ATraceparentOfTheSpecReachesTheAgentProcessOnceAndNoSwitchVariableOfTheCallerReachesIt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	lines := traceRun(t, false, stepTrace, nil)
 
 	assert.Equal(t, 1, countPrefix(lines, "TRACEPARENT="))
@@ -159,7 +159,7 @@ func TestRunner_ALaunchCannotReplaceAnExportVariableOfTheEngine(t *testing.T) { 
 	assert.Equal(t, 1, countPrefix(lines, "OTEL_EXPORTER_OTLP_ENDPOINT="))
 }
 
-func TestRunner_ASandboxedRunGetsTheTraceparentOfTheSpecAndNoExporterSetting(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_ASandboxedRunGetsTheTraceparentOfTheSpecAndNoSwitchVariableOfTheCaller(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	lines := traceRun(t, true, stepTrace, nil)
 
 	assert.Equal(t, 1, countPrefix(lines, "TRACEPARENT="))
