@@ -199,7 +199,7 @@ func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
 	case err != nil:
 		e.logger.WarnContext(ctx, "cannot read a canceled run", "run", a.id, "error", err)
 	case state.superseded || (!state.canceled && (atStart || !state.open)):
-		e.warnOn(underOwners(e.dir, func() error { return removeOwnedMark(dbos.WithoutCancel(e.ctx), a.id, a.owner) }), a.id)
+		e.warnOn(underOwners(e.dir, func() error { return removeOwnedMark(viewOf(dbos.WithoutCancel(e.ctx), e.dir), a.id, a.owner) }), a.id)
 	case !state.canceled:
 		// beehest cancel sets the mark before it cancels the run, so the cancel may still come.
 	default:
