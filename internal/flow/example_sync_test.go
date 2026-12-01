@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,7 +36,7 @@ type syncScript struct {
 	lines  []string
 	land   CommandOutput
 	calls  int
-	called func(n int) // when set, runs after check call number n
+	before func(n int) // when set, runs before check call number n takes the lock of the command fake, so the other runs of the rig keep running
 
 	head   string // the head of the sync branch that a synced line names
 	tip    string // the round base tip that a synced line names
@@ -127,6 +128,23 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		script.review = "approve"
 	}
 
+	if script.before != nil {
+		var checks atomic.Int32
+
+		held := rig.h.commands.before
+		rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+			if call, land := isSync(request); call && !land {
+				script.before(int(checks.Add(1)))
+			}
+
+			if held != nil {
+				return held(ctx, request)
+			}
+
+			return nil
+		}
+	}
+
 	previous := rig.h.commands.reply
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if call, land := isSync(request); call {
@@ -164,10 +182,6 @@ func (s *syncScript) answer(land bool) CommandOutput {
 
 	line := s.lines[min(s.calls, len(s.lines)-1)]
 	s.calls++
-
-	if s.called != nil {
-		s.called(s.calls)
-	}
 
 	if line == "synced" {
 		line = s.syncedLine()
@@ -740,9 +754,10 @@ func TestRoundSync_AHeldRoundGathersItsOpenRunAndCallsNoSyncInALaterPass(t *test
 
 	rig := newRoundRig(t, "1 2")
 	script := &syncScript{lines: []string{"state=current", "state=refused reason=sync-refused"}}
-	script.called = func(n int) {
+	script.before = func(n int) {
 		if n == 2 {
 			// A member that ends before the held pass leaves that pass no open run to gather: member 2 must wait at its turn until this release.
+			// The wait runs ahead of the lock of the command fake: member 2 needs that lock to reach its turn.
 			waitUntil(func() bool { return rig.kids.turns.isParked("2") || itemTerminal(rig.last, "2") })
 			assert.True(t, rig.kids.turns.isParked("2"), "member 2 waits at its turn when the held pass starts")
 			rig.kids.turns.release("2")
