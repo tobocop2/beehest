@@ -103,7 +103,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	require.NoError(t, err)
 	assert.Equal(t, 1, closed)
 	assert.Equal(t, ledger.RoundClosed, roundStatusOf(t, second, 1))
-	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, second, 1, 1).State, "the close marks the open pass cancelled")
+	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, second, 1, 1).State, "the close marks the open pass canceled")
 	assert.Equal(t, recorded.Carried, passRow(t, second, 1, 1).Carried, "the close keeps the state that pass 1 read")
 
 	_, err = second.RunFile(testRound, testProject, file, modeOff())
