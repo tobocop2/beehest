@@ -234,7 +234,7 @@ func TestFlowShards_CheckFailsOnATestOfThirtySecondsWithNoLineAndNamesTheFix(t *
 	times := putText(t, filepath.Join(dir, "times"), "40.00 TestKnownSlow\n")
 	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), "TestKnownSlow 41.00", "TestNewSlow 30.00", "TestNewQuick 29.99", "TestNewParent 0.00", "TestNewParent/a 31.40")
 
-	out, err := runFlowShards(t, "check", times, "864", "30", report)
+	out, err := runFlowShards(t, "check", times, "12", "30", report)
 
 	require.Error(t, err)
 	assert.Contains(t, out, "TestNewSlow (30 s)")
@@ -258,7 +258,7 @@ func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
 			times := putText(t, filepath.Join(dir, "times"), tc.line)
 			report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), tc.recorded+" 41.00", tc.ran+" 41.00")
 
-			out, err := runFlowShards(t, "check", times, "864", "30", report)
+			out, err := runFlowShards(t, "check", times, "12", "30", report)
 
 			require.Error(t, err)
 			assert.Contains(t, out, tc.ran+" (41 s)")
@@ -271,10 +271,10 @@ func TestFlowShards_CheckPassesWhenEverySlowTestHasALineAndTheShardsAreUnderTheB
 	t.Parallel()
 
 	dir := t.TempDir()
-	times := putText(t, filepath.Join(dir, "times"), "40.00 TestKnownSlow\n")
+	times := putText(t, filepath.Join(dir, "times"), "100.00 TestKnownSlow\n")
 	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), "TestKnownSlow 41.00", "TestNewQuick 29.99")
 
-	out, err := runFlowShards(t, "check", times, "864", "30", report)
+	out, err := runFlowShards(t, "check", times, "12", "30", report)
 
 	require.NoError(t, err, out)
 	assert.Empty(t, out)
@@ -285,24 +285,24 @@ func TestFlowShards_CheckFailsOnAShardOverTheBarAndNamesOnlyThatReport(t *testin
 
 	dir := t.TempDir()
 
+	var times strings.Builder
+
 	var atBar, overBar []string
 
 	for i := range 30 {
-		atBar = append(atBar, fmt.Sprintf("TestAt%02d 28.80", i))
-	}
-
-	for i := range 31 {
-		overBar = append(overBar, fmt.Sprintf("TestOver%02d 28.00", i))
+		fmt.Fprintf(&times, "28.00 TestAt%02d\n28.00 TestOver%02d\n", i, i)
+		atBar = append(atBar, fmt.Sprintf("TestAt%02d 31.36", i))
+		overBar = append(overBar, fmt.Sprintf("TestOver%02d 32.00", i))
 	}
 
 	at := junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), atBar...)
 	over := junitReport(t, filepath.Join(dir, "junit-flow-2.xml"), overBar...)
 
-	out, err := runFlowShards(t, "check", filepath.Join(dir, "times"), "864", "30", at, over)
+	out, err := runFlowShards(t, "check", putText(t, filepath.Join(dir, "times"), times.String()), "12", "30", at, over)
 
 	require.Error(t, err)
-	assert.Contains(t, out, "junit-flow-2.xml took 868 s, more than the bar of 864 s")
-	assert.NotContains(t, out, "junit-flow-3.xml", "a shard of exactly 864 s is not over the bar")
+	assert.Contains(t, out, "junit-flow-2.xml took 960 s, more than the bar of 941 s, which is 12 percent over the planned 840 s")
+	assert.NotContains(t, out, "junit-flow-3.xml", "a shard of exactly 12 percent over the planned time is not over the bar")
 	assert.Contains(t, out, "make test-times")
 }
 
@@ -357,7 +357,7 @@ func TestFlowShards_CheckPassesALoadedRunWithNoFailingTest(t *testing.T) {
 			dir := t.TempDir()
 			times, reports := loadedShards(t, dir, tc.shards, tc.scale)
 
-			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+			out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 			require.NoError(t, err, out)
 			assert.Empty(t, out)
@@ -368,13 +368,13 @@ func TestFlowShards_CheckPassesALoadedRunWithNoFailingTest(t *testing.T) {
 func TestFlowShards_CheckFailsOneTestOffItsLineAndShowsTheLoadOfTheRun(t *testing.T) {
 	t.Parallel()
 
-	// Shard 5 holds a test that runs 200 quiet seconds over its line: 940 quiet seconds in the shard.
+	// Shard 5 holds a test that runs 200 quiet seconds over its line: 940 quiet seconds in the shard, against a bar of 829 s (12 percent over 740 s).
 	for name, tc := range map[string]struct {
 		factor float64
 		want   string
 	}{
-		"quiet":      {1.00, "junit-flow-5.xml took 940 s, more than the bar of 864 s"},
-		"loaded_130": {1.30, "junit-flow-5.xml took 1222 s (940 s at the load of this run, x1.30), more than the bar of 864 s"},
+		"quiet":      {1.00, "junit-flow-5.xml took 940 s, more than the bar of 829 s, which is 12 percent over the planned 740 s"},
+		"loaded_130": {1.30, "junit-flow-5.xml took 1222 s (940 s at the load of this run, x1.30), more than the bar of 829 s, which is 12 percent over the planned 740 s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -388,7 +388,7 @@ func TestFlowShards_CheckFailsOneTestOffItsLineAndShowsTheLoadOfTheRun(t *testin
 				return tc.factor
 			})
 
-			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+			out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 			require.Error(t, err)
 			assert.Contains(t, out, tc.want)
@@ -405,13 +405,13 @@ func TestFlowShards_CheckFailsASlowTestWithNoLineAtAnyLoad(t *testing.T) {
 	times, reports := loadedShards(t, dir, 12, everyTest(1.30))
 	reports[2] = junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), "TestS3T1 182.00", "TestNewSlow 52.00")
 
-	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+	out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 	require.Error(t, err)
 	assert.Contains(t, out, "TestNewSlow (52 s)")
 }
 
-func TestFlowShards_CheckKeepsTheFixedBarWhenFewerThanThreeReportsHoldARecordedTest(t *testing.T) {
+func TestFlowShards_CheckAppliesNoLoadWhenFewerThanThreeReportsHoldARecordedTest(t *testing.T) {
 	t.Parallel()
 
 	for name, extra := range map[string]int{"two_reports": 0, "two_reports_and_one_with_no_recorded_test": 1} {
@@ -425,10 +425,10 @@ func TestFlowShards_CheckKeepsTheFixedBarWhenFewerThanThreeReportsHoldARecordedT
 				reports = append(reports, junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), "TestNewQuick 29.99"))
 			}
 
-			out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+			out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 			require.Error(t, err)
-			assert.Contains(t, out, "junit-flow-1.xml took 962 s, more than the bar of 864 s")
+			assert.Contains(t, out, "junit-flow-1.xml took 962 s, more than the bar of 829 s, which is 12 percent over the planned 740 s")
 			assert.NotContains(t, out, "at the load of this run")
 		})
 	}
@@ -441,7 +441,7 @@ func TestFlowShards_CheckLeavesOutAReportWithNoRecordedTestFromTheLoad(t *testin
 	times, reports := loadedShards(t, dir, 3, everyTest(1.30))
 	reports = append(reports, junitReport(t, filepath.Join(dir, "junit-flow-4.xml"), "TestNewQuick 29.99"))
 
-	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+	out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 	require.NoError(t, err, out)
 	assert.Empty(t, out)
@@ -453,16 +453,16 @@ func TestFlowShards_CheckDoesNotLowerTheBarWhenTheRunIsFasterThanPlanned(t *test
 	dir := t.TempDir()
 	times, reports := loadedShards(t, dir, 12, func(shard, _ int) float64 {
 		if shard == 12 {
-			return 1.15
+			return 1.10
 		}
 
 		return 0.90
 	})
 
-	out, err := runFlowShards(t, append([]string{"check", times, "864", "30"}, reports...)...)
+	out, err := runFlowShards(t, append([]string{"check", times, "12", "30"}, reports...)...)
 
 	require.NoError(t, err, out)
-	assert.Empty(t, out, "850 s in the slowest shard is under the bar, though the other shards ran at x0.90")
+	assert.Empty(t, out, "814 s in the slowest shard is under the bar of 829 s, though the other shards ran at x0.90")
 }
 
 // flowMake runs one target of the Makefile in a folder of its own, with the fake tools in a folder first on the path.
@@ -548,7 +548,8 @@ func TestMakefile_CoverageNamesEachMissingFlowProfileAndStopsBeforeTheGate(t *te
 
 // flowTestRun runs "make test" for the 12 flow shards (the job 2 of 2) over four listed tests, each of which the fake gotestsum reports
 // at <seconds> seconds. times is the text of the times file. It returns the folder of the run, the output and the error.
-func flowTestRun(t *testing.T, times, seconds string) (string, string, error) {
+// flowTestRun runs "make test" on the fake tools: every test takes <seconds>, and TestD takes FAKE_SECONDS_D when <env> sets it.
+func flowTestRun(t *testing.T, times, seconds string, env ...string) (string, string, error) {
 	t.Helper()
 
 	dir, tools := t.TempDir(), t.TempDir()
@@ -574,14 +575,16 @@ names=${names%)$}
 {
 	echo '<testsuites>'
 	echo "$names" | tr '|' '\n' | while read -r n; do
-		if [ -n "$n" ]; then echo "<testcase classname=\"p\" name=\"$n\" time=\"$FAKE_SECONDS\"></testcase>"; fi
+		s=$FAKE_SECONDS
+		if [ "$n" = TestD ]; then s=${FAKE_SECONDS_D:-$FAKE_SECONDS}; fi
+		if [ -n "$n" ]; then echo "<testcase classname=\"p\" name=\"$n\" time=\"$s\"></testcase>"; fi
 	done
 	echo '</testsuites>'
 } > "$file"
 `)
 
 	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), times)
-	out, err := flowMake(t, dir, tools, []string{"FAKE_SECONDS=" + seconds}, "test", "GO_TEST_SLICE=2/2", "GO_TEST_PROCS=1", "FLOW_TIMES="+timesFile)
+	out, err := flowMake(t, dir, tools, append([]string{"FAKE_SECONDS=" + seconds}, env...), "test", "GO_TEST_SLICE=2/2", "GO_TEST_PROCS=1", "FLOW_TIMES="+timesFile)
 
 	return dir, out, err
 }
@@ -609,13 +612,13 @@ func TestMakefile_TestFailsOnASlowTestWithNoRecordedTimeAndNamesTheFix(t *testin
 	assert.Contains(t, out, "make test-times")
 }
 
-func TestMakefile_TestFailsWhenTheTestsOfOneShardTakeMoreThanTheBar(t *testing.T) {
+func TestMakefile_TestFailsWhenTheTestsOfOneShardTakeMoreThanTheMarginOverThePlan(t *testing.T) {
 	t.Parallel()
 
-	_, out, err := flowTestRun(t, "900.00 TestA\n900.00 TestB\n900.00 TestC\n900.00 TestD\n", "900")
+	_, out, err := flowTestRun(t, "700.00 TestA\n700.00 TestB\n700.00 TestC\n700.00 TestD\n", "700", "FAKE_SECONDS_D=900")
 
 	require.Error(t, err)
-	assert.Contains(t, out, "more than the bar of 864 s")
+	assert.Contains(t, out, "more than the bar of 784 s, which is 12 percent over the planned 700 s")
 	assert.Contains(t, out, "make test-times")
 }
 
