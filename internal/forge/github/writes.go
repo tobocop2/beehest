@@ -53,15 +53,20 @@ func firstLine(text string) string {
 	return ""
 }
 
-// cut returns the line, or its first maxDetail bytes without a split character and with an ellipsis when it is longer.
+// cut returns the line, or its first maxDetail bytes with an ellipsis when it is longer.
+// The cut moves back to the start of a character, at most utf8.UTFMax-1 bytes. A line with no character start in that span is not valid text, and the cut stays at maxDetail.
 func cut(line string) string {
 	if len(line) <= maxDetail {
 		return line
 	}
 
 	end := maxDetail
-	for !utf8.RuneStart(line[end]) {
+	for end > maxDetail-utf8.UTFMax && !utf8.RuneStart(line[end]) {
 		end--
+	}
+
+	if !utf8.RuneStart(line[end]) {
+		end = maxDetail
 	}
 
 	return line[:end] + "..."

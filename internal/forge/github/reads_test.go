@@ -97,10 +97,18 @@ func TestReads_FailedReadDropsLaterStderrLines(t *testing.T) {
 func TestReads_ABlankStderrAddsNoDetail(t *testing.T) {
 	t.Parallel()
 
-	f, _ := failing(t, "\n \n")
+	for _, tc := range failedReads() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := f.PRBody(context.Background(), 7)
-	require.True(t, strings.HasSuffix(err.Error(), "unknown."), err.Error())
+			blank, _ := failing(t, "\n \n")
+			marked, _ := failing(t, "\n \nmark\n")
+
+			withDetail := tc.call(marked)
+			require.Error(t, withDetail)
+			require.Equal(t, strings.TrimSuffix(withDetail.Error(), ": mark"), tc.call(blank).Error())
+		})
+	}
 }
 
 func TestBranchRef_FailedRefReadWithMissingRepositoryKeepsStderr(t *testing.T) {
@@ -138,6 +146,7 @@ func TestReads_ALongStderrLineIsCutAtACharacterBoundary(t *testing.T) {
 
 	long := "a" + strings.Repeat("é", 300)
 	exact := strings.Repeat("b", 200)
+	continuation := strings.Repeat("\x80", 250)
 
 	tests := []struct {
 		name   string
@@ -147,6 +156,8 @@ func TestReads_ALongStderrLineIsCutAtACharacterBoundary(t *testing.T) {
 		{"cuts_inside_a_character_back_to_its_start", long, "a" + strings.Repeat("é", 99) + "..."},
 		{"keeps_a_line_of_exactly_the_limit", exact, exact},
 		{"cuts_a_line_one_byte_over_the_limit", exact + "c", exact + "..."},
+		{"cuts_a_line_of_only_continuation_bytes_at_the_limit", continuation, continuation[:200] + "..."},
+		{"cuts_an_ascii_byte_then_continuation_bytes_at_the_limit", "x" + continuation, "x" + continuation[:199] + "..."},
 	}
 
 	for _, tc := range tests {
@@ -157,7 +168,7 @@ func TestReads_ALongStderrLineIsCutAtACharacterBoundary(t *testing.T) {
 
 			_, _, err := f.PullCounts(context.Background(), 7)
 			require.EqualError(t, err, "cannot read the counts of pull request 7: "+tc.want)
-			require.True(t, utf8.ValidString(err.Error()))
+			require.Equal(t, utf8.ValidString(tc.stderr), utf8.ValidString(err.Error()))
 		})
 	}
 }
