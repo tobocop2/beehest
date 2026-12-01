@@ -213,11 +213,12 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
 	box, commands := commandsOf(cfg, trees, folders, table)
+	registered := table.registry()
 
 	return flow.Deps{
 		Agents: newAgents(cfg, opts, trees, table, folders), Gate: projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"]), Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
-		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withParents: table.registry().TrackersWithParents()},
+		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReader{projects: cfg.Projects, tracker: table.tracker, withReaders: registered.TrackersWithReaders(), withParents: registered.TrackersWithParents()},
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},
 		Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},

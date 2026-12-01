@@ -34,3 +34,21 @@ func TestDepsOn_TheReaderOfTheEngineNamesTheTrackersWithParentsWhenItRefusesAPar
 	assert.Empty(t, parent)
 	assert.Equal(t, 1, cards.closed, "the tracker is closed after the refused read")
 }
+
+func TestDepsOn_TheReaderOfTheEngineNamesEveryTrackerWithAReaderAndNoOtherWhenItRefusesARead(t *testing.T) {
+	t.Parallel()
+
+	cards := &fakeTracker{}
+	table := newAdapters(nil, nil, nil)
+	table.trackers["cards"] = trackerAdapter{
+		registration: registration{Entry: config.Entry{NoReader: true}},
+		build:        func(context.Context, model.Project) (store.Tracker, error) { return cards, nil },
+	}
+	cfg := config.Config{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", Tracker: "cards"}}}}
+
+	deps := depsOn(cfg, flow.Options{StateDir: t.TempDir()}, logins{}, table)
+
+	_, err := deps.Reader.Comments(t.Context(), "p", "c-1")
+
+	require.EqualError(t, err, `project p: the tracker "cards" cannot read comments or parents. Use the "beads", "github", "jira", "local" or "trello" tracker for a workflow that calls item_read`)
+}

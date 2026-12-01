@@ -14,6 +14,8 @@ import (
 type trackerReader struct {
 	projects map[string]config.Project
 	tracker  trackerBuilder
+	// withReaders names the trackers that can read comments and parents. The refusal of a tracker with no reader offers them.
+	withReaders []string
 	// withParents names the trackers that have a parent link. The refusal of a parent read offers them.
 	withParents []string
 }
@@ -32,7 +34,7 @@ func (t trackerReader) open(ctx context.Context, project string) (store.Reader, 
 
 	reader, ok := tracker.(store.Reader)
 	if !ok {
-		return nil, closeAfter(fmt.Errorf("project %s: the tracker %q cannot read comments or parents. Use the \"local\", \"beads\" or \"github\" tracker for a workflow that calls item_read", project, found.Tracker), tracker)
+		return nil, closeAfter(fmt.Errorf("project %s: the tracker %q cannot read comments or parents. Use the %s tracker for a workflow that calls item_read", project, found.Tracker, workflow.QuotedNames(t.withReaders)), tracker)
 	}
 
 	return reader, nil
