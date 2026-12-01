@@ -676,6 +676,9 @@ type answering struct {
 // A question that follows has a record of its own, even when the status never showed the end of the last one, and an announce of another cause makes no new question.
 func (o *answering) takes(receive int) bool { return !o.open || receive != o.receive }
 
+// due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
+func (o *answering) due() bool { return o.pending || o.open }
+
 // ownerClient is what the owner loop of the rig asks of the client: the status, the records and steps of a run, and the reply.
 type ownerClient interface {
 	Status() ([]RunInfo, error)
