@@ -350,7 +350,7 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	// The test lowers the bound of the copy of the example to 2, so that a few timer passes stand for 500.
 	p := startRequeue(t, "1", false, true, func(rig *roundRig) {
 		rig.setRound(requeueKey, json.Number("1"))
-		rewriteExample(t, rig, "MAX_PASSES = 500\n", "MAX_PASSES = 2\n")
+		rewriteExample(t, rig, swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"})
 	})
 
 	ok := requeueUntil(60*time.Second, func() bool { return p.reads() >= 8 })
@@ -365,8 +365,11 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	_, _ = p.finish(t, 60*time.Second)
 }
 
-// rewriteExample replaces each text of the pairs (old, new) in the copy of the example that the rig runs, and fails when a text is not there.
-func rewriteExample(t *testing.T, rig *roundRig, pairs ...string) {
+// swap is a text of the example and the text that replaces it.
+type swap struct{ from, to string }
+
+// rewriteExample makes each swap in the copy of the example that the rig runs, and fails when a text is not there.
+func rewriteExample(t *testing.T, rig *roundRig, swaps ...swap) {
 	t.Helper()
 
 	data, err := os.ReadFile(rig.file)
@@ -374,10 +377,10 @@ func rewriteExample(t *testing.T, rig *roundRig, pairs ...string) {
 
 	text := string(data)
 
-	for i := 0; i < len(pairs); i += 2 {
-		require.Contains(t, text, pairs[i], "the example holds the text to replace")
+	for _, one := range swaps {
+		require.Contains(t, text, one.from, "the example holds the text to replace")
 
-		text = strings.Replace(text, pairs[i], pairs[i+1], 1)
+		text = strings.Replace(text, one.from, one.to, 1)
 	}
 
 	require.NoError(t, os.WriteFile(rig.file, []byte(text), 0o600)) //nolint:gosec // the copy of the example goes to a temporary folder of the test
@@ -385,13 +388,13 @@ func rewriteExample(t *testing.T, rig *roundRig, pairs ...string) {
 
 // questionsOfBoundedRound runs the round over an empty queue with the bound of the example lowered, answers CONTINUE at each owner wait, and returns the number of waits it asked
 // before it returned. The round asks once at the end of each pass, so the count is the number of passes that the bound allowed.
-func questionsOfBoundedRound(t *testing.T, minutes string, pairs ...string) int {
+func questionsOfBoundedRound(t *testing.T, minutes string, swaps ...swap) int {
 	t.Helper()
 
 	rig := newRoundRig(t, "")
 	rig.setRound(requeueKey, json.Number(minutes))
 	rig.answers = slices.Repeat([]string{"CONTINUE"}, 12)
-	rewriteExample(t, rig, pairs...)
+	rewriteExample(t, rig, swaps...)
 
 	engine := rig.engine(t)
 	rig.last = engine
@@ -417,14 +420,14 @@ func TestRound_TheRequeueTimerAddsAFiniteNumberOfPassesToTheBound(t *testing.T) 
 	assert.Positive(t, most)
 	assert.LessOrEqual(t, most, 1_000_000, "the timer passes are a finite number that a round can reach")
 
-	got := questionsOfBoundedRound(t, "10", "MAX_PASSES = 500\n", "MAX_PASSES = 2\n", "MAX_TIMER_PASSES = "+string(found[1])+"\n", "MAX_TIMER_PASSES = 3\n")
+	got := questionsOfBoundedRound(t, "10", swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"}, swap{"MAX_TIMER_PASSES = " + string(found[1]) + "\n", "MAX_TIMER_PASSES = 3\n"})
 	assert.Equal(t, 5, got, "the bound is the passes of the example plus the timer passes: 2 and 3")
 }
 
 func TestRound_ARequeueTimerOfZeroKeepsTheBoundOfThePassesOfTheExample(t *testing.T) {
 	t.Parallel()
 
-	got := questionsOfBoundedRound(t, "0", "MAX_PASSES = 500\n", "MAX_PASSES = 2\n")
+	got := questionsOfBoundedRound(t, "0", swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"})
 	assert.Equal(t, 2, got, "no timer, no timer passes: the bound is the 2 passes of the example")
 }
 
@@ -444,6 +447,42 @@ func gatherDeadline(engine *Engine) (string, bool) {
 	}
 
 	return "", false
+}
+
+func TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.setRound(requeueKey, json.Number("7"))
+
+	release := holdItems(rig.h, "1")
+
+	defer close(release)
+
+	// The clock stands still, so the deadline that the round records minus this time is the length of the timer.
+	start := time.Date(2031, time.March, 4, 5, 6, 7, 0, time.UTC)
+
+	engine := rig.engineWith(t, func(deps *Deps) {
+		deps.Clock.Reading = func() time.Time { return start }
+		deps.Clock.Window = 20 * time.Millisecond
+	})
+	rig.last = engine
+
+	go func() { _, _ = engine.RunFile(testItem, testProject, rig.file, modeOff()) }()
+
+	var recorded string
+
+	waitOn(t, condition(func() bool {
+		var found bool
+
+		recorded, found = gatherDeadline(engine)
+
+		return found
+	}))
+
+	millis, err := strconv.ParseInt(recorded, 10, 64)
+	require.NoError(t, err)
+	assert.Equal(t, 7*time.Minute, time.UnixMilli(millis).Sub(start), "the timer of the gather wait is requeue_minutes minutes")
 }
 
 func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.T) {
