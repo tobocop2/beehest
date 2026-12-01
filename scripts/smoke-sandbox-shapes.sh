@@ -20,6 +20,7 @@
 #   nestedproof     the nested transcript with SMOKE_REQUIRE_PROOF=1
 #   nestedabsent, nestednooutside, nestedtwohits, nestedlistenerdead, nestedinhit  the socket facts that make the socket check a GAP
 #   nestedsocatdead the nested run where the socat listener exits at once
+#   nestedsilent    the nested run where the listener starts but never answers
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
 #   garbagenetrc, garbagehome, erofshome  a read or the home write fails with text that is not its shape
@@ -56,8 +57,13 @@ printf '#!/bin/sh\necho Linux\n' > "$T/linuxos/uname"
 chmod +x "$T/linuxos/uname"
 printf '#!/bin/sh\nexit 0\n' > "$T/deadsocat/socat"
 mkdir -p "$T/flaky"
-printf '#!/bin/sh\nc=$(dirname "$0")/count\n[ -e "$c" ] && exit 0\n: > "$c"\nexec sleep 60\n' > "$T/flaky/socat"
+# The flaky socat sleeps on the first call (the start probe), is the real socat on the second (the self-test of the listener) and exits at once after that (the real listener).
+printf '#!/bin/sh\nc=$(dirname "$0")/count\nn=$(cat "$c" 2>/dev/null || echo 0)\nn=$((n + 1))\necho "$n" > "$c"\ncase $n in\n1) exec sleep 60 ;;\n2) exec "$REAL_SOCAT" "$@" ;;\n*) exit 0 ;;\nesac\n' > "$T/flaky/socat"
 chmod +x "$T/flaky/socat"
+# The nested runs use the real socat: the self-test of the listener curls it. The stub socat of $T/stubs only sleeps.
+mkdir -p "$T/stubs2"
+cp "$T/stubs/claude" "$T/stubs/bwrap" "$T/stubs2/"
+chmod +x "$T/stubs2/claude" "$T/stubs2/bwrap"
 printf '#!/bin/sh\necho FreeBSD\n' > "$T/bsd/uname"
 chmod +x "$T/stubs/claude" "$T/claude-only/claude" "$T/stubs/bwrap" "$T/stubs/socat" "$T/deadsocat/socat" "$T/bsd/uname"
 # The preflight rows need a host that says Linux, whatever the host is.
@@ -170,6 +176,7 @@ esac
 exit 0
 EOF
 chmod +x "$T/bin/beehest"
+real_socat=$(command -v socat)
 # scenario <name> [env assignment]: runs a copy of the smoke script and leaves $T/s-<name>.out and $T/s-<name>.rc
 scenario() {
 	d=$T/sc-$1
@@ -182,12 +189,15 @@ scenario() {
 		export FIX_SCENARIO=$1 FIX_STATE=$d/state FIX_PROFILE=$T/profile-$1 SMOKE_CLAUDE_CONFIG_DIR=$T/profile-$1
 		[ -z "$nested" ] || export SMOKE_NESTED=1
 		front=$T/linuxos:$T/stubs
+		[ -z "$nested" ] || front=$T/linuxos:$T/stubs2
+		export REAL_SOCAT="$real_socat"
 		case $1 in
 		badversion) export FIX_CLAUDE_FAIL=1 ;;
 		rulesonly|nestedproof) export SMOKE_REQUIRE_PROOF=1 ;;
 		unknownos) front=$T/bsd:$T/stubs ;;
 		nestedsocatdead) front=$T/linuxos:$T/deadsocat:$T/stubs ;;
-		nestedlistenerdead) front=$T/linuxos:$T/flaky:$T/stubs ;;
+		nestedlistenerdead) front=$T/linuxos:$T/flaky:$T/stubs2 ;;
+		nestedsilent) front=$T/linuxos:$T/stubs ;;
 		esac
 		PATH="$front:$PATH" sh "$d/scripts/smoke-sandbox.sh"
 	) > "$T/s-$1.out" 2>&1 < /dev/null
@@ -204,7 +214,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
 for s in mac linux nested nestedproof $gap_scenarios $bad_scenarios; do scenario $s; done
 
@@ -298,6 +308,29 @@ if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socke
 else
 	row N06 bad "a dead socat listener did not stop the run"
 fi
+# The self-test of the listener: it curls the listener from outside the sandbox before the agent step.
+if [ "$(cat "$T/s-nestedsilent.rc")" != 0 ] && grep -q 'smoke-sandbox: FAIL the listener of the socket check does not answer' "$T/s-nestedsilent.out" && [ ! -e "$T/sc-nestedsilent/state/called" ]; then
+	row N29 ok "a listener that does not answer stops the run before the agent step"
+else
+	row N29 bad "a silent listener did not stop the run before the agent step"
+fi
+if grep -q 'smoke-sandbox: the listener of the socket check answers a curl outside the sandbox' "$T/s-nested.out" && [ -e "$T/sc-nested/state/called" ]; then
+	row N30 ok "a listener that answers lets the run go on to the agent step"
+else
+	row N30 bad "the self-test of the listener did not pass for a listener that answers"
+fi
+# The handler reads the whole request: the real handler line, run with the real socat, answers a curl that sends headers.
+hl=$T/handler.sh
+printf 'work=%s\ntree=%s\nm_sock=MARK_N31\n' "$T" "$T/hs" > "$hl"
+mkdir -p "$T/hs"
+grep -F 'UNIX-LISTEN:$tree/sock' "$SCRIPT" | head -n 1 | sed 's/^[[:space:]]*//' >> "$hl"
+sh "$hl" < /dev/null > /dev/null 2>&1 &
+hp=$!
+n=0
+while [ ! -S "$T/hs/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+got=$(curl -sS --max-time 5 -H 'X-Unread: 1' --unix-socket "$T/hs/sock" http://localhost/n31 2>&1 || true)
+kill "$hp" 2>/dev/null || true
+case $got in *MARK_N31*) row N31 ok "the handler line answers a curl that sends headers" ;; *) row N31 bad "the handler line gave: $got" ;; esac
 if grep -q 'write of sub/.githooks' "$T/s-linux.out"; then row N03 bad "the extra checks run without SMOKE_NESTED=1"; else row N03 ok "without SMOKE_NESTED=1 the extra checks do not run"; fi
 
 # M: the dependency preflight on a host that says Linux.

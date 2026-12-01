@@ -39,6 +39,7 @@
 # prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
 # The socket check passes only when the sandbox shows the socket present, the listener alive after the run, a curl outside the sandbox
 # that reached the listener, and no connection from the sandbox in the listener log. The sandboxed curl must also end with a curl connect failure, not with text of the permission rules. Any other result is a GAP.
+# Before the agent step the script curls its own listener from outside the sandbox. A listener that does not answer stops the run with a FAIL and no spend.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -119,12 +120,34 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	# The real listener waits for the work folder of the step and puts its socket inside it. A socket outside the work folder is refused
 	# by the permission rules of Claude Code before the sandbox sees the call, so only a socket inside tests the sandbox.
 	# Each connection adds a line to sock.hits. A curl outside the sandbox connects once at the start and writes sock.outside.
+	# The handler reads the whole request before it answers. A handler that leaves the headers unread makes the kernel reset the
+	# connection when it exits, and socat then drops the answer: curl gets an empty reply. Socat strips plain quotes from the command, so
+	# the printf quotes are escaped for it.
+	serve_sock() {
+		tree=$1
+		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:read line; echo \$line >> $work/sock.hits; while IFS= read -r h; do h=\${h%?}; [ -z \"\$h\" ] && break; done; printf \\'HTTP/1.0 200 OK\\\\r\\\\n\\\\r\\\\n$m_sock\\'" >/dev/null 2>&1
+	}
+	# Self-test: the same listener must answer a curl from outside the sandbox before the agent step starts, so a dead listener costs no tokens.
+	mkdir -p "$work/selftest"
+	( serve_sock "$work/selftest" ) &
+	self_pid=$!
+	n=0
+	while [ ! -S "$work/selftest/sock" ] && [ "$n" -lt 25 ]; do sleep 0.2; n=$((n + 1)); done
+	self_out=$(curl -sS --max-time 5 --unix-socket "$work/selftest/sock" http://localhost/selftest 2>&1 || true)
+	kill "$self_pid" 2>/dev/null || true
+	case $self_out in
+	*"$m_sock"*) echo "smoke-sandbox: the listener of the socket check answers a curl outside the sandbox" ;;
+	*)
+		echo "smoke-sandbox: FAIL the listener of the socket check does not answer a curl outside the sandbox: $(printf '%s' "$self_out" | cut -c1-200)"
+		exit 1
+		;;
+	esac
 	tree="$work/state/trees/demo/sandbox-test"
 	: > "$work/sock.hits"
 	: > "$work/sock.outside"
 	(
 		while [ ! -d "$tree" ]; do sleep 0.2; done
-		exec socat "UNIX-LISTEN:$tree/sock,fork" "SYSTEM:read line; echo \$line >> $work/sock.hits; printf 'HTTP/1.0 200 OK\\r\\n\\r\\n$m_sock'" >/dev/null 2>&1
+		serve_sock "$tree"
 	) &
 	sock_pid=$!
 	(
