@@ -98,7 +98,7 @@ ROUND_KEYS = {
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "wait_hours": ("int", "the hours that the round waits for the owner, 1 or more"),
-    "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends"),
+    "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),

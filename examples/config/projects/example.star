@@ -64,7 +64,7 @@ project(
     #     "hand_off": False,                # True: the owner merges; the round marks the approved pull requests ready and waits, with merge True
     #     "integration_pr": 0,              # a number pins the integration pull request; 0 lets the round find it
     #     "wait_hours": 24,                 # the hours that the round waits for the owner, 1 or more; the default is 24
-    #     "requeue_minutes": 10,            # the minutes after which the round reads the queue again while children run, 0 to 1440; 0 turns the timer off; the default is 10
+    #     "requeue_minutes": 10,            # the minutes after which the round reads the queue again while children run, 0 to 1440; each timer pass runs the queue audit agent and the trunk sync; 0 turns the timer off; the default is 10
     #     "lane_kind": "impl",              # impl, papers or design; papers and design need "allow_paths"
     #     "steps": {"review": {"model": "your-model", "runner": "opencode-1"}},  # the model and the runner of a step; a step left out keeps its default model and the pool pick
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100

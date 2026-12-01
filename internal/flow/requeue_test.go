@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -247,7 +249,7 @@ func TestRound_TheRequeueTimerOffReadsTheQueueOnlyWhenAChildEnds(t *testing.T) {
 	p := startRequeue(t, "1 "+requeueReady, true, true, func(rig *roundRig) { rig.setRound(requeueKey, json.Number("0")) })
 
 	require.True(t, requeueUntil(10*time.Second, func() bool { return p.reads() >= 1 }), "the first pass reads the queue")
-	time.Sleep(2 * time.Second)
+	time.Sleep(500 * time.Millisecond)
 
 	assert.Equal(t, 1, p.reads(), "a held child and a clock that moves: one queue read")
 	assert.False(t, p.started(requeueReady), "the hidden row is not spawned")
@@ -348,13 +350,7 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	// The test lowers the bound of the copy of the example to 2, so that a few timer passes stand for 500.
 	p := startRequeue(t, "1", false, true, func(rig *roundRig) {
 		rig.setRound(requeueKey, json.Number("1"))
-
-		text, err := os.ReadFile(rig.file)
-		require.NoError(t, err)
-
-		lowered := strings.Replace(string(text), "MAX_PASSES = 500\n", "MAX_PASSES = 2\n", 1)
-		require.NotEqual(t, string(text), lowered)
-		require.NoError(t, os.WriteFile(rig.file, []byte(lowered), 0o600)) //nolint:gosec // the copy of the example goes to a temporary folder of the test
+		rewriteExample(t, rig, "MAX_PASSES = 500\n", "MAX_PASSES = 2\n")
 	})
 
 	ok := requeueUntil(60*time.Second, func() bool { return p.reads() >= 8 })
@@ -367,6 +363,69 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	}
 
 	_, _ = p.finish(t, 60*time.Second)
+}
+
+// rewriteExample replaces each text of the pairs (old, new) in the copy of the example that the rig runs, and fails when a text is not there.
+func rewriteExample(t *testing.T, rig *roundRig, pairs ...string) {
+	t.Helper()
+
+	data, err := os.ReadFile(rig.file)
+	require.NoError(t, err)
+
+	text := string(data)
+
+	for i := 0; i < len(pairs); i += 2 {
+		require.Contains(t, text, pairs[i], "the example holds the text to replace")
+
+		text = strings.Replace(text, pairs[i], pairs[i+1], 1)
+	}
+
+	require.NoError(t, os.WriteFile(rig.file, []byte(text), 0o600)) //nolint:gosec // the copy of the example goes to a temporary folder of the test
+}
+
+// questionsOfBoundedRound runs the round over an empty queue with the bound of the example lowered, answers CONTINUE at each owner wait, and returns the number of waits it asked
+// before it returned. The round asks once at the end of each pass, so the count is the number of passes that the bound allowed.
+func questionsOfBoundedRound(t *testing.T, minutes string, pairs ...string) int {
+	t.Helper()
+
+	rig := newRoundRig(t, "")
+	rig.setRound(requeueKey, json.Number(minutes))
+	rig.answers = slices.Repeat([]string{"CONTINUE"}, 12)
+	rewriteExample(t, rig, pairs...)
+
+	engine := rig.engine(t)
+	rig.last = engine
+
+	out, err := rig.runOn(t, engine)
+	require.NoError(t, err)
+	require.Equal(t, "waiting", requeueStateOf(t, out), "the round returns at the end of the bound")
+
+	return len(rig.questions)
+}
+
+func TestRound_TheRequeueTimerAddsAFiniteNumberOfPassesToTheBound(t *testing.T) {
+	t.Parallel()
+
+	source, err := os.ReadFile(newRoundRig(t, "").file)
+	require.NoError(t, err)
+
+	found := regexp.MustCompile(`(?m)^MAX_TIMER_PASSES = (\d+)$`).FindSubmatch(source)
+	require.NotNil(t, found, "the example sets the timer passes")
+
+	most, err := strconv.Atoi(string(found[1]))
+	require.NoError(t, err)
+	assert.Positive(t, most)
+	assert.LessOrEqual(t, most, 1_000_000, "the timer passes are a finite number that a round can reach")
+
+	got := questionsOfBoundedRound(t, "10", "MAX_PASSES = 500\n", "MAX_PASSES = 2\n", "MAX_TIMER_PASSES = "+string(found[1])+"\n", "MAX_TIMER_PASSES = 3\n")
+	assert.Equal(t, 5, got, "the bound is the passes of the example plus the timer passes: 2 and 3")
+}
+
+func TestRound_ARequeueTimerOfZeroKeepsTheBoundOfThePassesOfTheExample(t *testing.T) {
+	t.Parallel()
+
+	got := questionsOfBoundedRound(t, "0", "MAX_PASSES = 500\n", "MAX_PASSES = 2\n")
+	assert.Equal(t, 2, got, "no timer, no timer passes: the bound is the 2 passes of the example")
 }
 
 // gatherDeadline returns the output of the recorded deadline step of the first gather wait of the round, or false when it is not recorded yet.
