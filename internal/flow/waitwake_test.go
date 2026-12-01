@@ -209,7 +209,7 @@ func (c *shownQuestion) records(string) ([]dbos.StepInfo, error) {
 func TestAnswerOnce_ALaterAnnounceMakesTheQuestionThatStillShowsANewOne(t *testing.T) {
 	t.Parallel()
 
-	rig := &roundRig{h: &harness{wake: newWakeups()}}
+	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
 	client := &shownQuestion{}
 	owner := &answering{}
 
@@ -227,7 +227,7 @@ func TestAnswerOnce_ALaterAnnounceMakesTheQuestionThatStillShowsANewOne(t *testi
 func TestAnswerOnce_TheQuestionThatStillShowsIsNotAnsweredAgainWithoutAnAnnounce(t *testing.T) {
 	t.Parallel()
 
-	rig := &roundRig{h: &harness{wake: newWakeups()}}
+	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
 	client := &shownQuestion{}
 	owner := &answering{}
 
