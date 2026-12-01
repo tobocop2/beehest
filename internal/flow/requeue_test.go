@@ -468,7 +468,12 @@ func TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart(t *tes
 	})
 	rig.last = engine
 
-	go func() { _, _ = engine.RunFile(testItem, testProject, rig.file, modeOff()) }()
+	ran := make(chan error, 1)
+
+	go func() {
+		_, runErr := engine.RunFile(testItem, testProject, rig.file, modeOff())
+		ran <- runErr
+	}()
 
 	var recorded string
 
