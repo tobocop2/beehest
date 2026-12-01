@@ -174,3 +174,13 @@ func TestFakeCommands_TheNotifyOfTheRigFiresTheWakeAndIsNotRecorded(t *testing.T
 	assert.Equal(t, []string{"other " + testItem}, commands.ran(), "the notify of the rig is not a request that a test sees")
 	assert.Equal(t, 1, wake.count(), "a command that is not the notify of the rig fires nothing")
 }
+
+func TestAnswering_ANewAnnounceMarksANewQuestionWhileTheAnsweredOneStillShows(t *testing.T) {
+	t.Parallel()
+
+	answered := &answering{open: true, announced: 3}
+
+	assert.False(t, answered.takes(3), "the question that the rig answered shows again with the same announce count")
+	assert.True(t, answered.takes(4), "a later announce is a new question")
+	assert.True(t, (&answering{announced: 3}).takes(3), "a question that shows when the rig has none open is taken")
+}

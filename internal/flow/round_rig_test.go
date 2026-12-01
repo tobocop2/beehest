@@ -671,6 +671,10 @@ type answering struct {
 	announced int
 }
 
+// takes says whether the question that shows is one that the rig has not answered. The one answered still shows until the run clears it, and it came with an announce that the rig counted.
+// A question that follows with a later announce is new, even when the status never showed the end of the last one.
+func (o *answering) takes(announced int) bool { return !o.open || announced != o.announced }
+
 // due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
 func (o *answering) due() bool { return o.pending || o.open }
 
@@ -695,7 +699,7 @@ func (r *roundRig) answerOnce(t *testing.T, client *Client, owner *answering) {
 		return
 	}
 
-	if owner.open && announced == owner.announced {
+	if !owner.takes(announced) {
 		owner.pending = false
 
 		return
