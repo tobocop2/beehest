@@ -86,8 +86,7 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 	}
 
 	maps.Copy(env, launch)
-	setTraceparent(env, spec.Traceparent)
-	setExport(env, spec.Env, spec.Traceparent)
+	setTrace(env, spec.Env, spec.Traceparent)
 
 	if spec.NoEdits {
 		maps.Copy(env, p.NoEditEnv)
@@ -100,18 +99,14 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 	return list(env, p, spec.Runner.ConfigDir, spec.Token)
 }
 
-// setTraceparent sets the trace parent of the run in env. An empty value leaves env as it is.
-func setTraceparent(env map[string]string, traceparent string) {
-	if traceparent != "" {
-		env[traceparentVar] = traceparent
-	}
-}
-
-// setExport sets in env each name of exportNames that base holds with a value. A run with no trace parent gets none: its spans would not nest under a step.
-func setExport(env, base map[string]string, traceparent string) {
+// setTrace sets in env the trace parent of the run and each name of exportNames that base holds with a value. An empty trace parent leaves env as it is:
+// a run with no trace parent gets no export variable, because its spans would not nest under a step.
+func setTrace(env, base map[string]string, traceparent string) {
 	if traceparent == "" {
 		return
 	}
+
+	env[traceparentVar] = traceparent
 
 	for _, name := range exportNames() {
 		if value := base[name]; value != "" {
