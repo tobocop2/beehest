@@ -302,7 +302,7 @@ func TestSweepCancels_GoesOnWhenAMarkCannotBeRead(t *testing.T) {
 
 	assert.Empty(t, harness.life.releasedBy())
 
-	_, _, err := readCancel(engine.ctx, testRun)
+	_, _, err := readCancel(engine.store(), testRun)
 	require.ErrorContains(t, err, "read the cancel mark of run "+testRun)
 }
 
@@ -335,7 +335,7 @@ func TestLaunch_AnUnreadableMarkDoesNotStopTheSweepOfOtherRuns(t *testing.T) {
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
 	waitOn(t, condition(func() bool { return !markedOn(t, engine.ctx, testRun) }))
 
-	_, _, err := readCancel(engine.ctx, runID("13", 1))
+	_, _, err := readCancel(engine.store(), runID("13", 1))
 	require.Error(t, err, "the unreadable mark stays for the owner to see")
 }
 
@@ -443,7 +443,7 @@ func TestMarkCancel_ReportsARunThatTheStoreDoesNotHold(t *testing.T) {
 	require.ErrorContains(t, markCancel(engine.ctx, "item-99-r1", cancelMark{}), "mark the cancel of run item-99-r1")
 	require.ErrorContains(t, clearCancel(engine.ctx, "item-99-r1"), "clear the cancel mark of run item-99-r1")
 
-	_, set, err := readCancel(engine.ctx, "item-99-r1")
+	_, set, err := readCancel(engine.store(), "item-99-r1")
 	require.NoError(t, err)
 	assert.False(t, set, "a run that the store does not hold has no mark")
 }
@@ -456,7 +456,7 @@ func TestReadCancel_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, engine.Shutdown())
 
-	_, _, err = readCancel(engine.ctx, testRun)
+	_, _, err = readCancel(engine.store(), testRun)
 
 	require.ErrorContains(t, err, "read run "+testRun)
 }

@@ -28,7 +28,7 @@ func refuseAttributes(t *testing.T, h *harness, trigger string) {
 func markOn(t *testing.T, flow dbos.Client, id string) (cancelMark, bool) {
 	t.Helper()
 
-	mark, set, err := readCancel(flow, id)
+	mark, set, err := readCancel(viewOf(flow, t.TempDir()), id)
 	require.NoError(t, err)
 
 	return mark, set

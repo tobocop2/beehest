@@ -70,8 +70,8 @@ func clearCancel(client dbos.Client, id string) error {
 }
 
 // readCancel reads the cancel mark of one run. A run that the store does not hold has no mark.
-func readCancel(client dbos.Client, id string) (cancelMark, bool, error) {
-	rows, err := dbos.ListWorkflows(client, dbos.WithFilterWorkflowIDs(id))
+func readCancel(view storeView, id string) (cancelMark, bool, error) {
+	rows, err := view.List(dbos.WithFilterWorkflowIDs(id))
 	if err != nil {
 		return cancelMark{}, false, fmt.Errorf("read run %s: %w", id, err)
 	}
@@ -120,18 +120,18 @@ func forgetRun(dir, id string) error {
 // or no token. A token that a later resume saved, and the mark of a later cancel, stay.
 func forgetAttempt(client dbos.Client, dir, id, owner string) error {
 	return underOwners(dir, func() error {
-		return errors.Join(removeOwnedToken(dir, id, owner), removeOwnedMark(client, id, owner))
+		return errors.Join(removeOwnedToken(dir, id, owner), removeOwnedMark(viewOf(client, dir), id, owner))
 	})
 }
 
 // removeOwnedMark clears the cancel mark of a run unless it names a token other than owner. The caller holds the owners lock.
-func removeOwnedMark(client dbos.Client, id, owner string) error {
-	mark, set, err := readCancel(client, id)
+func removeOwnedMark(view storeView, id, owner string) error {
+	mark, set, err := readCancel(view, id)
 	if err != nil || !set || (mark.Owner != "" && mark.Owner != owner) {
 		return err
 	}
 
-	return clearCancel(client, id)
+	return clearCancel(view.flow, id)
 }
 
 // forget removes the files of a run and logs a failure: the run is over, so the failure stops nothing.
