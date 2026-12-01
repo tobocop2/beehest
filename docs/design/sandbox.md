@@ -442,7 +442,8 @@ No marker of a denied file was in any record of a run.
 
 ### Not yet proved against the real CLI
 
-- the Linux home folder mask: the permission rules deny every read of a credential before the sandbox sees it, so no check reaches the mask alone;
+- the Linux home folder mask: a glob read of the fake `.netrc` (`cat <home>/.netr[c]`) is in the nested smoke run, and no live run has shown its result yet;
+- the write rules at depth (a write through a link to a missing path, `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks` and `sub/.claude/settings.json`, and into folders that the step makes): they are in the `SMOKE_NESTED=1` run, which needs `SMOKE_REQUIRE_PROOF=1` for a proof, and no live run has shown their results yet;
 - the Linux unix socket block (#440): it needs the optional seccomp filter, and a failed `curl --unix-socket` does not show the filter is on;
 - the denial of `WebFetch` and `WebSearch` in print mode;
 - the `sandbox.credentials` page in place of the hand list;
