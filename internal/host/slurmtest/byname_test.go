@@ -1,6 +1,7 @@
 package slurmtest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,11 +37,14 @@ func TestCluster_ListsTheJobsOfOneNameInTheOrderOfTheirIds(t *testing.T) {
 	t.Parallel()
 
 	c := up(hosttest.Working)
-	want := ""
+
+	var rows strings.Builder
 
 	for range 9 {
-		want += submit(c, hosttest.PassingCommand) + "|RUNNING\n"
+		rows.WriteString(submit(c, hosttest.PassingCommand) + "|RUNNING\n")
 	}
+
+	want := rows.String()
 
 	for range 5 {
 		assert.Equal(t, want, call(c, "squeue", "-h", "--name=g", "-o", "%i|%T").Stdout)
