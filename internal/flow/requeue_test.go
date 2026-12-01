@@ -78,7 +78,10 @@ func startRequeue(t *testing.T, items string, hidden, hold bool, change func(*ro
 		p.release = holdItems(rig.h, "1")
 	}
 
-	p.queue = &requeueQueue{servedOnce: rig.h.queue.(*servedOnce)}
+	served, isServed := rig.h.queue.(*servedOnce)
+	require.True(t, isServed, "the queue of the rig is the served queue")
+
+	p.queue = &requeueQueue{servedOnce: served}
 	if hidden {
 		p.queue.hide = requeueReady
 	}
@@ -264,7 +267,7 @@ func TestRound_TheRequeueTimerStartsAPassThatSpawnsAReadyRowIntoAFreeLaneWhileAC
 
 	select {
 	case <-p.done:
-		t.Error("the round ended: the open child 1 was cancelled or lost")
+		t.Error("the round ended: the open child 1 was canceled or lost")
 	default:
 	}
 
@@ -375,9 +378,9 @@ func gatherDeadline(engine *Engine) (string, bool) {
 
 	for _, step := range steps {
 		if strings.HasPrefix(step.StepName, "first_of:round-gather-1#") && strings.HasSuffix(step.StepName, ".deadline") {
-			text, _ := step.Output.(string)
+			text, isText := step.Output.(string)
 
-			return text, true
+			return text, isText
 		}
 	}
 
