@@ -354,14 +354,14 @@ func answer(command, format string, rows []row) model.CommandResult {
 	return ok(strings.Join(lines, "\n") + "\n")
 }
 
-// flagValue returns the word after the flag, or an empty text when the line has no such flag.
+// flagValue returns the word after the flag, without the single quotes that the adapter puts around a word with a shell character, or an empty text when the line has no such flag.
 func flagValue(words []string, flag string) string {
 	i := slices.Index(words, flag)
 	if i < 0 || i+1 >= len(words) {
 		return ""
 	}
 
-	return words[i+1]
+	return strings.Trim(words[i+1], "'")
 }
 
 // query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns.

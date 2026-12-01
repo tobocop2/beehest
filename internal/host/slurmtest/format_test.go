@@ -23,7 +23,7 @@ func TestCluster_AnswersInTheOrderOfTheFormatItGets(t *testing.T) {
 	assert.Equal(t, "RUNNING|"+id+"\n", byName("sacct", "State,JobID"))
 	assert.Equal(t, "0:0|RUNNING|"+id+"\n", byName("sacct", "ExitCode,State,JobID"))
 	assert.Equal(t, "RUNNING\n", call(c, "squeue", "-h", "-j", id, "-o", "%T").Stdout)
-	assert.Equal(t, id+"\n", call(c, "squeue", "-h", "-j", id, "-o", "%i").Stdout)
+	assert.Equal(t, id+"|RUNNING\n", byName("squeue", "'%i|%T'"), "the adapter puts single quotes around a format with a shell character")
 }
 
 func TestCluster_AReadByIdPrintsTheColumnsInTheOrderOfTheList(t *testing.T) {
