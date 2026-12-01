@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -182,5 +183,58 @@ func TestAnswering_ANewAnnounceMarksANewQuestionWhileTheAnsweredOneStillShows(t 
 
 	assert.False(t, answered.takes(3), "the question that the rig answered shows again with the same announce count")
 	assert.True(t, answered.takes(4), "a later announce is a new question")
-	assert.True(t, (&answering{announced: 3}).takes(3), "a question that shows when the rig has none open is taken")
+}
+
+// shownQuestion is an owner client whose status shows one question, and that counts the replies.
+type shownQuestion struct {
+	replies []Reply
+}
+
+func (c *shownQuestion) Status() ([]RunInfo, error) {
+	return []RunInfo{{ID: "run-1", Question: "ship it?"}}, nil
+}
+
+func (c *shownQuestion) Steps(string) (RunSteps, error) { return RunSteps{}, nil }
+
+func (c *shownQuestion) Reply(_ string, reply Reply) error {
+	c.replies = append(c.replies, reply)
+
+	return nil
+}
+
+func (c *shownQuestion) records(string) ([]dbos.StepInfo, error) {
+	return []dbos.StepInfo{{StepName: sleepStep}}, nil
+}
+
+func TestAnswerOnce_ALaterAnnounceMakesTheQuestionThatStillShowsANewOne(t *testing.T) {
+	t.Parallel()
+
+	rig := &roundRig{h: &harness{wake: newWakeups()}}
+	client := &shownQuestion{}
+	owner := &answering{}
+
+	rig.h.wake.fire()
+	rig.answerOnce(t, client, owner)
+	require.Equal(t, 1, owner.given, "the first read answers the question")
+
+	rig.h.wake.fire()
+	rig.answerOnce(t, client, owner)
+
+	assert.Equal(t, 2, owner.given, "a later announce makes the same text a new question")
+	assert.Len(t, client.replies, 2)
+}
+
+func TestAnswerOnce_TheQuestionThatStillShowsIsNotAnsweredAgainWithoutAnAnnounce(t *testing.T) {
+	t.Parallel()
+
+	rig := &roundRig{h: &harness{wake: newWakeups()}}
+	client := &shownQuestion{}
+	owner := &answering{}
+
+	rig.h.wake.fire()
+	rig.answerOnce(t, client, owner)
+	rig.answerOnce(t, client, owner)
+
+	assert.Equal(t, 1, owner.given, "no announce came, so the answered question is not a new one")
+	assert.Len(t, client.replies, 1)
 }

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -678,8 +679,16 @@ func (o *answering) takes(announced int) bool { return !o.open || announced != o
 // due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
 func (o *answering) due() bool { return o.pending || o.open }
 
+// ownerClient is what the owner loop of the rig asks of the client: the status, the records and steps of a run, and the reply.
+type ownerClient interface {
+	Status() ([]RunInfo, error)
+	Steps(id string) (RunSteps, error)
+	Reply(item string, reply Reply) error
+	records(id string) ([]dbos.StepInfo, error)
+}
+
 // answerOnce reads the status and answers a question that shows and that the loop has not answered yet.
-func (r *roundRig) answerOnce(t *testing.T, client *Client, owner *answering) {
+func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering) {
 	t.Helper()
 
 	announced := r.h.wake.count()
@@ -731,7 +740,7 @@ func (r *roundRig) answerOnce(t *testing.T, client *Client, owner *answering) {
 }
 
 // recordsItsReceive reports whether the open run has recorded the deadline of its receive. A wait shows its question before that record, and the status of a run reads its deadline from that record.
-func recordsItsReceive(client *Client, id string) bool {
+func recordsItsReceive(client ownerClient, id string) bool {
 	records, err := client.records(id)
 
 	return err == nil && len(records) > 0 && records[len(records)-1].StepName == sleepStep
