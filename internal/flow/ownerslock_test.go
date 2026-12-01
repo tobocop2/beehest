@@ -37,9 +37,12 @@ func TestForgetAttempt_TheClearWaitsForAProcessThatHoldsTheOwnersLock(t *testing
 	startOpenRun(t, harness, engine, testItem, testProject)
 	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: itemMark().ItemInput, Owner: "owner-2"}))
 
-	whileOwnersLockHeld(t, engine.dir, "forgetAttempt",
-		func() error { return forgetAttempt(engine.ctx, engine.dir, testRun, "owner-2") },
-		func() { assert.True(t, markedOn(t, engine.ctx, testRun), "the clear ran while another process held the owners lock") })
+	forget := func() error { return forgetAttempt(engine.ctx, engine.dir, testRun, "owner-2") }
+	stillMarked := func() {
+		assert.True(t, markedOn(t, engine.ctx, testRun), "the clear ran while another process held the owners lock")
+	}
+
+	whileOwnersLockHeld(t, engine.dir, "forgetAttempt", forget, stillMarked)
 
 	assert.False(t, markedOn(t, engine.ctx, testRun), "the clear ran once the lock was free")
 }
@@ -53,13 +56,16 @@ func TestSweepOne_TheClearWaitsForAProcessThatHoldsTheOwnersLock(t *testing.T) {
 	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: itemMark().ItemInput, Owner: "owner-2"}))
 
 	// A start drops the mark of a run that is open and not canceled, so the sweep clears it under the lock.
-	whileOwnersLockHeld(t, engine.dir, "sweepOne",
-		func() error {
-			engine.sweepOne(t.Context(), &attempt{id: testRun, in: itemMark().ItemInput, owner: "owner-2"}, true)
+	sweep := func() error {
+		engine.sweepOne(t.Context(), &attempt{id: testRun, in: itemMark().ItemInput, owner: "owner-2"}, true)
 
-			return nil
-		},
-		func() { assert.True(t, markedOn(t, engine.ctx, testRun), "the sweep cleared the mark while another process held the owners lock") })
+		return nil
+	}
+	stillMarked := func() {
+		assert.True(t, markedOn(t, engine.ctx, testRun), "the sweep cleared the mark while another process held the owners lock")
+	}
+
+	whileOwnersLockHeld(t, engine.dir, "sweepOne", sweep, stillMarked)
 
 	assert.False(t, markedOn(t, engine.ctx, testRun), "the sweep cleared the mark once the lock was free")
 }
@@ -72,10 +78,13 @@ func TestDropOverlay_TheRewriteWaitsForAProcessThatHoldsTheOwnersLockAndKeepsThe
 	client := harness.client(t, testVersion)
 	startOpenRun(t, harness, engine, testItem, testProject)
 
+	rewrite := func() error { return client.dropOverlay(testRun, runID(testItem, 2)) }
 	// The test plays a cancel that sets its mark between the read and the write of the rewrite: it holds the lock, so the rewrite reads after it.
-	whileOwnersLockHeld(t, engine.dir, "dropOverlay",
-		func() error { return client.dropOverlay(testRun, runID(testItem, 2)) },
-		func() { require.NoError(t, markCancel(engine.ctx, testRun, itemMark())) })
+	cancelSetsItsMark := func() {
+		require.NoError(t, markCancel(engine.ctx, testRun, itemMark()))
+	}
+
+	whileOwnersLockHeld(t, engine.dir, "dropOverlay", rewrite, cancelSetsItsMark)
 
 	assert.True(t, markedOn(t, engine.ctx, testRun), "the mark that a cancel set while the rewrite waited is kept")
 }
