@@ -290,6 +290,8 @@ var rules = map[string]rule{
 	"internal/host/program.HostJobRunner.Submit":  {Exempt: doesWork},
 	"internal/host/program.HostJobRunner.Await":   {Exempt: doesWork},
 	"cmd/beehest.loginReader.Login":               {NotHeld: noEngine},
+
+	"internal/proc/gitexec/worktree.ItemFolders.Path": {Proof: "TestBatchReads_FolderReturnsTheWorktreeOfTheItemAndRefusesAnItemWithNone", Needle: "err"},
 }
 
 // read is one method of one interface that returns a value with an error.

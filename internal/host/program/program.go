@@ -141,6 +141,22 @@ func (p Programs) Git(ctx context.Context, project, dir string, timeout time.Dur
 	return strings.TrimSpace(out.Stdout), nil
 }
 
+// Shell runs a command with sh in dir on this machine and returns its output and exit code. The limit ends it, and the code is then timedOut.
+// It starts nothing when the disk is under the floor of the project.
+func (p Programs) Shell(ctx context.Context, project, dir, command string, limit time.Duration, timedOut int) (string, int) {
+	if err := p.CheckDisk(ctx, project); err != nil {
+		return err.Error() + "\n", 1
+	}
+
+	result := p.Local(project, "sh", dir, limit).Run(ctx, []string{"-c", command})
+
+	if result.TimedOut {
+		return result.Stdout + result.Stderr, timedOut
+	}
+
+	return result.Stdout + result.Stderr, result.ExitCode
+}
+
 // Resolve gives the declared cluster for the choice of a run. Without a Declared function the choice stands as it is.
 func (p Programs) Resolve(project, cluster string) (string, error) {
 	if p.Declared == nil {

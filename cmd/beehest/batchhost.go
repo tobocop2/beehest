@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 )
 
@@ -47,24 +48,17 @@ func (s signed) Run(ctx context.Context, args []string) model.CommandResult {
 	return s.run(ctx, append(batchIdentity(), args...))
 }
 
-// folder returns the worktree of the item. An item with no worktree is an error: git with no folder runs in the folder of the beehest process,
-// which is the checkout of the owner.
-func (h batchHost) folder(ctx context.Context, project, item string) (string, error) {
-	dir, err := h.programs.Trees.Path(ctx, project, item)
-	if err != nil {
-		return "", fmt.Errorf("find the folder of item %s: %w", item, err)
+// reads returns the git reads of merge, over the git of the project programs and the clone that the base fetcher fills.
+func (h batchHost) reads() worktree.BatchReads {
+	return worktree.BatchReads{
+		Git: h.programs.Git, Timeout: batchGitTimeout, Trees: h.programs.Trees,
+		Fetch: func(ctx context.Context, project string) error { return h.base.Fetch(ctx, project) },
 	}
-
-	if dir == "" {
-		return "", fmt.Errorf("item %s of project %s has no worktree, so merge cannot run git for it. Make the worktree of the item first", item, project)
-	}
-
-	return dir, nil
 }
 
 // Git returns git over the worktree of the item.
 func (h batchHost) Git(ctx context.Context, project, item string) (landing.GitCLI, error) {
-	dir, err := h.folder(ctx, project, item)
+	dir, err := h.reads().Folder(ctx, project, item)
 	if err != nil {
 		return landing.GitCLI{}, err
 	}
@@ -72,59 +66,26 @@ func (h batchHost) Git(ctx context.Context, project, item string) (landing.GitCL
 	return landing.GitCLI{Exec: signed{run: h.programs.Local(project, "git", dir, batchGitTimeout).Run}}, nil
 }
 
-// tree reads the tree id of a commit in dir of the project.
-func (h batchHost) tree(ctx context.Context, project, dir, commit string) (string, error) {
-	return h.programs.Git(ctx, project, dir, batchGitTimeout, "git rev-parse of "+commit, "rev-parse", commit+"^{tree}")
-}
-
 // Tip reads the tip of the base on the forge, fetches the branches of the remote into the clone, and returns the tip with its tree id.
 func (h batchHost) Tip(ctx context.Context, project, item, base string) (landing.Tip, error) {
-	commit, err := h.baseTip(ctx, project, base)
-	if err != nil {
-		return landing.Tip{}, err
-	}
-
-	dir, err := h.fetched(ctx, project, item, base)
-	if err != nil {
-		return landing.Tip{}, err
-	}
-
-	tree, err := h.tree(ctx, project, dir, commit)
-
-	return landing.Tip{Commit: commit, Tree: tree}, err
-}
-
-// baseTip reads the tip commit of the base on the forge of the project.
-func (h batchHost) baseTip(ctx context.Context, project, base string) (string, error) {
 	built, err := h.pulls.forgeOf(project)
 	if err != nil {
-		return "", err
+		return landing.Tip{}, err
 	}
 
-	commit, found, err := built.BranchRef(ctx, base)
+	commit, err := worktree.ForgeTip(ctx, built, project, base)
 	if err != nil {
-		return "", fmt.Errorf("cannot read the tip of %s on the forge of project %s: %w", base, project, err)
+		return landing.Tip{}, err
 	}
 
-	if !found {
-		return "", fmt.Errorf("cannot read the tip of %s on the forge of project %s: the branch is not there", base, project)
-	}
-
-	return commit, nil
-}
-
-// fetched fetches the branches of the remote into the clone of the project and returns the folder of the worktree of the item.
-func (h batchHost) fetched(ctx context.Context, project, item, base string) (string, error) {
-	dir, err := h.folder(ctx, project, item)
+	dir, err := h.reads().Fetched(ctx, project, item, base)
 	if err != nil {
-		return "", err
+		return landing.Tip{}, err
 	}
 
-	if err := h.base.Fetch(ctx, project); err != nil {
-		return "", fmt.Errorf("fetch the base %s of project %s: %w", base, project, err)
-	}
+	tree, err := h.reads().Tree(ctx, project, dir, commit)
 
-	return dir, nil
+	return landing.Tip{Commit: commit, Tree: tree}, err
 }
 
 // Prove checks on the forge that each landed member is on the base, merged or on the vehicle commit, and returns the item and the reason for each one it cannot prove.

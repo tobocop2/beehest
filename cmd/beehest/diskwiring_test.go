@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // lowDf puts a `df` first on the PATH that reports 1000 KiB free for any folder, so the real disk reader of each constructor finds a disk under every floor.
@@ -56,8 +57,9 @@ func TestLaneStartWiring_TheEngineRefusesEveryLocalStartOnALowDisk(t *testing.T)
 	require.True(t, ok, "the engine builds programs")
 	require.ErrorIs(t, runs.run.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
-	gates, ok := deps.Gate.(projectGate)
+	stated, ok := deps.Gate.(gateWithState)
 	require.True(t, ok, "the engine builds a project gate")
+	gates := stated.projectGate
 	require.ErrorIs(t, gates.programs.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
 	built, ok := deps.Agents.(agents)
@@ -81,7 +83,7 @@ func TestLaneStartWiring_TheOwnerGateRefusesItsCloneAndItsWorktreeOnALowDisk(t *
 
 	require.ErrorIs(t, own.gate.programs.CheckDisk(t.Context(), "p"), host.ErrDiskLow)
 
-	_, err = own.tip(t.Context(), "main")
+	_, err = own.reads.Tip(t.Context(), "main")
 	require.ErrorIs(t, err, host.ErrDiskLow)
 
 	_, err = detachedOf(own.trees).Detach(t.Context(), own.project, "own-1", "abc")
@@ -95,9 +97,10 @@ func ownForgeBuild(model.Project) (forge.Forge, error) {
 func TestLaneStart_TheOwnerGateDoesNotCloneUnderTheFloor(t *testing.T) {
 	t.Parallel()
 
-	own := ownGate{project: floorProjects()["p"], trees: worktrees{root: t.TempDir(), repos: t.TempDir(), disk: lowDisk(t)}}
+	trees := worktrees{root: t.TempDir(), repos: t.TempDir(), disk: lowDisk(t)}
+	own := ownGate{project: floorProjects()["p"], trees: trees, reads: worktree.OwnReads{Project: floorProjects()["p"], Clones: clonesOf(trees), Disk: trees.disk.check}}
 
-	_, err := own.tip(t.Context(), "main")
+	_, err := own.reads.Tip(t.Context(), "main")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Contains(t, err.Error(), "free-space floor")
@@ -137,7 +140,7 @@ func TestLaneStart_AnUnsandboxedGateCommandDoesNotRunUnderTheFloor(t *testing.T)
 	ran := filepath.Join(t.TempDir(), "ran")
 	gate := projectGate{programs: program.Programs{Disk: lowDisk(t).check}}
 
-	out, code := gate.shell(t.Context(), "p", t.TempDir(), "touch "+ran)
+	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "touch "+ran)
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, out, "free-space floor")

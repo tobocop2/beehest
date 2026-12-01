@@ -26,8 +26,8 @@ func newGateSandbox(projects map[string]config.Project, clones worktree.CloneLoc
 func gatePolicy() gaterun.Policy {
 	return gaterun.Policy{
 		Source: sourceOf, RepositoryOf: repositoryOf, SharedGitDirs: sharedGitDirs, CredentialPaths: credentialPaths, WithSocket: withSocket, SocketOf: socketOf,
-		ExpandAll: expandAll, ReadNote: readNote, WritablePaths: writablePaths, CommonOf: commonOf, ClosedPaths: closedPaths, WithoutSocket: withoutSocket,
-		GitIdentity: gitIdentity, StartCarry: carryOf, TimedOut: gate.ExitTimedOut,
+		ExpandAll: expandAll, ReadNote: readNote, WritablePaths: writablePaths, CommonOf: commonOf, ClosedPaths: worktree.ClosedPaths, WithoutSocket: withoutSocket,
+		GitIdentity: worktree.GitIdentity, StartCarry: carryOf, TimedOut: gate.ExitTimedOut,
 	}
 }
 

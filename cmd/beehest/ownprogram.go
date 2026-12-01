@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/config"
@@ -34,7 +33,7 @@ func ownProgramFor(ctx context.Context, cfg config.Config, opts flow.Options, pr
 // ownGate is the effects of the owner command for one project: the forge of the project, its clone and the gate that runs with the program of the head.
 type ownGate struct {
 	project config.Project
-	forges  func(model.Project) (forge.Forge, error)
+	reads   worktree.OwnReads
 	forge   forge.Forge
 	trees   worktrees
 	// items reads the open items through the tracker adapter of the project, the read that the queue makes.
@@ -50,9 +49,14 @@ func ownDeps(cfg config.Config, opts flow.Options, table adapters, project strin
 		return ownprogram.Deps{}, err
 	}
 
+	return ownEffects(own), nil
+}
+
+// ownEffects is the effects of the owner command over the owner gate of one project.
+func ownEffects(own ownGate) ownprogram.Deps {
 	return ownprogram.Deps{
-		Pull: own.pull, OpenItems: own.openItems, Tip: own.tip, Changed: own.changed, Diff: own.diff, Judge: own.judge, Post: own.post,
-	}, nil
+		Pull: own.pull, OpenItems: own.openItems, Tip: own.reads.Tip, Changed: ownChanged(own.reads), Diff: ownDiff(own.reads), Judge: own.judge, Post: own.post,
+	}
 }
 
 // ownGateOf builds the owner gate of the project over a table of adapters.
@@ -73,7 +77,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	programless[project] = off
 
 	return ownGate{
-		project: found, forges: table.forge, forge: built, trees: trees,
+		project: found, reads: worktree.OwnReads{Project: found, Forges: table.forge, Clones: clonesOf(trees), Disk: trees.disk.check}, forge: built, trees: trees,
 		items: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}},
 		gate:  projectGate{projects: programless, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit},
 	}, nil
@@ -89,84 +93,42 @@ func (o ownGate) openItems(ctx context.Context) ([]model.Item, error) {
 	return o.items.ItemList(ctx, o.project.Name, "")
 }
 
-// tip makes the clone of the project when it is missing and reads the commit at the tip of the base branch at the source of the project.
-func (o ownGate) tip(ctx context.Context, base string) (string, error) {
-	if err := o.trees.disk.check(ctx, o.project.Name); err != nil {
-		return "", fmt.Errorf("make the clone of project %s: %w", o.project.Name, err)
-	}
-
-	remote, err := worktree.CloneSource(o.project.Project, o.forges)
-	if err != nil {
-		return "", err
-	}
-
-	if err := (worktree.CloneLock{Repos: o.trees.repos}).Hold(ctx, o.project.Name, func(clone string) error { return clonesOf(o.trees).Clone(ctx, o.project, clone) }); err != nil {
-		return "", err
-	}
-
-	tip, err := clonesOf(o.trees).BaseTip(ctx, o.project.Name, remote, base)
-	if err != nil {
-		return "", fmt.Errorf("read the base branch %q: %w", base, err)
-	}
-
-	return tip, nil
-}
-
-// changed lists the paths that head changes against tip, the tip of the base branch. It reads git, not the file list of the forge: that list is cut short on a
+// ownChanged lists the paths that head changes against tip, the tip of the base branch. It reads git, not the file list of the forge: that list is cut short on a
 // large pull request. A rename shows as a delete of the old path and an add of the new path, so no path hides in it.
 // It refuses a head that does not contain the tip, so a gate never runs on a head that is behind the base, and a head that changes a submodule.
-func (o ownGate) changed(ctx context.Context, tip, head string) ([]string, error) {
-	git, err := o.read(ctx, tip, head)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := o.contains(ctx, git, tip, head); err != nil {
-		return nil, err
-	}
-
-	raw := git.Run(ctx, []string{"diff", "--no-renames", "--raw", "-z", tip + "..." + head})
-	paths, err := rawPaths(raw.Stdout)
-
-	return paths, errors.Join(worktree.GitExit("diff", o.project.Name, raw), err)
-}
-
-// diff is the text of the change of head against tip, the tip of the base branch.
-func (o ownGate) diff(ctx context.Context, tip, head string) (string, error) {
-	git, err := o.read(ctx, tip, head)
-	if err != nil {
-		return "", err
-	}
-
-	text := git.Run(ctx, []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
-
-	return text.Stdout, worktree.GitExit("diff", o.project.Name, text)
-}
-
-// read fetches the head and the tip from the source of the project into its clone, and returns the runner of the clone.
-func (o ownGate) read(ctx context.Context, tip, head string) (proc.Runner, error) { //nolint:ireturn // the trees contract of the engine returns the runner interface
-	remote, err := worktree.CloneSource(o.project.Project, o.forges)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, sha := range []string{head, tip} {
-		if err := clonesOf(o.trees).FetchCommit(ctx, o.project.Name, remote, sha); err != nil {
-			return nil, fmt.Errorf("fetch the commit %s: %w", sha, err)
+func ownChanged(reads worktree.OwnReads) func(ctx context.Context, tip, head string) ([]string, error) {
+	return func(ctx context.Context, tip, head string) ([]string, error) {
+		git, err := reads.Read(ctx, tip, head)
+		if err != nil {
+			return nil, err
 		}
-	}
 
-	return clonesOf(o.trees).Git(filepath.Join(o.trees.repos, model.SafeName(o.project.Name))), nil
+		contained, err := reads.Contains(ctx, git, tip, head)
+		if err != nil {
+			return nil, err
+		}
+
+		if !contained {
+			return nil, fmt.Errorf("%w: update the branch with the base branch, then run the command again", ownprogram.ErrBehindBase)
+		}
+
+		raw, gitErr := reads.RawChange(ctx, git, tip, head)
+		paths, err := rawPaths(raw)
+
+		return paths, errors.Join(gitErr, err)
+	}
 }
 
-// contains refuses a head that does not contain the tip. A head behind the base was never gated over the code that the base has now.
-func (o ownGate) contains(ctx context.Context, git proc.Runner, tip, head string) error {
-	out := git.Run(ctx, []string{"merge-base", "--is-ancestor", tip, head})
-	if out.ExitCode == 1 {
-		return fmt.Errorf("%w: update the branch with the base branch, then run the command again", ownprogram.ErrBehindBase)
-	}
+// ownDiff is the text of the change of head against tip, the tip of the base branch.
+func ownDiff(reads worktree.OwnReads) func(ctx context.Context, tip, head string) (string, error) {
+	return func(ctx context.Context, tip, head string) (string, error) {
+		git, err := reads.Read(ctx, tip, head)
+		if err != nil {
+			return "", err
+		}
 
-	return worktree.GitExit("merge-base", o.project.Name, out)
+		return reads.TextChange(ctx, git, tip, head)
+	}
 }
 
 // gitlinkMode is the mode that git gives to a submodule entry.

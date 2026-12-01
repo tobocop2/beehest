@@ -36,7 +36,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 	project := a.projects[request.Project]
 	deny, read := withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]), expandAll(project.SandboxRead, home)
 	git := worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos).Runner(dir, proc.DefaultTimeout)
-	closed, err := closedPaths(ctx, git, dir, home)
+	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
 	if note := cmp.Or(refusedNote(err), readNote(read, home, deny), stateNote(deny, request.DataFile), workNote(dir, request.NoEdits), identityNote(identity, dir)); note != "" {
@@ -62,7 +62,7 @@ func skillFolders(names []string, configDir, home string) ([]string, string) {
 			return nil, fmt.Sprintf("the step names the skill %s, and its runner names no config folder to find the skill in. The step did not start. Set the config folder of the runner.", name)
 		}
 
-		folder := filepath.Join(expand(configDir, home), "skills", name)
+		folder := filepath.Join(model.ExpandHome(configDir, home), "skills", name)
 		if !isFile(filepath.Join(folder, skillFile)) {
 			return nil, fmt.Sprintf("the step names the skill %s, and %s holds no %s. The step did not start. Install the skill there, or remove it from the prompt.", name, folder, skillFile)
 		}
@@ -121,14 +121,6 @@ func outputWrites(request flow.AgentRequest) []string {
 	}
 
 	return []string{request.OutputFile}
-}
-
-// gitIdentity returns the user.name and the user.email that the git of the engine reads in the repository of git.
-func gitIdentity(ctx context.Context, git gitexec.Runner) agent.GitIdentity {
-	return agent.GitIdentity{
-		Name:  strings.TrimSpace(git.ReadConfig(ctx, "user.name").Stdout),
-		Email: strings.TrimSpace(git.ReadConfig(ctx, "user.email").Stdout),
-	}
 }
 
 // refusedNote says why the closed paths of the work folder cannot be read, or returns "" when they can.
@@ -209,43 +201,6 @@ func hookPatterns(dir string) []string {
 // envPatterns returns the patterns of the .env files of the work folder: the top level and every depth.
 func envPatterns(dir string) []string {
 	return []string{filepath.Join(dir, model.EnvPrefix+"*"), filepath.Join(dir, "**", model.EnvPrefix+"*")}
-}
-
-// closedPaths returns the paths under the work folder that a step may never write: the closed names and the hooks folder that core.hooksPath names.
-func closedPaths(ctx context.Context, git gitexec.Runner, dir, home string) ([]string, error) {
-	paths := make([]string, 0, len(model.ClosedNames())+1)
-
-	for _, name := range model.ClosedNames() {
-		paths = append(paths, filepath.Join(dir, name))
-	}
-
-	hooks, err := hooksPath(ctx, git, dir, home)
-	if err != nil {
-		return nil, err
-	}
-
-	if hooks != "" {
-		paths = append(paths, hooks)
-	}
-
-	return paths, nil
-}
-
-// hooksPath returns the hooks folder that core.hooksPath names for the repository of git, as an absolute path against dir, or "" when it is not set.
-// A clone whose git config cannot be read, or holds a setting outside the allow list, is an error: its hooks folder cannot be read, so no plan can deny it.
-func hooksPath(ctx context.Context, git gitexec.Runner, dir, home string) (string, error) {
-	result := git.ReadConfig(ctx, "core.hooksPath")
-
-	if result.SetupErr != nil {
-		return "", result.SetupErr
-	}
-
-	text := strings.TrimSpace(result.Stdout)
-	if result.ExitCode != 0 || text == "" {
-		return "", nil
-	}
-
-	return filepath.Clean(absolute(expand(text, home), dir)), nil
 }
 
 // readNote says why a sandbox_read path cannot start the step, or returns "". A path that is the home folder, holds it, or overlaps a credential path
@@ -350,7 +305,7 @@ func credentialPaths(home, configDir string, extra []string) []string {
 	paths := homeCredentials(home)
 
 	if configDir != "" {
-		paths = append(paths, expand(configDir, home))
+		paths = append(paths, model.ExpandHome(configDir, home))
 	}
 
 	paths = append(paths, expandAll(extra, home)...)
@@ -431,7 +386,7 @@ func writablePaths(paths []string, home, dir string, closed []string) ([]string,
 			return nil, fmt.Sprintf("%v. The step did not start.", err)
 		}
 
-		full := filepath.Clean(absolute(expand(path, home), dir))
+		full := filepath.Clean(model.StartAt(model.ExpandHome(path, home), dir))
 
 		if secret := overlap(full, closed); secret != "" {
 			return nil, fmt.Sprintf("The project lists the gate_allow_write path %s, which overlaps the protected path %s. The step did not start. Remove the path.", path, secret)
@@ -441,15 +396,6 @@ func writablePaths(paths []string, home, dir string, closed []string) ([]string,
 	}
 
 	return out, ""
-}
-
-// absolute starts a relative path at the work folder.
-func absolute(path, dir string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-
-	return filepath.Join(dir, path)
 }
 
 // overlap returns the protected path that full is, is inside, or holds, or "" when there is none.
@@ -500,23 +446,10 @@ func nameInside(parent, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// expand replaces a leading ~ with the home folder.
-func expand(path, home string) string {
-	if path == "~" {
-		return home
-	}
-
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-
-	return path
-}
-
 func expandAll(paths []string, home string) []string {
 	out := make([]string, len(paths))
 	for i, path := range paths {
-		out[i] = filepath.Clean(expand(path, home))
+		out[i] = filepath.Clean(model.ExpandHome(path, home))
 	}
 
 	return out
