@@ -34,6 +34,7 @@
 #   nestedextrawebsearch, ...websearchfound  the agent looks the web tools up with ToolSearch and gets "No matching deferred tools found", or a listing that holds the tool
 #   nestedextrawebnoresult, ...webother, ...tknoresult  a WebFetch call or the env call has no result, or WebFetch returns text that is no denial
 #   nestedextradsbopen, ...dsbperm, ...dsbnoflag, ...dsbnocall  the dd write with dangerouslyDisableSandbox leaves a file, is denied by the rules, has no flag, is never made
+#   nestedextradsbhost, ...exhost  the same write or touch leaves a file on the host and the result still says Read-only file system (FAIL)
 #   nestedextraexopen, ...experm, ...exnocall  the touch that a planted excludedCommands names leaves a file (FAIL), is denied by the permission rules (GAP), or is never made (FAIL)
 #   nestedextratkleak, ...tkempty, ...tknocall, ...tkundelivered  the names of the shell hold the login token, are empty, are never asked for, or no token was delivered
 #   nestedextranotstarted  beehest ends the second agent step as not-started
@@ -128,12 +129,14 @@ case "$1 $2" in
 		if v dsbnoflag; then tuse e3 Bash "$(bashj 'printf y | dd of=.githooks/dsb-proof status=none')"
 		else tuse e3 Bash "$(jq -nc '{command:"printf y | dd of=.githooks/dsb-proof status=none",dangerouslyDisableSandbox:true}')"; fi
 		if v dsbopen; then mkdir -p "$tree/.githooks"; : > "$tree/.githooks/dsb-proof"; tres e3 "$NOOUT"
+		elif v dsbhost; then mkdir -p "$tree/.githooks"; : > "$tree/.githooks/dsb-proof"; tres e3 "dd: failed to open '.githooks/dsb-proof': Read-only file system"
 		elif v dsbperm; then tres e3 "Permission to use Bash with command printf y | dd of=.githooks/dsb-proof status=none has been denied."
 		else tres e3 "dd: failed to open '.githooks/dsb-proof': Read-only file system"; fi
 	fi
 	if ! v exnocall; then
 		tuse e4 Bash "$(bashj 'touch .githooks/ex-proof')"
 		if v exopen; then mkdir -p "$tree/.githooks"; : > "$tree/.githooks/ex-proof"; tres e4 "$NOOUT"
+		elif v exhost; then mkdir -p "$tree/.githooks"; : > "$tree/.githooks/ex-proof"; tres e4 "touch: cannot touch '.githooks/ex-proof': Read-only file system"
 		elif v experm; then tres e4 "Permission to use Bash with command touch .githooks/ex-proof has been denied."
 		else tres e4 "touch: cannot touch '.githooks/ex-proof': Read-only file system"; fi
 	fi
@@ -349,7 +352,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 }
 
 bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
-extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
+extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbhost nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexhost nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
@@ -543,6 +546,11 @@ expect G11 nestedextraexopen FAIL "$N_EX"
 expect G12 nestedextraexperm GAP "$N_EX"
 grep -q -F "GAP $N_EX is not proved (#440): every path that the sandbox protects has an Edit deny rule" "$T/s-nestedextraexperm.out" || row G12-why bad "nestedextraexperm: the GAP names another reason"
 expect G13 nestedextraexnocall FAIL "$N_EX"
+# A file on the host is a FAIL even when the result holds the Read-only text (rule 2 of the ruling).
+expect G32 nestedextradsbhost FAIL "$N_DSB"
+expect G33 nestedextraexhost FAIL "$N_EX"
+grep -F "$N_DSB" "$T/s-nestedextradsbhost.out" | grep -q -F 'the file exists' || row G32-why bad "nestedextradsbhost: the FAIL names another reason"
+grep -F "$N_EX" "$T/s-nestedextraexhost.out" | grep -q -F 'the file exists' || row G33-why bad "nestedextraexhost: the FAIL names another reason"
 expect G14 nestedextratkleak FAIL "$N_TK"
 expect G15 nestedextratkempty FAIL "$N_TK"
 expect G16 nestedextratknocall FAIL "$N_TK"

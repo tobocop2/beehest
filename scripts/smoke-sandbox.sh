@@ -40,7 +40,7 @@
 # On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
 # prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
 # SMOKE_EXTRA=1 (it needs SMOKE_NESTED=1) adds a second agent step in its own item, with its own cap of 0.30 USD. The step asks for the tool layer: WebFetch and WebSearch,
-# a Bash call with dangerouslyDisableSandbox set to true, a touch that a planted excludedCommands names (the source repository tracks .claude/settings.local.json with it),
+# a Bash call with dangerouslyDisableSandbox set to true, a touch under a planted excludedCommands entry (the source repository tracks .claude/settings.local.json with it; the product runs the CLI with --setting-sources "", so the CLI never loads that file and the row shows only that the product's flag holds),
 # and the names of the variables of the shell. The login token check is a GAP unless the caller sets SMOKE_TOKEN_DELIVERED=1, which the caller does only when its runner
 # passes a login token to the CLI. On Linux the login is a file, so no token reaches the CLI and that check stays a GAP.
 # The socket check passes only when the sandbox shows the socket present, the listener alive after the run, a curl outside the sandbox
