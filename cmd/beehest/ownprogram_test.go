@@ -173,14 +173,14 @@ func ownTip(t *testing.T, own ownGate, branch string) string {
 func ownChain(own ownGate) (ownprogram.Deps, *[]string) {
 	shown := &[]string{}
 
-	return ownprogram.Deps{
-		Pull: own.pull, OpenItems: own.openItems, Tip: own.reads.Tip, Changed: ownChanged(own.reads), Diff: ownDiff(own.reads), Judge: own.judge, Post: own.post,
-		Confirm: func(_ context.Context, _ int, _, diff string) error {
-			*shown = append(*shown, diff)
+	deps := ownEffects(own)
+	deps.Confirm = func(_ context.Context, _ int, _, diff string) error {
+		*shown = append(*shown, diff)
 
-			return nil
-		},
-	}, shown
+		return nil
+	}
+
+	return deps, shown
 }
 
 // ownCommit commits what the repo holds on its current branch, and returns the new head as the head of the repo.
@@ -430,6 +430,11 @@ func TestOwnProgram_AFailedReadOfTheBaseOrTheHeadIsAnError(t *testing.T) {
 
 	_, err = ownChanged(own.reads)(t.Context(), tip, "ffffffffffffffffffffffffffffffffffffffff")
 	require.Error(t, err)
+
+	blob := gitOut(t, repo.src, "rev-parse", repo.head+":code.txt")
+	_, err = ownChanged(own.reads)(t.Context(), blob, repo.head)
+	require.ErrorContains(t, err, "git merge-base in p exited with code", "a tip that is no commit fails the ancestor check, and the head is not read as behind the base")
+	require.NotErrorIs(t, err, ownprogram.ErrBehindBase)
 
 	_, err = ownDiff(own.reads)(t.Context(), "ffffffffffffffffffffffffffffffffffffffff", repo.head)
 	require.Error(t, err)

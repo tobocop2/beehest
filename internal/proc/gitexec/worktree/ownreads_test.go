@@ -164,3 +164,45 @@ func TestOwnReads_RawChangeAndTextChangeShowTheChangeOfTheHeadAgainstTheTipAndFa
 	_, err = reads.TextChange(t.Context(), runner, missing, head)
 	require.ErrorContains(t, err, "git diff in p exited with code")
 }
+
+func TestOwnReads_ReadFetchesATipThatTheCloneLacksAlongWithTheHead(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	r.cloned(t)
+	head := r.feature(t)
+
+	git(t, r.remote, "checkout", "-q", "main")
+	git(t, r.remote, "commit", "-q", "--allow-empty", "-m", "base moved")
+	tip := out(t, r.remote, "rev-parse", "HEAD")
+
+	runner, err := ownReads(r).Read(t.Context(), tip, head)
+
+	require.NoError(t, err)
+	assert.Equal(t, tip, strings.TrimSpace(runner.Run(t.Context(), []string{"rev-parse", tip + "^{commit}"}).Stdout), "the runner reads the clone, which holds the tip")
+}
+
+func TestOwnReads_RawChangeShowsARenameAsADeleteAndAnAdd(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	require.NoError(t, os.WriteFile(filepath.Join(r.remote, "old.txt"), []byte("one\ntwo\nthree\nfour\n"), 0o600))
+	git(t, r.remote, "add", "old.txt")
+	git(t, r.remote, "commit", "-q", "-m", "old")
+	r.cloned(t)
+	tip := out(t, r.remote, "rev-parse", "main")
+
+	git(t, r.remote, "checkout", "-q", "-b", "feat")
+	git(t, r.remote, "mv", "old.txt", "moved.txt")
+	git(t, r.remote, "commit", "-q", "-m", "move")
+	head := out(t, r.remote, "rev-parse", "HEAD")
+
+	reads := ownReads(r)
+	runner, err := reads.Read(t.Context(), tip, head)
+	require.NoError(t, err)
+
+	raw, err := reads.RawChange(t.Context(), runner, tip, head)
+	require.NoError(t, err)
+	assert.Contains(t, raw, "D\x00old.txt\x00", "the old path shows as a delete")
+	assert.Contains(t, raw, "A\x00moved.txt\x00", "the new path shows as an add")
+}

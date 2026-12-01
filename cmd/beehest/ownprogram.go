@@ -49,9 +49,14 @@ func ownDeps(cfg config.Config, opts flow.Options, table adapters, project strin
 		return ownprogram.Deps{}, err
 	}
 
+	return ownEffects(own), nil
+}
+
+// ownEffects is the effects of the owner command over the owner gate of one project.
+func ownEffects(own ownGate) ownprogram.Deps {
 	return ownprogram.Deps{
 		Pull: own.pull, OpenItems: own.openItems, Tip: own.reads.Tip, Changed: ownChanged(own.reads), Diff: ownDiff(own.reads), Judge: own.judge, Post: own.post,
-	}, nil
+	}
 }
 
 // ownGateOf builds the owner gate of the project over a table of adapters.

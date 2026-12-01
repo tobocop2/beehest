@@ -31,7 +31,9 @@ func realGit(ctx context.Context, _, dir string, timeout time.Duration, failure 
 
 // answers is a GitCall that returns one text for every call, or the error.
 func answers(text string, err error) worktree.GitCall {
-	return func(context.Context, string, string, time.Duration, string, ...string) (string, error) { return text, err }
+	return func(context.Context, string, string, time.Duration, string, ...string) (string, error) {
+		return text, err
+	}
 }
 
 // folderIs is the trees of an item: one folder, or the error.
