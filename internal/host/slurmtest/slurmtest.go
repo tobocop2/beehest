@@ -312,8 +312,20 @@ func newRow(id, state string) row {
 	return row{id: id, state: state, exit: "0:0"}
 }
 
+// column is the cell of a sacct column name, which Slurm reads in any letter case and with an optional width suffix such as %20 or %-20. It reports false for a name the fake does not know.
+func (r row) column(name string) (string, bool) {
+	name, width, _ := strings.Cut(name, "%")
+	if strings.TrimLeft(strings.TrimPrefix(width, "-"), "0123456789") != "" {
+		return "", false
+	}
+
+	cell, known := map[string]string{"jobid": r.id, "state": r.state, "exitcode": r.exit}[strings.ToLower(name)]
+
+	return cell, known
+}
+
 // render prints the row in the order that the format of the command asks for: the %i and %T codes of squeue, or the comma list of the sacct -P columns JobID, State and ExitCode.
-// It reports false for a format with a field that the fake does not know, as Slurm refuses one.
+// It reports false for a format with a field that the fake does not know, such as the squeue code %t that Slurm accepts and the fake does not print.
 func (r row) render(command, format string) (string, bool) {
 	if command == "squeue" {
 		line := strings.NewReplacer("%i", r.id, "%T", r.state).Replace(format)
@@ -321,11 +333,10 @@ func (r row) render(command, format string) (string, bool) {
 		return line, !strings.Contains(line, "%")
 	}
 
-	columns := map[string]string{"JobID": r.id, "State": r.state, "ExitCode": r.exit}
 	cells := strings.Split(format, ",")
 
 	for i, name := range cells {
-		cell, known := columns[name]
+		cell, known := r.column(name)
 		if !known {
 			return "", false
 		}
@@ -354,19 +365,30 @@ func answer(command, format string, rows []row) model.CommandResult {
 	return ok(strings.Join(lines, "\n") + "\n")
 }
 
-// flagValue returns the word after the flag, without the single quotes that the adapter puts around a word with a shell character, or an empty text when the line has no such flag.
-func flagValue(words []string, flag string) string {
-	i := slices.Index(words, flag)
-	if i < 0 || i+1 >= len(words) {
-		return ""
+// flagValue returns the value of an option as getopt reads it: the word after the short or long name, the text joined to the short name (-ojobid), or the text after the long name and an equals sign (--format=jobid).
+// It strips the single quotes that the adapter puts around a word with a shell character, and returns an empty text when the line has no such option or no value.
+func flagValue(words []string, short, long string) string {
+	for i, word := range words {
+		switch {
+		case word == short || word == long:
+			if i+1 < len(words) {
+				return strings.Trim(words[i+1], "'")
+			}
+
+			return ""
+		case strings.HasPrefix(word, short):
+			return strings.Trim(strings.TrimPrefix(word, short), "'")
+		case strings.HasPrefix(word, long+"="):
+			return strings.Trim(strings.TrimPrefix(word, long+"="), "'")
+		}
 	}
 
-	return strings.Trim(words[i+1], "'")
+	return ""
 }
 
-// query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns.
+// query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns, and so does a read of an id that no job has.
 func (f *Cluster) query(words []string) model.CommandResult {
-	format := flagValue(words, "-o")
+	format := flagValue(words, "-o", "--format")
 	if format == "" {
 		return failure(words[0] + ": no output format")
 	}
@@ -375,11 +397,16 @@ func (f *Cluster) query(words []string) model.CommandResult {
 		return f.byName(words[0], name, format)
 	}
 
-	if words[0] == "squeue" {
-		return f.squeue(flagValue(words, "-j"), format)
+	id := flagValue(words, "-j", "--jobs")
+	if f.Jobs[id] == nil {
+		return failure(words[0] + ": no job to read: pass -j with the id of a job that sbatch printed")
 	}
 
-	return f.sacct(flagValue(words, "-j"), format)
+	if words[0] == "squeue" {
+		return f.squeue(id, format)
+	}
+
+	return f.sacct(id, format)
 }
 
 // byName answers squeue or sacct for a job name. squeue lists the jobs the controller still knows, and sacct lists every job of the name that accounting holds.

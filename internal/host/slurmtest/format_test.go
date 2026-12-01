@@ -53,7 +53,9 @@ func TestCluster_RefusesAFormatWithAFieldItDoesNotKnow(t *testing.T) {
 		"squeue_no_format":           {"squeue", "-h", "-j", id},
 		"squeue_flag_without_value":  {"squeue", "-h", "-j", id, "-o"},
 		"sacct_unknown_column":       {"sacct", "-X", "-n", "-P", "--name=g", "-o", "JobID,Elapsed"},
-		"sacct_lower_case_column":    {"sacct", "-X", "-n", "-P", "-j", id, "-o", "state"},
+		"sacct_unknown_with_width":   {"sacct", "-X", "-n", "-P", "-j", id, "-o", "Elapsed%20"},
+		"sacct_width_not_a_number":   {"sacct", "-X", "-n", "-P", "-j", id, "-o", "State%wide"},
+		"sacct_flag_without_value":   {"sacct", "-X", "-n", "-P", "-j", id, "-o"},
 		"sacct_no_format":            {"sacct", "-X", "-n", "-P", "-j", id},
 	} {
 		got := call(c, words...)
@@ -61,5 +63,73 @@ func TestCluster_RefusesAFormatWithAFieldItDoesNotKnow(t *testing.T) {
 		assert.Equal(t, 1, got.ExitCode, name)
 		assert.Empty(t, got.Stdout, name)
 		assert.NotEmpty(t, got.Stderr, name)
+	}
+}
+
+func TestCluster_AcceptsEveryFormOfAColumnListThatSacctAccepts(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	id := submit(c, hosttest.PassingCommand)
+
+	for name, words := range map[string][]string{
+		"lower_case_columns": {"sacct", "-X", "-n", "-P", "-j", id, "-o", "jobid,state"},
+		"mixed_case_columns": {"sacct", "-X", "-n", "-P", "-j", id, "-o", "jObId,sTaTe"},
+		"width_suffix":       {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID%20,State%5"},
+		"left_width_suffix":  {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID%-20,State%-5"},
+		"joined_short_flag":  {"sacct", "-X", "-n", "-P", "-j", id, "-ojobid,state"},
+		"long_flag_equals":   {"sacct", "-X", "-n", "-P", "-j", id, "--format=jobid,state"},
+		"long_flag_word":     {"sacct", "-X", "-n", "-P", "-j", id, "--format", "jobid,state"},
+		"joined_job_id":      {"sacct", "-X", "-n", "-P", "-j" + id, "-o", "JobID,State"},
+		"long_job_id":        {"sacct", "-X", "-n", "-P", "--jobs", id, "-o", "JobID,State"},
+		"by_name":            {"sacct", "-X", "-n", "-P", "--name=g", "-ojobid%8,state"},
+		"quoted_joined_flag": {"sacct", "-X", "-n", "-P", "-j", id, "-o'jobid,state'"},
+	} {
+		got := call(c, words...)
+
+		assert.Equal(t, 0, got.ExitCode, name)
+		assert.Equal(t, id+"|RUNNING\n", got.Stdout, name)
+	}
+}
+
+func TestCluster_AcceptsEveryFormOfASqueueFormatThatSqueueAccepts(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	id := submit(c, hosttest.PassingCommand)
+
+	for name, words := range map[string][]string{
+		"joined_short_flag":  {"squeue", "-h", "-j", id, "-o%i|%T"},
+		"long_flag_equals":   {"squeue", "-h", "-j", id, "--format=%i|%T"},
+		"long_flag_word":     {"squeue", "-h", "-j", id, "--format", "%i|%T"},
+		"joined_job_id":      {"squeue", "-h", "-j" + id, "-o", "%i|%T"},
+		"long_job_id":        {"squeue", "-h", "--jobs=" + id, "-o", "%i|%T"},
+		"by_name_joined":     {"squeue", "-h", "--name=g", "-o%i|%T"},
+		"quoted_joined_flag": {"squeue", "-h", "-j", id, "-o'%i|%T'"},
+	} {
+		got := call(c, words...)
+
+		assert.Equal(t, 0, got.ExitCode, name)
+		assert.Equal(t, id+"|RUNNING\n", got.Stdout, name)
+	}
+}
+
+func TestCluster_RefusesAReadWithNoJobToRead(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	submit(c, hosttest.PassingCommand)
+
+	for name, words := range map[string][]string{
+		"squeue_no_job_id":      {"squeue", "-h", "-o", "%T"},
+		"sacct_no_job_id":       {"sacct", "-X", "-n", "-P", "-o", "State"},
+		"squeue_unknown_job_id": {"squeue", "-h", "-j", "999", "-o", "%T"},
+		"sacct_unknown_job_id":  {"sacct", "-X", "-n", "-P", "-j", "999", "-o", "State"},
+	} {
+		got := call(c, words...)
+
+		assert.Equal(t, 1, got.ExitCode, name)
+		assert.Empty(t, got.Stdout, name)
+		assert.Contains(t, got.Stderr, "no job to read", name)
 	}
 }

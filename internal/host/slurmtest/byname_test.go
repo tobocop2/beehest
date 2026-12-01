@@ -31,3 +31,19 @@ func TestCluster_ListsTheJobsOfANameAndMarksTheCanceledOnes(t *testing.T) {
 	c.BadLookup = "squeue"
 	assert.Equal(t, 1, call(c, "squeue", "--name=gate-a", "-o", "%i|%T").ExitCode)
 }
+
+func TestCluster_ListsTheJobsOfOneNameInTheOrderOfTheirIds(t *testing.T) {
+	t.Parallel()
+
+	c := up(hosttest.Working)
+	want := ""
+
+	for range 9 {
+		want += submit(c, hosttest.PassingCommand) + "|RUNNING\n"
+	}
+
+	for range 5 {
+		assert.Equal(t, want, call(c, "squeue", "-h", "--name=g", "-o", "%i|%T").Stdout)
+		assert.Equal(t, want, call(c, "sacct", "-X", "-n", "-P", "--name=g", "-o", "JobID,State").Stdout)
+	}
+}
