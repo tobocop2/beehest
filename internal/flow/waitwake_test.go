@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // countedFact is a fact that a test sets, and the number of reads that a wait made of it.
@@ -114,4 +115,62 @@ func TestWakeups_ANilBroadcastNeverFiresAndNeverWakes(t *testing.T) {
 	wake.fire()
 
 	assert.Nil(t, wake.next())
+}
+
+func TestWaitOn_ASettlingWaitReadsOnTheGuardOnlyWhileTheFactIsOnItsWay(t *testing.T) {
+	t.Parallel()
+
+	var fact countedFact
+
+	var due atomic.Bool
+
+	wait := fact.waiting(newWakeups())
+	wait.settling = due.Load
+
+	// The fact is set at 350 ms with no firing. Nothing is due for the first 250 ms, so only the guard reads after that can find it.
+	time.AfterFunc(runCheckEvery*5/2, func() { due.Store(true) })
+	time.AfterFunc(runCheckEvery*7/2, func() { fact.set.Store(true) })
+
+	waitOn(t, wait)
+
+	// One read at the start, then the guard reads at 300 ms and 400 ms. A wait that is not settling would read at 100 ms, 200 ms, 300 ms and 400 ms too.
+	assert.LessOrEqual(t, fact.reads.Load(), int32(3))
+}
+
+func TestWakeups_EachFiringIsCounted(t *testing.T) {
+	t.Parallel()
+
+	wake := newWakeups()
+
+	wake.fire()
+	wake.fire()
+
+	assert.Equal(t, 2, wake.count())
+
+	var none *wakeups
+
+	assert.Equal(t, 0, none.count())
+}
+
+func TestFakeCommands_TheNotifyOfTheRigFiresTheWakeAndIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	wake := newWakeups()
+	commands := &fakeCommands{wake: wake}
+	taken := wake.next()
+
+	_, err := commands.Run(t.Context(), CommandRequest{Run: []string{rigNotifyProgram, testItem, "a question"}})
+	require.NoError(t, err)
+
+	select {
+	case <-taken:
+	default:
+		t.Fatal("the notify of the rig did not fire the wake")
+	}
+
+	_, err = commands.Run(t.Context(), CommandRequest{Run: []string{"other", testItem}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"other " + testItem}, commands.ran(), "the notify of the rig is not a request that a test sees")
+	assert.Equal(t, 1, wake.count(), "a command that is not the notify of the rig fires nothing")
 }

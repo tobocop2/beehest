@@ -83,8 +83,6 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
-	// wake is fired after each start and each end of an agent. It is nil for a fake that no harness owns.
-	wake *wakeups
 }
 
 // sayAll gives each entry of said to the request, as the agent says it.
@@ -143,7 +141,6 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	a.mu.Unlock()
-	a.wake.fire()
 
 	sayAll(request, said)
 
@@ -153,8 +150,6 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	a.holdAtGate(ctx, request)
-
-	defer a.wake.fire()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -754,7 +749,7 @@ type harness struct {
 	poll     pollReader  // nil unless a test sets it
 	others   *fakeOthers // nil unless a test sets it
 	kept     *fakeKept   // nil unless a test sets it
-	// wake is the broadcast that the agents, the commands and the facts of the harness fire after each call, and that a wait on a fake fact reads on.
+	// wake is the broadcast that the notify command of a wait fires, and that the round rig reads on. The notify command is the one call of the engine that follows the question of a run.
 	wake *wakeups
 
 	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
@@ -832,7 +827,7 @@ func newHarness(t *testing.T) *harness {
 
 	h := &harness{
 		wake:     wake,
-		agents:   &fakeAgents{perLogin: map[string]int{}, wake: wake},
+		agents:   &fakeAgents{perLogin: map[string]int{}},
 		gate:     &fakeGate{results: []GateResult{{Passed: true}}},
 		logins:   fakeLogins{login: testLogin},
 		life:     life,
@@ -892,13 +887,7 @@ func (h *harness) deps() Deps {
 	}
 
 	deps.Repository = h.repository
-	facts := h.factsWithMutation()
-	deps.Facts = func(project string) model.Project {
-		h.wake.fire()
-
-		return facts(project)
-	}
-
+	deps.Facts = h.factsWithMutation()
 	deps.RefuseGate = h.refuseGate
 	deps.Slots = h.slots
 	deps.SkillLine = h.skillLine
@@ -1171,14 +1160,17 @@ type waiting[T any] struct {
 	ch   <-chan T
 	read func() (value T, found bool, err error)
 	last func() string
-	// wake is the broadcast of the harness that each fake fires after it records a fact. A nil wake never fires, and the wait reads on its tick only.
+	// wake is the broadcast of the harness that a fake fires when a fact of this wait may have come. A nil wake never fires, and the wait reads on its tick only.
 	wake *wakeups
+	// settling, when set, says whether the fact is known to be on its way. The tick then reads only while it says true, and a firing of wake reads at any time.
+	settling func() bool
 }
 
-// wakeups is the one broadcast of a harness. A fake fires it after it records a fact, and each wait that holds it reads once after each firing.
+// wakeups is the one broadcast of a harness. A fake fires it when a fact of a wait may have come, and each wait that holds it reads once after each firing.
 type wakeups struct {
 	mu     sync.Mutex
 	coming chan struct{}
+	fired  int
 }
 
 func newWakeups() *wakeups { return &wakeups{coming: make(chan struct{})} }
@@ -1194,6 +1186,19 @@ func (w *wakeups) fire() {
 
 	close(w.coming)
 	w.coming = make(chan struct{})
+	w.fired++
+}
+
+// count is the number of firings so far. A nil wakeups has none.
+func (w *wakeups) count() int {
+	if w == nil {
+		return 0
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.fired
 }
 
 // next returns the channel that the next firing closes. A nil wakeups returns a nil channel, which blocks for ever.
@@ -1264,27 +1269,22 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 	t.Helper()
 
 	look := stallLook{checked: time.Now()}
+	tick, stop := w.guardTick()
 
-	// The tick is the guard of a fact that no firing announces, such as a step row. Only the channel of the fact wakes a wait with no read and no run.
-	var tick <-chan time.Time
-
-	if w.read != nil || w.run != nil {
-		ticker := time.NewTicker(runCheckEvery)
-		defer ticker.Stop()
-
-		tick = ticker.C
-	}
+	defer stop()
 
 	bound := time.Now().Add(eventTimeout)
 	guard := time.NewTimer(eventTimeout)
 
 	defer guard.Stop()
 
+	reading := true
+
 	for {
 		// The wake is taken before the read, so a firing between the read and the select is not lost.
 		woken := w.wake.next()
 
-		if value, ok := w.foundOrFailed(t, &look, bound); ok {
+		if value, ok := w.foundOrFailed(t, &look, bound, reading); ok {
 			return value
 		}
 
@@ -1292,19 +1292,39 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 		case value := <-w.ch:
 			return value
 		case <-woken:
+			reading = true
 		case <-tick:
+			reading = w.readsOnTick()
 		case <-guard.C:
 			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
 		}
 	}
 }
 
-// foundOrFailed reads the fact once. When the fact is absent and the run is stalled, it fails the wait and names the run.
-func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time) (T, bool) {
+// guardTick is the tick of the guard of a fact that no firing announces, such as a step row, and the call that stops it. Only the channel of the fact wakes a wait with no read and no run.
+func (w waiting[T]) guardTick() (<-chan time.Time, func()) {
+	if w.read == nil && w.run == nil {
+		return nil, func() {}
+	}
+
+	ticker := time.NewTicker(runCheckEvery)
+
+	return ticker.C, ticker.Stop
+}
+
+// readsOnTick says whether a tick of the guard reads the fact. A wait that is not settling reads on every tick.
+func (w waiting[T]) readsOnTick() bool {
+	return w.settling == nil || w.settling()
+}
+
+// foundOrFailed reads the fact once when reading is true. When the fact is absent and the run is stalled, it fails the wait and names the run.
+func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time, reading bool) (T, bool) {
 	t.Helper()
 
-	if value, ok := w.found(t); ok {
-		return value, true
+	if reading {
+		if value, ok := w.found(t); ok {
+			return value, true
+		}
 	}
 
 	why := look.confirmed(w.run, bound)
@@ -1414,7 +1434,7 @@ func ownerAsks(t *testing.T, h *harness) waiting[struct{}] {
 	client := h.client(t, testVersion)
 	read := newStatusRead(client)
 
-	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, wake: h.wake, read: func() (struct{}, bool, error) {
+	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, read: func() (struct{}, bool, error) {
 		infos := read.next()
 
 		return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].Question != "", nil

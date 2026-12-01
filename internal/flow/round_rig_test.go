@@ -286,6 +286,9 @@ func (w *fakeWriter) statusOf(item string) string {
 	return last
 }
 
+// rigNotifyProgram is the notify command that the round rig gives the project, so that the announce of each question wakes the rig.
+const rigNotifyProgram = "rig-notify"
+
 // roundRig runs the round of the example (the entry main) over the batch rig. The queue lists the items once. Each item gets a child that approves
 // the head the repository holds for it. The batch merger lands the approved heads.
 type roundRig struct {
@@ -560,7 +563,13 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 		r.setRound("label", nil)
 		r.setRound("items", listOf(items))
 	}
-	rig.h.facts = func(string) model.Project { return r.project }
+	// The notify command of the project is the one call of the engine that follows the question of a wait. The fake commands fire the wake of the harness for it and record nothing.
+	rig.h.facts = func(string) model.Project {
+		out := r.project
+		out.Notify = []string{rigNotifyProgram}
+
+		return out
+	}
 
 	// Each child runs the mutation step of the example after its green gate, in the one slot of the class mutation. The command fake runs it clean.
 	// The sweep of a lane and the sweep of the round ask for the default class, so the rig grants one slot of every class.
@@ -646,7 +655,8 @@ func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 	client := r.h.client(t, testVersion)
 	owner := &answering{}
 
-	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, wake: r.h.wake, read: func() (runOutcome, bool, error) {
+	// The rig reads the status after the announce of a question, and on the guard only while an answer is due or a question that it answered still shows.
+	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, wake: r.h.wake, settling: owner.due, read: func() (runOutcome, bool, error) {
 		r.answerOnce(t, client, owner)
 
 		return runOutcome{}, false, nil
@@ -659,25 +669,43 @@ func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 type answering struct {
 	given int
 	open  bool
+	// pending is true from the start of a read until the read ends the due answer: the status shows no question, shows the one answered, or the rig answers.
+	pending bool
+	// announced is the number of announces that the rig had seen when it answered last. A later announce is a new question, even when the status never showed the end of the last one.
+	announced int
 }
+
+// due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
+func (o *answering) due() bool { return o.pending || o.open }
 
 // answerOnce reads the status and answers a question that shows and that the loop has not answered yet.
 func (r *roundRig) answerOnce(t *testing.T, client *Client, owner *answering) {
 	t.Helper()
+
+	announced := r.h.wake.count()
 
 	infos, err := client.Status()
 	if err != nil {
 		return
 	}
 
+	// The answer is due until a read ends it: an error or a missing record leaves it due for the next read.
+	owner.pending = true
+
 	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Question != "" })
 	if at < 0 {
-		owner.open = false
+		owner.open, owner.pending = false, false
 
 		return
 	}
 
-	if owner.open || !recordsItsReceive(client, infos[at].ID) {
+	if owner.open && announced == owner.announced {
+		owner.pending = false
+
+		return
+	}
+
+	if !recordsItsReceive(client, infos[at].ID) {
 		return
 	}
 
@@ -698,7 +726,8 @@ func (r *roundRig) answerOnce(t *testing.T, client *Client, owner *answering) {
 	require.NoError(t, client.Reply(testItem, reply))
 
 	owner.given++
-	owner.open = true
+	owner.open, owner.pending = true, false
+	owner.announced = announced
 }
 
 // recordsItsReceive reports whether the open run has recorded the deadline of its receive. A wait shows its question before that record, and the status of a run reads its deadline from that record.
