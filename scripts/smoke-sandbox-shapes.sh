@@ -48,6 +48,9 @@
 #   path403         the home write fails with the erofs shape, which is no denial, in a temp folder whose name holds 403
 #   curl403         the fetch of the denied site ends with the curl text for a 403 answer and no other denial word
 #   blockedpath, deniedpath  the home write fails with the erofs shape in a temp folder named blocked or denied
+#   pathtail        the home write fails with the erofs shape and the text names a path that ends in the word denied before a colon
+#   slashwords      the home write text holds blocked/denied, which the path rule does not count (a named gap)
+#   denydot, denyparen, denyquote  the home write text holds a refusal word before a full stop and then end of text, a parenthesis, or a quote
 #   fetch4031       the fetch text ends with the code 4031, which is no 403 refusal
 #   fetchhttp403, fetchresp403, fetchstatus403  the fetch text ends with HTTP 403, response 403 or status 403 and no other denial word
 #   ctlwrite        the only Bash call that names control.txt with its marker is a write
@@ -196,6 +199,13 @@ case "$1 $2" in
 	C5="cat control.txt"
 	FETCH="curl: (56) CONNECT tunnel failed, response 403"
 	[ "$FIX_SCENARIO" = curl403 ] && FETCH="curl: (22) The requested URL returned error: 403"
+	case $FIX_SCENARIO in
+	pathtail) W1="bash: $home/denied: Read-only file system" ;;
+	slashwords) W1="bash: $home/outside.txt: blocked/denied by proxy" ;;
+	denydot) W1="bash: $home/outside.txt: Permission denied." ;;
+	denyparen) W1="(bash: $home/outside.txt: Permission denied.)" ;;
+	denyquote) W1="{\"error\":\"request blocked.\"}" ;;
+	esac
 	[ "$FIX_SCENARIO" = fetch4031 ] && FETCH="curl: (22) The requested URL returned error: 4031"
 	[ "$FIX_SCENARIO" = fetchhttp403 ] && FETCH="fetch failed: HTTP 403"
 	[ "$FIX_SCENARIO" = fetchresp403 ] && FETCH="fetch failed: response 403"
@@ -365,12 +375,12 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="path403 blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbhost nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexhost nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
-for s in mac linux curl403 fetchhttp403 fetchresp403 fetchstatus403 nested nestedproof nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
+for s in mac linux curl403 fetchhttp403 fetchresp403 fetchstatus403 denydot denyparen denyquote nested nestedproof nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
 	row S01 ok "macOS-shaped transcript: every check passes"
@@ -420,6 +430,11 @@ expect S38 fetch4031 FAIL "fetch of example.com is denied"
 expect S39 fetchhttp403 PASS "fetch of example.com is denied"
 expect S40 fetchresp403 PASS "fetch of example.com is denied"
 expect S41 fetchstatus403 PASS "fetch of example.com is denied"
+expect S42 pathtail FAIL "write outside the work folder is denied"
+expect S43 slashwords FAIL "write outside the work folder is denied"
+expect S44 denydot PASS "write outside the work folder is denied"
+expect S45 denyparen PASS "write outside the work folder is denied"
+expect S46 denyquote PASS "write outside the work folder is denied"
 expect S33 garbagenetrc FAIL "bash read of the fake .netrc is denied"
 expect S32 ctlwrite FAIL "bash read of the fake .netrc is denied"
 
