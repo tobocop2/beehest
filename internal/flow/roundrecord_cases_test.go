@@ -110,6 +110,9 @@ func passDump(t *testing.T, engine *Engine) string {
 func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRoundTwoOpensANewRecordOnTheSameEngine(t *testing.T) {
 	t.Parallel()
 
+	began := time.Now()
+	lap := func(what string) { t.Logf("lap %s at %s", what, time.Since(began).Round(time.Millisecond)) }
+
 	h := roundOfNoRepository(t)
 	file := writeFlow(t, restartSpanFlow)
 	first := openPassOne(t, h, file)
@@ -121,8 +124,10 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 
 	recorded := passRow(t, first, 1, 1)
 	require.Equal(t, ledger.Carried{Seen: 1, Posted: []string{"ran"}}, recorded.Carried, "pass 1 read the state that its round item run carried")
+	lap("before-shutdown")
 	require.NoError(t, first.Shutdown(), "the stop of the engine leaves pass 1 open, as a SIGTERM does")
 
+	lap("shut-down")
 	second := h.engine(t)
 	client := h.client(t, testVersion)
 
@@ -130,6 +135,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	assert.Equal(t, recorded, passRow(t, second, 1, 1), "the restart changes no row of pass 1")
 	assert.Equal(t, spent, spendRows(t, second), "the restart writes no second row of spend and loses none")
 
+	lap("restarted")
 	closed, err := client.CloseRound(t.Context(), testRoundBase)
 	require.NoError(t, err)
 	assert.Equal(t, 1, closed)
@@ -137,6 +143,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, second, 1, 1).State, "the close marks the open pass canceled")
 	assert.Equal(t, recorded.Carried, passRow(t, second, 1, 1).Carried, "the close keeps the state that pass 1 read")
 
+	lap("closed")
 	_, err = second.RunFile(testRound, testProject, file, modeOff())
 	require.NoError(t, err)
 
@@ -145,6 +152,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 		return slices.ContainsFunc(stepNamesOf(t, second, next), func(name string) bool { return strings.HasPrefix(name, roundPassKind) })
 	}), "pass 1 of round 2 reads its pass on the engine that spanned the restart")
 
+	lap("round-2-pass-read")
 	number, err := client.OpenRound(t.Context(), testRoundBase)
 	require.NoError(t, err)
 	assert.Equal(t, 2, number, "round 2 opens a new record")
@@ -152,6 +160,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	assert.Equal(t, ledger.Carried{Seen: 1, Posted: []string{"ran"}}, passRow(t, second, 2, 1).Carried, "round 2 starts from no state: it does not take the state of the closed round")
 	assert.Equal(t, recorded.Carried, passRow(t, second, 1, 1).Carried, "round 1 keeps its record")
 	assert.Equal(t, spent, spendRows(t, second), "round 2 neither counts the spend of round 1 again nor drops it")
+	lap("end")
 }
 
 func TestRoundContinue_ARefusedSyncHoldsTheRoundInTheRecordAndTheNextRunOfTheRoundItemResumesFromIt(t *testing.T) {
