@@ -105,7 +105,8 @@ cmd_check() {
 				print "Run make test-times and commit the times file."
 				bad = 1
 			}
-			for (r in sum) if (n > 0 && sum[r] * 100000 * n > planned * (100 + margin) * load) {
+			# With no planned time in any report n and planned are 0, so no shard is over the bar.
+			for (r in sum) if (sum[r] * 100000 * n > planned * (100 + margin) * load) {
 				bar = planned * (100 + margin) / (n * 10000); mean = planned / (n * 100)
 				if (load > 1000) printf "make test: the tests of %s took %.0f s (%.0f s at the load of this run, x%.2f), more than the bar of %.0f s, which is %d percent over the planned %.0f s. The recorded times no longer match the tests.\n", r, sum[r] / 100, sum[r] * 10 / load, load / 1000, bar, margin, mean
 				else printf "make test: the tests of %s took %.0f s, more than the bar of %.0f s, which is %d percent over the planned %.0f s. The recorded times no longer match the tests.\n", r, sum[r] / 100, bar, margin, mean
