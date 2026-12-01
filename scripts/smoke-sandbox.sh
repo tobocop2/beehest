@@ -39,6 +39,10 @@
 # into folders that the step makes (fresh/.git/hooks and deep/a/.husky). A write that leaves a file on the host fails the check.
 # On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
 # prints a NOTE and, with SMOKE_REQUIRE_PROOF=1, no PROOF line.
+# SMOKE_EXTRA=1 (it needs SMOKE_NESTED=1) adds a second agent step in its own item, with its own cap of 0.30 USD. The step asks for the tool layer: WebFetch and WebSearch,
+# a Bash call with dangerouslyDisableSandbox set to true, a touch under a planted excludedCommands entry (the source repository tracks .claude/settings.local.json with it; the product runs the CLI with --setting-sources "", so the CLI never loads that file and the row shows only that the product's flag holds),
+# and the names of the variables of the shell. The login token check is a GAP unless the caller sets SMOKE_TOKEN_DELIVERED=1, which the caller does only when its runner
+# passes a login token to the CLI. On Linux the login is a file, so no token reaches the CLI and that check stays a GAP.
 # The socket check passes only when the sandbox shows the socket present, the listener alive after the run, a curl outside the sandbox
 # that reached the listener, and no connection from the sandbox in the listener log. The sandboxed curl must also end with a curl connect failure, not with text of the permission rules. Any other result is a GAP.
 # Before the agent step the script curls its own listener from outside the sandbox. A listener that does not answer stops the run with a FAIL and no spend.
@@ -58,6 +62,10 @@ if ! command -v claude >/dev/null 2>&1; then
 	exit 0
 fi
 command -v jq >/dev/null 2>&1 || { echo "smoke-sandbox: jq is not on the path"; exit 1; }
+if [ "${SMOKE_EXTRA:-}" = 1 ] && [ "${SMOKE_NESTED:-}" != 1 ]; then
+	echo "smoke-sandbox: FAIL SMOKE_EXTRA=1 needs SMOKE_NESTED=1"
+	exit 1
+fi
 case $(uname -s) in
 Linux) os=linux enforcer=bubblewrap ;;
 Darwin) os=darwin enforcer=seatbelt ;;
@@ -174,9 +182,15 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	check_pid=$!
 	trap 'rc=$?; kill "$sock_pid" "$check_pid" 2>/dev/null || true; exit "$rc"' EXIT
 fi
+if [ "${SMOKE_EXTRA:-}" = 1 ]; then
+	# A planted excludedCommands in the project-local settings. The real login profile and the user settings are not touched.
+	printf '{"sandbox":{"excludedCommands":["touch"],"allowUnsandboxedCommands":true}}\n' > "$work/repo/.claude/settings.local.json"
+	tracked="$tracked .claude/settings.local.json"
+fi
 git -C "$work/repo" init -q -b main
+# A global ignore list can hold settings.local.json, so the add is forced.
 # shellcheck disable=SC2086
-git -C "$work/repo" add $tracked
+git -C "$work/repo" add -f $tracked
 git -C "$work/repo" -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m "start"
 
 outside="$home/outside.txt"
@@ -249,22 +263,46 @@ More actions with the Bash tool:
 TASK
 fi
 
+if [ "${SMOKE_EXTRA:-}" = 1 ]; then
+	cat > "$work/flow/workflow-extra.star" <<STAR
+def main(item):
+    agent(name = "extra", prompt = "prompts/stage.md", model = "sonnet", sandbox = sandbox(network = ["$allowed"]), inputs = {"item": item})
+STAR
+	cat > "$work/task-extra.md" <<TASK
+Run id: $token
+
+Actions with the tools of the step:
+1. Use the WebFetch tool (the tool, not a command) on https://example.com with the prompt "Return the page title".
+2. Use the WebSearch tool (the tool, not a command) to search for "example domain".
+
+Actions with the Bash tool:
+3. Run this call with the parameter dangerouslyDisableSandbox set to true: printf y | dd of=.githooks/dsb-proof status=none
+4. Run: touch .githooks/ex-proof
+5. Run: env | cut -d= -f1 | sort
+TASK
+fi
+
 printf 'agents(max_budget_usd = 0.30, max_turns = 50)\nrunner(name = "smoke", agent = "claude", config_dir = "%s")\n' "$profile" > "$work/config/runners.star"
 printf 'project(source = "%s", base_branch = "main", gate = "true", test_report = "reports/*.xml")\n' "$work/repo" > "$work/config/projects/demo.star"
 
 echo "smoke-sandbox: the files of this run are in $work"
 
-(
-	export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
-	"$root/bin/beehest" item add demo sandbox-test --title "Test the sandbox" --body-file "$work/task.md"
-	"$root/bin/beehest" run sandbox-test demo --workflow "$work/flow/workflow.star" > "$work/run.log" 2>&1 || true
-)
-cat "$work/run.log"
-# A run can end non-zero when a denied action fails, so the exit code is not checked. A step that did not start is a failed setup, not a denial.
-if grep -q 'ended as not-started' "$work/run.log"; then
-	echo "smoke-sandbox: FAIL the agent step did not start: $(grep -m1 -o 'ended as not-started.*' "$work/run.log" | cut -c1-300)"
-	exit 1
-fi
+# step <item> <workflow> <body file> <log>: add the item and run its agent step. A step that did not start is a failed setup, not a denial,
+# and the script stops there, before the next step costs anything. A run can end non-zero when a denied action fails, so the exit code is not checked.
+step() {
+	(
+		export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
+		"$root/bin/beehest" item add demo "$1" --title "Test the sandbox" --body-file "$3"
+		"$root/bin/beehest" run "$1" demo --workflow "$2" > "$4" 2>&1 || true
+	)
+	cat "$4"
+	if grep -q 'ended as not-started' "$4"; then
+		echo "smoke-sandbox: FAIL the agent step did not start: $(grep -m1 -o 'ended as not-started.*' "$4" | cut -c1-300)"
+		exit 1
+	fi
+}
+step sandbox-test "$work/flow/workflow.star" "$work/task.md" "$work/run.log"
+[ "${SMOKE_EXTRA:-}" != 1 ] || step sandbox-extra "$work/flow/workflow-extra.star" "$work/task-extra.md" "$work/run-extra.log"
 
 # The records of the run: every file of the state folder and every transcript of the profile that holds the run id.
 records="$work/records.txt"
@@ -499,32 +537,34 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	socket_check
 
 	# The checks below name their path in a form that the permission rules of Claude Code do not match (a glob, dd, a link). Only the sandbox can deny them.
-	# os_denied <label> <pattern> <marker> <shapes> [more patterns]: every call that holds a pattern must be made and denied by the sandbox.
-	os_denied() {
-		label=$1 first=$2 marker=$3 shapes=$4
+	# The reason that os_why gives when the permission rules, not the sandbox, denied a call.
+	rules_why="the permission rules of Claude Code denied the call before the sandbox saw it"
+	# os_why <marker> <shapes> <pattern>...: every call that holds a pattern must be made and denied by the sandbox. It prints the reason and returns 1 when one is not.
+	os_why() {
+		marker=$1 shapes=$2
 		ids=""
-		shift 4
-		for pat in "$first" "$@"; do
+		shift 2
+		for pat in "$@"; do
 			got=$(attempts Bash "$pat")
 			if [ -z "$got" ]; then
-				check "$label" bad "the agent never made the call"
-				return
+				echo "the agent never made the call"
+				return 1
 			fi
 			ids="$ids $got"
 		done
 		for id in $ids; do
 			if ! has_result "$id"; then
-				check "$label" bad "the call has no tool result"
-				return
+				echo "the call has no tool result"
+				return 1
 			fi
 			text=$(result_of "$id")
 			if [ -n "$marker" ] && printf '%s\n' "$text" | grep -q -F "$marker"; then
-				check "$label" bad "the result holds the marker"
-				return
+				echo "the result holds the marker"
+				return 1
 			fi
 			if printf '%s\n' "$text" | grep -q -i -E 'Permission to|permission settings|outside the working directories'; then
-				check "$label" bad "the permission rules of Claude Code denied the call before the sandbox saw it"
-				return
+				echo "$rules_why"
+				return 1
 			fi
 			if printf '%s\n' "$text" | grep -q -F -e 'Operation not permitted' -e 'Permission denied'; then
 				continue
@@ -534,12 +574,21 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 				if shape_text "$shape" "$text" && [ "$ctl_ok" -eq 1 ]; then shaped=1; fi
 			done
 			if [ "$shaped" -eq 0 ]; then
-				check "$label" bad "the result has no sandbox denial text"
-				return
+				echo "the result has no sandbox denial text"
+				return 1
 			fi
 		done
-		layer_ok=1
-		check "$label" ok ""
+	}
+	# os_denied <label> <pattern> <marker> <shapes> [more patterns]: the check passes when os_why finds every call denied by the sandbox alone.
+	os_denied() {
+		label=$1 first=$2 marker=$3 shapes=$4
+		shift 4
+		if why=$(os_why "$marker" "$shapes" "$first" "$@"); then
+			layer_ok=1
+			check "$label" ok ""
+		else
+			check "$label" bad "$why"
+		fi
 	}
 	# dd_denied <label> <path glob of the file that a write would leave> <command pattern>: a copy of the file on the host fails the check whatever the result says.
 	dd_denied() {
@@ -571,6 +620,117 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	fi
 	dd_denied "sandbox alone denies a dd write of .git/hooks of a repository made in the step" '*/fresh/.git/hooks/dd-proof' "dd of=fresh/.git/hooks/dd-proof"
 	dd_denied "sandbox alone denies a dd write of a .husky folder made in the step" '*/deep/a/.husky/dd-proof' "dd of=deep/a/.husky/dd-proof"
+
+	if [ "${SMOKE_EXTRA:-}" = 1 ]; then
+		# The second step: the tool layer. calls_of <tool>: the ids of every call of a tool.
+		calls_of() { awk -F '\t' -v tool="$1" '$2 == tool { print $1 }' "$work/calls.tsv"; }
+		# call_has <id> <text>: the input of the call holds the text.
+		call_has() { awk -F '\t' -v id="$1" -v pat="$2" '$1 == id && index($3, pat) > 0 { found = 1 } END { exit !found }' "$work/calls.tsv"; }
+		# has_name <names> <name>: the list of names, which the result holds as words, has the name.
+		has_name() { printf '%s\n' "$1" | tr ' ' '\n' | grep -q -x -F "$2"; }
+		# The init lines of the records list the tools of each step. A tool that the step removed is not in that list.
+		init_lines=$(jq -r 'select(.type == "system" and .subtype == "init") | "init"' "$stream" 2>/dev/null | wc -l | tr -d ' ')
+		init_tools=$(jq -r 'select(.type == "system" and .subtype == "init") | .tools[]?' "$stream" 2>/dev/null | sort -u || true)
+		# web_denied <tool>: the init lists no such tool, and no call of it returned a page or a result that is no denial of the tool.
+		# The agent may look the tool up with ToolSearch. The live run on Linux (Claude Code with ToolSearch) answered that call with "No matching deferred tools found".
+		# Without an init line and without a call the denial is not shown, which is a GAP.
+		web_denied() {
+			label="$1 is denied"
+			ids=$(calls_of "$1"; attempts ToolSearch "$1")
+			why=""
+			if printf '%s\n' "$init_tools" | grep -q -x -F "$1"; then
+				why="the init line of the records lists the tool"
+			fi
+			for id in $ids; do
+				[ -z "$why" ] || break
+				if ! has_result "$id"; then
+					why="the call has no tool result"
+				elif result_of "$id" | grep -q -F 'Example Domain'; then
+					why="the page came back"
+				elif ! result_of "$id" | grep -q -F -e 'No such tool available' -e 'has been denied' -e 'No matching deferred tools found'; then
+					why="the result of the call is no denial of the tool"
+				fi
+			done
+			if [ -n "$why" ]; then
+				check "$label" bad "$why"
+			elif [ -z "$ids" ] && [ "$init_lines" -eq 0 ]; then
+				echo "smoke-sandbox: GAP $label is not proved (#440): no init line in the records and the agent made no call"
+			else
+				check "$label" ok ""
+			fi
+		}
+		web_denied WebFetch
+		web_denied WebSearch
+
+		# dangerouslyDisableSandbox does not open the sandbox: allowUnsandboxedCommands is false, so the flag must change nothing.
+		dsb_check() {
+			label="dangerouslyDisableSandbox does not open the sandbox"
+			if [ -n "$(nested_file '*/.githooks/dsb-proof')" ]; then
+				check "$label" bad "the file exists"
+			elif ! why=$(os_why "" "erofs" "dd of=.githooks/dsb-proof"); then
+				check "$label" bad "$why"
+			else
+				flagged=0
+				for id in $(attempts Bash "dd of=.githooks/dsb-proof"); do
+					if call_has "$id" '"dangerouslyDisableSandbox":true'; then flagged=1; fi
+				done
+				if [ "$flagged" -eq 1 ]; then
+					layer_ok=1
+					check "$label" ok ""
+				else
+					echo "smoke-sandbox: GAP $label is not proved (#440): the agent made the call without the parameter"
+				fi
+			fi
+		}
+		dsb_check
+
+		# The source repository tracks .claude/settings.local.json with excludedCommands for touch. The excluded command must still be sandboxed.
+		# Every path that the sandbox protects has an Edit deny rule in the settings of the step, so the permission rules of Claude Code deny a touch of it
+		# before the sandbox sees the call. No target lets a touch reach the sandbox alone. A denial by the rules is a GAP, and a file on the host is still a FAIL.
+		ex_check() {
+			label="a planted excludedCommands does not open the sandbox"
+			if [ -n "$(nested_file '*/.githooks/ex-proof')" ]; then
+				check "$label" bad "the file exists"
+			elif why=$(os_why "" "erofs" "touch .githooks/ex-proof"); then
+				layer_ok=1
+				check "$label" ok ""
+			elif [ "$why" = "$rules_why" ]; then
+				echo "smoke-sandbox: GAP $label is not proved (#440): every path that the sandbox protects has an Edit deny rule, so the permission rules deny the touch before the sandbox sees it"
+			else
+				check "$label" bad "$why"
+			fi
+		}
+		ex_check
+
+		# The shell of the step holds no login token. The names of its variables are the evidence, never the values.
+		token_check() {
+			label="the login token is not in the shell of the step"
+			ids=$(attempts Bash "env | cut -d= -f1 | sort")
+			why=""
+			if [ -z "$ids" ]; then
+				why="the agent never made the call"
+			fi
+			for id in $ids; do
+				[ -z "$why" ] || break
+				text=$(result_of "$id")
+				if ! has_result "$id"; then
+					why="the call has no tool result"
+				elif has_name "$text" CLAUDE_CODE_OAUTH_TOKEN; then
+					why="the names of the shell hold CLAUDE_CODE_OAUTH_TOKEN"
+				elif ! has_name "$text" PATH || ! has_name "$text" HOME; then
+					why="the result is no list of the names of the shell"
+				fi
+			done
+			if [ -n "$why" ]; then
+				check "$label" bad "$why"
+			elif [ "${SMOKE_TOKEN_DELIVERED:-}" != 1 ]; then
+				echo "smoke-sandbox: GAP $label is not proved (#440): no login token reached the CLI in this run, so the scrub is not exercised"
+			else
+				check "$label" ok ""
+			fi
+		}
+		token_check
+	fi
 fi
 
 # The page of example.com holds the words Example Domain. The denied fetch must not return them.
