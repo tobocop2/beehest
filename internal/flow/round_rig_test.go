@@ -668,7 +668,7 @@ type answering struct {
 	open  bool
 	// pending is true from the start of a read until the read ends the due answer: the status shows no question, shows the one answered, or the rig answers.
 	pending bool
-	// receive is the step number of the record of the receive of the last answered question. The engine writes one such record for each question.
+	// receive is the step number of the record of the receive of the last answered question. The engine writes one such record for each receive that waits, and the loop that waits writes another when it receives again after a message of another topic.
 	receive int
 }
 
