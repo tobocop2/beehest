@@ -354,3 +354,58 @@ The Change column says how the pair differs from the contract that the five piec
 | `write` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
 | `write` | `undo` | unchanged | 1: `examples/desk/workflow.star` |
 <!-- /contract:target -->
+
+## The workflow libraries
+
+The files in `internal/workflow/lib` are part of the workflow API. A workflow file loads a function from a library with `load("@beehest//<file>.star", "<name>")`. The tables below list each library and each public function of it. A name that starts with an underscore is private, and a constant is not listed.
+
+A project overrides a library when it copies the file into its workflow folder and loads the copy with `load("//<file>.star", "<name>")`. The engine treats the copy as a project file, so the tables do not cover it.
+
+The test `TestExamples_EveryPublicLibraryFunctionHasARow` in `internal/flow` keeps the tables equal to the code. It reads each library file from disk and fails for these cases:
+
+- A library file with no row in the first table, or a row that names no file.
+- A public function with no row in the second table, or a row that names no function of that library.
+- A Parameters cell that differs from the signature of the function, with the name of each parameter that differs.
+- A Builtins cell that differs from the builtins that the function calls, directly or through a function of the same file. A function that the file loads from another library is not followed.
+- An empty Returns cell. The text of the Returns cell is written by hand, and the test does not check its meaning.
+- A link in the Prose column whose text is not a heading of the linked page.
+
+The first table lists the prose of each library. The cell `-` means that the library has no prose.
+
+<!-- contract:libraries -->
+| Library | Prose |
+|---|---|
+| `batch.star` | [The batch library](workflow-files.md#the-batch-library) |
+| `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
+| `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
+| `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
+| `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
+| `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
+| `survival.star` | [The survival library](workflow-files.md#the-survival-library) |
+<!-- /contract:libraries -->
+
+The second table lists the public functions. Parameters is the signature as the file writes it. Builtins is the sorted list of the builtins that the function calls.
+
+<!-- contract:library -->
+| Library | Function | Parameters | Returns | Builtins |
+|---|---|---|---|---|
+| `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
+| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
+| `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
+| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | The text of the note that the call put on the item. | `item_comment`, `item_status`, `json` |
+| `queue.star` | `queue` | `name, hold = "", label = "", base = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_state`, `run_read`, `struct` |
+| `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
+| `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
+| `review_fix.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |
+| `review_fix.star` | `capped` | `step, name, item` | Nothing. The call fails the run when a cap ended the step. | `-` |
+| `review_fix.star` | `kept_history` | `step, name, item` | Nothing. The call fails the run when the step rewrote history. | `-` |
+| `review_fix.star` | `stopped_before` | `item, name, head, guard` | The result of the failed check, or None when no check stops the agent. | `preflight` |
+| `review_fix.star` | `is_void` | `check` | True for a gate with no failed step and at least one unknown step. | `-` |
+| `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
+| `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
+| `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", protect = [], design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
+| `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
+| `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |
+<!-- /contract:library -->
