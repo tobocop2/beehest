@@ -464,12 +464,16 @@ func TestReadCancel_ReportsAStoreThatCannotBeRead(t *testing.T) {
 func TestMarkRunCancel_ATokenFileThatCannotBeReadStopsTheMarker(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(ownerPath(dir, testRun), ownersMode))
+	harness := newHarness(t)
+	engine := harness.engine(t)
+	startOpenRun(t, harness, engine, testItem, testProject)
+	require.NoError(t, os.RemoveAll(ownerPath(engine.dir, testRun)))
+	require.NoError(t, os.MkdirAll(ownerPath(engine.dir, testRun), ownersMode))
 
-	_, err := markRunCancel(nil, dir, testRun, ItemInput{Item: testItem, Project: testProject})
+	_, err := markRunCancel(engine.ctx, engine.dir, testRun, ItemInput{Item: testItem, Project: testProject})
 
 	require.ErrorContains(t, err, "read the claim of run "+testRun)
+	assert.False(t, markedOn(t, engine.ctx, testRun), "no mark is set")
 }
 
 func TestSaveOwner_ReportsAStateFolderThatCannotHoldTheOwnersLock(t *testing.T) {
@@ -667,7 +671,7 @@ func TestMarkRunCancel_TheMarkWaitsForAProcessThatHoldsTheOwnersLock(t *testing.
 		done <- err
 	}()
 
-	soon(t, func() bool { return isClosedErr(done) || waitsForOwnersLock(t.Name()) }, "the cancel waits for the owners lock or sets its mark")
+	soon(t, func() bool { return isClosedErr(done) || waitsForOwnersLock(t.Name(), "markRunCancel") }, "the cancel waits for the owners lock or sets its mark")
 	require.False(t, isClosedErr(done), "the cancel set its mark while an earlier give-back held the owners lock")
 
 	require.NoError(t, clearCancel(engine.ctx, testRun), "the earlier give-back clears the mark it compared")
@@ -691,10 +695,10 @@ func isClosedErr(done chan error) bool {
 	}
 }
 
-// waitsForOwnersLock reports whether a goroutine that the function creator started waits in the lock of a file while it sets a cancel mark.
-func waitsForOwnersLock(creator string) bool {
+// waitsForOwnersLock reports whether a goroutine that the function creator started waits in the lock of a file inside the function caller.
+func waitsForOwnersLock(creator, caller string) bool {
 	for _, stack := range strings.Split(string(goroutineStacks()), "\n\n") {
-		if strings.Contains(stack, "/internal/flow."+creator+" in goroutine") && strings.Contains(stack, "markRunCancel") && strings.Contains(stack, "(*Flock).Lock") {
+		if strings.Contains(stack, "/internal/flow."+creator+" in goroutine") && strings.Contains(stack, caller) && strings.Contains(stack, "(*Flock).Lock") {
 			return true
 		}
 	}

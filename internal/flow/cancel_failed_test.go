@@ -235,7 +235,7 @@ func TestCancel_AFailedRunWhoseCancelWasRefusedStaysFailedAcrossAnEngineStartOnT
 	require.NoError(t, engine.Shutdown())
 
 	harness.opts.Version = otherBuild
-	harness.engine(t) // the start sweeps the cancel markers and recovers the runs of its build
+	harness.engine(t) // the start sweeps the cancel marks and recovers the runs of its build
 
 	requireFailedWithItsError(t, other, testRun)
 	require.NoError(t, other.Cancel(testItem), "the second cancel ends the run after the restart")

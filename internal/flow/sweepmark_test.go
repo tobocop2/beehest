@@ -16,6 +16,8 @@ func TestSweepOne_AnUnreadableStoreIsLoggedAndTheMarkStays(t *testing.T) {
 	var logged bytes.Buffer
 
 	harness := newHarness(t)
+	cancelAndStop(t, harness, testItem)
+
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 	require.NoError(t, engine.Shutdown())
@@ -24,6 +26,7 @@ func TestSweepOne_AnUnreadableStoreIsLoggedAndTheMarkStays(t *testing.T) {
 	engine.sweepOne(t.Context(), &attempt{id: testRun, in: ItemInput{Item: testItem, Project: testProject}}, true)
 
 	assert.Contains(t, logged.String(), "cannot read a canceled run")
+	assert.True(t, markedOn(t, harness.client(t, testVersion).flow, testRun), "the mark stays for the next start")
 }
 
 func TestStartOf_IsTheCreationTimeOfTheRunWithThatID(t *testing.T) {

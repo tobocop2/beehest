@@ -350,13 +350,13 @@ func TestRoundPass_TheSweepReadsACancelledPassAsCancelledAndANewerRunOfTheRoundI
 	require.NoError(t, client.CancelRun(pass))
 	pollRunState(t, client, pass, runCancelled)
 
-	state, err := engine.markerState(pass, testRound)
+	state, err := engine.markState(pass, testRound)
 	require.NoError(t, err)
-	assert.Equal(t, markerRun{canceled: true}, state, "the run of the round item started before the pass, so it is no newer run")
+	assert.Equal(t, markRun{canceled: true}, state, "the run of the round item started before the pass, so it is no newer run")
 
 	startUnder(t, h, engine, testRound, runID(testRound, 2))
 
-	state, err = engine.markerState(pass, testRound)
+	state, err = engine.markState(pass, testRound)
 	require.NoError(t, err)
 	assert.True(t, state.superseded, "a run of the round item that started after the pass supersedes it, so the give-back cannot stop the newer run")
 }

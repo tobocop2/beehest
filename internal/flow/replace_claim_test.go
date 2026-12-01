@@ -322,14 +322,17 @@ func TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun(t 
 	t.Parallel()
 
 	h := newHarness(t)
-	engine := h.engineWith(t, func(*Engine) {})
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Clock.Release = time.Minute })
 	startOpenRun(t, h, engine, testItem, testProject)
 	startOpenRun(t, h, engine, "13", testProject)
 
 	require.NoError(t, markCancel(engine.ctx, runID("13", 1), cancelMark{ItemInput: ItemInput{Item: "13", Project: testProject}}))
 	require.NoError(t, markCancel(engine.ctx, runID(testItem, 1), itemMark()))
 
+	start := time.Now()
+
 	require.NoError(t, engine.awaitRelease(t.Context(), testItem, runID(testItem, 1)))
+	assert.Less(t, time.Since(start), 30*time.Second, "a mark on another item and a mark on the run itself do not hold the claim")
 }
 
 func TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel(t *testing.T) {

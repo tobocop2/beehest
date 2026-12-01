@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// gatedLifecycle holds the first two releases until the test lets them go. The first one ends with an error, so the release leaves its cancel marker.
+// gatedLifecycle holds the first two releases until the test lets them go. The first one ends with an error, so the release leaves its cancel mark.
 type gatedLifecycle struct {
 	lifecycle
 

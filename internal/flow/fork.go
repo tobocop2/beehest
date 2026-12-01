@@ -271,8 +271,13 @@ func (c *Client) forkRun(source, id string, start uint, overlay forkOverlay) err
 }
 
 // dropOverlay takes the keys of a fork that failed off the row of the source run and keeps every other attribute. The store merges keys and cannot delete one,
-// so the call writes the attributes of the row again without them.
+// so the call writes the attributes of the row again without them. It holds the owners lock, so a cancel mark that a cancel sets between the read and the write is not lost.
 func (c *Client) dropOverlay(source, id string) error {
+	return underOwners(c.dir, func() error { return c.rewriteWithout(source, id) })
+}
+
+// rewriteWithout is dropOverlay while the owners lock is held.
+func (c *Client) rewriteWithout(source, id string) error {
 	rows, err := c.store().List(dbos.WithFilterWorkflowIDs(source))
 	if err != nil {
 		return fmt.Errorf("read the attributes of run %s: %w", source, err)

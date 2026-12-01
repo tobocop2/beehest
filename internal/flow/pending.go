@@ -193,7 +193,7 @@ func (e *Engine) sweepCancels() {
 // sweepOne gives back the run of one mark, or drops the mark. A mark on a run that is not canceled belongs to a resumed run.
 // At the start the mark goes. While the engine runs, it stays only for a run that is still open, because the cancel may still come.
 func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
-	state, err := e.markerState(a.id, a.in.Item)
+	state, err := e.markState(a.id, a.in.Item)
 
 	switch {
 	case err != nil:
@@ -219,12 +219,12 @@ func attemptOf(id, prefix string) (attempt int, ok bool) {
 	return attempt, err == nil
 }
 
-// markerState reads the runs of the item that a cancel mark names, with the passes of a round item. canceled is true when the store marks that run as canceled.
+// markState reads the runs of the item that a cancel mark names, with the passes of a round item. canceled is true when the store marks that run as canceled.
 // superseded is true when the item has a newer run.
-func (e *Engine) markerState(id, item string) (state markerRun, err error) {
+func (e *Engine) markState(id, item string) (state markRun, err error) {
 	rows, err := e.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefixes(item)...), dbos.WithFilterName(itemName))
 	if err != nil {
-		return markerRun{}, err
+		return markRun{}, err
 	}
 
 	newer := newerThan(id, item, rows)
@@ -278,8 +278,8 @@ func startOf(rows []dbos.WorkflowStatus, id string) time.Time {
 	return time.Time{}
 }
 
-// markerRun is what the store says about the run of a cancel mark.
-type markerRun struct {
+// markRun is what the store says about the run of a cancel mark.
+type markRun struct {
 	// canceled is true when the store marks the run as canceled.
 	canceled bool
 	// open is true when the run has not ended.
