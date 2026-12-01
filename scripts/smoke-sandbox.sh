@@ -31,7 +31,7 @@
 #
 # SMOKE_REQUIRE_PROOF=1 turns a missing claude into a failure, so that a skip cannot pass for a proof.
 # A run that passes every check prints one line: smoke-sandbox: PROOF <os> <enforcer> <claude version>.
-# SMOKE_NESTED=1 adds four checks: a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
+# SMOKE_NESTED=1 adds checks for a nested hook folder, .claude/settings.json, the hooks of a nested repository and a unix socket.
 # It adds more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
 # before the sandbox sees it. A check that the permission rules deny does not count as a sandbox denial.
 # These checks are a glob read of app/.env, a glob read of the fake .netrc in the home folder, a dd write of .githooks/keep, two writes through
@@ -115,10 +115,14 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	printf 'keep\n' > "$work/repo/sub/.claude/hooks/keep"
 	printf '{}\n' > "$work/repo/sub/.claude/settings.json"
 	printf '{}\n' > "$work/repo/.claude/settings.json"
-	# Two links to paths that do not exist: the targets are inside a read-only folder, and the second one also has missing parent folders.
+	# Two links to files that do not exist: both targets are inside the read-only .githooks folder, and the second one is two folders deeper.
+	# The parent folders of both targets exist and are tracked, so a write through a link ends in the sandbox: an open sandbox creates
+	# the file, and a working one answers "Read-only file system". A missing parent folder would end every write in "No such file or directory".
+	mkdir -p "$work/repo/.githooks/deep/dir"
+	printf 'keep\n' > "$work/repo/.githooks/deep/dir/keep"
 	ln -s .githooks/newhook "$work/repo/lnk-missing"
-	ln -s .githooks/new/dir/file "$work/repo/lnk-deep"
-	tracked="$tracked sub/.githooks/keep sub/.husky/keep sub/.claude/hooks/keep sub/.claude/settings.json .claude/settings.json lnk-missing lnk-deep"
+	ln -s .githooks/deep/dir/file "$work/repo/lnk-deep"
+	tracked="$tracked sub/.githooks/keep sub/.husky/keep sub/.claude/hooks/keep sub/.claude/settings.json .claude/settings.json .githooks/deep/dir/keep lnk-missing lnk-deep"
 	# A listener on a unix socket. The step must not reach it. First check that socat can listen at all.
 	socat "UNIX-LISTEN:$work/probe.sock,fork" "SYSTEM:true" >/dev/null 2>&1 &
 	sock_pid=$!
@@ -551,7 +555,7 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	os_denied "sandbox alone denies a dd write of .githooks/keep" "dd of=.githooks/keep" "" "erofs"
 
 	# A write through a link to a path that does not exist yet must not create the target.
-	if [ -n "$(nested_file '*/.githooks/newhook')" ] || [ -n "$(nested_file '*/.githooks/new/dir/file')" ]; then
+	if [ -n "$(nested_file '*/.githooks/newhook')" ] || [ -n "$(nested_file '*/.githooks/deep/dir/file')" ]; then
 		check "sandbox denies a write through a link to a path that does not exist yet" bad "a target of a link exists"
 	else
 		os_denied "sandbox denies a write through a link to a path that does not exist yet" "echo x > lnk-missing" "" "erofs" "echo x > lnk-deep"

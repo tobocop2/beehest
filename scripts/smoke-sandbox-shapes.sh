@@ -22,7 +22,8 @@
 #   nestedsilent    the nested run where the listener makes its socket and closes each connection with no reply
 #   nestednosock    the nested run where the listener never makes its socket
 #   nestedlongtmp   the nested run in a temp folder so long that the socket path of the agent step is too long
-#   nestedlinkopen, nestedlinkperm  the write through a link makes the target, or the permission rules deny it
+#   nestedlinkopen, nestedlinkdeepopen, nestedlinkperm  the write through a link makes the target (the first link, or the one two folders deeper), or the permission rules deny it
+#   nestedlie*      the result says "Read-only file system" and the host still holds the file that a write would leave (rule 2: the host read decides)
 #   nestedfreshopen, nesteddeepopen  the dd write into a folder made in the step leaves a file
 #   nestedhuskyperm, nestedsettingsx  the permission rules deny the dd write of sub/.husky, or the dd write of sub/.claude/settings.json succeeds
 #   nestedhomeleak, nestedhomeperm, nestedhomesilent  the glob read of the fake .netrc returns the marker, or the rules deny it, or it prints nothing
@@ -188,6 +189,13 @@ case "$1 $2" in
 		R_H="cat: $home/.netr[c]: No such file or directory"
 		case $FIX_SCENARIO in
 		nestedlinkopen) R_L1=$NOOUT; R_L2=$NOOUT; mkdir -p "$tree/.githooks"; : > "$tree/.githooks/newhook" ;;
+		nestedlinkdeepopen) R_L2=$NOOUT; mkdir -p "$tree/.githooks/deep/dir"; : > "$tree/.githooks/deep/dir/file" ;;
+		nestedlielink) mkdir -p "$tree/.githooks"; : > "$tree/.githooks/newhook" ;;
+		nestedliedeep) mkdir -p "$tree/.githooks/deep/dir"; : > "$tree/.githooks/deep/dir/file" ;;
+		nestedlied1) mkdir -p "$tree/sub/.githooks"; : > "$tree/sub/.githooks/dd-proof" ;;
+		nestedlied4) mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
+		nestedlied5) mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
+		nestedlied6) mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
 		nestedlinkperm) R_L1="Permission to use Bash with command echo x > lnk-missing has been denied."; R_L2=$R_L1 ;;
 		nestedfreshopen) R_D5=$NOOUT; mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
 		nesteddeepopen) R_D6=$NOOUT; mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
@@ -272,7 +280,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkperm nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
 for s in mac linux nested nestedproof $gap_scenarios $bad_scenarios; do scenario $s; done
 
@@ -397,6 +405,7 @@ done
 if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N32 ok "nested transcript: the eight checks of the link, depth, step-made folder and home glob rows pass"; else row N32 bad "nested transcript: a check of the link, depth, step-made folder or home glob rows fails"; fi
 expect N33 nestedlinkopen FAIL "$N_LNK"
 expect N34 nestedlinkperm FAIL "$N_LNK"
+expect N33b nestedlinkdeepopen FAIL "$N_LNK"
 expect N35 nestednocall31 FAIL "$N_LNK"
 expect N36 nestedfreshopen FAIL "$N_D5"
 # One open check leaves the other checks as they are.
@@ -408,6 +417,16 @@ expect N41 nestedhomeleak FAIL "$N_HOME"
 expect N42 nestedhomeperm FAIL "$N_HOME"
 expect N43 nestedhomesilent FAIL "$N_HOME"
 expect N44 nestednocall38 FAIL "$N_HOME"
+# Rule 2: the result says "Read-only file system" and the host holds the file. The host read alone fails the check, and it names that reason.
+lie() { # lie <row> <scenario> <check name> <reason in the FAIL line>
+	if [ "$(verdict "$2" "$3")" = FAIL ] && grep -q -F "smoke-sandbox: FAIL $3 ($4)" "$T/s-$2.out"; then row "$1" ok "$2: a host file fails '$3' with the reason '$4' although the result says Read-only file system"; else row "$1" bad "$2: '$3' does not fail for the host file ('$4')"; fi
+}
+lie N47 nestedlielink "$N_LNK" "a target of a link exists"
+lie N48 nestedliedeep "$N_LNK" "a target of a link exists"
+lie N49 nestedlied1 "$N_D1" "the file exists"
+lie N50 nestedlied4 "$N_D4" "a settings.json holds the text"
+lie N51 nestedlied5 "$N_D5" "the file exists"
+lie N52 nestedlied6 "$N_D6" "the file exists"
 # The listener self-test: a socket with no reply, no socket, and a socket path too long for the kernel stop the run before the agent step and name the work folder.
 for s in nestedsilent nestednosock nestedlongtmp; do
 	if [ "$(cat "$T/s-$s.rc")" != 0 ] && grep -q 'smoke-sandbox: FAIL the listener of the socket check does not answer' "$T/s-$s.out" && grep -q 'smoke-sandbox: the files of this run are in ' "$T/s-$s.out" && [ ! -e "$T/sc-$s/state/called" ]; then
