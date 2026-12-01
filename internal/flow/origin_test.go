@@ -235,6 +235,10 @@ func TestStart_TheRefusalOfAForeignItemSaysWhichPartIsForeignAndWhatToChange(t *
 			answer: originOf("pull", "NONE"), mode: model.SandboxOn, check: errUndeclared,
 			want: []string{fmt.Sprintf("its pull request #%d comes from another account (NONE)", testPull), "Fix the build host: " + errUndeclared.Error() + ", then run"},
 		},
+		"an item that its tracker keys with no issue number": {
+			answer: originAnswer{origin: model.Origin{Issue: model.Authored{Association: model.AssociationMember, Named: true}}}, mode: model.SandboxOff,
+			want: []string{"item " + testItem + " was not started: the item comes from another account (MEMBER)", `Remove sandbox = "off" from the project`},
+		},
 		"a read that fails": {
 			answer: originOf("issue", "READ_FAILS"), mode: model.SandboxOff,
 			want: []string{"beehest cannot read who wrote it (" + errFake.Error() + ")"},

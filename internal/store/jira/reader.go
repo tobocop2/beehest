@@ -246,6 +246,25 @@ func (s *Store) commentPage(ctx context.Context, id string, start int) (*comment
 	return fetch[commentPage](ctx, s, get("/issue/"+id+"/comment", query))
 }
 
+// Author says how the creator of the issue stands to the account of the token. An issue with no creator has no association, which counts as foreign.
+func (s *Store) Author(ctx context.Context, id string) (model.Association, error) {
+	if err := s.checkKey(id); err != nil {
+		return "", err
+	}
+
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	got, err := fetch[issue](ctx, s, get("/issue/"+id, fieldsOf("creator")))
+	if err != nil {
+		return "", err
+	}
+
+	return association(got.Fields.Creator, caller), nil
+}
+
 // Parent returns the key of the parent of the issue, or an empty text for an issue with no parent. The field parent holds the epic of an issue and the parent of a sub-task alike.
 // An issue that does not exist is a refusal.
 func (s *Store) Parent(ctx context.Context, id string) (string, error) {

@@ -92,6 +92,30 @@ func TestItemRead_AForeignParentHasNoTitleAndNoBodyButKeepsItsIdAndItsOwnParent(
 		"a comment of the owner on a foreign parent passes, the title and body are empty, the ids pass, and foreign says why")
 }
 
+func TestItemRead_AnItemWithNoIssueNumberThatAnotherAccountCreatedIsForeign(t *testing.T) {
+	t.Parallel()
+
+	h, _, reads := authoredRig(t, model.AssociationOwner)
+	reads.authors["p-1"] = model.Authored{Association: model.AssociationMember, Named: true}
+
+	_, err := walkBody(t, h, commentsFlow("parent"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"seen epic note|False title= body= id=p-1 parent= foreign=True"}, h.commands.ran(), "a tracker that names the author of an item with no number is believed")
+}
+
+func TestItemRead_AnItemWithNoIssueNumberThatTheOwnerCreatedIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	h, _, reads := authoredRig(t, model.AssociationOwner)
+	reads.authors["p-1"] = model.Authored{Association: model.AssociationOwner, Named: true}
+
+	_, err := walkBody(t, h, commentsFlow("parent"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"seen epic note|False title=the epic body=epic body id=p-1 parent= foreign=False"}, h.commands.ran())
+}
+
 func TestItemRead_AnOwnParentKeepsItsTitleAndItsBody(t *testing.T) {
 	t.Parallel()
 

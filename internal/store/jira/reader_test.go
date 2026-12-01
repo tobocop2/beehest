@@ -459,3 +459,45 @@ func TestParent_RefusesAKeyThatIsNotOfTheProject(t *testing.T) {
 
 	require.ErrorContains(t, err, "is not an issue of the project PROJ")
 }
+
+func TestAuthor_SaysHowTheCreatorOfTheIssueStandsToTheAccountOfTheToken(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+	fake.Add(finding())
+	fake.Add(jiratest.Issue{Key: "PROJ-2", Summary: "from outside", Creator: "acct-other"})
+	fake.Add(jiratest.Issue{Key: "PROJ-3", Summary: "no creator"})
+
+	for key, want := range map[string]model.Association{item: model.AssociationOwner, "PROJ-2": model.AssociationNone, "PROJ-3": ""} {
+		got, err := built.Author(t.Context(), key)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got, key)
+	}
+}
+
+func TestAuthor_RefusesAKeyOfAnotherProjectAnIssueThatIsNotThereAndAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	_, built := open(t)
+
+	_, err := built.Author(t.Context(), "OTHER-1")
+	require.ErrorContains(t, err, "is not an issue of the project PROJ")
+
+	got, err := built.Author(t.Context(), "PROJ-9")
+	require.ErrorContains(t, err, "answered 404")
+	assert.Empty(t, got, "an issue that cannot be read has no known author")
+}
+
+func TestAuthor_RefusesWhenTheAccountOfTheTokenCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	fake, built := open(t)
+	fake.Add(finding())
+	down(fake)
+
+	got, err := built.Author(t.Context(), item)
+
+	require.ErrorContains(t, err, "answered 500")
+	assert.Empty(t, got)
+}

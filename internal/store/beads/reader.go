@@ -33,6 +33,11 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 	return comments, nil
 }
 
+// Author returns AssociationOwner: beads holds only the text of the owner.
+func (*Store) Author(context.Context, string) (model.Association, error) {
+	return model.AssociationOwner, nil
+}
+
 // Parent returns the parent field of bd show, or an empty text for an item with no parent.
 func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 	row, err := s.shown(ctx, id)

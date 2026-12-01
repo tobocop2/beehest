@@ -24,8 +24,8 @@ type preflighter interface {
 	Preflight(ctx context.Context, project, item string, req preflight.Request, author bool) (preflight.Result, error)
 	ReadPull(ctx context.Context, project, item string, author bool) (model.PullFacts, error)
 	IssueAssignees(ctx context.Context, project, repo string, number int) ([]string, error)
-	// IssueAuthor reads who wrote the issue of the item, when the tracker of the project keeps its items as issues on the forge, whatever the forge of the project.
-	// Any other item has none. A failed read and an unknown author are errors.
+	// IssueAuthor reads who wrote the item, as the tracker of the project says. A tracker that keeps its items as issues on the forge answers with the issue, whatever the forge
+	// of the project. An item of a round has no author. A failed read and an unknown author are errors.
 	IssueAuthor(ctx context.Context, project, item string) (model.Authored, error)
 	// SameItem reports whether two item ids name one item, as the tracker of the project keys its items.
 	SameItem(project, a, b string) (bool, error)
