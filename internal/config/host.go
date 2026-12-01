@@ -142,11 +142,7 @@ func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) 
 
 	entry := registry.Hosts[provider]
 
-	if err = checkBlocks(raw, provider, entry); err != nil {
-		return nil, err
-	}
-
-	if err = checkAdmissionKeys(raw, provider, entry, registry); err != nil {
+	if err = checkProviderKeys(raw, provider, entry, registry); err != nil {
 		return nil, err
 	}
 
@@ -157,6 +153,15 @@ func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) 
 	}
 
 	return &host, nil
+}
+
+// checkProviderKeys refuses the blocks and the keys that the provider does not take.
+func checkProviderKeys(raw rawHost, provider model.HostProvider, entry *Entry, registry Adapters) error {
+	if err := checkBlocks(raw, provider, entry); err != nil {
+		return err
+	}
+
+	return checkAdmissionKeys(raw, provider, entry, registry)
 }
 
 // startHost returns the host with the provider, the remote, the block of the provider and the defaults that depend on the provider.
@@ -221,15 +226,20 @@ func fillKeys(raw rawHost, host *model.HostConfig) error {
 		return err
 	}
 
-	if err := fillCredentials(raw, host); err != nil {
-		return err
-	}
-
-	if err := fillAdmission(raw, host); err != nil {
+	if err := fillOptionalKeys(raw, host); err != nil {
 		return err
 	}
 
 	return fillDurations(raw, host)
+}
+
+// fillOptionalKeys sets the credentials and the admission keys of host.
+func fillOptionalKeys(raw rawHost, host *model.HostConfig) error {
+	if err := fillCredentials(raw, host); err != nil {
+		return err
+	}
+
+	return fillAdmission(raw, host)
 }
 
 // fillCredentials sets host.credentials. A host without the key keeps the empty value.

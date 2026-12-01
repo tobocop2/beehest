@@ -143,7 +143,7 @@ func chooseDry(options []DryOption) dryChoice {
 // The dry fakes return fixed values and never reach a real service. The fakes of the tests keep their own knobs and are a separate set.
 // Every gate passes, unless the fixture scripts it.
 func DryRun(ctx context.Context, modules []step.Module, file, item string, env map[string]string, out io.Writer, options ...DryOption) (err error) {
-	chosen := chooseDry(options)
+	chosen := printDryAdmission(out, chooseDry(options))
 
 	root, err := os.MkdirTemp("", "beehest-dry-run-")
 	if err != nil {
@@ -159,15 +159,20 @@ func DryRun(ctx context.Context, modules []step.Module, file, item string, env m
 		return err
 	}
 
+	runErr := dryWalk(ctx, opts, deps, item, file, chosen.entry, chosen.sandbox)
+	last, printErr := printDrySteps(ctx, opts, out)
+
+	return errors.Join(printErr, dryFailure(out, last, runErr), dryLeftover(out, chosen.script, runErr))
+}
+
+// printDryAdmission prints the admission keys of the host of the project, when it has any, and returns the choice.
+func printDryAdmission(out io.Writer, chosen dryChoice) dryChoice {
 	if chosen.admission != "" {
 		// A failed write has no recovery.
 		_, _ = fmt.Fprintf(out, "host admission keys: %s\n", chosen.admission)
 	}
 
-	runErr := dryWalk(ctx, opts, deps, item, file, chosen.entry, chosen.sandbox)
-	last, printErr := printDrySteps(ctx, opts, out)
-
-	return errors.Join(printErr, dryFailure(out, last, runErr), dryLeftover(out, chosen.script, runErr))
+	return chosen
 }
 
 // dryLeftover reports each result of the fixture that no call used. A run that failed or ended early reports none, because it did not reach the calls that would use them.
