@@ -34,14 +34,24 @@ func TestEnforcer_PassesTheContractSuite(t *testing.T) {
 	contract.Run(t, landlock.New())
 }
 
-// helperExit starts the test binary as the helper with a plan text and returns its exit code and what it printed.
+// helperExit starts the test binary as the helper with a plan text on its descriptor 3 and returns its exit code and what it printed.
 func helperExit(t *testing.T, plan string) (int, string) {
 	t.Helper()
 
 	self, err := os.Executable()
 	require.NoError(t, err)
 
-	out, err := exec.CommandContext(t.Context(), self, "--beehest-landlock-helper", plan).CombinedOutput() //nolint:gosec // the program is the test binary
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+
+	_, err = write.WriteString(plan)
+	require.NoError(t, err)
+	require.NoError(t, write.Close())
+
+	child := exec.CommandContext(t.Context(), self, "--beehest-landlock-helper") //nolint:gosec // the program is the test binary
+	child.ExtraFiles = []*os.File{read}
+	out, err := child.CombinedOutput()
+	require.NoError(t, read.Close())
 
 	var exited *exec.ExitError
 	require.ErrorAs(t, err, &exited)
