@@ -66,6 +66,24 @@ func TestTrackersWithParents_ListsTheSortedNamesOfTheTrackersThatHaveParents(t *
 	assert.IsIncreasing(t, names)
 }
 
+func TestTrackersWithReaders_ListsTheSortedNamesOfTheTrackersThatCanRead(t *testing.T) {
+	t.Parallel()
+
+	registered := cardRegistry()
+	registered.Trackers["aaa"] = &config.Entry{}
+	registered.Trackers["blind"] = &config.Entry{NoReader: true}
+	registered.Trackers["nil"] = nil
+
+	names := registered.TrackersWithReaders()
+
+	assert.NotContains(t, names, "blind")
+	assert.NotContains(t, names, "nil")
+	assert.Equal(t, "aaa", names[0])
+	assert.Contains(t, names, "cards")
+	assert.Contains(t, names, "local")
+	assert.IsIncreasing(t, names)
+}
+
 func TestTrackerHasNoParents_IsTrueOnlyForAnEntryThatSaysSo(t *testing.T) {
 	t.Parallel()
 

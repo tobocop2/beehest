@@ -95,7 +95,7 @@ func TestTrelloTracker_RefusesAProjectWithABlockOfAnotherTracker(t *testing.T) {
 	assert.Equal(t, trello.Tracker, cfg.Projects["p"].Tracker)
 }
 
-func TestAdapters_NoParentsMatchesTheParentReaderOfEveryTracker(t *testing.T) {
+func TestAdapters_NoParentsAndNoReaderMatchTheReadersOfEveryTracker(t *testing.T) {
 	t.Parallel()
 
 	env := trelloHome(t)
@@ -120,5 +120,8 @@ func TestAdapters_NoParentsMatchesTheParentReaderOfEveryTracker(t *testing.T) {
 
 		_, hasParents := built.(store.ParentReader)
 		assert.Equal(t, !hasParents, registered.TrackerHasNoParents(name), "the NoParents flag of %s must say whether the tracker lacks a parent read", name)
+
+		_, hasReader := built.(store.Reader)
+		assert.Equal(t, !hasReader, registered.Trackers[name].NoReader, "the NoReader flag of %s must say whether the tracker lacks a reader", name)
 	}
 }

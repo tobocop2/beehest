@@ -17,9 +17,12 @@ import (
 // ofKeyword is the keyword of item_read that names the item to read: the item of the run or its parent.
 const ofKeyword = "of"
 
-var errNoReader = &absentError{
-	message: "this tracker cannot read the comments or the parent of an item. Use a tracker that has a reader (the local store, beads or GitHub Issues), or remove the item_read call",
-	step:    "read the comments and the parent of an item",
+// errNoReader is the refusal of an item_read call on a build with no reader. It offers the trackers that the build says can read.
+func errNoReader(trackers []string) error {
+	return &absentError{
+		message: fmt.Sprintf("this tracker cannot read the comments or the parent of an item. Use the %s tracker, or remove the item_read call", workflow.QuotedNames(trackers)),
+		step:    "read the comments and the parent of an item",
+	}
 }
 
 // itemRead reads the fields, the comments and the parent of the item of the run, or of its parent when of = "parent".
@@ -38,7 +41,7 @@ func (s *script) itemRead(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	}
 
 	if s.e.deps.Reader == nil {
-		return nil, errNoReader
+		return nil, errNoReader(s.e.deps.ReaderTrackers)
 	}
 
 	return s.durable("item_read", label, func(ctx context.Context, _ string) (stepResult, error) {

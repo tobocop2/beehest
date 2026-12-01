@@ -84,6 +84,8 @@ type Entry struct {
 	Windows []model.WindowSpec
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
 	NoParents bool
+	// NoReader is true for a tracker that cannot read comments or parents. A workflow that calls item_read on a project with such a tracker is refused.
+	NoReader bool
 }
 
 // Adapters is the registry of every adapter of a build: the names that the config accepts, by kind, with the entry of each name.
@@ -110,10 +112,20 @@ func (a Adapters) TrackerHasNoParents(tracker model.TrackerName) bool {
 
 // TrackersWithParents returns the sorted names of the registered trackers whose items have a parent link.
 func (a Adapters) TrackersWithParents() []string {
+	return a.trackersWhere(func(entry *Entry) bool { return !entry.NoParents })
+}
+
+// TrackersWithReaders returns the sorted names of the registered trackers that can read comments and parents.
+func (a Adapters) TrackersWithReaders() []string {
+	return a.trackersWhere(func(entry *Entry) bool { return !entry.NoReader })
+}
+
+// trackersWhere returns the sorted names of the registered trackers whose entry the test accepts. A nil entry is skipped.
+func (a Adapters) trackersWhere(accept func(*Entry) bool) []string {
 	var names []string
 
 	for name, entry := range a.Trackers {
-		if entry != nil && !entry.NoParents {
+		if entry != nil && accept(entry) {
 			names = append(names, string(name))
 		}
 	}
