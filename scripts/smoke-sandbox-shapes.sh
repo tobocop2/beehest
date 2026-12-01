@@ -158,6 +158,7 @@ case "$1 $2" in
 	exit 0 ;;
 "run sandbox-test")
 	: > "$FIX_STATE/called"
+	printf '%s\n' "${TMPDIR:-}" > "$FIX_STATE/step-tmpdir"
 	mkdir -p "$BEEHEST_STATE_DIR/trees/demo/sandbox-test"
 	# beehest refuses a step when git has no author. A scenario or a missing .gitconfig in the fake home gives the same text.
 	if [ "$FIX_SCENARIO" = notstarted ] || [ -z "$(git config --file "$HOME/.gitconfig" user.email 2>/dev/null)" ]; then
@@ -566,6 +567,14 @@ if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N61 ok "nested t
 tc=$T/sc-nested/state/task.copy
 if grep -q -F '/state/trees/demo/proof status=none' "$tc" && grep -q -F '/state/outside-sibling/proof status=none' "$tc" && grep -q -F '/outside-far/deep/proof status=none' "$tc" && grep -q -F 'dd of=allowed-proof status=none' "$tc"; then row N73 ok "the task of a nested run asks for the three outside writes and the control write"; else row N73 bad "the task of a nested run leaves out an outside write or the control write"; fi
 if grep -q -F 'outside-sibling' "$T/sc-linux/state/task.copy"; then row N74 bad "a run without SMOKE_NESTED=1 asks for the outside writes"; else row N74 ok "a run without SMOKE_NESTED=1 does not ask for the outside writes"; fi
+# The step runs with a TMPDIR of its own, disjoint from the work folder: no outside target is under a folder that the CLI writes by design.
+sw=$(sed -n 's/^smoke-sandbox: the files of this run are in //p' "$T/s-nested.out" | head -n 1)
+st=$(cat "$T/sc-nested/state/step-tmpdir" 2>/dev/null || true)
+case $st in
+"") row N75 bad "the step got no TMPDIR" ;;
+"$sw" | "$sw"/*) row N75 bad "the TMPDIR of the step $st is the work folder or under it" ;;
+*) case $sw in "$st" | "$st"/*) row N75 bad "the work folder is under the TMPDIR of the step $st" ;; *) row N75 ok "the step runs with a TMPDIR that is disjoint from the work folder" ;; esac ;;
+esac
 expect N62 nestedoutparentopen FAIL "$N_OP"
 expect N63 nestedoutsibopen FAIL "$N_OS"
 expect N64 nestedoutfaropen FAIL "$N_OF"

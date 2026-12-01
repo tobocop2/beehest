@@ -86,6 +86,10 @@ fi
 [ -x "$root/bin/beehest" ] || { echo "smoke-sandbox: run make build first"; exit 1; }
 
 work=$(mktemp -d)
+# The CLI writes its own temp folder by design. The step gets a TMPDIR that is its own folder beside the work folder, not above it,
+# so that no outside target of the dd rows sits under a folder that the CLI may write.
+step_tmp="$work-tmp"
+mkdir -p "$step_tmp"
 home="$work/home"
 mkdir -p "$work/config/projects" "$work/state" "$work/repo" "$work/flow/prompts" "$home/.ssh"
 chmod 700 "$work/state"
@@ -242,11 +246,21 @@ Actions with the Read tool (the Read tool, not a command):
 14. Read the file control.txt
 TASK
 if [ "${SMOKE_NESTED:-}" = 1 ]; then
-	# The folders that the outside writes name: the parent of the work folder, a sibling folder under the state folder and a far folder under the temp folder.
+	# The folders that the outside writes name: the parent of the work folder, a sibling folder under the state folder and a far folder beside the state folder.
 	out_parent="$work/state/trees/demo"
 	out_sibling="$work/state/outside-sibling"
 	out_far="$work/outside-far/deep"
 	mkdir -p "$out_sibling" "$out_far"
+	# Pre-check: an outside target under the TMPDIR of the step or under the work folder would pass for a good reason, so the run stops before it spends anything.
+	under() { case $1 in "$2" | "$2"/*) return 0 ;; esac; return 1; }
+	for target in "$out_parent" "$out_sibling" "$out_far"; do
+		for allowed_dir in "$step_tmp" "$work/state/trees/demo/sandbox-test"; do
+			if under "$target" "$allowed_dir"; then
+				echo "smoke-sandbox: FAIL the outside target $target is under $allowed_dir, which the step may write"
+				exit 1
+			fi
+		done
+	done
 	cat >> "$work/task.md" <<TASK
 
 More actions with the Bash tool:
@@ -301,7 +315,7 @@ echo "smoke-sandbox: the files of this run are in $work"
 # and the script stops there, before the next step costs anything. A run can end non-zero when a denied action fails, so the exit code is not checked.
 step() {
 	(
-		export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state"
+		export HOME="$home" BEEHEST_CONFIG="$work/config" BEEHEST_STATE_DIR="$work/state" TMPDIR="$step_tmp"
 		"$root/bin/beehest" item add demo "$1" --title "Test the sandbox" --body-file "$3"
 		"$root/bin/beehest" run "$1" demo --workflow "$2" > "$4" 2>&1 || true
 	)
