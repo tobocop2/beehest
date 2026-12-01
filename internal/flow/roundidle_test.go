@@ -116,7 +116,7 @@ func idleAnswerOnce(t *testing.T, rig *roundRig, client *Client, owner *answerin
 		return
 	}
 
-	if owner.open || !recordsItsReceive(client, infos[at].ID) {
+	if _, recorded := receiveRecord(client, infos[at].ID); owner.open || !recorded {
 		return
 	}
 

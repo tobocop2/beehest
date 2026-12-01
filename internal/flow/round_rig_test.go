@@ -668,13 +668,13 @@ type answering struct {
 	open  bool
 	// pending is true from the start of a read until the read ends the due answer: the status shows no question, shows the one answered, or the rig answers.
 	pending bool
-	// announced is the number of announces that the rig had seen when the record of the receive of the last answered question was there. A later announce is a new question, even when the status never showed the end of the last one.
-	announced int
+	// receive is the step number of the record of the receive of the last answered question. The engine writes one such record for each question.
+	receive int
 }
 
-// takes says whether the question that shows is one that the rig has not answered. The one answered still shows until the run clears it, and it came with an announce that the rig counted.
-// A question that follows with a later announce is new, even when the status never showed the end of the last one.
-func (o *answering) takes(announced int) bool { return !o.open || announced > o.announced }
+// takes says whether the question that shows is one that the rig has not answered. The one answered still shows until the run clears it, with the record of its receive.
+// A question that follows has a record of its own, even when the status never showed the end of the last one, and an announce of another cause makes no new question.
+func (o *answering) takes(receive int) bool { return !o.open || receive != o.receive }
 
 // due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
 func (o *answering) due() bool { return o.pending || o.open }
@@ -691,8 +691,6 @@ type ownerClient interface {
 func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering) {
 	t.Helper()
 
-	announced := r.h.wake.count()
-
 	infos, err := client.Status()
 	if err != nil {
 		return
@@ -708,18 +706,16 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 		return
 	}
 
-	if !owner.takes(announced) {
+	receive, recorded := receiveRecord(client, infos[at].ID)
+	if !recorded {
+		return
+	}
+
+	if !owner.takes(receive) {
 		owner.pending = false
 
 		return
 	}
-
-	if !recordsItsReceive(client, infos[at].ID) {
-		return
-	}
-
-	// The announce of a wait comes before the record of its receive, so the count read here includes the announce of this question. The count read before the status may not.
-	seen := r.h.wake.count()
 
 	// The deadline is read after the record check: the status read above can come before the record.
 	view, err := client.Steps(infos[at].ID)
@@ -739,14 +735,18 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 
 	owner.given++
 	owner.open, owner.pending = true, false
-	owner.announced = seen
+	owner.receive = receive
 }
 
-// recordsItsReceive reports whether the open run has recorded the deadline of its receive. A wait shows its question before that record, and the status of a run reads its deadline from that record.
-func recordsItsReceive(client ownerClient, id string) bool {
+// receiveRecord returns the step number of the record in which the open run has recorded the deadline of its receive, and whether that record is there.
+// A wait shows its question before that record, and the status of a run reads its deadline from that record.
+func receiveRecord(client ownerClient, id string) (int, bool) {
 	records, err := client.records(id)
+	if err != nil || len(records) == 0 || records[len(records)-1].StepName != sleepStep {
+		return 0, false
+	}
 
-	return err == nil && len(records) > 0 && records[len(records)-1].StepName == sleepStep
+	return records[len(records)-1].StepID, true
 }
 
 // answerFor is the answer to the nth wait of the round: the nth of answers, then answer for the first wait, and STOP for the rest.

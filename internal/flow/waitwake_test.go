@@ -177,18 +177,19 @@ func TestFakeCommands_TheNotifyOfTheRigFiresTheWakeAndIsNotRecorded(t *testing.T
 	assert.Equal(t, 1, wake.count(), "a command that is not the notify of the rig fires nothing")
 }
 
-func TestAnswering_ANewAnnounceMarksANewQuestionWhileTheAnsweredOneStillShows(t *testing.T) {
+func TestAnswering_ANewReceiveRecordMarksANewQuestionWhileTheAnsweredOneStillShows(t *testing.T) {
 	t.Parallel()
 
-	answered := &answering{open: true, announced: 3}
+	answered := &answering{open: true, receive: 3}
 
-	assert.False(t, answered.takes(3), "the question that the rig answered shows again with the same announce count")
-	assert.True(t, answered.takes(4), "a later announce is a new question")
+	assert.False(t, answered.takes(3), "the question that the rig answered shows again with the same record of its receive")
+	assert.True(t, answered.takes(4), "a record of a later receive is a new question")
 }
 
-// shownQuestion is an owner client whose status shows one question, and that counts the replies.
+// shownQuestion is an owner client whose status shows one question, and that counts the replies. receive is the step number of the record of the receive.
 type shownQuestion struct {
 	replies []Reply
+	receive int
 }
 
 func (c *shownQuestion) Status() ([]RunInfo, error) {
@@ -204,39 +205,42 @@ func (c *shownQuestion) Reply(_ string, reply Reply) error {
 }
 
 func (c *shownQuestion) records(string) ([]dbos.StepInfo, error) {
-	return []dbos.StepInfo{{StepName: sleepStep}}, nil
+	return []dbos.StepInfo{{StepName: sleepStep, StepID: c.receive}}, nil
 }
 
-func TestAnswerOnce_ALaterAnnounceMakesTheQuestionThatStillShowsANewOne(t *testing.T) {
+func TestAnswerOnce_ARecordOfALaterReceiveMakesTheQuestionThatStillShowsANewOne(t *testing.T) {
 	t.Parallel()
 
 	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
-	client := &shownQuestion{}
+	client := &shownQuestion{receive: 4}
 	owner := &answering{}
 
-	rig.h.wake.fire()
 	rig.answerOnce(t, client, owner)
 	require.Equal(t, 1, owner.given, "the first read answers the question")
 
-	rig.h.wake.fire()
+	client.receive = 7
 	rig.answerOnce(t, client, owner)
 
-	assert.Equal(t, 2, owner.given, "a later announce makes the same text a new question")
+	assert.Equal(t, 2, owner.given, "the record of a later receive makes the same text a new question")
 	assert.Len(t, client.replies, 2)
 }
 
-func TestAnswerOnce_TheQuestionThatStillShowsIsNotAnsweredAgainWithoutAnAnnounce(t *testing.T) {
+func TestAnswerOnce_AStrayAnnounceAfterTheAnswerAndBeforeTheClearGivesNoSecondAnswer(t *testing.T) {
 	t.Parallel()
 
 	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
-	client := &shownQuestion{}
+	client := &shownQuestion{receive: 4}
 	owner := &answering{}
 
+	rig.answerOnce(t, client, owner)
+	require.Equal(t, 1, owner.given, "the first read answers the question")
+
+	// A merge wait, a notice of a failed draft or the announce of another run fires the wake while the question still shows.
+	rig.h.wake.fire()
 	rig.h.wake.fire()
 	rig.answerOnce(t, client, owner)
-	rig.answerOnce(t, client, owner)
 
-	assert.Equal(t, 1, owner.given, "no announce came, so the answered question is not a new one")
+	assert.Equal(t, 1, owner.given, "the question has the same record of its receive, so the announces make it no new question")
 	assert.Len(t, client.replies, 1)
 }
 
@@ -303,31 +307,4 @@ func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t
 	}})
 
 	assert.True(t, <-answered, "the owner answers a question that showed after the announce, with no announce again")
-}
-
-// recordWithAnnounce is an owner client that shows one question and fires the announce of its wait when the record of the receive is read, as the engine does before it records the receive.
-type recordWithAnnounce struct {
-	shownQuestion
-	wake *wakeups
-}
-
-func (c *recordWithAnnounce) records(id string) ([]dbos.StepInfo, error) {
-	c.wake.fire()
-
-	return c.shownQuestion.records(id)
-}
-
-func TestAnswerOnce_AnAnnounceBetweenTheCountAndTheRecordBelongsToTheQuestionThatIsAnswered(t *testing.T) {
-	t.Parallel()
-
-	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
-	client := &recordWithAnnounce{wake: rig.h.wake}
-	owner := &answering{}
-
-	rig.answerOnce(t, client, owner)
-	require.Equal(t, 1, owner.given)
-
-	rig.answerOnce(t, client, owner)
-
-	assert.Equal(t, 1, owner.given, "the announce that came while the rig answered is the one of the question that it answered, not a new question")
 }
