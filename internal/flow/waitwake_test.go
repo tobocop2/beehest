@@ -276,35 +276,58 @@ func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t
 	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
 	client := &lateQuestion{reads: make(chan struct{}, 64), answered: make(chan struct{})}
 	owner := &answering{}
-	done := make(chan struct{})
+	finished := make(chan struct{})
+	answered := make(chan bool, 1)
 
-	var ended sync.WaitGroup
-
-	ended.Add(1)
-
+	// The steps of the owner run beside the wait, and they use no assertion: the wait of the test goroutine ends when they finish.
 	go func() {
-		defer ended.Done()
+		defer close(finished)
 
-		waitOn(t, waiting[struct{}]{what: "the end of the test", ch: done, wake: rig.h.wake, settling: owner.due, read: func() (struct{}, bool, error) {
-			rig.answerOnce(t, client, owner)
+		<-client.reads // the read at the start of the wait finds no question
+		rig.h.wake.fire()
+		<-client.reads // the read after the announce finds none either
+		client.shown.Store(true)
 
-			return struct{}{}, false, nil
-		}})
+		select {
+		case <-client.answered:
+			answered <- true
+		case <-time.After(5 * time.Second):
+			answered <- false
+		}
 	}()
 
-	defer func() {
-		close(done)
-		ended.Wait()
-	}()
+	waitOn(t, waiting[struct{}]{what: "the end of the owner steps", ch: finished, wake: rig.h.wake, settling: owner.due, read: func() (struct{}, bool, error) {
+		rig.answerOnce(t, client, owner)
 
-	<-client.reads // the read at the start of the wait finds no question
-	rig.h.wake.fire()
-	<-client.reads // the read after the announce finds none either
-	client.shown.Store(true)
+		return struct{}{}, false, nil
+	}})
 
-	select {
-	case <-client.answered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the owner did not answer a question that showed after the announce, and no announce came again")
-	}
+	assert.True(t, <-answered, "the owner answers a question that showed after the announce, with no announce again")
+}
+
+// recordWithAnnounce is an owner client that shows one question and fires the announce of its wait when the record of the receive is read, as the engine does before it records the receive.
+type recordWithAnnounce struct {
+	shownQuestion
+	wake *wakeups
+}
+
+func (c *recordWithAnnounce) records(id string) ([]dbos.StepInfo, error) {
+	c.wake.fire()
+
+	return c.shownQuestion.records(id)
+}
+
+func TestAnswerOnce_AnAnnounceBetweenTheCountAndTheRecordBelongsToTheQuestionThatIsAnswered(t *testing.T) {
+	t.Parallel()
+
+	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: newWakeups()}}}
+	client := &recordWithAnnounce{wake: rig.h.wake}
+	owner := &answering{}
+
+	rig.answerOnce(t, client, owner)
+	require.Equal(t, 1, owner.given)
+
+	rig.answerOnce(t, client, owner)
+
+	assert.Equal(t, 1, owner.given, "the announce that came while the rig answered is the one of the question that it answered, not a new question")
 }

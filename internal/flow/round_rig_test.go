@@ -668,13 +668,13 @@ type answering struct {
 	open  bool
 	// pending is true from the start of a read until the read ends the due answer: the status shows no question, shows the one answered, or the rig answers.
 	pending bool
-	// announced is the number of announces that the rig had seen when it answered last. A later announce is a new question, even when the status never showed the end of the last one.
+	// announced is the number of announces that the rig had seen when the record of the receive of the last answered question was there. A later announce is a new question, even when the status never showed the end of the last one.
 	announced int
 }
 
 // takes says whether the question that shows is one that the rig has not answered. The one answered still shows until the run clears it, and it came with an announce that the rig counted.
 // A question that follows with a later announce is new, even when the status never showed the end of the last one.
-func (o *answering) takes(announced int) bool { return !o.open || announced != o.announced }
+func (o *answering) takes(announced int) bool { return !o.open || announced > o.announced }
 
 // due says whether the rig must read the status on the guard: an answer waits for the record of the receive, or the answered question still shows.
 func (o *answering) due() bool { return o.pending || o.open }
@@ -718,6 +718,9 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 		return
 	}
 
+	// The announce of a wait comes before the record of its receive, so the count read here includes the announce of this question. The count read before the status may not.
+	seen := r.h.wake.count()
+
 	// The deadline is read after the record check: the status read above can come before the record.
 	view, err := client.Steps(infos[at].ID)
 	if err != nil {
@@ -736,7 +739,7 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 
 	owner.given++
 	owner.open, owner.pending = true, false
-	owner.announced = announced
+	owner.announced = seen
 }
 
 // recordsItsReceive reports whether the open run has recorded the deadline of its receive. A wait shows its question before that record, and the status of a run reads its deadline from that record.
