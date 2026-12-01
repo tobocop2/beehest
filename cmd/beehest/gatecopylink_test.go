@@ -34,7 +34,7 @@ func TestGateSandbox_AGateForgetsTheStaleRecordOfACopyFolderThatIsReachedThrough
 	require.Len(t, worktreesOf(t, repo), 2, "the record of the killed gate exists before the next gate")
 
 	// The second gate after the killed one.
-	out, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), repo).Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code, out)
 
 	assert.Equal(t, []string{repo}, worktreesOf(t, repo), "the record of the killed gate is forgotten through the link")

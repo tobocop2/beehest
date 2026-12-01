@@ -33,13 +33,13 @@ func TestGateSandbox_ARunWaitsWhileTheLockOfTheCloneIsHeldAndThenTouchesTheClone
 
 	repo := repoWithCommit(t)
 	fake := &fakeEnforcer{}
-	sb := sandboxFor(t, fake, nil).cloneOf(repo)
+	sb := cloneOf(sandboxFor(t, fake, nil), repo)
 
 	held, release := make(chan struct{}), make(chan struct{})
 	holder := make(chan error, 1)
 
 	go func() {
-		holder <- sb.clones.Hold(context.WithoutCancel(t.Context()), "p", func(string) error {
+		holder <- sb.Clones.Hold(context.WithoutCancel(t.Context()), "p", func(string) error {
 			close(held)
 			<-release
 
@@ -52,7 +52,7 @@ func TestGateSandbox_ARunWaitsWhileTheLockOfTheCloneIsHeldAndThenTouchesTheClone
 	finished := make(chan int, 1)
 
 	go func() {
-		_, code := sb.run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+		_, code := sb.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 		finished <- code
 	}()
 
@@ -100,7 +100,7 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	bounded, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 
-	err := gates.sandbox.clones.Of("p")(bounded, func() error { return nil })
+	err := gates.sandbox.Clones.Of("p")(bounded, func() error { return nil })
 
 	close(done)
 	require.NoError(t, <-finished)

@@ -48,9 +48,9 @@ func TestDepsOn_TheGateOfTheEngineReclaimsAFolderOfAKilledEngineWithThePidOfTheP
 	require.True(t, ok, "the engine builds a project gate")
 
 	box := gates.sandbox
-	box.enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }
+	box.Enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }
 
-	_, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.NoDirExists(t, old, "the set of the engine did not make the folder, so it is a leftover")

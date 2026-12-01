@@ -16,10 +16,11 @@ import (
 	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // commandsOver gives the engine the commands of p over the gate sandbox box.
-func commandsOver(p program.Programs, box gateSandbox) engineCommands {
+func commandsOver(p program.Programs, box gaterun.Sandbox) engineCommands {
 	p.Sandbox = sandboxOf(box)
 
 	return engineCommands{run: p}

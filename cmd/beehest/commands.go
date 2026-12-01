@@ -7,6 +7,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // engineCommands gives the engine the commands contract over the programs. It translates each request and each output at the engine boundary.
@@ -64,18 +65,18 @@ func outputOf(out program.Output) flow.CommandOutput {
 }
 
 // sandboxOf gives the programs the runs of the gate sandbox.
-func sandboxOf(box gateSandbox) program.Sandbox {
+func sandboxOf(box gaterun.Sandbox) program.Sandbox {
 	return program.Sandbox{
-		Applies: box.applies,
+		Applies: box.Applies,
 		Asked: func(project string, asked *model.Sandbox) program.Box {
-			boxed := box.asked(project, asked)
+			boxed := box.Asked(project, asked)
 
-			return program.Box{Run: boxed.run, RunOwn: boxed.runOwn}
+			return program.Box{Run: boxed.Run, RunOwn: boxed.RunOwn}
 		},
 	}
 }
 
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
-func wiringOf(cfg config.Config, trees worktrees, box gateSandbox, table adapters) program.Wiring {
+func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
 	return program.Wiring{Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Host: table.host}
 }

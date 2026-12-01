@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // repoWithCommit makes a git repository with one commit and returns its folder.
@@ -56,7 +57,7 @@ func TestGateSandbox_AGitWorkTreeRunsInADisposableWorktreeAndTheRealFolderIsOuts
 	dir := repoWithCommit(t)
 	fake := &fakeEnforcer{}
 
-	_, code := sandboxFor(t, fake, nil).cloneOf(dir).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	_, code := cloneOf(sandboxFor(t, fake, nil), dir).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 	require.Zero(t, code)
 
 	assert.NotEqual(t, dir, fake.dir, "the command works in a copy")
@@ -79,7 +80,7 @@ func TestGateSandbox_ALinkedWorkTreeKeepsItsSharedGitFolderReadOnlyInThePlan(t *
 
 	fake := &fakeEnforcer{}
 
-	_, code := sandboxFor(t, fake, nil).cloneOf(main).run(t.Context(), "p", linked, []string{"true"}, nil, 0)
+	_, code := cloneOf(sandboxFor(t, fake, nil), main).Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
 	require.Zero(t, code)
 
 	shared := filepath.Join(evaluated(t, main), ".git")
@@ -105,20 +106,20 @@ func TestGateSandbox_AGateAllowWritePathInTheRealHooksFoldersIsRefused(t *testin
 	linked := filepath.Join(t.TempDir(), "item")
 	runGit(t, main, "worktree", "add", "-q", "--detach", linked, "HEAD")
 
-	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(main)
-	found := box.projects["p"]
+	box := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), main)
+	found := box.Projects["p"]
 	found.GateAllowWrite = []string{filepath.Join(main, ".git", "hooks")}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code := box.run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code := box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "which reaches .git", "the hooks of the shared git folder")
 
 	// A hooks folder that the clone config names is a setting outside the allow list, so the gate does not run at all.
 	runGit(t, main, "config", "core.hooksPath", t.TempDir())
 
-	out, code = box.run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code = box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "holds core.hookspath, which beehest does not allow", "the folder core.hooksPath names")
 }
 
@@ -128,9 +129,9 @@ func TestGateSandbox_AWorkTreeWithNoCommitRunsNoCommand(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q", "-b", "main")
 
-	out, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(dir).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), dir).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "make the worktree for the gate")
 }
 
@@ -146,9 +147,9 @@ func TestGateSandbox_AGitThatCannotNameTheRecordOfTheWorktreeRunsNoCommand(t *te
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o700))
 
-	out, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(dir).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), dir).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "find the git record of the worktree for the gate")
 
 	log, err := os.ReadFile(calls) //nolint:gosec // a test file

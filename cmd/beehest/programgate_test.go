@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 func TestProjectGate_TheGateCommandOfAPlainFolderRunsWithTheFolderReadOnly(t *testing.T) {
@@ -35,7 +36,7 @@ func TestGateSandbox_AGateInAPlainFolderMayReadItAndNeverWritesIt(t *testing.T) 
 	fake := &fakeEnforcer{}
 	dir := t.TempDir()
 
-	_, code := sandboxFor(t, fake, nil).run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	_, code := sandboxFor(t, fake, nil).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Contains(t, fake.plan.Read, dir)
@@ -48,13 +49,13 @@ func TestGateSandbox_AGateInAPlainFolderRefusesAWritePathThatHoldsTheFolder(t *t
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	project := box.projects["p"]
+	project := box.Projects["p"]
 	project.GateAllowWrite = []string{"."}
-	box.projects["p"] = project
+	box.Projects["p"] = project
 
-	out, code := box.run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Nil(t, fake.argv, "the gate ran no code")
 }

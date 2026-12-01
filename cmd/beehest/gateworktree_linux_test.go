@@ -27,10 +27,10 @@ func TestGateSandbox_TheLandlockEnforcerLetsAGateMakeAnyNewEntryAndNeverReachesT
 	hooksTarget := t.TempDir()
 	runGit(t, dir, "config", "--file", global, "core.hooksPath", hooksTarget)
 
-	box := sandboxFor(t, landlock.New(), nil).cloneOf(dir)
+	box := cloneOf(sandboxFor(t, landlock.New(), nil), dir)
 	env := []string{"PATH=/usr/bin:/bin"}
 
-	out, code := box.run(t.Context(), "p", dir, []string{"sh", "-c", "echo x > coverage.out && mkdir bin node_modules && echo y > bin/tool && rm -r bin node_modules coverage.out"}, env, 0)
+	out, code := box.Run(t.Context(), "p", dir, []string{"sh", "-c", "echo x > coverage.out && mkdir bin node_modules && echo y > bin/tool && rm -r bin node_modules coverage.out"}, env, 0)
 	require.Zero(t, code, out)
 
 	for name, hook := range map[string]string{
@@ -41,7 +41,7 @@ func TestGateSandbox_TheLandlockEnforcerLetsAGateMakeAnyNewEntryAndNeverReachesT
 	} {
 		require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o700))
 
-		out, code = box.run(t.Context(), "p", dir, []string{"sh", "-c", "echo 'touch /tmp/planted' > " + hook}, env, 0)
+		out, code = box.Run(t.Context(), "p", dir, []string{"sh", "-c", "echo 'touch /tmp/planted' > " + hook}, env, 0)
 		assert.NotZero(t, code, "%s: %s", name, out)
 		assert.NoFileExists(t, hook, name)
 	}
