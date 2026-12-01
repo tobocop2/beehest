@@ -23,11 +23,11 @@ func TestCluster_ListsTheJobsOfANameAndMarksTheCanceledOnes(t *testing.T) {
 	assert.Equal(t, "42|RUNNING\n", call(c, "sacct", "-X", "-n", "-P", "-S", "now-7days", "--name=gate-a", "-o", "JobID,State").Stdout)
 
 	c.Jobs["42"].Canceled = true
-	assert.Contains(t, call(c, "sacct", "--name=gate-a").Stdout, "42|CANCELLED") //nolint:misspell // Slurm's spelling
+	assert.Contains(t, call(c, "sacct", "--name=gate-a", "-o", "JobID,State").Stdout, "42|CANCELLED") //nolint:misspell // Slurm's spelling
 
 	c.Jobs["42"].Vanished = true
-	assert.Equal(t, "\n", call(c, "sacct", "--name=gate-a").Stdout)
+	assert.Equal(t, "\n", call(c, "sacct", "--name=gate-a", "-o", "JobID,State").Stdout)
 
 	c.BadLookup = "squeue"
-	assert.Equal(t, 1, call(c, "squeue", "--name=gate-a").ExitCode)
+	assert.Equal(t, 1, call(c, "squeue", "--name=gate-a", "-o", "%i|%T").ExitCode)
 }
