@@ -78,6 +78,9 @@ type Entry struct {
 	Idle bool
 	// StartsWithOwnerCredentials is true for a host provider whose own start tool can forward the agent of the owner or copy the cloud credentials of the owner to the machine. Such a provider refuses credentials = "none".
 	StartsWithOwnerCredentials bool
+	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
+	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
+	Admission bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.

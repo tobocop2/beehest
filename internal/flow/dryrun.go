@@ -88,6 +88,8 @@ type dryChoice struct {
 	spawnDepth int
 	// sandbox is the sandbox mode that the run stores: off unless WithSandbox gives the mode of a project.
 	sandbox model.SandboxMode
+	// admission is the text of the admission keys of the host of the project. It is empty for a host with no key.
+	admission string
 }
 
 // DryOption is a choice for a dry run.
@@ -115,6 +117,10 @@ func WithSpawnDepth(depth int) DryOption { return func(c *dryChoice) { c.spawnDe
 
 // WithSandbox gives the dry run the sandbox mode of a project, so that it records the sandbox of a step that sets none and refuses a sandbox = None step, as a run does.
 func WithSandbox(mode model.SandboxMode) DryOption { return func(c *dryChoice) { c.sandbox = mode } }
+
+// WithHostAdmission gives the dry run the admission keys of the host of a project, as the text that model.HostConfig.AdmissionText returns. The dry run prints the text before its first step.
+// The dry run calls no host, so the keys change no step.
+func WithHostAdmission(text string) DryOption { return func(c *dryChoice) { c.admission = text } }
 
 // WithEntry starts the dry run at the named entry of the file, as a run of the engine does, so that a test walks the file it tests.
 // An entry run skips the finish function. The command beehest check has no flag for it: the option is for tests of the library.
