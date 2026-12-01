@@ -37,6 +37,10 @@ func (h *harness) factsWithMutation() func(project string) model.Project {
 			out.Source = "/repo"
 		}
 
+		if h.announces.Load() && len(out.Notify) == 0 {
+			out.Notify = []string{rigNotifyProgram}
+		}
+
 		return h.withMutationVar(out)
 	}
 }
