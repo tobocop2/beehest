@@ -105,20 +105,14 @@ func librefCalls(def *syntax.DefStmt, defs map[string]*syntax.DefStmt, code map[
 		pending = pending[1:]
 
 		syntax.Walk(next, func(n syntax.Node) bool {
-			switch x := n.(type) {
-			case *syntax.CallExpr:
-				if fn, ok := x.Fn.(*syntax.Ident); ok && code[contractPair{fn.Name, noKeyword}] {
-					found[fn.Name] = true
-				}
-			case *syntax.DotExpr:
-				if base, ok := x.X.(*syntax.Ident); ok && base.Name == "json" {
-					found["json"] = true
-				}
-			case *syntax.Ident:
-				if helper, ok := defs[x.Name]; ok && !seen[x.Name] {
-					seen[x.Name] = true
-					pending = append(pending, helper)
-				}
+			builtin, helper := librefReads(n, defs, code)
+			if builtin != "" {
+				found[builtin] = true
+			}
+
+			if helper != nil && !seen[helper.Name.Name] {
+				seen[helper.Name.Name] = true
+				pending = append(pending, helper)
 			}
 
 			return true
@@ -126,6 +120,24 @@ func librefCalls(def *syntax.DefStmt, defs map[string]*syntax.DefStmt, code map[
 	}
 
 	return slices.Sorted(maps.Keys(found))
+}
+
+// librefReads is what a node reads: the builtin that a call or a use of json names, and the function of the same file that a name reads. Each is empty or nil when the node reads none.
+func librefReads(n syntax.Node, defs map[string]*syntax.DefStmt, code map[contractPair]bool) (builtin string, helper *syntax.DefStmt) {
+	switch x := n.(type) {
+	case *syntax.CallExpr:
+		if fn, ok := x.Fn.(*syntax.Ident); ok && code[contractPair{fn.Name, noKeyword}] {
+			return fn.Name, nil
+		}
+	case *syntax.DotExpr:
+		if base, ok := x.X.(*syntax.Ident); ok && base.Name == "json" {
+			return "json", nil
+		}
+	case *syntax.Ident:
+		return "", defs[x.Name]
+	}
+
+	return "", nil
 }
 
 // librefFuncs is the public functions of a library file, in the order of the file. A name that starts with an underscore is private, and a constant is no function.
