@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	"github.com/tobocop2/beehest/internal/roundintegration"
 	"github.com/tobocop2/beehest/internal/roundsync"
