@@ -459,12 +459,12 @@ func TestProjectGate_ALocalGateThatTheTimeoutKillsIsNotAnExitCode(t *testing.T) 
 	gate := projectGate{programs: program.Programs{Local: local}, timeout: 200 * time.Millisecond}
 
 	started := time.Now()
-	_, code := gate.shell(t.Context(), "p", t.TempDir(), "echo partial; exec sleep 30")
+	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "echo partial; exec sleep 30")
 
 	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
-	_, own := gate.shell(t.Context(), "p", t.TempDir(), "exit 124")
+	_, own := gate.shellFor("p")(t.Context(), t.TempDir(), "exit 124")
 	assert.Equal(t, 124, own, "a command that exits 124 on its own is a failure, not a timeout")
 }
 

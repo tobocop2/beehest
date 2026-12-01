@@ -153,7 +153,7 @@ func TestOwnProgram_ChangedListsEveryPathThatTheHeadChangesSinceTheMergeBase(t *
 	repo := newOwnRepo(t, "code.txt", "docs/new file.md")
 	own, _ := ownRig(t, repo, false)
 
-	changed, err := own.changed(t.Context(), ownTip(t, own, "main"), repo.head)
+	changed, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "main"), repo.head)
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"scripts/check.sh", "code.txt", "docs/new file.md"}, changed)
@@ -163,7 +163,7 @@ func TestOwnProgram_ChangedListsEveryPathThatTheHeadChangesSinceTheMergeBase(t *
 func ownTip(t *testing.T, own ownGate, branch string) string {
 	t.Helper()
 
-	tip, err := own.tip(t.Context(), branch)
+	tip, err := own.reads.Tip(t.Context(), branch)
 	require.NoError(t, err)
 
 	return tip
@@ -230,7 +230,7 @@ func TestOwnProgram_AHeadBehindTheBaseBranchIsRefusedAndAHeadThatMergedTheBaseIs
 	merged := ownRepo{src: repo.src, head: gitOut(t, repo.src, "rev-parse", "HEAD")}
 	own, _ = ownRig(t, merged, true)
 
-	changed, err := own.changed(t.Context(), ownTip(t, own, "main"), merged.head)
+	changed, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "main"), merged.head)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"scripts/check.sh"}, changed)
@@ -370,7 +370,7 @@ func TestOwnProgram_AHeadWithNoMergeBaseWithTheBaseIsAnError(t *testing.T) {
 
 	own, _ := ownRig(t, repo, false)
 
-	_, err := own.changed(t.Context(), ownTip(t, own, "unrelated"), repo.head)
+	_, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "unrelated"), repo.head)
 
 	require.ErrorIs(t, err, ownprogram.ErrBehindBase)
 }
@@ -380,18 +380,18 @@ func TestOwnProgram_ASourceThatCannotBeClonedOrNamedIsAnError(t *testing.T) {
 
 	repo := newOwnRepo(t)
 	own, _ := ownRig(t, repo, false)
-	own.project.Source = filepath.Join(repo.src, "missing")
+	own.reads.Project.Source = filepath.Join(repo.src, "missing")
 
-	_, err := own.tip(t.Context(), "main")
+	_, err := own.reads.Tip(t.Context(), "main")
 	require.Error(t, err)
 
-	own.project.Source = ""
-	own.forges = func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge }
+	own.reads.Project.Source = ""
+	own.reads.Forges = func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge }
 
-	_, err = own.tip(t.Context(), "main")
+	_, err = own.reads.Tip(t.Context(), "main")
 	require.ErrorIs(t, err, forge.ErrNoForge)
 
-	_, err = own.changed(t.Context(), repo.head, repo.head)
+	_, err = ownChanged(own.reads)(t.Context(), repo.head, repo.head)
 	require.ErrorIs(t, err, forge.ErrNoForge)
 
 	fresh, _ := ownRig(t, repo, false)
@@ -423,15 +423,15 @@ func TestOwnProgram_AFailedReadOfTheBaseOrTheHeadIsAnError(t *testing.T) {
 	repo := newOwnRepo(t)
 	own, _ := ownRig(t, repo, false)
 
-	_, err := own.tip(t.Context(), "no-such-branch")
+	_, err := own.reads.Tip(t.Context(), "no-such-branch")
 	require.Error(t, err)
 
 	tip := ownTip(t, own, "main")
 
-	_, err = own.changed(t.Context(), tip, "ffffffffffffffffffffffffffffffffffffffff")
+	_, err = ownChanged(own.reads)(t.Context(), tip, "ffffffffffffffffffffffffffffffffffffffff")
 	require.Error(t, err)
 
-	_, err = own.diff(t.Context(), "ffffffffffffffffffffffffffffffffffffffff", repo.head)
+	_, err = ownDiff(own.reads)(t.Context(), "ffffffffffffffffffffffffffffffffffffffff", repo.head)
 	require.Error(t, err)
 
 	_, err = own.judge(t.Context(), "ffffffffffffffffffffffffffffffffffffffff")

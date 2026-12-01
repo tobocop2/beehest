@@ -113,7 +113,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		run:      runnerIn(folders),
 		guard:    guardCommand(os.Executable),
 		home:     os.UserHomeDir,
-		identity: gitIdentity,
+		identity: worktree.GitIdentity,
 		repos:    repos,
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
