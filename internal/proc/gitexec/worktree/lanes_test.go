@@ -656,7 +656,7 @@ func TestLanes_AddIsAnErrorWhenAStepFails(t *testing.T) {
 		git(t, lane, "worktree", "remove", "--force", first)
 		r.clones.Local = func(dir string) proc.Runner {
 			if dir == lane {
-				return failing{dir: dir, fails: []string{"worktree"}}
+				return pruneRefused{dir: dir}
 			}
 
 			return gitexec.New(dir, 0)

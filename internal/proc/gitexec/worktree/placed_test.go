@@ -55,6 +55,19 @@ func (r *laneRig) failingIn(dir string, fails ...string) worktree.Lanes {
 	return r.build()
 }
 
+// pruneRefusedIn returns the Lanes of the rig with the git of the folder dir refusing worktree prune. Every other git command runs for real.
+func (r *laneRig) pruneRefusedIn(dir string) worktree.Lanes {
+	r.clones.Local = func(folder string) proc.Runner {
+		if folder == dir {
+			return pruneRefused{dir: folder}
+		}
+
+		return gitexec.New(folder, 0)
+	}
+
+	return r.build()
+}
+
 // removeTree takes the worktree dir of the item away and leaves its commits in the lane of the item, as a release does.
 func (r *laneRig) removeTree(t *testing.T, item, dir string) {
 	t.Helper()
@@ -343,7 +356,7 @@ func TestLanes_PlaceRefusesWhenGitCannotDropTheRecordOfARemovedTrackerWorktree(t
 	require.NoError(t, os.RemoveAll(dir))
 	lane := worktree.LaneOf(r.clone, trackerItem)
 
-	require.ErrorContains(t, r.failingIn(lane, "worktree").Place(t.Context(), "p", trackerItem, head, "12-r2"), "git worktree in "+lane+" exited with code 1: boom")
+	require.ErrorContains(t, r.pruneRefusedIn(lane).Place(t.Context(), "p", trackerItem, head, "12-r2"), "git worktree in "+lane+" exited with code 1: boom")
 }
 
 func TestLanes_PlaceOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {

@@ -136,6 +136,10 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 		}},
 		{"move the worktree", func() {
 			require.NoError(t, lanesOf(trees).Reuse(t.Context(), "p", worktree.LaneOf(filepath.Join(trees.repos, "p"), pushItem), tree, pushItem, "HEAD", "HEAD"))
+			require.NoError(t, lanesOf(trees).Place(t.Context(), "p", pushItem, head, pushItem))
+			kept, err := lanesOf(trees).Kept(t.Context(), "p", pushItem)
+			require.NoError(t, err)
+			require.Empty(t, kept, "the commit that the move placed holds no work of the item")
 		}},
 		{"fetch the head by its id", func() {
 			require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
