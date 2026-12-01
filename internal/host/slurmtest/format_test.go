@@ -82,14 +82,18 @@ func TestCluster_AcceptsEveryFormOfAColumnListThatSacctAccepts(t *testing.T) {
 		"long_flag_word":     {"sacct", "-X", "-n", "-P", "-j", id, "--format", "jobid,state"},
 		"joined_job_id":      {"sacct", "-X", "-n", "-P", "-j" + id, "-o", "JobID,State"},
 		"long_job_id":        {"sacct", "-X", "-n", "-P", "--jobs", id, "-o", "JobID,State"},
-		"by_name":            {"sacct", "-X", "-n", "-P", "--name=g", "-ojobid%8,state"},
 		"quoted_joined_flag": {"sacct", "-X", "-n", "-P", "-j", id, "-o'jobid,state'"},
 	} {
 		got := call(c, words...)
 
 		assert.Equal(t, 0, got.ExitCode, name)
-		assert.Equal(t, id+"|RUNNING\n", got.Stdout, name)
+		assert.Equal(t, id+"|COMPLETED\n", got.Stdout, name)
 	}
+
+	byName := call(c, "sacct", "-X", "-n", "-P", "--name=g", "-ojobid%8,state")
+
+	assert.Equal(t, 0, byName.ExitCode)
+	assert.Equal(t, id+"|RUNNING\n", byName.Stdout, "a read by name lists the job as the queue holds it")
 }
 
 func TestCluster_AcceptsEveryFormOfASqueueFormatThatSqueueAccepts(t *testing.T) {
@@ -97,6 +101,7 @@ func TestCluster_AcceptsEveryFormOfASqueueFormatThatSqueueAccepts(t *testing.T) 
 
 	c := up(hosttest.Working)
 	id := submit(c, hosttest.PassingCommand)
+	c.Jobs[id].Live = 10 // every read by id below finds the job in the queue
 
 	for name, words := range map[string][]string{
 		"joined_short_flag":  {"squeue", "-h", "-j", id, "-o%i|%T"},
