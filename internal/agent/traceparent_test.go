@@ -184,3 +184,13 @@ func TestRunner_ALaunchCannotReplaceTheTraceparentOfTheSpec(t *testing.T) { //no
 		assert.Contains(t, lines, "TRACEPARENT="+stepTrace, name)
 	}
 }
+
+func TestExportSecret_IsTrueForTheTwoHeadersVariablesAndForNoOtherName(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, agent.ExportSecret("OTEL_EXPORTER_OTLP_HEADERS"))
+	assert.True(t, agent.ExportSecret("OTEL_EXPORTER_OTLP_TRACES_HEADERS"))
+	assert.False(t, agent.ExportSecret("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	assert.False(t, agent.ExportSecret("OTEL_EXPORTER_OTLP_LOGS_HEADERS"), "a name off the export list")
+	assert.False(t, agent.ExportSecret("OTEL_SERVICE_NAME"))
+}
