@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -776,4 +777,58 @@ func TestRoundSync_AHeldRoundGathersItsOpenRunAndCallsNoSyncInALaterPass(t *test
 	assert.ElementsMatch(t, []string{"1", "2"}, rig.kids.started())
 	require.Len(t, rig.questions, 1)
 	assert.Contains(t, rig.questions[0], "sync-refused", "the round waits with the reason once no run is open")
+}
+
+func TestRoundSync_AMemberThatReachesItsTurnAfterTheHeldPassStartedStillParksBeforeTheHeldPassGathers(t *testing.T) {
+	t.Parallel()
+
+	const parkWait = 20 * time.Second
+
+	rig := newRoundRig(t, "1 2")
+	started := make(chan struct{})
+
+	var held atomic.Bool
+
+	// Member 2 runs no command until the held pass has begun its sync check, so it reaches its turn after that check began.
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Item != "2" || len(request.Run) == 0 || request.Run[0] == syncProgram || held.Load() {
+			return nil
+		}
+
+		held.Store(true)
+
+		select {
+		case <-started:
+		case <-ctx.Done():
+		case <-time.After(eventTimeout):
+		}
+
+		return nil
+	}
+
+	var parked atomic.Bool
+
+	script := &syncScript{lines: []string{"state=current", "state=refused reason=sync-refused"}}
+	script.before = func(n int) {
+		if n != 2 {
+			return
+		}
+
+		close(started)
+
+		deadline := time.Now().Add(parkWait)
+		for time.Now().Before(deadline) && !rig.kids.turns.isParked("2") {
+			time.Sleep(pollEvery)
+		}
+
+		parked.Store(rig.kids.turns.isParked("2"))
+		rig.kids.turns.release("2")
+	}
+	withSync(t, rig, script)
+
+	_, _, err := runSync(t, rig, false)
+	require.NoError(t, err)
+
+	assert.True(t, held.Load(), "member 2 ran a command that the test held back until the held pass began")
+	assert.True(t, parked.Load(), "member 2 reaches its turn while the sync check of the held pass runs, so the wait for it cannot hold the lock of the command fake")
 }
