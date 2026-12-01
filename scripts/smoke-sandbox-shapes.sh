@@ -190,7 +190,7 @@ scenario() {
 		[ -z "$nested" ] || export SMOKE_NESTED=1
 		front=$T/linuxos:$T/stubs
 		[ -z "$nested" ] || front=$T/linuxos:$T/stubs2
-		export REAL_SOCAT=$real_socat
+		export REAL_SOCAT="$real_socat"
 		case $1 in
 		badversion) export FIX_CLAUDE_FAIL=1 ;;
 		rulesonly|nestedproof) export SMOKE_REQUIRE_PROOF=1 ;;
