@@ -44,8 +44,9 @@ func TestDepsOn_TheGateOfTheEngineReclaimsAFolderOfAKilledEngineWithThePidOfTheP
 	notRoot(t)
 
 	old := leftover(t, ownTemp(t))
-	gates, ok := engineDeps(t).Gate.(projectGate)
+	stated, ok := engineDeps(t).Gate.(gateWithState)
 	require.True(t, ok, "the engine builds a project gate")
+	gates := stated.projectGate
 
 	box := gates.sandbox
 	box.Enforcer = func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil }

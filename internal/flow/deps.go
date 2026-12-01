@@ -410,6 +410,8 @@ type Deps struct {
 	Writer writer
 	// Reader serves item_read. A nil Reader means the tracker of the build cannot read comments or parents: an item_read call fails and says so.
 	Reader reader
+	// ReaderTrackers names the trackers of the build that can read comments and parents. The refusal of an item_read call on a nil Reader offers them.
+	ReaderTrackers []string
 	// Batch serves merge. A nil Batch means the build cannot run it.
 	Batch batchHost
 	// Queue serves item_list, pr_list, pr_state and the hold check at the start of a run that spawn started. A nil Queue means the build cannot read the open work: a call of those builtins fails.

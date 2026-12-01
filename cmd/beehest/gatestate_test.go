@@ -17,7 +17,7 @@ func TestProjectGate_StateReadsTheHeadTheTreeAndTheChangesOfTheWorktreeOfTheItem
 	calls := &gateCalls{status: " M README\n"}
 	gate := projectGate{projects: localProject(), programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{})}}
 
-	dir, state, err := gate.State(t.Context(), "p", "1")
+	dir, state, err := gateWithState{gate}.State(t.Context(), "p", "1")
 
 	require.NoError(t, err)
 	assert.Equal(t, "/tree", dir)
@@ -44,7 +44,7 @@ func TestProjectGate_StateFailsWhenTheItemHasNoWorktreeOrTheReadFails(t *testing
 
 			gate := projectGate{projects: localProject(), programs: program.Programs{Trees: c.trees, Local: gateRunner(&gateCalls{}, c.head, model.CommandResult{})}}
 
-			_, _, err := gate.State(t.Context(), "p", "1")
+			_, _, err := gateWithState{gate}.State(t.Context(), "p", "1")
 
 			require.ErrorContains(t, err, c.want)
 		})

@@ -1330,3 +1330,17 @@ var (
 	assert.ElementsMatch(t, []string{"step one", "step two", "step three", "step four"}, steps)
 	assert.Len(t, unreadable, 2, "a step that is computed or missing is named, not skipped")
 }
+
+func TestDryRun_ShowsTheAdmissionKeysOfTheHostBeforeTheSteps(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, bodyFlow("x = 1\n")), "12", map[string]string{}, &out, WithHostAdmission("target_load = 1.5")), out.String())
+	require.True(t, strings.HasPrefix(out.String(), "host admission keys (read, but a run does not use them yet): target_load = 1.5\n"), out.String())
+
+	out.Reset()
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, bodyFlow("x = 1\n")), "12", map[string]string{}, &out), out.String())
+	require.NotContains(t, out.String(), "host admission keys", "a host with no key prints no line")
+}

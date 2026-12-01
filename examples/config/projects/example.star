@@ -87,6 +87,9 @@ project(
     #     lost_job_wait = "60m",   # how long a job that lost its link waits for the proof that it no longer runs; from "1m" to "24h" (default "60m")
     #     lost_after = "5m",       # how long a job gets no answer to a read before the wait ends as lost; above zero (default "5m")
     #     stop_limit = "5m",       # how long a job may take to end after a cancel; above zero (default "5m")
+    #     max_memory_pressure = 20,  # ssh only; read, but not used at run time yet: a job will take no slot while the memory pressure is over this percent, from 0 to 100 (default 0: off)
+    #     target_load = 1.5,       # ssh only; read, but not used at run time yet: a job will take no slot while the load average per core is over this, from 0 to 1000 (default 0: off)
+    #     slot_memory = {"mutation": "4G"},  # ssh only; read, but not used at run time yet: soft memory limit of the unit of a job of a class of slots, "default" or "gate"; a whole number with K, M, G or T (default: no limit)
     #     private_remote = "git@example.com:your-org/your-repo-private.git",  # where beehest pushes unbanked work before the host goes down
     #     setup_command = "make setup",  # runs once in a clone of the project when the cluster is created; skypilot only (default: no set-up)
     #     skypilot = skypilot(

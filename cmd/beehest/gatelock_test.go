@@ -80,8 +80,9 @@ func TestDepsOn_TheGateOfAProjectTakesTheLockOfTheCloneThatItsWorktreesTake(t *t
 	require.True(t, ok)
 	trees := engine.worktrees
 
-	gates, ok := deps.Gate.(projectGate)
+	stated, ok := deps.Gate.(gateWithState)
 	require.True(t, ok)
+	gates := stated.projectGate
 
 	held, done := make(chan struct{}), make(chan struct{})
 	finished := make(chan error, 1)

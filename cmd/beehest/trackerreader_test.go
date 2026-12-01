@@ -66,17 +66,18 @@ func TestTrackerReader_ReadsThroughTheReaderOfTheProjectAndClosesItAfterEveryCal
 	assert.Equal(t, 2, rec.closed)
 }
 
-func TestTrackerReader_ATrackerWithNoReaderRefusesAndNamesTheFix(t *testing.T) {
+func TestTrackerReader_ATrackerWithNoReaderRefusesAndNamesTheTrackersThatRead(t *testing.T) {
 	t.Parallel()
 
 	r := readerOf(&fakeTracker{}, nil)
+	r.withReaders = []string{"alpha", "beta"}
+	want := `project p: the tracker "beads" cannot read comments or parents. Use the "alpha" or "beta" tracker for a workflow that calls item_read`
 
 	_, err := r.Comments(t.Context(), "p", "n-1")
-	require.ErrorContains(t, err, "cannot read comments or parents")
-	require.ErrorContains(t, err, `"beads"`)
+	require.EqualError(t, err, want)
 
 	_, err = r.Parent(t.Context(), "p", "n-1")
-	require.ErrorContains(t, err, "cannot read comments or parents")
+	require.EqualError(t, err, want)
 }
 
 func TestTrackerReader_AnUnknownProjectAndABuildFailureAreErrors(t *testing.T) {

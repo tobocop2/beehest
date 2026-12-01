@@ -57,7 +57,7 @@ func TestSandboxPlan_AStepOfAProjectThatTheConfigDoesNotHoldDoesNotStartInAFolde
 
 	r := newFolderRig(t)
 	r.f.agents.projects = nil
-	r.f.agents.identity = gitIdentity
+	r.f.agents.identity = worktree.GitIdentity
 
 	req := request()
 	req.Sandbox = &model.Sandbox{}
@@ -98,7 +98,7 @@ func TestSandboxPlan_AStepOfAPlainProjectCarriesTheOwnerGlobalIdentity(t *testin
 
 	r := newSandboxRig(t)
 	r.f.agents.projects = plainProject()
-	r.f.agents.identity = gitIdentity
+	r.f.agents.identity = worktree.GitIdentity
 
 	req := request()
 	req.Sandbox = &model.Sandbox{}
