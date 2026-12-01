@@ -107,20 +107,12 @@ func passDump(t *testing.T, engine *Engine) string {
 	return out.String()
 }
 
-// shortOwnerWait makes each receive of a wait end after 20 ms and start again, so a canceled run that waits stops at once and not at the end of a window of seven days.
-func shortOwnerWait(e *Engine) { e.deps.Clock.OwnerWait = 20 * time.Millisecond }
-
 func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRoundTwoOpensANewRecordOnTheSameEngine(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
 	file := writeFlow(t, restartSpanFlow)
-	first := h.engineWith(t, shortOwnerWait)
-	_, err := first.RunFile(testRound, testProject, file, modeOff())
-	require.NoError(t, err)
-	require.True(t, waitUntil(func() bool {
-		return slices.ContainsFunc(stepNamesOf(t, first, passID(testRoundBase, 1, 1)), func(name string) bool { return strings.HasPrefix(name, roundPassKind) })
-	}), "pass 1 read its pass and waits for the owner")
+	first := openPassOne(t, h, file)
 
 	seedSpend(t, first, "c1", passID(testRoundBase, 1, 1), "21", time.Now(), 1.5)
 
@@ -131,7 +123,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	require.Equal(t, ledger.Carried{Seen: 1, Posted: []string{"ran"}}, recorded.Carried, "pass 1 read the state that its round item run carried")
 	require.NoError(t, first.Shutdown(), "the stop of the engine leaves pass 1 open, as a SIGTERM does")
 
-	second := h.engineWith(t, shortOwnerWait)
+	second := h.engine(t)
 	client := h.client(t, testVersion)
 
 	assert.Equal(t, runRunning, stateOfRun(t, client, passID(testRoundBase, 1, 1)), "pass 1 spans the restart and is open on the new engine")
@@ -141,6 +133,8 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	closed, err := client.CloseRound(t.Context(), testRoundBase)
 	require.NoError(t, err)
 	assert.Equal(t, 1, closed)
+
+	h.tick(t) // the tick of the new engine cancels the recovered pass and gives its item back, so the claim of round 2 does not wait for the release time
 	assert.Equal(t, ledger.RoundClosed, roundStatusOf(t, second, 1))
 	assert.Equal(t, ledger.PassState(runCancelled), passRow(t, second, 1, 1).State, "the close marks the open pass canceled")
 	assert.Equal(t, recorded.Carried, passRow(t, second, 1, 1).Carried, "the close keeps the state that pass 1 read")
