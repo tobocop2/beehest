@@ -601,8 +601,12 @@ func (g threadGH) Run(_ context.Context, args []string) model.CommandResult {
 	}
 
 	thread := func(resolved bool, url string) map[string]any {
-		return map[string]any{"isResolved": resolved, "path": g.path, "line": 4,
-			"comments": map[string]any{"nodes": []any{comment(url)}}}
+		return map[string]any{
+			"isResolved": resolved,
+			"path":       g.path,
+			"line":       4,
+			"comments":   map[string]any{"nodes": []any{comment(url)}},
+		}
 	}
 
 	answer := map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
