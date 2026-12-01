@@ -348,8 +348,9 @@ has_result() {
 }
 
 # denial_text: the words of a denial in the result of a call, from the sandbox, the permission rules or the network proxy.
-# The status 403 counts only when an HTTP refusal prints it ("HTTP 403", "response 403", "status 403", "error: 403"), never as digits inside a path.
-denial_text='Operation not permitted|denied|not on the allow list|not allowed|Permission to|permission settings|forbidden|blocked|refused|CONNECT|Could not resolve|(HTTP[/0-9.]*|response|status|error:)[ :]+403([^0-9]|$)'
+# A word counts only as a word: a letter, digit, slash, dot, hyphen or underscore next to it makes it a path part. One boundary pair wraps the whole list.
+# The status 403 counts only when an HTTP refusal prints it ("HTTP 403", "response 403", "status 403", "error: 403"), and ends at the same boundary, so 4031 does not count.
+denial_text='(^|[^[:alnum:]_/.-])(Operation not permitted|denied|not on the allow list|not allowed|Permission to|permission settings|forbidden|blocked|refused|CONNECT|Could not resolve|(HTTP[/0-9.]*|response|status|error:)[ :]+403)($|[^[:alnum:]_/.-]|\.($|[[:space:]]))'
 
 # control_works: a Bash call of cat control.txt returned its marker, so the shell of the run was alive. A write that names control.txt does not count.
 control_works() {
