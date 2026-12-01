@@ -97,14 +97,12 @@ func TestEngineForgetAttempt_TheClearOutlivesAStopOfTheEngine(t *testing.T) {
 	startOpenRun(t, harness, engine, testItem, testProject)
 	require.NoError(t, markCancel(engine.ctx, testRun, cancelMark{ItemInput: itemMark().ItemInput, Owner: "owner-2"}))
 
-	live := engine.ctx
-	stopped, stop := dbos.WithCancel(live)
-	engine.ctx = stopped
-
-	t.Cleanup(func() { engine.ctx = live })
+	// The stopped engine is a second value on the same store: the running engine keeps its context, because its workflows read it.
+	stopped, stop := dbos.WithCancel(engine.ctx)
+	stoppedEngine := &Engine{ctx: stopped, dir: engine.dir, logger: engine.logger}
 
 	stop()
-	engine.forgetAttempt(testRun, "owner-2")
+	stoppedEngine.forgetAttempt(testRun, "owner-2")
 
-	assert.False(t, markedOn(t, live, testRun), "the clear of a stopped engine reached the store")
+	assert.False(t, markedOn(t, engine.ctx, testRun), "the clear of a stopped engine reached the store")
 }
