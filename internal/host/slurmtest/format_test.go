@@ -89,7 +89,6 @@ func TestCluster_AcceptsEveryFormOfAColumnListThatSacctAccepts(t *testing.T) {
 		"quoted_long_flag":   {"sacct", "-X", "-n", "-P", "-j", id, "'--format=jobid,state'"},
 		"quoted_word_value":  {"sacct", "-X", "-n", "-P", "-j", id, "-o", "'jobid,state'"},
 		"prefix_names":       {"sacct", "-X", "-n", "-P", "-j", id, "-o", "Job,Stat"},
-		"space_after_comma":  {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID, State"},
 		"trailing_comma":     {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID,State,"},
 		"width_not_a_number": {"sacct", "-X", "-n", "-P", "-j", id, "-o", "JobID,State%wide"},
 	} {
@@ -159,4 +158,13 @@ func TestCluster_ASacctReadOfAnIdNoJobHasPrintsNothingAndSucceeds(t *testing.T) 
 	assert.Equal(t, 0, got.ExitCode)
 	assert.Empty(t, got.Stdout)
 	assert.Empty(t, got.Stderr)
+}
+
+func TestRow_RendersAColumnListWithWhiteSpaceAfterACommaAsSacctReadsIt(t *testing.T) {
+	t.Parallel()
+
+	got, known := newRow("42", "COMPLETED").render("sacct", "JobID, \tState, ExitCode")
+
+	assert.True(t, known)
+	assert.Equal(t, "42|COMPLETED|0:0", got)
 }
