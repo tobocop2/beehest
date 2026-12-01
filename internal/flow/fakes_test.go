@@ -43,7 +43,7 @@ const (
 	// host: the same runs took 34 s to 52 s there, so the bound failed correct runs and told nothing about a hang.
 	eventTimeout = 3 * time.Minute
 	pollEvery    = 5 * time.Millisecond
-	// runCheckEvery is the interval at which a wait reads the status and the steps of the run under test.
+	// runCheckEvery is the interval of the guard tick of a wait. The tick reads the fact of a wait that is not settling.
 	runCheckEvery = 100 * time.Millisecond
 	// storePoll is the interval at which the two queues of an engine and a result wait read the store. Each poll parses a statement, which
 	// costs most of the CPU of the package under the race detector, and the engines of the parallel tests all poll at once. It is the
@@ -751,6 +751,8 @@ type harness struct {
 	kept     *fakeKept   // nil unless a test sets it
 	// wake is the broadcast that the notify command of a wait fires, and that the round rig reads on. The notify command is the one call of the engine that follows the question of a run.
 	wake *wakeups
+	// announces gives the project of a run the notify command of the rig, so that the announce of each question fires wake. A wait that reads on wake sets it.
+	announces atomic.Bool
 
 	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
@@ -1235,15 +1237,18 @@ func (w waiting[T]) found(t *testing.T) (T, bool) {
 	return value, ok
 }
 
-// stallLook reads the run of a wait at most every runCheckEvery, and confirms a stall only when two reads in a row see it.
+// stallLook reads the run of a wait at most every stallEvery, and confirms a stall only when two reads in a row see it.
 type stallLook struct {
 	checked time.Time
 	stalls  int
 }
 
+// stallEvery is the interval at which a wait reads the run under test to see a stall. Each read lists the steps, the messages and the status of the run.
+const stallEvery = time.Second
+
 // confirmed returns why the run is stalled, or "" when it is not, when no run is watched, or when the stall is not yet confirmed.
 func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
-	if run == nil || time.Since(s.checked) < runCheckEvery {
+	if run == nil || time.Since(s.checked) < stallEvery {
 		return ""
 	}
 
@@ -1264,7 +1269,7 @@ func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
 }
 
 // waitOn is the one wait of the flow tests. It returns when the fact is recorded. When the run under test ends, or parks until after the bound, while the fact is still absent, it fails at once and names the run.
-// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery. The bound of eventTimeout stays only as a guard against a real hang.
+// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling. The bound of eventTimeout stays only as a guard against a real hang.
 func waitOn[T any](t *testing.T, w waiting[T]) T {
 	t.Helper()
 
@@ -1433,8 +1438,17 @@ func ownerAsks(t *testing.T, h *harness) waiting[struct{}] {
 
 	client := h.client(t, testVersion)
 	read := newStatusRead(client)
+	h.announces.Store(true)
 
-	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, read: func() (struct{}, bool, error) {
+	// The announce of the question fires the wake. A run that a move resumed shows its question with no announce, so each tenth tick of the guard reads too.
+	guards := 0
+	settling := func() bool {
+		guards++
+
+		return guards%10 == 0
+	}
+
+	return waiting[struct{}]{what: "the open run to show a question", run: runOfClient(t, client), last: read.last, wake: h.wake, settling: settling, read: func() (struct{}, bool, error) {
 		infos := read.next()
 
 		return struct{}{}, read.err == nil && len(infos) == 1 && infos[0].Question != "", nil

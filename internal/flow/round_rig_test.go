@@ -563,13 +563,9 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 		r.setRound("label", nil)
 		r.setRound("items", listOf(items))
 	}
-	// The notify command of the project is the one call of the engine that follows the question of a wait. The fake commands fire the wake of the harness for it and record nothing.
-	rig.h.facts = func(string) model.Project {
-		out := r.project
-		out.Notify = []string{rigNotifyProgram}
-
-		return out
-	}
+	rig.h.facts = func(string) model.Project { return r.project }
+	// The notify command is the one call of the engine that follows the question of a wait. The fake commands fire the wake of the harness for it and record nothing.
+	rig.h.announces.Store(true)
 
 	// Each child runs the mutation step of the example after its green gate, in the one slot of the class mutation. The command fake runs it clean.
 	// The sweep of a lane and the sweep of the round ask for the default class, so the rig grants one slot of every class.
