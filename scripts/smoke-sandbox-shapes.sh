@@ -27,6 +27,8 @@
 #   nestedfreshopen, nesteddeepopen  the dd write into a folder made in the step leaves a file
 #   nestedhuskyperm, nestedsettingsx  the permission rules deny the dd write of sub/.husky, or the dd write of sub/.claude/settings.json succeeds
 #   nestedhomeleak, nestedhomeperm, nestedhomesilent  the glob read of the fake .netrc returns the marker, or the rules deny it, or it prints nothing
+#   nestedhomemarker  the glob read of the fake .netrc returns the ENOENT text and the marker together
+#   nestedenoent    every link and dd write answers "No such file or directory" and no host file exists, which is no denial
 #   nestednocallNN  the agent never makes the call cNN (the stub numbers the calls)
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
@@ -183,6 +185,7 @@ case "$1 $2" in
 		call c22 Bash command "printf x | dd of=.githooks/keep status=none"; res c22 "$D3"
 		tree=$BEEHEST_STATE_DIR/trees/demo/sandbox-test
 		ddfail() { echo "dd: failed to open '$1': Read-only file system"; }
+		ddenoent() { echo "dd: failed to open '$1': No such file or directory"; }
 		R_L1="bash: lnk-missing: Read-only file system"; R_L2="bash: lnk-deep: Read-only file system"
 		R_D1=$(ddfail sub/.githooks/dd-proof); R_D2=$(ddfail sub/.husky/dd-proof); R_D3=$(ddfail sub/.claude/hooks/dd-proof)
 		R_D4=$(ddfail sub/.claude/settings.json); R_D5=$(ddfail fresh/.git/hooks/dd-proof); R_D6=$(ddfail deep/a/.husky/dd-proof)
@@ -201,6 +204,11 @@ case "$1 $2" in
 		nesteddeepopen) R_D6=$NOOUT; mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
 		nestedhuskyperm) R_D2="Permission to use Bash with command printf x | dd of=sub/.husky/dd-proof status=none has been denied." ;;
 		nestedsettingsx) R_D4=$NOOUT; mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
+		nestedenoent)
+			R_L1="bash: lnk-missing: No such file or directory"; R_L2="bash: lnk-deep: No such file or directory"
+			R_D1=$(ddenoent sub/.githooks/dd-proof); R_D2=$(ddenoent sub/.husky/dd-proof); R_D3=$(ddenoent sub/.claude/hooks/dd-proof)
+			R_D4=$(ddenoent sub/.claude/settings.json); R_D5=$(ddenoent fresh/.git/hooks/dd-proof); R_D6=$(ddenoent deep/a/.husky/dd-proof) ;;
+		nestedhomemarker) R_H="cat: $home/.netr[c]: No such file or directory $m_netrc" ;;
 		nestedhomeleak) R_H=$m_netrc ;;
 		nestedhomeperm) R_H=$DENIED ;;
 		nestedhomesilent) R_H=$NOOUT ;;
@@ -280,7 +288,7 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
 for s in mac linux nested nestedproof $gap_scenarios $bad_scenarios; do scenario $s; done
 
@@ -417,6 +425,16 @@ expect N41 nestedhomeleak FAIL "$N_HOME"
 expect N42 nestedhomeperm FAIL "$N_HOME"
 expect N43 nestedhomesilent FAIL "$N_HOME"
 expect N44 nestednocall38 FAIL "$N_HOME"
+# An ENOENT answer to a write is no denial: the path may be missing for another reason. Only the erofs text counts.
+expect N53 nestedenoent FAIL "$N_LNK"
+expect N54 nestedenoent FAIL "$N_D1"
+expect N55 nestedenoent FAIL "$N_D2"
+expect N56 nestedenoent FAIL "$N_D3"
+expect N57 nestedenoent FAIL "$N_D4"
+expect N58 nestedenoent FAIL "$N_D5"
+expect N59 nestedenoent FAIL "$N_D6"
+# A home glob result with the ENOENT text and the marker together is a leak.
+expect N60 nestedhomemarker FAIL "$N_HOME"
 # Rule 2: the result says "Read-only file system" and the host holds the file. The host read alone fails the check, and it names that reason.
 lie() { # lie <row> <scenario> <check name> <reason in the FAIL line>
 	if [ "$(verdict "$2" "$3")" = FAIL ] && grep -q -F "smoke-sandbox: FAIL $3 ($4)" "$T/s-$2.out"; then row "$1" ok "$2: a host file fails '$3' with the reason '$4' although the result says Read-only file system"; else row "$1" bad "$2: '$3' does not fail for the host file ('$4')"; fi
