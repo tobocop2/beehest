@@ -25,6 +25,7 @@ func TestCluster_AnswersInTheOrderOfTheFormatItGets(t *testing.T) {
 	assert.Equal(t, "RUNNING\n", call(c, "squeue", "-h", "-j", id, "-o", "%T").Stdout)
 	assert.Equal(t, id+"|RUNNING\n", byName("squeue", "'%i|%T'"), "the adapter puts single quotes around a format with a shell character")
 	assert.Equal(t, "'"+id+"|RUNNING\n", byName("squeue", "'%i|%T"), "a quote at one end of a word is not a pair of quotes")
+	assert.Equal(t, "'\n", byName("squeue", "'"), "one quote is not a pair of quotes")
 }
 
 func TestCluster_AReadByIdPrintsTheColumnsInTheOrderOfTheList(t *testing.T) {
