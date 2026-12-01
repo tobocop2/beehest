@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,7 +37,7 @@ type syncScript struct {
 	lines  []string
 	land   CommandOutput
 	calls  int
-	called func(n int) // when set, runs after check call number n
+	before func(n int) // when set, runs before check call number n takes the lock of the command fake, so the other runs of the rig keep running
 
 	head   string // the head of the sync branch that a synced line names
 	tip    string // the round base tip that a synced line names
@@ -127,6 +129,10 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		script.review = "approve"
 	}
 
+	if script.before != nil {
+		beforeSyncChecks(rig, script)
+	}
+
 	previous := rig.h.commands.reply
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		if call, land := isSync(request); call {
@@ -140,20 +146,7 @@ func withSync(t *testing.T, rig *roundRig, script *syncScript) {
 		return previous(request)
 	}
 
-	inner := rig.h.agents.result
-	rig.h.agents.result = func(request AgentRequest) agent.Result {
-		if strings.Contains(request.Prompt, syncReviewMarker) {
-			require.NoError(t, os.WriteFile(request.OutputFile, []byte(`{"verdict":"`+script.review+`"}`), 0o600))
-		}
-
-		if strings.Contains(request.Prompt, syncResolveMarker) && !script.idle {
-			dir, err := rig.h.trees.per(t.Context(), testItem)
-			require.NoError(t, err)
-			commitIn(t, dir, "sync-merge.txt")
-		}
-
-		return inner(request)
-	}
+	answerSyncAgents(t, rig, script)
 }
 
 // answer is the output of one call of the sync tool.
@@ -164,10 +157,6 @@ func (s *syncScript) answer(land bool) CommandOutput {
 
 	line := s.lines[min(s.calls, len(s.lines)-1)]
 	s.calls++
-
-	if s.called != nil {
-		s.called(s.calls)
-	}
 
 	if line == "synced" {
 		line = s.syncedLine()
@@ -629,6 +618,44 @@ func (s *endOrder) release(item string) {
 	}
 }
 
+// beforeSyncChecks runs script.before with the number of each check call, ahead of the lock of the command fake, and then runs the hook that the rig had.
+func beforeSyncChecks(rig *roundRig, script *syncScript) {
+	var checks atomic.Int32
+
+	held := rig.h.commands.before
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if call, land := isSync(request); call && !land {
+			script.before(int(checks.Add(1)))
+		}
+
+		if held != nil {
+			return held(ctx, request)
+		}
+
+		return nil
+	}
+}
+
+// answerSyncAgents makes the fake agents of the rig write the verdict of the sync review and commit the merge of the sync resolve.
+func answerSyncAgents(t *testing.T, rig *roundRig, script *syncScript) {
+	t.Helper()
+
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if strings.Contains(request.Prompt, syncReviewMarker) {
+			require.NoError(t, os.WriteFile(request.OutputFile, []byte(`{"verdict":"`+script.review+`"}`), 0o600))
+		}
+
+		if strings.Contains(request.Prompt, syncResolveMarker) && !script.idle {
+			dir, err := rig.h.trees.per(t.Context(), testItem)
+			require.NoError(t, err)
+			commitIn(t, dir, "sync-merge.txt")
+		}
+
+		return inner(request)
+	}
+}
+
 // syncRequest returns the request of the first agent whose prompt holds the marker.
 func syncRequest(t *testing.T, rig *roundRig, marker string) AgentRequest {
 	t.Helper()
@@ -740,9 +767,10 @@ func TestRoundSync_AHeldRoundGathersItsOpenRunAndCallsNoSyncInALaterPass(t *test
 
 	rig := newRoundRig(t, "1 2")
 	script := &syncScript{lines: []string{"state=current", "state=refused reason=sync-refused"}}
-	script.called = func(n int) {
+	script.before = func(n int) {
 		if n == 2 {
 			// A member that ends before the held pass leaves that pass no open run to gather: member 2 must wait at its turn until this release.
+			// The wait runs ahead of the lock of the command fake: member 2 needs that lock to reach its turn.
 			waitUntil(func() bool { return rig.kids.turns.isParked("2") || itemTerminal(rig.last, "2") })
 			assert.True(t, rig.kids.turns.isParked("2"), "member 2 waits at its turn when the held pass starts")
 			rig.kids.turns.release("2")
@@ -761,4 +789,70 @@ func TestRoundSync_AHeldRoundGathersItsOpenRunAndCallsNoSyncInALaterPass(t *test
 	assert.ElementsMatch(t, []string{"1", "2"}, rig.kids.started())
 	require.Len(t, rig.questions, 1)
 	assert.Contains(t, rig.questions[0], "sync-refused", "the round waits with the reason once no run is open")
+}
+
+// holdMemberTwo keeps member 2 from running any command until started is closed. It returns whether member 2 ran a command that it held back.
+func holdMemberTwo(rig *roundRig, started <-chan struct{}) *atomic.Bool {
+	var held atomic.Bool
+
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Item != "2" || len(request.Run) == 0 || request.Run[0] == syncProgram || held.Load() {
+			return nil
+		}
+
+		held.Store(true)
+
+		select {
+		case <-started:
+		case <-ctx.Done():
+		case <-time.After(eventTimeout):
+		}
+
+		return nil
+	}
+
+	return &held
+}
+
+// awaitMemberTwo is the hook of the second check call: it opens the gate of member 2, waits for member 2 to park, records whether it did, and releases it.
+func awaitMemberTwo(rig *roundRig, started chan struct{}, parked *atomic.Bool) func(n int) {
+	const parkWait = 20 * time.Second
+
+	return func(n int) {
+		if n != 2 {
+			return
+		}
+
+		close(started)
+
+		deadline := time.Now().Add(parkWait)
+		for time.Now().Before(deadline) && !rig.kids.turns.isParked("2") {
+			time.Sleep(pollEvery)
+		}
+
+		parked.Store(rig.kids.turns.isParked("2"))
+		rig.kids.turns.release("2")
+	}
+}
+
+func TestRoundSync_AMemberThatReachesItsTurnAfterTheHeldPassStartedStillParksBeforeTheHeldPassGathers(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1 2")
+	started := make(chan struct{})
+
+	// Member 2 runs no command until the held pass has begun its sync check, so it reaches its turn after that check began.
+	held := holdMemberTwo(rig, started)
+
+	var parked atomic.Bool
+
+	script := &syncScript{lines: []string{"state=current", "state=refused reason=sync-refused"}}
+	script.before = awaitMemberTwo(rig, started, &parked)
+	withSync(t, rig, script)
+
+	_, _, err := runSync(t, rig, false)
+	require.NoError(t, err)
+
+	assert.True(t, held.Load(), "member 2 ran a command that the test held back until the held pass began")
+	assert.True(t, parked.Load(), "member 2 reaches its turn while the sync check of the held pass runs, so the wait for it cannot hold the lock of the command fake")
 }
