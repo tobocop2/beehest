@@ -179,7 +179,7 @@ func TestClosingRefs_AFailedReadIsRefused(t *testing.T) {
 	f, _ := failing(t, "boom")
 
 	_, err := f.ClosingRefs(context.Background(), 7)
-	require.EqualError(t, err, "cannot read the issues that pull request 7 closes")
+	require.EqualError(t, err, "cannot read the issues that pull request 7 closes: boom")
 }
 
 func TestClosingRefs_APullRequestIntoAnotherBaseTakesTheIssuesOfTheBodyAndTheCommitMessages(t *testing.T) {
