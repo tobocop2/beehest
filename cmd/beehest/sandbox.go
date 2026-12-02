@@ -45,7 +45,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 
 	return agent.SandboxPlan{
 		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile),
-		Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: writeDenies(dir, closed, request.DataFile, request.NoEdits, a.repos), DenyWritePatterns: hookPatterns(dir), Network: request.Sandbox.Network, Identity: identity,
+		Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: slices.Concat(writeDenies(dir, closed, request.DataFile, request.NoEdits, a.repos), nestedHooks(dir)), DenyWritePatterns: hookPatterns(dir), Network: request.Sandbox.Network, Identity: identity,
 	}, ""
 }
 
@@ -184,7 +184,8 @@ const patternDepths = 2
 // hookPatterns returns the patterns that deny write to the places where a hook or an agent setting would run later, outside the sandbox, as the owner:
 // the hooks of a git repository, the .husky and .githooks folders, and the settings files and hooks of the agent CLI, at the top of the work folder
 // and at every depth. The CLI matches a pattern when a path is used, so a repository that a step makes later is covered. The rest of .claude stays
-// writable, because the CLI keeps its own state there.
+// writable, because the CLI keeps its own state there. On Linux the sandbox applies the top-level patterns only, so the plan also lists each nested path
+// that exists at launch as an exact path (see nestedHooks).
 func hookPatterns(dir string) []string {
 	names := []string{".git/hooks", ".husky", ".githooks", ".claude/hooks", ".claude/settings*.json"}
 	out := make([]string, 0, len(names)*patternsPerName*patternDepths)
