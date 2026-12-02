@@ -135,7 +135,9 @@ Send no separate message with the report: the end-of-turn text goes to the orche
 
 **Write the output `regressions` as a whole number.** Count only the regressions that are open at the head you plan from. It is the base of the regression count: the run compares the count of the last review with this one, and a rise holds the item. A count that is not a whole number holds the item too.
 Write it to {{ .output_file }} as JSON, as a text, for example `{"regressions":"0"}`.
-
+{{ if .ledger_dir }}
+**Write the output `new_behavior` as `yes` or `no`.** Write `yes` when the item adds a behavior that the product does not have now: a new option, route, output or rule. Write `no` for a fix of a behavior that exists. The run holds an item that writes `yes` back until a design lane for it is on record. Write it in the same file, for example `{"regressions":"0","new_behavior":"no"}`.
+{{ end }}
 **When you stop before the item is done, write the handoff to the handoff file that the run names, under 300 words,
 yourself.** It carries: the plan file; the commit; what is done and proven; what is owed, in order; the one
 thing not to redo; and these lines:

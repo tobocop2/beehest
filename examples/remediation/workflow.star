@@ -93,6 +93,7 @@ ROUND_KEYS = {
     "acceptance": ("string", "the acceptance script, or an empty text for none"),
     "union_gate": ("list", "the command that gates the union of a batch, a list of words, or an empty list for the gate of the project"),
     "base_result": ("string", "the file of the base result, or an empty text for none"),
+    "ledger_dir": ("string", "the folder of the lane ledger, or an empty text for none. A folder turns on the admission check before the implement agent"),
     "base_reds": ("list", "the known base reds"),
     "base_reds_file": ("string", "the file of the known base reds"),
     "lane_kind": ("string", "impl, papers or design"),
@@ -120,6 +121,7 @@ ROUND_DEFAULTS = {
     "acceptance": "",
     "union_gate": [],
     "base_result": "",
+    "ledger_dir": "",
     "base_reds": [],
     "base_reds_file": "",
     "lane_kind": "impl",
@@ -547,6 +549,17 @@ def lane_report(lane):
         return ""
 
     return "The report of the lane has a defect. Each line is one finding:\n" + done.stdout.strip()
+
+def admit_implement(item, plan, round_settings):
+    """Runs `remedy admit impl` as the step admit-implement before the implement agent, when the round sets ledger_dir."""
+    if round_settings["ledger_dir"] == "":
+        return
+
+    command(
+        name = "admit-implement",
+        run = ["remedy", "admit", "impl", "--lane", "implement", "--key", item.id, "--state", round_settings["ledger_dir"], "--mechanism", "implement", "--acceptance", round_settings["acceptance"], "--base-result", round_settings["base_result"]] + (["--new-behavior"] if plan.new_behavior != "no" else []),
+        stop_on_rc = [1, 2],
+    )
 
 def issue_number(id):
     """Returns the number of the GitHub issue that an item id names, or 0 for an id that is not a plain issue number."""
@@ -1475,14 +1488,18 @@ def _lane(item, project, round_settings):
         model = _model(round_settings, "plan"),
         runner = _runner(round_settings, "plan"),
         edits = False,
-        outputs = ["regressions"],
+        # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
+        outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         sandbox = sandbox(),
-        inputs = {"item": item, "facts": project},
+        inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = {"pulls": history.pulls},
     )
 
     capped(plan, "plan", item)
+
+    # The admission check of the method runs before the implement agent: the same tool as the orchestrator, `remedy admit`, over the ledger folder of the round.
+    admit_implement(item, plan, round_settings)
 
     # The implementer, each fix and each review read the known base reds of the round from the data file that the engine writes, not from the record of the owner.
     lane_data = {"base_reds": round_settings["base_reds"], "base": base}
@@ -1628,6 +1645,11 @@ def _lane(item, project, round_settings):
             forbid_text = ATTRIBUTION,
         )
         item_status(name = "hold-design", id = item.id, status = "hold")
+
+        # The ledger records the design lane, so the admission check of a later run of the item finds it. A round with no ledger_dir keeps no ledger.
+        if round_settings["ledger_dir"] != "":
+            command(name = "ledger-design", run = ["remedy", "ledger", "add", item.id, "design", "design", "--state", round_settings["ledger_dir"]], stop_on_rc = [2])
+
         return item_value(item, loop.head, False, "design", loop.host_losses)
 
     # After the last round, no fix lane starts. A person rules on each open finding, and the settle step applies the ruling once: it is the only edit after the last round, no review follows it, and nothing merges.
