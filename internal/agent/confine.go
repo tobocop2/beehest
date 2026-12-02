@@ -34,8 +34,8 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 	return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir), login: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}.start
 }
 
-// loginFolder returns the config folder that the CLI of a run gets: the folder of the runner, or for a confined run the folder of the run in its temporary folder. The shared
-// folder of the runner is read only to a confined run, so a shell of the run cannot change the login or plant a plugin that later steps load.
+// loginFolder returns the config folder that the CLI of a run gets: the folder of the runner, or for a confined run the folder of the run in its temporary folder. A confined run cannot
+// read or write the shared folder of the runner, so a shell of the run cannot read the session stores of earlier steps, change the login or plant a plugin that later steps load.
 func loginFolder(spec Spec) string {
 	return filepath.Join(spec.Sandbox.Temp, "login")
 }
@@ -88,13 +88,13 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 }
 
 // confinePlan maps the sandbox plan of a run to the plan of the enforcer that confines the whole CLI. The CLI and its shell may read the system folders, the work folder,
-// the shared git folders, the read paths of the run, the login folder of the runner (read only), the Go module cache and the folders of the CLI program. They may write the
+// the shared git folders, the read paths of the run, the Go module cache and the folders of the CLI program. They may write the
 // work folder unless the run has no edits, the shared git folders, the temporary folder of the run, which holds the login folder of the run where the CLI keeps its session,
 // the run folder, and the folder of each output file. They reach the domains of the plan through the allow-list proxy and no other address. Every other path is closed, so the credential paths of the plan need no rule.
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
-	read := slices.Concat(sandbox.SystemRead(), []string{box.Work, spec.ConfigFolder}, box.GitDirs, box.Read, box.ReadDirs, programFolders(program))
+	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, programFolders(program))
 	if box.ModuleCache != "" {
 		read = append(read, box.ModuleCache)
 	}

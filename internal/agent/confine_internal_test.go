@@ -16,6 +16,8 @@ func TestConfinePlan_TheModuleCacheIsReadableWhenThePlanNamesOneAndClosedWhenItD
 	spec := Spec{Sandbox: &SandboxPlan{Work: "/work"}, ConfigFolder: "/login"}
 
 	assert.NotContains(t, confinePlan(spec, "/bin/cli", "/run").Read, cache, "a plan with no module cache opens none")
+	assert.NotContains(t, confinePlan(spec, "/bin/cli", "/run").Read, "/login", "the shared login folder stays closed: the run reads its own copy")
+	assert.NotContains(t, confinePlan(Spec{Sandbox: &SandboxPlan{Work: "/work"}}, "/bin/cli", "/run").Read, "", "a spec with no config folder adds no empty path")
 
 	spec.Sandbox.ModuleCache = cache
 
@@ -62,13 +64,15 @@ func TestCopyLogin_CopiesEachFileWithItsFolderAndReportsTheFirstFileThatFails(t 
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
-	require.ErrorContains(t, copyLogin(login, shared, []string{"opencode/missing.json"}), "copy opencode/missing.json")
+	err = copyLogin(login, shared, []string{"opencode/first-missing.json", "opencode/second-missing.json"})
+	require.ErrorContains(t, err, "copy opencode/first-missing.json", "the first of two failing files ends the copy")
+	assert.NotContains(t, err.Error(), "second-missing", "the error names only the first failing file")
 
 	blocked := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(blocked, "opencode", "auth.json"), 0o700))
-	require.ErrorContains(t, copyLogin(blocked, shared, []string{"opencode/auth.json"}), "copy opencode/auth.json", "a target that is a folder")
+	require.ErrorContains(t, copyLogin(blocked, shared, []string{"opencode/auth.json", "opencode/missing.json"}), "copy opencode/auth.json", "a target that is a folder")
 
 	parentIsFile := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(parentIsFile, "opencode"), nil, 0o600))
-	require.ErrorContains(t, copyLogin(parentIsFile, shared, []string{"opencode/auth.json"}), "copy opencode/auth.json", "a parent that is a file")
+	require.ErrorContains(t, copyLogin(parentIsFile, shared, []string{"opencode/auth.json", "opencode/missing.json"}), "copy opencode/auth.json", "a parent that is a file")
 }
