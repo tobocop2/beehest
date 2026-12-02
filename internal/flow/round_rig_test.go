@@ -315,8 +315,63 @@ type roundRig struct {
 	forge merger
 	// folder is the folder of the round item, whose head a gate after a checkout of a sync head judges.
 	folder *roundFolder
-	// item is the item that the owner loop answers for. It is empty for item 12 of the single run, and the round item for a run that follows a chain.
+	// item is the item that the owner loop answers for: the round item of the run that follows a chain.
 	item string
+	// entry is the entry function that each pass of the round runs. It is empty for main. A pass that runs the entry round keeps its value in its result.
+	entry string
+}
+
+// isRoundItem reports whether the item is a round item: the one item of a round rig that is no child.
+func isRoundItem(item string) bool {
+	_, isRound := model.RoundBase(item)
+
+	return isRound
+}
+
+// roundItem is the round item of the base of the round setting of the project of the rig: the item that every run of the round, and each pass of it, belongs to.
+func (r *roundRig) roundItem() string {
+	settings, _ := r.project.Vars["round"].(map[string]any)
+	base, _ := settings["base"].(string)
+
+	return model.RoundItem(base)
+}
+
+// stepNames lists the recorded step names with a counter, of the run of the round item and of each pass that it started, in the order of the runs: every attempt of the round item, then each pass by round and number.
+func (r *roundRig) stepNames(t *testing.T) []string {
+	t.Helper()
+
+	engine := r.last
+	item := r.roundItem()
+
+	attempts, err := attemptsOf(engine.store(), item)
+	require.NoError(t, err)
+	slices.SortFunc(attempts, func(a, b run) int { return a.Attempt - b.Attempt })
+
+	ids := make([]string, 0, len(attempts))
+	for _, attempt := range attempts {
+		ids = append(ids, attempt.Status.ID)
+	}
+
+	base, _ := model.RoundBase(item)
+
+	for _, pass := range passRunsOf(t, r.h.client(t, testVersion), base) {
+		ids = append(ids, pass.ID)
+	}
+
+	var names []string
+
+	for _, id := range ids {
+		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, id)
+		require.NoError(t, stepsErr)
+
+		for _, step := range steps {
+			if strings.Contains(step.StepName, "#") {
+				names = append(names, step.StepName)
+			}
+		}
+	}
+
+	return names
 }
 
 // setRound sets the round setting `key` of the project of the rig before the run starts. A nil value removes the key.
@@ -386,7 +441,7 @@ func (f *roundFolder) judged(id string) bool {
 
 func (g itemGate) Submit(ctx context.Context, project, item, host, base, pinBase, baseSHA string, slot model.Slot) (GateJob, error) {
 	job, err := g.treeGate.Submit(ctx, project, item, host, base, pinBase, baseSHA, slot)
-	if item == testItem {
+	if isRoundItem(item) {
 		g.round.add(job.ID)
 	}
 
@@ -394,7 +449,7 @@ func (g itemGate) Submit(ctx context.Context, project, item, host, base, pinBase
 }
 
 func (g itemGate) Run(ctx context.Context, project, item, host string, job GateJob) (GateResult, error) {
-	if item == testItem {
+	if isRoundItem(item) {
 		result, err := g.treeGate.Run(ctx, project, item, host, job)
 		if err != nil || !g.round.judged(job.ID) {
 			return result, err
@@ -476,7 +531,7 @@ func (r *roundRig) itemGate() itemGate {
 
 // folderHead is the head of the folder of the round item.
 func (r *roundRig) folderHead(ctx context.Context) (string, error) {
-	dir, err := r.h.trees.per(ctx, testItem)
+	dir, err := r.h.trees.per(ctx, r.roundItem())
 	if err != nil {
 		return "", err
 	}
@@ -630,7 +685,8 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	return r
 }
 
-// run runs the round to its first wait for the owner, answers STOP, and returns the result. A round that stops with an error before the wait returns that error.
+// run runs the round item, follows the chain of its passes to the end, and returns the result of the last pass, or the result of the run of the round item when it asked for no pass.
+// A round that ends with an error returns that error. The owner loop answers each wait that a pass opens.
 func (r *roundRig) run(t *testing.T) (ItemResult, error) {
 	t.Helper()
 
@@ -644,24 +700,28 @@ func (r *roundRig) run(t *testing.T) (ItemResult, error) {
 func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 	t.Helper()
 
-	done := make(chan runOutcome, 1)
+	return r.lastResult(engine, r.followRoundItem(t, engine))
+}
 
-	go func() {
-		result, err := engine.RunFile(testItem, testProject, r.file, modeOff())
-		done <- runOutcome{result: result, err: err}
-	}()
+// continueRun is a `beehest round continue` of the round that run started: a new run of the round item and its chain, and the result as run gives it.
+func (r *roundRig) continueRun(t *testing.T) (ItemResult, error) {
+	t.Helper()
 
-	client := r.h.client(t, testVersion)
-	owner := &answering{}
+	return r.lastResult(r.last, r.continueRoundItem(t))
+}
 
-	// The rig reads the status after the announce of a question, and on the guard only while an answer is due or a question that it answered still shows.
-	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, wake: r.h.wake, settling: owner.due, read: func() (runOutcome, bool, error) {
-		r.answerOnce(t, client, owner)
+// lastResult is the result of the last pass of the chain, or the result of the run of the round item when the chain is empty. A pass that failed returns its error.
+func (r *roundRig) lastResult(engine *Engine, chain roundChain) (ItemResult, error) {
+	if chain.err != nil || len(chain.passes) == 0 {
+		return chain.result, chain.err
+	}
 
-		return runOutcome{}, false, nil
-	}})
+	handle, err := retrieve[ItemResult](engine.store(), chain.passes[len(chain.passes)-1].ID)
+	if err != nil {
+		return ItemResult{}, err
+	}
 
-	return out.result, out.err
+	return handle.GetResult()
 }
 
 // answering is what the loop of run knows about the waits that it answered: how many, and whether the last one still shows in the status.

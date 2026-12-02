@@ -13,6 +13,8 @@ import (
 type roundChain struct {
 	err    error
 	passes []RunInfo
+	// result is what the run of the round item itself came to, which is pass 0. The result of the last pass is in passes.
+	result ItemResult
 }
 
 // roundBaseOf is the base of the round setting of the project of the rig.
@@ -60,7 +62,7 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 	done := make(chan runOutcome, 1)
 
 	go func() {
-		result, err := engine.RunFile(r.item, testProject, r.file, modeOff())
+		result, err := engine.runEntry(r.item, testProject, r.file, r.entry, modeOff())
 		done <- runOutcome{result: result, err: err}
 	}()
 
@@ -87,7 +89,7 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 		return slices.ContainsFunc(known, func(old RunInfo) bool { return old.ID == info.ID })
 	})
 
-	return roundChain{passes: started}
+	return roundChain{passes: started, result: out.result}
 }
 
 // passRunsOf lists the pass runs of the base that the status shows, ordered by round and number.

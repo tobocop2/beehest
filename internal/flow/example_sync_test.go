@@ -74,7 +74,7 @@ type syncGate struct {
 }
 
 func (g *syncGate) Submit(ctx context.Context, project, item, host, base, pinBase, baseSHA string, slot model.Slot) (GateJob, error) {
-	if item == testItem {
+	if isRoundItem(item) {
 		g.mu.Lock()
 		g.bases = append(g.bases, base)
 		g.pinBases = append(g.pinBases, pinBase)
@@ -94,7 +94,7 @@ func (g *syncGate) roundPinBases() []string {
 
 func (g *syncGate) Run(ctx context.Context, project, item, host string, job GateJob) (GateResult, error) {
 	result, err := g.gate.Run(ctx, project, item, host, job)
-	if item == testItem && g.red {
+	if isRoundItem(item) && g.red {
 		result.Passed = false
 		result.Steps = []GateStep{{Name: "command", Status: failStatus}}
 	}
@@ -170,13 +170,13 @@ func (s *syncScript) answer(land bool) CommandOutput {
 func checkoutInRound(t *testing.T, rig *roundRig, request CommandRequest) CommandOutput {
 	t.Helper()
 
-	if request.Item == testItem {
+	if isRoundItem(request.Item) {
 		rig.folder.sync()
 	}
 
 	words := request.Run[1:]
 
-	dir, err := rig.h.trees.per(t.Context(), testItem)
+	dir, err := rig.h.trees.per(t.Context(), rig.roundItem())
 	require.NoError(t, err)
 
 	result := repoGit{binary: rig.repo.binary, dir: dir, home: rig.repo.home}.Run(t.Context(), words)
@@ -647,7 +647,7 @@ func answerSyncAgents(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if strings.Contains(request.Prompt, syncResolveMarker) && !script.idle {
-			dir, err := rig.h.trees.per(t.Context(), testItem)
+			dir, err := rig.h.trees.per(t.Context(), rig.roundItem())
 			require.NoError(t, err)
 			commitIn(t, dir, "sync-merge.txt")
 		}
