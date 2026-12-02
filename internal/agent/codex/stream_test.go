@@ -120,7 +120,7 @@ func TestCalls_AResumedRunReportsTheTokensOfTheWholeThreadAsTheTotal(t *testing.
 	lines := fixtureLines(t, "RECORDED-resume2.jsonl")
 	got := codex.New().Calls(lines[len(lines)-1])
 
-	assert.True(t, got.Total, "the figure is the total of the thread, which includes the first run")
+	assert.True(t, got.Thread, "the figure is the total of the thread, which includes the first run")
 	assert.Equal(t, agent.Tokens{Input: 30, Output: 15}, got.Usage)
 }
 
@@ -157,11 +157,11 @@ func TestCalls_ReadsEachEventByItsType(t *testing.T) {
 		"unknown_type":         {`{"type":"future.event"}`, agent.Seen{}},
 		"turn_completed": {
 			`{"type":"turn.completed","usage":{"input_tokens":1200,"cached_input_tokens":800,"output_tokens":90,"reasoning_output_tokens":30}}`,
-			agent.Seen{Result: true, Counted: true, Total: true, Usage: agent.Tokens{Input: 1200, CachedInput: 800, Output: 90, Reasoning: 30}},
+			agent.Seen{Result: true, Counted: true, Total: true, Thread: true, Usage: agent.Tokens{Input: 1200, CachedInput: 800, Output: 90, Reasoning: 30}},
 		},
 		"turn_completed_negative": {
 			`{"type":"turn.completed","usage":{"input_tokens":-1,"cached_input_tokens":-1,"output_tokens":-1,"reasoning_output_tokens":-1}}`,
-			agent.Seen{Result: true, Counted: true, Total: true},
+			agent.Seen{Result: true, Counted: true, Total: true, Thread: true},
 		},
 		"turn_completed_no_usage": {`{"type":"turn.completed"}`, agent.Seen{Result: true}},
 		"turn_failed":             {`{"type":"turn.failed","error":{"message":"stream disconnected"}}`, agent.Seen{Result: true, Failed: "stream disconnected"}},

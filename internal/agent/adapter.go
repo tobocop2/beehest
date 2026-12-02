@@ -186,6 +186,11 @@ func (t Tokens) Add(o Tokens) Tokens {
 	return Tokens{t.Input + o.Input, t.CachedInput + o.CachedInput, t.Output + o.Output, t.Reasoning + o.Reasoning}
 }
 
+// Less returns the count less o, with each field at least 0.
+func (t Tokens) Less(o Tokens) Tokens {
+	return Tokens{max(t.Input-o.Input, 0), max(t.CachedInput-o.CachedInput, 0), max(t.Output-o.Output, 0), max(t.Reasoning-o.Reasoning, 0)}
+}
+
 // Call is one shell call: the id that the CLI gave the call, and its command. The id is empty when the line has none.
 type Call struct {
 	ID   string
@@ -220,6 +225,7 @@ type Denial struct {
 // Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines, except that
 // a line with Total set replaces the sum, as the last Cost of a run replaces the earlier ones.
 // Total is true when Usage is the total of the run so far, so the caller keeps it in place of the tokens that earlier lines gave.
+// Thread is true when Usage is the total of the whole session, so the run counts as Usage less the session total that the earlier run ended with.
 // Counted is true when the line carries a token count, even a count of 0, so a CLI that reports 0 tokens differs from a CLI that reports none.
 // Limit is the provider limit that the line reports as the reason the CLI refused more work, or nil when it reports none. A line that only warns that
 // a limit is near reports none.
@@ -234,6 +240,7 @@ type Seen struct {
 	Usage     Tokens
 	Counted   bool
 	Total     bool
+	Thread    bool
 	Context   int64
 	Stop      Stop
 	Failed    string

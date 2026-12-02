@@ -65,12 +65,14 @@ type AgentRequest struct {
 }
 
 // LostRun is what the agent of a step needs after an earlier run that named a session: a lost start, or a run that a provider limit stopped. Session is the session to resume.
+// Thread is the token total of the session at the end of the run that named it, for a CLI that reports the total of the whole session. The resumed run counts its tokens from it.
 // Continue is the prompt of the resumed session. Note goes after the prompt of a fresh run, when the session cannot resume:
 // the CLI has no resume option, or the transcript file of the session is missing.
 type LostRun struct {
-	Session  string `json:"session"`
-	Note     string `json:"note"`
-	Continue string `json:"continue"`
+	Session  string       `json:"session"`
+	Note     string       `json:"note"`
+	Continue string       `json:"continue"`
+	Thread   agent.Tokens `json:"thread,omitzero"`
 }
 
 // session is the session to resume, or "" for no run.
