@@ -176,7 +176,7 @@ func checkoutInRound(t *testing.T, rig *roundRig, request CommandRequest) Comman
 
 	words := request.Run[1:]
 
-	dir, err := rig.h.trees.per(t.Context(), rig.roundItem())
+	dir, err := rig.h.trees.per(t.Context(), model.RoundItem(rig.roundBaseOf(t)))
 	require.NoError(t, err)
 
 	result := repoGit{binary: rig.repo.binary, dir: dir, home: rig.repo.home}.Run(t.Context(), words)
@@ -647,7 +647,7 @@ func answerSyncAgents(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if strings.Contains(request.Prompt, syncResolveMarker) && !script.idle {
-			dir, err := rig.h.trees.per(t.Context(), rig.roundItem())
+			dir, err := rig.h.trees.per(t.Context(), model.RoundItem(rig.roundBaseOf(t)))
 			require.NoError(t, err)
 			commitIn(t, dir, "sync-merge.txt")
 		}

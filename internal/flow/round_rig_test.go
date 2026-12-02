@@ -328,52 +328,6 @@ func isRoundItem(item string) bool {
 	return isRound
 }
 
-// roundItem is the round item of the base of the round setting of the project of the rig: the item that every run of the round, and each pass of it, belongs to.
-func (r *roundRig) roundItem() string {
-	settings, _ := r.project.Vars["round"].(map[string]any)
-	base, _ := settings["base"].(string)
-
-	return model.RoundItem(base)
-}
-
-// stepNames lists the recorded step names with a counter, of the run of the round item and of each pass that it started, in the order of the runs: every attempt of the round item, then each pass by round and number.
-func (r *roundRig) stepNames(t *testing.T) []string {
-	t.Helper()
-
-	engine := r.last
-	item := r.roundItem()
-
-	attempts, err := attemptsOf(engine.store(), item)
-	require.NoError(t, err)
-	slices.SortFunc(attempts, func(a, b run) int { return a.Attempt - b.Attempt })
-
-	ids := make([]string, 0, len(attempts))
-	for _, attempt := range attempts {
-		ids = append(ids, attempt.Status.ID)
-	}
-
-	base, _ := model.RoundBase(item)
-
-	for _, pass := range passRunsOf(t, r.h.client(t, testVersion), base) {
-		ids = append(ids, pass.ID)
-	}
-
-	var names []string
-
-	for _, id := range ids {
-		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, id)
-		require.NoError(t, stepsErr)
-
-		for _, step := range steps {
-			if strings.Contains(step.StepName, "#") {
-				names = append(names, step.StepName)
-			}
-		}
-	}
-
-	return names
-}
-
 // setRound sets the round setting `key` of the project of the rig before the run starts. A nil value removes the key.
 func (r *roundRig) setRound(key string, value any) {
 	setRoundOf(&r.project, key, value)
@@ -531,7 +485,12 @@ func (r *roundRig) itemGate() itemGate {
 
 // folderHead is the head of the folder of the round item.
 func (r *roundRig) folderHead(ctx context.Context) (string, error) {
-	dir, err := r.h.trees.per(ctx, r.roundItem())
+	base, err := r.roundBase()
+	if err != nil {
+		return "", err
+	}
+
+	dir, err := r.h.trees.per(ctx, model.RoundItem(base))
 	if err != nil {
 		return "", err
 	}
@@ -701,13 +660,6 @@ func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 	t.Helper()
 
 	return r.lastResult(engine, r.followRoundItem(t, engine))
-}
-
-// continueRun is a `beehest round continue` of the round that run started: a new run of the round item and its chain, and the result as run gives it.
-func (r *roundRig) continueRun(t *testing.T) (ItemResult, error) {
-	t.Helper()
-
-	return r.lastResult(r.last, r.continueRoundItem(t))
 }
 
 // lastResult is the result of the last pass of the chain, or the result of the run of the round item when the chain is empty. A pass that failed returns its error.

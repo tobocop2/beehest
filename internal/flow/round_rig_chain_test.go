@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -8,6 +9,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 )
+
+var errNoRoundSetting = errors.New("the round setting has no base")
 
 // roundChain is what one run of the round item came to: its error, and the pass runs that its chain ran, in the order of their numbers.
 type roundChain struct {
@@ -17,15 +20,27 @@ type roundChain struct {
 	result ItemResult
 }
 
-// roundBaseOf is the base of the round setting of the project of the rig.
+// roundBase is the base of the round setting of the project of the rig.
+func (r *roundRig) roundBase() (string, error) {
+	settings, found := r.project.Vars["round"].(map[string]any)
+	if !found {
+		return "", errNoRoundSetting
+	}
+
+	base, isText := settings["base"].(string)
+	if !isText || base == "" {
+		return "", errNoRoundSetting
+	}
+
+	return base, nil
+}
+
+// roundBaseOf is roundBase for a test: it fails the test when the setting or its base is missing.
 func (r *roundRig) roundBaseOf(t *testing.T) string {
 	t.Helper()
 
-	settings, found := r.project.Vars["round"].(map[string]any)
-	require.True(t, found, "the project of the rig has no round setting")
-
-	base, isText := settings["base"].(string)
-	require.True(t, isText && base != "", "the round setting has no base")
+	base, err := r.roundBase()
+	require.NoError(t, err, "the round setting of the project of the rig has no base")
 
 	return base
 }
