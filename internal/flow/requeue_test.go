@@ -103,8 +103,10 @@ func startRequeue(t *testing.T, items string, hidden, hold bool, change func(*ro
 
 	p.done = make(chan runOutcome, 1)
 
+	roundItem := model.RoundItem(rig.roundBaseOf(t))
+
 	go func() {
-		result, err := p.engine.RunFile(testItem, testProject, rig.file, modeOff())
+		result, err := p.engine.runEntry(roundItem, testProject, rig.file, "", modeOff())
 		p.done <- runOutcome{result: result, err: err}
 	}()
 
@@ -433,7 +435,27 @@ func TestRound_ARequeueTimerOfZeroKeepsTheBoundOfThePassesOfTheExample(t *testin
 
 // gatherDeadline returns the output of the recorded deadline step of the first gather wait of the round, or false when it is not recorded yet.
 func gatherDeadline(engine *Engine) (string, bool) {
-	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	rows, err := engine.store().List()
+	if err != nil {
+		return "", false
+	}
+
+	for _, row := range rows {
+		if !strings.HasPrefix(row.ID, passPrefix) {
+			continue
+		}
+
+		if text, found := gatherDeadlineOf(engine, row.ID); found {
+			return text, true
+		}
+	}
+
+	return "", false
+}
+
+// gatherDeadlineOf is gatherDeadline for the steps of one pass run.
+func gatherDeadlineOf(engine *Engine, id string) (string, bool) {
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, id)
 	if err != nil {
 		return "", false
 	}
@@ -470,8 +492,10 @@ func TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart(t *tes
 
 	ran := make(chan error, 1)
 
+	roundItem := model.RoundItem(rig.roundBaseOf(t))
+
 	go func() {
-		_, runErr := engine.RunFile(testItem, testProject, rig.file, modeOff())
+		_, runErr := engine.runEntry(roundItem, testProject, rig.file, "", modeOff())
 		ran <- runErr
 	}()
 
@@ -508,8 +532,10 @@ func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.
 
 	ran := make(chan error, 1)
 
+	roundItem := model.RoundItem(rig.roundBaseOf(t))
+
 	go func() {
-		_, runErr := first.RunFile(testItem, testProject, rig.file, modeOff())
+		_, runErr := first.runEntry(roundItem, testProject, rig.file, "", modeOff())
 		ran <- runErr
 	}()
 
