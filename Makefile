@@ -84,7 +84,7 @@ REMEDY := bin/remedy
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
 .PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
-	governance-generate governance-validate governance-verify clean check check-darwin
+	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -247,6 +247,9 @@ governance-validate: ai-rulez-version
 
 governance-verify: governance-validate  ## Validate the config and render it without writing files
 	ai-rulez generate --dry-run --no-self-mcp --quiet
+
+chat-commands:  ## Rewrite the Claude Code and OpenCode command files from the list in internal/chatcommands
+	go test ./cmd/beehest -run 'TestChatCommands_' -count=1 -args -update
 
 clean:
 	go clean -cache -testcache

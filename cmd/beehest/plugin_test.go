@@ -220,7 +220,7 @@ func pluginProblems(plugin fs.FS, tree beehestTree) []string {
 	problems = append(problems, commandFileProblems(plugin)...)
 	problems = append(problems, skillProblems(plugin)...)
 
-	return append(problems, commandLineProblems(plugin, tree)...)
+	return append(problems, commandLineProblems(plugin, tree, "skills/*/SKILL.md")...)
 }
 
 // missingKeys names each key that the frontmatter of a file lacks.
@@ -342,10 +342,10 @@ func marketplaceProblems(plugin fs.FS, manifestName string) []string {
 	return problems
 }
 
-// commandLineProblems checks every beehest command line in the command files and the skill, and the beehest command in each allowed-tools line.
-func commandLineProblems(plugin fs.FS, tree beehestTree) []string {
+// commandLineProblems checks every beehest command line in the Markdown files that the pattern names, and the beehest command in each allowed-tools line.
+func commandLineProblems(plugin fs.FS, tree beehestTree, pattern string) []string {
 	var problems []string
-	files, err := fs.Glob(plugin, "skills/*/SKILL.md")
+	files, err := fs.Glob(plugin, pattern)
 	if err != nil {
 		return []string{err.Error()}
 	}
