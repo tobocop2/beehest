@@ -1179,6 +1179,16 @@ The engine has no cleanup builtin. The project owns the clean command and the wo
 - The sweep does not fail the lane.
 - The value that the lane returns holds the field `sweep`: the line `clean: rc=<n>` or `clean: not run, vars.clean_command is not set`.
 
+#### The admission step of `examples/remediation/`
+
+The engine has no admission builtin. The tool `remedy admit` owns the rules, and the workflow runs it as a command step.
+
+- The round setting `ledger_dir` is the folder of the lane ledger on the machine that runs the engine. It has no default. With the setting empty, the example runs no admission step and the plan writes no `new_behavior`.
+- With the setting set, the plan agent writes the output `new_behavior`. The value `no` says that the item adds no new behavior. Any other value counts as `yes`.
+- The step `admit-implement` runs after the plan and before the implement agent: `remedy admit impl --lane implement --key <item id> --state <ledger_dir> --mechanism implement --acceptance <acceptance> --base-result <base_result>`, and `--new-behavior` when the plan did not write `no`. The step has `stop_on_rc = [1, 2]`.
+- Exit code 1 holds the lane back, for example for a new behavior with no design row in the ledger. Exit code 2 refuses the lane, for example for an unset `acceptance` or `base_result`. Both end the item with the step name and the lines of the tool, and no agent starts.
+- When the review loop ends with a design decision (`replace` or `delete`), the step `ledger-design` runs `remedy ledger add <item id> design design --state <ledger_dir>`. The ledger then holds the design row for the next run of the item.
+
 #### The mutation step of `examples/remediation/`
 
 The engine has no mutation builtin. The project owns the tool and the workflow runs it as a host command.
@@ -1233,7 +1243,9 @@ A project with another mutation tool sets another command. This repository uses 
 - a home or status is not one of the allowed words;
 - an `expressed` row names a builtin call that the example and its library do not hold;
 - a `proven` row names no test;
-- the file cites a test name, in any column or in the prose, that no `_test.go` file of the repository declares as a top-level function. A citation `TestX/sub` checks `TestX` only.
+- the file cites a test name, in any column or in the prose, that no `_test.go` file of the repository declares as a top-level function. A citation `TestX/sub` checks `TestX` only;
+- the sentence `The table has <n> rows.` names another count than the table holds;
+- the file `examples/remediation/METHOD_PIN` is not one line `skill_commit <40 hex>`, or the sentence `Method pin: <40 hex>.` of the table names another commit. The pin is the last commit of the skill that a row audit covered. The test cannot read the skill, so it does not check that the skill has the commit.
 
 #### `examples/research/`
 

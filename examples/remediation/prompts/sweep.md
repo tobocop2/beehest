@@ -3,6 +3,7 @@ The review skill is loaded. Run it on the change that you made in this session.
 Iterate until a pass finds no defect. Commit each fix as its own commit. Never amend, squash or reset: the history stays.
 
 Run only the tests that you change, by name, in the work folder. The engine runs the gate.
+**Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 
 ## Report
 

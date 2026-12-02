@@ -1,6 +1,7 @@
 package remediation_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -224,4 +226,110 @@ func TestConformance_ACitedNameThatNoTestDeclaresIsNamedWithItsRow(t *testing.T)
 	assert.Empty(t, missingTests("| S1-X-01 | rule | core | proven | - | TestReal | S1-X-01 |", tests))
 	assert.Equal(t, []string{"S1-X-01: TestMadeUp_ItIsNotThere"}, missingTests("| S1-X-01 | a (TestReal, TestMadeUp_ItIsNotThere) | core | proven | - | TestReal | S1-X-01 |", tests))
 	assert.Equal(t, []string{"prose: TestGone"}, missingTests("A line outside the table cites TestGone.", tests))
+}
+
+var (
+	pinFile       = regexp.MustCompile(`^skill_commit ([0-9a-f]{40})\n$`)
+	pinSentence   = regexp.MustCompile(`(?m)^Method pin: ([0-9a-f]{40})\.`)
+	countSentence = regexp.MustCompile(`The table has (\d+) rows\.`)
+)
+
+// pinProblem judges the pin file against the text of the table. It returns the empty text when the file is one line of the shape `skill_commit <40 hex>` and the table carries the same commit.
+// It reads no skill repository, so it cannot tell whether the skill has the commit.
+func pinProblem(pin, table string) string {
+	file := pinFile.FindStringSubmatch(pin)
+	if file == nil {
+		return "METHOD_PIN is not one line `skill_commit <40 hex>`"
+	}
+
+	sentence := pinSentence.FindStringSubmatch(table)
+	if sentence == nil {
+		return "the table has no sentence `Method pin: <40 hex>.`"
+	}
+
+	if sentence[1] != file[1] {
+		return fmt.Sprintf("METHOD_PIN names %s and the table names %s", file[1], sentence[1])
+	}
+
+	return ""
+}
+
+func TestMethodPin_TheFileNamesOneSkillCommitAndTheTableSaysTheSame(t *testing.T) {
+	t.Parallel()
+
+	pin, err := os.ReadFile("METHOD_PIN")
+	require.NoError(t, err)
+
+	table, err := os.ReadFile(filepath.Join(exampleDir, "CONFORMANCE.md"))
+	require.NoError(t, err)
+
+	assert.Empty(t, pinProblem(string(pin), string(table)))
+}
+
+func TestMethodPin_AFileOrASentenceThatBreaksTheShapeOrDisagreesIsNamed(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first  = "b93fccc8f328a9ffd266afed30a044e36bef5e3b"
+		second = "3ddd943e7f016159bdcd0df59af54092480643d6"
+	)
+
+	sentence := "Method pin: " + first + ". More text.\n"
+
+	for _, tc := range []struct{ name, pin, table, problem string }{
+		{"the same commit in both", "skill_commit " + first + "\n", sentence, ""},
+		{"two lines", "skill_commit " + first + "\nskill_commit " + second + "\n", sentence, "METHOD_PIN is not one line"},
+		{"no final newline", "skill_commit " + first, sentence, "METHOD_PIN is not one line"},
+		{"a short commit", "skill_commit b93fccc\n", sentence, "METHOD_PIN is not one line"},
+		{"capital hex", "skill_commit " + strings.ToUpper(first) + "\n", sentence, "METHOD_PIN is not one line"},
+		{"another key", "commit " + first + "\n", sentence, "METHOD_PIN is not one line"},
+		{"no sentence in the table", "skill_commit " + first + "\n", "# Title\n", "no sentence"},
+		{"a sentence with no full stop", "skill_commit " + first + "\n", "Method pin: " + first + "\n", "no sentence"},
+		{"another commit in the table", "skill_commit " + first + "\n", "Method pin: " + second + ".\n", "METHOD_PIN names " + first + " and the table names " + second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := pinProblem(tc.pin, tc.table)
+
+			if tc.problem == "" {
+				assert.Empty(t, got)
+
+				return
+			}
+
+			assert.Contains(t, got, tc.problem)
+		})
+	}
+}
+
+// countProblem judges the sentence "The table has N rows." of the text against the number of rows that the table holds. It returns the empty text when they agree.
+func countProblem(text string, rows int) string {
+	found := countSentence.FindStringSubmatch(text)
+	if found == nil {
+		return "no sentence `The table has <n> rows.`"
+	}
+
+	if found[1] != strconv.Itoa(rows) {
+		return fmt.Sprintf("the sentence says %s rows and the table holds %d", found[1], rows)
+	}
+
+	return ""
+}
+
+func TestConformance_TheRowCountSentenceMatchesTheTable(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile(filepath.Join(exampleDir, "CONFORMANCE.md"))
+	require.NoError(t, err)
+
+	assert.Empty(t, countProblem(string(text), len(readConformance(t, string(text)))))
+}
+
+func TestConformance_ASentenceThatCountsWrongOrIsMissingIsNamed(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, countProblem("The table has 242 rows. More.", 242))
+	assert.Equal(t, "the sentence says 241 rows and the table holds 242", countProblem("The table has 241 rows. More.", 242))
+	assert.Equal(t, "no sentence `The table has <n> rows.`", countProblem("The table has rows.", 242))
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"text/template"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,7 +46,7 @@ func promptData(facts map[string]any) map[string]any {
 	return map[string]any{
 		"item": map[string]any{"id": "1", "title": "t", "body": "b"}, "plan": "p", "round": 1, "findings": "f", "violations": "", "facts": facts,
 		"output_file": "/out.json", "data_file": "/in.json", "mechanism": "m", "fixes": 1, "pr": "9", "ruling": "r",
-		"base": "integration", "acceptance": "", "base_result": "", "pass": 1, "scope": "the diff of the last fix",
+		"base": "integration", "acceptance": "", "base_result": "", "ledger_dir": "", "pass": 1, "scope": "the diff of the last fix",
 		"branch": "sync/integration/abcd1234", "source": "main", "head": "abc", "since": "origin/integration",
 	}
 }
@@ -206,5 +207,25 @@ func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
 		for _, phrase := range want {
 			require.Contains(t, text, phrase, "the rendered prompt %s lost %q", name, phrase)
 		}
+	}
+}
+
+func TestPrompts_ThePlanIsAskedForNewBehaviorOnlyWhenTheRoundKeepsALedger(t *testing.T) {
+	t.Parallel()
+
+	raw, err := fs.ReadFile(os.DirFS("prompts"), plan+".md")
+	require.NoError(t, err)
+
+	tmpl, err := template.New(plan).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
+	require.NoError(t, err)
+
+	for ledger, asked := range map[string]bool{"": false, "/var/ledger": true} {
+		data := promptData(facts())
+		data["ledger_dir"] = ledger
+
+		var out bytes.Buffer
+
+		require.NoError(t, tmpl.Execute(&out, data))
+		assert.Equal(t, asked, strings.Contains(out.String(), "Write the output `new_behavior` as `yes` or `no`"), "ledger_dir %q", ledger)
 	}
 }
