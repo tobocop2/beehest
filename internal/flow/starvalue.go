@@ -26,6 +26,9 @@ type stepResult struct {
 	Stopped *Stopped `json:"stopped,omitempty"`
 	// Again is true for a try of a command call that asks for another try.
 	Again bool `json:"again,omitempty"`
+
+	// Class is the slot class of a command call that names one. The step view finds the module that reads the fields of the line by it.
+	Class string `json:"class,omitempty"`
 }
 
 // UnmarshalJSON reads a recorded step with each number kept as a json.Number, so that a replay holds the digits and the int or float kind

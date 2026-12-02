@@ -235,10 +235,13 @@ func (s *script) slotCommand(plan commandPlan) (starlark.Value, error) { //nolin
 
 	return s.durable("command", plan.label, func(_ context.Context, name string) (stepResult, error) {
 		if err != nil {
-			return stepResult{Outputs: s.e.failedOutputs(err, 1)}, nil
+			return stepResult{Outputs: s.e.failedOutputs(err, 1), Class: plan.request.SlotClass}, nil
 		}
 
-		return commandRecord(name, out, plan.stops, 1), nil
+		recorded := commandRecord(name, out, plan.stops, 1)
+		recorded.Class = plan.request.SlotClass
+
+		return recorded, nil
 	})
 }
 
