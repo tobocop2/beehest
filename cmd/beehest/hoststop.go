@@ -10,8 +10,6 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-var errHostState = errors.New("the host is not absent or up")
-
 var errNoTeardown = errors.New("the host of the project cannot bank its work and stop. Use a host provider that has a teardown")
 
 // bankingHost is a host that banks its work and then stops. A provider that has no way to run git and find on its machine does not have it.
@@ -56,6 +54,31 @@ func (s hostStop) Up(ctx context.Context, project, cluster string, waiting func(
 	started, err = launchWhenAbsent(ctx, h, project, func() (int, error) { return waiting(chosen) })
 
 	return started, chosen, err
+}
+
+// Absent says whether the host of the cluster is absent. It reads the state and starts nothing. A project with no host block, and a host in any other state, give false.
+// A read that fails ends in host.ErrDiskRead, the known error that the refusal of a job at its submit gave before a gate read the host.
+func (s hostStop) Absent(ctx context.Context, project, cluster string) (bool, error) {
+	chosen, err := s.programs.Resolve(project, cluster)
+	if err != nil {
+		return false, err
+	}
+
+	h, err := s.programs.Hosts(project, chosen)
+	if errors.Is(err, errNoHost) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	status, err := h.Status(ctx)
+	if err != nil {
+		return false, fmt.Errorf("project %s: read the host before the start: %w: %w", project, err, host.ErrDiskRead)
+	}
+
+	return status.State == model.HostAbsent, nil
 }
 
 // Sized says whether the project gives the cluster a size table (`instance_sizes`). It builds the host and calls nothing on it. A project with no host block gives false.
@@ -154,7 +177,7 @@ func launchIfAbsent(ctx context.Context, h host.Host, project string, state mode
 	case state == model.HostUp:
 		return false, nil
 	case state != model.HostAbsent:
-		return false, fmt.Errorf("project %s: %w: the host is %q. Stop it or wait until it is up, then run again", project, errHostState, string(state))
+		return false, fmt.Errorf("project %s: %w: the host is %q. Stop it or wait until it is up, then run again", project, model.ErrHostState, string(state))
 	}
 
 	if err := start(ctx, h, waiting); err != nil {

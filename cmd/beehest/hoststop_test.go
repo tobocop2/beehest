@@ -167,7 +167,7 @@ func TestHostStop_UpLaunchesOnlyAnAbsentHostAndNamesTheStateOfAnyOther(t *testin
 		other := &startingHost{state: state}
 		_, err := upOf(stopOf(other, nil))
 
-		require.ErrorIs(t, err, errHostState, string(state))
+		require.ErrorIs(t, err, model.ErrHostState, string(state))
 		require.ErrorContains(t, err, "the host is "+strconv.Quote(string(state)))
 		assert.Zero(t, other.ups, "a host in state %q is not launched over", state)
 	}
@@ -192,6 +192,48 @@ func TestHostStop_UpRefusesAReadThatFailsAndStartsNothingForAProjectWithNoHost(t
 	broken := errors.New("host config is unreadable")
 	_, err = upOf(stopOf(nil, broken))
 	require.ErrorIs(t, err, broken)
+}
+
+func TestHostStop_AbsentIsTrueOnlyForAnAbsentHostAndStartsNothing(t *testing.T) {
+	t.Parallel()
+
+	for state, want := range map[model.HostState]bool{model.HostAbsent: true, model.HostUp: false, model.HostDraining: false, "stopped": false} {
+		other := &startingHost{state: state}
+		absent, err := stopOf(other, nil).Absent(t.Context(), "p", "")
+
+		require.NoError(t, err, string(state))
+		assert.Equal(t, want, absent, string(state))
+		assert.Zero(t, other.ups, "a read starts nothing")
+	}
+
+	absent, err := stopOf(nil, errNoHost).Absent(t.Context(), "p", "")
+	require.NoError(t, err, "a project with no host block has no host to start")
+	assert.False(t, absent)
+
+	broken := errors.New("host config is unreadable")
+	_, err = stopOf(nil, broken).Absent(t.Context(), "p", "")
+	require.ErrorIs(t, err, broken)
+}
+
+func TestHostStop_AbsentEndsAReadThatFailsWithTheErrorOfTheDiskRead(t *testing.T) {
+	t.Parallel()
+
+	_, err := stopOf(&startingHost{statusErr: errors.New("sky status failed")}, nil).Absent(t.Context(), "p", "")
+
+	require.ErrorIs(t, err, host.ErrDiskRead)
+	require.ErrorContains(t, err, "sky status failed")
+}
+
+func TestHostStop_AbsentRefusesAClusterThatTheProjectDoesNotDeclare(t *testing.T) {
+	t.Parallel()
+
+	stop := hostStop{programs: program.Programs{
+		Declared: func(string, string) (string, error) { return "", errors.New("no such cluster") },
+	}}
+
+	_, err := stop.Absent(t.Context(), "p", "nope")
+
+	require.ErrorContains(t, err, "no such cluster")
 }
 
 func TestHostStop_SizedIsTrueOnlyForAProviderWithASizeTable(t *testing.T) {

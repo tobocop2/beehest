@@ -142,6 +142,9 @@ type LostProof struct {
 // HostState is whether a build host exists and takes jobs.
 type HostState string
 
+// ErrHostState is the error of a start over a host that is neither absent nor up.
+var ErrHostState = errors.New("the host is not absent or up")
+
 // The states of a build host.
 const (
 	HostAbsent   HostState = "absent"

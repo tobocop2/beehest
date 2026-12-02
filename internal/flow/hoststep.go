@@ -21,6 +21,9 @@ type hostKeeper interface {
 	Up(ctx context.Context, project, cluster string, waiting func(cluster string) (int, error)) (started bool, chosen string, err error)
 	// Sized says whether the project file gives cluster a size table. It reads the project file only and calls no host. A project with no host gives false.
 	Sized(project, cluster string) (bool, error)
+	// Absent says whether the host of cluster is absent now. It reads the state of the host and starts nothing. A project with no host, and a host in any other state, give false.
+	// A host that cannot be read gives the error.
+	Absent(ctx context.Context, project, cluster string) (bool, error)
 	// Defer says whether host_up leaves cluster for the first gate: the project file gives it a size table and the host is absent. chosen is the cluster that the call used.
 	Defer(ctx context.Context, project, cluster string) (deferred bool, chosen string, err error)
 	Teardown(ctx context.Context, project, cluster string) error

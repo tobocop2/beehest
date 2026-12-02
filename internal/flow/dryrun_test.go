@@ -1218,6 +1218,10 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 	assert.True(t, started)
 	assert.Equal(t, "c", chosen)
 
+	absent, err := dryHosts{}.Absent(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.False(t, absent, "a dry run has no host to start before a gate")
+
 	sized, err := dryHosts{}.Sized("p", "c")
 	require.NoError(t, err)
 	assert.False(t, sized)

@@ -156,6 +156,8 @@ func (e2eFiles) Parent(context.Context, string, string) (string, error) { return
 // Sized and Defer say the project of the scripts has no size table and leaves no host for a gate.
 func (e2eFiles) Sized(string, string) (bool, error) { return false, nil }
 
+func (e2eFiles) Absent(context.Context, string, string) (bool, error) { return false, nil }
+
 func (e2eFiles) Defer(context.Context, string, string) (bool, string, error) {
 	return false, "", nil
 }

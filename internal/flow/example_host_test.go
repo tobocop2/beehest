@@ -61,6 +61,14 @@ type fakeHosts struct {
 
 func (*fakeHosts) Sized(string, string) (bool, error) { return false, nil }
 
+// Absent says the host is absent until an Up has started it, and up after: a host that was live before the run is never absent.
+func (f *fakeHosts) Absent(context.Context, string, string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return !f.live, nil
+}
+
 func (*fakeHosts) Defer(_ context.Context, _, cluster string) (bool, string, error) {
 	return false, cluster, nil
 }
@@ -72,7 +80,10 @@ func (f *fakeHosts) Up(_ context.Context, project, cluster string, _ func(string
 	f.ups = append(f.ups, project)
 	f.upAsked = append(f.upAsked, cluster)
 
-	return !f.live, f.chosen, nil
+	started := !f.live
+	f.live = true
+
+	return started, f.chosen, nil
 }
 
 func (f *fakeHosts) Teardown(ctx context.Context, project, cluster string) error {
@@ -167,6 +178,8 @@ func TestExampleHost_ARoundThatFoundTheHostLiveDoesNotStopIt(t *testing.T) {
 type failingHosts struct{ err error }
 
 func (failingHosts) Sized(string, string) (bool, error) { return false, nil }
+
+func (failingHosts) Absent(context.Context, string, string) (bool, error) { return false, nil }
 
 func (failingHosts) Defer(context.Context, string, string) (bool, string, error) {
 	return false, "", nil
