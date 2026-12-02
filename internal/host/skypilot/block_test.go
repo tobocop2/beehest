@@ -79,7 +79,7 @@ func TestNew_RefusesAPlacementWordThatSkyCouldReadAsAnOptionAndNamesTheKey(t *te
 		"region":        {placed{cloud: "gcp", region: "a b"}, "host.skypilot.region"},
 		"instance type": {placed{instanceType: "--x"}, "host.skypilot.instance_type"},
 	} {
-		_, err := New("c", hostConfig(&tc.placement), nil, nil, nil)
+		_, err := New("c", hostConfig(&tc.placement), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.Contains(t, err.Error(), tc.words, name)
@@ -90,7 +90,7 @@ func TestNew_RefusesADiskSizeOutsideTenToSixtyFiveThousandFiveHundredThirtySixAn
 	t.Parallel()
 
 	for _, size := range []int{-1, 5, 9, 65537} {
-		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil, nil)
+		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, size)
 		require.ErrorContains(t, err, "`host.skypilot.disk_size_gb` must be a whole number from 10 to 65536", size)
@@ -109,7 +109,7 @@ func TestNew_ADiskSizeOfZeroThatTheProjectWroteIsRefused(t *testing.T) {
 	zero := hostConfig(nil)
 	zero.Block = model.NewBlock("p.star:1:1", []model.BlockEntry{model.WholeEntry(BlockDiskSizeGB, 0)})
 
-	_, err := New("c", zero, nil, nil, nil)
+	_, err := New("c", zero, nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.ErrorContains(t, err, "disk_size_gb")

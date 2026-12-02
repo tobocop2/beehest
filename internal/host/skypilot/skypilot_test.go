@@ -256,6 +256,7 @@ func newTeardown(t *testing.T) (*Host, *scripts) {
 	t.Helper()
 
 	h, sky, ssh := newHost(t, hostConfig(nil))
+	ssh.Plan("/home/lane\n", "pwd", "-P")
 	ssh.Plan("/home/lane/repo/.git\x00", "find")
 	ssh.Plan("", "for-each-ref")
 	ssh.Plan("", "worktree", "list")

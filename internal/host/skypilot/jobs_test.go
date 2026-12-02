@@ -587,7 +587,7 @@ func TestObserve_TheReadOfARunningJobAsksTheMarkerOfItsNonceAndTheLogOfItsRecord
 
 	require.NoError(t, err)
 	require.Len(t, ssh.Calls, 1)
-	assert.Equal(t, []string{".beehest/waiting-n1", "~/sky_logs/job"}, ssh.Calls[0][len(ssh.Calls[0])-2:])
+	assert.Equal(t, []string{".beehest/waiting-n1", "'~/sky_logs/job'"}, ssh.Calls[0][len(ssh.Calls[0])-2:])
 }
 
 func TestObserve_ALogReadThatFailsIsNoSizeAndALogReadThatDropsIsADroppedLink(t *testing.T) {

@@ -274,7 +274,7 @@ func TestNew_ASetupCommandNeedsACheckoutToCloneFrom(t *testing.T) {
 	cfg := hostConfig(nil)
 	cfg.SetupCommand = "make setup"
 
-	_, err := New(clusterName, cfg, nil, nil, nil)
+	_, err := New(clusterName, cfg, nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.ErrorContains(t, err, "`host.setup_command` needs the project name, the base branch and the clone URL")
@@ -291,7 +291,7 @@ func TestNew_ACheckoutWithOneEmptyFieldIsRefusedAndTheMessageNamesTheFix(t *test
 		cfg := hostConfig(nil)
 		cfg.SetupCommand = "make setup"
 
-		_, err := New(clusterName, cfg, nil, nil, nil, WithCheckout(checkout[0], checkout[1], checkout[2]))
+		_, err := New(clusterName, cfg, nil, nil, WithCheckout(checkout[0], checkout[1], checkout[2]))
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.ErrorContains(t, err, "give all three, or remove the key", name)

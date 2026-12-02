@@ -103,7 +103,7 @@ func TestNew_RefusesABadSizeTableAndNamesTheKey(t *testing.T) {
 		"type_is_an_option":         "3:--x,b",
 		"type_is_empty":             "3:a,",
 	} {
-		_, err := New("c", hostConfig(&placed{instanceSizes: table}), nil, nil, nil)
+		_, err := New("c", hostConfig(&placed{instanceSizes: table}), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.Contains(t, err.Error(), "host.skypilot.instance_sizes", name)
@@ -113,7 +113,7 @@ func TestNew_RefusesABadSizeTableAndNamesTheKey(t *testing.T) {
 func TestNew_RefusesAnInstanceTypeWithASizeTable(t *testing.T) {
 	t.Parallel()
 
-	_, err := New("c", hostConfig(&placed{instanceType: "a", instanceSizes: "3:a,b"}), nil, nil, nil)
+	_, err := New("c", hostConfig(&placed{instanceType: "a", instanceSizes: "3:a,b"}), nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.Contains(t, err.Error(), "instance_type")
