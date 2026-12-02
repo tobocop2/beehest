@@ -9,6 +9,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -34,10 +35,10 @@ func candidateChecks(t *testing.T, log string) flow.GateChecks {
 	gate := projectGate{
 		tip:      fixedTip(anchorOld, nil),
 		projects: projects,
-		programs: programs{
-			trees: treeAt("/tree"),
-			local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
-			hosts: func(string, string) (host.Host, error) { return hosted, nil },
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return hosted, nil },
 		},
 		forge: forgeAt("https://example.test/repo.git"),
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -80,7 +81,7 @@ func TestLaneStart_ANewWorktreeIsNotAddedUnderTheFloor(t *testing.T) {
 	disk := lowDisk(t)
 	trees, git := gitFixture(t, disk)
 
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Empty(t, git.calls, "git neither cloned nor fetched nor added a worktree")
@@ -92,7 +93,7 @@ func TestLaneStart_ANewPlainFolderIsNotMadeUnderTheFloor(t *testing.T) {
 
 	trees := worktrees{root: t.TempDir(), projects: floorProjects(), disk: lowDisk(t)}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.NoDirExists(t, filepath.Join(trees.root, "plain", "1"))
@@ -130,16 +131,16 @@ func TestLaneStart_ALocalCommandStepDoesNotStartUnderTheFloor(t *testing.T) {
 	t.Parallel()
 
 	started := 0
-	runs := programs{
-		trees: treeAt(t.TempDir()), disk: lowDisk(t),
-		exec: func(spec proc.ExecRunner) proc.Runner {
+	runs := program.Programs{
+		Trees: treeAt(t.TempDir()), Disk: lowDisk(t).check,
+		Exec: func(spec proc.ExecRunner) proc.Runner {
 			started++
 
 			return spec
 		},
 	}
 
-	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
+	_, err := engineCommands{run: runs}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Zero(t, started, "no program started")
@@ -149,7 +150,7 @@ func TestLaneStart_ASandboxedGateDoesNotStartUnderTheFloor(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeEnforcer{}
-	runs := programs{trees: treeAt(t.TempDir()), sandbox: offProject(t, fake), disk: lowDisk(t)}
+	runs := commandsOver(program.Programs{Trees: treeAt(t.TempDir()), Disk: lowDisk(t).check}, offProject(t, fake))
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 
@@ -163,7 +164,7 @@ func TestLaneStart_ALowStateFolderRefusesEvenWhenTheWorktreeRootHasSpace(t *test
 	disk := diskWith(t, 60, 1)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Contains(t, err.Error(), disk.state)
@@ -176,7 +177,7 @@ func TestLaneStart_ALowWorktreeRootRefusesEvenWhenTheStateFolderHasSpace(t *test
 	disk := diskWith(t, 1, 60)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	assert.Contains(t, err.Error(), disk.root)
@@ -189,12 +190,12 @@ func TestLaneStart_AboveTheFloorEveryStartPathRuns(t *testing.T) {
 	disk := roomyDisk(t)
 
 	trees, git := gitFixture(t, disk)
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 	assert.NotEmpty(t, git.calls, "a new worktree was added")
 
 	plain := worktrees{root: t.TempDir(), projects: floorProjects(), disk: disk}
-	dir, err := plain.Ensure(t.Context(), "plain", "1", "", "")
+	dir, err := lanesOf(plain).Ensure(t.Context(), "plain", "1", "", "")
 	require.NoError(t, err)
 	assert.DirExists(t, dir)
 
@@ -207,17 +208,17 @@ func TestLaneStart_AboveTheFloorEveryStartPathRuns(t *testing.T) {
 	assert.Equal(t, 1, *started)
 
 	ran := 0
-	local := programs{trees: treeAt(t.TempDir()), disk: disk, exec: func(spec proc.ExecRunner) proc.Runner {
+	local := program.Programs{Trees: treeAt(t.TempDir()), Disk: disk.check, Exec: func(spec proc.ExecRunner) proc.Runner {
 		ran++
 
 		return spec
 	}}
-	_, err = local.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
+	_, err = engineCommands{run: local}.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}})
 	require.NoError(t, err)
 	assert.Equal(t, 1, ran)
 
 	fake := &fakeEnforcer{}
-	boxed := programs{trees: treeAt(t.TempDir()), sandbox: offProject(t, fake), disk: disk}
+	boxed := commandsOver(program.Programs{Trees: treeAt(t.TempDir()), Disk: disk.check}, offProject(t, fake))
 	_, err = boxed.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"true"}, fake.argv)
@@ -227,9 +228,9 @@ func TestLaneStart_AResumeThatFindsItsPlainFolderReadsNoDisk(t *testing.T) {
 	t.Parallel()
 
 	trees := worktrees{root: t.TempDir(), projects: floorProjects(), disk: lowDisk(t)}
-	require.NoError(t, os.MkdirAll(filepath.Join(trees.root, "plain", "1"), folderMode))
+	require.NoError(t, os.MkdirAll(filepath.Join(trees.root, "plain", "1"), 0o700))
 
-	dir, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	dir, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(trees.root, "plain", "1"), dir)
@@ -241,7 +242,7 @@ func TestLaneStart_TheRefusalNamesTheFolderAndTheSetting(t *testing.T) {
 	disk := lowDisk(t)
 	trees := worktrees{root: disk.root, projects: floorProjects(), disk: disk}
 
-	_, err := trees.Ensure(t.Context(), "plain", "1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), disk.root)
@@ -303,7 +304,7 @@ func TestLaneStart_AGateUnderTheSandboxDoesNotStartUnderTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, disk: lowDisk(t)}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{Disk: lowDisk(t).check}}
 
 	out, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 
@@ -323,7 +324,7 @@ func TestLaneStart_AGateUnderTheSandboxRunsAboveTheFloor(t *testing.T) {
 
 	fake := &fakeEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	gate := projectGate{projects: box.projects, programs: programs{sandbox: box, disk: roomyDisk(t)}}
+	gate := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{Disk: roomyDisk(t).check}}
 
 	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "make check")
 

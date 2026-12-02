@@ -19,14 +19,18 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | issue assignees | `AssigneeReads` | The assignee watch of the preflight refuses. |
 | the association of an author | `AssociationReads` | The engine cannot tell an item of the owner from a foreign one, and refuses. |
 | ready marks | `ReadyReads` | The review poll refuses. |
-| project boards | `Boarder` | The step `board_card` refuses. |
 | queued merges | `Queuer` | A pull request in a stack keeps the old refusal. |
 | commit ancestry | `Ancestry` | The proofs of a merge that need it are not run. |
 | commit trees | `Trees` | The tree proofs of a merge are not run. |
 | check logs | `Logs` | A failed check shows no log. |
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
+| posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
 
 An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
+
+## Project boards
+
+No engine step writes a project board. The forge moves the cards with its own automations. On GitHub, turn on the built-in workflows of the project in the web page of the project, under Workflows: "Item added to project" sets the first column, "Item closed" and "Pull request merged" set Done, and an auto-add workflow adds the pull requests of the repository. The built-ins set no "In Progress" column when a draft opens, and an issue stays open until its pull request reaches the default branch. The old engine step that wrote a card is gone. A workflow file that calls it is refused as undefined, and a run that recorded it is refused on resume (module forge, version 18).
 
 ## Security alerts
 
@@ -47,6 +51,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | ready mark | ready event | draft state change | change of the title that takes the prefix off |
 | author association | `authorAssociation` | not read | derived: owner, organization member, collaborator, none |
 | queued merge | merge queue | merge train | not available |
+| posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
 
 The GitHub and the Forgejo backends exist. The GitLab column records the intended mapping.
 
@@ -62,7 +67,7 @@ forgejo(url = "https://git.example")
 
 The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
 
-The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry and trees. It lacks security alerts, native stacks, syncing a branch, project boards, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
+The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees and posting reviews. It lacks security alerts, native stacks, syncing a branch, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
 
 How the backend fills the gaps of the instance:
 

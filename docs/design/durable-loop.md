@@ -14,7 +14,7 @@ DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folde
 
 An item workflow has the ID `item-<n>-r<k>`, where `k` counts the attempts at the item. Because of this ID, a second start of the same attempt joins the first.
 
-A start can ask to replace the open run in place of joining it: `beehest run <item> --on-open replace`, the `RunOnOpen` option of the library, or `on_open="replace"` in a `spawn` call. The default is `join`. A replace takes `probe.lock`, reads the newest run of the item again, and cancels it with its children, as `beehest cancel` does. A canceled run is terminal, so the existing attempt rule then starts attempt `k+1`: a replace adds no second way to number attempts. The read goes through the store view, so a run under a move reads as open. The lock makes the replace wait for the mover, and then it cancels the rewound run. A run that ended since the first read is not canceled. For `beehest run` and the library, the replace holds `probe.lock` until attempt `k+1` is open, so a reader that holds the lock never sees the item with no open run. The cancel of a `spawn` call is one recorded step, and the child starts after it: a start of that item in between plans the same attempt id, and the store keeps one run. A failed run and an open run of another project are refused as for a start with no option, before any cancel. The option is an instruction of the start: the store never holds it, so a resume and a replay read it empty. Each claim has its own owner token, so the release of attempt `k` frees only its own claim. A running engine releases the claim of `k` at its next tick, after the function of `k` returns, and the cancel marker of `k` stays until then. The claim step of `k+1` waits until no other run of its item has a cancel marker, for at most the release time of the clock. A run that replays its claim step, as a resumed or forked run does, makes no take and does not wait. If the marker stays longer, because the engine stopped, the claim ends with its refusal, which names the holder. The release of `k` removes the worktree of the item only when no newer run of the item exists, because attempt `k+1` uses the same worktree. A `spawn` call that replaces an item that a run above it executes is refused, because the cancel would stop the run that spawns it. When a `beehest run` that joined an engine replaces the run and then takes over after the engine stops, the takeover joins the new run and cancels nothing.
+A start can ask to replace the open run in place of joining it: `beehest run <item> --on-open replace`, the `RunOnOpen` option of the library, or `on_open="replace"` in a `spawn` call. The default is `join`. A replace takes `probe.lock`, reads the newest run of the item again, and cancels it with its children, as `beehest cancel` does. A canceled run is terminal, so the existing attempt rule then starts attempt `k+1`: a replace adds no second way to number attempts. The read goes through the store view, so a run under a move reads as open. The lock makes the replace wait for the mover, and then it cancels the rewound run. A run that ended since the first read is not canceled. For `beehest run` and the library, the replace holds `probe.lock` until attempt `k+1` is open, so a reader that holds the lock never sees the item with no open run. The cancel of a `spawn` call is one recorded step, and the child starts after it: a start of that item in between plans the same attempt id, and the store keeps one run. A failed run and an open run of another project are refused as for a start with no option, before any cancel. The option is an instruction of the start: the store never holds it, so a resume and a replay read it empty. Each claim has its own owner token, so the release of attempt `k` frees only its own claim. A running engine releases the claim of `k` at its next tick, after the function of `k` returns, and the cancel mark of `k` stays until then. The claim step of `k+1` waits until no other run of its item has a cancel mark, for at most the release time of the clock. A run that replays its claim step, as a resumed or forked run does, makes no take and does not wait. If the mark stays longer, because the engine stopped, the claim ends with its refusal, which names the holder. The release of `k` removes the worktree of the item only when no newer run of the item exists, because attempt `k+1` uses the same worktree. A `spawn` call that replaces an item that a run above it executes is refused, because the cancel would stop the run that spawns it. When a `beehest run` that joined an engine replaces the run and then takes over after the engine stops, the takeover joins the new run and cancels nothing.
 
 #### A start can wait for later starts
 
@@ -237,6 +237,10 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 | The model is not in the price table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
+
+Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`: the token counts that the agent CLI reported for the run. `input_tokens` holds the cached tokens and `output_tokens` holds the reasoning tokens. Claude Code reports the counts of the whole run on its result line, with no reasoning count, so `reasoning_tokens` is 0 for it. A usage object with none of the four counts is a shape that beehest does not know, so it gives null counts. A stream with more than one result line gives the counts of the last one, as it gives the cost of the last one. OpenCode reports the counts of each step, and beehest adds them. A CLI that reports no counts, a dry run and a step record made before version 17 of the agent module give null for each count, which is not the same as a count of 0. A count that a record holds below 0 reads as 0.
+
+The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
 
 When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
 
@@ -490,6 +494,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `to = ["ana", "bo"]` | The people the wait asks. |
 | `quorum = 2` | The number of them that must answer. The default is 1. |
 | `choices = ["yes", "no"]` | The closed set of answers. |
+| `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
@@ -498,6 +503,7 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A missing name when `to` is set.
 - A name when the wait sets no `to`.
 - A text that is not in `choices`.
+- A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
 The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
 
@@ -528,7 +534,7 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - `remind` with no `timeout` or no `to`.
 - A share outside the range, out of order or twice.
 
-`beehest status` shows the people, how many of the quorum answered and who, and the choices.
+`beehest status` shows the people, how many of the quorum answered and who, the choices and the schema.
 
 #### Answer many waits: `beehest answer --all`
 
@@ -622,15 +628,15 @@ On each tick, the process also stops the agents of each run that is now canceled
 
 The release runs beside the tick, so a slow tracker delays no renewal and no scan. Every release call has a timeout (30 seconds).
 
-#### Cancel markers
+#### Cancel marks
 
-`beehest cancel` writes a marker file for the run in the `canceled` folder of the state folder before it cancels the run. The release removes the marker.
+`beehest cancel` sets the attribute `cancel` on the run before it cancels the run. The attribute holds the item, the project and the claim token of the run. The release clears it.
 
-- If an engine stops before it finishes the release, the marker stays. The next `beehest run` gives the item back when it starts.
-- A marker for a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the marker of a run that is still open stays, because the cancel may still come. The tick drops it when the run ends.
-- A marker that cannot be read is logged and skipped. The other markers still give back.
-- The marker is written to a temporary file and renamed, so a crash leaves no half marker.
-- All the markers of one start share one release timeout.
+- If an engine stops before it finishes the release, the mark stays on the row, and the next `beehest run` gives the item back when it starts. The mark outlives the executor because the store holds it, not a file.
+- A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
+- The store cannot filter runs by attribute on SQLite. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
+- A mark that cannot be read is logged and skipped. The other marks still give back.
+- All the marks of one start share one release timeout.
 
 ### Lost steps
 
@@ -810,7 +816,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 - The `runs` array has one object for each run.
 - `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
-The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
+The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
 The time left drops the part of a unit that is not complete: 59m59s shows `59m left`.
 
@@ -852,6 +858,7 @@ A line shows the step name, the start time, the duration and the outcome: done, 
 The line then shows the fields that decide the flow, when the step has them:
 
 - `exit_code`
+- the fields of a slot class: a command call in a slot class whose module declares a line shows the fields that the module reads from the output of the call, after `exit_code`, in the order that the module declares them, as `name=value`. A text with a space is quoted. A zero count prints as `0`. The module `mutation` declares the class `mutation` with the fields `applied`, `killed`, `lived` and `timed_out`: the four numbers of the counts line of a whole mutation log, in this order. A cut log, and a log with no counts line (not applicable, no candidate), show none. See "The mutation step of `examples/remediation/`" in workflow-files.md and "The step contract" in packages.md.
 - `label`: the free label of an agent step
 - `login`: the runner that an agent step runs on. It is the runner that the call names with `runner`, or the login that the pool picked when the call names none. The line shows it while the step runs and after the step fails.
 - `model`: the model that an agent step sets. The line shows it while the step runs and after the step fails. A step that sets no model shows none.
@@ -871,7 +878,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed` and `gate` (a list of `name` and `status`).
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
 
 #### `beehest status --item <item>`: the lanes of one item
 
@@ -892,7 +899,7 @@ The label of a lane is the `label` argument of the `agent` call. A label is free
 
 **The stream.** The phase writes each message text and each tool call of its agent to the DBOS stream `agent` of the phase workflow, from inside the agent step. The runner reads each output line once. The adapter reports the texts and the calls of the line (`Seen.Said`), the tap of the run gives them to the engine, and a goroutine of the step writes them in order, so a slow store never stops the reading of the agent output. A tool call reads `<tool>: <target>`, for example `Bash: ls`.
 
-**The entry.** An entry holds `seq`, `try`, `kind` (`text` or `call`) and `text`. The text passes the redactor before the write, so a token shaped like an Anthropic key is stored as `[redacted]`. The redactor of the engine also holds the value of each environment variable that the `env` builtin treats as a secret. A name marks a secret when it ends in `_KEY`, `_PAT`, `_DSN` or `_AUTH`, is `PAT`, `AUTH` or `DSN`, holds `_PAT_` (as in `GH_PAT_OLD`), or holds `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A value marks a secret when it holds `scheme://user:password@` with a password that is not empty, anywhere in the text. The engine redacts the whole value. The config has no field that marks a secret, so the name and the value decide. The redactor removes each value in plain, JSON-escaped and URL-escaped form, each line of a value of several lines, and the longest value first. A value shorter than 8 bytes stays in the output, and the engine logs a warning at start that names its variable. A secret in a variable that neither the name nor the value marks is not redacted. The tokens of the forge and agent logins are not passed to the redactor yet.
+**The entry.** An entry holds `seq`, `try`, `kind` (`text` or `call`) and `text`. The text passes the redactor before the write, so a token shaped like an Anthropic key is stored as `[redacted]`. The redactor of the engine also holds the value of each environment variable that the `env` builtin treats as a secret, and the value of `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. A name marks a secret when it ends in `_KEY`, `_PAT`, `_DSN` or `_AUTH`, is `PAT`, `AUTH` or `DSN`, holds `_PAT_` (as in `GH_PAT_OLD`), or holds `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A value marks a secret when it holds `scheme://user:password@` with a password that is not empty, anywhere in the text. The engine redacts the whole value. The config has no field that marks a secret, so the name and the value decide. The redactor removes each value in plain, JSON-escaped and URL-escaped form, each line of a value of several lines, and the longest value first. A value shorter than 8 bytes stays in the output, and the engine logs a warning at start that names its variable. A secret in a variable that neither the name nor the value marks is not redacted. The tokens of the forge and agent logins are not passed to the redactor yet.
 
 The engine builds the redactor once at start. These writers use it: the agent stream, the phase text and shell calls that the tap keeps, published and progress values, messages that `send` and `beehest send` store, the question of a wait, the answer that `beehest answer` stores, the stdout and stderr of a `command`, step errors, the progress lines of the terminal and the log file. The client builds the same redactor from the same variables. The runner applies it to the output of the agent after the account token, before the tap reads it. `seq` counts the entries of the phase from 1.
 
@@ -939,9 +946,9 @@ The line shows no next due time. The library counts the first tick of a fixed de
 
 `beehest cancel <item>` cancels the open run and the phases it started. The release of the worktree and the claim runs outside the cancelled workflow.
 
-- If an engine runs, it does the release on its next tick, after the agent groups of the run are dead. This holds also for a run that the engine does not execute, such as a run that `beehest resume --on-this-build` moved to another build: the engine reads the cancel markers on each tick.
+- If an engine runs, it does the release on its next tick, after the agent groups of the run are dead. This holds also for a run that the engine does not execute, such as a run that `beehest resume --on-this-build` moved to another build: the engine reads the cancel marks on each tick.
 - If no engine runs, `beehest cancel` does the release itself.
-- The cancel marker records the claim token that the run holds at the cancel. The release gives back that token. It removes the token file and the marker of the run only while they still name that token, under a lock on the owners folder that every write of a token file or a marker also takes. So a `beehest resume` that takes the item inside the release keeps its token, and the marker of a later cancel stays.
+- The cancel mark records the claim token that the run holds at the cancel. The release gives back that token. It removes the token file and clears the mark of the run only while they still name that token, under a lock on the owners folder that every write of a token file or a mark also takes. The attribute update has no compare, so the lock stays. A `beehest resume` that takes the item inside the release keeps its token, and the mark of a later cancel stays.
 - A failed run is cancelled too, in one store write: the DBOS cancel takes an option that also ends a failed run, so the run goes from failed to cancelled with no state between. No step runs and no workflow file is read, so a run that another build recorded, or whose workflow file changed, can be closed. The recorded error and steps stay. A failed child stays failed. If the store refuses the write, the run stays failed and a second `beehest cancel` ends it. A done run has nothing to cancel, and a cancelled run with no open child has nothing to cancel.
 
 #### `beehest gate hold <item>`, `beehest gate release <item>` and `beehest gate priority <item> <level>`
@@ -1023,6 +1030,17 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 - A fork stores the keys `fork:<new run id>` and `fork-pushed:<new run id>` on the row of the source run. A fork that fails removes them. Setting an attribute moves `updated_at` of the old row. Its status, output and `completed_at` stay as they were.
 - The overlay reaches the run that the fork made and no run that this run spawns. A spawn child reads its own recorded facts.
 - Two forks of one run at the same time make one run. The second fork finds the open run and is refused, and it takes no claim.
+
+### The passes of a round
+
+A round can run as a chain of short pass runs. Pass n of round k of a base is an item run of the round item `round/<base>` under the fixed id `round-<base>-r<k>-p<n>`. It claims, plays and releases the round item as any run of the item does. `beehest status`, `beehest steps`, the caps and the retention read it as an item run. `beehest fork` refuses it: fork the run of the round item.
+
+- `round_pass(name)` reads, in one recorded step, the `round`, the pass `number` (`pass` is a word of the Starlark language, so the field has another name), the `id` of the run, the loop state that the pass before it carried (`held`, `seen`, `acked`, `posted`) and the open runs of the round (`runs`). The open runs are the `round_items` rows of the round in the state `running`. `gather` and `first_of` take each of them as a run of this pass, by its run id, so a pass waits for the children that an earlier pass spawned. The run of the round item itself is pass 0. A later run of the round item, as after `beehest round restart` on a new build, is pass 0 too, and reads the state that the last pass of the open round carried, so the round goes on from the record.
+- `next_pass(held, seen, acked, posted, name)` writes the row of the next pass to the `passes` table of `ledger.db`, in the state `running`, with the loop state, and returns its `id`. A run calls it once. The call records two steps. The step `next_pass:<name>#<n>.number` decides the round and the number of the pass, and the step `next_pass:<name>#<n>` writes the row of that slot. A replay of the call reads the slot from its record and writes the same row again, so a crash between the write of the row and its record queues no second pass.
+- When the run ends with no error and after its release, the step `pass:end` marks a pass run `done` and starts the pass that `next_pass` wrote, as a run of its own and no child. DBOS keeps one run for one id, so a replay of the step or a second start of the same pass starts nothing.
+- The run of the round is the newest attempt of the round item, or a pass of the base that started after it. `beehest round close <base>` cancels that run, then marks every running pass of the round `cancelled` before it closes the round. `beehest round restart <base>` cancels that run when another build started it, and then marks every running pass of the round `cancelled`: the cancelled pass, and a pass that `next_pass` recorded and no run started. A restart is safe to run again: whether or not it cancelled the round run now, it cancels each open item run of the round that another build started, by its run id, and gives its row the state `cancelled`. A run that ended keeps its row, and a run of this build stays untouched. The reason: a pass adopts such a run from the ledger, so it is no child of the pass and the cancel of the pass does not reach it. A start of the round item, as `beehest round continue` or `beehest run round/<base>`, reads the run of the round the same way: it joins an open pass of this build, and it refuses an open pass of another build and names `beehest round restart <base>`, so one round never runs two chains of passes. `spawn` of the round item reads it the same way: it refuses an open pass, of this build or of another, and names the pass run. The queue read shows an open pass as `running`. `beehest answer` and `beehest send` to the round item reach the open pass of this build, and an open pass of another build gives the stranded error. `cancel`, `resume`, `status` and `follow` of the round item still read the newest attempt.
+- `integration_pull` with no `pr` in a round item takes the integration pull request that the round recorded in `ledger.db`. A round with none takes an open one only, because a merged one is of an earlier round on the branch, and opens one when there is none. The round records the number that the step returns, so a new round on the same base opens a new integration pull request.
+- The cancel of a pass gives back the claim of the round item as the cancel of any run of the item does. A run of the round item that started after the pass supersedes it.
 
 ### One engine for each state folder
 

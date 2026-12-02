@@ -15,7 +15,7 @@ func TestForge_DeclaresItsAbilities(t *testing.T) {
 	_, f := serve(t, nil)
 
 	forgetest.TestForgeAbilities(t, f, []forge.Ability{
-		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees,
+		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityReviews,
 	})
 }
 
@@ -26,10 +26,10 @@ func TestForge_NeedNamesEachMissingAbility(t *testing.T) {
 
 	require.NoError(t, forge.Need(t.Context(), f, forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityTrees))
 
-	err := forge.Need(t.Context(), f, forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityBoards, forge.AbilityQueue, forge.AbilityLogs)
+	err := forge.Need(t.Context(), f, forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs)
 	require.ErrorIs(t, err, forge.ErrNoCapability)
 
-	for _, missing := range []forge.Ability{forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityBoards, forge.AbilityQueue, forge.AbilityLogs} {
+	for _, missing := range []forge.Ability{forge.AbilityAlerts, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityQueue, forge.AbilityLogs} {
 		require.ErrorContains(t, err, string(missing))
 	}
 }

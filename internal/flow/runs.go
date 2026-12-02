@@ -14,11 +14,8 @@ import (
 
 const runPrefix = "item-"
 
-// passPrefix starts the id of a pass run of a round, round-<base>-r<k>-p<n>, and passName is the workflow name of a pass run.
-const (
-	passPrefix = "round-"
-	passName   = "round"
-)
+// passPrefix starts the id of a pass run of a round, round-<base>-r<k>-p<n>. A pass run is an item run of the round item.
+const passPrefix = "round-"
 
 const attemptMarker = "-r"
 

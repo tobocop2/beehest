@@ -1,5 +1,5 @@
 ---
-description: Start an beehest run for an item, or continue its open run
+description: Start a beehest run for an item, or continue its open run
 argument-hint: <item> [project] [--workflow <file>]
 allowed-tools: Bash(beehest run:*), Bash(beehest resume:*), Bash(beehest fork:*)
 disable-model-invocation: true

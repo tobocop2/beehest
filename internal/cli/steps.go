@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	stepmod "github.com/tobocop2/beehest/internal/step"
 )
 
 // printSteps writes the steps of one run: one line each by default, or one JSON object.
@@ -87,38 +88,56 @@ func rewroteWord(rewrote bool) string {
 
 // stepFields lists the fields of a step as `name=value`, in a fixed order.
 func stepFields(step flow.StepLine) []string {
-	var fields []string
+	fields := appendResult(nil, step)
+	fields = appendText(fields, stepmod.NameLabel, step.Label)
+	fields = appendText(fields, stepmod.NameLogin, step.Login)
+	fields = appendText(fields, stepmod.NameModel, step.Model)
+	fields = appendText(fields, stepmod.NameStop, step.Stop)
 
-	if step.ExitCode != nil {
-		fields = append(fields, "exit_code="+strconv.Itoa(*step.ExitCode))
-	}
-
-	fields = appendText(fields, "label", step.Label)
-	fields = appendText(fields, "login", step.Login)
-	fields = appendText(fields, "model", step.Model)
-	fields = appendText(fields, "stop", step.Stop)
-
-	fields = appendText(fields, "verdict", step.Verdict)
-	fields = appendText(fields, "head", step.Head)
-	fields = appendText(fields, "rewrote", rewroteWord(step.Rewrote))
+	fields = appendText(fields, stepmod.NameVerdict, step.Verdict)
+	fields = appendText(fields, stepmod.NameHead, step.Head)
+	fields = appendText(fields, stepmod.NameRewrote, rewroteWord(step.Rewrote))
 
 	if step.Passed != nil {
-		fields = append(fields, "gate="+gateWord(*step.Passed), gateSteps(step.Gate))
+		fields = append(fields, stepmod.NameGate+"="+gateWord(*step.Passed), gateSteps(step.Gate))
 	}
 
 	return appendProblems(fields, step)
 }
 
+// appendResult adds what a program gave back: its exit code, then the fields that the module of its slot class read from its output.
+func appendResult(fields []string, step flow.StepLine) []string {
+	if step.ExitCode != nil {
+		fields = append(fields, stepmod.NameExitCode+"="+strconv.Itoa(*step.ExitCode))
+	}
+
+	return appendModuleFields(fields, step.Fields)
+}
+
+// appendModuleFields adds `name=value` for each field that the module of a slot class declared, in the declared order. A text with a space or a quote is quoted.
+func appendModuleFields(fields []string, given stepmod.Fields) []string {
+	for _, field := range given {
+		text := field.Value.String()
+		if field.Value.Kind() == stepmod.KindText && (text == "" || strings.ContainsAny(text, " \t\n\"")) {
+			text = strconv.Quote(text)
+		}
+
+		fields = append(fields, field.Name+"="+text)
+	}
+
+	return fields
+}
+
 // appendProblems adds the children that the step waits for, the word for an output that could not be read, and the error of the step.
 func appendProblems(fields []string, step flow.StepLine) []string {
-	fields = appendText(fields, "waits_on", strings.Join(step.WaitsOn, ","))
+	fields = appendText(fields, stepmod.NameWaitsOn, strings.Join(step.WaitsOn, ","))
 
 	if step.OutputUnreadable {
-		fields = append(fields, "output_unreadable")
+		fields = append(fields, stepmod.NameOutputUnreadable)
 	}
 
 	if step.Error != "" {
-		fields = append(fields, "error="+strconv.Quote(model.OneLine(step.Error)))
+		fields = append(fields, stepmod.NameError+"="+strconv.Quote(model.OneLine(step.Error)))
 	}
 
 	return fields
@@ -149,7 +168,7 @@ func gateSteps(steps []flow.GateStep) string {
 		parts = append(parts, step.Name+":"+step.Status)
 	}
 
-	return "steps=" + strings.Join(parts, ",")
+	return stepmod.NameSteps + "=" + strings.Join(parts, ",")
 }
 
 // startOf writes the start time of a step, and nothing for a step that has no recorded start.

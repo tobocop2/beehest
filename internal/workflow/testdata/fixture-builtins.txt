@@ -1,6 +1,5 @@
 agent
 base_tip repository
-board_card repository
 cancel
 closing_references
 command
@@ -27,6 +26,7 @@ json
 keep_issues
 landing_proof repository
 merge repository
+next_pass
 now
 patched
 paths_outside
@@ -36,6 +36,7 @@ pr_history repository
 pr_list
 pr_open repository
 pr_read repository
+pr_review repository
 pr_state repository
 pr_take repository
 preflight repository
@@ -45,6 +46,7 @@ push repository
 recv
 round_cut repository
 round_land repository
+round_pass
 round_sync repository
 run_read
 sandbox

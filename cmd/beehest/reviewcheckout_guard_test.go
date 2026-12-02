@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 const writeBitsOfAMode = 0o222
@@ -25,10 +26,10 @@ func TestSandboxPlan_TheCheckoutOfAReviewDeniesWriteOfTheRefsOfItsLane(t *testin
 		t.Run(model.SafeName(item), func(t *testing.T) {
 			t.Parallel()
 
-			_, err := rig.trees.Ensure(t.Context(), "p", item, "", "")
+			_, err := lanesOf(rig.trees).Ensure(t.Context(), "p", item, "", "")
 			require.NoError(t, err)
 
-			common := filepath.Join(laneOf(rig.clone(), item), ".git")
+			common := filepath.Join(worktree.LaneOf(rig.clone(), item), ".git")
 
 			r := newSandboxRig(t)
 			r.f.agents.trees = rig.trees
@@ -114,7 +115,7 @@ func TestWorktrees_ReviewCheckoutDiscardsTheCheckoutThatAKilledRunLeft(t *testin
 	req := request()
 	req.NoEdits, req.Sandbox = true, &model.Sandbox{}
 
-	folder, err := r.f.agents.reviewFolder(req)
+	folder, err := reviewsOf(r.f.agents).Folder(reviewCheckoutOf(req))
 	require.NoError(t, err)
 
 	stale := filepath.Join(folder, "work", "stale.txt")

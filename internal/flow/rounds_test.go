@@ -24,14 +24,12 @@ type spyRounds struct {
 	land       roundsync.Result
 	cut        roundcut.Result
 	integrate  roundintegration.Result
-	shown      string
 	take       takeover.Result
 	err        error
 	syncReq    roundsync.Request
 	landReq    roundsync.LandRequest
 	cutReq     roundcut.Request
 	integrReq  roundintegration.Request
-	card       model.Card
 	takeReq    TakeRequest
 	projectOf  string
 	callsCount int
@@ -59,12 +57,6 @@ func (s *spyRounds) Integrate(_ context.Context, _ string, req roundintegration.
 	s.integrReq, s.callsCount = req, s.callsCount+1
 
 	return s.integrate, s.err
-}
-
-func (s *spyRounds) Place(_ context.Context, _ string, card model.Card) (string, error) {
-	s.card, s.callsCount = card, s.callsCount+1
-
-	return s.shown, s.err
 }
 
 func (s *spyRounds) Take(_ context.Context, _ string, req TakeRequest) (takeover.Result, error) {
@@ -163,83 +155,6 @@ func TestIntegrationPullStep_ReturnsTheNumberAndTheStateOfThePullRequest(t *test
 	assert.Equal(t, []string{"9"}, seenBy(t, h))
 }
 
-func TestBoardCardStep_APullRequestCardIsPlacedAndReadBack(t *testing.T) {
-	t.Parallel()
-
-	spy := &spyRounds{shown: "Done"}
-
-	h, _, result, err := runRound(t, spy, roundCall(`board_card(board = 3, status = "Done", owner = "acme", pr = 7)`, "status"))
-
-	require.NoError(t, err)
-	assert.Nil(t, result.Stopped)
-	assert.Equal(t, model.Card{Board: 3, Status: "Done", Owner: "acme", Number: 7, Pull: true}, spy.card)
-	assert.Equal(t, []string{"Done"}, seenBy(t, h))
-}
-
-func TestBoardCardStep_AnIssueCardNamesTheIssueAndNoPullRequest(t *testing.T) {
-	t.Parallel()
-
-	spy := &spyRounds{shown: "Done"}
-
-	_, _, _, err := runRound(t, spy, `def main(item):
-    board_card(board = 3, status = "Done", issue = 5)
-`)
-
-	require.NoError(t, err)
-	assert.Equal(t, model.Card{Board: 3, Status: "Done", Number: 5}, spy.card)
-}
-
-func TestBoardCardStep_ABoardThatShowsAnotherColumnEndsTheItem(t *testing.T) {
-	t.Parallel()
-
-	_, _, result, err := runRound(t, &spyRounds{shown: "Todo"}, `def main(item):
-    board_card(board = 3, status = "Done", pr = 7)
-`)
-
-	require.NoError(t, err)
-	require.NotNil(t, result.Stopped)
-	assert.Contains(t, result.Stopped.Output, `shows "Todo" for card 7 after the write; wanted "Done"`)
-}
-
-func TestBoardCardStep_ACallThatNamesBothOrNeitherOfPrAndIssueIsRefusedBeforeAnyWrite(t *testing.T) {
-	t.Parallel()
-
-	for name, call := range map[string]string{
-		"both":     `board_card(board = 3, status = "Done", pr = 7, issue = 5)`,
-		"neither":  `board_card(board = 3, status = "Done")`,
-		"no board": `board_card(board = 0, status = "Done", pr = 7)`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			spy := &spyRounds{}
-			_, _, _, err := runRound(t, spy, "def main(item):\n    "+call+"\n")
-
-			require.ErrorIs(t, err, errCardArguments)
-			assert.Zero(t, spy.callsCount)
-		})
-	}
-}
-
-func TestBoardCardStep_ABlankStatusIsRefusedBeforeAnyWrite(t *testing.T) {
-	t.Parallel()
-
-	for name, call := range map[string]string{
-		"spaces":     `board_card(board = 3, status = " ", pr = 7)`,
-		"whitespace": `board_card(board = 3, status = "\t\n", issue = 5)`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			spy := &spyRounds{}
-			_, _, _, err := runRound(t, spy, "def main(item):\n    "+call+"\n")
-
-			require.ErrorIs(t, err, errCardStatus)
-			assert.Zero(t, spy.callsCount)
-		})
-	}
-}
-
 func TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations(t *testing.T) {
 	t.Parallel()
 
@@ -319,7 +234,6 @@ func TestRoundSteps_AFailedWriteEndsTheItemWithTheErrorOfTheForgeAsTheLines(t *t
 		"land":        `round_land(pr = 7, head = "h", base_tip = "t")`,
 		"cut":         `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main")`,
 		"integration": `integration_pull(base = "b", into = "main")`,
-		"board":       `board_card(board = 3, status = "Done", pr = 7)`,
 		"take":        `pr_take(pr = 7, me = "owner", idle = "1", grace = "1", step = "apply")`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -338,7 +252,7 @@ func TestRoundSteps_AFailedWriteEndsTheItemWithTheErrorOfTheForgeAsTheLines(t *t
 
 // name2kind maps the name of a case of the round writes to the kind of its step.
 var name2kind = map[string]string{
-	"sync": roundSyncKind, "land": roundLandKind, "cut": roundCutKind, "integration": roundIntegrationKind, "board": boardCardKind, "take": prTakeKind,
+	"sync": roundSyncKind, "land": roundLandKind, "cut": roundCutKind, "integration": roundIntegrationKind, "take": prTakeKind,
 }
 
 func TestRoundSteps_AnErrorThatIsTheEndOfTheRunStillFailsTheRun(t *testing.T) {
@@ -383,7 +297,6 @@ func TestRoundSteps_AKeywordOfTheWrongTypeIsRefusedBeforeAnyWrite(t *testing.T) 
 		"land":        `round_land(pr = wrong_number, head = "h", base_tip = "t")`,
 		"cut":         `round_cut(old = wrong_text, new = "round-ii", pr = 9, trunk = "main")`,
 		"integration": `integration_pull(base = wrong_text, into = "main")`,
-		"board":       `board_card(board = wrong_number, status = "Done", pr = 7)`,
 		"take":        `pr_take(pr = wrong_number, me = "owner", idle = "1", grace = "1", step = "apply")`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -406,7 +319,6 @@ func TestRoundSteps_ABuildWithNoRoundWriterFailsTheCall(t *testing.T) {
 		"land":        `round_land(pr = 7, head = "h", base_tip = "t")`,
 		"cut":         `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main")`,
 		"integration": `integration_pull(base = "b", into = "main")`,
-		"board":       `board_card(board = 3, status = "Done", pr = 7)`,
 		"take":        `pr_take(pr = 7, me = "owner", idle = "1", grace = "1", step = "apply")`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -443,10 +355,6 @@ func TestDryRounds_ShowEveryWriteAsDoneAndWriteNothing(t *testing.T) {
 	opened, err := dry.Integrate(context.Background(), "p", roundintegration.Request{})
 	require.NoError(t, err)
 	assert.Equal(t, dryPull, opened.PR)
-
-	shown, err := dry.Place(context.Background(), "p", model.Card{Status: "Done"})
-	require.NoError(t, err)
-	assert.Equal(t, "Done", shown)
 
 	taken, err := dry.Take(context.Background(), "p", TakeRequest{})
 	require.NoError(t, err)
@@ -495,6 +403,38 @@ func TestRoundLandStep_PostsTheGateAndTheReviewStatusOfTheRealChecksOnTheLandedH
 			}
 
 			assert.Equal(t, tc.want, got, "the sync pull request carries what the ruleset of the round base requires, from the gate and the review")
+		})
+	}
+}
+
+func TestRoundLandStep_TheGateStatusOfTheLandingCarriesTheDigestOfTheKeyOfTheGate(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		keys []GateKey
+		want string
+	}{
+		"a gate with a key":     {[]GateKey{gateKey("k", "h1")}, model.GatePassedDescription(model.GateKeyDigest("k"))},
+		"a gate with no key":    {nil, "The gate passed on this head."},
+		"a key of another tree": {[]GateKey{{ID: "k", Head: "h1", Tree: "other-tree"}}, "The gate passed on this head."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
+			result := passOn("h1")
+			result.Tree = "tree-1"
+
+			h := newHarness(t)
+			h.rounds = spy
+			h.gate = &fakeGate{results: []GateResult{result}, keys: tc.keys}
+			call := "def main(item):\n    g = gate(name = \"sync-gate\")\n    round_land(pr = 7, head = \"h1\", base_tip = \"t1\", gate = g)\n"
+
+			_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, call), modeOff())
+
+			require.NoError(t, err)
+			require.Len(t, spy.landReq.Statuses, 1)
+			assert.Equal(t, tc.want, spy.landReq.Statuses[0].Description)
 		})
 	}
 }

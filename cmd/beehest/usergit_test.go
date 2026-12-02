@@ -16,8 +16,10 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // plantedFsmonitor writes a global git config that names a core.fsmonitor command, in the HOME and XDG_CONFIG_HOME of the test, and returns the file that
@@ -71,7 +73,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	require.NoError(t, os.Unsetenv("GIT_CONFIG_GLOBAL"))
 
-	tree, err := trees.Ensure(t.Context(), "p", pushItem, "", "")
+	tree, err := lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
 
@@ -79,7 +81,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	require.Error(t, plain.Run(), "control: a plain commit asks the planted signer to sign, and the signer fails")
 	require.Equal(t, 1, monitorRuns(t, ran), "control: a plain commit runs the planted signer")
 
-	git := trees.Git(tree)
+	git := clonesOf(trees).Git(tree)
 	require.Zero(t, git.Run(t.Context(), []string{"add", "new.txt"}).ExitCode)
 	out := git.Run(t.Context(), []string{"-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-q", "-m", "x"})
 
@@ -95,8 +97,8 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
 	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
-	pushes := pulls{projects: projects, forge: built, trees: trees, copier: newHeadCopy()}
-	runs := programs{local: localRunner(projects, gitexec.NewRepositories(trees.repos))}
+	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
+	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))}
 
 	ran := plantedFsmonitor(t)
 
@@ -114,16 +116,16 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 		{"create the worktree", func() {
 			var err error
 
-			tree, err = trees.Ensure(t.Context(), "p", pushItem, "", "")
+			tree, err = lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 			require.NoError(t, err)
 		}},
 		{"read the status", func() {
-			_, err := runs.git(t.Context(), "p", tree, time.Minute, "git status", "status", "--porcelain")
+			_, err := runs.Git(t.Context(), "p", tree, time.Minute, "git status", "status", "--porcelain")
 			require.NoError(t, err)
 		}},
 		{"commit", func() {
 			require.NoError(t, os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x\n"), 0o600))
-			git := trees.Git(tree)
+			git := clonesOf(trees).Git(tree)
 			require.Zero(t, git.Run(t.Context(), []string{"add", "new.txt"}).ExitCode)
 			out := git.Run(t.Context(), []string{"-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-q", "-m", "x"})
 			require.Zero(t, out.ExitCode, out.Stderr)
@@ -133,18 +135,19 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 			require.NoError(t, pushes.Push(t.Context(), "p", pushItem, pushItem, head, ""))
 		}},
 		{"move the worktree", func() {
-			require.NoError(t, trees.moveTo(t.Context(), tree, "HEAD"))
-			unpushed, err := trees.unpushed(t.Context(), tree)
+			require.NoError(t, lanesOf(trees).Reuse(t.Context(), "p", worktree.LaneOf(filepath.Join(trees.repos, "p"), pushItem), tree, pushItem, "HEAD", "HEAD"))
+			require.NoError(t, lanesOf(trees).Place(t.Context(), "p", pushItem, head, pushItem))
+			kept, err := lanesOf(trees).Kept(t.Context(), "p", pushItem)
 			require.NoError(t, err)
-			require.Empty(t, unpushed, "the commit that moveTo placed holds no work of the item")
+			require.Empty(t, kept, "the commit that the move placed holds no work of the item")
 		}},
 		{"fetch the head by its id", func() {
-			require.NoError(t, trees.FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
+			require.NoError(t, clonesOf(trees).FetchCommit(t.Context(), "p", remote, head), "the owner gate reads the head into the clone before it adds a worktree")
 		}},
 		{"add and remove a detached worktree", func() {
-			dir, err := trees.detach(t.Context(), projects["p"], "copy", head)
+			dir, err := detachedOf(trees).Detach(t.Context(), projects["p"], "copy", head)
 			require.NoError(t, err)
-			require.NoError(t, trees.drop(t.Context(), "p", dir))
+			require.NoError(t, detachedOf(trees).Drop(t.Context(), "p", dir))
 		}},
 	}
 

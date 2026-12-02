@@ -53,10 +53,19 @@ type Syncer interface {
 
 // Statuses is the optional side of a forge that posts commit statuses and reads what a branch requires. A forge that lacks it cannot post beehest/review or beehest/gate.
 // PostStatus sets one status on the commit that status.SHA names, a full 40-character commit id. The same status again changes nothing, and a later state replaces an earlier one.
+// ReadStatuses returns the statuses with the given context that the commit sha has, newest first, each with the login of the account that posted it. A commit with none gives an empty list.
+// A failed read is an error, never an empty list.
 // Protection reads the pull request rule and the required status contexts that apply to a branch. A failed read is an error, never an empty protection.
 type Statuses interface {
 	PostStatus(ctx context.Context, status model.CommitStatus) error
+	ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error)
 	Protection(ctx context.Context, branch string) (model.Protection, error)
+}
+
+// Reviewer is the optional write side of a forge that posts a review. A forge that lacks it cannot be used by pr_review.
+// PostReview posts one review on the commit that review.SHA names, a full 40-character commit id, and attaches it to that commit. A shorter id is refused before any call.
+type Reviewer interface {
+	PostReview(ctx context.Context, review model.NewReview) error
 }
 
 // AssigneeReads is the optional side of a forge that reads who holds an issue. A forge that lacks it cannot serve the assignee watch of preflight.
@@ -75,14 +84,6 @@ type AssociationReads interface {
 // ReadyMarks returns the login of each account that marked the pull request ready, in order. A failed read is an error, never an empty list.
 type ReadyReads interface {
 	ReadyMarks(ctx context.Context, pr int) ([]string, error)
-}
-
-// Boarder is the optional side of a forge that keeps project boards. A forge that lacks it cannot be used by the board command of the remediation example.
-// PlaceCard puts the card on the board and sets its Status column. The same call again changes nothing, and a column that the board lacks is refused before any write.
-// CardStatus reads the Status column of the card from the board. It is an error when the card is not on the board.
-type Boarder interface {
-	PlaceCard(ctx context.Context, card model.Card) error
-	CardStatus(ctx context.Context, card model.Card) (string, error)
 }
 
 // Remote names where the repository of the forge is cloned from. CloneURL needs no call to the forge.

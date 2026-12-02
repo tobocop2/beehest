@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -22,14 +23,14 @@ func reportGate(t *testing.T, pattern string, write func(dir string)) (gate.Gate
 	fake := &fakeEnforcer{during: write}
 	box := sandboxFor(t, fake, nil)
 
-	found := box.projects["p"]
+	found := box.Projects["p"]
 	found.TestReport = pattern
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
 	tree := func(context.Context, string) (gate.State, error) {
 		return gate.State{Head: "h", Tree: "t", Clean: true}, nil
 	}
-	shell := projectGate{projects: box.projects, programs: programs{sandbox: box}}.shellFor("p")
+	shell := projectGate{projects: box.Projects, sandbox: box, programs: program.Programs{}}.shellFor("p")
 
 	return gate.New(shell, tree, nil), found.Project, fake
 }
@@ -284,11 +285,11 @@ func TestGateSandbox_ACommandCallInAGitFolderIsNeitherRefusedNorCarried(t *testi
 			fake := &fakeEnforcer{during: func(dir string) { writeReport(t, dir, "reports/junit.xml", passingReport) }}
 			box := sandboxFor(t, fake, nil)
 
-			found := box.projects["p"]
+			found := box.Projects["p"]
 			found.TestReport = pattern
-			box.projects["p"] = found
+			box.Projects["p"] = found
 
-			out, code := box.run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+			out, code := box.Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 
 			assert.Zero(t, code, out)
 			assert.Equal(t, []string{"true"}, fake.argv, "the command ran")

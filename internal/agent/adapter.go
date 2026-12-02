@@ -44,10 +44,17 @@ type Profile struct {
 	TurnsFlag   string
 	BudgetFlag  string
 	StreamsCost bool
-	// Sandbox is true when the CLI has a sandbox that the adapter maps a SandboxPlan to. A run with a sandbox on an adapter without it does not start.
+	// Sandbox is true when a run of the CLI with a sandbox can start: the CLI has a sandbox that the adapter maps a SandboxPlan to, or Confine is true.
+	// A run with a sandbox on an adapter without it does not start.
 	// MinVersion is the oldest version of the CLI that knows every setting of that mapping; an older CLI ignores a setting it does not know.
 	Sandbox    bool
 	MinVersion string
+	// Confine is true for a CLI that has no sandbox of its own. For a run with a sandbox the runner starts the whole CLI under Spec.Enforcer, so every
+	// process of the CLI, its shell included, has the limits of the plan. A CLI with a sandbox of its own keeps Confine false: the runner does not replace it.
+	Confine bool
+	// Seed lists the files of the login folder, by path inside it, that a confined run needs. The shared login folder is read only to a confined run. The runner makes a folder
+	// for the run (loginFolder), copies each file of Seed into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
+	Seed []string
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.
@@ -162,10 +169,10 @@ type Launch struct {
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
 // CachedInput and Reasoning say how much of Input and Output they are.
 type Tokens struct {
-	Input       int64
-	CachedInput int64
-	Output      int64
-	Reasoning   int64
+	Input       int64 `json:"input_tokens,omitempty"`
+	CachedInput int64 `json:"cached_input_tokens,omitempty"`
+	Output      int64 `json:"output_tokens,omitempty"`
+	Reasoning   int64 `json:"reasoning_tokens,omitempty"`
 }
 
 // Add returns the sum of two counts.
@@ -204,7 +211,10 @@ type Denial struct {
 // Priced is true when the line carries a cost field, even when the cost is 0, so a free run (a local model) differs from a CLI that reports no cost at all.
 // A line with Spent above 0 counts as priced without it. A capped run of a profile with StreamsCost ends as a budget cap only when no line was priced.
 // A CLI that reports a run total in Cost does not also set Spent for the same dollars.
-// Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines.
+// Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines, except that
+// a line with Total set replaces the sum, as the last Cost of a run replaces the earlier ones.
+// Total is true when Usage is the total of the run so far, so the caller keeps it in place of the tokens that earlier lines gave.
+// Counted is true when the line carries a token count, even a count of 0, so a CLI that reports 0 tokens differs from a CLI that reports none.
 // Limit is the provider limit that the line reports as the reason the CLI refused more work, or nil when it reports none. A line that only warns that
 // a limit is near reports none.
 // Denied is the reason why the provider refused more work in a way that no wait cures, such as usage credits that the account does not have or a pause of
@@ -216,6 +226,8 @@ type Seen struct {
 	Cost      float64
 	Spent     float64
 	Usage     Tokens
+	Counted   bool
+	Total     bool
 	Context   int64
 	Stop      Stop
 	Failed    string

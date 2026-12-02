@@ -40,7 +40,7 @@ func registry() config.Adapters {
 		Forges:   map[model.ForgeName]*config.Entry{forgegithub.Name: githubEntry()},
 		Hosts: map[model.HostProvider]*config.Entry{
 			skypilot.Name: {Idle: true, StartsWithOwnerCredentials: true, Block: hostBlock(skypilot.Block())},
-			ssh.Name:      {Block: hostBlock(ssh.Block())},
+			ssh.Name:      {Admission: true, Block: hostBlock(ssh.Block())},
 			slurm.Name:    {Block: hostBlock(slurm.Block())},
 		},
 		Agents: map[model.Agent]*config.Entry{claude.Name: {}, opencode.Name: {}},

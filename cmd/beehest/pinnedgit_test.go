@@ -10,16 +10,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/proc/gitexec"
-	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // cloneOf gives the sandbox the repos folder that holds the clone dir, as the engine layout does, and gives the project p a source, so it has a clone.
-func (g gateSandbox) cloneOf(dir string) gateSandbox {
-	g.clones.repos = filepath.Dir(dir)
-	project := g.projects["p"]
+func cloneOf(g gaterun.Sandbox, dir string) gaterun.Sandbox {
+	g.Clones.Repos = filepath.Dir(dir)
+	project := g.Projects["p"]
 	project.Source = repositoryProject()["p"].Source
-	g.projects["p"] = project
+	g.Projects["p"] = project
 
 	return g
 }
@@ -44,21 +43,21 @@ func TestWorktrees_EngineCallsStartNoProgramThatTheCloneConfigNames(t *testing.T
 		"the refresh of an item that has a worktree": {run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			_, err := rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
+			_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", pushItem, "", "")
 
 			return err
 		}},
 		"the worktree of a new item": {project: true, run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+			_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 
 			return err
 		}},
 		"the fetch of the project": {project: true, run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
 
-			return rig.pulls.trees.Fetch(t.Context(), "p")
+			return clonesOf(rig.pulls.trees).Fetch(t.Context(), "p")
 		}},
 		"the list of the worktrees": {run: func(t *testing.T, rig pushRig) error {
 			t.Helper()
@@ -99,12 +98,12 @@ func TestWorktrees_AProgramInTheConfigOfOneLaneDoesNotStopTheOtherItemsOrRunInTh
 	marker, ran := newMarker(t)
 	rig.plant(t, "core.fsmonitor", marker)
 
-	_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+	_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 	require.NoError(t, err, "a new item gets a lane of its own, whose config holds no setting")
 
-	require.NoError(t, rig.pulls.trees.Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
+	require.NoError(t, clonesOf(rig.pulls.trees).Fetch(t.Context(), "p"), "the fetch of the project skips the lane that the engine refuses")
 
-	_, err = rig.pulls.trees.Ensure(t.Context(), "p", pushItem, "", "")
+	_, err = lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.ErrorContains(t, err, "holds core.fsmonitor, which beehest does not allow", "the item of the lane meets the refusal")
 	assert.NoFileExists(t, ran, "no engine call ran the program that the lane config names")
 }
@@ -121,7 +120,7 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 
 	pointAt(t, rig.tree, decoy)
 
-	git := rig.pulls.trees.Git(rig.tree)
+	git := clonesOf(rig.pulls.trees).Git(rig.tree)
 	head := git.Run(t.Context(), []string{"rev-parse", "HEAD"})
 	status := git.Run(t.Context(), []string{"status", "--porcelain", "--untracked-files=no"})
 
@@ -129,24 +128,6 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 	assert.Equal(t, rig.head, strings.TrimSpace(head.Stdout), "the engine reads HEAD of the worktree that the clone holds")
 	require.Zero(t, status.ExitCode, status.Stderr)
 	assert.Empty(t, strings.TrimSpace(status.Stdout), "the engine reads the status of the worktree that the clone holds")
-}
-
-// The clone config names a hooks folder after the copy of the gate is made. The plan of the gate cannot read the hooks folder, so it makes no plan that
-// leaves the folder out, and the gate does not run.
-func TestGateSandbox_APlanForARefusedCloneRunsNoGate(t *testing.T) {
-	t.Parallel()
-
-	repo := repoWithCommit(t)
-	runGit(t, repo, "config", "core.hooksPath", t.TempDir())
-
-	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo)
-
-	git := gitOf(box.projects, "p", gitexec.NewRepositories(box.clones.repos))
-	plan, note := box.plan(t.Context(), box.projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
-
-	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")
-	assert.Contains(t, note, "holds core.hookspath, which beehest does not allow")
-	assert.True(t, strings.HasSuffix(note, " The gate did not run."), note)
 }
 
 // The step runs in a linked worktree of a clone in the repos folder, and its .git file names another repository. The plan gets the common folder of
@@ -185,13 +166,13 @@ func TestGateSandbox_AGateAllowWritePathThatHoldsTheCloneOfTheWorktreeIsRefused(
 	linked := filepath.Join(t.TempDir(), "item")
 	runGit(t, main, "worktree", "add", "-q", "--detach", linked, "HEAD")
 
-	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(main)
-	found := box.projects["p"]
+	box := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), main)
+	found := box.Projects["p"]
 	found.GateAllowWrite = []string{main}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code := box.run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code := box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path "+filepath.Join(main, ".git"))
 
 	root := evaluated(t, t.TempDir())
@@ -199,8 +180,8 @@ func TestGateSandbox_AGateAllowWritePathThatHoldsTheCloneOfTheWorktreeIsRefused(
 	runGit(t, root, "init", "-q", "-b", "main", "--separate-git-dir", filepath.Join(root, "store"), separate)
 	commitIn(t, separate, "start")
 
-	out, code = sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(separate).run(t.Context(), "p", separate, []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code = cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), separate).Run(t.Context(), "p", separate, []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "the folder is not a clone or a worktree that beehest made")
 }
 
@@ -217,13 +198,13 @@ func TestGateSandbox_ARewrittenGitFileDoesNotMoveTheSharedGitFolderOfTheGate(t *
 
 	shared := filepath.Join(main, ".git")
 
-	box := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(main)
-	found := box.projects["p"]
+	box := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), main)
+	found := box.Projects["p"]
 	found.GateAllowWrite = []string{main}
-	box.projects["p"] = found
+	box.Projects["p"] = found
 
-	out, code := box.run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, sandboxFailed, code)
+	out, code := box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path "+shared, "the protected paths hold the common folder of the clone")
 }
 
@@ -244,7 +225,7 @@ func TestGateSandbox_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 
 	fake := &fakeEnforcer{during: func(work string) { copied = gitOut(t, work, "rev-parse", "HEAD") }}
 
-	out, code := sandboxFor(t, fake, nil).cloneOf(repo).run(t.Context(), "p", item, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, fake, nil), repo).Run(t.Context(), "p", item, []string{"true"}, nil, 0)
 
 	require.Zero(t, code, out)
 	assert.Equal(t, gitOut(t, repo, "rev-parse", "HEAD"), copied, "the gate works in a copy of the worktree that the clone holds")

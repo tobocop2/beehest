@@ -16,8 +16,10 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // The batch scripts run batch_merge of the workflow library in a real beehest process over a real git repository (the folder "tree" of the work folder) and a forge that lives in files.
@@ -48,22 +50,22 @@ func (t workTree) Ensure(ctx context.Context, project, item, _, _ string) (strin
 func (t workTree) Fetch(ctx context.Context, _ string) error {
 	dir := filepath.Join(t.dir, "tree")
 
-	return gitExit("fetch", dir, proc.ExecRunner{Binary: "git", Dir: dir, Timeout: batchGitTimeout}.Run(ctx, []string{"fetch", "-q", "origin"}))
+	return worktree.GitExit("fetch", dir, proc.ExecRunner{Binary: "git", Dir: dir, Timeout: batchGitTimeout}.Run(ctx, []string{"fetch", "-q", "origin"}))
 }
 
 // e2eBatch returns the merger, the batch host and the command runner of the batch scripts, or false when the script made no forge folder.
-func e2eBatch(dir string, cfg config.Config) (pulls, batchHost, programs, bool) {
+func e2eBatch(dir string, cfg config.Config) (pulls, batchHost, program.Programs, bool) {
 	if _, err := os.Stat(filepath.Join(dir, e2eForgeFolder)); err != nil {
-		return pulls{}, batchHost{}, programs{}, false
+		return pulls{}, batchHost{}, program.Programs{}, false
 	}
 
 	p := pulls{projects: cfg.Projects, forge: func(model.Project) (forge.Forge, error) { return fileForge{dir: dir}, nil }}
-	commands := programs{
-		trees: workTree{dir: dir},
-		local: func(_, binary, folder string, timeout time.Duration) proc.Runner {
+	commands := program.Programs{
+		Trees: workTree{dir: dir},
+		Local: func(_, binary, folder string, timeout time.Duration) proc.Runner {
 			return proc.ExecRunner{Binary: binary, Dir: folder, Timeout: timeout}
 		},
-		exec: func(spec proc.ExecRunner) proc.Runner { return spec },
+		Exec: func(spec proc.ExecRunner) proc.Runner { return spec },
 	}
 
 	return p, batchHost{pulls: p, programs: commands, base: workTree{dir: dir}}, commands, true
@@ -72,7 +74,7 @@ func e2eBatch(dir string, cfg config.Config) (pulls, batchHost, programs, bool) 
 // withBatch adds the collaborators of the batch scripts to the dependencies.
 func withBatch(deps flow.Deps, dir string, cfg config.Config) flow.Deps {
 	if p, host, commands, ok := e2eBatch(dir, cfg); ok {
-		deps.Merge, deps.Batch, deps.Commands = p, host, commands
+		deps.Merge, deps.Batch, deps.Commands = p, host, engineCommands{run: commands}
 	}
 
 	return deps

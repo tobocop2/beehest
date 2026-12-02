@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,13 +22,11 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
-	"github.com/tobocop2/beehest/internal/host/jobwait"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/host/slurm"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/proc/proctest"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	"github.com/tobocop2/beehest/internal/store/beads/beadstest"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
@@ -37,42 +34,6 @@ import (
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/trello"
 )
-
-// heldSlot is a slot that holds and releases nothing.
-type heldSlot struct{}
-
-func (heldSlot) Hold(context.Context, jobwait.Job) error    { return nil }
-func (heldSlot) Release(context.Context, jobwait.Job) error { return nil }
-
-func TestSlurmQueue_TheJobOfTheSkyPilotHostEndsAtTheRunLimitOfTheHost(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		limit time.Duration
-		want  string
-	}{
-		{"whole minutes", 12 * time.Hour, "--time=720"},
-		{"a part of a minute rounds up", 90 * time.Second, "--time=2"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ssh := &proctest.Scripted{}
-			ssh.Plan("42\n", "sbatch")
-
-			queue := slurmQueue(link.New("lane-host", ssh), model.HostConfig{Provider: skypilot.Name, MaxRun: tc.limit}, heldSlot{})
-
-			_, err := queue.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "make check"})
-
-			require.NoError(t, err)
-			require.Len(t, ssh.Calls, 1)
-			assert.Contains(t, strings.Join(ssh.Calls[0], " "), tc.want+" ", "the word sits before the wrapped command")
-		})
-	}
-}
 
 func TestAdapters_TheTableHasAConstructorForEveryNameAndNothingElse(t *testing.T) {
 	t.Parallel()

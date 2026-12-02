@@ -16,6 +16,15 @@ type OpenRequest struct {
 	Parent string
 }
 
+// ReviewRequest is a review to post. Head is the full commit id that the workflow read, and the review is posted on that commit only.
+// Key makes the post safe to repeat: the same key on the same pull request posts one review.
+type ReviewRequest struct {
+	Head  string
+	Event model.ReviewEvent
+	Key   string
+	Text  string
+}
+
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
 type OpenResult struct {
 	Number  int
@@ -32,6 +41,9 @@ type forge interface {
 	// Comment adds a comment to the pull request pr of the project, or to the pull request of the item when pr is 0, and returns its number. The same key on the same pull request adds one comment.
 	// An item with no pull request is an error when pr is 0. So is a project with no forge.
 	Comment(ctx context.Context, project, item string, pr int, key, text string) (number int, err error)
+	// Review posts one review on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns its number. The same key on the same pull request posts one review.
+	// A pull request that is not open, or whose head is not req.Head, is an error and posts nothing. A forge that cannot post reviews is an error that matches forge.ErrNoCapability.
+	Review(ctx context.Context, project, item string, pr int, req ReviewRequest) (number int, err error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)

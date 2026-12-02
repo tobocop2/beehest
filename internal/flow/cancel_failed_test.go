@@ -14,9 +14,9 @@ const refuseRunCancel = `CREATE TRIGGER refuse_run_cancel BEFORE UPDATE OF statu
 WHEN NEW.status = 'CANCELLED' AND OLD.workflow_uuid = 'item-12-r1'
 BEGIN SELECT RAISE(ABORT, 'the store refused the write'); END`
 
-// logRunStatus records each status change of the run of testItem in the table status_log.
+// logRunStatus records each write of the status column of the run of testItem in the table status_log, a write that keeps the value included.
 const logRunStatus = `CREATE TABLE status_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, old TEXT, new TEXT);
-CREATE TRIGGER log_run_status AFTER UPDATE ON workflow_status
+CREATE TRIGGER log_run_status AFTER UPDATE OF status ON workflow_status
 WHEN OLD.workflow_uuid = 'item-12-r1'
 BEGIN INSERT INTO status_log (old, new) VALUES (OLD.status, NEW.status); END`
 
@@ -235,7 +235,7 @@ func TestCancel_AFailedRunWhoseCancelWasRefusedStaysFailedAcrossAnEngineStartOnT
 	require.NoError(t, engine.Shutdown())
 
 	harness.opts.Version = otherBuild
-	harness.engine(t) // the start sweeps the cancel markers and recovers the runs of its build
+	harness.engine(t) // the start sweeps the cancel marks and recovers the runs of its build
 
 	requireFailedWithItsError(t, other, testRun)
 	require.NoError(t, other.Cancel(testItem), "the second cancel ends the run after the restart")

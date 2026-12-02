@@ -2,6 +2,7 @@ package remediation_test
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -295,6 +296,17 @@ func queueScopeRules() []rule {
 	}
 }
 
+func buyRowRules() []rule {
+	return []rule{
+		{"buy_rows", "Build-versus-buy rows. For each component the plan adds, write one row", []string{plan}},
+		{"buy_rows", "the verdict `keep`, `replace` or `delete`", []string{plan}},
+		{"buy_rows", "put the rows in that text, one line for each component", []string{plan}},
+		{"buy_rows", "Do not hand-roll a component that its row marks `replace` or `delete`", []string{implement}},
+		{"buy_rows", "Build-versus-buy rows. Read the diff and list each component that it adds", []string{review}},
+		{"buy_rows", "Reject a component that copies the logic of another tool", []string{review}},
+	}
+}
+
 func overtakenRules() []rule {
 	both := []string{queue, takeReview}
 
@@ -465,6 +477,11 @@ func TestPrompts_HoldTheQueueScopeRule(t *testing.T) {
 	holdGroup(t, queueScopeRules())
 }
 
+func TestPrompts_HoldTheBuildVersusBuyRows(t *testing.T) {
+	t.Parallel()
+	holdGroup(t, buyRowRules())
+}
+
 func TestPrompts_HoldTheOvertakenJudgment(t *testing.T) {
 	t.Parallel()
 	holdGroup(t, overtakenRules())
@@ -516,7 +533,7 @@ func TestPrompts_HoldEveryRuleOfTheBriefText(t *testing.T) {
 
 	texts := loadPrompts(t, append(everyLane(), takeReview, queue)...)
 
-	groups := [][]rule{acceptanceRules(), reportRules(), evidenceRules(), designRules(), shellRules(), compiledAndUnionRules(), reviewRules(), gateEvidenceRules(), reviewFormatRules(), briefRules(), mergeRules(), laneLayoutRules(), reviewFramingRules(), laneBoundaryRules(), skillOrderRules(), briefChoiceRules(), baseRedRules(), disjointnessRules(), queueScopeRules(), overtakenRules(), stackedBranchRules()}
+	groups := [][]rule{acceptanceRules(), reportRules(), evidenceRules(), designRules(), shellRules(), compiledAndUnionRules(), reviewRules(), gateEvidenceRules(), reviewFormatRules(), briefRules(), mergeRules(), laneLayoutRules(), reviewFramingRules(), laneBoundaryRules(), skillOrderRules(), briefChoiceRules(), baseRedRules(), disjointnessRules(), queueScopeRules(), overtakenRules(), stackedBranchRules(), buyRowRules()}
 
 	held, counted := 0, 0
 
@@ -526,7 +543,7 @@ func TestPrompts_HoldEveryRuleOfTheBriefText(t *testing.T) {
 	}
 
 	// One phrase for each mapped or added row of the proof table that has a phrase of its own: a dropped phrase fails here.
-	assert.Equal(t, 163, counted)
+	assert.Equal(t, 169, counted)
 	assert.Positive(t, held)
 }
 
@@ -721,5 +738,81 @@ func TestPrompts_NoPromptOrdersACommandOnTheBuildHost(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.False(t, orders.MatchString(squash(string(raw))), "prompts/%s orders a command on the build host", entry.Name())
+	}
+}
+
+// summaryPhrase is the rule that a lane reads a log only by its summary lines.
+const summaryPhrase = "Read a log only by its summary lines"
+
+// runsOrder finds an instruction to run a test, a gate or a mutation job.
+var runsOrder = regexp.MustCompile(`(?i)\b(run|runs|running)\b[^.]*\b(tests?|gate|mutation)\b`)
+
+// promptsThatReadALog returns the names of the prompts that order a run of a test, a gate or a mutation job. Each such run leaves a log.
+func promptsThatReadALog(texts map[string]string) []string {
+	var names []string
+
+	for name, text := range texts {
+		if runsOrder.MatchString(squash(text)) {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+// logReaders names the prompts of the lanes that run a test, a gate or a mutation job and read its log. Plan is here by name: its run orders are in prose that the pattern does not match.
+func logReaders() []string { return []string{implement, fix, plan, review, "sweep"} }
+
+// promptsWithNoSummaryRule returns the names, from the list, of the prompts that do not hold the summary rule.
+func promptsWithNoSummaryRule(texts map[string]string, names []string) []string {
+	var missing []string
+
+	for _, name := range names {
+		if !strings.Contains(squash(texts[name]), summaryPhrase) {
+			missing = append(missing, name)
+		}
+	}
+
+	return missing
+}
+
+// readPromptTexts returns the text of each prompt of the example, by name without the extension.
+func readPromptTexts(t *testing.T) map[string]string {
+	t.Helper()
+
+	entries, err := fs.ReadDir(os.DirFS("prompts"), ".")
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+
+	texts := map[string]string{}
+
+	for _, entry := range entries {
+		raw, err := fs.ReadFile(os.DirFS("prompts"), entry.Name())
+		require.NoError(t, err)
+
+		texts[strings.TrimSuffix(entry.Name(), ".md")] = string(raw)
+	}
+
+	return texts
+}
+
+func TestPrompts_EveryPromptThatReadsALogNamesItsSummaryCommand(t *testing.T) {
+	t.Parallel()
+
+	texts := readPromptTexts(t)
+
+	for _, name := range promptsThatReadALog(texts) {
+		require.Contains(t, logReaders(), name, "the prompt %s orders a run, so it joins the list of log readers", name)
+	}
+
+	require.NotContains(t, promptsThatReadALog(texts), "design", "the design prompt orders no run: the pattern leaves it out")
+	assert.Empty(t, promptsWithNoSummaryRule(texts, logReaders()), "each prompt that reads a log holds the summary rule")
+
+	for _, name := range logReaders() {
+		stripped := maps.Clone(texts)
+		stripped[name] = strings.ReplaceAll(texts[name], summaryPhrase, "Read the log")
+		assert.Equal(t, []string{name}, promptsWithNoSummaryRule(stripped, logReaders()), "a %s prompt with no summary rule fails the check", name)
 	}
 }

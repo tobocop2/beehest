@@ -141,18 +141,18 @@ func TestSSH_JobsGoThroughTheirStates(t *testing.T) {
 	first := submit(c, hosttest.PassingCommand)
 	assert.Equal(t, "RUNNING\n", call(c, "squeue", "-h", "-j", first, "-o", "%T").Stdout)
 	assert.Equal(t, 1, call(c, "squeue", "-h", "-j", first, "-o", "%T").ExitCode, "the controller forgets the job")
-	assert.Equal(t, "COMPLETED\n", call(c, "sacct", "-X", "-n", "-P", "-j", first).Stdout)
+	assert.Equal(t, "COMPLETED\n", call(c, "sacct", "-X", "-n", "-P", "-j", first, "-o", "State").Stdout)
 	assert.Equal(t, 1, c.Sbatches)
 
 	failing := submit(c, hosttest.FailingCommand)
-	assert.Equal(t, "FAILED\n", call(c, "sacct", "-X", "-n", "-P", "-j", failing).Stdout)
+	assert.Equal(t, "FAILED\n", call(c, "sacct", "-X", "-n", "-P", "-j", failing, "-o", "State").Stdout)
 
 	unknown := submit(c, hosttest.UnknownCommand)
 	assert.Equal(t, "MYSTERY\n", call(c, "squeue", "-h", "-j", unknown, "-o", "%T").Stdout)
 
 	c.Jobs[first].Vanished = true
 	assert.Equal(t, 1, call(c, "squeue", "-h", "-j", first, "-o", "%T").ExitCode)
-	assert.Empty(t, call(c, "sacct", "-X", "-n", "-P", "-j", first).Stdout)
+	assert.Empty(t, call(c, "sacct", "-X", "-n", "-P", "-j", first, "-o", "State").Stdout)
 }
 
 func TestSSH_ACanceledJobLingersThenEndsAsCanceled(t *testing.T) {
@@ -166,8 +166,8 @@ func TestSSH_ACanceledJobLingersThenEndsAsCanceled(t *testing.T) {
 	assert.Equal(t, 1, c.Scancels)
 	assert.Equal(t, "RUNNING\n", call(c, "squeue", "-h", "-j", id, "-o", "%T").Stdout)
 	assert.Equal(t, 1, call(c, "squeue", "-h", "-j", id, "-o", "%T").ExitCode)
-	assert.Empty(t, call(c, "sacct", "-X", "-n", "-P", "-j", id).Stdout, "the record comes late")
-	assert.Contains(t, call(c, "sacct", "-X", "-n", "-P", "-j", id).Stdout, "CANCELLED") //nolint:misspell // Slurm's spelling
+	assert.Empty(t, call(c, "sacct", "-X", "-n", "-P", "-j", id, "-o", "State").Stdout, "the record comes late")
+	assert.Contains(t, call(c, "sacct", "-X", "-n", "-P", "-j", id, "-o", "State").Stdout, "CANCELLED") //nolint:misspell // Slurm's spelling
 
 	c.NoStop = true
 	assert.Equal(t, 1, call(c, "scancel", id).ExitCode)

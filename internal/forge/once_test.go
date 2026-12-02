@@ -66,3 +66,57 @@ func TestPostOnce_AFailedReadPostsNothing(t *testing.T) {
 	require.ErrorIs(t, err, errRead)
 	assert.Empty(t, n.posted)
 }
+
+// reviewed is a forge that keeps the reviews that PostReview posts. Only the two methods of PostReviewOnce are live.
+type reviewed struct {
+	rows    []model.Review
+	posted  []model.NewReview
+	readErr error
+}
+
+func (r *reviewed) Reviews(context.Context, int) ([]model.Review, error) { return r.rows, r.readErr }
+
+func (r *reviewed) PostReview(_ context.Context, review model.NewReview) error {
+	r.posted = append(r.posted, review)
+	r.rows = append(r.rows, model.Review{Body: &review.Body})
+
+	return nil
+}
+
+func TestPostReviewOnce_TheSameKeyPostsOneReview(t *testing.T) {
+	t.Parallel()
+
+	r := &reviewed{}
+	review := model.NewReview{SHA: "0123456789abcdef0123456789abcdef01234567", Event: model.ReviewEventComment, Body: "one line"}
+
+	require.NoError(t, forge.PostReviewOnce(t.Context(), r, 7, "run:note", review))
+	require.NoError(t, forge.PostReviewOnce(t.Context(), r, 7, "run:note", review))
+	require.Len(t, r.posted, 1)
+	assert.Equal(t, model.NewReview{PR: 7, SHA: review.SHA, Event: model.ReviewEventComment, Body: "one line\n\nbeehest-key: run:note"}, r.posted[0])
+
+	require.NoError(t, forge.PostReviewOnce(t.Context(), r, 7, "run:note2", review))
+	assert.Len(t, r.posted, 2)
+}
+
+func TestPostReviewOnce_AReviewWithNoBodyDoesNotHoldTheKeyAndAKeyThatIsAPrefixIsAnotherKey(t *testing.T) {
+	t.Parallel()
+
+	other := "text\r\n\r\nbeehest-key: run:10"
+	r := &reviewed{rows: []model.Review{{Body: nil}, {Body: &other}}}
+
+	require.NoError(t, forge.PostReviewOnce(t.Context(), r, 7, "run:1", model.NewReview{Body: "text"}))
+	assert.Len(t, r.posted, 1)
+
+	require.NoError(t, forge.PostReviewOnce(t.Context(), r, 7, "run:10", model.NewReview{Body: "text"}))
+	assert.Len(t, r.posted, 1)
+}
+
+func TestPostReviewOnce_AFailedReadPostsNothing(t *testing.T) {
+	t.Parallel()
+
+	r := &reviewed{readErr: errRead}
+
+	err := forge.PostReviewOnce(t.Context(), r, 7, "k", model.NewReview{Body: "text"})
+	require.ErrorIs(t, err, errRead)
+	assert.Empty(t, r.posted)
+}

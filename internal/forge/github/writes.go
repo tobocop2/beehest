@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -38,15 +39,37 @@ func refused(done model.CommandResult, format string, args ...any) *forge.Error 
 	return refusal
 }
 
-// firstLine returns the first non-blank line of the text, trimmed.
+// maxDetail is the most bytes of a gh line that an error keeps.
+const maxDetail = 200
+
+// firstLine returns the first non-blank line of the text, trimmed and cut to maxDetail bytes at a character boundary.
 func firstLine(text string) string {
 	for line := range strings.Lines(text) {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			return trimmed
+			return cut(trimmed)
 		}
 	}
 
 	return ""
+}
+
+// cut returns the line, or its first maxDetail bytes with an ellipsis when it is longer.
+// The cut moves back to the start of a character, at most utf8.UTFMax-1 bytes. A line with no character start in that span is not valid text, and the cut stays at maxDetail.
+func cut(line string) string {
+	if len(line) <= maxDetail {
+		return line
+	}
+
+	end := maxDetail
+	for end > maxDetail-utf8.UTFMax && !utf8.RuneStart(line[end]) {
+		end--
+	}
+
+	if !utf8.RuneStart(line[end]) {
+		end = maxDetail
+	}
+
+	return line[:end] + "..."
 }
 
 // MergePR merges a pull request with a merge commit, and only if its head is still sha.
@@ -87,6 +110,35 @@ func (f *Forge) DisableAutoMergePR(ctx context.Context, pr int) error {
 	done := f.run.Run(ctx, []string{argPR, argMerge, strconv.Itoa(pr), argRepo, f.repo, "--disable-auto"})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot turn off the queued merge of pull request %d", pr)
+	}
+
+	return nil
+}
+
+// reviewEvents maps the events of a review to the words of the REST API.
+func reviewEvents() map[model.ReviewEvent]string {
+	return map[model.ReviewEvent]string{
+		model.ReviewEventApprove:        "APPROVE",
+		model.ReviewEventRequestChanges: "REQUEST_CHANGES",
+		model.ReviewEventComment:        "COMMENT",
+	}
+}
+
+// PostReview posts a review on a pull request and attaches it to the commit that review.SHA names, a full 40-character commit id. A short commit id and an event of no review are refused before gh runs.
+// https://docs.github.com/en/rest/pulls/reviews#create-a-review-for-a-pull-request
+func (f *Forge) PostReview(ctx context.Context, review model.NewReview) error {
+	event, known := reviewEvents()[review.Event]
+
+	switch {
+	case !commitID.MatchString(review.SHA):
+		return forge.Refuse("cannot review pull request %d without the full commit id of its head", review.PR)
+	case !known:
+		return forge.Refuse("cannot review pull request %d: %q is not an event of a review", review.PR, review.Event)
+	}
+
+	done := f.run.Run(ctx, []string{argAPI, "-X", argPost, "repos/" + f.repo + "/pulls/" + strconv.Itoa(review.PR) + "/reviews", "-f", "commit_id=" + review.SHA, "-f", "event=" + event, "-f", "body=" + review.Body})
+	if done.ExitCode != 0 {
+		return refused(done, "cannot review pull request %d", review.PR)
 	}
 
 	return nil

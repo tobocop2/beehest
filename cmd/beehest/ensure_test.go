@@ -16,6 +16,7 @@ import (
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // fakeTip is the commit that a rev-parse in the push repository prints.
@@ -154,13 +155,13 @@ func TestWorktrees_EnsureAddsAWorktreeOnABranchNamedForTheItemFromTheBaseBranch(
 	clone := filepath.Join(state, "repos", "p")
 	want := filepath.Join(state, "trees", "p", "bb-1")
 
-	got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	calls := []string{filepath.Join(state, "repos") + ": clone https://example.test/owner/name.git " + clone}
 	calls = append(calls, baseFetch(state, "main")...)
-	lane := laneOf(clone, "bb-1")
+	lane := worktree.LaneOf(clone, "bb-1")
 	assert.Equal(t, append(append(calls, laneCalls(state, "bb-1")...),
 		lane+": rev-parse --verify --quiet refs/heads/bb-1",
 		lane+": worktree add -b bb-1 "+want+" origin/main",
@@ -170,7 +171,7 @@ func TestWorktrees_EnsureAddsAWorktreeOnABranchNamedForTheItemFromTheBaseBranch(
 // laneCalls is the git calls that make the lane of item from the clone of the project, point its origin at the remote and copy the remote branches into it.
 func laneCalls(state, item string) []string {
 	clone := filepath.Join(state, "repos", "p")
-	lane := laneOf(clone, item)
+	lane := worktree.LaneOf(clone, item)
 
 	return []string{
 		filepath.Join(state, "repos") + ": clone -q --local --no-checkout " + clone + " " + lane,
@@ -190,7 +191,7 @@ func TestWorktrees_EnsureClonesFromTheSourceOfTheProjectAndNeverAsksTheForge(t *
 			trees.projects = map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: source, BaseBranch: "main"}}}
 			trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-			_, err := trees.Ensure(t.Context(), "p", "fix-login", "", "")
+			_, err := lanesOf(trees).Ensure(t.Context(), "p", "fix-login", "", "")
 
 			require.NoError(t, err)
 			assert.Equal(t, filepath.Join(state, "repos")+": clone "+source+" "+filepath.Join(state, "repos", "p"), git.calls[0])
@@ -206,11 +207,11 @@ func TestWorktrees_EnsureAddsTheWorktreeOnAnExistingItemBranchAndNeverResetsIt(t
 	clone := filepath.Join(state, "repos", "p")
 	want := filepath.Join(state, "trees", "p", "bb-1")
 
-	got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-	lane := laneOf(clone, "bb-1")
+	lane := worktree.LaneOf(clone, "bb-1")
 	assert.Equal(t, []string{lane + ": rev-parse --verify --quiet refs/heads/bb-1", lane + ": worktree prune", lane + ": worktree add " + want + " bb-1"}, git.calls[len(git.calls)-3:],
 		"a prune drops the record of a removed folder, then a plain add with no force flag takes the branch")
 
@@ -228,7 +229,7 @@ func TestWorktrees_EnsureFailsOnAFolderThatGitDoesNotListAndDeletesNothing(t *te
 	require.NoError(t, os.MkdirAll(stray, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(stray, "keep.txt"), []byte("x"), 0o600))
 
-	got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorContains(t, err, stray)
 	require.ErrorContains(t, err, "git does not list")
@@ -245,19 +246,19 @@ func TestWorktrees_EnsureReusesTheWorktreeOfAResumeAndTheClone(t *testing.T) {
 
 	trees, git, state := ensureFixture(t)
 
-	first, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	first, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 
 	git.calls = nil
 
-	again, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	again, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 	require.NoError(t, err)
 	assert.Equal(t, first, again)
 	assert.Equal(t, []string{first + ": worktree list --porcelain"}, git.calls, "a resume adds nothing")
 
 	git.calls = nil
 
-	_, err = trees.Ensure(t.Context(), "p", "bb-2", "", "")
+	_, err = lanesOf(trees).Ensure(t.Context(), "p", "bb-2", "", "")
 	require.NoError(t, err)
 	assert.Len(t, git.calls, 10, "the second item fetches, makes its lane, looks for its branch and adds, and does not clone the project again")
 	assert.Equal(t, baseFetch(state, "main"), git.calls[:5])
@@ -273,7 +274,7 @@ func TestWorktrees_EnsureNamesTheGitCallThatFailed(t *testing.T) {
 		failing := (&fakeGit{fail: step}).runner
 		trees.git, trees.remote = failing, failing
 
-		got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+		got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "git "+step)
 		require.ErrorContains(t, err, "exited with code 128: fatal: refused")
@@ -304,12 +305,12 @@ func TestWorktrees_EnsureNamesTheGitCallOfTheLaneThatFailed(t *testing.T) {
 
 			failing := &fakeGit{fail: c.fail}
 			if c.failIn != nil {
-				failing.failIn = c.failIn(laneOf(clone, "bb-1"))
+				failing.failIn = c.failIn(worktree.LaneOf(clone, "bb-1"))
 			}
 
 			trees.git, trees.remote = failing.runner, failing.runner
 
-			got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+			got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 			require.ErrorContains(t, err, c.want)
 			require.ErrorContains(t, err, "exited with code 128")
@@ -340,7 +341,7 @@ func TestWorktrees_EnsureNamesTheGitCallOfTheBaseFetchThatFailed(t *testing.T) {
 			trees.remote = (&fakeGit{fail: c.remote}).runner
 			trees.git = (&fakeGit{fail: c.clone}).runner
 
-			got, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+			got, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 			dir := filepath.Join(state, "push", "p.git")
 			if c.clone != "" {
@@ -358,7 +359,7 @@ func TestWorktrees_FetchRefusesAProjectTheConfigLacksAndRunsNoGit(t *testing.T) 
 
 	trees, git, _ := ensureFixture(t)
 
-	err := trees.Fetch(t.Context(), "nope")
+	err := clonesOf(trees).Fetch(t.Context(), "nope")
 
 	require.ErrorIs(t, err, errUnknownProject)
 	assert.Empty(t, git.calls)
@@ -373,7 +374,7 @@ func TestWorktrees_FetchNamesTheGitCallThatFailed(t *testing.T) {
 		trees, git, _ := ensureFixture(t)
 		trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-		err := trees.Fetch(t.Context(), "p")
+		err := clonesOf(trees).Fetch(t.Context(), "p")
 
 		require.ErrorIs(t, err, errFake)
 		assert.Empty(t, git.calls, "no git call runs with no address of the remote")
@@ -395,7 +396,7 @@ func TestWorktrees_FetchNamesTheGitCallThatFailed(t *testing.T) {
 			remote, local := &fakeGit{fail: c.remote}, &fakeGit{fail: c.clone}
 			trees.remote, trees.git = remote.runner, local.runner
 
-			err := trees.Fetch(t.Context(), "p")
+			err := clonesOf(trees).Fetch(t.Context(), "p")
 
 			if c.clone == "" {
 				require.ErrorContains(t, err, "git "+c.remote+" in "+filepath.Join(state, "push", "p.git")+" exited with code 128")
@@ -416,7 +417,7 @@ func TestWorktrees_EnsureFetchesNothingWhenTheForgeOfAClonedProjectCannotBeBuilt
 	makeFolder(filepath.Join(state, "repos", "p", ".git"))
 	trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorIs(t, err, errFake)
 
@@ -431,7 +432,7 @@ func TestWorktrees_EnsureFailsWhenTheForgeOfTheProjectCannotBeBuilt(t *testing.T
 	trees, git, _ := ensureFixture(t)
 	trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorIs(t, err, errFake)
 	assert.Empty(t, git.calls)
@@ -442,7 +443,7 @@ func TestWorktrees_EnsureRefusesAProjectTheConfigLacks(t *testing.T) {
 
 	trees, git, _ := ensureFixture(t)
 
-	_, err := trees.Ensure(t.Context(), "zzz", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "zzz", "bb-1", "", "")
 
 	require.ErrorIs(t, err, errUnknownProject)
 	assert.Empty(t, git.calls)
@@ -458,7 +459,7 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		require.NoError(t, os.MkdirAll(trees.root, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(trees.root, "p"), nil, 0o600))
 
-		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+		_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "read the folder")
 	})
@@ -470,7 +471,7 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(trees.repos, "p"), nil, 0o600))
 
-		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+		_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "read the clone of project p")
 	})
@@ -481,7 +482,7 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		trees, _, state := ensureFixture(t)
 		require.NoError(t, os.Symlink(filepath.Join(state, "gone"), trees.repos))
 
-		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+		_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "make the folder for the clone of project p")
 	})
@@ -493,7 +494,7 @@ func TestWorktrees_EnsureReportsAFolderItCannotRead(t *testing.T) {
 		require.NoError(t, os.MkdirAll(trees.root, 0o700))
 		require.NoError(t, os.Symlink(filepath.Join(state, "gone"), filepath.Join(trees.root, "p")))
 
-		_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+		_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "make the folder for the worktree of item bb-1")
 	})

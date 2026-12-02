@@ -36,6 +36,15 @@ func TestAuthored_OnlyTheOwnerOrNothingIsNotForeign(t *testing.T) {
 	}
 }
 
+func TestAuthored_AnItemWithNoNumberIsJudgedOnlyWhenItsTrackerNamedTheAuthor(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, model.Authored{Association: model.AssociationNone}.Foreign(), "no tracker named an author")
+	assert.False(t, model.Authored{Named: true, Association: model.AssociationOwner}.Foreign())
+	assert.True(t, model.Authored{Named: true, Association: model.AssociationMember}.Foreign())
+	assert.True(t, model.Authored{Named: true}.Foreign(), "an author that the tracker named as nobody counts as foreign")
+}
+
 func TestPullFacts_AuthoredIsThePullRequestOfTheFactsWithItsAuthor(t *testing.T) {
 	t.Parallel()
 

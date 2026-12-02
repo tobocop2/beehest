@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
-	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -63,7 +62,7 @@ func TestDecodeBlock_ANilBlockAndAnEmptyBlockLeaveEveryChoiceToSkyPilot(t *testi
 func TestNew_ReadsTheBlockOnceAndPassesItsPlacementToSkyLaunch(t *testing.T) {
 	t.Parallel()
 
-	h, _, _, _ := newHost(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}))
+	h, _, _ := newHost(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}))
 
 	assert.Equal(t, block{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}, h.values)
 	assert.Equal(t, "gcp/us-central1", h.infra())
@@ -80,7 +79,7 @@ func TestNew_RefusesAPlacementWordThatSkyCouldReadAsAnOptionAndNamesTheKey(t *te
 		"region":        {placed{cloud: "gcp", region: "a b"}, "host.skypilot.region"},
 		"instance type": {placed{instanceType: "--x"}, "host.skypilot.instance_type"},
 	} {
-		_, err := New("c", hostConfig(&tc.placement), nil, nil, nil)
+		_, err := New("c", hostConfig(&tc.placement), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.Contains(t, err.Error(), tc.words, name)
@@ -91,14 +90,14 @@ func TestNew_RefusesADiskSizeOutsideTenToSixtyFiveThousandFiveHundredThirtySixAn
 	t.Parallel()
 
 	for _, size := range []int{-1, 5, 9, 65537} {
-		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil, nil)
+		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, size)
 		require.ErrorContains(t, err, "`host.skypilot.disk_size_gb` must be a whole number from 10 to 65536", size)
 	}
 
 	for _, size := range []int{10, 65536} {
-		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} })
+		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil)
 
 		require.NoError(t, err, size)
 	}
@@ -110,7 +109,7 @@ func TestNew_ADiskSizeOfZeroThatTheProjectWroteIsRefused(t *testing.T) {
 	zero := hostConfig(nil)
 	zero.Block = model.NewBlock("p.star:1:1", []model.BlockEntry{model.WholeEntry(BlockDiskSizeGB, 0)})
 
-	_, err := New("c", zero, nil, nil, nil)
+	_, err := New("c", zero, nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.ErrorContains(t, err, "disk_size_gb")

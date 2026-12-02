@@ -15,6 +15,8 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // realProgramGate returns a gate whose job of a gate_program runs under the enforcer of this machine, in the item repository repo, and the project of its request.
@@ -22,16 +24,16 @@ import (
 func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) {
 	t.Helper()
 
-	enforcer, err := chooseEnforcer("")
+	enforcer, err := gitreads.ChooseEnforcer("")
 	if err != nil {
 		t.Skipf("the job is not run under the real enforcer, because this machine has none: %v", err)
 	}
 
 	box := sandboxFor(t, enforcer, nil)
-	box.enforcer = chooseEnforcer
-	box.environ = model.EnvPairs(config.ProcessEnv())
-	box.projects = programGateProject("", []string{"scripts/"})
-	box.clones = cloneLock{repos: filepath.Dir(repo)}
+	box.Enforcer = gitreads.ChooseEnforcer
+	box.Environ = model.EnvPairs(config.ProcessEnv())
+	box.Projects = programGateProject("", []string{"scripts/"})
+	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
 	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
 	require.NoError(t, err)
@@ -41,10 +43,10 @@ func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) 
 		return gate.State{Head: head, Tree: "tree", Clean: true}, nil
 	}
 	program := func(ctx context.Context, from, root, command string) (string, int) {
-		return box.runJob(ctx, "p", from, root, []string{"sh", "-c", command}, 2*time.Minute)
+		return box.RunJob(ctx, "p", from, root, []string{"sh", "-c", command}, 2*time.Minute)
 	}
 
-	project := box.projects["p"].Project
+	project := box.Projects["p"].Project
 	project.Gate = "sh scripts/check.sh"
 
 	return gate.New(shell, tree, nil).WithProgramShell(program).WithTools(tools), gate.Request{Project: project, Dir: repo, BaseSHA: gitHead(t, repo, "main")}

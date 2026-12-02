@@ -20,7 +20,7 @@ const (
 
 // attempt is one execution of a run. A resumed run reuses the run id and gets a new attempt, so the pointer, not the id, names the attempt.
 // cancel ends its context, and ended closes when its workflow function returns. owner is the token of its claim: the item body sets it after the take
-// and a give-back reads it after ended closes, and an attempt made from a cancel marker carries the token of the marker.
+// and a give-back reads it after ended closes, and an attempt made from a cancel mark carries the token of the mark.
 type attempt struct {
 	id     string
 	in     ItemInput
@@ -279,10 +279,10 @@ func (e *Engine) giveBackCut(cut []*attempt, stop <-chan struct{}) {
 }
 
 // giveBackStrayCancels gives back each canceled run that no run of this process executes: a run that beehest resume reopened for another build, or one that still waits in the queue.
-// Its cancel marker and the claim of its resume stay until an engine gives them back, and the tick is the engine that runs now.
+// Its cancel mark and the claim of its resume stay until an engine gives them back, and the tick is the engine that runs now.
 // A run that this process executes or releases is skipped. The release runs beside the tick, as the release of a local run does.
 func (e *Engine) giveBackStrayCancels() {
-	pending, err := pendingCancels(e.dir, e.logger)
+	pending, err := e.pendingCancels(dbos.WorkflowStatusCancelled)
 	if err != nil {
 		e.logger.Warn("cannot read the canceled runs", "error", err)
 
@@ -296,8 +296,8 @@ func (e *Engine) giveBackStrayCancels() {
 	}
 }
 
-// giveBackStray gives back one canceled run. It leaves the marker of a run that is open and not canceled yet, because beehest cancel writes the marker first.
-// It drops the marker of a run that ended without a cancel or has a newer run.
+// giveBackStray gives back one canceled run. It leaves the mark of a run that is open and not canceled yet, because beehest cancel sets the mark first.
+// It drops the mark of a run that ended without a cancel or has a newer run.
 func (e *Engine) giveBackStray(a *attempt) {
 	defer e.cancels.finish(a)
 
@@ -351,7 +351,7 @@ func (e *Engine) canceledRows(local []*attempt) (map[string]bool, error) {
 }
 
 // giveBackWhenEnded waits until the workflow function of the run has returned, then gives the item back. A stop of the tick ends the wait.
-// A run that is canceled and not released at the stop keeps its cancel marker, and the next start gives it back.
+// A run that is canceled and not released at the stop keeps its cancel mark, and the next start gives it back.
 func (e *Engine) giveBackWhenEnded(a *attempt, stop <-chan struct{}) {
 	defer e.cancels.finish(a)
 

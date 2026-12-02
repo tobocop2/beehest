@@ -66,6 +66,39 @@ func (f *Forge) PostComment(ctx context.Context, pr int, body string) error {
 	return refuseWrite(err, "cannot comment on pull request "+strconv.Itoa(pr))
 }
 
+// reviewCallBody is the body of the call that posts a review. CommitID attaches the review to the commit that the caller read.
+type reviewCallBody struct {
+	Body     string `json:"body"`
+	CommitID string `json:"commit_id"`
+	Event    string `json:"event"`
+}
+
+// reviewEvents maps the events of a review to the words of the instance.
+func reviewEvents() map[model.ReviewEvent]string {
+	return map[model.ReviewEvent]string{
+		model.ReviewEventApprove:        reviewApproved,
+		model.ReviewEventRequestChanges: reviewRequestChanges,
+		model.ReviewEventComment:        reviewComment,
+	}
+}
+
+// PostReview posts a review on a pull request and attaches it to the commit that review.SHA names, a full 40-character commit id. A short commit id and an event of no review are refused before any call.
+// https://codeberg.org/swagger.v1.json, operation repoCreatePullReview
+func (f *Forge) PostReview(ctx context.Context, review model.NewReview) error {
+	event, known := reviewEvents()[review.Event]
+
+	switch {
+	case !commitID.MatchString(review.SHA):
+		return forge.Refuse("cannot review pull request %d without the full commit id of its head", review.PR)
+	case !known:
+		return forge.Refuse("cannot review pull request %d: %q is not an event of a review", review.PR, review.Event)
+	}
+
+	_, err := f.call(ctx, methodPost, f.repoPath("pulls/"+strconv.Itoa(review.PR)+"/reviews"), nil, reviewCallBody{Body: review.Body, CommitID: review.SHA, Event: event})
+
+	return refuseWrite(err, "cannot review pull request "+strconv.Itoa(review.PR))
+}
+
 // edit changes fields of a pull request. A key of the map is the name of a field of the call.
 func (f *Forge) edit(ctx context.Context, pr int, fields map[string]string, message string) error {
 	_, err := f.call(ctx, methodPatch, f.repoPath("pulls/"+strconv.Itoa(pr)), nil, fields)

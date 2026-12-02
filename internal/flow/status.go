@@ -155,7 +155,7 @@ func (c *Client) Close() error {
 
 // Status lists every run of every item, oldest first.
 func (c *Client) Status() ([]RunInfo, error) {
-	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName, passName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	rows, err := c.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix, passPrefix), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return nil, fmt.Errorf("list the runs: %w", err)
 	}
@@ -618,6 +618,11 @@ func (c *Client) cancelTarget(ctx context.Context, target run) error {
 		return nothingToCancel(target)
 	}
 
+	return c.cancelOpen(ctx, target)
+}
+
+// cancelOpen cancels an open run with its children by the item that its input names. It checks neither the build that started the run nor whether the run can be canceled.
+func (c *Client) cancelOpen(ctx context.Context, target run) error {
 	in, err := target.input()
 	if err != nil {
 		return err
@@ -656,20 +661,25 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 		return err
 	}
 
-	// The marker comes first. An engine that stops before its release ends leaves it, and the next start finishes the release.
-	// A marker for a run that stays open is harmless: the engine drops it when the run ends or a newer run replaces it, and the start drops it.
+	// The mark comes first. An engine that stops before its release ends leaves it, and the next start finishes the release.
+	// A mark on a run that stays open is harmless: the engine drops it when the run ends or a newer run replaces it, and the start drops it.
 	mark, err := c.markCancel(item, last)
 	if err != nil {
 		return err
 	}
 
-	if err := dbos.CancelWorkflow(c.flow, last.Status.ID, dbos.WithCancelChildren(), dbos.WithCancelFailed()); err != nil {
+	if err := c.cancelTree(last.Status.ID); err != nil {
 		return err
 	}
 
 	c.tellParent(last)
 
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
+}
+
+// cancelTree cancels a run, its children and a failed run. The store walks the tree, a canceled run included, so a second call reaches the children that a first one left open.
+func (c *Client) cancelTree(id string) error {
+	return dbos.CancelWorkflow(c.flow, id, dbos.WithCancelChildren(), dbos.WithCancelFailed())
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
@@ -759,7 +769,7 @@ func (c *Client) underProbe(f func() error) error {
 	return errors.Join(f(), probe.Unlock())
 }
 
-// markCancel writes the cancel marker of a run and returns what it holds.
+// markCancel sets the cancel mark of a run and returns what it holds.
 func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 	project, err := last.project()
 	if err != nil {
@@ -770,8 +780,8 @@ func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 }
 
 // releaseUnowned releases the worktree and the claim of a canceled run, under probe.lock, when it takes the engine lock: no engine runs.
-// A running engine does it on its next tick, and an engine that stops first leaves the cancel marker, so the next start does it.
-// a is the attempt of the cancel marker: the run with the token it held at the cancel.
+// A running engine does it on its next tick, and an engine that stops first leaves the cancel mark, so the next start does it.
+// a is the attempt of the cancel mark: the run with the token it held at the cancel.
 // The release keeps the values of ctx and drops its cancel, so a caller that stops does not cut a release in half.
 func (c *Client) releaseUnowned(ctx context.Context, a *attempt) error {
 	held, err := holdEngine(c.dir)
@@ -802,7 +812,7 @@ func (c *Client) giveBack(ctx context.Context, a *attempt) error {
 		return err
 	}
 
-	return forgetAttempt(c.dir, a.id, owner)
+	return forgetAttempt(c.flow, c.dir, a.id, owner)
 }
 
 // giveOwned releases the claim of the attempt with its token, and removes the worktree unless a newer run of the item uses it.
@@ -856,6 +866,27 @@ func latestOf(client storeView, version, item string) (run, error) {
 		return run{}, err
 	}
 
+	return notStranded(last, version)
+}
+
+// reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
+// It refuses a run that a build of another version started.
+func reachOf(client storeView, version, item string) (run, error) {
+	base, isRound := model.RoundBase(item)
+	if !isRound {
+		return latestOf(client, version, item)
+	}
+
+	last, err := roundRunOf(client, base)
+	if err != nil {
+		return run{}, err
+	}
+
+	return notStranded(last, version)
+}
+
+// notStranded returns the run, or the stranded error when a build of another version started it and it is open.
+func notStranded(last run, version string) (run, error) {
 	if last.Status.ApplicationVersion != version && !last.terminal() {
 		return run{}, strandedError(last, version)
 	}

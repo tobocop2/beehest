@@ -14,7 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// runRedactor returns the one redactor of an engine or a client. It holds the value of every variable of env whose name marks a secret.
+// runRedactor returns the one redactor of an engine or a client. It holds the value of every variable of env whose name marks a secret, and of each export header variable that a run passes to an agent.
 // The redactor skips a value shorter than agent.MinSecretLen.
 func runRedactor(env map[string]string) func(string) string {
 	var secrets []string
@@ -31,7 +31,7 @@ func secretNames(env map[string]string) []string {
 	var names []string
 
 	for name, value := range env {
-		if value != "" && workflow.SecretEnv(name, value) {
+		if value != "" && (workflow.SecretEnv(name, value) || agent.ExportSecret(name)) {
 			names = append(names, name)
 		}
 	}

@@ -22,6 +22,9 @@ type ruleAnswer struct {
 		Checks []struct {
 			Context string `json:"context"`
 		} `json:"required_status_checks"`
+		Approvals    int  `json:"required_approving_review_count"`
+		Threads      bool `json:"required_review_thread_resolution"`
+		DismissStale bool `json:"dismiss_stale_reviews_on_push"`
 	} `json:"parameters"`
 }
 
@@ -46,6 +49,42 @@ func (f *Forge) PostStatus(ctx context.Context, status model.CommitStatus) error
 	return nil
 }
 
+// statusAnswer is one status of a commit, as the statuses endpoint lists it.
+type statusAnswer struct {
+	State       model.StatusState `json:"state"`
+	Context     string            `json:"context"`
+	Description string            `json:"description"`
+	Creator     struct {
+		Login string `json:"login"`
+	} `json:"creator"`
+}
+
+// ReadStatuses returns the statuses with the context that the commit sha has, newest first, each with the login of the account that posted it.
+// The commit id must be the full 40 characters, which is checked before gh runs.
+// https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference
+func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error) {
+	if !commitID.MatchString(sha) {
+		return nil, forge.Refuse("cannot read the status %q without the full commit id", statusContext)
+	}
+
+	rows, err := readPages[statusAnswer](ctx, f, "commits/"+sha+"/statuses")
+	if err != nil {
+		return nil, forge.Refusal("cannot read the status "+statusContext+" on commit "+sha, err)
+	}
+
+	found := []model.PostedStatus{}
+
+	for _, row := range rows {
+		if row.Context == statusContext {
+			found = append(found, model.PostedStatus{
+				CommitStatus: model.CommitStatus{SHA: sha, Context: row.Context, State: row.State, Description: row.Description}, Creator: row.Creator.Login,
+			})
+		}
+	}
+
+	return found, nil
+}
+
 // checkStatus refuses a status that GitHub would refuse, or that would stand for no commit.
 func checkStatus(status model.CommitStatus) error {
 	switch {
@@ -62,7 +101,8 @@ func checkStatus(status model.CommitStatus) error {
 	return nil
 }
 
-// Protection reads the rules that apply to a branch, from every ruleset that matches it: whether a pull request is required, and the contexts of the required statuses.
+// Protection reads the rules that apply to a branch, from every ruleset that matches it: whether a pull request is required, the contexts of the required statuses,
+// the largest approval count, and whether any pull request rule resolves threads or dismisses stale approvals.
 // A branch that no rule matches has an empty protection.
 // https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch
 func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
@@ -77,6 +117,9 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 		switch rule.Type {
 		case ruleTypePull:
 			protection.PullRequest = true
+			protection.Approvals = max(protection.Approvals, rule.Parameters.Approvals)
+			protection.ThreadResolution = protection.ThreadResolution || rule.Parameters.Threads
+			protection.DismissStale = protection.DismissStale || rule.Parameters.DismissStale
 		case ruleTypeStatuses:
 			protection.RequiredStatuses = rule.addTo(protection.RequiredStatuses)
 		}

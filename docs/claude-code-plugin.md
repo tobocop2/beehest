@@ -1,6 +1,6 @@
 # The Claude Code plugin
 
-The plugin in `plugins/claude-code` lets a user drive beehest from a Claude Code chat. It holds no method. Each slash command shows an beehest command, runs it, and reports the output.
+The plugin in `plugins/claude-code` lets a user drive beehest from a Claude Code chat. It holds no method. Each slash command shows a beehest command, runs it, and reports the output.
 
 ## Before you start
 
@@ -28,6 +28,8 @@ A local marketplace reads the files in place. After an edit, run `/reload-plugin
 To check the plugin files, run `claude plugin validate /path/to/beehest/plugins/claude-code`. The Go test `plugin_test.go` in `cmd/beehest` checks the same files against the real beehest command tree.
 
 ## The five actions
+
+The five command files are generated from the list in `internal/chatcommands`, together with the OpenCode files. After an edit to the list, run `make chat-commands`. The test `TestChatCommands_FilesMatchTheList` fails when a file differs from the list.
 
 | Action | Slash command | beehest command |
 | --- | --- | --- |

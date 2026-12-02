@@ -144,11 +144,12 @@ func TestItemRead_ATrackerWithNoReaderRefusesTheStepAndSaysSo(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
+	h.readers = []string{"alpha", "beta"}
 
 	_, err := walkBody(t, h, `item_read(name = "own")
 `)
 	require.ErrorContains(t, err, "cannot read the comments or the parent of an item")
-	require.ErrorContains(t, err, "Use a tracker that has a reader")
+	require.ErrorContains(t, err, `Use the "alpha" or "beta" tracker, or remove the item_read call`)
 }
 
 func TestItemRead_AFailedReadFailsTheStep(t *testing.T) {

@@ -10,11 +10,15 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
+	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 	"github.com/tobocop2/beehest/internal/store/local"
+	"github.com/tobocop2/beehest/internal/store/trello"
+	"github.com/tobocop2/beehest/internal/store/trello/trellotest"
 )
 
 // authorForge is a forge that reads who wrote each issue and pull request, and fails the read of the number failing.
@@ -71,27 +75,156 @@ func TestIssueAuthor_AGitHubTrackerWithNoForgeKeyReadsTheIssueThroughItsOwnAcces
 	assert.Equal(t, model.Authored{Number: 7, Association: model.AssociationNone}, issue, "a project with no forge key still reads who wrote its issue")
 }
 
-func TestIssueAuthor_AnItemOfAnotherTrackerReadsNoIssue(t *testing.T) {
+func TestIssueAuthor_AGitHubItemThatIsNotANumberReadsNoIssue(t *testing.T) {
+	t.Parallel()
+
+	f := &authorForge{authors: map[int]model.Association{7: model.AssociationNone}}
+
+	issue, err := f.on(storegithub.Tracker).IssueAuthor(t.Context(), "p", "bb-7")
+
+	require.NoError(t, err)
+	assert.Zero(t, issue)
+	assert.Empty(t, f.asked)
+}
+
+// namedTracker is a tracker that names who created each item, and counts how often it closes.
+type namedTracker struct {
+	store.Tracker
+
+	authors map[string]model.Association
+	err     error
+	closed  int
+}
+
+func (n *namedTracker) Author(_ context.Context, id string) (model.Association, error) {
+	return n.authors[id], n.err
+}
+
+func (n *namedTracker) Close() error {
+	n.closed++
+
+	return nil
+}
+
+// silentTracker is a tracker that cannot name an author, and counts how often it closes.
+type silentTracker struct {
+	store.Tracker
+
+	closed int
+}
+
+func (s *silentTracker) Close() error {
+	s.closed++
+
+	return nil
+}
+
+// withTracker is the pulls of project p with the tracker, built by the function.
+func withTracker(tracker model.TrackerName, build trackerBuilder) pulls {
+	return pulls{projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", Tracker: tracker}}}, tracker: build}
+}
+
+// give is a tracker builder that returns the tracker and the error.
+func give(built store.Tracker, err error) trackerBuilder {
+	return func(context.Context, model.Project) (store.Tracker, error) { return built, err }
+}
+
+func TestIssueAuthor_AnItemOfAnotherTrackerAsksThatTracker(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct {
 		tracker model.TrackerName
 		item    string
 	}{
-		"an item of beads":                   {beads.Tracker, "7"},
+		"a card of Trello":                   {trello.Tracker, "tr-abc12345"},
 		"a numbered item of the local store": {local.Tracker, "7"},
-		"a GitHub item that is not a number": {storegithub.Tracker, "bb-7"},
+		"an item of beads":                   {beads.Tracker, "bb-7"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f := &authorForge{authors: map[int]model.Association{7: model.AssociationNone}}
+			tracker := &namedTracker{authors: map[string]model.Association{test.item: model.AssociationMember}}
 
-			issue, err := f.on(test.tracker).IssueAuthor(t.Context(), "p", test.item)
+			issue, err := withTracker(test.tracker, give(tracker, nil)).IssueAuthor(t.Context(), "p", test.item)
 
 			require.NoError(t, err)
+			assert.Equal(t, model.Authored{Association: model.AssociationMember, Named: true}, issue)
+			assert.True(t, issue.Foreign(), "an item with no issue number is judged by the author that its tracker named")
+			assert.Equal(t, 1, tracker.closed)
+		})
+	}
+}
+
+func TestIssueAuthor_ACardThatAStrangerCreatedOnTrelloIsForeignAndOneOfTheOwnerIsNot(t *testing.T) {
+	t.Parallel()
+
+	fake := trellotest.New(t)
+	fake.AddCard(trellotest.Card{ShortLink: "abc12345", Name: "mine", Creator: trellotest.Me})
+	fake.AddCard(trellotest.Card{ShortLink: "def67890", Name: "a stranger's", Creator: trellotest.Other})
+
+	built, err := trello.New(trellotest.Block(), trellotest.Load, trello.Options{Doer: fake.Doer(), BaseURL: fake.BaseURL()})
+	require.NoError(t, err)
+
+	reads := withTracker(trello.Tracker, give(built, nil))
+
+	mine, err := reads.IssueAuthor(t.Context(), "p", "tr-abc12345")
+	require.NoError(t, err)
+	assert.False(t, mine.Foreign())
+
+	theirs, err := reads.IssueAuthor(t.Context(), "p", "tr-def67890")
+	require.NoError(t, err)
+	assert.True(t, theirs.Foreign(), "a card of a stranger is foreign, as the issue of a stranger on GitHub is")
+}
+
+func TestIssueAuthor_AnItemOfARoundHasNoTrackerIssueAndAsksNoTracker(t *testing.T) {
+	t.Parallel()
+
+	built := 0
+	build := func(context.Context, model.Project) (store.Tracker, error) {
+		built++
+
+		return &namedTracker{}, nil
+	}
+
+	issue, err := withTracker(trello.Tracker, build).IssueAuthor(t.Context(), "p", "round/main")
+
+	require.NoError(t, err)
+	assert.Zero(t, issue)
+	assert.Zero(t, built)
+}
+
+func TestIssueAuthor_ATrackerThatCannotNameTheAuthorIsAnError(t *testing.T) {
+	t.Parallel()
+
+	silent := &silentTracker{}
+	named := &namedTracker{err: errFake}
+
+	for name, test := range map[string]struct {
+		over   pulls
+		want   string
+		closed func() int
+	}{
+		"a build that cannot open the tracker": {
+			over: withTracker(trello.Tracker, nil), want: errNoAuthorReads.Error(), closed: func() int { return 0 },
+		},
+		"a tracker that fails to open": {
+			over: withTracker(trello.Tracker, give(nil, errFake)), want: errFake.Error(), closed: func() int { return 0 },
+		},
+		"a tracker with no read of its authors": {
+			over: withTracker(trello.Tracker, give(silent, nil)), want: "cannot read who created an item", closed: func() int { return silent.closed },
+		},
+		"a read of the author that fails": {
+			over: withTracker(trello.Tracker, give(named, nil)), want: errFake.Error(), closed: func() int { return named.closed },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			issue, err := test.over.IssueAuthor(t.Context(), "p", "tr-abc12345")
+
+			require.ErrorContains(t, err, test.want)
 			assert.Zero(t, issue)
-			assert.Empty(t, f.asked)
+			assert.LessOrEqual(t, test.closed(), 1, "the tracker closes at most once")
 		})
 	}
 }
@@ -301,15 +434,15 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 		want     error
 	}{
 		"an unknown project":           {projects: map[string]config.Project{}, want: errUnknownProject},
-		"a project with no host block": {projects: map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}, want: errNoNoneHost},
-		"a host with no key":           {projects: declared(""), want: errNoNoneHost},
+		"a project with no host block": {projects: map[string]config.Project{"p": {Project: model.Project{Name: "p"}}}, want: program.ErrNoNoneHost},
+		"a host with no key":           {projects: declared(""), want: program.ErrNoNoneHost},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			var checked []string
 
-			check := noneHostsOf(config.Config{Projects: test.projects}, tableOfCheckedHosts("", &checked))
+			check := program.NoneHostsOf(config.Config{Projects: test.projects}, tableOfCheckedHosts("", &checked).checkHosts)
 
 			require.ErrorIs(t, check(t.Context(), "p"), test.want)
 			assert.Empty(t, checked, "the refusal runs no credential check")
@@ -318,11 +451,11 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 
 	var checked []string
 
-	require.NoError(t, noneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("", &checked))(t.Context(), "p"))
+	require.NoError(t, program.NoneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("", &checked).checkHosts)(t.Context(), "p"))
 	assert.Equal(t, []string{"gpu", "gpu-b"}, checked, "a declared host passes the check of every cluster")
 
 	checked = nil
-	err := noneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("gpu-b", &checked))(t.Context(), "p")
+	err := program.NoneHostsOf(config.Config{Projects: declared(model.HostCredentialsNone)}, tableOfCheckedHosts("gpu-b", &checked).checkHosts)(t.Context(), "p")
 	require.ErrorContains(t, err, "the build host gpu-b gets the SSH agent")
 }
 

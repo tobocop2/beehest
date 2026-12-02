@@ -33,14 +33,12 @@ func TestOptionalStep_OnAForgeThatLacksTheAbilityMatchesErrNoCapability(t *testi
 	_, marks := bare.ReadyMarks(ctx, 1)
 	_, association := bare.Association(ctx, 1)
 	_, opening := openOver(plainForge{}).Open(ctx, "p", "bb-5", flow.OpenRequest{Title: "t", Base: "main"})
-	_, boards := roundWrites{pulls: roundPulls(plainForge{}, "")}.Place(ctx, "p", model.Card{})
 
-	for name, err := range map[string]error{"assignees": assignees, "ready marks": marks, "association": association, "opener": opening, "boards": boards} {
+	for name, err := range map[string]error{"assignees": assignees, "ready marks": marks, "association": association, "opener": opening} {
 		require.ErrorIs(t, err, forge.ErrNoCapability, name)
 	}
 
 	require.ErrorContains(t, assignees, string(forge.AbilityAssignees))
-	require.ErrorContains(t, boards, string(forge.AbilityBoards))
 }
 
 // denied holds the interface of an ability, and its probe says the instance cannot do it.
@@ -101,7 +99,7 @@ func TestSideOf_AForgeWithTheAbilitiesAndNotTheCallNamesTheFirstAbility(t *testi
 	require.ErrorContains(t, err, string(forge.AbilitySyncer))
 }
 
-// openOnly holds the Opener ability and no other: it hides the board calls of the roundForge that it wraps.
+// openOnly holds the Opener ability and no other: it hides the other calls of the roundForge that it wraps.
 type openOnly struct {
 	forge.Forge
 
@@ -124,24 +122,27 @@ func (o openOnly) SetBody(ctx context.Context, pr int, body string) error {
 	return o.inner.SetBody(ctx, pr, body)
 }
 
-// boardsOnly holds the Boards ability and no other.
-type boardsOnly struct {
-	plainForge
-	forge.Boarder
-}
-
-func TestRoundWrites_IntegrateNeedsTheOpenerAndNoOtherAbility(t *testing.T) {
+func TestRoundWrites_IntegrateNeedsTheOpenerAndTheSyncerAndNamesTheOneThatIsMissing(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	req := roundintegration.Request{Base: "round-i", Into: "main"}
 
-	_, err := roundWrites{pulls: roundPulls(openOnly{inner: &roundForge{}}, "")}.Integrate(ctx, "p", req)
+	_, err := roundWrites{pulls: roundPulls(&roundForge{ahead: 1}, "")}.Integrate(ctx, "p", req)
 
-	require.NoError(t, err, "a forge with the Opener alone is enough")
+	require.NoError(t, err, "a forge with the Opener and the Syncer is enough")
 
-	_, err = roundWrites{pulls: roundPulls(boardsOnly{}, "")}.Integrate(ctx, "p", req)
+	for name, built := range map[string]forge.Forge{
+		string(forge.AbilitySyncer): openOnly{inner: &roundForge{}},
+		string(forge.AbilityOpener): syncOnly{},
+	} {
+		_, err = roundWrites{pulls: roundPulls(built, "")}.Integrate(ctx, "p", req)
+
+		require.ErrorIs(t, err, forge.ErrNoCapability, "missing "+name)
+		require.ErrorContains(t, err, name, "missing "+name)
+	}
+
+	_, err = roundWrites{pulls: roundPulls(plainForge{}, "")}.Integrate(ctx, "p", req)
 
 	require.ErrorIs(t, err, forge.ErrNoCapability)
-	require.ErrorContains(t, err, string(forge.AbilityOpener))
 }

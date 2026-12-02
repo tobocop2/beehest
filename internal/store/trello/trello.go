@@ -255,6 +255,21 @@ func (s *Store) lookups(ctx context.Context) (lookup, error) {
 	return got, err
 }
 
+// Author says how the creator of the card stands to the account of the token. A card that no createCard action of the board names has no known creator.
+func (s *Store) Author(ctx context.Context, id string) (model.Association, error) {
+	link, err := shortLink(id)
+	if err != nil {
+		return "", err
+	}
+
+	var found lookup
+	if err = s.authors(ctx, &found); err != nil {
+		return "", err
+	}
+
+	return associationOf(found.creators[link], found.me), nil
+}
+
 // authors fills the account of the token and the creator of each card.
 func (s *Store) authors(ctx context.Context, into *lookup) error {
 	me, err := s.self(ctx)

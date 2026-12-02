@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,12 +19,24 @@ const (
 	ownersDir  = "owners"
 	ownersMode = 0o700
 	ownerMode  = 0o600
-	// ownersLockName names the lock that every process holds while it writes a token file or a cancel marker, or compares a token file or a cancel marker with a token and removes it.
+	// ownersLockName names the lock that every process holds while it writes a token file or a cancel mark, or compares a token file or a cancel mark with a token and removes it.
 	ownersLockName = "owners.lock"
 )
 
 // errNoOwner is returned when a run recorded no claim.
 var errNoOwner = errors.New("the run recorded no claim")
+
+// runFile is the file name of a run id. The id of a round run holds "/", so the name carries the escaped form.
+func runFile(id string) string { return url.PathEscape(id) }
+
+// removeFile removes a file. A missing file is not an error.
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+
+	return nil
+}
 
 // ownerPath is the file that holds the token of the claim that beehest resume took for a run.
 func ownerPath(dir, id string) string {

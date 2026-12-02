@@ -8,14 +8,11 @@ import (
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
-	"github.com/tobocop2/beehest/internal/host/link"
-	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/host/slurm"
 	"github.com/tobocop2/beehest/internal/host/slurmtest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 // lostSSH returns the ssh adapter over a fake machine and a job that it ran.
@@ -64,27 +61,12 @@ func lostSlurm(t *testing.T) (host.Host, hosttest.LostJob) {
 	}
 }
 
-// lostSkyPilot returns the SkyPilot adapter. It reads no proof yet (issue #401), so its link has no switch that changes the answer.
-func lostSkyPilot(t *testing.T) (host.Host, hosttest.LostJob) {
-	t.Helper()
-
-	cfg := model.HostConfig{Provider: skypilot.Name, IdleMinutes: 60, MaxRun: 2 * time.Hour}
-
-	h, err := skypilot.New("lane-host", cfg, &proctest.Scripted{}, &proctest.Scripted{}, func(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue {
-		return slurm.New(l, config, slot, slurm.WithLimit(config.MaxRun))
-	})
-	require.NoError(t, err)
-
-	return h, hosttest.LostJob{ID: "1-n", LinkDown: func() {}, LinkUp: func() {}}
-}
-
 func TestHostConformance_ALostJobGivesNoProofWhileTheLinkIsDownOnEveryAdapter(t *testing.T) {
 	t.Parallel()
 
 	for name, build := range map[string]func(*testing.T) (host.Host, hosttest.LostJob){
-		string(ssh.Name):      lostSSH,
-		string(slurm.Name):    lostSlurm,
-		string(skypilot.Name): lostSkyPilot,
+		string(ssh.Name):   lostSSH,
+		string(slurm.Name): lostSlurm,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

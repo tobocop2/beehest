@@ -8,6 +8,7 @@ import (
 	"testing"
 	"text/template"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,7 +46,7 @@ func promptData(facts map[string]any) map[string]any {
 	return map[string]any{
 		"item": map[string]any{"id": "1", "title": "t", "body": "b"}, "plan": "p", "round": 1, "findings": "f", "violations": "", "facts": facts,
 		"output_file": "/out.json", "data_file": "/in.json", "mechanism": "m", "fixes": 1, "pr": "9", "ruling": "r",
-		"base": "integration", "acceptance": "", "base_result": "", "pass": 1, "scope": "the diff of the last fix",
+		"base": "integration", "acceptance": "", "base_result": "", "ledger_dir": "", "pass": 1, "scope": "the diff of the last fix",
 		"branch": "sync/integration/abcd1234", "source": "main", "head": "abc", "since": "origin/integration",
 	}
 }
@@ -173,5 +174,58 @@ func TestPrompts_TheLanesReadTheBaseRedsFromTheDataFileAndRefuseWithoutIt(t *tes
 		require.Contains(t, text, "the list `base_reds` in the data file /in.json", "prompts/%s.md names the data file of the step", name)
 		require.Contains(t, text, "If the data file is missing or cannot be read, stop and refuse", "prompts/%s.md refuses without the file", name)
 		require.NotContains(t, text, "The run names the file", "prompts/%s.md names no file that the run never passes", name)
+	}
+}
+
+// TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows renders the prompts and requires the rows rule in the text that the agent reads. The implement prompt must also print the plan text, which is where the rows reach the implement lane.
+func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
+	t.Parallel()
+
+	rows := "ROW-SENTINEL: component x, feature y, citation z, verdict replace"
+
+	for name, want := range map[string][]string{
+		plan:      {"Build-versus-buy rows. For each component the plan adds, write one row", "put the rows in that text, one line for each component"},
+		implement: {"Do not hand-roll a component that its row marks `replace` or `delete`", "The plan: " + rows},
+		review:    {"Build-versus-buy rows. Read the diff and list each component that it adds", "so judge from the diff alone"},
+		"design":  {"These three words judge a whole mechanism"},
+	} {
+		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
+		require.NoError(t, err)
+
+		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
+		require.NoError(t, err)
+
+		data := promptData(facts())
+		data["plan"] = rows
+
+		var out bytes.Buffer
+
+		require.NoError(t, tmpl.Execute(&out, data), name)
+
+		text := squash(out.String())
+
+		for _, phrase := range want {
+			require.Contains(t, text, phrase, "the rendered prompt %s lost %q", name, phrase)
+		}
+	}
+}
+
+func TestPrompts_ThePlanIsAskedForNewBehaviorOnlyWhenTheRoundKeepsALedger(t *testing.T) {
+	t.Parallel()
+
+	raw, err := fs.ReadFile(os.DirFS("prompts"), plan+".md")
+	require.NoError(t, err)
+
+	tmpl, err := template.New(plan).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
+	require.NoError(t, err)
+
+	for ledger, asked := range map[string]bool{"": false, "/var/ledger": true} {
+		data := promptData(facts())
+		data["ledger_dir"] = ledger
+
+		var out bytes.Buffer
+
+		require.NoError(t, tmpl.Execute(&out, data))
+		assert.Equal(t, asked, strings.Contains(out.String(), "Write the output `new_behavior` as `yes` or `no`"), "ledger_dir %q", ledger)
 	}
 }

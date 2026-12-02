@@ -1,0 +1,219 @@
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
+)
+
+// confining is an adapter whose CLI has no sandbox of its own.
+type confining struct{ agent.Adapter }
+
+func (a confining) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.Confine = true
+	profile.Seed = []string{"settings.json"}
+
+	return profile
+}
+
+// startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
+type startingEnforcer struct {
+	plan     sandbox.Plan
+	port     int
+	cmd      sandbox.Command
+	startErr error
+	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
+	login, seeded string
+}
+
+func (*startingEnforcer) Name() string { return "starting" }
+func (*startingEnforcer) Check() error { return nil }
+func (*startingEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command) (int, error) {
+	return 0, errors.ErrUnsupported
+}
+
+func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
+	e.plan, e.port, e.cmd = plan, port, cmd
+
+	for _, pair := range cmd.Env {
+		if value, ok := strings.CutPrefix(pair, "CLAUDE_CONFIG_DIR="); ok {
+			e.login = value
+		}
+	}
+
+	if raw, err := os.ReadFile(filepath.Join(e.login, "settings.json")); err == nil {
+		e.seeded = string(raw)
+	}
+
+	if e.startErr != nil {
+		return nil, e.startErr
+	}
+
+	child := proc.GroupCommand(ctx, cmd.Argv[0], cmd.Argv[1:], cmd.Dir)
+	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
+
+	return child, child.Start()
+}
+
+// listening reports whether something accepts a connection on the port of the local host.
+func listening(t *testing.T, port int) bool {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+
+	require.NoError(t, conn.Close())
+
+	return true
+}
+
+// confined is a fixture whose CLI has no sandbox of its own and whose run has a sandbox and the enforcer.
+func confined(t *testing.T, mode string) (*fixture, *startingEnforcer) {
+	t.Helper()
+
+	f := newFixture(t, "claude", claude.Name, mode)
+	f.spec.Sandbox = &agent.SandboxPlan{Work: f.work, Network: []string{"api.example.org"}}
+	require.NoError(t, os.WriteFile(filepath.Join(f.config, "settings.json"), []byte("login"), 0o600))
+
+	enforcer := &startingEnforcer{}
+	f.spec.Adapter, f.spec.Enforcer = confining{f.spec.Adapter}, enforcer
+
+	return f, enforcer
+}
+
+func TestRunner_AnAdapterWithNoSandboxOfItsOwnRunsTheWholeCliUnderTheEnforcerWithTheMappedPlan(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "chatter")
+	out := filepath.Join(t.TempDir(), "outputs", "1.step", "output.json")
+	f.spec.Write = []string{out}
+
+	var pids []int
+
+	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, filepath.Join(f.records, "claude"), enforcer.cmd.Argv[0], "the enforcer got the CLI program")
+	assert.Equal(t, f.work, enforcer.cmd.Dir)
+	assert.Equal(t, "do the step", record(t, f.records, "stdin"), "the prompt reached the confined CLI on its standard input")
+	assert.Equal(t, f.work, record(t, f.records, "cwd"))
+	assert.Contains(t, f.log.String(), "tick 1", "the output of the confined CLI reaches the log of the run")
+	require.Len(t, pids, 1)
+	assert.Positive(t, pids[0], "OnStart gets the pid of the process of the enforcer")
+
+	assert.Contains(t, enforcer.plan.Read, f.work)
+	assert.Contains(t, enforcer.plan.Read, f.records, "the folder of the CLI is readable")
+	assert.Contains(t, enforcer.plan.Write, f.work)
+	assert.NotContains(t, enforcer.plan.Read, f.config, "the shared login folder is closed: the engine copied the login before the enforcer started")
+	assert.NotContains(t, enforcer.plan.Write, f.config, "and a shell of the step cannot change the login or plant a plugin in it")
+	assert.NotContains(t, enforcer.plan.Read, "", "the read list holds no empty path")
+	assert.Equal(t, "login", enforcer.seeded, "the CLI got a copy of the files that the profile seeds")
+	assert.NotEqual(t, f.config, enforcer.login, "in a login folder of its own")
+	assert.Contains(t, enforcer.plan.Write, filepath.Dir(enforcer.login), "which the plan lets it write")
+	assert.Contains(t, enforcer.plan.Write, filepath.Dir(out), "the folder of the output file is writable")
+	assert.True(t, enforcer.plan.Network)
+	assert.Equal(t, []string{"api.example.org"}, enforcer.plan.Domains)
+	assert.Positive(t, enforcer.port, "the allow-list proxy runs for a plan with network")
+
+	assert.False(t, listening(t, enforcer.port), "the proxy stops when the run ends")
+}
+
+func TestRunner_AReviewRunUnderTheEnforcerGetsNoWriteRuleForTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.NoEdits = true
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, enforcer.plan.Read, f.work, "a review reads the work folder")
+	assert.NotContains(t, enforcer.plan.Write, f.work, "a review cannot write it")
+}
+
+func TestRunner_ACliThatTheEnforcerCannotStartEndsNotStartedAndRunsNoCode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	enforcer.startErr = errors.New("the sandbox helper cannot start")
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the sandbox helper cannot start")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI never ran")
+
+	assert.False(t, listening(t, enforcer.port), "no proxy outlives a run that did not start")
+}
+
+func TestRunner_ARunWithNoEnforcerForAnAdapterThatNeedsOneDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Enforcer = nil
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "claude has no sandbox of its own, and the step names no enforcer to run it under")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"))
+}
+
+func TestRunner_AnAdapterWithASandboxOfItsOwnIsNotRunUnderTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := boxed(t)
+	enforcer := &startingEnforcer{}
+	f.spec.Enforcer = enforcer
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.cmd.Argv, "the runner did not ask the enforcer to start the CLI")
+	assert.FileExists(t, filepath.Join(f.records, "args"), "the CLI ran")
+}
+
+func TestRunner_ATotalTimeoutKillsACliThatRunsUnderTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "silent")
+	f.spec.Timeout = 300 * time.Millisecond
+
+	started := time.Now()
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeTimedOut, got.Outcome)
+	assert.Less(t, time.Since(started), 20*time.Second, "the group of the enforcer process died with the run")
+}
+
+func TestRunner_AConfinedRunWithALoginFileThatCannotBeCopiedDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	require.NoError(t, os.Remove(filepath.Join(f.config, "settings.json")))
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "copy settings.json of the login folder of the runner")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"))
+}
+
+func TestRunner_ProcessesThatOutliveAConfinedCliAreKilled(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "grand")
+	f.spec.Log = nil
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assertGone(t, f.records)
+}

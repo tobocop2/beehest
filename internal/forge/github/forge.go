@@ -22,6 +22,7 @@ const (
 	argRepo        = "--repo"
 	argBody        = "--body"
 	argJSON        = "--json"
+	argLimit       = "--limit"
 	argPaginate    = "--paginate"
 	argSlurp       = "--slurp"
 	argGraphQL     = "graphql"
@@ -33,8 +34,6 @@ const (
 	cmdPRView      = "gh pr view"
 	noChecksPrefix = "no checks reported on the "
 )
-
-var errNonZero = errors.New("the command failed")
 
 // Forge is the gh reads for one repository, written owner/name.
 type Forge struct {
@@ -75,7 +74,7 @@ func NewExec(repo string) (*Forge, error) {
 func readPages[T any](ctx context.Context, f *Forge, path string) ([]T, error) {
 	done := f.run.Run(ctx, []string{argAPI, argPaginate, argSlurp, "repos/" + f.repo + "/" + path})
 	if done.ExitCode != 0 {
-		return nil, errNonZero
+		return nil, refused(done, "the command failed")
 	}
 
 	return model.DecodePages[T](cmdAPI+" "+path, done.Stdout)
@@ -106,7 +105,7 @@ func integrationAgrees(base, integration string) error {
 func (f *Forge) PRBody(ctx context.Context, pr int) (string, error) {
 	done := f.run.Run(ctx, []string{argPR, argView, strconv.Itoa(pr), "-R", f.repo, argJSON, "body", argJQ, ".body"})
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("cannot read the body of pull request %d in %s, so the Closes lines at the first review are unknown.", pr, f.repo)
+		return "", refused(done, "cannot read the body of pull request %d in %s, so the Closes lines at the first review are unknown.", pr, f.repo)
 	}
 
 	return done.Stdout, nil
@@ -118,7 +117,7 @@ func (f *Forge) PRView(ctx context.Context, pr int, fields ...string) (model.Pul
 
 	done := f.run.Run(ctx, []string{argPR, argView, strconv.Itoa(pr), argRepo, f.repo, argJSON, list})
 	if done.ExitCode != 0 {
-		return model.PullRequest{}, forge.Refuse("cannot read pull request %d (%s)", pr, list)
+		return model.PullRequest{}, refused(done, "cannot read pull request %d (%s)", pr, list)
 	}
 
 	view, err := model.Decode[model.PullRequest](cmdPRView, done.Stdout)
@@ -206,7 +205,7 @@ func (f *Forge) PullCounts(ctx context.Context, pr int) (commits, files int, err
 
 	done := f.run.Run(ctx, []string{argAPI, "repos/" + f.repo + "/pulls/" + strconv.Itoa(pr)})
 	if done.ExitCode != 0 {
-		return 0, 0, forge.Refuse("%s", base)
+		return 0, 0, refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[countsAnswer](cmdAPI, done.Stdout)
@@ -294,7 +293,7 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 
 	done := f.run.Run(ctx, append([]string{argPR, "list", argRepo, f.repo, argLimit, strconv.Itoa(limit)}, args...))
 	if done.ExitCode != 0 {
-		return nil, forge.Refuse("cannot list pull requests (%s)", shown)
+		return nil, refused(done, "cannot list pull requests (%s)", shown)
 	}
 
 	rows, err := model.Decode[[]model.PullRequest](cmdPRList, done.Stdout)
@@ -327,9 +326,7 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 		return []model.Check{}, nil
 	}
 
-	first, _, _ := strings.Cut(done.Stderr, "\n")
-
-	return nil, forge.Refuse("%s: %s", base, first)
+	return nil, refused(done, "%s", base)
 }
 
 // reportsNoChecks reports whether a line of the error text is the one gh prints for a pull request with no checks.

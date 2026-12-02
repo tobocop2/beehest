@@ -1,8 +1,6 @@
 package flow
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,7 +60,7 @@ func TestClient_ResumeOnThisBuildReportsACancelThatCannotBeMarked(t *testing.T) 
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
-	require.NoError(t, os.WriteFile(filepath.Join(harness.opts.StateDir, cancelsDir), nil, ownerMode))
+	refuseAttributes(t, harness, refuseSetting)
 
 	require.ErrorContains(t, other.ResumeOnThisBuild(testItem), "mark the cancel of run "+testRun)
 

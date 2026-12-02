@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -21,7 +22,7 @@ type bankingHost interface {
 // hostStop starts and stops the build host of a project for the host_up and host_teardown builtins.
 // On a stop the provider banks the work first and keeps the host up when it cannot.
 type hostStop struct {
-	programs programs
+	programs program.Programs
 	// credentials checks that the project declares its build host credentials = "none" and that every cluster passes the credential check.
 	credentials func(ctx context.Context, project string) error
 }
@@ -38,12 +39,12 @@ func (s hostStop) CheckCredentials(ctx context.Context, project string) error {
 // before any host is built. chosen is the cluster that the call used.
 // waiting counts the gates that wait or run on a cluster. Up reads it for the cluster only when it starts a host whose project gives it a size table.
 func (s hostStop) Up(ctx context.Context, project, cluster string, waiting func(cluster string) (int, error)) (started bool, chosen string, err error) {
-	chosen, err = s.programs.resolve(project, cluster)
+	chosen, err = s.programs.Resolve(project, cluster)
 	if err != nil {
 		return false, "", err
 	}
 
-	h, err := s.programs.hosts(project, chosen)
+	h, err := s.programs.Hosts(project, chosen)
 	if errors.Is(err, errNoHost) {
 		return false, chosen, nil
 	}
@@ -72,12 +73,12 @@ type sizedFound struct {
 
 // sizedHostOf builds the host of the cluster and keeps it only when the project gives it a size table.
 func (s hostStop) sizedHostOf(project, cluster string) (sizedFound, error) {
-	chosen, err := s.programs.resolve(project, cluster)
+	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
 		return sizedFound{}, err
 	}
 
-	h, err := s.programs.hosts(project, chosen)
+	h, err := s.programs.Hosts(project, chosen)
 	if errors.Is(err, errNoHost) {
 		return sizedFound{cluster: chosen}, nil
 	}
@@ -147,15 +148,6 @@ func start(ctx context.Context, h host.Host, waiting func() (int, error)) error 
 	return sized.UpQueued(ctx, queued)
 }
 
-// resolve gives the declared cluster for the choice of a run. Without a declared function the choice stands as it is.
-func (p programs) resolve(project, cluster string) (string, error) {
-	if p.declared == nil {
-		return cluster, nil
-	}
-
-	return p.declared(project, cluster)
-}
-
 // launchIfAbsent launches the host only in the state absent. It leaves a host that is up alone and refuses every other state by name.
 func launchIfAbsent(ctx context.Context, h host.Host, project string, state model.HostState, waiting func() (int, error)) (bool, error) {
 	switch {
@@ -174,12 +166,12 @@ func launchIfAbsent(ctx context.Context, h host.Host, project string, state mode
 
 // Teardown stops the host of the project. A project with no host block, or a provider with no teardown, is an error.
 func (s hostStop) Teardown(ctx context.Context, project, cluster string) error {
-	chosen, err := s.programs.resolve(project, cluster)
+	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
 		return err
 	}
 
-	h, err := s.programs.hosts(project, chosen)
+	h, err := s.programs.Hosts(project, chosen)
 	if errors.Is(err, errNoHost) {
 		return fmt.Errorf("project %s has no host, so there is no host to stop", project)
 	}
@@ -199,12 +191,12 @@ func (s hostStop) Teardown(ctx context.Context, project, cluster string) error {
 // Ready says whether the cluster takes a new job: it is up and its disk holds the floor of the project. A project with no host block has no host that takes a job.
 // A host that cannot be read gives an error that names the host and the fix.
 func (s hostStop) Ready(ctx context.Context, project, cluster string) (bool, error) {
-	chosen, err := s.programs.resolve(project, cluster)
+	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
 		return false, err
 	}
 
-	h, err := s.programs.hosts(project, chosen)
+	h, err := s.programs.Hosts(project, chosen)
 	if errors.Is(err, errNoHost) {
 		return false, nil
 	}
@@ -224,12 +216,12 @@ func (s hostStop) Ready(ctx context.Context, project, cluster string) (bool, err
 // LostProof stops the job of a gate whose wait ended as lost, on the cluster that the job ran on, and reads whether it can no longer run.
 // It gets the host as Teardown does, and asks the provider. A project with no host block has no job that can run: no proof and no error.
 func (s hostStop) LostProof(ctx context.Context, project, cluster, job string) (model.LostProof, error) {
-	chosen, err := s.programs.resolve(project, cluster)
+	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
 		return model.LostProof{}, err
 	}
 
-	h, err := s.programs.hosts(project, chosen)
+	h, err := s.programs.Hosts(project, chosen)
 	if errors.Is(err, errNoHost) {
 		return model.LostProof{Note: fmt.Sprintf("project %s has no host, so it has no host job", project)}, nil
 	}

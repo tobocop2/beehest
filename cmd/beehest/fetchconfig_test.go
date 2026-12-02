@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
@@ -138,14 +139,14 @@ var fetchCalls = map[string]struct {
 		run: func(t *testing.T, rig fetchRig) (string, error) {
 			t.Helper()
 
-			return rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+			return lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 		},
 	},
 	"the refresh of a round item": {
 		prepare: func(t *testing.T, rig *fetchRig) {
 			t.Helper()
 
-			tree, err := rig.pulls.trees.Ensure(t.Context(), "p", "round/main", "", "")
+			tree, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "round/main", "", "")
 			require.NoError(t, err)
 
 			work := filepath.Join(t.TempDir(), "work")
@@ -157,7 +158,7 @@ var fetchCalls = map[string]struct {
 		run: func(t *testing.T, rig fetchRig) (string, error) {
 			t.Helper()
 
-			return rig.pulls.trees.Ensure(t.Context(), "p", "round/main", "", "")
+			return lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "round/main", "", "")
 		},
 	},
 }
@@ -233,7 +234,7 @@ func TestWorktrees_HeadsReadsNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			hostile.plant(t, rig, marker)
 
-			heads, err := rig.pulls.trees.Heads(t.Context(), "p")
+			heads, err := clonesOf(rig.pulls.trees).Heads(t.Context(), "p")
 			require.NoError(t, err, "the release reads the remote that the engine read")
 			assert.Contains(t, heads, rig.tip+"\trefs/heads/main", "the release lists the tip of the remote that the engine read")
 			assert.NoFileExists(t, ran, "the setting in the clone config runs no program in the read of the release")
@@ -268,8 +269,8 @@ func TestBatchHost_TipFetchesNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			host := batchHost{
 				pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-				programs: programs{trees: rig.pulls.trees, local: localRunner(repositoryProject(), gitexec.NewRepositories(rig.pulls.trees.repos))},
-				base:     rig.pulls.trees,
+				programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+				base:     clonesOf(rig.pulls.trees),
 			}
 
 			tip, err := host.Tip(t.Context(), "p", pushItem, "main")
@@ -307,8 +308,8 @@ func TestBatchHost_TipFetchesEveryBranchAndTheTagsOfTheRemote(t *testing.T) {
 
 	host := batchHost{
 		pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-		programs: programs{trees: rig.pulls.trees, local: localRunner(repositoryProject(), gitexec.NewRepositories(rig.pulls.trees.repos))},
-		base:     rig.pulls.trees,
+		programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+		base:     clonesOf(rig.pulls.trees),
 	}
 
 	_, err := host.Tip(t.Context(), "p", pushItem, "main")
@@ -332,7 +333,7 @@ func TestWorktrees_TheCopyIntoTheCloneTakesTheFileTransportOnly(t *testing.T) {
 	rig.plant(t, "url.ssh://example.invalid/push.git.insteadOf", push)
 	rig.plant(t, "core.sshCommand", marker)
 
-	_, err := rig.pulls.trees.Ensure(t.Context(), "p", "other", "", "")
+	_, err := lanesOf(rig.pulls.trees).Ensure(t.Context(), "p", "other", "", "")
 
 	require.ErrorContains(t, err, "git fetch in "+filepath.Join(rig.opts.StateDir, "repos", "p"), "the copy into the clone refuses the ssh address")
 	assert.NoFileExists(t, ran, "the ssh command of the clone config never runs")
@@ -357,7 +358,7 @@ func TestWorktrees_TheFirstCloneReachesTheRemoteOverItsOwnTransport(t *testing.T
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: server.URL + "/remote.git", BaseBranch: "main"}}}
 	trees := newWorktrees(projects, flow.Options{StateDir: t.TempDir()}, nil, nil)
 
-	_, err := trees.Ensure(t.Context(), "p", "bb-1", "", "")
+	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 
 	require.ErrorContains(t, err, "git clone")
 	assert.NotContains(t, err.Error(), "not allowed", "the first clone takes the transport of its address")
@@ -398,7 +399,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 
 		trees, _, _ := ensureFixture(t)
 
-		_, err := trees.Heads(t.Context(), "nope")
+		_, err := clonesOf(trees).Heads(t.Context(), "nope")
 
 		require.ErrorIs(t, err, errUnknownProject)
 	})
@@ -409,7 +410,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		trees, git, _ := ensureFixture(t)
 		trees.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorIs(t, err, errFake)
 		assert.Empty(t, git.calls, "no git call runs with no address of the remote")
@@ -421,7 +422,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		trees, _, state := ensureFixture(t)
 		trees.remote = (&fakeGit{fail: "init"}).runner
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorContains(t, err, "git init in "+filepath.Join(state, "push", "p.git"))
 	})
@@ -433,7 +434,7 @@ func TestWorktrees_HeadsNamesWhyItCannotReadTheRemote(t *testing.T) {
 		git := &fakeGit{fail: "ls-remote"}
 		trees.remote = git.runner
 
-		_, err := trees.Heads(t.Context(), "p")
+		_, err := clonesOf(trees).Heads(t.Context(), "p")
 
 		require.ErrorContains(t, err, "git ls-remote in "+filepath.Join(state, "push", "p.git"))
 		assert.Contains(t, git.calls, filepath.Join(state, "push", "p.git")+": --git-dir="+filepath.Join(state, "push", "p.git")+" ls-remote --heads https://example.test/owner/name.git",

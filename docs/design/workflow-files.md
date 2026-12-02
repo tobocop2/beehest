@@ -25,8 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `board_card`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
-
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -56,13 +55,13 @@ Three cases are not safe today, and a later change fixes each of them.
 | `item_comment` | Safe. | GitHub and beads read the comments first and find the key. The `local` tracker inserts the comment under its key and ignores a second insert of that key. |
 | `item_status` | Safe. | GitHub and beads read the state and the labels first and run only the commands that change them. The `local` tracker sets the state, and the same state again changes nothing. |
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
+| `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
 | `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. |
-| `board_card` | Safe. | The same card with the same column changes nothing on the board. |
 | `pr_take` | Safe. | The notice step reads the comments first and posts no second notice. The take step claims a pull request that it already holds without a change. |
 | `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. |
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
@@ -246,7 +245,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 ### Pull request builtins
 
-`pr_comment` and `pr_open` refuse a project with no repository. `pr_comment` fails for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
+`pr_comment`, `pr_review` and `pr_open` refuse a project with no repository. `pr_comment` and `pr_review` fail for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
 
 #### `pr_comment`
 
@@ -255,6 +254,14 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 A `pr` below 0 is refused before any post. A round item has no pull request of its own, so a round passes the number that `round_integration` returned to comment on the integration pull request.
 
 `failure` is `"raise"` (the default) or `"return"`, as for `command`. With `"return"`, a post that fails gives the text of the failure as `error`, with `number` 0, and the run goes on. A post that works gives an empty `error`. Any other value is refused before the post.
+
+#### `pr_review`
+
+`pr_review(head, event, text, key, pr, failure, forbid_text)` posts a review on the pull request `pr` of the project, or on the pull request of the item when `pr` is left out or is 0, and returns `number` and `error`. `head` is the full 40-character commit id that the workflow read, and the review is attached to that commit. `event` is `"approve"`, `"request_changes"` or `"comment"`. A short, empty or non-hex `head` and any other `event` are refused before any call.
+
+The step reads the pull request first. It posts nothing and fails with the cause `ErrHeadMoved` when the head of the pull request is not `head`, and it fails the same way when the pull request is not open. With `failure = "return"` the text of the failure is the field `error`, `number` is 0, and the workflow can read the new head and review again. The forge reads the reviews first, and posts only when none holds the line `beehest-key: <run id>:<key>`.
+
+A forge without the ability `posting reviews` fails the step with `ErrNoCapability` before any read. The review is posted as the `writer` credential. The `reviewer` credential does not exist yet, so the workflow posts `"comment"` or `"request_changes"` and no approval. A dry run shows the step with `number` 1 and writes nothing, and it reads no head.
 
 #### `pr_read`
 
@@ -333,7 +340,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A `pr` below 1 is refused before any read. So is a project with no repository.
 - The read is a recorded step, so a resumed run replays the first state.
 - A read that fails ends the step with an error. A project with no forge cannot show a state, which is an error too.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `issue_state`
 
@@ -344,7 +351,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - The read is a recorded step named `issue_state:<name>#<n>`, so a resumed run replays the first state.
 - A read that fails returns `found` False, an empty `state`, and the cause in `error`. An issue that does not exist is a failed read. So is an answer that is neither `OPEN` nor `CLOSED`. The call never gives a guessed state, and the caller decides: `issue_audit` of the batch library makes it a finding.
 - A read that the end of the run stops ends the step with an error.
-- A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `base_tip`
 
@@ -354,7 +361,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `base` is refused before any read.
 - The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip.
 - A read that fails ends the step with an error. A branch that is not there is a failed read, and so is a tip with no commit. The call never gives an empty tip.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `landing_proof`
 
@@ -365,7 +372,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `landed` list reads nothing and returns an empty `unproven` list.
 - The read is a recorded step named `landing_proof:<name>#<n>`, so a resumed run replays the first answer.
 - A read that fails ends the step with an error. A tip or a member that is not a struct with its text fields fails before any read.
-- A build with no batch host fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
 #### `push`
 
@@ -388,18 +395,17 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### Forge writes of a round
 
-`round_sync(base, trunk, name)`, `round_land(pr, head, base_tip, name)`, `round_cut(old, new, pr, trunk, name)`, `integration_pull(base, into, pr, name)`, `board_card(board, status, owner, pr, issue, name)` and `pr_take(pr, me, idle, grace, step, name)` are the writes of a round to the forge. The engine runs each one as the writer role of the project. A command step runs as the owner, so none of these is a command.
+`round_sync(base, trunk, name)`, `round_land(pr, head, base_tip, name)`, `round_cut(old, new, pr, trunk, name)`, `integration_pull(base, into, pr, name)` and `pr_take(pr, me, idle, grace, step, name)` are the writes of a round to the forge. The engine runs each one as the writer role of the project. A command step runs as the owner, so none of these is a command.
 
 - The engine process runs the write with the credentials of the writer role (`credentials`). The step passes no token, and no program of the workflow folder runs. A project with no credentials runs the write with the login of the owner, as `pr_open` does.
 - The run must hold a trusted claim on the item. A run that lost its claim writes nothing and stops with the loss.
 - `round_sync` returns `state`, which is `current`, `synced`, `conflict` or `refused`, with `branch`, `source`, `number`, `head`, `base_tip` and `reason` set as the state needs them, and the empty text or 0 for the others. It opens the sync pull request with the `pr_label` of the project.
 - `round_land` returns the same fields. Its `state` is `landed`, `stale` or `head-moved`. A stale or moved landing merges nothing, and the workflow decides what the round does next.
 - `round_cut` returns `lines`. A cut that the step refuses (the integration pull request is not merged, or a branch is in the way) ends the item with those lines and the code 2.
-- `integration_pull` finds the integration pull request, or opens it with the `pr_label` of the project, and writes its body. A `pr` above 0 names the pull request. It returns `number` and `state`.
-- `board_card` names the card by exactly one of `pr` and `issue`, puts it on the board `board`, sets the column `status` and reads the card back. A board that shows another column ends the item with code 2. It returns `status`, the column that the board shows. A project with no board is not an error of the step: the workflow makes no call.
+- `integration_pull` finds the integration pull request, or opens it with the `pr_label` of the project, and writes its body. A `pr` above 0 names the pull request. It returns `number` and `state`. If no pull request exists and the round branch has no commit that the trunk lacks, the step opens none and returns `number` 0 and `state` `EMPTY`. If the branch is not on the remote, or the forge cannot read it, the step ends the item with a refusal and opens none.
 - `pr_take` runs one step of the takeover of a pull request of somebody else. `step` is `apply` (post the notice) or `take` (take the pull request). `idle` and `grace` are numbers of hours. A refusal of a rule or a guard ends the item with the lines of the step and the exit code 2. It returns `code` and `lines`. The `code` is 2 for a guard and 3 for a rule.
 - A write that the forge refuses ends the item with the error as its lines and the code 2, as a refusal of the tool does. The loss of the claim and the end of the run are not answers of the forge: they fail the run.
-- A call checks its arguments before any write. `round_land`, `round_cut` and `pr_take` take a `pr` above 0. `round_cut` takes an `old` that is not empty and a `new` that ends in a Roman numeral after a dash. `pr_take` takes a `step` of `apply` or `take`. `board_card` takes a `status` that is not blank. Each refusal names the argument.
+- A call checks its arguments before any write. `round_land`, `round_cut` and `pr_take` take a `pr` above 0. `round_cut` takes an `old` that is not empty and a `new` that ends in a Roman numeral after a dash. `pr_take` takes a `step` of `apply` or `take`. Each refusal names the argument.
 - A build with no round writer fails the call. A forge that lacks the write that a step needs ends the item with an error that names the write. A dry run shows each write as done and writes nothing.
 
 #### `pr_history`
@@ -574,7 +580,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 - A `label` keeps the items that carry that tracker label. The tracker applies the label. An empty `label` keeps every open item.
 - The read is a recorded step. A replay returns the first answer.
-- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run does not fake the read: it reports the step as not run and ends there.
+- A read that fails ends the step with an error. A build with no queue reader fails the call. A dry run reads an empty queue: no open item, no open pull request, and a pull request or an issue reads as open.
 
 #### `pr_list`
 
@@ -829,7 +835,7 @@ The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step o
 - A run that `spawn` reused because it had finished is ended, so `cancel` returns False for it and stops nothing.
 - For a child that `gather` started again, `cancel` ends the latest attempt and its children, and `cancelled` is True only when that attempt was open. A deadline cancels the latest attempts too.
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`.
-- The call is two recorded steps. `cancel:<name>#<n>.open` records whether the run is open. `cancel:<name>#<n>` then cancels it, writing the cancel marker first as `beehest cancel` does, so an engine that stops gives the claim of the run back at its next start. The read is recorded before any cancel, so a cancel step that runs again after a crash still returns True for a run that it ended.
+- The call is two recorded steps. `cancel:<name>#<n>.open` records whether the run is open. `cancel:<name>#<n>` then cancels it, setting the cancel mark first as `beehest cancel` does, so an engine that stops gives the claim of the run back at its next start. The read is recorded before any cancel, so a cancel step that runs again after a crash still returns True for a run that it ended.
 - `beehest resume` of the parent does not reopen a run that `cancel` or a deadline canceled.
 
 #### `stream`
@@ -1099,7 +1105,7 @@ It checks that:
 
 - Each builtin call is checked against one table of keywords, which the run also reads (`internal/workflow/signature.go`). The check reports an unknown keyword, a missing required keyword, and a literal value that is not one of the listed values.
 - For a name bound once in a function by `x = <builtin>(...)`, the check reports `x.<field>` when the result of that builtin has no such field. The fields come from a second table (`internal/workflow/results.go`). A test fails when a field in the table and a field that the run returns differ.
-- For an `agent` call, its literal `outputs` are fields too. An `agent` call whose outputs are not a list of text literals is left to the run.
+- For an `agent` call, its literal `outputs` are fields too. A dict of outputs gives its text keys as fields. An `agent` call whose outputs are neither a list of text literals nor a dict is left to the run. The check compiles every schema of a literal dict, so a schema that is not valid or that has a `$ref` outside itself fails the check. A keyword that no vocabulary of JSON Schema 2020-12 defines, such as `minimun`, also fails it, and the error names the keyword. The keyword `format` is an annotation: it never refuses a value.
 - A name bound more than once, or bound again as a parameter of a nested def or lambda, is left to the run.
 
 #### Item fields
@@ -1129,7 +1135,7 @@ A dry run takes no real time at a `sleep`, a `wait` or a `recv`. A call with no 
 
 - A key is the builtin (`agent`, `gate`, `wait` or `recv`) for a call with no name, or `agent:<name>`, `gate:<name>`, `wait:<name>` or `recv:<name>` for the call with that name. Any other key is refused when the file loads, and so is `merge`: the gate of a merge is not scripted and always passes.
 - A key holds a list with one result for each call of that key, in order, or one object that every call of that key takes.
-- An agent result is `{"outputs": {"<output>": "<text>"}}`. A gate result is `{"passed": <bool>}`; a gate that does not pass is red with one failed step. A result with no `passed` field passes. A wait result is `{"answer": "<text>", "timed_out": <bool>}`, and a recv result is `{"value": <JSON>, "timed_out": <bool>}`; `timed_out` is false unless the result sets it. An output that the result does not name keeps its base value. An output that the call does not declare fails the run and names the file, the key, the call number and the declared outputs.
+- An agent result is `{"outputs": {"<output>": <value>}}`. The value is text for an output of the list form and any JSON value for an output with a schema; the dry run checks it against the schema as the real run does. An output with a schema and no value gets the first member of its `enum`, else its `const`, else the zero of its first type. A gate result is `{"passed": <bool>}`; a gate that does not pass is red with one failed step. A result with no `passed` field passes. A wait result is `{"answer": "<text>", "timed_out": <bool>}`, and a recv result is `{"value": <JSON>, "timed_out": <bool>}`; `timed_out` is false unless the result sets it. An output that the result does not name keeps its base value. An output that the call does not declare fails the run and names the file, the key, the call number and the declared outputs.
 - With a fixture, an agent call or a gate call whose key the file does not list fails the run and names the keys of the file. A wait or a recv that the file does not list takes the default above. A call past the end of a list fails the run. A result that no call used fails the run at its end, with the text `never made`.
 - An unknown key, an unknown field, a value of the wrong type and a name that an object of the file holds twice exit 2 and name the file. The message for a call with no entry says to add its key to the file.
 
@@ -1173,6 +1179,16 @@ The engine has no cleanup builtin. The project owns the clean command and the wo
 - The sweep does not fail the lane.
 - The value that the lane returns holds the field `sweep`: the line `clean: rc=<n>` or `clean: not run, vars.clean_command is not set`.
 
+#### The admission step of `examples/remediation/`
+
+The engine has no admission builtin. The tool `remedy admit` owns the rules, and the workflow runs it as a command step.
+
+- The round setting `ledger_dir` is the folder of the lane ledger on the machine that runs the engine. It has no default. With the setting empty, the example runs no admission step and the plan writes no `new_behavior`.
+- With the setting set, the plan agent writes the output `new_behavior`. The value `no` says that the item adds no new behavior. Any other value counts as `yes`.
+- The step `admit-implement` runs after the plan and before the implement agent: `remedy admit impl --lane implement --key <item id> --state <ledger_dir> --mechanism implement --acceptance <acceptance> --base-result <base_result>`, and `--new-behavior` when the plan did not write `no`. The step has `stop_on_rc = [1, 2]`.
+- Exit code 1 holds the lane back, for example for a new behavior with no design row in the ledger. Exit code 2 refuses the lane, for example for an unset `acceptance` or `base_result`. Both end the item with the step name and the lines of the tool, and no agent starts.
+- When the review loop ends with a design decision (`replace` or `delete`), the step `ledger-design` runs `remedy ledger add <item id> design design --state <ledger_dir>`. The ledger then holds the design row for the next run of the item.
+
 #### The mutation step of `examples/remediation/`
 
 The engine has no mutation builtin. The project owns the tool and the workflow runs it as a host command.
@@ -1187,8 +1203,10 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
 - With exit code 0 the step reads the output for two things: whether the log is whole, and whether it reports a lived mutant. A log is whole when its last line that starts with `mutation-pr: ` is the end marker, the `printed` number of the marker equals the number of lines that start with `mutation-pr: lived `, and a result line comes before the marker. A cut log is not a pass, whatever the exit code: the fix lane gets one finding that names the end marker. A command that prints no result line, such as a bare run of a mutation tool with no target, prints a cut log. A whole log with a lived mutant is not a pass either: a counts line with `lived` above 0, or a line that starts with `mutation-pr: lived `, at exit code 0 gives one finding that says a lived mutant must give another exit code than 0. A number in a result line is made of the ten ASCII digits and has at most 9 digits, so any other number makes the log cut. A run with another exit code than 0 gives its findings as above, and its log may be whole or cut.
 - The step never decides "not applicable" or "no candidate". The command decides them and prints the result line. A whole log with one of them and exit code 0 passes.
-- The step line of `beehest status` does not show the counts of the log. They come with a module extension (#1098). A timeout is not a kill, and a suspicious mutant is not a kill.
+- A timeout is not a kill, and a suspicious mutant is not a kill.
+- The step line of `beehest status <run id>` shows the four numbers of the counts line as `applied`, `killed`, `lived` and `timed_out`, for a whole log with a counts line. The same numbers show for gremlins and for mutmut, because both targets print the same counts line. The Go package `internal/mutation` reads them with the rules of this section, and a test runs it over every log of `examples/remediation/mutation_logs/` beside the step. A step with exit code 0 and text on its standard error shows no numbers, because the step then says that the log could not be read.
 - A dry run answers a command in the slot class `mutation` with a whole log: `mutation-pr: not applicable: dry run` and the end marker. So the dry run passes the mutation step.
+- The record of a command in a slot class names the class, so the dry run line of such a step shows `"class":"<name>"` in its output.
 
 **The contract of the command.** Any target prints these lines on its standard output, whatever the tool under it. The step reads no file of the tool.
 
@@ -1225,7 +1243,9 @@ A project with another mutation tool sets another command. This repository uses 
 - a home or status is not one of the allowed words;
 - an `expressed` row names a builtin call that the example and its library do not hold;
 - a `proven` row names no test;
-- the file cites a test name, in any column or in the prose, that no `_test.go` file of the repository declares as a top-level function. A citation `TestX/sub` checks `TestX` only.
+- the file cites a test name, in any column or in the prose, that no `_test.go` file of the repository declares as a top-level function. A citation `TestX/sub` checks `TestX` only;
+- the sentence `The table has <n> rows.` names another count than the table holds;
+- the file `examples/remediation/METHOD_PIN` is not one line `skill_commit <40 hex>`, or the sentence `Method pin: <40 hex>.` of the table names another commit. The pin is the last commit of the skill that a row audit covered. The test cannot read the skill, so it does not check that the skill has the commit.
 
 #### `examples/research/`
 

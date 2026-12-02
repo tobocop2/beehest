@@ -37,6 +37,12 @@ A pull request with `foreign` true comes from another account: its title and its
 **Re-derive every cited site at the tip you branch from.** Line numbers move.
 **Build-versus-buy search.** Before you write a new mechanism, search the project, its dependencies and the standard
 library for one that already does the job. Name what you found, or write that you found none.
+**Build-versus-buy rows.** For each component the plan adds, write one row: the component, the existing feature that already does
+it, the citation of its documentation, and the verdict `keep`, `replace` or `delete`. A `keep` row says what the feature cannot do.
+A component that copies the logic of another tool is `replace` or `delete` until the plan shows that the tool cannot do the job.
+These three words judge one component. The design step uses the same words for a whole mechanism.
+The implement lane reads only the end-of-turn text of this plan, so put the rows in that text, one line for each component, after the
+VERDICT LINE and the six lines. The cap of six lines does not apply to the rows.
 **Name the tempting wrong fix and why it is wrong.** Prefer enabling an existing judgement over writing a rival one.
 
 ## Your context cap: a trigger, not a hard stop
@@ -129,7 +135,9 @@ Send no separate message with the report: the end-of-turn text goes to the orche
 
 **Write the output `regressions` as a whole number.** Count only the regressions that are open at the head you plan from. It is the base of the regression count: the run compares the count of the last review with this one, and a rise holds the item. A count that is not a whole number holds the item too.
 Write it to {{ .output_file }} as JSON, as a text, for example `{"regressions":"0"}`.
-
+{{ if .ledger_dir }}
+**Write the output `new_behavior` as `yes` or `no`.** Write `yes` when the item adds a behavior that the product does not have now: a new option, route, output or rule. Write `no` for a fix of a behavior that exists. The run holds an item that writes `yes` back until a design lane for it is on record. Write it in the same file, for example `{"regressions":"0","new_behavior":"no"}`.
+{{ end }}
 **When you stop before the item is done, write the handoff to the handoff file that the run names, under 300 words,
 yourself.** It carries: the plan file; the commit; what is done and proven; what is owed, in order; the one
 thing not to redo; and these lines:

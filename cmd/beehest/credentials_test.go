@@ -22,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 )
 
@@ -216,7 +217,7 @@ func pushAsTheWriter(t *testing.T, rig pushRig) {
 	hook := "#!/bin/sh\nprintf '%s|%s|%s|%s|%s\\n' \"${GIT_CONFIG_GLOBAL:-unset}\" \"${GH_TOKEN:-unset}\" \"${GITHUB_TOKEN:-unset}\" \"${SSH_AUTH_SOCK:-unset}\" \"${BEEHEST_FORGE_TOKEN:-unset}\" >> " + seen + "\nexit 0\n"
 	require.NoError(t, exectest.Write(filepath.Join(rig.remote, "hooks", "pre-receive"), hook))
 
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
 	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)
@@ -280,18 +281,18 @@ func TestWorktrees_AGitCallToTheRemoteRunsAsTheWriterOnlyForAProjectWithCredenti
 	loaded := &writers{byProject: map[string]writerRole{"p": {token: writerToken}}, env: map[string]string{"PATH": testPath, "HOME": "/owner"}}
 	trees := worktrees{remote: owner, roles: loaded}
 
-	_ = trees.reach("p", "/clone", "https://github.com/o/r.git")
+	_ = clonesOf(trees).Reach("p", "/clone", "https://github.com/o/r.git")
 	assert.Zero(t, chosen, "a project with credentials reaches its remote through the writer runner, never the runner of the owner")
 
-	out := trees.reach("p", "/clone", "git@github.com:o/r.git").Run(t.Context(), []string{"fetch"})
+	out := clonesOf(trees).Reach("p", "/clone", "git@github.com:o/r.git").Run(t.Context(), []string{"fetch"})
 	assert.Equal(t, 1, out.ExitCode, "a remote that is not https is refused for the writer")
 	assert.Contains(t, out.Stderr, "project p: the writer credential is a token for https")
 	assert.Zero(t, chosen, "a refused call never falls back to the runner of the owner")
 
-	_ = trees.reach("q", "/clone", "https://github.com/o/r.git")
+	_ = clonesOf(trees).Reach("q", "/clone", "https://github.com/o/r.git")
 	assert.Equal(t, 1, chosen, "a project with no credentials keeps the runner of the owner")
 
-	_ = worktrees{remote: owner}.reach("p", "/clone", "/srv/repo")
+	_ = clonesOf(worktrees{remote: owner}).Reach("p", "/clone", "/srv/repo")
 	assert.Equal(t, 2, chosen, "a table with no writers keeps the runner of the owner for a project with no credentials")
 }
 
@@ -304,10 +305,11 @@ func TestWorktrees_AClientThatHoldsNoWriterRefusesTheRemoteCallOfAProjectWithCre
 	cfg.Projects["p"] = project
 
 	deps := releaseDeps(cfg, flow.Options{StateDir: t.TempDir()}, newAdapters(nil, nil, nil))
-	trees, ok := deps.Trees.(worktrees)
+	engine, ok := deps.Trees.(engineTrees)
 	require.True(t, ok)
+	trees := engine.worktrees
 
-	_, err := trees.Heads(t.Context(), "p")
+	_, err := clonesOf(trees).Heads(t.Context(), "p")
 	require.ErrorContains(t, err, "the credentials of the project are not loaded")
 }
 
@@ -323,7 +325,7 @@ func TestWorktrees_TheCloneOfAProjectWithCredentialsRunsThroughTheWriterRunnerAn
 	project.Source = "https://nothing.test/o/r.git" // the reserved .test domain never resolves, so git fails and no network is reached
 	require.NoError(t, os.MkdirAll(trees.repos, 0o700))
 
-	err := trees.clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
+	err := clonesOf(trees).Clone(t.Context(), project, filepath.Join(t.TempDir(), "clone"))
 	require.ErrorContains(t, err, "git clone in "+trees.repos+" exited with code")
 }
 
@@ -335,7 +337,7 @@ func TestWorktrees_TheReadOfTheBranchesOfAProjectWithCredentialsRunsAsTheWriter(
 	trees.roles = rig.pulls.writers
 	trees.remote = func(string) proc.Runner { panic("the read used the runner of the owner") }
 
-	heads, err := trees.Heads(t.Context(), "p")
+	heads, err := clonesOf(trees).Heads(t.Context(), "p")
 	require.NoError(t, err)
 	assert.Contains(t, heads, "refs/heads/main")
 }
@@ -354,26 +356,11 @@ func credentialRig(t *testing.T) pushRig {
 	rig.pulls.writers = &writers{byProject: map[string]writerRole{"p": {token: writerToken}}, env: map[string]string{"PATH": testPath}}
 	rig.pulls.trees.pushCheck = noPushCheck
 
-	root, dir := pushRepository(rig.pulls.trees.repos, "p")
-	require.NoError(t, openPushRepository(t.Context(), pushLocal(dir), root, dir))
+	root, dir := worktree.PushRepository(rig.pulls.trees.repos, "p")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
 	runGit(t, dir, "config", "url."+rig.remote+".insteadOf", address)
 
 	return rig
-}
-
-func TestPushLocal_RunsGitInTheNamedRepositoryWithTheFileTransportOnlyAndNoPrompt(t *testing.T) {
-	bin := t.TempDir()
-	log := filepath.Join(bin, "calls")
-	script := "#!/bin/sh\necho \"dir=${GIT_DIR-unset} prompt=${GIT_TERMINAL_PROMPT-unset} allow=${GIT_ALLOW_PROTOCOL-unset}\" >> " + log + "\n"
-	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), script))
-	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
-
-	dir := t.TempDir()
-	pushLocal(dir).Run(t.Context(), []string{"fetch"})
-
-	got, err := os.ReadFile(log) //nolint:gosec // a file of this test
-	require.NoError(t, err)
-	assert.Equal(t, "dir="+dir+" prompt=0 allow=file", strings.TrimSpace(string(got)))
 }
 
 // ciForge is a forge that answers only whether the token can change CI.
@@ -386,6 +373,10 @@ type ciForge struct {
 func (f ciForge) CanWriteCI(context.Context) (model.CIWrite, error) { return f.answer, f.err }
 
 func (ciForge) PostStatus(context.Context, model.CommitStatus) error { return nil }
+
+func (ciForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	return nil, nil
+}
 
 func (ciForge) Protection(context.Context, string) (model.Protection, error) {
 	return model.Protection{}, nil
@@ -572,7 +563,7 @@ func TestPulls_PushOfAProjectWithNoCredentialsKeepsNoTokenOfTheEnvironmentOfTheO
 	seen := filepath.Join(t.TempDir(), "hook-env")
 	require.NoError(t, exectest.Write(filepath.Join(rig.remote, "hooks", "pre-receive"), "#!/bin/sh\nprintf '%s\\n' \"${GH_TOKEN:-unset}\" >> "+seen+"\nexit 0\n"))
 
-	require.NoError(t, rig.pulls.Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
+	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, rig.head, ""))
 
 	got, err := os.ReadFile(seen) //nolint:gosec // a path of this test
 	require.NoError(t, err)

@@ -33,7 +33,7 @@ A call uses a keyword when it names the keyword, when it passes the value at the
 | `runners` | The runners that the project allows. |
 | `source` | The local checkout of the repository. |
 | `tracker` | The tracker adapter. |
-| `vars` | The dict of the project settings: the people, the rules, the limits, the board and the settings of a round. |
+| `vars` | The dict of the project settings: the people, the rules, the limits and the settings of a round. |
 
 ## The fields of a member of `merge`
 
@@ -66,7 +66,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `model` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `name` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
-| `agent` | `outputs` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
+| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `pin` | unchanged | 3: `examples/local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `prompt` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `protect_paths` | unchanged | 3: `examples/maintenance/bump.star`, `examples/remediation/workflow.star` and 1 more |
@@ -78,13 +78,6 @@ The Change column says how the pair differs from the contract that the five piec
 | `base_tip` | `-` | #503: new, reads the tip commit of a base on the forge and its tree | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `base` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `name` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
-| `board_card` | `-` | #381: new, the engine puts a pull request or an issue on the project board and reads the column back, as the writer | 1: `examples/remediation/workflow.star` |
-| `board_card` | `board` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `issue` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `owner` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
-| `board_card` | `status` | #381: new | 1: `examples/remediation/workflow.star` |
 | `cancel` | `-` | #593: new, cancels one run that spawn returned, with its children | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `name` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `run` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
@@ -119,7 +112,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `name` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `first_of` | `timeout` | #591: new | 1: `examples/planner/workflow.star` |
+| `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
 | `gate` | `-` | unchanged | 6: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 4 more |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
@@ -129,11 +122,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gather` | `-` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
-| `gather` | `fail` | unchanged | 5: `examples/desk/eval.star`, `examples/desk/workflow.star` and 3 more |
-| `gather` | `name` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
+| `gather` | `-` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `gather` | `fail` | unchanged | 6: `examples/desk/eval.star`, `examples/desk/workflow.star` and 4 more |
+| `gather` | `name` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `gather` | `on_timeout` | #593: new, `cancel` or `return` for the runs still open at the deadline | 1: `examples/planner/workflow.star` |
-| `gather` | `runs` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
+| `gather` | `runs` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `gather` | `timeout` | #593: new, the deadline of the group | 1: `examples/planner/workflow.star` |
 | `hand_off` | `-` | #503: new, marks the pull requests ready and waits for the owner to merge them. It is the hand-off of `merge` with its own name | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `base` | #503: new | 1: `examples/remediation/workflow.star` |
@@ -146,11 +139,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `host_up` | `-` | unchanged | 1: `examples/remediation/workflow.star` |
 | `host_up` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `host_up` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
-| `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `-` | #381: new, the engine finds or opens the integration pull request and writes its body, as the writer; #1182: a round branch with no commit that the trunk lacks opens none and returns number 0 with state `EMPTY` | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `into` | #381: new | 1: `examples/remediation/workflow.star` |
 | `integration_pull` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
-| `integration_pull` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
+| `integration_pull` | `pr` | #381: new; #383: 0 in a round item takes the pull request that the round recorded | 1: `examples/remediation/workflow.star` |
 | `issue_assignees` | `-` | #499: new, returns the logins that hold an issue, on the repository of the link | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `number` | #499: new | 1: `internal/workflow/lib/claims.star` |
@@ -209,6 +202,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `merge` | `name` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `own` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `repo` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
+| `next_pass` | `-` | #383: new, records the next pass of the round with the loop state that it carries; the engine starts it under its fixed id when the run ends | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `acked` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `held` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `posted` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `seen` | #383: new | 1: `examples/round-passes/workflow.star` |
 | `now` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` |
 | `paths_outside` | `-` | #586: new, lists the changed paths outside an allowed set | 1: `internal/workflow/lib/review_fix.star` |
 | `paths_outside` | `allow` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
@@ -242,6 +241,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `pr_review` | `-` | #415: new, posts a review on a pull request at the head that the workflow read | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `event` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `failure` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `forbid_text` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `head` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `key` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `name` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `pr` | #415: new | 1: `examples/remediation/workflow.star` |
+| `pr_review` | `text` | #415: new | 1: `examples/remediation/workflow.star` |
 | `pr_state` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `name` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `pr_state` | `pr` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
@@ -287,6 +295,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
+| `round_pass` | `-` | #383: new, reads the round, the pass number, the carried loop state and the open runs of the round | 1: `examples/round-passes/workflow.star` |
+| `round_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
 | `round_sync` | `-` | #381: new, the engine merges the trunk into the round branch through a sync branch, as the writer | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
@@ -323,6 +333,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
+| `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
 | `wait` | `timeout` | unchanged | 7: `examples/approvals/workflow.star`, `examples/incident/workflow.star` and 5 more |
 | `wait` | `to` | unchanged | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
 | `write` | `-` | unchanged | 2: `examples/desk/workflow.star`, `examples/remediation/workflow.star` |
@@ -336,3 +347,58 @@ The Change column says how the pair differs from the contract that the five piec
 | `write` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
 | `write` | `undo` | unchanged | 1: `examples/desk/workflow.star` |
 <!-- /contract:target -->
+
+## The workflow libraries
+
+The files in `internal/workflow/lib` are part of the workflow API. A workflow file loads a function from a library with `load("@beehest//<file>.star", "<name>")`. The tables below list each library and each public function of it. A name that starts with an underscore is private, and a constant is not listed.
+
+A project overrides a library when it copies the file into its workflow folder and loads the copy with `load("//<file>.star", "<name>")`. The engine treats the copy as a project file, so the tables do not cover it.
+
+The test `TestExamples_EveryPublicLibraryFunctionHasARow` in `internal/flow` keeps the tables equal to the code. It reads each library file from disk and fails for these cases:
+
+- A library file with no row in the first table, or a row that names no file.
+- A public function with no row in the second table, or a row that names no function of that library.
+- A Parameters cell that differs from the signature of the function, with the name of each parameter that differs.
+- A Builtins cell that differs from the builtins that the function calls, directly or through a function of the same file. A function that the file loads from another library is not followed.
+- An empty Returns cell. The text of the Returns cell is written by hand, and the test does not check its meaning.
+- A link in the Prose column whose text is not a heading of the linked page.
+
+The first table lists the prose of each library. The cell `-` means that the library has no prose.
+
+<!-- contract:libraries -->
+| Library | Prose |
+|---|---|
+| `batch.star` | [The batch library](workflow-files.md#the-batch-library) |
+| `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
+| `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
+| `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
+| `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
+| `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
+| `survival.star` | [The survival library](workflow-files.md#the-survival-library) |
+<!-- /contract:libraries -->
+
+The second table lists the public functions. Parameters is the signature as the file writes it. Builtins is the sorted list of the builtins that the function calls.
+
+<!-- contract:library -->
+| Library | Function | Parameters | Returns | Builtins |
+|---|---|---|---|---|
+| `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
+| `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
+| `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
+| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | The text of the note that the call put on the item. | `item_comment`, `item_status`, `json` |
+| `queue.star` | `queue` | `name, hold = "", label = "", base = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_state`, `run_read`, `struct` |
+| `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
+| `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
+| `review_fix.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |
+| `review_fix.star` | `capped` | `step, name, item` | Nothing. The call fails the run when a cap ended the step. | `-` |
+| `review_fix.star` | `kept_history` | `step, name, item` | Nothing. The call fails the run when the step rewrote history. | `-` |
+| `review_fix.star` | `stopped_before` | `item, name, head, guard` | The result of the failed check, or None when no check stops the agent. | `preflight` |
+| `review_fix.star` | `is_void` | `check` | True for a gate with no failed step and at least one unknown step. | `-` |
+| `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
+| `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
+| `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", protect = [], design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
+| `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
+| `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |
+<!-- /contract:library -->

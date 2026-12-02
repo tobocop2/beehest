@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 const (
@@ -44,13 +46,14 @@ func moveMarkOf(row dbos.WorkflowStatus) (moveMark, bool) {
 type storeView struct {
 	flow dbos.Client
 	dir  string
-	// builtins are the names of the builtins of the step modules. A record of a call of one of them ends a call in the step lines that the view makes.
-	builtins []string
+	// registry holds the builtins and the slot classes of the step modules. A record of a call of a builtin ends a call in the step lines that the view makes,
+	// and the line of the class of a command call gives the fields of its line.
+	registry step.Registry
 }
 
-// withBuiltins returns the view that makes its step lines against the builtins of the step modules.
-func (v storeView) withBuiltins(builtins []string) storeView {
-	v.builtins = builtins
+// withRegistry returns the view that makes its step lines against the registry of the step modules.
+func (v storeView) withRegistry(registry step.Registry) storeView {
+	v.registry = registry
 
 	return v
 }
@@ -62,12 +65,12 @@ func viewOf(client dbos.Client, dir string) storeView {
 
 // store returns the view of the store that the client reads.
 func (c *Client) store() storeView {
-	return viewOf(c.flow, c.dir).withBuiltins(c.registry.Names())
+	return viewOf(c.flow, c.dir).withRegistry(c.registry)
 }
 
 // store returns the view of the store that the engine reads. It wraps the context of the engine for reads only: the library runs a workflow only on its own context.
 func (e *Engine) store() storeView {
-	return viewOf(e.ctx, e.dir).withBuiltins(e.registry.Names())
+	return viewOf(e.ctx, e.dir).withRegistry(e.registry)
 }
 
 // List lists the runs that match opts, with a moving run read as open.

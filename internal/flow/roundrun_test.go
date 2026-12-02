@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -41,7 +40,7 @@ func stateOfRun(t *testing.T, client *Client, id string) RunState {
 	return "absent"
 }
 
-func TestRoundRun_ARoundItemKeepsItsSlashesOutOfTheRunIdAndTheCancelMarkerFolder(t *testing.T) {
+func TestRoundRun_ARoundItemKeepsItsSlashesInTheRunIdAndTheCancelMark(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -56,10 +55,9 @@ func TestRoundRun_ARoundItemKeepsItsSlashesOutOfTheRunIdAndTheCancelMarkerFolder
 	require.NoError(t, client.Cancel(testRound))
 	assert.Equal(t, runCancelled, stateOfRun(t, client, "item-round/integration/s1-r1"))
 
-	markers, err := os.ReadDir(filepath.Join(harness.opts.StateDir, cancelsDir))
-	require.NoError(t, err)
-	require.Len(t, markers, 1, "the marker is one file, not a folder tree")
-	assert.False(t, markers[0].IsDir())
+	mark, set := markOn(t, client.flow, "item-round/integration/s1-r1")
+	require.True(t, set, "the cancel mark sits on the run with the round id as it is")
+	assert.Equal(t, testRound, mark.Item)
 
 	harness.tick(t)
 	receive(t, done)
@@ -189,23 +187,19 @@ func pollRunState(t *testing.T, client *Client, id string, want RunState) {
 	waitOn(t, condition(func() bool { return stateOfRun(t, client, id) == want }))
 }
 
-// roundNamed is a workflow that registers under the pass workflow name and ends at once, as a pass run of a round does.
-func roundNamed(_ dbos.Context, in ItemInput) (ItemResult, error) { return ItemResult{}, nil }
-
-func TestRoundRun_StatusListsARunOfTheRoundWorkflowNameBesideTheItemRuns(t *testing.T) {
+func TestRoundRun_StatusListsAPassRunOfTheRoundItemBesideTheItemRuns(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	dbos.RegisterWorkflow(engine.ctx, roundNamed, dbos.WithWorkflowName(passName))
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 
 	in, err := pinnedInput(moduleChecker(t), testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
 
-	handle, err := dbos.RunWorkflow(engine.ctx, roundNamed, in, dbos.WithWorkflowID(testPassID))
+	handle, err := dbos.RunWorkflow(engine.ctx, engine.item, in, dbos.WithWorkflowID(testPassID))
 	require.NoError(t, err)
 	_, err = handle.GetResult()
 	require.NoError(t, err)
@@ -261,7 +255,7 @@ func TestRoundRun_CancelRunReportsAStoreThatIsGone(t *testing.T) {
 	require.Error(t, client.CancelRun("item-12-r1"))
 }
 
-// blockedOnText is a workflow under the pass name whose input is not an item input and which stays open until the engine stops.
+// blockedOnText is a workflow of its own name whose input is not an item input and which stays open until the engine stops.
 func blockedOnText(ctx dbos.Context, _ string) (string, error) {
 	hang(ctx.Done())
 
@@ -274,7 +268,7 @@ func TestRoundRun_CancelRunRefusesAnOpenRunWhoseInputIsNotAnItemInput(t *testing
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	dbos.RegisterWorkflow(engine.ctx, blockedOnText, dbos.WithWorkflowName(passName))
+	dbos.RegisterWorkflow(engine.ctx, blockedOnText, dbos.WithWorkflowName("blocked-on-text"))
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
 

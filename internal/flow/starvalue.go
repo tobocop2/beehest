@@ -26,6 +26,9 @@ type stepResult struct {
 	Stopped *Stopped `json:"stopped,omitempty"`
 	// Again is true for a try of a command call that asks for another try.
 	Again bool `json:"again,omitempty"`
+
+	// Class is the slot class of a command call that names one. The step view finds the module that reads the fields of the line by it.
+	Class string `json:"class,omitempty"`
 }
 
 // UnmarshalJSON reads a recorded step with each number kept as a json.Number, so that a replay holds the digits and the int or float kind
@@ -107,6 +110,9 @@ type script struct {
 
 	// hostChosen is the cluster that host_up recorded. host_teardown stops that cluster when the call names none.
 	hostChosen string
+
+	// nextRun is the id of the pass that next_pass recorded. The engine starts it when the run ends with no error.
+	nextRun string
 }
 
 // name returns the name of the DBOS step of one call: `<builtin>:<label>#<n>`, or `<builtin>#<n>` for a call with no label.

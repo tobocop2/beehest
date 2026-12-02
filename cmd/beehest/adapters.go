@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
@@ -357,7 +358,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.Host
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
-			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block())}},
+			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
 			build:        newSSHHost,
 			sentinels:    []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
 		},
@@ -448,7 +449,7 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 	var options []skypilot.Option
 
 	if project.Host.SetupCommand != "" {
-		url, err := cloneSource(project, forges)
+		url, err := worktree.CloneSource(project, forges)
 		if err != nil {
 			return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
 		}
@@ -456,17 +457,12 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 		options = append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url))
 	}
 
-	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), slurmQueue, options...)
+	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {
 		return nil, err
 	}
 
 	return h, nil
-}
-
-// slurmQueue builds the Slurm queue that SkyPilot runs its jobs on. Every job it submits ends at `host.max_run`, as on the Slurm host.
-func slurmQueue(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue { //nolint:ireturn // SkyPilot takes the queue as a builder that returns the interface it owns
-	return slurm.New(l, config, slot, slurm.WithLimit(config.MaxRun))
 }
 
 // newSSHHost builds the host of a machine that the owner provides. It runs no ssh: the first call to the machine is Up.

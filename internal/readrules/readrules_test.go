@@ -41,14 +41,11 @@ const (
 	associationHeld = "the github adapter test TestAssociation_RefusesAnAnswerThatNamesNoKnownAuthor goes red when the read maps a failed command or an unknown value to an author; this package cannot drive the adapter"
 	historyHeld     = "the github adapter fails each history read under a failed command in TestForge_ConformsToForge (CheckForgeFails) and refuses a cut or unreadable list in TestListReads_RefuseAFailedCutOrUnreadableList; the history of cmd/beehest returns the failure in TestPulls_AHistoryReadThatFailsIsAnError, and pr_history stops the step in TestPRHistory_AFailedReadStopsTheStep; this package cannot drive the adapter"
 	readyHeld       = "the github adapter test TestOptionalReads_ConformToTheFailedReadRules goes red when the read maps a failed command to an empty list; this package cannot drive the adapter"
-	cardHeld        = "the github adapter test TestBoarder_ConformsToTheFailedCommandRules goes red when the read maps a failed command to an empty status; this package cannot drive the adapter"
 	ancestryHeld    = "the merge test TestRun_AnAncestryThatCannotBeReadFailsTheItem goes red when a failed compare is read as a landing; this package cannot drive the merge"
 	treesHeld       = "the merge tests TestTree_ATipWhoseTreeCannotBeReadStops and TestTree_ADifferentTreeStillStopsWhenThePathsCannotBeListed go red when a failed tree read passes; this package cannot drive the merge"
 	alertsHeld      = "the github adapter test TestOpenAlerts_AFailedReadIsAnError goes red when the read maps a failed command to an empty list, and TestMerge_AlertsOnAndTheReadFailsRefuses covers the merge; this package cannot drive either"
 	noEngine        = "a read for display or for a command line, which this test does not prove"
 	doesWork        = "the method starts, creates or records something; its error is the result of the action"
-
-	queueReadProof = "TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost"
 )
 
 // rules maps "directory.Interface.Method" to its rule.
@@ -124,16 +121,11 @@ var rules = map[string]rule{
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
-	"internal/host/skypilot.Queue.Readings": {Proof: "TestStatus_ReportsTheFailureOfSkyStatusAndOfTheQueue", Needle: "err"},
-	"internal/host/skypilot.Queue.Submit":   {Proof: queueReadProof, Needle: "Submit"},
-	"internal/host/skypilot.Queue.Wait":     {Proof: queueReadProof, Needle: "Wait"},
-	"internal/host/skypilot.Queue.WorkRoot": {Proof: queueReadProof, Needle: "WorkRoot"},
-	"internal/host/skypilot.Queue.Log":      {Proof: queueReadProof, Needle: "Log"},
-	"internal/flow.hostKeeper.Ready":        {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
-	"internal/host.readier.Ready":           {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
-	"internal/flow.hostKeeper.LostProof":    {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
-	"internal/flow.hostKeeper.Sized":        {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
-	"internal/flow.hostKeeper.Defer":        {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
+	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
+	"internal/host.readier.Ready":        {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
+	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
+	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
+	"internal/flow.hostKeeper.Defer":     {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
 	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
 	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},
@@ -162,26 +154,28 @@ var rules = map[string]rule{
 	"internal/flow.rounds.Land":      {Exempt: doesWork},
 	"internal/flow.rounds.Cut":       {Exempt: doesWork},
 	"internal/flow.rounds.Integrate": {Exempt: doesWork},
-	"internal/flow.rounds.Place":     {Exempt: doesWork},
 	"internal/flow.rounds.Take":      {Exempt: doesWork},
 
 	// The reads of the round logic that moved from the remedy tool to the packages of the engine. Each package has failure tests for its calls; this test does not prove them.
-	"internal/roundcut.Forge.PRView":           {NotHeld: inAdapter},
-	"internal/roundcut.Forge.PRList":           {NotHeld: inAdapter},
-	"internal/roundcut.Forge.BranchRef":        {NotHeld: inAdapter},
-	"internal/roundintegration.Forge.PRView":   {NotHeld: inAdapter},
-	"internal/roundintegration.Forge.PRList":   {NotHeld: inAdapter},
-	"internal/roundintegration.Forge.CreatePR": {Exempt: doesWork},
-	"internal/roundsync.Forge.PRView":          {NotHeld: inAdapter},
-	"internal/roundsync.Forge.PRList":          {NotHeld: inAdapter},
-	"internal/roundsync.Forge.BranchRef":       {NotHeld: inAdapter},
-	"internal/roundsync.Forge.CreatePR":        {Exempt: doesWork},
-	"internal/roundsync.Forge.CommitsAhead":    {NotHeld: inAdapter},
-	"internal/roundsync.Forge.MergeBranch":     {Exempt: doesWork},
-	"internal/takeover.Reader.PRView":          {NotHeld: inAdapter},
-	"internal/takeover.Reader.ReviewComments":  {NotHeld: inAdapter},
-	"internal/sandbox.Enforcer.Run":            {Exempt: doesWork},
-	"internal/store.Writer.Create":             {Exempt: doesWork},
+	"internal/roundcut.Forge.PRView":               {NotHeld: inAdapter},
+	"internal/roundcut.Forge.PRList":               {NotHeld: inAdapter},
+	"internal/roundcut.Forge.BranchRef":            {NotHeld: inAdapter},
+	"internal/roundintegration.Forge.PRView":       {NotHeld: inAdapter},
+	"internal/roundintegration.Forge.PRList":       {NotHeld: inAdapter},
+	"internal/roundintegration.Forge.CreatePR":     {Exempt: doesWork},
+	"internal/roundintegration.Forge.BranchRef":    {NotHeld: inAdapter},
+	"internal/roundintegration.Forge.CommitsAhead": {NotHeld: inAdapter},
+	"internal/roundsync.Forge.PRView":              {NotHeld: inAdapter},
+	"internal/roundsync.Forge.PRList":              {NotHeld: inAdapter},
+	"internal/roundsync.Forge.BranchRef":           {NotHeld: inAdapter},
+	"internal/roundsync.Forge.CreatePR":            {Exempt: doesWork},
+	"internal/roundsync.Forge.CommitsAhead":        {NotHeld: inAdapter},
+	"internal/roundsync.Forge.MergeBranch":         {Exempt: doesWork},
+	"internal/takeover.Reader.PRView":              {NotHeld: inAdapter},
+	"internal/takeover.Reader.ReviewComments":      {NotHeld: inAdapter},
+	"internal/sandbox.Enforcer.Run":                {Exempt: doesWork},
+	"internal/sandbox.Enforcer.Start":              {Exempt: doesWork},
+	"internal/store.Writer.Create":                 {Exempt: doesWork},
 
 	// Reads with no failed-read case at the consumer in this test. Each method has its own entry, so a new method on one of these interfaces fails the test.
 	"internal/cli.Resuming.FailedRuns":            {Proof: "TestResumeFailed_AListThatCannotBeReadIsReportedInTheRealRunAndTheDryRun", Needle: "failedErr"},
@@ -227,13 +221,16 @@ var rules = map[string]rule{
 	"internal/flow.forge.ClosingIssues":           {NotHeld: inAdapter},
 	"internal/flow.forge.Comment":                 {NotHeld: inAdapter},
 	"internal/flow.forge.Open":                    {NotHeld: inAdapter},
+	"internal/flow.forge.Review":                  {Proof: "TestPRReview_FailureReturnRecordsTheCause", Needle: "reviewErr"},
 	"internal/flow.forge.History":                 {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
-	"internal/forge.Boarder.CardStatus":           {NotHeld: cardHeld},
+	"internal/flow.gateStatuses.GatePassed":       {Proof: "TestGateReuse_AFailedStatusReadRunsTheGate", Needle: "err"},
 	"internal/forge.Syncer.CommitsAhead":          {NotHeld: inAdapter},
 	"internal/forge.Statuses.Protection":          {NotHeld: inAdapter},
+	"internal/forge.Statuses.ReadStatuses":        {NotHeld: inAdapter},
 	"internal/forge.ItemReads.Item":               {NotHeld: inAdapter},
 	"internal/forge.Standing.OwnPulls":            {NotHeld: inAdapter},
 	"internal/forge.PullReads.Reviews":            {NotHeld: inAdapter},
+	"internal/forge.ReviewTarget.Reviews":         {Proof: "TestPostReviewOnce_AFailedReadPostsNothing", Needle: "readErr"},
 	"internal/forge.PullReads.PRBody":             {NotHeld: inAdapter},
 	"internal/forge.PullReads.PRView":             {NotHeld: inAdapter},
 	"internal/forge.PullFactsRead.PullRead":       {NotHeld: inAdapter},
@@ -274,12 +271,18 @@ var rules = map[string]rule{
 	"internal/store.Tracker.ItemList":             {NotHeld: inAdapter},
 	"internal/store.Reader.Comments":              {NotHeld: inAdapter},
 	"internal/store.ParentReader.Parent":          {NotHeld: inAdapter},
+	"internal/store.AuthorReader.Author":          {NotHeld: inAdapter},
 	"internal/store/trello.Doer.Do":               {NotHeld: inAdapter},
 	"internal/store.ClaimRows.HeldRows":           {NotHeld: inAdapter},
 	"internal/store.ClaimRows.Reclaim":            {NotHeld: inAdapter},
 	"cmd/beehest.treeFinder.Path":                 {NotHeld: inAdapter},
-	"cmd/beehest.programTrees.Ensure":             {Exempt: doesWork},
+	"internal/host/program.Trees.Ensure":          {Exempt: doesWork},
+	"internal/host/program.Trees.Path":            {Proof: "TestRun_RefuseAnEmptyProgramAndAFailedTreeLookup", Needle: "treeFails"},
+	"internal/host/program.HostJobRunner.Submit":  {Exempt: doesWork},
+	"internal/host/program.HostJobRunner.Await":   {Exempt: doesWork},
 	"cmd/beehest.loginReader.Login":               {NotHeld: noEngine},
+
+	"internal/proc/gitexec/worktree.ItemFolders.Path": {Proof: "TestBatchReads_FolderReturnsTheWorktreeOfTheItemAndRefusesAnItemWithNone", Needle: "err"},
 }
 
 // read is one method of one interface that returns a value with an error.

@@ -67,7 +67,7 @@ func (r roundWrites) Cut(ctx context.Context, project string, req roundcut.Reque
 
 // Integrate finds or opens the integration pull request and writes its body.
 func (r roundWrites) Integrate(ctx context.Context, project string, req roundintegration.Request) (roundintegration.Result, error) {
-	built, err := optionalSide[roundintegration.Forge](ctx, r.pulls, project, forge.AbilityOpener)
+	built, err := optionalSide[roundintegration.Forge](ctx, r.pulls, project, forge.AbilityOpener, forge.AbilitySyncer)
 	if err != nil {
 		return roundintegration.Result{}, err
 	}
@@ -75,20 +75,6 @@ func (r roundWrites) Integrate(ctx context.Context, project string, req roundint
 	req.Label = r.label(project, req.Label)
 
 	return roundintegration.Run(ctx, built, req)
-}
-
-// Place puts the card on the board and returns the column that the board shows for it.
-func (r roundWrites) Place(ctx context.Context, project string, card model.Card) (string, error) {
-	boarder, err := optionalSide[forge.Boarder](ctx, r.pulls, project, forge.AbilityBoards)
-	if err != nil {
-		return "", err
-	}
-
-	if err := boarder.PlaceCard(ctx, card); err != nil {
-		return "", err
-	}
-
-	return boarder.CardStatus(ctx, card)
 }
 
 // Take runs one step of the takeover. The run holds the claim of the item, so the claim read always passes. gh runs as the writer on the repository of the project.

@@ -135,7 +135,7 @@ func (f *Forge) branchPoint(ctx context.Context, req model.OverlapRequest, head 
 func (f *Forge) text(ctx context.Context, args []string, failure string) (string, error) {
 	done := f.run.Run(ctx, args)
 	if done.ExitCode != 0 {
-		return "", forge.Refuse("%s", failure)
+		return "", refused(done, "%s", failure)
 	}
 
 	return strings.TrimRight(done.Stdout, "\n"), nil

@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // Outcome says how an agent run ended.
@@ -104,7 +105,7 @@ type Spec struct {
 	BeforeStart func(ctx context.Context) string
 	// Guard, when set, is the shell command that the CLI runs before each shell command of the agent. An adapter with no such option ignores it.
 	Guard string
-	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets. No other trace or telemetry variable reaches the CLI.
+	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets, with the OpenTelemetry export variables of Env (exportNames). No other trace or telemetry variable reaches the CLI.
 	Traceparent string
 	// NoEdits, when set, leaves out the arguments of the profile that let the CLI edit files (Profile.EditArgs) and adds the ones that turn editing off
 	// (Profile.NoEditArgs and Profile.NoEditEnv).
@@ -112,6 +113,8 @@ type Spec struct {
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.
 	Sandbox *SandboxPlan
+	// Enforcer is the enforcer that runs the whole CLI of a run with a Sandbox when the profile sets Confine. A run that needs it and has none does not start.
+	Enforcer sandbox.Enforcer
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
 	// Every launch opens them, with or without a guard or a sandbox. In a sandbox the shell may write them too.
 	Write []string
@@ -367,7 +370,8 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 	}
 
 	note := beforeStart(ctx, spec, clock.total)
-	return withGuardProof(runCommand(ctx, spec, cmd, clock.idle), runDir, launch.Loaded).AddNote(note)
+
+	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle), runDir, launch.Loaded).AddNote(note)
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
@@ -469,18 +473,21 @@ func loaded(runDir, name string) bool {
 	return err == nil
 }
 
-// runCommand starts the command, waits for it and returns what it left.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, idle *idleTimer) Result {
+// runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
-	cmd.Stdout, cmd.Stderr = idle.watch(stdout), idle.watch(stderr)
 
 	idle.start()
 
-	runErr := startAndWait(cmd, spec.OnStart)
+	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
+	if runErr == nil {
+		runErr = waitFor(child, spec.OnStart)
+	}
 
-	killLeftovers(cmd)
+	killLeftovers(child)
+	stop()
 
-	return withSpend(finish(ctx, cmd, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)
+	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)
 }
 
 // withSpend adds the dollars that the spend counter read to the result. A run that exited, with a cost cap that the counter enforces, ends as a budget cap
@@ -611,12 +618,8 @@ func killLeftovers(cmd *exec.Cmd) {
 	}
 }
 
-// startAndWait starts the command, gives its pid to onStart when that is set, and waits for it to end.
-func startAndWait(cmd *exec.Cmd, onStart func(pid int)) error {
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-
+// waitFor gives the pid of the started command to onStart when that is set, and waits for the command to end.
+func waitFor(cmd *exec.Cmd, onStart func(pid int)) error {
 	if onStart != nil {
 		onStart(cmd.Process.Pid)
 	}

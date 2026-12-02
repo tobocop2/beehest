@@ -32,7 +32,7 @@ func TestLive_DeclaresItsAbilities(t *testing.T) {
 	in := liveInstance(t)
 
 	forgetest.TestForgeAbilities(t, in.forgeOf(t, liveOwner+"/none", liveWriter), []forge.Ability{
-		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees,
+		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityReviews,
 	})
 }
 
@@ -126,11 +126,11 @@ func TestLive_PostStatusThenProtection(t *testing.T) {
 	w := seed(t)
 	f := w.in.forgeOf(t, w.repo, liveWriter)
 
-	require.NoError(t, f.PostStatus(t.Context(), model.CommitStatus{SHA: w.fx.Tip, Context: "beehave/gate", State: model.StatusSuccess, Description: "gate"}))
-	assert.Contains(t, string(w.in.must(t, liveOwner, http.MethodGet, "/repos/"+w.repo+"/commits/"+w.fx.Tip+"/statuses", nil)), "beehave/gate")
+	require.NoError(t, f.PostStatus(t.Context(), model.CommitStatus{SHA: w.fx.Tip, Context: "beehest/gate", State: model.StatusSuccess, Description: "gate"}))
+	assert.Contains(t, string(w.in.must(t, liveOwner, http.MethodGet, "/repos/"+w.repo+"/commits/"+w.fx.Tip+"/statuses", nil)), "beehest/gate")
 
 	w.in.must(t, liveOwner, http.MethodPost, "/repos/"+w.repo+"/branches", map[string]any{"new_branch_name": "integration/round", "old_ref_name": "main"})
-	w.protect(t, "integration/round", "beehave/gate", "beehave/review")
+	w.protect(t, "integration/round", "beehest/gate", "beehest/review")
 
 	// The instance names the rule of a branch only to an admin of the repository, so the rule is read as the owner, and the writer gets an error and no guess.
 	_, err := f.Protection(t.Context(), "integration/round")
@@ -140,7 +140,7 @@ func TestLive_PostStatusThenProtection(t *testing.T) {
 
 	got, err := admin.Protection(t.Context(), "integration/round")
 	require.NoError(t, err)
-	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{"beehave/gate", "beehave/review"}}, got)
+	assert.Equal(t, model.Protection{PullRequest: true, RequiredStatuses: []string{"beehest/gate", "beehest/review"}}, got)
 
 	open, err := admin.Protection(t.Context(), "main")
 	require.NoError(t, err)
@@ -189,7 +189,7 @@ func TestLive_QueuedMergeIgnoresThePin(t *testing.T) {
 	f := w.in.forgeOf(t, w.repo, liveWriter)
 
 	require.NoError(t, f.SetDraft(t.Context(), w.fx.Pull, false))
-	w.protect(t, "main", "beehave/gate")
+	w.protect(t, "main", "beehest/gate")
 
 	wrong := strings.Repeat("0", 40)
 	require.NotEqual(t, wrong, w.fx.Tip)

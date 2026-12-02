@@ -4,10 +4,14 @@
 package step
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.starlark.net/starlark"
 
@@ -34,6 +38,8 @@ type CommandClass struct {
 	Class string
 	// Dry is what a command call in the class prints in a dry run. It is data, so the dry run runs no code of the module.
 	Dry DryAnswer
+	// Line gives the extra fields of the step line of a call in the class. A nil Line adds none.
+	Line *Line
 }
 
 // DryAnswer is the output that a command call in a class gives in a dry run.
@@ -41,6 +47,148 @@ type DryAnswer struct {
 	Stdout string
 	Stderr string
 	RC     int
+}
+
+// Line gives the extra fields that the step line of a command call in a class shows after the core fields.
+type Line struct {
+	// Fields declares every field that Read may return, in print order, with its kind.
+	Fields []FieldSpec
+	// Read decodes the recorded output of one step. It returns no field, or every declared field in the order of Fields.
+	// It returns an error for an output that it cannot read.
+	Read func(CommandRecord) ([]Field, error)
+}
+
+// CommandRecord is the recorded output of one command call.
+type CommandRecord struct {
+	Stdout string
+	Stderr string
+	RC     int
+}
+
+// FieldKind is the kind of the value of a field.
+type FieldKind int
+
+// The kinds of the value of a field.
+const (
+	KindInt FieldKind = iota + 1
+	KindText
+	KindBool
+)
+
+// FieldSpec is the name and the kind of one field that a Line declares.
+type FieldSpec struct {
+	Name string
+	Kind FieldKind
+}
+
+// Field is one named value of a step line.
+type Field struct {
+	Name  string
+	Value Value
+}
+
+// Fields are the fields of a step line in the order that the Line declares. It encodes as one JSON object that keeps this order.
+type Fields []Field
+
+// Value is the value of a field. Make it with Int, Text or Bool.
+type Value struct {
+	kind FieldKind
+	n    int
+	s    string
+	b    bool
+}
+
+// Int is the value of an integer field. A zero stays a number.
+func Int(n int) Value { return Value{kind: KindInt, n: n} }
+
+// Text is the value of a text field.
+func Text(s string) Value { return Value{kind: KindText, s: s} }
+
+// Bool is the value of a boolean field.
+func Bool(b bool) Value { return Value{kind: KindBool, b: b} }
+
+// Kind is the kind of the value. A zero Value has no kind.
+func (v Value) Kind() FieldKind { return v.kind }
+
+// String is the text of the value as the status line prints it.
+func (v Value) String() string {
+	switch v.kind {
+	case KindInt:
+		return strconv.Itoa(v.n)
+	case KindBool:
+		return strconv.FormatBool(v.b)
+	case KindText:
+		return v.s
+	}
+
+	return v.s
+}
+
+// encoded is the JSON text of the value: a number, a string or a boolean. A string always encodes, so no encoding fails.
+func (v Value) encoded() []byte {
+	switch v.kind {
+	case KindInt:
+		return []byte(strconv.Itoa(v.n))
+	case KindBool:
+		return []byte(strconv.FormatBool(v.b))
+	case KindText:
+		return quote(v.s)
+	}
+
+	return quote(v.s)
+}
+
+// quote is the JSON text of a string. A string always encodes, so the error of the encoder is never set.
+func quote(s string) []byte {
+	text, _ := json.Marshal(s) //nolint:errcheck // a string always encodes
+
+	return text
+}
+
+// MarshalJSON encodes the fields as one object with the keys in the order of the slice, which a map cannot keep.
+func (f Fields) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+
+	out.WriteByte('{')
+
+	for i, field := range f {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+
+		out.Write(quote(field.Name))
+		out.WriteByte(':')
+		out.Write(field.Value.encoded())
+	}
+
+	out.WriteByte('}')
+
+	return out.Bytes(), nil
+}
+
+// Decode reads the fields of one step with Read and checks them against the declaration. It returns no field for a step that has none.
+// A field that does not match the declared name and kind at its place is an error, as is an output that Read refuses.
+func (l Line) Decode(record CommandRecord) (Fields, error) {
+	read, err := l.Read(record)
+	if err != nil {
+		return nil, fmt.Errorf("read the output of the step: %w", err)
+	}
+
+	if len(read) == 0 {
+		return nil, nil
+	}
+
+	if len(read) != len(l.Fields) {
+		return nil, fmt.Errorf("the line returned %d fields and declares %d", len(read), len(l.Fields))
+	}
+
+	for i, field := range read {
+		if spec := l.Fields[i]; field.Name != spec.Name || field.Value.Kind() != spec.Kind {
+			return nil, fmt.Errorf("field %d is %q and the line declares %q", i+1, field.Name, spec.Name)
+		}
+	}
+
+	return Fields(read), nil
 }
 
 // Builtin is one function of a workflow file.
@@ -105,14 +253,8 @@ type builder struct {
 
 func (b *builder) addClasses(module Module) {
 	for _, command := range module.Commands {
-		if command.Class == "" {
-			b.problems = append(b.problems, fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module.Name))
-
-			continue
-		}
-
-		if owner, taken := b.classOwner[command.Class]; taken {
-			b.problems = append(b.problems, fmt.Errorf("module %q and module %q both own the command class %q. Rename one or remove one", owner, module.Name, command.Class))
+		if err := b.checkClass(module.Name, command); err != nil {
+			b.problems = append(b.problems, err)
 
 			continue
 		}
@@ -120,6 +262,92 @@ func (b *builder) addClasses(module Module) {
 		b.classOwner[command.Class] = module.Name
 		b.registry.classes[command.Class] = command
 	}
+}
+
+// checkClass refuses a class with no name, a class that an earlier module owns, and a class with a Line that no step can use.
+func (b *builder) checkClass(module string, command CommandClass) error {
+	if command.Class == "" {
+		return fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module)
+	}
+
+	if owner, taken := b.classOwner[command.Class]; taken {
+		return fmt.Errorf("module %q and module %q both own the command class %q. Rename one or remove one", owner, module, command.Class)
+	}
+
+	if err := checkLine(command.Line); err != nil {
+		return fmt.Errorf("module %q command class %q: %w", module, command.Class, err)
+	}
+
+	return nil
+}
+
+// checkLine refuses a Line that no step can use: it has no Read, no field, a field with no name or kind, or a name that the core step line has or the Line repeats.
+func checkLine(line *Line) error {
+	if line == nil {
+		return nil
+	}
+
+	if line.Read == nil || len(line.Fields) == 0 {
+		return errors.New("the line needs a Read and at least one field")
+	}
+
+	seen := map[string]bool{}
+
+	for _, spec := range line.Fields {
+		if err := checkSpec(spec, seen); err != nil {
+			return err
+		}
+
+		seen[spec.Name] = true
+	}
+
+	return nil
+}
+
+// checkSpec refuses a field with no name or no valid kind, a name that an earlier field of the line took, and a name of the core step line.
+func checkSpec(spec FieldSpec, seen map[string]bool) error {
+	switch {
+	case !wordName(spec.Name) || spec.Kind < KindInt || spec.Kind > KindBool:
+		return fmt.Errorf("the field %q of the line needs a name of lower case letters and underscores and a valid kind", spec.Name)
+	case seen[spec.Name]:
+		return fmt.Errorf("the line names the field %q twice", spec.Name)
+	case coreField(spec.Name):
+		return fmt.Errorf("the field %q is a field of the core step line. Rename it", spec.Name)
+	}
+
+	return nil
+}
+
+// The names that the status line prints for the core fields of a step. A field of a Line may take none of them, and the status line takes its names from here.
+const (
+	NameExitCode         = "exit_code"
+	NameLabel            = "label"
+	NameLogin            = "login"
+	NameModel            = "model"
+	NameStop             = "stop"
+	NameVerdict          = "verdict"
+	NameHead             = "head"
+	NameRewrote          = "rewrote"
+	NameGate             = "gate"
+	NameSteps            = "steps"
+	NameWaitsOn          = "waits_on"
+	NameOutputUnreadable = "output_unreadable"
+	NameError            = "error"
+)
+
+// CoreNames lists the names that the status line prints for the core fields of a step.
+func CoreNames() []string {
+	return []string{NameExitCode, NameLabel, NameLogin, NameModel, NameStop, NameVerdict, NameHead, NameRewrote, NameGate, NameSteps, NameWaitsOn, NameOutputUnreadable, NameError}
+}
+
+// coreField reports whether the status line already prints a field of this name.
+func coreField(name string) bool {
+	return slices.Contains(CoreNames(), name)
+}
+
+// wordName reports whether the name has the form of the core names: lower case letters and underscores. Any other character breaks the name=value text of the status line.
+func wordName(name string) bool {
+	return name != "" && strings.IndexFunc(name, func(r rune) bool { return r != '_' && (r < 'a' || r > 'z') }) < 0
 }
 
 func (b *builder) addBuiltins(module Module) {
@@ -160,6 +388,16 @@ func (r Registry) DryAnswer(class string) (DryAnswer, bool) {
 	command, ok := r.classes[class]
 
 	return command.Dry, ok
+}
+
+// Line returns the line of a slot class, and false when no module owns the class or the class has no line.
+func (r Registry) Line(class string) (Line, bool) {
+	command, ok := r.classes[class]
+	if !ok || command.Line == nil {
+		return Line{}, false
+	}
+
+	return *command.Line, true
 }
 
 // Names lists the names of the builtins, sorted.

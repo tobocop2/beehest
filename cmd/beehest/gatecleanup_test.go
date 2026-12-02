@@ -4,14 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
-	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // ownTemp points the temporary folder at a new folder and returns the folder that beehest owns for gate copies in it.
@@ -64,7 +63,7 @@ func TestGateSandbox_AGateThatLeavesAReadOnlyFolderStillLosesItsCopy(t *testing.
 	repo := repoWithCommit(t)
 	fake := &fakeEnforcer{during: func(dir string) { readOnlyFolder(t, filepath.Join(dir, "cache")) }}
 
-	out, code := sandboxFor(t, fake, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, fake, nil), repo).Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 
 	assert.Zero(t, code)
 	assert.NotContains(t, out, "stays at")
@@ -82,7 +81,7 @@ func TestGateSandbox_ACopyThatCannotBeRemovedIsNamedInTheOutput(t *testing.T) { 
 	// The gate takes the write right of the folder that holds the copy, so the copy cannot go.
 	fake := &fakeEnforcer{during: func(string) { require.NoError(t, exectest.ChmodFolder(root, 0o500)) }}
 
-	out, code := sandboxFor(t, fake, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	out, code := cloneOf(sandboxFor(t, fake, nil), repo).Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 
 	assert.Zero(t, code)
 	assert.Contains(t, out, "the copy of the gate stays at "+root)
@@ -107,7 +106,7 @@ func TestGateSandbox_TheNextGateReclaimsTheCopyOfAGateThatWasKilled(t *testing.T
 	require.NoError(t, os.Mkdir(live, 0o700))
 	require.NoError(t, os.Mkdir(filepath.Join(root, "stray"), 0o700))
 
-	_, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	_, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), repo).Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code)
 
 	assert.Equal(t, []string{filepath.Base(live)}, entriesOf(t, root))
@@ -118,9 +117,9 @@ func TestGateSandbox_AFolderOfGatesThatIsALinkIsRefused(t *testing.T) { //nolint
 	root := ownTemp(t)
 	require.NoError(t, os.Symlink(t.TempDir(), root))
 
-	out, code := sandboxFor(t, &fakeEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+	out, code := sandboxFor(t, &fakeEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, sandboxFailed, code)
+	assert.Equal(t, gaterun.SandboxFailed, code)
 	assert.Contains(t, out, "make the temporary folder")
 }
 
@@ -133,7 +132,7 @@ func TestGateSandbox_AGateKeepsTheRecordOfAnOwnerWorktreeWhoseFolderIsAway(t *te
 	runGit(t, repo, "worktree", "add", "--detach", "--quiet", away, "HEAD")
 	require.NoError(t, os.RemoveAll(away))
 
-	_, code := sandboxFor(t, &fakeEnforcer{}, nil).cloneOf(repo).run(t.Context(), "p", repo, []string{"true"}, nil, 0)
+	_, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), repo).Run(t.Context(), "p", repo, []string{"true"}, nil, 0)
 	require.Zero(t, code)
 
 	assert.ElementsMatch(t, []string{evaluated(t, repo), evaluated(t, filepath.Dir(away)) + "/away"}, worktreesOf(t, repo), "only the record of the gate copy goes")
@@ -149,9 +148,9 @@ func TestGateSandbox_AFolderOfGatesThatAnotherUserCanWriteRunsNoCommand(t *testi
 		require.NoError(t, exectest.ChmodFolder(root, mode))
 
 		enforcer := &fakeEnforcer{}
-		out, code := sandboxFor(t, enforcer, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		out, code := sandboxFor(t, enforcer, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-		assert.Equal(t, sandboxFailed, code, mode.String())
+		assert.Equal(t, gaterun.SandboxFailed, code, mode.String())
 		assert.Contains(t, out, "can be written by another user", mode.String())
 		assert.Nil(t, enforcer.argv, "no command ran")
 		assert.Empty(t, entriesOf(t, root), "no gate folder was made")
@@ -167,24 +166,9 @@ func TestGateSandbox_AFolderOfGatesThatCannotBeListedOrWrittenRunsNoCommand(t *t
 		require.NoError(t, exectest.ChmodFolder(root, mode))
 		t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(root, 0o700)) })
 
-		out, code := sandboxFor(t, &fakeEnforcer{}, nil).run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+		out, code := sandboxFor(t, &fakeEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-		assert.Equal(t, sandboxFailed, code, name)
+		assert.Equal(t, gaterun.SandboxFailed, code, name)
 		assert.Contains(t, out, "make the temporary folder", name)
 	}
-}
-
-func TestForgetCopies_AListThatFailsRemovesNoRecord(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	root := t.TempDir()
-	calls := filepath.Join(t.TempDir(), "calls")
-	// The failed listing still prints the path of a gate copy that is gone. A listing that failed is not trusted, so no record goes.
-	putGitOnPath(t, "#!/bin/sh\necho \"$*\" >> '"+calls+"'\necho 'worktree "+filepath.Join(root, "gone")+"'\necho 'fatal: not a git repository' >&2\nexit 128\n")
-
-	forgetCopies(t.Context(), gitexec.New(t.TempDir(), 0), root)
-
-	text, err := os.ReadFile(calls) //nolint:gosec // a file of the test
-	require.NoError(t, err)
-	lines := strings.Split(strings.TrimSpace(string(text)), "\n")
-	require.Len(t, lines, 1, "git ran the listing and nothing else")
-	assert.Contains(t, lines[0], "worktree list --porcelain")
 }

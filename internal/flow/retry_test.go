@@ -156,7 +156,7 @@ func TestCommandRetries_TheRunViewShowsARetriedCallAsOneLine(t *testing.T) {
 
 	var fetch []StepLine
 
-	for _, line := range stepLines(moduleRegistry(t).Names(), steps, runDone, false, time.Now()) {
+	for _, line := range stepLines(moduleRegistry(t), steps, runDone, false, time.Now()) {
 		if strings.HasPrefix(line.Name, "command:fetch") {
 			fetch = append(fetch, line)
 		}

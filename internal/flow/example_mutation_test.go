@@ -37,6 +37,10 @@ func (h *harness) factsWithMutation() func(project string) model.Project {
 			out.Source = "/repo"
 		}
 
+		if h.announces.Load() && len(out.Notify) == 0 {
+			out.Notify = []string{rigNotifyProgram}
+		}
+
 		return h.withMutationVar(out)
 	}
 }
@@ -360,20 +364,46 @@ func engineSources(t *testing.T) []string {
 	return paths
 }
 
-func TestEngine_HoldsNoParserOfTheMutationLog(t *testing.T) {
+// mutationModuleFolder is the folder of the mutation module: the one place of the engine that names the mutation log.
+const mutationModuleFolder = "../../internal/mutation/"
+
+func TestEngine_NamesTheMutationLogOnlyInTheMutationModule(t *testing.T) {
 	t.Parallel()
 
 	paths := engineSources(t)
 	assert.Greater(t, len(paths), 100, "the walk reads the Go files of the engine and of the commands")
 
 	for _, path := range paths {
-		exempt := ""
-		if path == "../../internal/mutation/module.go" {
-			exempt = "dryLog"
+		if strings.HasPrefix(path, mutationModuleFolder) {
+			continue
 		}
 
-		assert.Empty(t, mutationLogWordsIn(t, path, string(mustRead(t, path)), exempt), "%s: the workflow of the example is the one reader of the mutation log; only the constant of the dry-run answer of the mutation module, which is data, may print it", path)
+		assert.Empty(t, mutationLogWordsIn(t, path, string(mustRead(t, path)), ""), "%s: only the mutation module names the mutation log: the workflow of the example decides the verdict, and the module reads the four numbers for the step line", path)
 	}
+
+	counts := "../../internal/mutation/counts.go"
+	assert.NotEmpty(t, mutationLogWordsIn(t, counts, string(mustRead(t, counts)), ""), "control: the module that is left out of the scan names the log")
+}
+
+// compositionRoot is the one file outside the mutation module that names it: it builds the module list.
+const compositionRoot = "../../cmd/beehest/flow.go"
+
+func TestEngine_NamesNoMutationWordOutsideTheModuleAndTheCompositionRoot(t *testing.T) {
+	t.Parallel()
+
+	paths := engineSources(t)
+	assert.Greater(t, len(paths), 100, "the walk reads the Go files of the engine and of the commands")
+
+	for _, path := range paths {
+		if strings.HasPrefix(path, mutationModuleFolder) || path == compositionRoot {
+			continue
+		}
+
+		assert.NotContains(t, strings.ToLower(string(mustRead(t, path))), "mutation", "%s: the engine, its step line and its status print name no mutation concept: the module reads the counts", path)
+	}
+
+	assert.Contains(t, strings.ToLower(string(mustRead(t, compositionRoot))), "mutation", "control: the composition root that is left out of the scan names the module")
+	assert.Contains(t, strings.ToLower(string(mustRead(t, "../../internal/mutation/module.go"))), "mutation", "control: the module that is left out of the scan names the word")
 }
 
 // classDeclarationsIn returns the places where the Go source names the type of a slot class or of its dry answer.

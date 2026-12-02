@@ -39,6 +39,22 @@ func TestStatus_AWaitingRunShowsItsItemItsProjectAndTheTimeLeft(t *testing.T) {
 		"answer by 2026-11-03T12:00:00Z, 1h30m left\titem 12 of p\n\nno engine runs\n", stdout)
 }
 
+func TestStatus_AWaitWithASchemaShowsTheSchemaInTextAndJSON(t *testing.T) {
+	t.Parallel()
+
+	run := waitingRun()
+	run.Asked = &flow.Asked{Schema: json.RawMessage(`{"type":"integer"}`)}
+
+	rig := newRig(t)
+	rig.steering.infos = []flow.RunInfo{run}
+
+	_, stdout, _ := rig.execute(t.Context(), "status")
+	assert.Contains(t, stdout, `paused: Ship it?`+"\t"+`schema {"type":"integer"}`)
+
+	_, stdout, _ = rig.execute(t.Context(), "status", "--json")
+	assert.Contains(t, stdout, `"schema":{"type":"integer"}`)
+}
+
 func TestStatus_AWaitWithRemindersShowsTheNextOneInTextAndJSON(t *testing.T) {
 	t.Parallel()
 

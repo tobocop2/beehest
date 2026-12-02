@@ -1,0 +1,3 @@
+uv run --with mutmut==3.8.1 python scripts/mutation_pr.py bedf62b2bb87bd7e146ed70b3f4cfdbfa09f6e47
+mutation-pr: applied=4 killed=4 lived=0 timed_out=0
+mutation-pr: end count=0 printed=0

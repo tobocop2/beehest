@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,6 +117,7 @@ func foreignWrites(run foreignWriteRun) []string {
 	writes := append([]string{}, run.writer.notes...)
 	writes = append(writes, run.writer.created...)
 	writes = append(writes, run.rig.h.forge.notes...)
+	writes = append(writes, run.rig.h.forge.reviewed...)
 
 	return append(writes, run.rig.h.forge.opened...)
 }
@@ -232,7 +234,7 @@ func openedTitles(run foreignWriteRun) []string {
 }
 
 // writerCalls are the builtins and the library function that write under the credential of the owner.
-var writerCalls = []string{"item_comment", "pr_comment", "item_create", "pr_open", "hold_item"}
+var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item"}
 
 // auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
 // The site is the function that holds the call, the writer, and the start of the name of the step.
@@ -260,6 +262,7 @@ func auditedWriteSites() []auditedWrite {
 		{"_lane.item_comment(regression-rise)", "no agent text: counts of the regression rise"},
 		{"_lane.item_comment(design)", "scenario: a design decision"},
 		{"_lane.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
+		{"_lane.pr_review(approved-review)", "scenario: a foreign approval posts the fixed sentence only, and an owner item posts no review"},
 	}
 }
 
@@ -700,4 +703,37 @@ func TestExampleForeign_AFindingThatTheOwnerParkedStillFilesItsIssueForAnOwnerIt
 
 	assert.Len(t, owner.created, 1, "an owner item files its parked finding")
 	assert.Positive(t, foreignHits(owner.created, foreignAgentMarker), "the issue of an owner item holds the title of the finding")
+}
+
+func TestExampleTake_TheForeignReviewIsPostedAtItsHead(t *testing.T) {
+	t.Parallel()
+
+	foreign := runForeignWrite(t, foreignWriteCases()[1], true)
+	owner := runForeignWrite(t, foreignWriteCases()[1], false)
+
+	head := foreign.rig.head
+	sentence := "The review approved the head " + head + ". The plan is in the run record, not here. The review accepted 0 findings as wontfix. Item " + testItem + ", pull request o/r#" + strconv.Itoa(testPull) + "."
+
+	require.Len(t, foreign.rig.h.forge.reviewed, 1, "a foreign item posts one review")
+	assert.Equal(t, testProject+"|"+testItem+"#pr"+strconv.Itoa(testPull)+"|"+testRun+":approved-review|"+head+"|comment|"+sentence, foreign.rig.h.forge.reviewed[0], "the review is attached to the head that the gate ran on, with the fixed sentence")
+	assert.Empty(t, owner.rig.h.forge.reviewed, "an owner item posts no review")
+}
+
+func TestExampleTake_AForeignReviewPostsNoAgentText(t *testing.T) {
+	t.Parallel()
+
+	var approved []string
+
+	for i, test := range foreignWriteCases()[:3] {
+		reviews := runForeignWrite(t, test, true).rig.h.forge.reviewed
+
+		assert.Zero(t, foreignHits(reviews, foreignAgentMarker), "%s: no review holds the text of the agents: %q", test.name, reviews)
+		assert.Zero(t, foreignHits(reviews, foreignItemMarker), "%s: no review holds the text of the foreign item: %q", test.name, reviews)
+
+		if i == 1 {
+			approved = reviews
+		}
+	}
+
+	assert.Positive(t, foreignHits(approved, "The plan is in the run record, not here"), "control: the approval posts its review, so an empty list is no pass")
 }

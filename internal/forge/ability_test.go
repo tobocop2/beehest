@@ -21,12 +21,12 @@ func holders() map[forge.Ability]any {
 		forge.AbilityAssignees:   struct{ forge.AssigneeReads }{},
 		forge.AbilityAssociation: struct{ forge.AssociationReads }{},
 		forge.AbilityReadyMarks:  struct{ forge.ReadyReads }{},
-		forge.AbilityBoards:      struct{ forge.Boarder }{},
 		forge.AbilityQueue:       struct{ forge.Queuer }{},
 		forge.AbilityAncestry:    struct{ forge.Ancestry }{},
 		forge.AbilityTrees:       struct{ forge.Trees }{},
 		forge.AbilityLogs:        struct{ forge.Logs }{},
 		forge.AbilityAlerts:      struct{ forge.AlertReads }{},
+		forge.AbilityReviews:     struct{ forge.Reviewer }{},
 	}
 }
 

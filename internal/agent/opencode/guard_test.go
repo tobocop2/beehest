@@ -49,20 +49,35 @@ func TestGuard_DoesNotLetOpenCodePureSwitchOffThePlugin(t *testing.T) {
 	assert.NotContains(t, opencode.New().Guard("g", "/run", nil, nil).Env, "OPENCODE_PURE")
 }
 
-func TestSandbox_CarriesTheSameClosedRunLaunchAsGuard(t *testing.T) {
+// confinedEnv is closedEnv with the folders that OpenCode writes to inside the temporary folder of the plan.
+func confinedEnv(runDir, temp string) map[string]string {
+	env := closedEnv(runDir)
+	env["TMPDIR"] = temp
+	env["XDG_CACHE_HOME"] = filepath.Join(temp, "cache")
+	env["XDG_STATE_HOME"] = filepath.Join(temp, "state")
+
+	return env
+}
+
+func TestSandbox_CarriesTheLaunchOfGuardAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
 	adapter := opencode.New()
+	plan := agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}
+	guarded, boxed := adapter.Guard("g", "/run", nil, nil), adapter.Sandbox(plan, "g", "/run", nil, nil)
 
-	assert.Equal(t, adapter.Guard("g", "/run", nil, nil), adapter.Sandbox(agent.SandboxPlan{Work: "/w"}, "g", "/run", nil, nil))
+	assert.Equal(t, confinedEnv("/run", "/tmp/box"), boxed.Env)
+	assert.Equal(t, guarded.Files, boxed.Files)
+	assert.Equal(t, guarded.Args, boxed.Args)
+	assert.Equal(t, guarded.Hooked, boxed.Hooked)
 }
 
 func TestSandbox_WithNoGuardStillClosesTheRunAndWritesNoPlugin(t *testing.T) {
 	t.Parallel()
 
-	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w"}, "", "/run", nil, nil)
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "", "/run", nil, nil)
 
-	assert.Equal(t, closedEnv("/run"), launch.Env)
+	assert.Equal(t, confinedEnv("/run", "/tmp/box"), launch.Env)
 	assert.Empty(t, launch.Files)
 }
 

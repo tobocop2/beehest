@@ -58,10 +58,12 @@ func TestProfile_DeclaresNoUsageWindowBecauseTheUsageIsUnknown(t *testing.T) {
 	assert.False(t, known)
 }
 
-func TestAgent_AnAdapterWithNoSandboxEndsItsStepNotStartedInASandboxedRun(t *testing.T) {
+func TestAgent_ASandboxedRunWithNoEnforcerEndsItsStepNotStarted(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, opencode.New().Profile().Sandbox)
+	profile := opencode.New().Profile()
+	assert.True(t, profile.Sandbox)
+	assert.True(t, profile.Confine, "OpenCode has no sandbox of its own, so the runner confines the whole CLI")
 
 	dir := t.TempDir()
 
@@ -71,6 +73,7 @@ func TestAgent_AnAdapterWithNoSandboxEndsItsStepNotStartedInASandboxedRun(t *tes
 	})
 
 	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+	assert.Contains(t, result.Note, "step names no enforcer")
 	assert.Contains(t, result.Note, `sandbox = "off"`)
 	assert.NotContains(t, result.Note, "sandbox = None")
 }

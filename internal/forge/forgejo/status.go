@@ -2,6 +2,7 @@ package forgejo
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"slices"
 
@@ -39,6 +40,49 @@ func (f *Forge) PostStatus(ctx context.Context, status model.CommitStatus) error
 	return nil
 }
 
+// statusAnswer is one status of a commit, as the statuses list of the instance gives it.
+type statusAnswer struct {
+	Status      model.StatusState `json:"status"`
+	Context     string            `json:"context"`
+	Description string            `json:"description"`
+	Creator     struct {
+		Login string `json:"login"`
+	} `json:"creator"`
+}
+
+// ReadStatuses returns the statuses with the context that the commit sha has, newest first, each with the login of the account that posted it.
+// The commit id must be the full 40 characters, which is checked before any call. The call asks for the most recently updated first.
+// https://codeberg.org/swagger.v1.json, operation repoListStatusesByRef
+func (f *Forge) ReadStatuses(ctx context.Context, sha, statusContext string) ([]model.PostedStatus, error) {
+	if !commitID.MatchString(sha) {
+		return nil, forge.Refuse("cannot read the status %q without the full commit id", statusContext)
+	}
+
+	query := url.Values{"sort": {"recentupdate"}}
+
+	rows, err := getPages[statusAnswer](ctx, f, f.repoPath("commits/"+sha+"/statuses"), query, "the status "+statusContext+" on commit "+sha)
+	if err != nil {
+		return nil, err
+	}
+
+	return postedOf(rows, sha, statusContext), nil
+}
+
+// postedOf keeps the statuses with the context, in the order of the rows, each with the login of its creator.
+func postedOf(rows []statusAnswer, sha, statusContext string) []model.PostedStatus {
+	found := []model.PostedStatus{}
+
+	for _, row := range rows {
+		if row.Context == statusContext {
+			found = append(found, model.PostedStatus{
+				CommitStatus: model.CommitStatus{SHA: sha, Context: row.Context, State: row.Status, Description: row.Description}, Creator: row.Creator.Login,
+			})
+		}
+	}
+
+	return found
+}
+
 // checkStatus refuses a status that the instance would refuse, or that would stand for no commit.
 func checkStatus(status model.CommitStatus) error {
 	switch {
@@ -70,9 +114,12 @@ type ruleAnswer struct {
 	EnablePush        bool     `json:"enable_push"`
 	EnableStatusCheck bool     `json:"enable_status_check"`
 	Contexts          []string `json:"status_check_contexts"`
+	Approvals         int      `json:"required_approvals"`
+	DismissStale      bool     `json:"dismiss_stale_approvals"`
 }
 
-// Protection reads the rule that applies to a branch: whether a pull request is required, and the contexts of the required statuses.
+// Protection reads the rule that applies to a branch: whether a pull request is required, the contexts of the required statuses, the approval count and whether
+// a push dismisses stale approvals. The instance has no rule for resolved threads, so ThreadResolution is always false.
 // A context is returned as the rule writes it, so a pattern is not expanded. A branch with no rule has an empty protection.
 // https://codeberg.org/swagger.v1.json, operations repoGetBranch and repoGetBranchProtection
 func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection, error) {
@@ -90,7 +137,7 @@ func (f *Forge) Protection(ctx context.Context, branch string) (model.Protection
 		return model.Protection{}, err
 	}
 
-	protection := model.Protection{PullRequest: !rule.EnablePush, RequiredStatuses: []string{}}
+	protection := model.Protection{PullRequest: !rule.EnablePush, RequiredStatuses: []string{}, Approvals: rule.Approvals, DismissStale: rule.DismissStale}
 	if rule.EnableStatusCheck {
 		protection.RequiredStatuses = append(protection.RequiredStatuses, rule.Contexts...)
 	}

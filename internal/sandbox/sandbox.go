@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -44,11 +45,14 @@ type Command struct {
 // proxyPort is the port of the allow-list proxy on 127.0.0.1, or 0 when the plan has no network. The enforcer lets the command connect to that port and to no other.
 // Run returns the exit code of the command, passed through. A signal that ended the command gives 128 plus the signal number.
 // The error is not nil only when the command could not run under the plan; the command then ran no code.
+// Start is Run for a caller that reads the output and ends the command itself: it returns the process after it started and does not wait. The caller waits with
+// Wait of the process, and the context kills the process group. The error is not nil only when the command could not start under the plan.
 type Enforcer interface {
 	Name() string
 	// Check returns nil when this enforcer can run here, and an error that wraps ErrUnavailable and says why when it cannot.
 	Check() error
 	Run(ctx context.Context, plan Plan, proxyPort int, cmd Command) (int, error)
+	Start(ctx context.Context, plan Plan, proxyPort int, cmd Command) (*exec.Cmd, error)
 }
 
 // Execute starts the allow-list proxy for a plan with network, gives the command the proxy in HTTPS_PROXY and HTTP_PROXY, and runs it under the enforcer.
@@ -58,20 +62,57 @@ func Execute(ctx context.Context, e Enforcer, plan Plan, cmd Command) (int, erro
 }
 
 // execute is Execute with the function that starts the proxy, so a test can make the start fail.
-func execute(ctx context.Context, e Enforcer, plan Plan, cmd Command, start func(context.Context, []string) (*Proxy, error)) (int, error) {
+func execute(ctx context.Context, e Enforcer, plan Plan, cmd Command, start proxyStarter) (int, error) {
+	cmd, port, stop, err := proxied(ctx, plan, cmd, start)
+	if err != nil {
+		return 0, err
+	}
+	defer stop()
+
+	return e.Run(ctx, plan, port, cmd)
+}
+
+// Launch is Execute for a caller that waits for the command itself: it starts the allow-list proxy for a plan with network, gives the command the proxy,
+// starts the command under the enforcer and returns the process. The caller calls stop after it waited for the process, and stop closes the proxy.
+func Launch(ctx context.Context, e Enforcer, plan Plan, cmd Command) (*exec.Cmd, func(), error) {
+	return launch(ctx, e, plan, cmd, StartProxy)
+}
+
+// launch is Launch with the function that starts the proxy, so a test can make the start fail.
+func launch(ctx context.Context, e Enforcer, plan Plan, cmd Command, start proxyStarter) (*exec.Cmd, func(), error) {
+	cmd, port, stop, err := proxied(ctx, plan, cmd, start)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	child, err := e.Start(ctx, plan, port, cmd)
+	if err != nil {
+		stop()
+
+		return nil, nil, err
+	}
+
+	return child, stop, nil
+}
+
+// proxyStarter starts the allow-list proxy for the domains.
+type proxyStarter func(context.Context, []string) (*Proxy, error)
+
+// proxied starts the proxy of a plan with network and returns the command with the proxy in its environment, the proxy port, and the function that stops the proxy.
+// A plan with no network has no proxy: the port is 0 and stop does nothing.
+func proxied(ctx context.Context, plan Plan, cmd Command, start proxyStarter) (Command, int, func(), error) {
 	if !plan.Network {
-		return e.Run(ctx, plan, 0, cmd)
+		return cmd, 0, func() {}, nil
 	}
 
 	proxy, err := start(ctx, plan.Domains)
 	if err != nil {
-		return 0, err
+		return cmd, 0, nil, err
 	}
-	defer proxy.Close()
 
 	cmd.Env = withProxy(cmd.Env, proxy.Port())
 
-	return e.Run(ctx, plan, proxy.Port(), cmd)
+	return cmd, proxy.Port(), func() { _ = proxy.Close() }, nil
 }
 
 // proxyLines is the number of proxy variables that withProxy adds: two names in two cases.

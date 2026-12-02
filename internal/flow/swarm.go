@@ -298,10 +298,14 @@ func (e *Engine) spawnCap(project string) int {
 	return min(cmp.Or(e.facts(project).MaxSpawnDepth, config.DefaultMaxSpawnDepth), len(e.itemQueues)-1)
 }
 
-// planOne plans one item. An open run is refused, as a joined run has no parent row and a cancel of the parent would not reach it.
+// planOne plans one item. An open run is refused, and so is an open pass of the round of a round item, as a joined run has no parent row and a cancel of the parent would not reach it.
 // A failed last attempt is refused until beehest resume continues it. A run that finished with success is reused. A canceled run or no run starts the next attempt.
 // taken lists the logins of the runs that this plan already starts: no run has them yet, so the pick must be told.
 func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []string) (spawnedRun, error) {
+	if err := e.refuseOpenPass(id); err != nil {
+		return spawnedRun{}, err
+	}
+
 	last, found, err := latestRun(e.store(), id)
 
 	switch {
@@ -316,6 +320,16 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 	}
 
 	return e.startOf(ctx, in, id, runID(id, last.Attempt+1), taken)
+}
+
+// refuseOpenPass refuses a round item whose round has an open pass: the pass is the run of the round, and a spawn does not join a run. A pass of another build names beehest round restart.
+func (e *Engine) refuseOpenPass(id string) error {
+	pass, err := e.asClient().passPlan(id, attemptPlan{})
+	if err == nil && pass.Join != "" {
+		return openRunRefusal(id, pass.Join)
+	}
+
+	return err
 }
 
 // startOf plans the start of the run run of an item: its login and its place in the items queue. A start one level below in past the cap of the project is refused.
@@ -353,7 +367,12 @@ func openRunError(open run, item, project string) error {
 		return err
 	}
 
-	return fmt.Errorf("item %s has an open run, %s. Run beehest status to see it, or beehest cancel %s to end it, then start this item again", item, open.Status.ID, item)
+	return openRunRefusal(item, open.Status.ID)
+}
+
+// openRunRefusal is the refusal to start an item whose run with the id open is open.
+func openRunRefusal(item, open string) error {
+	return fmt.Errorf("item %s has an open run, %s. Run beehest status to see it, or beehest cancel %s to end it, then start this item again", item, open, item)
 }
 
 // startRuns starts the runs of the plan as child workflows of this run, one level deeper, on the items queue of that depth. The call is outside a step, so the library records each child.
@@ -846,7 +865,7 @@ func succeeded(ref spawnedRun, row dbos.WorkflowStatus) childOutcome {
 	return childOutcome{Item: ref.Item, OK: true, Merge: result.Merge, SentBack: result.SentBack, Closed: result.Closed, Stopped: result.Stopped, Value: result.Value}
 }
 
-// cancelOpen cancels the runs that are still open, as beehest cancel does: the cancel marker first, so an engine that stops before the release leaves it for the next start.
+// cancelOpen cancels the runs that are still open, as beehest cancel does: the cancel mark first, so an engine that stops before the release leaves it for the next start.
 // The cancel reaches the phases of each run, so none waits in the queue. The tick of the engine ends each local run and gives its claim back.
 // It cancels the children of a canceled run again, and returns the ids of the open runs it canceled.
 func (e *Engine) cancelOpen(project string, looks []look) ([]string, error) {
@@ -886,7 +905,7 @@ func (e *Engine) cancelLook(project string, l look) error {
 	return nil
 }
 
-// cancelRun writes the cancel marker of one run and cancels the run with its children.
+// cancelRun sets the cancel mark of one run and cancels the run with its children.
 func (e *Engine) cancelRun(project string, ref spawnedRun) error {
 	if _, err := markRunCancel(e.ctx, e.dir, ref.Run, ItemInput{Item: ref.Item, Project: project}); err != nil {
 		return err

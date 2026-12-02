@@ -19,6 +19,9 @@ var ErrWorkflowPermission = errors.New("the token cannot change workflow files")
 // ErrMergeConflict is the cause of a branch merge that the forge refuses because the two branches conflict. A caller tests for it with errors.Is.
 var ErrMergeConflict = errors.New("the branches conflict")
 
+// ErrHeadMoved is the cause of a review that the engine refuses because the head of the pull request is no longer the commit that the review names. A caller tests for it with errors.Is.
+var ErrHeadMoved = errors.New("the head of the pull request moved")
+
 // CodeRefused is the exit code of a refusal: the forge cannot be read, so the caller must not go on.
 const CodeRefused = 2
 
@@ -49,7 +52,7 @@ func Refuse(format string, args ...any) *Error {
 	return &Error{Code: CodeRefused, Message: fmt.Sprintf(format, args...)}
 }
 
-// Refusal builds a refusal from base. An answer of the wrong shape adds the command that sent it.
+// Refusal builds a refusal from base. An answer of the wrong shape adds the command that sent it, and a cause that is a refusal lends its detail.
 func Refusal(base string, cause error) *Error {
 	message := base
 
@@ -58,5 +61,12 @@ func Refusal(base string, cause error) *Error {
 		message += ": " + bad.Error()
 	}
 
-	return &Error{Code: CodeRefused, Message: message, Err: cause}
+	refusal := &Error{Code: CodeRefused, Message: message, Err: cause}
+
+	var inner *Error
+	if errors.As(cause, &inner) {
+		refusal.Detail = inner.Detail
+	}
+
+	return refusal
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
@@ -34,7 +35,7 @@ func (h *tearingHost) Teardown(context.Context) error {
 
 // stopOf is a hostStop whose project has the host that returns h and err for every cluster.
 func stopOf(h host.Host, err error) hostStop {
-	return hostStop{programs: programs{hosts: func(string, string) (host.Host, error) { return h, err }}}
+	return hostStop{programs: program.Programs{Hosts: func(string, string) (host.Host, error) { return h, err }}}
 }
 
 // upOf starts the host of project p and gives back whether the call launched it and the error.
@@ -275,7 +276,7 @@ func skyPilotStop(t *testing.T, keys string) (hostStop, *proctest.Scripted) {
 	sky.Plan("", "launch")
 	sshRunner.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := skypilot.New(project.BuildHost, *project.Host, sky, sshRunner, slurmQueue)
+	h, err := skypilot.New(project.BuildHost, *project.Host, sky, sshRunner)
 	require.NoError(t, err)
 
 	return stopOf(h, nil), sky
@@ -338,15 +339,15 @@ func TestHostStop_RefusesAProjectWithNoHostAndAProviderWithNoTeardown(t *testing
 func clusters(built *[]string, h host.Host) hostStop {
 	project := model.Project{Name: "p", BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}, Host: loaderHost()}
 
-	return hostStop{programs: programs{
-		declared: func(name, cluster string) (string, error) {
+	return hostStop{programs: program.Programs{
+		Declared: func(name, cluster string) (string, error) {
 			if name != "p" {
 				return "", errUnknownProject
 			}
 
 			return project.HostFor(cluster)
 		},
-		hosts: func(_, cluster string) (host.Host, error) {
+		Hosts: func(_, cluster string) (host.Host, error) {
 			*built = append(*built, cluster)
 
 			return h, nil
@@ -358,9 +359,9 @@ func TestHostStop_AWorkflowThatNamesTheLocalHostStartsNothingOnAProjectThatBuild
 	t.Parallel()
 
 	local := model.Project{Name: "p", BuildHost: "local"}
-	stop := hostStop{programs: programs{
-		declared: func(_, cluster string) (string, error) { return local.HostFor(cluster) },
-		hosts:    func(_, _ string) (host.Host, error) { return nil, errNoHost },
+	stop := hostStop{programs: program.Programs{
+		Declared: func(_, cluster string) (string, error) { return local.HostFor(cluster) },
+		Hosts:    func(_, _ string) (host.Host, error) { return nil, errNoHost },
 	}}
 
 	started, chosen, err := stop.Up(t.Context(), "p", "local", noWaiting)
@@ -441,7 +442,7 @@ func TestHostStop_TheLostProofReadsTheSshHostThatTheJobRanOn(t *testing.T) {
 
 	var built []string
 
-	stop := hostStop{programs: programs{hosts: func(_, cluster string) (host.Host, error) {
+	stop := hostStop{programs: program.Programs{Hosts: func(_, cluster string) (host.Host, error) {
 		built = append(built, cluster)
 
 		return ssh.New("gates", sshAt(), machine.SSH())

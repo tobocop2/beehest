@@ -550,7 +550,7 @@ func TestStepLines_AnOpenRunThatRecordedNoStepForItsWorkShowsAStepInProgress(t *
 	ended := time.Now().Add(-time.Minute)
 	records := []dbos.StepInfo{{StepName: "command:c#1", StartedAt: ended.Add(-time.Second), CompletedAt: ended}}
 
-	lines := stepLines(moduleRegistry(t).Names(), records, runRunning, true, ended.Add(time.Minute))
+	lines := stepLines(moduleRegistry(t), records, runRunning, true, ended.Add(time.Minute))
 
 	require.Len(t, lines, 2)
 	assert.Equal(t, unrecordedStep, lines[1].Name)
@@ -558,8 +558,8 @@ func TestStepLines_AnOpenRunThatRecordedNoStepForItsWorkShowsAStepInProgress(t *
 	assert.Equal(t, ended, lines[1].Started)
 	require.NotNil(t, lines[1].Seconds)
 	assert.InDelta(t, 60.0, *lines[1].Seconds, 0.001)
-	assert.Len(t, stepLines(moduleRegistry(t).Names(), records, runDone, false, ended), 1, "a finished run shows no step in progress")
-	assert.Empty(t, stepLines(moduleRegistry(t).Names(), nil, runRunning, true, ended), "a run with no record has no start for a step")
+	assert.Len(t, stepLines(moduleRegistry(t), records, runDone, false, ended), 1, "a finished run shows no step in progress")
+	assert.Empty(t, stepLines(moduleRegistry(t), nil, runRunning, true, ended), "a run with no record has no start for a step")
 }
 
 func TestStepLines_AnOpenRunWhoseLastRecordIsAnOpenChildShowsAStepInProgressWithNoStartAndNamesTheChild(t *testing.T) {
@@ -572,7 +572,7 @@ func TestStepLines_AnOpenRunWhoseLastRecordIsAnOpenChildShowsAStepInProgressWith
 		{StepName: "item", StartedAt: began.Add(time.Second), ChildWorkflowID: "item-21-r1"},
 	}
 
-	lines := stepLines(moduleRegistry(t).Names(), records, runRunning, true, began.Add(time.Minute))
+	lines := stepLines(moduleRegistry(t), records, runRunning, true, began.Add(time.Minute))
 
 	require.Len(t, lines, 4)
 	assert.Nil(t, lines[2].Seconds, "a child record with no end has no duration")
@@ -591,7 +591,7 @@ func TestStepLines_AnOpenRunLeavesOutARecordThatHasNoEndAndIsNoChildFromWaitsOn(
 		{StepName: "item", StartedAt: began, ChildWorkflowID: "item-21-r1"},
 	}
 
-	lines := stepLines(moduleRegistry(t).Names(), records, runRunning, true, began.Add(time.Minute))
+	lines := stepLines(moduleRegistry(t), records, runRunning, true, began.Add(time.Minute))
 
 	require.Len(t, lines, 3)
 	assert.Equal(t, []string{"item-21-r1"}, lines[2].WaitsOn, "a record with no end that names no child is no child to wait for")
@@ -603,7 +603,7 @@ func TestStepLines_ARecordThatEndsBeforeItStartsHasNoDuration(t *testing.T) {
 	began := time.Now().Add(-time.Minute)
 	records := []dbos.StepInfo{{StepName: "command:c#1", StartedAt: began, CompletedAt: began.Add(-time.Second)}}
 
-	lines := stepLines(moduleRegistry(t).Names(), records, runDone, false, began.Add(time.Minute))
+	lines := stepLines(moduleRegistry(t), records, runDone, false, began.Add(time.Minute))
 
 	require.Len(t, lines, 1)
 	assert.Nil(t, lines[0].Seconds, "an end before the start is no duration")
@@ -615,7 +615,7 @@ func TestStepLines_AStepThatRunsHasNoDurationWhenTheClockIsBeforeItsStart(t *tes
 	began := time.Now()
 	records := []dbos.StepInfo{{StepName: "agent:a#1/render", StartedAt: began}}
 
-	lines := stepLines(moduleRegistry(t).Names(), records, runRunning, true, began.Add(-time.Second))
+	lines := stepLines(moduleRegistry(t), records, runRunning, true, began.Add(-time.Second))
 
 	require.Len(t, lines, 1)
 	assert.Equal(t, "running", lines[0].State)
@@ -653,11 +653,11 @@ func TestStepLines_AWaitingGateIsNamedFromItsTipRecordAndAnOtherRecordFromItself
 
 	now := time.Now()
 
-	waiting := stepLines(moduleRegistry(t).Names(), []dbos.StepInfo{{StepName: gateTipName, StartedAt: now}}, runRunning, true, now)
+	waiting := stepLines(moduleRegistry(t), []dbos.StepInfo{{StepName: gateTipName, StartedAt: now}}, runRunning, true, now)
 	require.Len(t, waiting, 1)
 	assert.Equal(t, kindGate, waiting[0].Name)
 
-	other := stepLines(moduleRegistry(t).Names(), []dbos.StepInfo{{StepName: "DBOS.sleep", StartedAt: now}}, runRunning, true, now)
+	other := stepLines(moduleRegistry(t), []dbos.StepInfo{{StepName: "DBOS.sleep", StartedAt: now}}, runRunning, true, now)
 	require.Len(t, other, 1)
 	assert.Equal(t, "DBOS.sleep", other[0].Name)
 }

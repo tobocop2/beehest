@@ -36,6 +36,10 @@ func (f ownForge) PRView(context.Context, int, ...string) (model.PullRequest, er
 
 func (ownForge) CloneURL() string { return "https://example.test/o/n.git" }
 
+func (ownForge) ReadStatuses(context.Context, string, string) ([]model.PostedStatus, error) {
+	return nil, nil
+}
+
 func (ownForge) Protection(context.Context, string) (model.Protection, error) {
 	return model.Protection{}, nil
 }
@@ -149,7 +153,7 @@ func TestOwnProgram_ChangedListsEveryPathThatTheHeadChangesSinceTheMergeBase(t *
 	repo := newOwnRepo(t, "code.txt", "docs/new file.md")
 	own, _ := ownRig(t, repo, false)
 
-	changed, err := own.changed(t.Context(), ownTip(t, own, "main"), repo.head)
+	changed, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "main"), repo.head)
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"scripts/check.sh", "code.txt", "docs/new file.md"}, changed)
@@ -159,7 +163,7 @@ func TestOwnProgram_ChangedListsEveryPathThatTheHeadChangesSinceTheMergeBase(t *
 func ownTip(t *testing.T, own ownGate, branch string) string {
 	t.Helper()
 
-	tip, err := own.tip(t.Context(), branch)
+	tip, err := own.reads.Tip(t.Context(), branch)
 	require.NoError(t, err)
 
 	return tip
@@ -169,14 +173,14 @@ func ownTip(t *testing.T, own ownGate, branch string) string {
 func ownChain(own ownGate) (ownprogram.Deps, *[]string) {
 	shown := &[]string{}
 
-	return ownprogram.Deps{
-		Pull: own.pull, OpenItems: own.openItems, Tip: own.tip, Changed: own.changed, Diff: own.diff, Judge: own.judge, Post: own.post,
-		Confirm: func(_ context.Context, _ int, _, diff string) error {
-			*shown = append(*shown, diff)
+	deps := ownEffects(own)
+	deps.Confirm = func(_ context.Context, _ int, _, diff string) error {
+		*shown = append(*shown, diff)
 
-			return nil
-		},
-	}, shown
+		return nil
+	}
+
+	return deps, shown
 }
 
 // ownCommit commits what the repo holds on its current branch, and returns the new head as the head of the repo.
@@ -226,7 +230,7 @@ func TestOwnProgram_AHeadBehindTheBaseBranchIsRefusedAndAHeadThatMergedTheBaseIs
 	merged := ownRepo{src: repo.src, head: gitOut(t, repo.src, "rev-parse", "HEAD")}
 	own, _ = ownRig(t, merged, true)
 
-	changed, err := own.changed(t.Context(), ownTip(t, own, "main"), merged.head)
+	changed, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "main"), merged.head)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"scripts/check.sh"}, changed)
@@ -366,7 +370,7 @@ func TestOwnProgram_AHeadWithNoMergeBaseWithTheBaseIsAnError(t *testing.T) {
 
 	own, _ := ownRig(t, repo, false)
 
-	_, err := own.changed(t.Context(), ownTip(t, own, "unrelated"), repo.head)
+	_, err := ownChanged(own.reads)(t.Context(), ownTip(t, own, "unrelated"), repo.head)
 
 	require.ErrorIs(t, err, ownprogram.ErrBehindBase)
 }
@@ -376,24 +380,24 @@ func TestOwnProgram_ASourceThatCannotBeClonedOrNamedIsAnError(t *testing.T) {
 
 	repo := newOwnRepo(t)
 	own, _ := ownRig(t, repo, false)
-	own.project.Source = filepath.Join(repo.src, "missing")
+	own.reads.Project.Source = filepath.Join(repo.src, "missing")
 
-	_, err := own.tip(t.Context(), "main")
+	_, err := own.reads.Tip(t.Context(), "main")
 	require.Error(t, err)
 
-	own.project.Source = ""
-	own.forges = func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge }
+	own.reads.Project.Source = ""
+	own.reads.Forges = func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge }
 
-	_, err = own.tip(t.Context(), "main")
+	_, err = own.reads.Tip(t.Context(), "main")
 	require.ErrorIs(t, err, forge.ErrNoForge)
 
-	_, err = own.changed(t.Context(), repo.head, repo.head)
+	_, err = ownChanged(own.reads)(t.Context(), repo.head, repo.head)
 	require.ErrorIs(t, err, forge.ErrNoForge)
 
 	fresh, _ := ownRig(t, repo, false)
 	fresh.project.Source = filepath.Join(repo.src, "missing")
 
-	_, err = fresh.trees.detach(t.Context(), fresh.project, "own-x", repo.head)
+	_, err = detachedOf(fresh.trees).Detach(t.Context(), fresh.project, "own-x", repo.head)
 	require.Error(t, err, "a worktree needs a clone of the source")
 }
 
@@ -419,15 +423,20 @@ func TestOwnProgram_AFailedReadOfTheBaseOrTheHeadIsAnError(t *testing.T) {
 	repo := newOwnRepo(t)
 	own, _ := ownRig(t, repo, false)
 
-	_, err := own.tip(t.Context(), "no-such-branch")
+	_, err := own.reads.Tip(t.Context(), "no-such-branch")
 	require.Error(t, err)
 
 	tip := ownTip(t, own, "main")
 
-	_, err = own.changed(t.Context(), tip, "ffffffffffffffffffffffffffffffffffffffff")
+	_, err = ownChanged(own.reads)(t.Context(), tip, "ffffffffffffffffffffffffffffffffffffffff")
 	require.Error(t, err)
 
-	_, err = own.diff(t.Context(), "ffffffffffffffffffffffffffffffffffffffff", repo.head)
+	blob := gitOut(t, repo.src, "rev-parse", repo.head+":code.txt")
+	_, err = ownChanged(own.reads)(t.Context(), blob, repo.head)
+	require.ErrorContains(t, err, "git merge-base in p exited with code", "a tip that is no commit fails the ancestor check, and the head is not read as behind the base")
+	require.NotErrorIs(t, err, ownprogram.ErrBehindBase)
+
+	_, err = ownDiff(own.reads)(t.Context(), "ffffffffffffffffffffffffffffffffffffffff", repo.head)
 	require.Error(t, err)
 
 	_, err = own.judge(t.Context(), "ffffffffffffffffffffffffffffffffffffffff")
@@ -443,7 +452,7 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 	_, err := own.run(t.Context(), "own-missing")
 	require.ErrorIs(t, err, errNoGateFolder)
 
-	dir, err := own.trees.detach(t.Context(), own.project, "own-dirty", repo.head)
+	dir, err := detachedOf(own.trees).Detach(t.Context(), own.project, "own-dirty", repo.head)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x"), 0o600))
 
@@ -453,7 +462,7 @@ func TestOwnProgram_ADeadFolderForTheWorktreeAWorktreeThatIsNotThereAndADirtyWor
 	require.NoError(t, os.RemoveAll(filepath.Join(own.trees.root, "p")))
 	require.NoError(t, os.WriteFile(filepath.Join(own.trees.root, "p"), []byte("a file, not a folder"), 0o600))
 
-	_, err = own.trees.detach(t.Context(), own.project, "own-blocked", repo.head)
+	_, err = detachedOf(own.trees).Detach(t.Context(), own.project, "own-blocked", repo.head)
 	require.ErrorContains(t, err, "make the folder for the worktree")
 }
 

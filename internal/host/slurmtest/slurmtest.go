@@ -3,6 +3,7 @@
 package slurmtest
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -300,27 +301,157 @@ func nameOf(words []string) string {
 	return ""
 }
 
-// query answers a squeue or sacct line: a read by job name, or a read of one job id.
+// row is one job as squeue and sacct print it.
+type row struct{ id, state, exit string }
+
+// newRow returns the row of a job in a state. Slurm ends a failed job with exit code 1 and every other job with 0.
+func newRow(id, state string) row {
+	if state == "FAILED" {
+		return row{id: id, state: state, exit: "1:0"}
+	}
+
+	return row{id: id, state: state, exit: "0:0"}
+}
+
+// column is the cell of a sacct column name as sacct reads it: any prefix of a field name in any letter case, and an optional width suffix (%20, %-20, or text that reads as width 0).
+// It reports false for a name that no field the fake knows starts with.
+func (r row) column(name string) (string, bool) {
+	name, _, _ = strings.Cut(name, "%")
+
+	for _, field := range []struct{ name, cell string }{{"JobID", r.id}, {"State", r.state}, {"ExitCode", r.exit}} {
+		if name != "" && len(name) <= len(field.name) && strings.EqualFold(field.name[:len(name)], name) {
+			return field.cell, true
+		}
+	}
+
+	return "", false
+}
+
+// render prints the row in the order that the format of the command asks for: the %i and %T codes of squeue, or the comma list of the sacct -P columns JobID, State and ExitCode.
+// sacct skips white space before a column and an empty element, such as the one after a trailing comma.
+// It reports false for a format with a field that the fake does not know, such as the squeue code %t that Slurm accepts and the fake does not print.
+func (r row) render(command, format string) (string, bool) {
+	if command == "squeue" {
+		line := strings.NewReplacer("%i", r.id, "%T", r.state).Replace(format)
+
+		return line, !strings.Contains(line, "%")
+	}
+
+	var cells []string
+
+	for _, name := range strings.Split(format, ",") {
+		if name = strings.TrimLeft(name, " \t"); name == "" {
+			continue
+		}
+
+		cell, known := r.column(name)
+		if !known {
+			return "", false
+		}
+
+		cells = append(cells, cell)
+	}
+
+	return strings.Join(cells, "|"), true
+}
+
+// answer prints the rows in the format, one line each in the order of the id numbers, or fails as Slurm does for a format it does not know.
+func answer(command, format string, rows []row) model.CommandResult {
+	lines := make([]string, 0, len(rows))
+
+	slices.SortFunc(rows, func(a, b row) int {
+		return cmp.Or(cmp.Compare(len(a.id), len(b.id)), cmp.Compare(a.id, b.id))
+	})
+
+	for _, r := range rows {
+		line, known := r.render(command, format)
+		if !known {
+			return failure(command + ": invalid format " + format)
+		}
+
+		lines = append(lines, line)
+	}
+
+	return ok(strings.Join(lines, "\n") + "\n")
+}
+
+// flagValue returns the value of an option as getopt reads it: the word after the short or long name, the text joined to the short name (-ojobid), or the text after the long name and an equals sign (--format=jobid).
+// It returns an empty text when the line has no such option or no value.
+func flagValue(words []string, short, long string) string {
+	for i, word := range words {
+		switch {
+		case word == short || word == long:
+			if i+1 < len(words) {
+				return words[i+1]
+			}
+
+			return ""
+		case strings.HasPrefix(word, short):
+			return strings.TrimPrefix(word, short)
+		case strings.HasPrefix(word, long+"="):
+			return strings.TrimPrefix(word, long+"=")
+		}
+	}
+
+	return ""
+}
+
+// query answers a squeue or sacct line: a read by job name, or a read of one job id. A line with no -o format fails, as the adapter always names its columns, and so does a read with no id or, for squeue, an id that no job has.
 func (f *Cluster) query(words []string) model.CommandResult {
+	words = dequote(words)
+	format := flagValue(words, "-o", "--format")
+	if format == "" {
+		return failure(words[0] + ": no output format")
+	}
+
 	if name := nameOf(words); name != "" {
-		return f.byName(words[0], name)
+		return f.byName(words[0], name, format)
+	}
+
+	id := flagValue(words, "-j", "--jobs")
+	if f.Jobs[id] == nil {
+		return unknownJob(words[0], id)
 	}
 
 	if words[0] == "squeue" {
-		return f.squeue(words[3])
+		return f.squeue(id, format)
 	}
 
-	return f.sacct(words[5])
+	return f.sacct(id, format)
+}
+
+// dequote removes the single quotes around a whole word, as the shell on the head node does for the words that the adapter quotes.
+func dequote(words []string) []string {
+	plain := make([]string, len(words))
+
+	for i, word := range words {
+		plain[i] = word
+
+		if len(word) >= 2 && strings.HasPrefix(word, "'") && strings.HasSuffix(word, "'") {
+			plain[i] = word[1 : len(word)-1]
+		}
+	}
+
+	return plain
+}
+
+// unknownJob answers a read of an id that no job has: sacct prints nothing and succeeds, and squeue fails. A read with no id fails for both.
+func unknownJob(command, id string) model.CommandResult {
+	if command == "sacct" && id != "" {
+		return ok("")
+	}
+
+	return failure(command + ": no job to read: pass -j with the id of a job that sbatch printed")
 }
 
 // byName answers squeue or sacct for a job name. squeue lists the jobs the controller still knows, and sacct lists every job of the name that accounting holds.
 // BadLookup makes the read of that command fail.
-func (f *Cluster) byName(command, name string) model.CommandResult {
+func (f *Cluster) byName(command, name, format string) model.CommandResult {
 	if f.BadLookup == command {
 		return failure("slurm_load_jobs error")
 	}
 
-	lines := make([]string, 0, len(f.Jobs))
+	rows := make([]row, 0, len(f.Jobs))
 
 	for id, job := range f.Jobs {
 		if job.Name != name || job.Vanished || (command == "squeue" && (job.Forgot || job.Final != "")) {
@@ -336,20 +467,18 @@ func (f *Cluster) byName(command, name string) model.CommandResult {
 			state = "CANCELLED by 1000" //nolint:misspell // Slurm's spelling
 		}
 
-		lines = append(lines, id+"|"+state)
+		rows = append(rows, newRow(id, state))
 	}
 
-	slices.Sort(lines)
-
-	return ok(strings.Join(lines, "\n") + "\n")
+	return answer(command, format, rows)
 }
 
-func (f *Cluster) squeue(id string) model.CommandResult {
+func (f *Cluster) squeue(id, format string) model.CommandResult {
 	job := f.Jobs[id]
 	job.Polls++
 
 	if job.Command == hosttest.UnknownCommand {
-		return ok("MYSTERY\n")
+		return answer("squeue", format, []row{newRow(id, "MYSTERY")})
 	}
 
 	if job.Vanished {
@@ -359,17 +488,17 @@ func (f *Cluster) squeue(id string) model.CommandResult {
 	if job.Canceled && job.Lingers > 0 {
 		job.Lingers--
 
-		return ok("RUNNING\n")
+		return answer("squeue", format, []row{newRow(id, "RUNNING")})
 	}
 
 	if job.Polls <= max(job.Live, 1) && !job.Canceled {
-		return ok("RUNNING\n")
+		return answer("squeue", format, []row{newRow(id, "RUNNING")})
 	}
 
 	return model.CommandResult{ExitCode: 1, Stderr: "slurm_load_jobs error: Invalid job id specified"}
 }
 
-func (f *Cluster) sacct(id string) model.CommandResult {
+func (f *Cluster) sacct(id, format string) model.CommandResult {
 	job := f.Jobs[id]
 
 	switch {
@@ -380,10 +509,10 @@ func (f *Cluster) sacct(id string) model.CommandResult {
 
 		return ok("")
 	case job.Canceled:
-		return ok("CANCELLED by 1000\n") //nolint:misspell // Slurm's spelling
+		return answer("sacct", format, []row{newRow(id, "CANCELLED by 1000")}) //nolint:misspell // Slurm's spelling
 	case job.Command == hosttest.FailingCommand, hosttest.Mangled(job.Command):
-		return ok("FAILED\n")
+		return answer("sacct", format, []row{newRow(id, "FAILED")})
 	}
 
-	return ok("COMPLETED\n")
+	return answer("sacct", format, []row{newRow(id, "COMPLETED")})
 }

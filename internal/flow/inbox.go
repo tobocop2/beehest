@@ -394,7 +394,7 @@ func (c *Client) Send(item string, msg Outgoing) (string, error) {
 
 // openRunOf returns the open run of an item that a build of this version can finish. beehest send and the to keyword of send share it.
 func openRunOf(client storeView, version, item string) (run, error) {
-	last, err := latestOf(client, version, item)
+	last, err := reachOf(client, version, item)
 	if errors.Is(err, errNoRun) || err == nil && last.terminal() {
 		return run{}, &noOpenRunError{item: item}
 	}

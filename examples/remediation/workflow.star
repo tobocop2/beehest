@@ -93,11 +93,13 @@ ROUND_KEYS = {
     "acceptance": ("string", "the acceptance script, or an empty text for none"),
     "union_gate": ("list", "the command that gates the union of a batch, a list of words, or an empty list for the gate of the project"),
     "base_result": ("string", "the file of the base result, or an empty text for none"),
+    "ledger_dir": ("string", "the folder of the lane ledger, or an empty text for none. A folder turns on the admission check before the implement agent"),
     "base_reds": ("list", "the known base reds"),
     "base_reds_file": ("string", "the file of the known base reds"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "wait_hours": ("int", "the hours that the round waits for the owner, 1 or more"),
+    "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
@@ -119,11 +121,13 @@ ROUND_DEFAULTS = {
     "acceptance": "",
     "union_gate": [],
     "base_result": "",
+    "ledger_dir": "",
     "base_reds": [],
     "base_reds_file": "",
     "lane_kind": "impl",
     "allow_paths": [],
     "wait_hours": 24,
+    "requeue_minutes": 10,
     "steps": {},
     "design_after": DESIGN_AFTER,
     "void_reruns": VOID_RERUNS,
@@ -133,6 +137,9 @@ ROUND_DEFAULTS = {
 
 # The most that a limit takes.
 LIMIT_MOST = 100
+
+# The most that requeue_minutes takes: one day.
+REQUEUE_MOST = 1440
 
 # The time that one write of a record file and one run of the acceptance script may take.
 WRITE_TIMEOUT = "1m"
@@ -194,6 +201,9 @@ def _round_numbers(got):
     for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("wait_hours", 1), ("integration_pr", 0)]:
         if got[key] < least:
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
+
+    if got["requeue_minutes"] < 0 or got["requeue_minutes"] > REQUEUE_MOST:
+        _round_refuse("requeue_minutes", "is %d. Write %s." % (got["requeue_minutes"], ROUND_KEYS["requeue_minutes"][1]))
 
     for key, least in [("design_after", 1), ("void_reruns", 0), ("void_asks", 0), ("escalate_after", 0)]:
         if got[key] < least or got[key] > LIMIT_MOST:
@@ -266,7 +276,7 @@ def _round_selector(block, got):
 def settings(project):
     """Returns the settings of the round as a dict, with the default of each key that the project vars leave out.
     The engine reads no setting. This function is the one check of them: it refuses project vars with no `round`, a missing key, a key of the wrong type, a value out of range and a key that is no setting,
-    and it refuses a method setting of the vars (the lists, the dicts, the gate map, the changelog and the board) of the wrong type or form, each with a message that names the key and the fix. `project` is the value of facts(). Every entry of the file is a round or a child of one, so every entry reads them."""
+    and it refuses a method setting of the vars (the lists, the dicts, the gate map and the changelog) of the wrong type or form, each with a message that names the key and the fix. `project` is the value of facts(). Every entry of the file is a round or a child of one, so every entry reads them."""
     if "round" not in project.vars:
         fail("REFUSE: the project vars hold no round. Add the settings of the round to the project file: vars = {\"round\": {\"base\": \"integration/r2\", \"owner\": \"your-login\", \"lane_cap\": 4, \"fix_rounds\": 5, \"label\": \"beehest-round\"}}.")
 
@@ -324,7 +334,6 @@ def _leaves_project(path):
 # The method settings of the project vars that the example and its prompts read. Each key is optional. The lists hold text, the dicts map text to text.
 METHOD_LISTS = ["gate_files", "conventions", "brief_rules", "stacked_rules", "limits", "traps", "token_rules"]
 METHOD_DICTS = ["people", "epics"]
-BOARD_KEYS = ["number", "started", "merged", "owner"]
 
 def _vars_refuse(key, why):
     fail("REFUSE: vars.%s %s" % (key, why))
@@ -334,7 +343,7 @@ def _is_text(value):
 
 def _method_vars(vars):
     """Refuses a method setting of the project vars that has the wrong type or a blank entry, before any step runs. The engine keeps vars a free map, so this function is the one check of these keys.
-    The keys are the lists and dicts of facts, the gate map, the changelog path and the board. A key that the project leaves out passes. Each refusal names the key and the fix."""
+    The keys are the lists and dicts of facts, the gate map and the changelog path. A key that the project leaves out passes. Each refusal names the key and the fix."""
     for key in METHOD_LISTS:
         if key in vars:
             _method_list(key, vars[key])
@@ -348,9 +357,6 @@ def _method_vars(vars):
 
     if "changelog" in vars:
         _method_changelog(vars["changelog"])
-
-    if "board" in vars:
-        _method_board(vars["board"])
 
     if "clean_command" in vars:
         _method_words("clean_command", vars["clean_command"])
@@ -394,28 +400,6 @@ def _method_changelog(value):
 
     if value.startswith("/") or value.startswith("./") or value.endswith("/") or ".." in value.split("/"):
         _vars_refuse("changelog", "is %r. The changelog is a file of the repository, and the check compares it with the paths that git prints. Use a relative path to a file, with no `..`, no leading `/` or `./` and no trailing `/`." % (value,))
-
-def _method_board(value):
-    if type(value) != "dict":
-        _vars_refuse("board", "is %r, of type %s. Write a dict, for example {\"number\": 3, \"started\": \"In Progress\", \"merged\": \"Done\"}; \"owner\" is optional." % (value, type(value)))
-
-    for key in value:
-        if key not in BOARD_KEYS:
-            _vars_refuse("board." + key, "is not a board setting. The settings are: %s." % ", ".join(BOARD_KEYS))
-
-    for key in ["number", "started", "merged"]:
-        if key not in value:
-            _vars_refuse("board", "has no %s. Write vars = {\"board\": {\"number\": 3, \"started\": \"In Progress\", \"merged\": \"Done\"}}; \"owner\" is optional." % key)
-
-    if type(value["number"]) != "int" or value["number"] <= 0:
-        _vars_refuse("board.number", "is %r. Write the number of the GitHub Project, a whole number above 0." % (value["number"],))
-
-    for key in ["started", "merged"]:
-        if not _is_text(value[key]):
-            _vars_refuse("board." + key, "is %r. Write the name of the column, text that is not blank." % (value[key],))
-
-    if "owner" in value and type(value["owner"]) != "string":
-        _vars_refuse("board.owner", "is %r. Write the login of the owner of the project as text, or leave the key out." % (value["owner"],))
 
 def regressions(value):
     """Returns the regression count that the output `regressions` of a report holds, or None when the count is unknown.
@@ -565,6 +549,17 @@ def lane_report(lane):
         return ""
 
     return "The report of the lane has a defect. Each line is one finding:\n" + done.stdout.strip()
+
+def admit_implement(item, plan, round_settings):
+    """Runs `remedy admit impl` as the step admit-implement before the implement agent, when the round sets ledger_dir."""
+    if round_settings["ledger_dir"] == "":
+        return
+
+    command(
+        name = "admit-implement",
+        run = ["remedy", "admit", "impl", "--lane", "implement", "--key", item.id, "--state", round_settings["ledger_dir"], "--mechanism", "implement", "--acceptance", round_settings["acceptance"], "--base-result", round_settings["base_result"]] + (["--new-behavior"] if plan.new_behavior != "no" else []),
+        stop_on_rc = [1, 2],
+    )
 
 def issue_number(id):
     """Returns the number of the GitHub issue that an item id names, or 0 for an id that is not a plain issue number."""
@@ -826,10 +821,8 @@ def land(approved, project, round_settings, n, run):
         item_comment(name = "no-" + rejected.item, id = rejected.item, key = "rejected", text = rejected.reason, forbid_text = ATTRIBUTION)
         item_status(name = "hold-" + rejected.item, id = rejected.item, status = "hold")
 
-    # Each merged item moves its card to the merged column, as the pipeline of one item does. The item ids of a project with a board are issue numbers.
     heads = {entry.item: entry.head for entry in approved}
     for landed in out.merged:
-        _move_card(project, "merged", issue = int(landed))
         record_merge(landed, heads[landed], base)
 
     # The read of the issues after the batch. A note means the read did not run, which is not a pass: the round prints it in the run record, because the round has no item issue for a comment.
@@ -1151,21 +1144,27 @@ def host_hold(seen, acked):
 
     return ""
 
-def round_question(reason, seen, idle):
-    """The question of round-wait: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move."""
+def round_question(reason, seen, idle, pr):
+    """The question of round-wait: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
+    `pr` is the integration pull request of the round. With 0 the question says that the round has no integration pull request."""
+    empty = "" if pr != 0 else " The round branch has no commit that the trunk lacks, so there is no integration pull request."
     if reason == "":
-        return "The round has no item it can move. %s Then answer CONTINUE to check the queue again, or STOP to end the round." % idle
+        return "The round has no item it can move. %s%s Then answer CONTINUE to check the queue again, or STOP to end the round." % (idle, empty)
 
     if reason == "host-loss":
-        return "The engine counted %d host losses in this round. %s Then answer CONTINUE to go on. The round asks again after a newer loss." % (seen, SYNC_REASONS[reason])
+        return "The engine counted %d host losses in this round. %s%s Then answer CONTINUE to go on. The round asks again after a newer loss." % (seen, SYNC_REASONS[reason], empty)
 
-    return "The round did not merge the trunk into the round branch: %s. %s Then answer CONTINUE to check the trunk again." % (reason, SYNC_REASONS[reason])
+    return "The round did not merge the trunk into the round branch: %s. %s%s Then answer CONTINUE to check the trunk again." % (reason, SYNC_REASONS[reason], empty)
 
 def round_integration(project, round_settings, name = "round-integration"):
-    """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and state. `name` is the name of the step.
+    """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
+    A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
     The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
     out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]))
+    if out.number == 0 and out.state == "EMPTY":
+        return struct(pr = 0, merged = False)
+
     if out.number <= 0:
         fail("REFUSE: the step %s gave no pull request number. The state is %r" % (name, out.state))
 
@@ -1214,6 +1213,9 @@ def derive_gate_list(project):
 
 # A bound for the loop of the round, because Starlark has no while. A pass ends one run or starts one, so the bound is far above the work of any real round.
 MAX_PASSES = 500
+
+# The passes that the requeue timer adds to the bound, so that a round that waits for a long time on its children never uses the bound up. At a requeue of one minute they cover 69 days.
+MAX_TIMER_PASSES = 100000
 
 def queue_audit(item, project, round_settings, n, q):
     """Runs the agent step queue-audit-<n> after the queue read `q` of the pass and before every spawn, also when the queue is empty.
@@ -1290,7 +1292,7 @@ def idle_reason(q, round_settings):
 
 def round(item):
     """The round: one entry for the whole round, with one child run (the entry pipeline) for each item. `item` is the round itself, an id that no tracker row uses.
-    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends, takes every run that ended in the same read and counts its host losses). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
+    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends or, with requeue_minutes above 0, until that many minutes pass, takes every run that ended in the same read and counts its host losses; a timer ends the wait with no run and starts the next pass, which reads the queue and spawns the ready rows into the free lanes). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the round waits in round-wait with the reason.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. CONTINUE sets `acked` to `seen`, so the round asks again only after a newer loss.
@@ -1310,7 +1312,10 @@ def round(item):
     acked = 0
     posted = []
 
-    for n in range(1, MAX_PASSES + 1):
+    requeue = round_settings["requeue_minutes"]
+    passes = MAX_PASSES + (MAX_TIMER_PASSES if requeue > 0 else 0)
+
+    for n in range(1, passes + 1):
         if held == "":
             held = host_hold(seen, acked)
 
@@ -1342,7 +1347,7 @@ def round(item):
 
         gathered = len(runs) > 0
         if gathered:
-            ended = [e.outcome for e in first_of(runs = runs, name = "round-gather-%d" % n).runs]
+            ended = [e.outcome for e in first_of(runs = runs, timeout = "%dm" % requeue if requeue > 0 else "", name = "round-gather-%d" % n).runs]
             ended_items = [e.item for e in ended]
             runs = [r for r in runs if r.item not in ended_items]
             for result in ended:
@@ -1361,7 +1366,7 @@ def round(item):
         # No ready row can move and no child run of this round is open.
         integration = round_integration(project, round_settings)
         answer = wait(
-            round_question(held, seen, idle_reason(q, round_settings) if held == "" else ""),
+            round_question(held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr),
             name = "round-wait",
             timeout = "%dh" % round_settings["wait_hours"],
             to = [round_settings["owner"]],
@@ -1395,22 +1400,6 @@ def finish(item):
     stop = host_teardown(name = "round-teardown", host = facts().build_host)
     if not stop.down:
         print("the build host stays up: " + stop.reason)
-
-def _move_card(project, stage, pr = 0, issue = 0):
-    """Moves the card to the column that `vars.board` of the project names for `stage` ("started" or "merged"), and reads it back.
-    `issue` names the issue card of a landed item, and `pr` the pull request of the item of the run. A project with no `vars.board` makes no call.
-    The engine step board_card, run as the writer, puts the card on the board, sets the column and reads the card back. A read-back that shows another column stops the run."""
-    board = project.vars.get("board")
-    if board == None:
-        return
-
-    owner = board.get("owner", "")
-    name = "board-" + stage + ("-" + str(issue) if issue != 0 else "")
-
-    if issue != 0:
-        board_card(name = name, board = int(board["number"]), status = board[stage], owner = owner, issue = issue)
-    else:
-        board_card(name = name, board = int(board["number"]), status = board[stage], owner = owner, pr = pr)
 
 def item_value(item, head, approved, reason, host_losses, pr = 0, closes = []):
     """The value that a child run returns to the round: the item, the head it reached, whether the review approved it, why not when it did not,
@@ -1499,14 +1488,18 @@ def _lane(item, project, round_settings):
         model = _model(round_settings, "plan"),
         runner = _runner(round_settings, "plan"),
         edits = False,
-        outputs = ["regressions"],
+        # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
+        outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         sandbox = sandbox(),
-        inputs = {"item": item, "facts": project},
+        inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = {"pulls": history.pulls},
     )
 
     capped(plan, "plan", item)
+
+    # The admission check of the method runs before the implement agent: the same tool as the orchestrator, `remedy admit`, over the ledger folder of the round.
+    admit_implement(item, plan, round_settings)
 
     # The implementer, each fix and each review read the known base reds of the round from the data file that the engine writes, not from the record of the owner.
     lane_data = {"base_reds": round_settings["base_reds"], "base": base}
@@ -1577,10 +1570,6 @@ def _lane(item, project, round_settings):
         parent = parent.id,
         forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
     )
-
-    # The board is a project choice: the key `board` of the project vars. With none, the run makes no board call.
-    # With one, the card of the item moves to the started column now and to the merged column after the merge, and each call reads the card back.
-    _move_card(project, "started", pr = draft.number)
 
     # The first review fixes the scope: the issues that the pull request closes now. The merge of the round holds a pull request that closes another issue at the landing.
     # A run of the item that follows an earlier run keeps the scope of the first one. A project with no forge has no scope, and the check is off.
@@ -1656,6 +1645,11 @@ def _lane(item, project, round_settings):
             forbid_text = ATTRIBUTION,
         )
         item_status(name = "hold-design", id = item.id, status = "hold")
+
+        # The ledger records the design lane, so the admission check of a later run of the item finds it. A round with no ledger_dir keeps no ledger.
+        if round_settings["ledger_dir"] != "":
+            command(name = "ledger-design", run = ["remedy", "ledger", "add", item.id, "design", "design", "--state", round_settings["ledger_dir"]], stop_on_rc = [2])
+
         return item_value(item, loop.head, False, "design", loop.host_losses)
 
     # After the last round, no fix lane starts. A person rules on each open finding, and the settle step applies the ruling once: it is the only edit after the last round, no review follows it, and nothing merges.
@@ -1711,5 +1705,19 @@ def _lane(item, project, round_settings):
             ),
             forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
         )
+
+        # A foreign pull request also gets a review at the head that the gate ran on, with the fixed sentence and no agent text. The review is a comment: no approval is posted until the reviewer credential exists.
+        # The step posts nothing, and its failure is returned, when the head of the pull request is no longer the gated head.
+        if foreign:
+            pr_review(
+                name = "approved-review",
+                key = "approved-review",
+                pr = draft.number,
+                head = loop.gate.head,
+                event = "comment",
+                text = foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
+                forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+                failure = "return",
+            )
 
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))

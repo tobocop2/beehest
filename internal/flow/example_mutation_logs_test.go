@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/mutation"
 )
 
 // wholeCleanLog is the log of a mutation run that applied one mutant, killed it, and printed its end marker.
@@ -31,6 +34,13 @@ func fixturePasses() map[string]bool {
 		"target-na":       true,
 		"gremlins-pass":   true,
 		"gremlins-nocand": true,
+		// The lilbee rows are logs of make mutation-pr of lilbee at bedf62b2, run on a probe branch with one edit of one small module each.
+		"lilbee-na":            true,
+		"lilbee-nocand":        true,
+		"lilbee-pass-tokenize": true,
+		"lilbee-pass-idf":      true,
+		"lilbee-lived":         false,
+		"lilbee-toolerr":       false,
 	}
 }
 
@@ -90,7 +100,10 @@ func TestMutationLogs_TheMutationStepPassesAFixtureAtExitCodeZeroOnlyWhenItsLogI
 			log, code := fixtureLog(t, name)
 
 			assert.Equal(t, passes, len(mutationFixes(t, CommandOutput{Stdout: log})) == 0, "the verdict at exit code 0")
-			assert.Equal(t, code == 0 && passes, len(mutationFixes(t, CommandOutput{Stdout: log, RC: code})) == 0, "the verdict at the recorded exit code")
+			// At the recorded exit code 0 this run is the one above, so it is made only for a log that recorded another exit code.
+			if code != 0 {
+				assert.NotEmpty(t, mutationFixes(t, CommandOutput{Stdout: log, RC: code}), "a recorded exit code that is not 0 is never a pass")
+			}
 		})
 	}
 }
@@ -111,6 +124,8 @@ func cutLogs() map[string]string {
 		"the marker prints fewer than were lived":      counts + lived + lived + "mutation-pr: end count=2 printed=1\n",
 		"the marker prints more than were lived":       counts + lived + "mutation-pr: end count=1 printed=2\n",
 		"a counts line has a word for a number":        "mutation-pr: applied=x killed=1 lived=0 timed_out=0\n" + end,
+		"a counts line has a sixth word":               "mutation-pr: applied=1 killed=1 lived=0 timed_out=0 extra\n" + end,
+		"a counts line has a signed number":            "mutation-pr: applied=+1 killed=1 lived=0 timed_out=0\n" + end,
 		"a counts line has four words":                 "mutation-pr: applied=1 killed=1 lived=0\n" + end,
 		"a counts line has the keys out of order":      "mutation-pr: applied=1 lived=0 killed=1 timed_out=0\n" + end,
 		"the end marker counts a word":                 counts + lived + "mutation-pr: end count=x printed=1\n",
@@ -176,13 +191,15 @@ func TestReviewFix_AWholeLogThatReportsNoLivedMutantAtExitCodeZeroPasses(t *test
 	t.Parallel()
 
 	for name, log := range map[string]string{
-		"a counts line with lived=0":        wholeCleanLog,
-		"a counts line with killed=5":       "mutation-pr: applied=1 killed=5 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n",
-		"a counts line of nine digits":      "mutation-pr: applied=999999999 killed=999999999 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n",
-		"not applicable":                    "mutation-pr: not applicable: no source change\nmutation-pr: end count=0 printed=0\n",
-		"no candidate":                      "mutation-pr: no candidate: nothing to mutate\nmutation-pr: end count=0 printed=0\n",
-		"noise before and after the lines":  "tool noise\nmutation-pr: not applicable: x\nmore noise\nmutation-pr: end count=0 printed=0\ntrailing noise\n",
-		"indented lines and CRLF line ends": "  mutation-pr: no candidate: x\r\n\tmutation-pr: end count=0 printed=0\r\n",
+		"a counts line with lived=0":                       wholeCleanLog,
+		"a counts line with killed=5":                      "mutation-pr: applied=1 killed=5 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n",
+		"a counts line of nine digits":                     "mutation-pr: applied=999999999 killed=999999999 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n",
+		"not applicable":                                   "mutation-pr: not applicable: no source change\nmutation-pr: end count=0 printed=0\n",
+		"no candidate":                                     "mutation-pr: no candidate: nothing to mutate\nmutation-pr: end count=0 printed=0\n",
+		"noise before and after the lines":                 "tool noise\nmutation-pr: not applicable: x\nmore noise\nmutation-pr: end count=0 printed=0\ntrailing noise\n",
+		"a note with the prefix inside it follows the end": "mutation-pr: no candidate: x\nmutation-pr: end count=0 printed=0\nsee mutation-pr: lived a.go:1 X\n",
+		"a no-break space starts each line":                "\u00a0mutation-pr: no candidate: x\n\u00a0mutation-pr: end count=0 printed=0\n",
+		"indented lines and CRLF line ends":                "  mutation-pr: no candidate: x\r\n\tmutation-pr: end count=0 printed=0\r\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -244,4 +261,159 @@ func TestReviewFix_ACutLogThatExitsWithAnotherCodeThanZeroGivesItsLastLinesAsBef
 	require.Len(t, fixes, 1)
 	assert.Contains(t, fixes[0], "- mutation-pr: no-such-base is not a commit or branch\n")
 	assert.NotContains(t, fixes[0], "is cut")
+}
+
+// fixtureCounts is the table of the numbers that the step line shows for each fixture. A fixture whose log is cut, holds no counts line, or is the log of a tool error shows none.
+func fixtureCounts() map[string]*mutation.Counts {
+	return map[string]*mutation.Counts{
+		"mutmut-bare":     nil,
+		"mutmut-toolerr":  nil,
+		"target-toolerr":  nil,
+		"target-cut":      nil,
+		"target-lived":    {Applied: 8, Killed: 4, Lived: 2, TimedOut: 2},
+		"target-pass":     {Applied: 8, Killed: 6, Lived: 0, TimedOut: 2},
+		"target-na":       nil,
+		"gremlins-pass":   {Applied: 2, Killed: 2, Lived: 0, TimedOut: 0},
+		"gremlins-nocand": nil,
+
+		"lilbee-na":            nil,
+		"lilbee-nocand":        nil,
+		"lilbee-pass-tokenize": {Applied: 4, Killed: 4, Lived: 0, TimedOut: 0},
+		"lilbee-pass-idf":      {Applied: 32, Killed: 32, Lived: 0, TimedOut: 0},
+		"lilbee-lived":         {Applied: 7, Killed: 5, Lived: 2, TimedOut: 0},
+		"lilbee-toolerr":       nil,
+	}
+}
+
+func TestMutationLogs_TheStepLineShowsTheFourNumbersOfEachFixtureThatCarriesThemAndNoOtherFixture(t *testing.T) {
+	t.Parallel()
+
+	want := fixtureCounts()
+
+	for name := range fixturePasses() {
+		_, hasRow := want[name]
+		assert.True(t, hasRow, "%s: a fixture with no row in the table of the numbers is a case that the step line is not held to", name)
+	}
+
+	for name, counts := range want {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			log, code := fixtureLog(t, name)
+
+			assert.Equal(t, counts, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})))
+		})
+	}
+}
+
+func TestMutationLogs_TheStepLineReaderNeverCallsALogWholeThatTheStepCallsCut(t *testing.T) {
+	t.Parallel()
+
+	logs := map[string]string{}
+	for name, log := range cutLogs() {
+		logs[name] = log
+	}
+
+	// A fixture that passes is run through the step by the test above, which asserts that the step gives no finding at all, so no finding says the log is cut.
+	// Each log run here costs one whole pipeline, so only the fixtures that do not pass are run again.
+	for name, passes := range fixturePasses() {
+		if !passes {
+			logs[name], _ = fixtureLog(t, name)
+		}
+	}
+
+	for name, log := range logs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, shown := mutation.ReadCounts(log)
+			if !shown {
+				return
+			}
+
+			for _, fix := range mutationFixes(t, CommandOutput{Stdout: log}) {
+				assert.NotContains(t, fix, "is cut", "the step line shows numbers of a log that the step refuses as cut")
+			}
+		})
+	}
+
+	for name, log := range cutLogs() {
+		_, shown := mutation.ReadCounts(log)
+		assert.False(t, shown, "%s: a cut log shows no numbers", name)
+	}
+}
+
+func TestLilbeeTarget_ANotApplicableAndANoCandidateRunPassAndShowNoNumbers(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"lilbee-na", "lilbee-nocand"} {
+		log, code := fixtureLog(t, name)
+
+		assert.Zero(t, code, name)
+		assert.Empty(t, mutationFixes(t, CommandOutput{Stdout: log, RC: code}), "%s: the target decided the result, and the step passes it", name)
+		assert.Nil(t, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})), name)
+	}
+}
+
+func TestLilbeeTarget_AMutantThatIsAppliedAndKilledPassesAndTheStepLineShowsLivedZero(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"lilbee-pass-tokenize", "lilbee-pass-idf"} {
+		log, code := fixtureLog(t, name)
+		line := commandLine(t, CommandOutput{Stdout: log, RC: code})
+
+		assert.Empty(t, mutationFixes(t, CommandOutput{Stdout: log, RC: code}), name)
+		require.NotNil(t, numbersOf(t, line), name)
+		assert.Positive(t, numbersOf(t, line).Applied, name)
+		assert.Zero(t, numbersOf(t, line).Lived, name)
+
+		data, err := json.Marshal(line)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"lived":0`, "%s: the status JSON shows lived=0 in the fields of the mutation step", name)
+	}
+}
+
+func TestLilbeeTarget_ALivedMutantGivesTheFixLaneOneFindingForEachMutantThatNamesTheFileTheLineAndTheMutator(t *testing.T) {
+	t.Parallel()
+
+	log, code := fixtureLog(t, "lilbee-lived")
+
+	assert.NotZero(t, code)
+
+	var findings []string
+
+	for _, line := range strings.Split(log, "\n") {
+		if text, found := strings.CutPrefix(line, "finding: "); found {
+			findings = append(findings, text)
+		}
+	}
+
+	require.Len(t, findings, 2, "the log of the target holds one finding line for each lived mutant")
+
+	fixes := mutationFixes(t, CommandOutput{Stdout: log, RC: code})
+
+	require.Len(t, fixes, 1, "one fix for the failed run")
+
+	for _, finding := range findings {
+		assert.Regexp(t, `^\S+:[0-9]+: a mutant lived: [A-Z_]+$`, finding, "the finding names the file, the line and the mutator")
+		assert.Equal(t, 1, strings.Count(fixes[0], "\n- "+finding), "one finding in the fix for %s", finding)
+	}
+
+	assert.Equal(t, len(findings), strings.Count(fixes[0], "a mutant lived"), "no other finding")
+	assert.Equal(t, len(findings), numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})).Lived)
+}
+
+func TestLilbeeTarget_AToolErrorAndAZeroAppliedRunFailTheStep(t *testing.T) {
+	t.Parallel()
+
+	toolError, code := fixtureLog(t, "lilbee-toolerr")
+	zero := "mutation-pr: error: no mutant ran for 1 selected function(s)\n"
+
+	for name, log := range map[string]string{"a tool error of the target": toolError, "zero applied on a diff that holds a candidate": zero} {
+		fixes := mutationFixes(t, CommandOutput{Stdout: log, RC: code})
+
+		require.Len(t, fixes, 1, name)
+		assert.Contains(t, fixes[0], "mutation-pr: error: ", "%s: the finding is the error line of the target", name)
+		assert.Nil(t, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})), name)
+	}
 }

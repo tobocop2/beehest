@@ -25,7 +25,6 @@ const (
 	roundLandKind        = "round_land"
 	roundCutKind         = "round_cut"
 	roundIntegrationKind = "integration_pull"
-	boardCardKind        = "board_card"
 	prTakeKind           = "pr_take"
 
 	trunkKeyword    = "trunk"
@@ -59,8 +58,6 @@ type rounds interface {
 	Cut(ctx context.Context, project string, req roundcut.Request) (roundcut.Result, error)
 	// Integrate finds or opens the integration pull request and writes its body.
 	Integrate(ctx context.Context, project string, req roundintegration.Request) (roundintegration.Result, error)
-	// Place puts the card on the project board, sets its column, and returns the column that the board shows afterwards.
-	Place(ctx context.Context, project string, card model.Card) (shown string, err error)
 	// Take runs the notice or the take of a pull request of somebody else. The run holds the claim, so the take reads and writes none.
 	Take(ctx context.Context, project string, req TakeRequest) (takeover.Result, error)
 }
@@ -116,17 +113,6 @@ func (w runWrites) Integrate(ctx context.Context, project string, req roundinteg
 	})
 
 	return result, err
-}
-
-// Place writes through the claim of the run.
-func (w runWrites) Place(ctx context.Context, project string, card model.Card) (shown string, err error) {
-	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
-		shown, err = w.e.deps.Rounds.Place(c, project, card)
-
-		return err
-	})
-
-	return shown, err
 }
 
 // Take writes through the claim of the run.
@@ -229,7 +215,7 @@ func (s *script) landStatuses(call landCall) ([]model.CommitStatus, error) {
 		return nil, fmt.Errorf("the gate of the step %s did not pass on the head %s, so the landing posts no status and merges nothing. Gate the head that the landing merges", step, call.req.Head)
 	}
 
-	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: "The gate passed on this head."}}
+	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(record.Key)}}
 	if call.approved {
 		statuses = append(statuses, model.CommitStatus{SHA: call.req.Head, Context: model.ContextReview, State: model.StatusSuccess, Description: "The review approved this head."})
 	}
@@ -342,66 +328,44 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 	}
 
 	return s.durable(roundIntegrationKind, label, func(ctx context.Context, name string) (stepResult, error) {
-		result, err := s.writes().Integrate(ctx, s.in.Project, req)
+		result, err := s.integrate(ctx, req)
 
 		return s.ended(ctx, name, stepResult{Outputs: map[string]any{numberField: result.PR, stateField: result.State}}, err)
 	})
 }
 
-// errCardArguments says that a board_card call names the card by exactly one of pr and issue.
-var errCardArguments = errors.New("board_card takes exactly one of pr and issue, as a number above 0")
+// integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,
+// a round with none takes an open one only, because a merged one is of an earlier round on the branch, and the round records the result.
+func (s *script) integrate(ctx context.Context, req roundintegration.Request) (roundintegration.Result, error) {
+	base, isRound := model.RoundBase(s.in.Item)
+	if !isRound {
+		return s.writes().Integrate(ctx, s.in.Project, req)
+	}
 
-// errCardStatus says that a board_card call names no column.
-var errCardStatus = errors.New("board_card takes a status that is not blank")
-
-// boardCard puts the pull request or the issue on the project board, sets its column and reads the card back. A board that shows another column is an error.
-func (s *script) boardCard(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	card, label, err := cardOf(b, args, kwargs)
+	round, req, err := s.roundRequest(ctx, base, req)
 	if err != nil {
-		return nil, err
+		return roundintegration.Result{}, err
 	}
 
-	if _, err = s.roundOps(); err != nil {
-		return nil, err
+	result, err := s.writes().Integrate(ctx, s.in.Project, req)
+	if err != nil {
+		return result, err
 	}
 
-	return s.durable(boardCardKind, label, s.cardWrite(card))
+	return result, s.e.ledger.SetIntegrationPR(ctx, base, round, result.PR)
 }
 
-// cardOf reads the card that a board_card call names.
-func cardOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (card model.Card, label string, err error) {
-	var pr, issue int
-
-	err = unpack(b, args, kwargs, map[string]any{"board": &card.Board, statusKeyword: &card.Status, "owner": &card.Owner, prKeyword: &pr, "issue": &issue, nameKeyword: &label})
-	if err != nil {
-		return card, label, err
+// roundRequest opens or reads the round of the base. A request with no number takes the pull request that the round recorded, or an open one only when the round has none.
+func (s *script) roundRequest(ctx context.Context, base string, req roundintegration.Request) (int, roundintegration.Request, error) {
+	round, err := s.e.ledger.BeginRound(ctx, base, buildVersion(s.e.version), stepListOf(s.e.version))
+	if err != nil || req.PR != 0 {
+		return round, req, err
 	}
 
-	if (pr > 0) == (issue > 0) || card.Board <= 0 {
-		return card, label, errCardArguments
-	}
+	req.PR, err = s.e.ledger.IntegrationPR(ctx, base, round)
+	req.OpenOnly = req.PR == 0
 
-	if strings.TrimSpace(card.Status) == "" {
-		return card, label, errCardStatus
-	}
-
-	card.Number, card.Pull = max(pr, issue), pr > 0
-
-	return card, label, nil
-}
-
-// cardWrite is the recorded write of a card: it places the card and ends the item when the board shows another column.
-func (s *script) cardWrite(card model.Card) func(context.Context, string) (stepResult, error) {
-	return func(ctx context.Context, name string) (stepResult, error) {
-		shown, err := s.writes().Place(ctx, s.in.Project, card)
-		recorded := stepResult{Outputs: map[string]any{statusKeyword: shown}}
-
-		if err == nil && shown != card.Status {
-			recorded.Stopped = refusedStop(name, []string{fmt.Sprintf("the board %d shows %q for card %d after the write; wanted %q", card.Board, shown, card.Number, card.Status)})
-		}
-
-		return s.ended(ctx, name, recorded, err)
-	}
+	return round, req, err
 }
 
 // prTake posts the notice for a pull request of somebody else, or takes it after the grace period. The result holds the code of the step and the lines that it showed.
@@ -490,7 +454,6 @@ func hours(keyword, text string) (time.Duration, error) {
 // roundDefs lists the builtins that write the forge for a round. The engine refuses a call of one of them in a project with no repository.
 func roundDefs() []builtinDef {
 	return []builtinDef{
-		{name: boardCardKind, call: (*script).boardCard, repository: true},
 		{name: prTakeKind, call: (*script).prTake, repository: true},
 		{name: roundCutKind, call: (*script).roundCut, repository: true},
 		{name: roundIntegrationKind, call: (*script).roundIntegration, repository: true},

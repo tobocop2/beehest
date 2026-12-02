@@ -199,10 +199,10 @@ func toolSeen(p part) agent.Seen {
 // usageOf returns the tokens of a step. Input holds the cached tokens too, and Output the reasoning tokens.
 func usageOf(t tokens) agent.Tokens {
 	return agent.Tokens{
-		Input:       t.Input + t.Cache.Read + t.Cache.Write,
-		CachedInput: t.Cache.Read,
-		Output:      t.Output + t.Reasoning,
-		Reasoning:   t.Reasoning,
+		Input:       max(t.Input, 0) + max(t.Cache.Read, 0) + max(t.Cache.Write, 0),
+		CachedInput: max(t.Cache.Read, 0),
+		Output:      max(t.Output, 0) + max(t.Reasoning, 0),
+		Reasoning:   max(t.Reasoning, 0),
 	}
 }
 
@@ -228,7 +228,7 @@ func stepSeen(p part) agent.Seen {
 	}
 
 	if t := p.Tokens; t != nil {
-		seen.Usage = usageOf(*t)
+		seen.Usage, seen.Counted = usageOf(*t), true
 	}
 
 	return seen

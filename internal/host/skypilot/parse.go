@@ -24,6 +24,8 @@ const (
 type clusterRecord struct {
 	Name   *string `json:"name"`
 	Status *string `json:"status"`
+	// Hash is the cluster_hash of the launch. It is empty when the answer has none.
+	Hash string `json:"cluster_hash"`
 }
 
 // parseCluster reads the answer of `sky status -r -o json`. It returns false when the cluster is not in the list, and an error when the answer is not a list of records or the cluster is not up.

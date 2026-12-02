@@ -1,8 +1,13 @@
 #!/bin/sh
-# Fake useradd: log the call and make the job user, which `id` then finds. It makes only the user beehest-jobs.
+# Fake useradd: log the call and make the job user, which `id` then finds, and its home folder, which the fake stat reports as owned by 1001.
+# It makes only the user beehest-jobs.
 printf 'useradd %s\n' "$*" >>"$FAKE_LOG"
 case " $* " in
-*' beehest-jobs ') : >"$FAKE_STATE/jobuser" ;;
+*' beehest-jobs ')
+	: >"$FAKE_STATE/jobuser"
+	/bin/mkdir -p "$HOST_SETUP_SYSROOT/home/beehest-jobs"
+	printf '1001 %s\n' "$HOST_SETUP_SYSROOT/home/beehest-jobs" >>"$FAKE_STATE/owners"
+	;;
 *)
 	echo "fake useradd: unexpected $*" >&2
 	exit 1

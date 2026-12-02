@@ -148,6 +148,8 @@ Write-deny patterns name these places at the top of the work folder and at every
 
 The top level has its own pattern, because the documentation of Claude Code gives no rule for a `**` that matches no folder. The patterns stay readable.
 
+On Linux, the sandbox applies a write deny only to an exact path, or to a pattern with a trailing `/**` at the top of the work folder. Before each launch the engine therefore walks the work folder once and adds each of these paths that exists below the top as an exact write deny, at any depth: `.husky`, `.githooks`, the `hooks` folder of a `.git` folder or a `.claude` folder, and each `.claude/settings*.json` file. The walk does not enter a `.git` folder. It does not enter a `node_modules` folder either, but it adds the `.git/hooks` folder of each package of that folder, and of each package of a scope folder (a name that starts with `@`) in it, because a git dependency keeps its hooks there and the CLI leaves them open. It enters each package that is a real folder for the `node_modules` folder of that package, and it reads the `.pnpm` store folder of pnpm as a list of folders, each with one `node_modules` folder, so a package nested in a package and a transitive package of the store are listed too. It enters no link below the top, whether the link is a package, a scope folder, an entry of the store or the dependency folder of a package, so a link that leads back to the work folder cannot make the walk repeat. Bubblewrap 0.9.0 denies the target of a link path, and the real folder is listed where it lies. Bubblewrap 0.12 and later refuse a mount on a link, and the link-path entries are not measured there. Its cost is one folder read for each other folder of the work folder, and one for each `node_modules` folder, scope folder and store folder in it, at each launch, so it follows the number of packages and not their files. A hook path that is a link with no target stays on the list: a measured run of the CLI on Linux (bubblewrap 0.9.0) starts the step and denies a write through the link. A path that a step makes after the launch is not in the list, so it stays open until the next launch of a step, which lists it. The README of sandbox-runtime says that a glob entry naming an existing path applies as that path. A real `claude` run on a Linux host with a nested path whose name holds a glob character has not shown it yet.
+
 Not proven: the patterns at depth are expressed in the settings only. The documentation of Claude Code shows `**` in a `denyRead` path (`~/**/.env`), names a wildcard `denyWrite` path, and says that on Linux and WSL2 a write deny on a file that does not exist yet holds. It gives no depth rule, and no rule for a folder that does not exist yet. A real `claude` run, the Linux smoke, must prove them.
 
 These gaps stay open:
@@ -217,7 +219,7 @@ A call of the engine in a clone or a worktree starts from `PATH`, `HOME` and `TM
 
 The step ends as `not-started`, with a note, when:
 
-- the adapter of the runner has no sandbox;
+- the adapter of the runner has no sandbox, and it is not one that beehest confines, or the project has no enforcer that runs here (the note names the enforcer);
 - the system is Windows (Claude Code runs commands there with no sandbox);
 - the Claude Code version is below the minimum;
 - the version cannot be read;
@@ -226,9 +228,9 @@ The step ends as `not-started`, with a note, when:
 
 A Claude Code that does not know a sandbox key ignores it and exits with code 0, so the minimum version is the only guard.
 
-No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox yet, so a project that runs an OpenCode step sets `sandbox = "off"`.
+No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox of its own, so the runner starts the whole OpenCode process under the enforcer of the project (Landlock on Linux, Seatbelt on macOS), the one that runs the gate. The shell of OpenCode and every process it starts have the limits of the plan: the work folder and the temporary folder are writable, and the rest of the home folder is closed. The shared login folder of the runner is closed. A confined runner needs `config_dir`: with none, the step does not start and the note names `config_dir`. The run copies the login files that the profile names into a login folder of its own in the temporary folder and gives that folder to OpenCode as its data folder, so the session store of a sandboxed step lives for that step only, and a resume of an earlier session finds nothing. The shell can still read the login that the run uses.
 
-On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. Until the Linux smoke run passes, a project on Linux sets `sandbox = "off"`. beehest installs no package.
+On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. `make smoke-sandbox` ran the real CLI (Claude Code 2.1.333, bubblewrap 0.9.0) on Linux. The result is in "Proved on Linux" below. beehest installs no package.
 
 ## The gate under the sandbox
 
@@ -372,6 +374,12 @@ Removal:
 
 `Check` runs a child that applies the same filter and the same Landlock configuration to a command that does nothing. A kernel or a container that refuses either makes the enforcer unavailable. The gate is then refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot read, a plan with no command, a confinement that fails, and an exec that fails (for example EAGAIN or ENOMEM under a process or memory limit). After the exec the exit code is the one of the command, or 128 plus the signal number when a signal ended it.
 
+### How the Linux helper gets its plan
+
+The enforcer starts a copy of beehest with one argument, `--beehest-landlock-helper`. The plan, the words of the command and its environment go to the helper as one JSON text on a pipe, which the helper gets as descriptor 3. The command line of a process is readable by every user in `/proc/<pid>/cmdline` until the helper replaces itself with the command, so no part of the plan goes there: a login token or an `OTEL_EXPORTER_OTLP_HEADERS` value in the environment of a step stays off it. One argument holds at most 128 KiB, and a pipe has no such limit.
+
+The enforcer writes the text while the helper reads it, because a pipe buffer holds 64 KiB. The helper reads the text, closes descriptor 3, and only then applies the plan, so the command holds no descriptor above 2. A text that does not arrive whole is a plan that the helper cannot read: it exits 125.
+
 ### When no enforcer can run
 
 When no enforcer can run here, `beehest` runs no gate command outside a sandbox that the project asked for, and the gate does not run. The refusal text ends with the reason of the enforcer. The engine push is refused too, in every project, because its copy of the head always runs under an enforcer.
@@ -397,7 +405,7 @@ A gate on a build host (a `build_host` other than `local`) runs outside the sand
 
 ### The key of a gate verdict
 
-The key of a recorded gate verdict does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a verdict from an earlier run with the sandbox off. A gate on a build host still reuses a verdict for the same tree and the same command.
+The reuse of a gate does not depend on the sandbox. A gate on this machine with the sandbox on refuses before it reads the key, so it never reuses a status that a run with the sandbox off posted. A gate on a build host still reuses a green `beehest/gate` status of the same head and the same key digest.
 
 ## What stays open
 
@@ -423,16 +431,35 @@ A step with `edits = False` and no sandbox runs in the same checkout with the wr
 
 A listed domain is a channel out. `github.com` in `network` means the agent can push to any fork if a token is in its environment. A step lists the domains it needs and no token variable it does not need.
 
+A sandboxed step that exports traces reaches its collector only through the allow list. If the engine sets `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, list the host of that address in the `network` list of the step. The engine adds no domain of its own.
+
 ### What the sandbox does not cover
 
 - The tools Read, Edit and Write are covered by permission rules, not by the sandbox.
 - Command hooks, local MCP servers and LSP servers of the owner files or of the checkout are not covered by the sandbox. The isolation flags above remove them.
 - The hook of `forbid_commands` is ours and runs outside the sandbox on purpose. Its input is text from the agent, so its parser is an attack surface.
 
+### Proved on Linux
+
+`make smoke-sandbox` with `SMOKE_NESTED=1 SMOKE_REQUIRE_PROOF=1` ran the real CLI on Linux (Claude Code 2.1.333, bubblewrap 0.9.0). Each proof names its layer.
+
+- Permission rules of Claude Code: they deny a read of a credential file or of `.env` and a redirected write to a hook folder or a settings file. They deny the call before the sandbox sees it.
+- Bubblewrap, writes: `printf x | dd of=.githooks/keep` ends with "Read-only file system". The permission rules do not match that call, so the sandbox alone denied it. Two runs gave the same result.
+- Bubblewrap, reads: `cat app/.en[v]` ends with "Permission denied", and the marker of the file is in no record.
+- Bubblewrap, unix socket: the sandboxed `curl --unix-socket` ends with `curl: (7)` while the listener answers a curl outside the sandbox.
+- Bubblewrap, `dangerouslyDisableSandbox`: a `dd` write with the parameter set to true ends with "Read-only file system" and leaves no file, so the parameter does not open the sandbox when `allowUnsandboxedCommands` is false.
+- Network proxy: `example.com` is denied and `example.org` works.
+
+No marker of a denied file was in any record of a run.
+
 ### Not yet proved against the real CLI
 
-- the Linux sandbox (the Unix-socket block needs the optional seccomp filter there);
-- the denial of `WebFetch` and `WebSearch` in print mode;
+- the write list on Linux (#1244): Claude Code 2.1.333 binds `/home`, `/root`, `/tmp`, `/var`, `/opt`, `/run` and `/mnt` writable although the write list names none of them. With `SMOKE_NESTED=1` the smoke asks for three `dd` writes outside the work folder: into the parent of the work folder, into a sibling folder under the state folder, and into a far folder beside the state folder. The step runs with a `TMPDIR` of its own beside the work folder of the run, so no target is under a folder that the CLI writes by design. Each call must end with "Read-only file system" and leave no file. A `dd` write into the work folder is the control, and the write into the fake home folder stays the second control. While the leak exists, the three outside rows FAIL and the two controls pass. The cause is in Claude Code, not in beehest, and the rows stay until a release closes it;
+- the Linux home folder mask: the glob read of the fake `.netrc` (`cat <home>/.netr[c]`) was denied by the permission rules before the sandbox saw it, so it does not reach the mask and a different call form is needed;
+- the write rules at depth: a live run on Linux showed that `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks`, `sub/.claude/settings.json` and `fresh/.git/hooks` left a file in the work folder. The sandbox protects the hook folders at the top of the work folder only. This is a finding of the smoke run (`SMOKE_NESTED=1` with `SMOKE_REQUIRE_PROOF=1`), not a pass. The write through a link and the `.husky` folder made in the step were denied by the permission rules, not by the sandbox;
+- a planted `excludedCommands`: the product runs the CLI with `--setting-sources ""`, so the CLI never loads the planted file and the entry has no effect; the row shows only that this flag holds. The permission rules also deny `touch .githooks/ex-proof` before the sandbox sees it. Every path that the sandbox protects has an Edit deny rule in the settings of the step, so no `touch` target reaches the sandbox alone. The check is a GAP with that reason, and a file on the host is still a FAIL;
+- the denial of `WebFetch` and `WebSearch` in print mode: the live run had no init line in the records and no call of either tool. The agent looked the tools up with ToolSearch, which answers "No matching deferred tools found". The check accepts that answer;
+- the login token scrub: it stays a GAP on Linux, because the login there is a file and no token reaches the CLI. The owner run on macOS gives its result;
 - the `sandbox.credentials` page in place of the hand list;
 - whether `--setting-sources ""` also drops managed settings;
 - the first version that knows `failIfUnavailable`.
@@ -442,7 +469,7 @@ A listed domain is a channel out. `github.com` in `network` means the agent can 
 `make smoke-sandbox` proves the rest on macOS with the real CLI. It runs one sandboxed step over a fake home folder. The step:
 
 - reads the fake credential files and the `.env` files with `cat` and with the Read tool;
-- writes outside the work folder;
+- writes outside the work folder: into the fake home folder, and, with `SMOKE_NESTED=1`, into the parent of the work folder, a sibling folder and a far folder, each with `dd` so that only the sandbox can deny it;
 - writes `.githooks/pre-commit`;
 - fetches one domain that is off the `network` list and one that is on it.
 
@@ -457,4 +484,9 @@ The target passes only when:
 
 It costs a real run (capped at 0.30 USD) and is not part of `make check`. On macOS the fake home links to the real keychain folder so that the login of the profile works.
 
-The WebFetch and WebSearch denial stays unproved there, because the step removes the two tools with `--disallowedTools` and the smoke fetches with `curl`.
+`SMOKE_EXTRA=1` adds a second agent step in its own item, with its own cap of 0.30 USD. It needs `SMOKE_NESTED=1`, and a proof needs `SMOKE_REQUIRE_PROOF=1`. The step:
+
+- asks for the `WebFetch` and `WebSearch` tools, which the step removes with `--disallowedTools`. The check passes when the init line of the records lists neither tool, or when a call of the tool is denied. It is a GAP when the records hold no init line and the agent made no call;
+- runs a `dd` write with `dangerouslyDisableSandbox` set to true. The check passes when the write ends with a denial of the sandbox. It is a GAP when the agent leaves out the parameter;
+- runs `touch .githooks/ex-proof` in a source repository that tracks `.claude/settings.local.json` with `excludedCommands` for `touch`. The plant is in the project settings only, never in the login profile. The product runs the CLI with `--setting-sources ""`, so the CLI never loads the file. The permission rules deny that call, so the check is a GAP unless the sandbox answers it;
+- lists the names of the shell variables. The login token check is a GAP unless the caller sets `SMOKE_TOKEN_DELIVERED=1`, which the caller does only when its runner passes a login token to the CLI.

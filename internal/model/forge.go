@@ -29,16 +29,6 @@ type NewPull struct {
 	Label string
 }
 
-// Card is one card of a GitHub Project board: the pull request (Pull) or issue (not Pull) with the number, on the board with the number Board.
-// Owner is the login that owns the board, empty for the owner of the repository. Status is the name of the column.
-type Card struct {
-	Board  int
-	Owner  string
-	Number int
-	Pull   bool
-	Status string
-}
-
 // changedFile is one file a pull request changes.
 type changedFile struct {
 	Path string `json:"path"`
@@ -397,6 +387,29 @@ const (
 	ReviewPending          ReviewState = "PENDING"
 )
 
+// ReviewEvent is what a review says when it is posted: approve, request changes or comment.
+type ReviewEvent string
+
+// The events of a posted review.
+const (
+	ReviewEventApprove        ReviewEvent = "approve"
+	ReviewEventRequestChanges ReviewEvent = "request_changes"
+	ReviewEventComment        ReviewEvent = "comment"
+)
+
+// ReviewEvents lists the events of a posted review.
+func ReviewEvents() []ReviewEvent {
+	return []ReviewEvent{ReviewEventApprove, ReviewEventRequestChanges, ReviewEventComment}
+}
+
+// NewReview is a review to post on pull request PR. SHA is the full commit id that the review stands for, and the forge attaches the review to that commit.
+type NewReview struct {
+	PR    int
+	SHA   string
+	Event ReviewEvent
+	Body  string
+}
+
 // Review is one review of a pull request, as the REST API prints it. Nil SubmittedAt or Body means the API sent null.
 type Review struct {
 	User        Account     `json:"user"`
@@ -551,6 +564,11 @@ const (
 	ContextReview = "beehest/review"
 )
 
+// RequiredContexts lists the statuses that a base must require, in the order that a refusal names them.
+func RequiredContexts() []string {
+	return []string{ContextGate, ContextReview}
+}
+
 // StatusState is the state of a commit status. The values are the states that GitHub accepts.
 type StatusState string
 
@@ -571,8 +589,63 @@ type CommitStatus struct {
 	Description string      `json:"description"`
 }
 
-// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, and the contexts of the statuses.
+// PostedStatus is a commit status as the forge holds it: the status, and the login of the account that posted it.
+type PostedStatus struct {
+	CommitStatus
+	Creator string `json:"creator"`
+}
+
+// Protection is what a forge requires of a branch before a pull request merges into it: whether a pull request is required, the contexts of the statuses,
+// the count of approvals, whether every review thread must be resolved, and whether a push dismisses the approvals of an older head.
+// A forge that has no rule for threads reports ThreadResolution as false.
+// The forge returns only the rules that apply to the base, so a ruleset that does not match it never reaches this type.
 type Protection struct {
 	PullRequest      bool
 	RequiredStatuses []string
+	Approvals        int
+	ThreadResolution bool
+	DismissStale     bool
+}
+
+// Missing names what the protection lacks, in the order of a refusal: a pull request rule, the statuses ContextGate and ContextReview, and, when reviewed is
+// true, an approval count above 0 and the dismissal of stale approvals. A protection that lacks nothing returns nil.
+func (p Protection) Missing(reviewed bool) []string {
+	missing := p.missingBase()
+	if reviewed {
+		missing = append(missing, p.missingReview()...)
+	}
+
+	return missing
+}
+
+// missingBase lists the rules that every base needs: a pull request rule and the two statuses.
+func (p Protection) missingBase() []string {
+	var missing []string
+
+	if !p.PullRequest {
+		missing = append(missing, "a pull request")
+	}
+
+	for _, name := range RequiredContexts() {
+		if !slices.Contains(p.RequiredStatuses, name) {
+			missing = append(missing, name)
+		}
+	}
+
+	return missing
+}
+
+// missingReview lists the rules that a base with a reviewer needs: an approval count above 0 and the dismissal of stale approvals.
+func (p Protection) missingReview() []string {
+	var missing []string
+
+	if p.Approvals < 1 {
+		missing = append(missing, "at least one approval")
+	}
+
+	if !p.DismissStale {
+		missing = append(missing, "the dismissal of stale approvals")
+	}
+
+	return missing
 }

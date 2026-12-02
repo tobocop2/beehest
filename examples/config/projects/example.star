@@ -17,6 +17,8 @@ project(
     # visibility = "private",  # optional; "public" or "private". A project that leaves it out counts as public. For a public repository, beehest refuses to copy files from this machine to a build host: the host clones the repository from the forge, and data moves only through a private bucket
     # pr_label = "made-by-beehest",  # optional; the label of every item pull request that the engine opens. The default is "made-by-beehest". An empty value is refused. The forge creates the label when the repository has none.
     # max_spawn_depth = 3,  # optional; the deepest level below the run a user started at which spawn may start a run. The default is 3. Set 1 to let a run spawn but stop its children from spawning. A value below 1 is refused.
+    # notify = ["ntfy", "publish", "beehest"],  # optional; the program and its arguments. When a wait for the owner opens, beehest runs it once in a new empty folder and adds the item id and the question as two arguments. There is no shell. A program that fails or hangs gets a log line and never fails the wait. The default is no notice.
+    # notify_timeout = "30s",  # optional; how long the notify program may run, from "1s" to "10m". The default is "30s". A project that sets it must also set `notify`.
     # security_alerts = False,  # optional; True makes a merge refuse a pull request with an open security alert at the gated head. The start refuses a forge that cannot read security alerts. The default is False.
     # pin_file =".tool-versions",  # optional; a relative path with no `..`. beehest reads the file at origin/<base_branch>, not in the work tree of the lane, one tool and its exact version on each line ("1.27.3", not "1.27"). Before a local gate runs, beehest asks each tool for its version by name, in the directory and the environment of the gate. A gate that sets its own PATH or runs the tool through a wrapper is not checked. A tool at another version, or one that gives no version, voids the gate: every step is unknown and the gate command does not run. A gate on a build host runs the same check on the host
     # gate_program = ["scripts/", ".golangci.yml"],  # optional; the repository paths that hold the program of the gate, with no `..` and no glob. A directory ends in `/`. An empty list changes nothing. The config adds the files that the gate tools (`make`, `golangci-lint` and `gitleaks`) read to a list that is not empty, such as `Makefile`, whatever the gate says. A path that the base branch lacks is legal and means the path must stay absent. A project with no `source` and no `forge` refuses it
@@ -42,12 +44,6 @@ project(
     #     "changelog": "CHANGELOG.md",                  # the changelog file; the example workflow refuses a merge that leaves it untouched
     #     "mutation_command": ["sh", "scripts/mutation-pr.sh"],  # required by the example: the command of your mutation tool, a list of words. It runs on the build host in the slot class "mutation" (see the host block below), with the base ref as its last word
     #     "review_skill": "your-review-skill",  # required by the example: the name of the skill that the sweep step loads after the implement step. The engine starts the sweep with this skill loaded
-    #     "board": {
-    #         "number": 3,                  # the number of the GitHub Project (v2) board; required
-    #         "started": "In Progress",     # the Status column that the remediation example sets when the draft pull request opens; required
-    #         "merged": "Done",             # the Status column that it sets after the merge; required
-    #         "owner": "your-org",          # the login that owns the board; the default is the owner of `repo`
-    #     },                                # optional. With no board key the example makes no board call. The token needs the `project` scope
     # },
     # The remediation example reads the settings of a round from the key `round` of `vars`. The engine reads none of them, and the example refuses a missing or wrong one. A project has one `vars`, so put the key `round` in the same dict as your other keys:
     # vars = {"round": {
@@ -62,12 +58,13 @@ project(
     #     "hand_off": False,                # True: the owner merges; the round marks the approved pull requests ready and waits, with merge True
     #     "integration_pr": 0,              # a number pins the integration pull request; 0 lets the round find it
     #     "wait_hours": 24,                 # the hours that the round waits for the owner, 1 or more; the default is 24
+    #     "requeue_minutes": 10,            # the minutes after which the round reads the queue again while children run, 0 to 1440; each timer pass runs the queue audit agent and the trunk sync; 0 turns the timer off; the default is 10
     #     "lane_kind": "impl",              # impl, papers or design; papers and design need "allow_paths"
     #     "steps": {"review": {"model": "your-model", "runner": "opencode-1"}},  # the model and the runner of a step; a step left out keeps its default model and the pool pick
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
     #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
-    # }},                                 # optional. Also: owner_email, source_checkout, acceptance, base_result, base_reds, base_reds_file, allow_paths
+    # }},                                 # optional. Also: owner_email, source_checkout, acceptance, base_result, ledger_dir, base_reds, base_reds_file, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
     # The host argument is required when build_host is a cluster name, and refused when build_host is "local".
@@ -84,6 +81,9 @@ project(
     #     lost_job_wait = "60m",   # how long a job that lost its link waits for the proof that it no longer runs; from "1m" to "24h" (default "60m")
     #     lost_after = "5m",       # how long a job gets no answer to a read before the wait ends as lost; above zero (default "5m")
     #     stop_limit = "5m",       # how long a job may take to end after a cancel; above zero (default "5m")
+    #     max_memory_pressure = 20,  # ssh only; read, but not used at run time yet: a job will take no slot while the memory pressure is over this percent, from 0 to 100 (default 0: off)
+    #     target_load = 1.5,       # ssh only; read, but not used at run time yet: a job will take no slot while the load average per core is over this, from 0 to 1000 (default 0: off)
+    #     slot_memory = {"mutation": "4G"},  # ssh only; read, but not used at run time yet: soft memory limit of the unit of a job of a class of slots, "default" or "gate"; a whole number with K, M, G or T (default: no limit)
     #     private_remote = "git@example.com:your-org/your-repo-private.git",  # where beehest pushes unbanked work before the host goes down
     #     setup_command = "make setup",  # runs once in a clone of the project when the cluster is created; skypilot only (default: no set-up)
     #     skypilot = skypilot(
@@ -120,6 +120,9 @@ project(
     #         address = "head.example.org", # the name or IP of the head node; the default is the ssh alias in build_host
     #         user = "ci",
     #         known_hosts = "strict",
+    #         cpus = 16,                    # optional: cores for each job, sbatch --cpus-per-task (1 to 4096); the default is the partition default
+    #         memory = "64G",               # optional: memory for each job, sbatch --mem; a whole number with an optional unit K, M, G or T; a plain number is mebibytes
+    #         scratch = "200G",             # optional: scratch disk on the node for each job, sbatch --tmp; the same format as memory
     #     ),
     # ),
 )

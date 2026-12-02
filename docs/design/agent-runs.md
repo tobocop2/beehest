@@ -10,7 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
-- `agent/claude` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox, so a sandboxed step with it is refused. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
+- `agent/claude` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
 - `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
 
@@ -58,9 +58,10 @@ The CLI gets an allowlisted environment:
 - the path, home, locale, proxy and certificate variables;
 - the login folder variables of its runner;
 - the token, if one is passed;
-- one `TRACEPARENT`, only when `agents.trace_parent` is true.
+- one `TRACEPARENT`, only when `agents.trace_parent` is true;
+- with that `TRACEPARENT`, each of these export variables that the engine environment sets to a value: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_PROTOCOL`, their `OTEL_EXPORTER_OTLP_TRACES_` forms (`ENDPOINT`, `HEADERS`, `PROTOCOL`), `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME`.
 
-The `TRACEPARENT` names the run and the step. The trace id is the first 16 bytes of the SHA-256 of `beehest-trace:` and the run id. The parent span id is the first 8 bytes of the SHA-256 of `beehest-span:`, the run id, `/` and the call name. The flags are `01`. A replay builds the same value. A sandboxed run gets it too. The engine value replaces any `TRACEPARENT` of the caller. `TRACESTATE`, `OTEL_*` and the telemetry switches of the caller never reach the CLI, and beehest exports no span: the CLI exports its own. A child run has its own run id and so its own trace id. The `command` step gets no trace variable.
+The `TRACEPARENT` names the run and the step. The trace id is the first 16 bytes of the SHA-256 of `beehest-trace:` and the run id. The parent span id is the first 8 bytes of the SHA-256 of `beehest-span:`, the run id, `/` and the call name. The flags are `01`. A replay builds the same value. A sandboxed run gets it too. The engine value replaces any `TRACEPARENT` of the caller. The export variables let the CLI send its spans to the collector of the engine. A launch cannot change a variable that the engine sets, and a run with no `TRACEPARENT` gets none. `TRACESTATE`, every other `OTEL_*` variable (such as `OTEL_TRACES_EXPORTER` and `OTEL_SDK_DISABLED`) and the telemetry switches of the caller never reach the CLI, and beehest exports no span: the CLI exports its own. The redactor of the engine holds the value of the two `HEADERS` variables, because they can hold a credential. The CLI still sees the value, so a CLI that writes its environment into a file writes it. A child run has its own run id and so its own trace id. The `command` step gets no trace variable.
 
 No other variable of the caller reaches it. `SSH_AUTH_SOCK` is not on the list, for any step, sandboxed or not, and the usage reader and the `command` step use the same list. If the login folder is missing, the run does not start, because the CLI would create an empty profile there.
 

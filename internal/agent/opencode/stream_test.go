@@ -234,6 +234,25 @@ func TestCalls_AStepFinishCountsTheCachedAndTheReasoningTokensInInputAndOutput(t
 	assert.Equal(t, agent.Tokens{Input: 112, CachedInput: 7, Output: 23, Reasoning: 3}, seen.Usage)
 }
 
+func TestCalls_AStepFinishWithATokensObjectIsCountedEvenWhenEveryCountIsZero(t *testing.T) {
+	t.Parallel()
+
+	counted := opencode.New().Calls(`{"type":"step_finish","sessionID":"s","part":{"reason":"stop","tokens":{"input":0,"output":0}}}`)
+	uncounted := opencode.New().Calls(`{"type":"step_finish","sessionID":"s","part":{"reason":"stop"}}`)
+
+	assert.True(t, counted.Counted)
+	assert.Equal(t, agent.Tokens{}, counted.Usage)
+	assert.False(t, uncounted.Counted)
+}
+
+func TestCalls_ANegativeTokenCountReadsAsZero(t *testing.T) {
+	t.Parallel()
+
+	seen := opencode.New().Calls(`{"type":"step_finish","sessionID":"s","part":{"reason":"stop","tokens":{"input":-100,"output":20,"reasoning":-3,"cache":{"read":-7,"write":5}}}}`)
+
+	assert.Equal(t, agent.Tokens{Input: 5, Output: 20}, seen.Usage)
+}
+
 func TestCalls_AZeroCostIsPricedAndSpendsNothing(t *testing.T) {
 	t.Parallel()
 

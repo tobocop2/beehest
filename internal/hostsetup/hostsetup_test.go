@@ -104,7 +104,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 	}
 	tmp := filepath.Join(base, "tmp")
 
-	for _, dir := range []string{h.clone + "/scripts", h.home + "/go/bin", h.sysroot + "/usr/local/go/bin", h.sysroot + "/usr/local/bin", h.workRoot, h.bin, h.down, h.state, tmp} {
+	for _, dir := range []string{h.clone + "/scripts", h.home + "/go/bin", h.sysroot + "/usr/local/go/bin", h.sysroot + "/usr/local/bin", h.workRoot, h.bin, h.down, h.state, tmp, h.sysroot + "/run/user/" + strconv.Itoa(os.Getuid())} {
 		require.NoError(t, h.root.MkdirAll(h.rel(dir), 0o750))
 	}
 

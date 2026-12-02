@@ -51,14 +51,14 @@ func TestStore_TheStepViewOfTheClientAndTheEngineReadsTheBuiltinsOfTheModuleList
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
-	assert.Contains(t, client.store().builtins, "extra_step", "the view of the client")
+	assert.Contains(t, client.store().registry.Names(), "extra_step", "the view of the client")
 
 	other := newHarness(t)
 	other.opts.Modules = []step.Module{StepModule(), secondModule()}
 
-	assert.Contains(t, idleEngine(t, other).store().builtins, "extra_step", "the view of the engine")
+	assert.Contains(t, idleEngine(t, other).store().registry.Names(), "extra_step", "the view of the engine")
 
 	bare := newHarness(t)
 
-	assert.NotContains(t, idleEngine(t, bare).store().builtins, "extra_step", "a name that the list lacks is no builtin of the view")
+	assert.NotContains(t, idleEngine(t, bare).store().registry.Names(), "extra_step", "a name that the list lacks is no builtin of the view")
 }

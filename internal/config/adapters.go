@@ -78,12 +78,17 @@ type Entry struct {
 	Idle bool
 	// StartsWithOwnerCredentials is true for a host provider whose own start tool can forward the agent of the owner or copy the cloud credentials of the owner to the machine. Such a provider refuses credentials = "none".
 	StartsWithOwnerCredentials bool
+	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
+	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
+	Admission bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
 	NoParents bool
+	// NoReader is true for a tracker that cannot read comments or parents. A workflow that calls item_read on a project with such a tracker is refused.
+	NoReader bool
 }
 
 // Adapters is the registry of every adapter of a build: the names that the config accepts, by kind, with the entry of each name.
@@ -110,10 +115,20 @@ func (a Adapters) TrackerHasNoParents(tracker model.TrackerName) bool {
 
 // TrackersWithParents returns the sorted names of the registered trackers whose items have a parent link.
 func (a Adapters) TrackersWithParents() []string {
+	return a.trackersWhere(func(entry *Entry) bool { return !entry.NoParents })
+}
+
+// TrackersWithReaders returns the sorted names of the registered trackers that can read comments and parents.
+func (a Adapters) TrackersWithReaders() []string {
+	return a.trackersWhere(func(entry *Entry) bool { return !entry.NoReader })
+}
+
+// trackersWhere returns the sorted names of the registered trackers whose entry the test accepts. A nil entry is skipped.
+func (a Adapters) trackersWhere(accept func(*Entry) bool) []string {
 	var names []string
 
 	for name, entry := range a.Trackers {
-		if entry != nil && !entry.NoParents {
+		if entry != nil && accept(entry) {
 			names = append(names, string(name))
 		}
 	}

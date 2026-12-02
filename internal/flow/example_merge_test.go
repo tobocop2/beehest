@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -112,12 +113,6 @@ func (*shipWorld) BranchRef(context.Context, string) (string, bool, error) {
 	return shipTipOne, true, nil
 }
 
-func (w *shipWorld) SetBase(_ context.Context, pr int, base string) error {
-	w.write(fmt.Sprintf("SetBase %d %s", pr, base))
-
-	return nil
-}
-
 // SetDraft marks the pull request a draft or ready, as the forge does.
 func (w *shipWorld) SetDraft(_ context.Context, pr int, draft bool) error {
 	w.write(fmt.Sprintf("SetDraft %d %t", pr, draft))
@@ -176,7 +171,7 @@ func mergerOver(world *shipWorld) func(context.Context, string, MergeSettings) (
 		return merge.Run(ctx, world, merge.Request{
 			Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
 			OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
-			Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget,
+			Hold: settings.Hold, ForbidText: rules,
 		}), nil
 	}
 }
@@ -190,6 +185,16 @@ type landWorld struct {
 	// moveAt is the read of the base tip after which another commit lands on main, as a merge by another session does. Zero moves nothing, and a negative number moves it at every read.
 	moveAt int
 	reads  int
+	// adapter, when set, answers the review threads: the real GitHub adapter over a scripted gh.
+	adapter *github.Forge
+}
+
+func (w *landWorld) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
+	if w.adapter != nil {
+		return w.adapter.UnresolvedThreads(ctx, pr)
+	}
+
+	return w.shipWorld.UnresolvedThreads(ctx, pr)
 }
 
 func (w *landWorld) BranchRef(ctx context.Context, branch string) (string, bool, error) {
@@ -300,7 +305,7 @@ func (m *forgeMerger) Merge(ctx context.Context, _, item, head string, settings 
 	got := merge.Run(ctx, m.worlds[item], merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
-		Hold: settings.Hold, ForbidText: rules, Retarget: settings.Retarget, GatedTree: settings.GatedTree, Intent: settings.Intent,
+		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true,
 	})
 
@@ -374,7 +379,7 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		"own work lands, because its member carries the approval of its review": {
 			over: map[string]any{"author": map[string]any{"login": shipOwner}},
 		},
-		"a pull request with a child is refused, because merge never retargets": {
+		"a pull request with a child is refused": {
 			setup: func(w *landWorld) {
 				branch := "1"
 				w.children = []model.PullRequest{{Number: shipChild}}
@@ -565,4 +570,87 @@ func TestExampleMerge_AnAttributionLineHoldsTheItemWithEveryLineOfTheRefusalAndT
 	assert.Contains(t, notes[0], fmt.Sprintf("REFUSE: forbidden text on #%d. Offending lines:", testPull), "the comment holds the cause line of the refusal")
 	assert.Contains(t, notes[0], "line 3 matches pattern 4 of forbid_text", "the comment holds the line that names the hit")
 	assert.NotContains(t, notes[0], "Generated with", "the comment never quotes the forbidden text")
+}
+
+// threadGH is a scripted gh. It answers the review thread query with threads whose first comment holds the marker in the text fields
+// that the query asks for, as GitHub does: a field the query leaves out is not in the answer.
+type threadGH struct {
+	marker string
+	path   string
+	login  string
+}
+
+func (g threadGH) Run(_ context.Context, args []string) model.CommandResult {
+	query := ""
+
+	for _, arg := range args {
+		if text, found := strings.CutPrefix(arg, "query="); found {
+			query = text
+		}
+	}
+
+	comment := func(url string) map[string]any {
+		node := map[string]any{"author": map[string]any{"login": g.login}, "url": url}
+		for _, field := range []string{"body", "bodyText"} {
+			if strings.Contains(query, field) {
+				node[field] = g.marker
+			}
+		}
+
+		return node
+	}
+
+	thread := func(resolved bool, url string) map[string]any {
+		return map[string]any{
+			"isResolved": resolved,
+			"path":       g.path,
+			"line":       4,
+			"comments":   map[string]any{"nodes": []any{comment(url)}},
+		}
+	}
+
+	answer := map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+		"reviewThreads": map[string]any{"totalCount": 2, "nodes": []any{
+			thread(false, "https://github.com/o/n/pull/7#discussion_r1"), thread(true, "https://github.com/o/n/pull/7#discussion_r2"),
+		}},
+	}}}}
+
+	text, err := json.Marshal(answer)
+	if err != nil {
+		return model.CommandResult{ExitCode: 1, Stderr: err.Error()}
+	}
+
+	return model.CommandResult{Stdout: string(text)}
+}
+
+func TestExampleMerge_TheOwnerCommentForAnOpenThreadHoldsNoMarkerPathOrLogin(t *testing.T) {
+	t.Parallel()
+
+	const (
+		marker = "MARKER-TEXT-OF-A-THREAD-COMMENT"
+		path   = "internal/secret/PATHMARK.go"
+		login  = "LOGINMARK-reviewer"
+		link   = "https://github.com/o/n/pull/7#discussion_r1"
+	)
+
+	rig, forge := landingRound(t, nil)
+
+	adapter, err := github.New("o/n", threadGH{marker: marker, path: path, login: login})
+	require.NoError(t, err)
+
+	forge.worlds["1"].adapter = adapter
+
+	_, err = rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{testProject + "|1|hold"}, heldOf(rig.writer), "item 1 is held for its open thread")
+
+	notes := notesWithKey(rig.writer, "rejected")
+	require.Len(t, notes, 1, "the held item gets one comment")
+	assert.Contains(t, notes[0], "unresolved review threads")
+	assert.Contains(t, notes[0], "line 4 "+link, "the comment names the thread by its line and link")
+	assert.NotContains(t, notes[0], marker, "the comment holds no text of a thread comment")
+	assert.NotContains(t, notes[0], path, "the comment holds no thread path")
+	assert.NotContains(t, notes[0], login, "the comment holds no login of the thread author")
+	assert.Equal(t, 1, strings.Count(notes[0], "discussion_r"), "the resolved thread is not named")
 }

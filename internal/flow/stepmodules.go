@@ -28,6 +28,7 @@ const (
 const (
 	kindPreflight    = "preflight"
 	kindPRComment    = "pr_comment"
+	kindPRReview     = "pr_review"
 	kindPROpen       = "pr_open"
 	kindItemComment  = "item_comment"
 	kindItemCreate   = "item_create"
@@ -84,7 +85,8 @@ const coreVersion = 22
 // Version 14 adds the skills output of the render step and the skills field of the phase input, and removes the skills list from the recorded sandbox: the prompt declares the skills.
 // Version 15 adds the start mark step of an editing call, and the commit step after its read step, in a project with a repository.
 // Version 16 removes the event that carried the cost of a failed run to the queuing run: the cost is read from the record of the failed phase.
-const agentVersion = 16
+// Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
+const agentVersion = 17
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.
@@ -123,7 +125,10 @@ const trackerVersion = 6
 // No builtin records that step, so a move to this build compares the forge module for every run (requireSameStartModules).
 // Version 14 adds the error field of the pr_comment step: a post that failed under failure = "return" is recorded with its cause and number 0.
 // Version 15 adds the foreign field to each row of pr_list and pr_history, and withholds the title of a foreign row and a closing comment that another account wrote.
-const forgeVersion = 15
+// Version 16 adds the pr_review step: a review at the head that the workflow read, with the number of the pull request and an error field.
+// Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
+// Version 18 retires the kind board_card, which version 17 recorded: the forge's own project workflows move the cards.
+const forgeVersion = 18
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -142,7 +147,9 @@ const gateVersion = 8
 // Version 5 adds the field value to each row: the value that the last run of a done row returned.
 // Version 6 retires the kind queue, which version 5 recorded. The function queue of the library reads with the steps item_list, pr_list, run_read and pr_state.
 // Version 7 retires the kind scope, which version 6 recorded. The library scope.star fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
-const roundVersion = 7
+// Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
+// Version 9 records the slot of the pass that next_pass queues in its own step, next_pass:<name>#<n>.number, before the step that writes the row.
+const roundVersion = 9
 
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.
@@ -199,7 +206,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, boardCardKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 
@@ -227,7 +234,7 @@ func hostModule() stepModule {
 // roundModule is the round row of moduleTable.
 func roundModule() stepModule {
 	return stepModule{
-		name: moduleRound, version: roundVersion, kinds: []string{runReadKind}, engine: []string{kindHold}, retired: []string{"queue", "scope", "scope-check"},
+		name: moduleRound, version: roundVersion, kinds: []string{nextPassKind, roundPassKind, runReadKind}, engine: []string{kindHold, passStepKind}, retired: []string{"queue", "scope", "scope-check"},
 	}
 }
 

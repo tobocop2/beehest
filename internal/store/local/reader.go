@@ -51,6 +51,11 @@ func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 	return parent.String, nil
 }
 
+// Author returns AssociationOwner: the local store holds only the text of the owner.
+func (*Store) Author(context.Context, string) (model.Association, error) {
+	return model.AssociationOwner, nil
+}
+
 // exists refuses an id that the project does not have.
 func (s *Store) exists(ctx context.Context, id string) error {
 	var one int

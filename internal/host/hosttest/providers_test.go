@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -18,9 +17,6 @@ import (
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 )
-
-// hostImportRoot is the import path of the folder that holds the host packages.
-const hostImportRoot = "github.com/tobocop2/beehest/internal/host/"
 
 // suiteRuns lists the test functions in the test files of one package directory that call hosttest.TestHost.
 func suiteRuns(t *testing.T, dir string) []string {
@@ -44,52 +40,6 @@ func suiteRuns(t *testing.T, dir string) []string {
 	}
 
 	return runs
-}
-
-// importerSuiteRuns lists the test functions that call hosttest.TestHost in the test files of other host folders that import the provider package in dir.
-// A provider that needs another provider to run its jobs (SkyPilot over Slurm) runs the suite there.
-func importerSuiteRuns(t *testing.T, dir string) []string {
-	t.Helper()
-
-	files, err := filepath.Glob(filepath.Join("..", "*", "*_test.go"))
-	require.NoError(t, err)
-
-	path := strconv.Quote(hostImportRoot + filepath.Base(dir))
-
-	var runs []string
-
-	for _, file := range files {
-		if filepath.Dir(file) == dir {
-			continue
-		}
-
-		tree, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
-		require.NoError(t, err)
-
-		if !importsPath(tree, path) {
-			continue
-		}
-
-		for _, decl := range tree.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if ok && strings.HasPrefix(fn.Name.Name, "Test") && callsSuite(fn) {
-				runs = append(runs, fn.Name.Name)
-			}
-		}
-	}
-
-	return runs
-}
-
-// importsPath reports whether the file imports the quoted path.
-func importsPath(tree *ast.File, quoted string) bool {
-	for _, spec := range tree.Imports {
-		if spec.Path.Value == quoted {
-			return true
-		}
-	}
-
-	return false
 }
 
 // callsSuite reports whether the body of fn calls hosttest.TestHost.
@@ -128,8 +78,8 @@ func TestEveryHostProviderRunsTheConformanceSuite(t *testing.T) {
 			_, err := os.Stat(dir)
 			require.NoError(t, err, "a provider package sits next to hosttest, named like the provider")
 
-			runs := append(suiteRuns(t, dir), importerSuiteRuns(t, dir)...)
-			assert.NotEmpty(t, runs, "the package of provider %q has no test that calls hosttest.TestHost, here or in a folder that imports it", provider)
+			runs := suiteRuns(t, dir)
+			assert.NotEmpty(t, runs, "the package of provider %q has no test that calls hosttest.TestHost", provider)
 		})
 	}
 }
@@ -142,11 +92,4 @@ func TestSuiteRuns_FindsOnlyATestThatCallsTheSuite(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "x_test.go"), []byte(src), 0o600))
 
 	assert.Equal(t, []string{"TestA"}, suiteRuns(t, dir))
-}
-
-func TestImporterSuiteRuns_FindsTheSuiteOfAFolderThatImportsTheProvider(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []string{"TestHost_ConformsToHost"}, importerSuiteRuns(t, filepath.Join("..", "skypilot")))
-	assert.Empty(t, importerSuiteRuns(t, filepath.Join("..", "nowhere")))
 }

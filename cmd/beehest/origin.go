@@ -6,13 +6,18 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/store"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 )
 
 // errNoIssueReads is the refusal of a build that cannot read who wrote the issue of an item, so the engine never reads an issue as the owner's by default.
 var errNoIssueReads = errors.New("this build cannot read who wrote an issue")
+
+// errNoAuthorReads is the refusal of a build that cannot open the tracker of a project to read who created an item.
+var errNoAuthorReads = errors.New("this build cannot read who created an item of the tracker")
 
 // Association reads who wrote an issue or a pull request, when the forge can. A forge that cannot is an error, so the engine never reads an item as the owner's by default.
 func (o opened) Association(ctx context.Context, number int) (model.Association, error) {
@@ -24,15 +29,24 @@ func (o opened) Association(ctx context.Context, number int) (model.Association,
 	return reads.Association(ctx, number)
 }
 
-// IssueAuthor reads who wrote the issue of the item when the tracker of the project keeps its items as issues on GitHub. It reads through the GitHub
-// access of the tracker, so a project with no forge key reads it too. An item of another tracker has none.
+// IssueAuthor reads who wrote the item. An item of the GitHub tracker reads through the GitHub access of the tracker, so a project with no forge key reads it too.
+// An item of any other tracker asks that tracker. An item of a round has no tracker issue, so it has none.
 func (p pulls) IssueAuthor(ctx context.Context, project, item string) (model.Authored, error) {
 	found, err := p.projectOf(project)
 	if err != nil {
 		return model.Authored{}, err
 	}
 
-	number, err := issueNumber(found.Tracker, item)
+	if found.Tracker == storegithub.Tracker {
+		return p.githubAuthor(ctx, found, item)
+	}
+
+	return p.trackerAuthor(ctx, found, item)
+}
+
+// githubAuthor reads who wrote the issue of the item through the GitHub access of the tracker. An item that is not an issue has none.
+func (p pulls) githubAuthor(ctx context.Context, project config.Project, item string) (model.Authored, error) {
+	number, err := issueNumber(project.Tracker, item)
 	if err != nil || number == 0 {
 		return model.Authored{}, err
 	}
@@ -41,12 +55,52 @@ func (p pulls) IssueAuthor(ctx context.Context, project, item string) (model.Aut
 		return model.Authored{}, errNoIssueReads
 	}
 
-	reads, err := p.issues(found.Project)
+	reads, err := p.issues(project.Project)
 	if err != nil {
 		return model.Authored{}, err
 	}
 
 	return authored(ctx, opened{reads}, number)
+}
+
+// trackerAuthor asks the tracker of the project who created the item. A tracker that cannot name an author is an error, so no item is read as the owner's by default.
+func (p pulls) trackerAuthor(ctx context.Context, project config.Project, item string) (model.Authored, error) {
+	if model.ItemKind(item) == model.KindRound {
+		return model.Authored{}, nil
+	}
+
+	association, err := p.authorOf(ctx, project, item)
+	if err != nil {
+		return model.Authored{}, err
+	}
+
+	return model.Authored{Association: association, Named: true}, nil
+}
+
+// authorOf opens the tracker of the project, asks it who created the item, and closes it.
+func (p pulls) authorOf(ctx context.Context, project config.Project, item string) (model.Association, error) {
+	if p.tracker == nil {
+		return "", errNoAuthorReads
+	}
+
+	built, err := p.tracker(ctx, project.Project)
+	if err != nil {
+		return "", err
+	}
+
+	association, err := askAuthor(ctx, built, project, item)
+
+	return association, closeAfter(err, built)
+}
+
+// askAuthor asks the tracker who created the item. A tracker with no such read is an error.
+func askAuthor(ctx context.Context, built store.Tracker, project config.Project, item string) (model.Association, error) {
+	reads, ok := built.(store.AuthorReader)
+	if !ok {
+		return "", fmt.Errorf("project %s: the tracker %q cannot read who created an item", project.Name, project.Tracker)
+	}
+
+	return reads.Author(ctx, item)
 }
 
 // issueNumber returns the number of the GitHub issue of the item, or 0 when the tracker keeps no GitHub issues or the item is not one.

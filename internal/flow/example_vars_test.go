@@ -24,7 +24,6 @@ func goodMethodVars() map[string]any {
 	vars["traps"] = []any{"the cache hides a stale build"}
 	vars["token_rules"] = []any{"never print a token"}
 	vars["changelog"] = "docs/CHANGELOG.md"
-	vars["board"] = boardVars("acme")
 
 	return vars
 }
@@ -44,6 +43,14 @@ func TestExampleVars_AGoodSetOfMethodSettingsPassesTheCheck(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "tobocop2", "the settings of the round come back")
+}
+
+func TestExampleVars_AKeyBoardInTheVarsIsNoSettingAndPassesTheCheck(t *testing.T) {
+	t.Parallel()
+
+	_, err := settingsOf(t, varsWith("board", map[string]any{"number": json.Number("3"), "started": "In Progress", "merged": "Done"}))
+
+	require.NoError(t, err, "the example reads no board key: the forge's project workflows move the cards")
 }
 
 func TestExampleVars_AProjectThatSetsNoMethodSettingPassesTheCheck(t *testing.T) {
@@ -124,44 +131,6 @@ func TestExampleVars_ADictSettingThatIsNotADictOfNonBlankTextIsRefusedAndNamesTh
 	}
 }
 
-func TestExampleVars_ABoardThatIsNotANumberedCardColumnPairIsRefusedAndNamesTheKey(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		board any
-		key   string
-	}{
-		"a text instead of a dict": {"3", "board"},
-		"a number of 0":            {map[string]any{"number": json.Number("0"), "started": "In Progress", "merged": "Done"}, "board.number"},
-		"a number as text":         {map[string]any{"number": "3", "started": "In Progress", "merged": "Done"}, "board.number"},
-		"a blank started column":   {map[string]any{"number": json.Number("3"), "started": " ", "merged": "Done"}, "board.started"},
-		"a merged column of a int": {map[string]any{"number": json.Number("3"), "started": "In Progress", "merged": json.Number("1")}, "board.merged"},
-		"an owner of a number":     {map[string]any{"number": json.Number("3"), "started": "In Progress", "merged": "Done", "owner": json.Number("1")}, "board.owner"},
-		"a key that is no setting": {map[string]any{"number": json.Number("3"), "started": "In Progress", "merged": "Done", "column": "x"}, "board.column"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			got := refusalOf(t, varsWith("board", tc.board))
-
-			assert.Contains(t, got, "REFUSE: vars."+tc.key+" ")
-		})
-	}
-}
-
-func TestExampleVars_ABoardWithAMissingColumnIsRefusedAndNamesTheKey(t *testing.T) {
-	t.Parallel()
-
-	for _, key := range []string{"number", "started", "merged"} {
-		board := boardVars("")
-		delete(board, key)
-
-		got := refusalOf(t, varsWith("board", board))
-
-		assert.Contains(t, got, "vars.board has no "+key)
-	}
-}
-
 func TestExampleVars_AProjectWithABadChangelogStopsTheItemRunBeforeAnyAgentStarts(t *testing.T) {
 	t.Parallel()
 
@@ -172,7 +141,6 @@ func TestExampleVars_AProjectWithABadChangelogStopsTheItemRunBeforeAnyAgentStart
 
 	require.ErrorContains(t, err, "REFUSE: vars.changelog ")
 	assert.Empty(t, rig.h.agents.requests, "the refusal comes before the plan agent")
-	assert.Empty(t, boardRuns(rig.h.commands.ran()))
 }
 
 func TestExampleVars_AProjectWithABadChangelogStopsTheRoundBeforeItStartsAChild(t *testing.T) {

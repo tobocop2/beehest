@@ -16,29 +16,35 @@ import (
 const listLimit = 100
 
 // StateOpen is the state of an open pull request. StateUnknown is the state of a pull request with no state field.
+// StateEmpty is the state of a round branch that holds no commit the trunk lacks: no pull request exists and the number is 0.
 const (
 	StateOpen    = "OPEN"
 	StateMerged  = "MERGED"
 	StateUnknown = "UNKNOWN"
+	StateEmpty   = "EMPTY"
 )
 
 // ErrFullList is the refusal of a list of merged pull requests that reached listLimit, so some can be missing from it.
 var ErrFullList = errors.New("the list of merged pull requests is full")
 
-// Forge is the forge of the integration: the reads of the pull requests, the opening of a draft pull request and the write of a body.
+// Forge is the forge of the integration: the reads of the pull requests and of the round branch, the opening of a draft pull request and the write of a body.
 type Forge interface {
 	PRView(ctx context.Context, pr int, fields ...string) (model.PullRequest, error)
 	PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error)
 	CreatePR(ctx context.Context, req model.NewPull) (int, error)
+	BranchRef(ctx context.Context, branch string) (sha string, found bool, err error)
+	CommitsAhead(ctx context.Context, base, head string) (int, error)
 	SetBody(ctx context.Context, pr int, body string) error
 }
 
 // Request names the round branch (Base), the trunk (Into) and the label of a pull request that the call opens. PR is the number of the integration pull request, or 0 to find it.
+// OpenOnly makes the search with PR 0 take an open pull request only, so a merged one of an earlier round on the same branch is not taken.
 type Request struct {
-	Base  string
-	Into  string
-	Label string
-	PR    int
+	Base     string
+	Into     string
+	Label    string
+	PR       int
+	OpenOnly bool
 }
 
 // Result is the integration pull request: its number and its state.
@@ -59,16 +65,35 @@ func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
 		return Result{PR: pull.Number, State: state}, nil
 	}
 
+	if pull.Number == 0 {
+		return openNew(ctx, forge, req)
+	}
+
 	merged, err := mergedInto(ctx, forge, req.Base)
 	if err != nil {
 		return Result{}, err
 	}
 
-	if pull.Number == 0 {
-		return open(ctx, forge, req, merged)
+	return Result{PR: pull.Number, State: StateOpen}, writeBody(ctx, forge, req, pull, merged)
+}
+
+// openNew opens the integration pull request when no pull request exists. A round branch with no commit that the trunk lacks opens none and gives the state StateEmpty.
+func openNew(ctx context.Context, forge Forge, req Request) (Result, error) {
+	empty, err := emptyBranch(ctx, forge, req)
+	if err != nil {
+		return Result{}, err
 	}
 
-	return Result{PR: pull.Number, State: StateOpen}, writeBody(ctx, forge, req, pull, merged)
+	if empty {
+		return Result{State: StateEmpty}, nil
+	}
+
+	merged, err := mergedInto(ctx, forge, req.Base)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return open(ctx, forge, req, merged)
 }
 
 // mergedInto lists the pull requests that merged into the round branch. A full list can hold only a part of them,
@@ -111,12 +136,17 @@ func find(ctx context.Context, forge Forge, req Request) (model.PullRequest, err
 		return model.PullRequest{}, err
 	}
 
-	return firstOpenOrMerged(found), nil
+	return firstOpenOrMerged(found, req.OpenOnly), nil
 }
 
-// firstOpenOrMerged returns the first open pull request of the list, else the first merged one, else a pull request with a zero Number.
-func firstOpenOrMerged(found []model.PullRequest) model.PullRequest {
-	for _, want := range []string{StateOpen, StateMerged} {
+// firstOpenOrMerged returns the first open pull request of the list, else the first merged one unless openOnly, else a pull request with a zero Number.
+func firstOpenOrMerged(found []model.PullRequest, openOnly bool) model.PullRequest {
+	wanted := []string{StateOpen, StateMerged}
+	if openOnly {
+		wanted = wanted[:1]
+	}
+
+	for _, want := range wanted {
 		for _, pull := range found {
 			if stateOf(pull) == want {
 				return pull

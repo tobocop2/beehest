@@ -9,6 +9,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	igate "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -19,7 +20,7 @@ func TestProjectGate_RunJudgesTheRecordedPlanAndNotTheGateOfTheConfigNow(t *test
 	calls := &gateCalls{}
 	gate := projectGate{
 		projects: localProject(),
-		programs: programs{trees: treeAt("/tree"), local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
+		programs: program.Programs{Trees: treeAt("/tree"), Local: gateRunner(calls, model.CommandResult{Stdout: "abc123\n"}, model.CommandResult{Stdout: "ok"})},
 	}
 	recorded := igate.Plan{
 		Steps:     []model.GateSpec{{Name: "fmt", Command: "recorded-fmt"}, {Name: "lint", Command: "recorded-lint"}},

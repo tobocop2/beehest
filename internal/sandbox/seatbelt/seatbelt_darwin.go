@@ -104,26 +104,59 @@ func (e Enforcer) try(ctx context.Context, argv ...string) (code int, out string
 // Run starts the command under sandbox-exec in its own process group and waits for it. sandbox-exec becomes the command, so the exit code is the one of
 // the command. A program that is not found gives 127 and runs no code.
 func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (int, error) {
-	if len(cmd.Argv) == 0 {
-		return 0, errors.New("the sandbox plan has no command")
-	}
+	child, err := e.Start(ctx, plan, proxyPort, cmd)
 
-	program, err := find(cmd.Argv[0], cmd.Env)
-	if err != nil {
-		fmt.Fprintf(sandbox.OrDiscard(cmd.Stderr), "beehest sandbox: %v. The command did not start.\n", err)
+	var missing missingProgram
+	if errors.As(err, &missing) {
+		fmt.Fprintf(sandbox.OrDiscard(cmd.Stderr), "beehest sandbox: %v. The command did not start.\n", missing.err)
 
 		return notFound, nil
 	}
 
-	if err := refuseShim(program, plan); err != nil {
+	if err != nil {
 		return 0, err
 	}
 
-	child := proc.GroupCommand(ctx, e.program, arguments(plan, proxyPort, program, cmd.Argv[1:]), cmd.Dir)
+	return codeOf(child.Wait())
+}
+
+// missingProgram is the error of Start for a program that the PATH of the command does not hold.
+type missingProgram struct{ err error }
+
+// Error returns the text of the lookup error.
+func (m missingProgram) Error() string { return m.err.Error() }
+
+// Start starts the command under sandbox-exec in its own process group and returns it without waiting. sandbox-exec becomes the command, so Wait gives the
+// exit code of the command. A program that is not found is a missingProgram error.
+func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if len(cmd.Argv) == 0 {
+		return nil, errors.New("the sandbox plan has no command")
+	}
+
+	program, err := find(cmd.Argv[0], cmd.Env)
+	if err != nil {
+		return nil, missingProgram{err}
+	}
+
+	if err := refuseShim(program, plan); err != nil {
+		return nil, err
+	}
+
+	child := e.process(ctx, arguments(plan, proxyPort, program, cmd.Argv[1:]), cmd)
+	if err := child.Start(); err != nil {
+		return nil, fmt.Errorf("start sandbox-exec: %w", err)
+	}
+
+	return child, nil
+}
+
+// process makes the sandbox-exec process with args, in its own process group, with the environment, the working folder and the streams of cmd.
+func (e Enforcer) process(ctx context.Context, args []string, cmd sandbox.Command) *exec.Cmd {
+	child := proc.GroupCommand(ctx, e.program, args, cmd.Dir)
 	child.Env = append([]string{}, cmd.Env...)
 	child.Stdin, child.Stdout, child.Stderr = cmd.Stdin, sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
 
-	return codeOf(child.Run())
+	return child
 }
 
 // shimFolder is the folder of the Apple shims, and shimExample is one of them. Every shim in the folder is the same file, so a program is a shim when it is

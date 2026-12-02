@@ -21,7 +21,7 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
 # here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_BAR_SECONDS (80 percent of the 18m limit) in quiet seconds, the time of the shard divided by the load of the run; "test-times"
+# take more than FLOW_MARGIN_PERCENT over the planned time of a shard in quiet seconds, the time of the shard divided by the load of the run; "test-times"
 # then writes FLOW_TIMES again from the reports of the last run.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
@@ -36,7 +36,7 @@ FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
 FLOW_SLOW_SECONDS := 30
-FLOW_BAR_SECONDS := 864
+FLOW_MARGIN_PERCENT := 12
 FLOW_SHARD_COUNT := 12
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
@@ -84,7 +84,7 @@ REMEDY := bin/remedy
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
 .PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
-	governance-generate governance-validate governance-verify clean check check-darwin
+	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
@@ -178,7 +178,7 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml coverage.out coverage-flow-*.out test-*.log
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
-	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_BAR_SECONDS) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_MARGIN_PERCENT) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
@@ -205,10 +205,11 @@ coverage:  ## Enforce the coverage gate on coverage.out and the flow profiles (r
 	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]
 	go-test-coverage --config=.go-test-coverage.yml --profile=$(FLOW_PROFILES)
 
-smoke: build remedy  ## Run the built binary: --version prints and exits 0, and the upload-pack helper of the push answers
+smoke: build remedy  ## Run the built binary: --version prints and exits 0, the upload-pack helper of the push answers, and the sandbox smoke gives the right verdict on generated transcripts
 	$(BIN) --version | grep -q '^beehest '
 	$(BIN) --beehest-upload-pack nope / / 2>&1 | grep -q '^beehest upload-pack: '
 	$(REMEDY) --help | grep -q '^usage: remedy '
+	sh scripts/smoke-sandbox-shapes.sh
 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
@@ -246,6 +247,9 @@ governance-validate: ai-rulez-version
 
 governance-verify: governance-validate  ## Validate the config and render it without writing files
 	ai-rulez generate --dry-run --no-self-mcp --quiet
+
+chat-commands:  ## Rewrite the Claude Code and OpenCode command files from the list in internal/chatcommands
+	go test ./cmd/beehest -run 'TestChatCommands_' -count=1 -args -update
 
 clean:
 	go clean -cache -testcache

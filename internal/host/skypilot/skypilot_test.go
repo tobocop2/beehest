@@ -2,7 +2,6 @@ package skypilot
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -10,9 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host"
-	"github.com/tobocop2/beehest/internal/host/jobwait"
+	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 const upCluster = `[{"name": "lane-host", "status": "UP"}]`
@@ -26,7 +26,7 @@ func TestHost_IsAHost(t *testing.T) {
 func TestUp_PassesTheIdleMinutesTheRunLimitAndThePlacementToSkyLaunch(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, _ := newHost(t, hostConfig(placement()))
+	h, sky, _ := newHost(t, hostConfig(placement()))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
@@ -42,27 +42,12 @@ func TestUp_ARunLimitWithAPartOfASecondGivesTheNextWholeSecond(t *testing.T) {
 
 	cfg := hostConfig(nil)
 	cfg.MaxRun = 1900 * time.Millisecond
-	h, _, sky, _ := newHost(t, cfg)
+	h, sky, _ := newHost(t, cfg)
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
 	require.Len(t, sky.Calls, 1)
 	assert.Contains(t, sky.Calls[0], "gcp.managed_instance_group.run_duration=2")
-}
-
-func TestSlot_ARunLimitWithAPartOfASecondGivesTheSlotJobTheNextWholeSecond(t *testing.T) {
-	t.Parallel()
-
-	cfg := hostConfig(nil)
-	cfg.MaxRun = 1900 * time.Millisecond
-	_, queue, sky, _ := newHost(t, cfg)
-	sky.Plan("", "exec")
-
-	require.NoError(t, queue.slot.Hold(context.Background(), jobwait.Job{ID: "77", Nonce: "n"}))
-	assert.Equal(t, [][]string{{
-		"exec", "lane-host", "-d",
-		"cd ~ && timeout 2 sh -c 'until test -e .beehest-banked-lane-host-77-n; do sleep 5; done'",
-	}}, sky.Calls)
 }
 
 func TestUp_LeavesOutThePlacementThatTheProjectDoesNotSet(t *testing.T) {
@@ -80,7 +65,7 @@ func TestUp_LeavesOutThePlacementThatTheProjectDoesNotSet(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			h, _, sky, _ := newHost(t, hostConfig(tt.placed))
+			h, sky, _ := newHost(t, hostConfig(tt.placed))
 			sky.Plan("", "launch")
 
 			require.NoError(t, h.Up(context.Background()))
@@ -95,7 +80,7 @@ func TestUp_LeavesOutThePlacementThatTheProjectDoesNotSet(t *testing.T) {
 func TestUp_ReportsTheFailureOfSkyLaunch(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, _ := newHost(t, hostConfig(nil))
+	h, sky, _ := newHost(t, hostConfig(nil))
 	sky.PlanFail("boom", "launch")
 
 	require.ErrorIs(t, h.Up(context.Background()), link.ErrCommand)
@@ -129,7 +114,7 @@ func TestNew_RefusesWhatTheSkyCommandLineCannotTakeSafely(t *testing.T) {
 				tt.mutate(&cfg)
 			}
 
-			_, err := New(tt.cluster, cfg, nil, nil, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} })
+			_, err := New(tt.cluster, cfg, nil, nil)
 			require.ErrorIs(t, err, ErrConfig)
 		})
 	}
@@ -151,7 +136,7 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			h, _, sky, _ := newHost(t, hostConfig(nil))
+			h, sky, _ := newHost(t, hostConfig(nil))
 			sky.Plan(answer, "status")
 
 			_, err := h.Status(context.Background())
@@ -167,7 +152,7 @@ func TestStatus_NamesTheStateOfAClusterThatIsNotUp(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			t.Parallel()
 
-			h, _, sky, ssh := newHost(t, hostConfig(nil))
+			h, sky, ssh := newHost(t, hostConfig(nil))
 			sky.Plan(`[{"name": "lane-host", "status": "`+state+`"}]`, "status")
 
 			_, err := h.Status(context.Background())
@@ -183,52 +168,83 @@ func TestStatus_AnEmptyListOrAnotherClusterMeansAbsent(t *testing.T) {
 	t.Parallel()
 
 	for _, answer := range []string{"[]", `[{"name": "other", "status": "UP"}]`} {
-		h, queue, sky, _ := newHost(t, hostConfig(nil))
-		queue.err = errors.New("the queue must not be read")
-
+		h, sky, ssh := newHost(t, hostConfig(nil))
 		sky.Plan(answer, "status")
 
 		got, err := h.Status(context.Background())
 		require.NoError(t, err)
 		assert.Equal(t, model.HostAbsent, got.State)
+		assert.Empty(t, ssh.Calls, "no command runs on a cluster that is not listed")
 	}
 }
 
-func TestStatus_AcceptsThePrefixedStatusAndReportsTheReadingsOfTheQueue(t *testing.T) {
+func TestStatus_AcceptsThePrefixedStatusAndReadsTheDiskAndTheDrainOfTheHeadNode(t *testing.T) {
 	t.Parallel()
 
-	h, queue, sky, _ := newHost(t, hostConfig(nil))
-	queue.status = model.HostStatus{State: model.HostUp, Disk: model.DiskReading{FreeBytes: 7, Readable: true}}
+	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan(`[{"name": "lane-host", "status": "ClusterStatus.UP"}]`, "status")
+	ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+	ssh.Plan(hosttest.DF, "df")
 
 	got, err := h.Status(context.Background())
 
 	require.NoError(t, err)
-	assert.Equal(t, queue.status, got)
+	assert.Equal(t, model.HostStatus{State: model.HostUp, Disk: model.DiskReading{FreeBytes: 94371840 * 1024, Readable: true}}, got)
 }
 
-func TestStatus_ReportsTheFailureOfSkyStatusAndOfTheQueue(t *testing.T) {
+func TestStatus_AMarkerOnTheHeadNodeReadsAsDraining(t *testing.T) {
 	t.Parallel()
 
-	h, queue, sky, _ := newHost(t, hostConfig(nil))
+	h, sky, ssh := newHost(t, hostConfig(nil))
+	sky.Plan(upCluster, "status")
+	ssh.Plan("", "test", "-e", ".beehest/draining")
+	ssh.Plan(hosttest.DF, "df")
+
+	got, err := h.Status(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, model.HostDraining, got.State)
+}
+
+func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testing.T) {
+	t.Parallel()
+
+	failing, sky, _ := newHost(t, hostConfig(nil))
 	sky.PlanFail("boom", "status")
 
-	_, err := h.Status(context.Background())
+	_, err := failing.Status(context.Background())
 	require.ErrorIs(t, err, link.ErrCommand)
 
-	errRead := errors.New("sinfo failed")
-	queue.err = errRead
+	for name, plan := range map[string]func(ssh *proctest.Scripted){
+		"the marker read drops": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") },
+		"the marker read fails": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") },
+		"the disk read fails": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.PlanFail("df: boom", "df")
+		},
+		"the disk answer is no table": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.Plan("no disk", "df")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	sky.Plan(upCluster, "status")
+			reading, sky, ssh := newHost(t, hostConfig(nil))
+			sky.Plan(upCluster, "status")
+			plan(ssh)
 
-	_, err = h.Status(context.Background())
-	require.ErrorIs(t, err, errRead)
+			_, err := reading.Status(context.Background())
+
+			require.Error(t, err)
+		})
+	}
 }
 
 func TestDown_RunsSkyDown(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, _ := newHost(t, hostConfig(nil))
+	h, sky, _ := newHost(t, hostConfig(nil))
 	sky.Plan("", "down")
 
 	require.NoError(t, h.Down(context.Background()))
@@ -239,7 +255,8 @@ func TestDown_RunsSkyDown(t *testing.T) {
 func newTeardown(t *testing.T) (*Host, *scripts) {
 	t.Helper()
 
-	h, _, sky, ssh := newHost(t, hostConfig(nil))
+	h, sky, ssh := newHost(t, hostConfig(nil))
+	ssh.Plan("/home/lane\n", "pwd", "-P")
 	ssh.Plan("/home/lane/repo/.git\x00", "find")
 	ssh.Plan("", "for-each-ref")
 	ssh.Plan("", "worktree", "list")
@@ -257,7 +274,7 @@ func TestTeardown_BanksOnTheHeadNodeThenDeletesTheCluster(t *testing.T) {
 
 	require.NoError(t, h.Teardown(t.Context()))
 	assert.True(t, run.ssh.Called("lane-host", "git", "-C", "/home/lane/repo", "worktree", "list", "--porcelain"), "git runs on the head node")
-	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json"}}, run.sky.Calls, "the delete is followed by a read of the status")
+	assert.Equal(t, [][]string{{"down", "-y", "lane-host"}, {"status", "-r", "-o", "json", "lane-host"}}, run.sky.Calls, "the delete is followed by a read of the status that names the cluster")
 }
 
 func TestTeardown_KeepsTheClusterWhileTheHeadNodeHoldsUnbankedWork(t *testing.T) {
@@ -270,85 +287,4 @@ func TestTeardown_KeepsTheClusterWhileTheHeadNodeHoldsUnbankedWork(t *testing.T)
 
 	require.ErrorIs(t, err, host.ErrUnbanked)
 	assert.Empty(t, run.sky.Calls, "sky down does not run")
-}
-
-func TestSlot_HoldStartsASkyJobThatWaitsForTheMarkerForAtMostMaxRun(t *testing.T) {
-	t.Parallel()
-
-	_, queue, sky, _ := newHost(t, hostConfig(nil))
-	sky.Plan("", "exec")
-
-	require.NoError(t, queue.slot.Hold(context.Background(), jobwait.Job{ID: "77", Nonce: "n"}))
-	assert.Equal(t, [][]string{{
-		"exec", "lane-host", "-d",
-		"cd ~ && timeout 43200 sh -c 'until test -e .beehest-banked-lane-host-77-n; do sleep 5; done'",
-	}}, sky.Calls)
-}
-
-func TestSlot_ReleaseWritesTheMarkerOnTheHeadNode(t *testing.T) {
-	t.Parallel()
-
-	_, queue, _, ssh := newHost(t, hostConfig(nil))
-	ssh.Plan("", "touch")
-
-	require.NoError(t, queue.slot.Release(context.Background(), jobwait.Job{ID: "77", Nonce: "n"}))
-	assert.True(t, ssh.Called("lane-host", "touch", ".beehest-banked-lane-host-77-n"))
-}
-
-func TestSlot_TheMarkerOfAJobWithAFolderHoldsNoFolder(t *testing.T) {
-	t.Parallel()
-
-	_, queue, _, ssh := newHost(t, hostConfig(nil))
-	ssh.Plan("", "touch")
-
-	require.NoError(t, queue.slot.Release(context.Background(), jobwait.Job{ID: "77", Nonce: "n", Folder: "/home/lane/beehest-gate-one-abc"}))
-	assert.True(t, ssh.Called("lane-host", "touch", ".beehest-banked-lane-host-77-n"), "the folder is not in a file name")
-}
-
-func TestSlot_ReportsTheFailureOfSkyExec(t *testing.T) {
-	t.Parallel()
-
-	_, queue, sky, _ := newHost(t, hostConfig(nil))
-	sky.PlanFail("boom", "exec")
-
-	require.ErrorIs(t, queue.slot.Hold(context.Background(), jobwait.Job{ID: "1"}), link.ErrCommand)
-}
-
-func TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost(t *testing.T) {
-	t.Parallel()
-
-	reads := map[string]func(*Host) error{
-		"Submit": func(h *Host) error {
-			_, err := h.Submit(context.Background(), model.JobSpec{Name: "gate-p"})
-
-			return err
-		},
-		"Wait": func(h *Host) error {
-			_, err := h.Wait(context.Background(), "1")
-
-			return err
-		},
-		"WorkRoot": func(h *Host) error {
-			_, err := h.WorkRoot(context.Background())
-
-			return err
-		},
-		"Log": func(h *Host) error {
-			_, err := h.Log(context.Background(), "1")
-
-			return err
-		},
-	}
-
-	for name, read := range reads {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			errRead := errors.New("the queue could not be read")
-			h, queue, _, _ := newHost(t, hostConfig(nil))
-			queue.readErr = errRead
-
-			require.ErrorIs(t, read(h), errRead)
-		})
-	}
 }

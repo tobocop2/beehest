@@ -47,7 +47,7 @@ func openLedger(t *testing.T, dir string) *Ledger {
 	return got
 }
 
-func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheThreeTables(t *testing.T) {
+func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheFourTables(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -56,7 +56,7 @@ func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheThreeTables(t *testing.T)
 	info, err := os.Stat(filepath.Join(dir, "ledger.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	assert.Equal(t, []string{"round_items", "rounds", "spend"}, tableNames(t, got.DB()))
+	assert.Equal(t, []string{"passes", "round_items", "rounds", "spend"}, tableNames(t, got.DB()))
 }
 
 func TestOpen_SetsModeZeroSixHundredOnALedgerThatExistsWithAWiderMode(t *testing.T) {
@@ -201,4 +201,25 @@ func TestOpen_RefusesAStateFolderThatDoesNotExist(t *testing.T) {
 
 	_, err := Open(t.Context(), filepath.Join(t.TempDir(), "missing"))
 	require.ErrorContains(t, err, "cannot create ledger.db")
+}
+
+func TestOpen_ALedgerOfAnEarlierBuildWithNoPassesTableGainsItAndKeepsItsRows(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	first := openLedger(t, dir)
+	_, err := first.DB().ExecContext(t.Context(), insertSpend, "c1", 0.25)
+	require.NoError(t, err)
+	_, err = first.DB().ExecContext(t.Context(), `DROP TABLE passes`)
+	require.NoError(t, err, "the file of a build that knew no passes")
+	require.NoError(t, first.Close())
+
+	second := openLedger(t, dir)
+	assert.Equal(t, []string{"passes", "round_items", "rounds", "spend"}, tableNames(t, second.DB()))
+
+	var count int
+
+	require.NoError(t, second.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM spend`).Scan(&count))
+	assert.Equal(t, 1, count, "the spend of the earlier build stays")
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 // errNoSuchRun is returned when the store holds no run of the given id.
@@ -55,6 +56,11 @@ type StepLine struct {
 	WaitsOn  []string `json:"waits_on,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	ExitCode *int     `json:"exit_code,omitempty"`
+	// Fields are the extra fields that the module of the slot class of a command call reads from its output, in the order that the module declares them.
+	// It is empty for a call in no class, and for a class that has no line.
+	Fields step.Fields `json:"fields,omitempty"`
+	// read holds the class and the output of a command call in a slot class, until the registry reads the fields of the line.
+	read *classRead
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -82,6 +88,12 @@ type StepLine struct {
 	ScopeOff bool `json:"scope_off,omitempty"`
 	// OutputUnreadable is set when a recorded output of the step did not decode into the type the engine wrote. The other fields are then incomplete.
 	OutputUnreadable bool `json:"output_unreadable,omitempty"`
+}
+
+// classRead is the slot class of a command call and its recorded output.
+type classRead struct {
+	class  string
+	record step.CommandRecord
 }
 
 // RunSteps is the per-run view: the run, its state, the error of the run and its steps in order.
@@ -281,7 +293,7 @@ func runLines(ctx storeView, id string, records []dbos.StepInfo, state RunState,
 		err = fmt.Errorf("read the cost of the failed agent runs of %s: %w", id, err)
 	}
 
-	return withFailedRuns(stepLines(ctx.builtins, records, state, open, now), runs), err
+	return withFailedRuns(stepLines(ctx.registry, records, state, open, now), runs), err
 }
 
 // withFailedRuns adds the cost of each failed run to the line of its call. A call that the run has not reached again since a resume gets a line of its own.
@@ -310,12 +322,14 @@ func errorText(err error) string {
 
 // stepLines groups the records of a run into lines. The records of one builtin call end with its own record, so the records before it belong to it.
 // A group that has no ending record is the step that the run is in, or the one that failed.
-func stepLines(builtins []string, records []dbos.StepInfo, state RunState, open bool, now time.Time) []StepLine {
-	calls, pending := callGroups(builtins, records)
+func stepLines(registry step.Registry, records []dbos.StepInfo, state RunState, open bool, now time.Time) []StepLine {
+	calls, pending := callGroups(registry.Names(), records)
 	lines := make([]StepLine, 0, len(calls))
 
 	for _, group := range calls {
-		lines = append(lines, callLine(group, group[len(group)-1].StepName))
+		line := callLine(group, group[len(group)-1].StepName)
+		line.readFields(registry)
+		lines = append(lines, line)
 	}
 
 	return append(lines, unfinishedLine(records, pending, state, open, now)...)
@@ -368,6 +382,28 @@ func callLine(group []dbos.StepInfo, name string) StepLine {
 	}
 
 	return line
+}
+
+// readFields gives the line the fields that the module of its slot class reads from the output of its command call. A class with no line adds none.
+// An output that the line cannot read, or that does not match what the line declares, marks the line unreadable and adds none.
+func (l *StepLine) readFields(registry step.Registry) {
+	if l.read == nil {
+		return
+	}
+
+	line, ok := registry.Line(l.read.class)
+	if !ok {
+		return
+	}
+
+	fields, err := line.Decode(l.read.record)
+	if err != nil {
+		l.OutputUnreadable = true
+
+		return
+	}
+
+	l.Fields = fields
 }
 
 // absorb adds the error and the decoded fields of one record to the line; a child workflow record ends a provider limit wait.
@@ -457,6 +493,7 @@ func builtinOf(name string) string {
 // recorded is the form of a step that a builtin call records: its outputs, and the command that stopped the item.
 type recorded[T any] struct {
 	Outputs T        `json:"outputs"`
+	Class   string   `json:"class"`
 	Stopped *Stopped `json:"stopped"`
 }
 
@@ -524,6 +561,10 @@ func (l *StepLine) fromGate(result GateResult) {
 // fromCommand takes the exit code of a command, and the stop of the item when the command ended it.
 func (l *StepLine) fromCommand(result recorded[CommandOutput]) {
 	l.ExitCode = &result.Outputs.RC
+
+	if result.Class != "" {
+		l.read = &classRead{class: result.Class, record: step.CommandRecord{Stdout: result.Outputs.Stdout, Stderr: result.Outputs.Stderr, RC: result.Outputs.RC}}
+	}
 
 	if result.Stopped != nil {
 		l.Stop = stopOnRC

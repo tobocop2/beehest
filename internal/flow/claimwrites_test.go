@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
@@ -46,9 +47,13 @@ type stepWrite struct {
 	written func(h *harness, w *fakeWriter) []string
 }
 
+// reviewWriteCall is a pr_review call that the step write tests make.
+const reviewWriteCall = `pr_review(head = "` + reviewHead + `", event = "comment", text = "hello", key = "k", name = "r")`
+
 func stepWrites() []stepWrite {
 	return []stepWrite{
 		{"pr_comment", `pr_comment(text = "hello", key = "k", name = "c")`, func(h *harness, _ *fakeWriter) []string { return h.forge.notes }},
+		{"pr_review", reviewWriteCall, func(h *harness, _ *fakeWriter) []string { return h.forge.reviewed }},
 		{"pr_open", `pr_open(title = "t", base = "main", name = "o")`, func(h *harness, _ *fakeWriter) []string { return h.forge.opened }},
 		{"item_create", `item_create(title = "t", key = "k", name = "i")`, func(_ *harness, w *fakeWriter) []string { return w.created }},
 		{"item_status", `item_status(id = "n-1", status = "closed", name = "s")`, func(_ *harness, w *fakeWriter) []string { return w.statuses }},
@@ -57,7 +62,6 @@ func stepWrites() []stepWrite {
 		{"round_land", `round_land(pr = 7, head = "h", base_tip = "t", name = "rl")`, roundCalls},
 		{"round_cut", `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main", name = "rc")`, roundCalls},
 		{"integration_pull", `integration_pull(base = "round-i", into = "main", pr = 9, name = "ip")`, roundCalls},
-		{"board_card", `board_card(board = 3, status = "Done", pr = 7, name = "bc")`, roundCalls},
 		{"pr_take", `pr_take(pr = 7, me = "me", idle = "24", grace = "1", step = "apply", name = "pt")`, roundCalls},
 	}
 }
@@ -70,7 +74,7 @@ func roundCalls(h *harness, _ *fakeWriter) []string {
 	var calls []string
 
 	for _, request := range h.commands.requests {
-		if len(request.Run) > 0 && slices.Contains([]string{boardProgram, takeProgram, syncProgram, landProgram, cutProgram, integrationProgram}, request.Run[0]) {
+		if len(request.Run) > 0 && slices.Contains([]string{takeProgram, syncProgram, landProgram, cutProgram, integrationProgram}, request.Run[0]) {
 			calls = append(calls, strings.Join(request.Run, " "))
 		}
 	}
@@ -343,7 +347,7 @@ func TestClaimWrites_ARoundWriteAfterTheLeaseLapsedWithNoTickWritesNothing(t *te
 	t.Parallel()
 
 	for _, w := range stepWrites() {
-		if !strings.HasPrefix(w.name, "round_") && w.name != "integration_pull" && w.name != "board_card" && w.name != "pr_take" {
+		if !strings.HasPrefix(w.name, "round_") && w.name != "integration_pull" && w.name != "pr_take" {
 			continue
 		}
 
@@ -615,6 +619,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 
 			return err
 		}, forgeCount(&h.forge.notes)},
+		{"pr_review", func(ctx context.Context, w runWrites) error {
+			_, err := w.PRReview(ctx, testProject, testItem, 0, ReviewRequest{Head: reviewHead, Event: model.ReviewEventComment, Key: "k", Text: "x"})
+
+			return err
+		}, forgeCount(&h.forge.reviewed)},
 		{"pr_open", func(ctx context.Context, w runWrites) error {
 			_, err := w.Open(ctx, testProject, testItem, OpenRequest{Title: "t", Base: "main"})
 
