@@ -72,8 +72,7 @@ func (h *Host) jobs(ctx context.Context) ([]queueRecord, error) {
 	return records, nil
 }
 
-// named returns the number of the job that the queue holds under name, or an empty text when it holds none. A job that was canceled does not count:
-// it is the job of an earlier try, and its retry starts a new one.
+// named returns the number of the job that the queue holds under name, or an empty text when it holds none.
 func (h *Host) named(ctx context.Context, name string) (string, error) {
 	records, err := h.jobs(ctx)
 	if err != nil {
@@ -81,23 +80,29 @@ func (h *Host) named(ctx context.Context, name string) (string, error) {
 	}
 
 	for _, record := range records {
-		if *record.Name != name {
-			continue
-		}
-
-		state, err := queueState(*record.Status)
+		live, err := liveNamed(record, name)
 		if err != nil {
 			return "", err
 		}
 
-		if state == model.JobCanceled {
-			continue
+		if live {
+			return strconv.FormatInt(*record.JobID, 10), nil
 		}
-
-		return strconv.FormatInt(*record.JobID, 10), nil
 	}
 
 	return "", nil
+}
+
+// liveNamed reports whether the record is a job of the name that was not canceled. A canceled job is the job of an earlier try, and its retry starts a new one.
+// A status that cannot be read is an error: the job may be the one that is wanted.
+func liveNamed(record queueRecord, name string) (bool, error) {
+	if *record.Name != name {
+		return false, nil
+	}
+
+	state, err := queueState(*record.Status)
+
+	return state != model.JobCanceled, err
 }
 
 // jobState reads the state of the job with the number, and the path of its log. A number that the queue does not list reads as died.

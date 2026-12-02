@@ -165,6 +165,7 @@ func TestSubmit_StartsNothingOnAClusterThatCannotTakeAJob(t *testing.T) {
 		"sky status fails":         {func(sky, _ *proctest.Scripted) { sky.PlanFail("boom", "status") }, link.ErrCommand},
 		"sky status is no list":    {func(sky, _ *proctest.Scripted) { sky.Plan("null", "status") }, errClusterList},
 		"the host drains":          {func(_, ssh *proctest.Scripted) { ssh.Plan("", "test", "-e") }, errDraining},
+		"the marker read fails":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") }, link.ErrCommand},
 		"the marker read drops":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") }, link.ErrDropped},
 	} {
 		t.Run(name, func(t *testing.T) {
