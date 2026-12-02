@@ -1,6 +1,6 @@
 ---
 name: beehest
-description: Use when the user asks to queue a task, start or resume a run, check run status, answer a question that a run waits on, or cancel a run with beehest. Every action is an beehest command.
+description: Use when the user asks to queue a task, start or resume a run, check run status, answer a question that a run waits on, or cancel a run with beehest. Every action is a beehest command.
 ---
 
 # beehest
