@@ -29,6 +29,8 @@ To check the plugin files, run `claude plugin validate /path/to/beehest/plugins/
 
 ## The five actions
 
+The five command files are generated from the list in `internal/chatcommands`, together with the OpenCode files. After an edit to the list, run `make chat-commands`. The test `TestChatCommands_FilesMatchTheList` fails when a file differs from the list.
+
 | Action | Slash command | beehest command |
 | --- | --- | --- |
 | Queue an item | `/beehest:queue <project> <id> <title>` | `beehest item add <project> <id> --title '<title>' --body-file <file>` |

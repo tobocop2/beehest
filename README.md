@@ -221,10 +221,16 @@ beehest is under construction, and the workflow API changes without notice.
 - **Next:** pi, Codex and Hermes as agents, and `beehest serve`, a resident engine that runs the review poll.
 - **Windows** comes last.
 
+| Agent | Runs steps | Chat commands |
+| --- | --- | --- |
+| Claude Code | yes | yes: [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md) |
+| OpenCode | yes | yes: [`docs/opencode-commands.md`](docs/opencode-commands.md) |
+
 ## Learn more
 
 - [`docs/architecture.md`](docs/architecture.md): the packages, the durable loop, and the reasons for DBOS and Starlark.
 - [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md): `/beehest:run`, `/beehest:status` and the other slash commands for Claude Code.
+- [`docs/opencode-commands.md`](docs/opencode-commands.md): `/beehest-run`, `/beehest-status` and the other slash commands for OpenCode.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): build, test and the gate.
 
 ## License

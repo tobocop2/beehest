@@ -326,6 +326,7 @@ linters:
             - "**/internal/ifacetest/**"
             - "**/internal/ghcontract/**"
             - "**/internal/schema/**"
+            - "**/internal/chatcommands/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -341,6 +342,7 @@ linters:
             - github.com/tobocop2/beehest/internal/ifacetest
             - github.com/tobocop2/beehest/internal/ghcontract
             - github.com/tobocop2/beehest/internal/schema
+            - github.com/tobocop2/beehest/internal/chatcommands
         layer-1:
           list-mode: lax
           files:
@@ -370,6 +372,7 @@ linters:
             - github.com/tobocop2/beehest/internal/exectest
             - github.com/tobocop2/beehest/internal/ifacetest
             - github.com/tobocop2/beehest/internal/ghcontract
+            - github.com/tobocop2/beehest/internal/chatcommands
             - github.com/tobocop2/beehest/internal/credential
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
@@ -527,6 +530,7 @@ linters:
             - "!**/internal/ifacetest/**"
             - "!**/internal/ghcontract/**"
             - "!**/internal/schema/**"
+            - "!**/internal/chatcommands/**"
             - "!**/internal/realtools/**"
             - "!**/internal/store/**"
             - "!**/internal/forge/**"
