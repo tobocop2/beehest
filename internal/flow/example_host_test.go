@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -136,11 +135,7 @@ func TestExampleHost_ARoundStartsTheHostOnceBeforeAnyItem(t *testing.T) {
 	_, err := rig.run(t)
 
 	require.NoError(t, err)
-
-	// Each pass of the chain is a run that calls host_up once, and a host that is up starts nothing. A child calls none.
-	passes := passRunsOf(t, rig.h.client(t, testVersion), rig.roundBaseOf(t))
-	require.NotEmpty(t, passes)
-	assert.Equal(t, slices.Repeat([]string{testProject}, len(passes)), rig.hosts.ups, "one host_up for each pass of the round, and none for a child")
+	assert.Equal(t, []string{testProject}, rig.hosts.ups, "one host_up for the round, and none for a child")
 }
 
 func TestExampleHost_ARoundStopsTheHostOnceAfterItsWorkIsBanked(t *testing.T) {
