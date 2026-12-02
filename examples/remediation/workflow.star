@@ -58,12 +58,9 @@ MUTATION_MAX_DIGITS = 9
 # The review loop reads the violations of the latest run of the implementer: a hit sends the run back to a fix round.
 FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "env-override", "config-read", "protected-path", "zsh-expansion", "laptop-copy"]
 
-# The agent works in the worktree of the item and must not write in the checkout of the owner. The setting vars.round.source_checkout names that checkout.
+# The agent works in the worktree of the item and must not write in the checkout of the owner. The required setting vars.round.source_checkout names that checkout.
 # The kind protected-path refuses a write there, and a git command there that is not a read. A command that reads the checkout passes.
 def protected(round_settings):
-    if round_settings["source_checkout"] == "":
-        return []
-
     return [round_settings["source_checkout"]]
 
 def lane_scope(round_settings):
@@ -86,7 +83,7 @@ ROUND_KEYS = {
     "items": ("list", "the item ids of the round, in place of the label"),
     "next_base": ("string", "the branch of the next round, or an empty text for a round that does not cut"),
     "owner_email": ("string", "the email of the owner"),
-    "source_checkout": ("string", "the checkout of the owner"),
+    "source_checkout": ("string", "the absolute path of the checkout of the owner, which the agents cannot write in"),
     "integration_pr": ("int", "the number of the integration pull request, or 0 to let the round find it"),
     "merge": ("bool", "true to land approved items, false to land none"),
     "hand_off": ("bool", "true when the owner merges the approved pull requests: the round marks them ready and waits, and lands none itself"),
@@ -108,13 +105,12 @@ ROUND_KEYS = {
 }
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
-ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
+ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds", "source_checkout"]
 ROUND_DEFAULTS = {
     "label": "",
     "items": [],
     "next_base": "",
     "owner_email": "",
-    "source_checkout": "",
     "integration_pr": 0,
     "merge": False,
     "hand_off": False,
@@ -294,7 +290,7 @@ def settings(project):
 
     got = {key: _round_value(block, key) for key in ROUND_KEYS}
 
-    for key in ["base", "owner"]:
+    for key in ["base", "owner", "source_checkout"]:
         if got[key].strip() == "":
             _round_refuse(key, "is blank. Write %s." % ROUND_KEYS[key][1])
 

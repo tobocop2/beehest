@@ -16,9 +16,9 @@ import (
 
 // These tests run the settings function of the example file: it reads the round settings from facts().vars and refuses a missing or wrong one.
 
-// roundSettings is the smallest valid round: the four required keys and a label.
+// roundSettings is the smallest valid round: the five required keys and a label.
 func roundSettings() map[string]any {
-	return map[string]any{"base": "integration/s1", "owner": "tobocop2", "lane_cap": json.Number("4"), "fix_rounds": json.Number("5"), "label": "beehest-round"}
+	return map[string]any{"base": "integration/s1", "owner": "tobocop2", "lane_cap": json.Number("4"), "fix_rounds": json.Number("5"), "source_checkout": "/own/checkout", "label": "beehest-round"}
 }
 
 // with returns the settings with the keys of change set. A nil value removes the key.
@@ -92,11 +92,24 @@ func TestRound_AMissingBaseIsRefusedByTheWorkflow(t *testing.T) {
 func TestRound_ASettingThatTheRoundNeedsIsRefusedWhenItIsMissing(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"base", "owner", "lane_cap", "fix_rounds"} {
+	for _, key := range []string{"base", "owner", "lane_cap", "fix_rounds", "source_checkout"} {
 		got := refusalOf(t, roundVars(with(roundSettings(), map[string]any{key: nil})))
 
 		assert.Contains(t, got, "vars.round."+key+" is missing", key)
 	}
+}
+
+func TestRound_AMissingSourceCheckoutIsRefusedByTheWorkflow(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "21")
+	rig.setRound("source_checkout", nil)
+
+	_, err := rig.run(t)
+
+	require.ErrorContains(t, err, "vars.round.source_checkout is missing. Add it: the absolute path of the checkout of the owner")
+	assert.Empty(t, rig.kids.started(), "the round starts no child")
+	assert.Empty(t, rig.h.agents.seen(), "the round runs no agent")
 }
 
 func TestRound_AProjectWithNoRoundSettingsIsRefused(t *testing.T) {
@@ -112,7 +125,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 
 	require.NoError(t, err)
 	for _, want := range []string{
-		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`,
+		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`, `"source_checkout": "/own/checkout"`,
 		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"wait_hours": 24`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
 	} {
 		assert.Contains(t, shown, want)
@@ -189,6 +202,8 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"an unknown key":          {map[string]any{"color": "red"}, "vars.round.color is not a round setting"},
 		"a blank base":            {map[string]any{"base": " "}, "vars.round.base is blank"},
 		"a blank owner":           {map[string]any{"owner": ""}, "vars.round.owner is blank"},
+		"a blank source_checkout": {map[string]any{"source_checkout": " "}, "vars.round.source_checkout is blank. Write the absolute path of the checkout of the owner"},
+		"a number checkout":       {map[string]any{"source_checkout": json.Number("3")}, "vars.round.source_checkout is"},
 	} {
 		assert.Contains(t, refusalOf(t, roundVars(with(roundSettings(), test.change))), test.want, name)
 	}
