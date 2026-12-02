@@ -7,10 +7,10 @@ import (
 
 // Counts holds the four numbers of the counts line of a whole mutation log.
 type Counts struct {
-	Applied  int `json:"applied"`
-	Killed   int `json:"killed"`
-	Lived    int `json:"lived"`
-	TimedOut int `json:"timed_out"`
+	Applied  int
+	Killed   int
+	Lived    int
+	TimedOut int
 }
 
 const (

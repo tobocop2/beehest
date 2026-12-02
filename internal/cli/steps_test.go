@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/flow"
-	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -376,7 +375,7 @@ func TestStatus_AMutationStepShowsItsFourNumbersBesideItsExitCode(t *testing.T) 
 
 	rig := newRig(t)
 	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{
-		{Name: "command:mutation#1", State: "done", Started: time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC), Seconds: secs(1), ExitCode: intPtr(0), Counts: &mutation.Counts{Applied: 8, Killed: 6, Lived: 0, TimedOut: 2}},
+		{Name: "command:mutation#1", State: "done", Started: time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC), Seconds: secs(1), ExitCode: intPtr(0), Fields: step.Fields{{Name: "applied", Value: step.Int(8)}, {Name: "killed", Value: step.Int(6)}, {Name: "lived", Value: step.Int(0)}, {Name: "timed_out", Value: step.Int(2)}}},
 	}}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")
@@ -387,7 +386,7 @@ func TestStatus_AMutationStepShowsItsFourNumbersBesideItsExitCode(t *testing.T) 
 	code, stdout, stderr = rig.execute(t.Context(), "status", "item-14-r1", "--json")
 
 	require.Equal(t, 0, code, stderr)
-	assert.Contains(t, stdout, `"applied":8,"killed":6,"lived":0,"timed_out":2`)
+	assert.Contains(t, stdout, `"fields":{"applied":8,"killed":6,"lived":0,"timed_out":2}`)
 }
 
 func TestStatus_AStepLinePrintsTheFieldsOfItsModuleInOrderAfterTheExitCode(t *testing.T) {
@@ -418,7 +417,7 @@ func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *test
 	start := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
 	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{{
 		Name: "agent:work#1", State: "done", Started: start, Ended: start, Seconds: secs(0),
-		ExitCode: intPtr(1), Counts: &mutation.Counts{}, Label: "l", Login: "x", Model: "m", Stop: "s", Verdict: "v", Head: "h", Rewrote: true,
+		ExitCode: intPtr(1), Label: "l", Login: "x", Model: "m", Stop: "s", Verdict: "v", Head: "h", Rewrote: true,
 		Passed: boolPtr(true), Gate: []flow.GateStep{{Name: "lint", Status: "pass"}}, WaitsOn: []string{"r2"}, OutputUnreadable: true, Error: "boom",
 	}}}
 

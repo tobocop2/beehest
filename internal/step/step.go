@@ -321,10 +321,6 @@ func checkSpec(spec FieldSpec, seen map[string]bool) error {
 // The names that the status line prints for the core fields of a step. A field of a Line may take none of them, and the status line takes its names from here.
 const (
 	NameExitCode         = "exit_code"
-	NameApplied          = "applied"
-	NameKilled           = "killed"
-	NameLived            = "lived"
-	NameTimedOut         = "timed_out"
 	NameLabel            = "label"
 	NameLogin            = "login"
 	NameModel            = "model"
@@ -341,7 +337,7 @@ const (
 
 // CoreNames lists the names that the status line prints for the core fields of a step.
 func CoreNames() []string {
-	return []string{NameExitCode, NameApplied, NameKilled, NameLived, NameTimedOut, NameLabel, NameLogin, NameModel, NameStop, NameVerdict, NameHead, NameRewrote, NameGate, NameSteps, NameWaitsOn, NameOutputUnreadable, NameError}
+	return []string{NameExitCode, NameLabel, NameLogin, NameModel, NameStop, NameVerdict, NameHead, NameRewrote, NameGate, NameSteps, NameWaitsOn, NameOutputUnreadable, NameError}
 }
 
 // coreField reports whether the status line already prints a field of this name.

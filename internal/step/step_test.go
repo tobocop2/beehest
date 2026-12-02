@@ -332,7 +332,7 @@ func TestNewRegistry_RefusesEveryNameOfTheCoreStepLine(t *testing.T) {
 		assert.Contains(t, err.Error(), "core step line", name)
 	}
 
-	assert.Contains(t, step.CoreNames(), "applied", "the counts that the engine still prints are core names")
+	assert.NotContains(t, step.CoreNames(), "applied", "the engine prints no count of its own: a module may name its field applied")
 }
 
 func TestNewRegistry_RefusesAFieldNameThatBreaksTheStatusLine(t *testing.T) {

@@ -301,7 +301,7 @@ func TestMutationLogs_TheStepLineShowsTheFourNumbersOfEachFixtureThatCarriesThem
 
 			log, code := fixtureLog(t, name)
 
-			assert.Equal(t, counts, commandLine(t, CommandOutput{Stdout: log, RC: code}).Counts)
+			assert.Equal(t, counts, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})))
 		})
 	}
 }
@@ -351,7 +351,7 @@ func TestLilbeeTarget_ANotApplicableAndANoCandidateRunPassAndShowNoNumbers(t *te
 
 		assert.Zero(t, code, name)
 		assert.Empty(t, mutationFixes(t, CommandOutput{Stdout: log, RC: code}), "%s: the target decided the result, and the step passes it", name)
-		assert.Nil(t, commandLine(t, CommandOutput{Stdout: log, RC: code}).Counts, name)
+		assert.Nil(t, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})), name)
 	}
 }
 
@@ -363,13 +363,13 @@ func TestLilbeeTarget_AMutantThatIsAppliedAndKilledPassesAndTheStepLineShowsLive
 		line := commandLine(t, CommandOutput{Stdout: log, RC: code})
 
 		assert.Empty(t, mutationFixes(t, CommandOutput{Stdout: log, RC: code}), name)
-		require.NotNil(t, line.Counts, name)
-		assert.Positive(t, line.Applied, name)
-		assert.Zero(t, line.Lived, name)
+		require.NotNil(t, numbersOf(t, line), name)
+		assert.Positive(t, numbersOf(t, line).Applied, name)
+		assert.Zero(t, numbersOf(t, line).Lived, name)
 
 		data, err := json.Marshal(line)
 		require.NoError(t, err)
-		assert.Contains(t, string(data), `"lived":0`, "%s: the status JSON shows lived=0 on the mutation step", name)
+		assert.Contains(t, string(data), `"lived":0`, "%s: the status JSON shows lived=0 in the fields of the mutation step", name)
 	}
 }
 
@@ -400,7 +400,7 @@ func TestLilbeeTarget_ALivedMutantGivesTheFixLaneOneFindingForEachMutantThatName
 	}
 
 	assert.Equal(t, len(findings), strings.Count(fixes[0], "a mutant lived"), "no other finding")
-	assert.Equal(t, len(findings), commandLine(t, CommandOutput{Stdout: log, RC: code}).Lived)
+	assert.Equal(t, len(findings), numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})).Lived)
 }
 
 func TestLilbeeTarget_AToolErrorAndAZeroAppliedRunFailTheStep(t *testing.T) {
@@ -414,6 +414,6 @@ func TestLilbeeTarget_AToolErrorAndAZeroAppliedRunFailTheStep(t *testing.T) {
 
 		require.Len(t, fixes, 1, name)
 		assert.Contains(t, fixes[0], "mutation-pr: error: ", "%s: the finding is the error line of the target", name)
-		assert.Nil(t, commandLine(t, CommandOutput{Stdout: log, RC: code}).Counts, name)
+		assert.Nil(t, numbersOf(t, commandLine(t, CommandOutput{Stdout: log, RC: code})), name)
 	}
 }

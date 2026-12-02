@@ -858,8 +858,7 @@ A line shows the step name, the start time, the duration and the outcome: done, 
 The line then shows the fields that decide the flow, when the step has them:
 
 - `exit_code`
-- `applied`, `killed`, `lived` and `timed_out`: the four numbers of the counts line of a whole mutation log. A command step shows them when its output is a whole log with a counts line, a zero too. A cut log, and a log with no counts line (not applicable, no candidate), show none. See "The mutation step of `examples/remediation/`" in workflow-files.md.
-- the fields of a slot class: a command call in a slot class whose module declares a line shows the fields that the module reads from the output of the call, after `exit_code`, in the order that the module declares them, as `name=value`. A text with a space is quoted. A zero count prints as `0`. See "The step contract" in packages.md.
+- the fields of a slot class: a command call in a slot class whose module declares a line shows the fields that the module reads from the output of the call, after `exit_code`, in the order that the module declares them, as `name=value`. A text with a space is quoted. A zero count prints as `0`. The module `mutation` declares the class `mutation` with the fields `applied`, `killed`, `lived` and `timed_out`: the four numbers of the counts line of a whole mutation log, in this order. A cut log, and a log with no counts line (not applicable, no candidate), show none. See "The mutation step of `examples/remediation/`" in workflow-files.md and "The step contract" in packages.md.
 - `label`: the free label of an agent step
 - `login`: the runner that an agent step runs on. It is the runner that the call names with `runner`, or the login that the pool picked when the call names none. The line shows it while the step runs and after the step fails.
 - `model`: the model that an agent step sets. The line shows it while the step runs and after the step fails. A step that sets no model shows none.
@@ -879,7 +878,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `applied`, `killed`, `lived`, `timed_out`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields of the slot class of the step, with the keys in the declared order and a zero count kept as `0`. It is left out for a step with no such fields.
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
 
 #### `beehest status --item <item>`: the lanes of one item
 

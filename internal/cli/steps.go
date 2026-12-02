@@ -105,14 +105,10 @@ func stepFields(step flow.StepLine) []string {
 	return appendProblems(fields, step)
 }
 
-// appendResult adds what a program gave back: its exit code, and the four numbers of a mutation log, a zero too. A step with no counts adds no numbers.
+// appendResult adds what a program gave back: its exit code, then the fields that the module of its slot class read from its output.
 func appendResult(fields []string, step flow.StepLine) []string {
 	if step.ExitCode != nil {
 		fields = append(fields, stepmod.NameExitCode+"="+strconv.Itoa(*step.ExitCode))
-	}
-
-	if step.Counts != nil {
-		fields = append(fields, stepmod.NameApplied+"="+strconv.Itoa(step.Applied), stepmod.NameKilled+"="+strconv.Itoa(step.Killed), stepmod.NameLived+"="+strconv.Itoa(step.Lived), stepmod.NameTimedOut+"="+strconv.Itoa(step.TimedOut))
 	}
 
 	return appendModuleFields(fields, step.Fields)
