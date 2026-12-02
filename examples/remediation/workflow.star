@@ -1281,6 +1281,12 @@ def idle_reason(q, round_settings):
 
     return " ".join(clauses)
 
+# A bound for the chain of passes of one run of the round item: a pass ends one run or starts one, so the bound is far above the work of any real round.
+MAX_PASSES = 500
+
+# The passes that the requeue timer adds to the bound, so that a round that waits for a long time on its children never uses the bound up. At a requeue of one minute they cover 69 days.
+MAX_TIMER_PASSES = 100000
+
 def round(item):
     """One pass of the round. `item` is the round itself, an id that no tracker row uses. The round runs as a chain of passes: each pass runs once, and a pass that has more to do ends with next_pass.
     round_pass reads the number of the pass and the state that the pass before it carried. The run of the round item is pass 0: it records the base reds, derives the gate list and asks for pass 1. A pass of a number above 0 is round_work.
@@ -1341,6 +1347,13 @@ def round_work(item, project, round_settings, p):
                 seen = max(seen, last["value"].get("host_losses", 0))
 
     requeue = round_settings["requeue_minutes"]
+
+    # The chain of passes has no end of its own, so each pass compares its number with the bound. A continue starts a new chain at pass 0.
+    if n > MAX_PASSES + (MAX_TIMER_PASSES if requeue > 0 else 0):
+        message = "The round ran %d passes, which is the most that one chain of passes runs. Run beehest round continue %s to start a new chain." % (n - 1, base)
+        print(message)
+
+        return {"state": "waiting", "base": base, "pr": 0, "reason": held, "message": message}
 
     if held == "":
         held = host_hold(seen, acked)

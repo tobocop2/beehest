@@ -388,14 +388,13 @@ func rewriteExample(t *testing.T, rig *roundRig, swaps ...swap) {
 	require.NoError(t, os.WriteFile(rig.file, []byte(text), 0o600)) //nolint:gosec // the copy of the example goes to a temporary folder of the test
 }
 
-// questionsOfBoundedRound runs the round over an empty queue with the bound of the example lowered, answers CONTINUE at each owner wait, and returns the number of waits it asked
-// before it returned. The round asks once at the end of each pass, so the count is the number of passes that the bound allowed.
-func questionsOfBoundedRound(t *testing.T, minutes string, swaps ...swap) int {
+// firstPassOfBoundedRound runs the round over an empty queue with the bound of the example lowered, and returns whether pass 1 read the queue and the text that the round ends with.
+// A pass whose number is above the bound reads nothing and ends the chain waiting with a message.
+func firstPassOfBoundedRound(t *testing.T, minutes string, swaps ...swap) (bool, string) {
 	t.Helper()
 
 	rig := newRoundRig(t, "")
 	rig.setRound(requeueKey, json.Number(minutes))
-	rig.answers = slices.Repeat([]string{"CONTINUE"}, 12)
 	rewriteExample(t, rig, swaps...)
 
 	engine := rig.engine(t)
@@ -403,9 +402,10 @@ func questionsOfBoundedRound(t *testing.T, minutes string, swaps ...swap) int {
 
 	out, err := rig.runOn(t, engine)
 	require.NoError(t, err)
-	require.Equal(t, "waiting", requeueStateOf(t, out), "the round returns at the end of the bound")
+	require.Equal(t, "waiting", requeueStateOf(t, out), "the round ends waiting")
+	require.Len(t, rig.questions, 1)
 
-	return len(rig.questions)
+	return strings.Contains(strings.Join(stepNames(t, engine), " "), "item_list:round-queue-1-items#"), rig.questions[0]
 }
 
 func TestRound_TheRequeueTimerAddsAFiniteNumberOfPassesToTheBound(t *testing.T) {
@@ -422,15 +422,22 @@ func TestRound_TheRequeueTimerAddsAFiniteNumberOfPassesToTheBound(t *testing.T) 
 	assert.Positive(t, most)
 	assert.LessOrEqual(t, most, 1_000_000, "the timer passes are a finite number that a round can reach")
 
-	got := questionsOfBoundedRound(t, "10", swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"}, swap{"MAX_TIMER_PASSES = " + string(found[1]) + "\n", "MAX_TIMER_PASSES = 3\n"})
-	assert.Equal(t, 5, got, "the bound is the passes of the example plus the timer passes: 2 and 3")
+	none := swap{"MAX_PASSES = 500\n", "MAX_PASSES = 0\n"}
+
+	read, _ := firstPassOfBoundedRound(t, "10", none, swap{"MAX_TIMER_PASSES = " + string(found[1]) + "\n", "MAX_TIMER_PASSES = 1\n"})
+	assert.True(t, read, "with a timer, the timer passes add to the bound, so pass 1 runs")
+
+	read, message := firstPassOfBoundedRound(t, "10", none, swap{"MAX_TIMER_PASSES = " + string(found[1]) + "\n", "MAX_TIMER_PASSES = 0\n"})
+	assert.False(t, read, "a pass above the bound reads no queue")
+	assert.Contains(t, message, "beehest round continue main")
 }
 
 func TestRound_ARequeueTimerOfZeroKeepsTheBoundOfThePassesOfTheExample(t *testing.T) {
 	t.Parallel()
 
-	got := questionsOfBoundedRound(t, "0", swap{"MAX_PASSES = 500\n", "MAX_PASSES = 2\n"})
-	assert.Equal(t, 2, got, "no timer, no timer passes: the bound is the 2 passes of the example")
+	read, message := firstPassOfBoundedRound(t, "0", swap{"MAX_PASSES = 500\n", "MAX_PASSES = 0\n"})
+	assert.False(t, read, "no timer, no timer passes: the bound is the passes of the example")
+	assert.Contains(t, message, "the most that one chain of passes runs")
 }
 
 // gatherDeadline returns the output of the recorded deadline step of the first gather wait of the round, or false when it is not recorded yet.
