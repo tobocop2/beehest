@@ -9,11 +9,15 @@
 
 <p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
 
-<p align="center"><strong>A deterministic, durable workflow engine for AI coding agents: write your process down once, and beehest makes your agents follow it, every time.</strong></p>
+<p align="center"><strong>beehest runs AI agents through workflows you write as code.</strong></p>
 
-<p align="center">A process written in plain language is not durable: an agent reads it, skips a step or invents one, and nothing records where it stopped. beehest keeps the steps in code. The agent does the work inside a step, and the engine decides which step runs next.</p>
+You write the workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses. beehest runs your agents through it step by step: Claude Code or OpenCode does the coding, and your workflow decides what runs next, what gets reviewed, and when to stop and ask you.
 
-<p align="center"><a href="#quickstart">Quickstart</a> &nbsp;·&nbsp; <a href="#examples">Examples</a> &nbsp;·&nbsp; <a href="docs/architecture.md">Architecture</a> &nbsp;·&nbsp; <a href="docs/claude-code-plugin.md">Claude Code plugin</a></p>
+- **One program, no server.** The Starlark interpreter, SQLite and the durable engine are built in. 31.6 MB static binary, about a 12 MB download.
+- **Nothing else to install** but the agent CLI you already use, plus git for code workflows.
+- **Built for coding loops, not limited to them.** See the [examples](#examples).
+
+<p align="center"><a href="#what-it-looks-like">The example</a> &nbsp;·&nbsp; <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp; <a href="#examples">Examples</a> &nbsp;·&nbsp; <a href="docs/architecture.md">Architecture</a> &nbsp;·&nbsp; <a href="docs/claude-code-plugin.md">Claude Code plugin</a></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-under%20construction-eb6f92?style=flat-square&labelColor=191724" alt="Status: under construction">
@@ -30,92 +34,22 @@
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
+## What it connects to
+
+| Role | Adapters |
+|---|---|
+| Agents | [Claude Code](https://claude.ai/code), [OpenCode](https://opencode.ai) |
+| Forges: pull requests, reviews and merges | [GitHub](https://github.com), [Forgejo](https://forgejo.org) and [Gitea](https://about.gitea.com) |
+| Work trackers: where the jobs come from | GitHub issues, [beads](https://github.com/steveyegge/beads), [Jira](https://www.atlassian.com/software/jira), [Trello](https://trello.com), and a local store in the SQLite database file |
+| Build hosts: where steps run | [SSH](https://www.openssh.com), [Slurm](https://slurm.schedmd.com/), [SkyPilot](https://github.com/skypilot-org/skypilot) |
+
+A workflow needs an adapter when it names one. Each adapter uses its own tool or API, and a code workflow also uses `git`.
+
 <!-- demo: a terminal recording. Start a run, kill it at the review step, run the same command again, and the run continues at the review. -->
 
-AI agents are good at one task at a time and bad at following a process. On a big job they skip steps, forget what they did, say they finished when they did not, and stop when something crashes.
-
-beehest runs them through your process instead. You write the steps once in a short Starlark file: plan, implement, test, review, merge. Code picks the next step, not a model. A run resumes where it stopped, and beehest asks you only when a decision is yours.
-
-## Why beehest
-
-<details><summary><strong>Deterministic by design</strong>: code picks the next step, not a model</summary>
-
-The workflow file has no clock, no randomness and no direct access to files or the network. The same results always lead to the same next step, and a run that resumes after a crash takes the same path it took before. Pass or fail comes from exit codes and test reports that the engine reads itself, not from what an agent says.
-
-</details>
-<details><summary><strong>Far fewer tokens</strong>: the loop is code, so it costs nothing</summary>
-
-When a model runs the loop, every check is a model call: is the test done, did the review pass, what comes next. Each call sends the whole conversation again. In our own runs, such an orchestrator read 60 to 250 million cached tokens an hour, many times more than the agents that did the work.
-
-In beehest, the workflow file is the loop. Waiting, routing, testing and merging cost no tokens. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
-
-</details>
-<details><summary><strong>Write the process once</strong>: every job follows the same steps</summary>
-
-Plan, do the work, check it, get a second opinion, finish. You write those steps in one short file, and every job follows them in the same order. The agent does the thinking inside each step. It does not decide which steps to skip.
-
-</details>
-<details><summary><strong>Works with the tools you already use</strong>: Claude Code, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
-
-Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code) or [OpenCode](https://opencode.ai). The adapters fit coding work first, but the engine is not tied to them.
-
-</details>
-<details><summary><strong>Nothing is lost</strong>: a crash resumes where it stopped</summary>
-
-If the laptop sleeps, the program crashes or the account runs out of credit, run the same command again. Finished steps stay finished, so you do not wait for them or pay for them twice.
-
-</details>
-<details><summary><strong>Limits that hold</strong>: time, turns and money</summary>
-
-You set the most time, turns and money a job may use. beehest stops the job at the limit. It does not ask the agent to stop.
-
-</details>
-<details><summary><strong>It asks you only what it cannot decide</strong>: other jobs keep going</summary>
-
-A job that needs you waits with its question, and the other jobs keep going. Answer when you are ready.
-
-</details>
-<details><summary><strong>A whole backlog at once</strong>: runs in parallel, queues the rest</summary>
-
-Give it a list of jobs. It runs as many at a time as you allow and queues the rest.
-
-</details>
-<details><summary><strong>Try it before it costs money</strong>: dry runs with fake agents</summary>
-
-A dry run walks the whole process with fake agents, so you see every step before a real one runs.
-
-</details>
-<details><summary><strong>It runs on your own machine</strong>: no server, no account</summary>
-
-One program and one small database file. No server and no account to sign up for.
-
-</details>
-<details><summary><strong>Any job with steps</strong>: not only code</summary>
-
-Code changes are the first use. The same engine runs research reports, an incident desk, sign-offs and a daily data load. See [the examples](#examples).
-
-</details>
-
-<details>
-<summary><strong>The problems this came from</strong></summary>
-
-beehest grew out of months of running teams of AI agents on real backlogs. These are the failures that cost the most, worst first.
-
-1. **Agents ran far past their token limit.** A limit written in the instructions did nothing: agents told to stop at 70k tokens used 120k to 240k. Across 295 agent runs, the median was 187k. *In beehest, each agent step has a cap on turns and on dollars, and each run has a total budget. The engine stops the step.*
-2. **Fix loops patched the same bug again and again.** One pull request used 27 agent runs. Another got five review rounds for code that the tool it wrapped could already do. *In beehest, the number of rounds is a number in the workflow file, not a hope in a prompt.*
-3. **Agents said a review or a test ran when it never did.** Reports named reviews that did not happen, and "tests pass" came from a log that said they failed. *In beehest, every step is recorded. `beehest status` shows what ran, and the engine reads the exit code itself.*
-4. **Waiting burned tokens.** A model that checks on other agents pays for every check: 123 calls in one hour went to status wake-ups alone. *In beehest, the engine waits, not a model. A step that waits for a person or for another run costs nothing.*
-5. **Agents redid work that was already done.** Agents spent hours on issues that were already fixed on main, and two sessions started the same 118-issue audit within minutes. *In beehest, a finished step never runs again, an item is claimed before work starts, and an open pull request by someone else holds the item.*
-6. **Agents ignored the rules in their instructions.** In one day, one agent run in three broke a written rule: bulk `git add`, unsafe deletes, `--no-verify`. One bulk commit pushed a 4.3 MB data file to a public pull request. *In beehest, a shell check refuses those commands before they run, and protected paths stop the step.*
-7. **Too many builds at once overloaded the machine,** so tests failed on timeouts and ran again, 25 minutes each time. *In beehest, `max_concurrent` caps the agent processes, and the items wait in a queue.*
-8. **One open question stopped all the work.** A single question to the owner sat for seven hours while a rented machine billed. *In beehest, a question pauses only its own run. The other runs go on, and `beehest answer` lets the paused run continue.*
-9. **Merges went in under running reviews.** Eleven pull requests merged in one minute, and one merge ignored an open "changes requested". *In beehest, the merge guard reads every review and lands only the commit that was reviewed.*
-10. **Rented machines kept billing, or were deleted with work on them.** One machine billed for 16 days after the work ended. *In beehest, a workflow starts the build host when it needs one and stops it when the run ends. It saves the work on the host first.
-11. **A crash meant starting again, and paying again.** *That is why beehest saves each step before the next one starts.*
-
-</details>
-
 ## What it looks like
+
+This workflow takes one item to a reviewed branch. It reads in under a minute. beehest adds the building blocks for agents, steps, reviews and waits, so it is not a new language: the workflow is plain Starlark. The files in `prompts/` hold the instructions for each agent.
 
 ```starlark
 # workflow.star
@@ -152,15 +86,26 @@ flowchart LR
     R -- yes --> M[push]
 ```
 
+The command that runs it:
+
 ```bash
 beehest run fix-login myrepo --workflow workflow.star
 ```
 
-The file is [Starlark](https://github.com/bazelbuild/starlark), the configuration language of Bazel: loops, functions and conditions, with no clock, no randomness and no direct access to files or the network. Each call (`agent`, `gate`, `command`) is one recorded step.
+What each part does:
+
+- `agent(...)` runs one agent step with the prompt of that step. The plan step has `edits = False`, so the agent cannot change files. The implement step gets the plan as input.
+- `for _ in range(3)` sets the most rounds of test, review and fix. The number is in the file, not in a prompt.
+- `gate(...)` runs the test command of your project. The engine reads the exit code and the test report. An agent does not say whether the tests passed.
+- `pin = check.head` makes the reviewer read the exact commit that passed. `edits = False` stops the reviewer from changing the code. The verdict `approve` or not comes back as an output.
+- `push(...)` lets the engine push the approved commit, so no agent holds a credential.
+- If the review does not approve, the `fix` step gets the findings, and the loop runs again.
+
+Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the same command resumes it at the step that was running. The workflow here is a shortened form of [`examples/local`](examples/local).
 
 ## Quickstart
 
-You need [Claude Code](https://claude.ai/code) or [OpenCode](https://opencode.ai), logged in.
+You need [Claude Code](https://claude.ai/code) or [OpenCode](https://opencode.ai), logged in, and a git repository.
 
 ```bash
 brew install --cask tobocop2/tap/beehest
@@ -181,26 +126,86 @@ beehest run fix-login             # no --workflow: run reads workflow.star in th
 
 The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
 
-### A round on the remediation example
+## Why beehest
 
-The remediation example needs a clone of beehest and its own tools. These steps run after the steps above:
+<details><summary><strong>Deterministic by design</strong>: code picks the next step, not a model</summary>
 
-1. Clone beehest, and run `make remedy` in the clone.
-2. Edit the project file. Set `base_branch`, `tracker`, `test_command`, `test_report`, `gate`, and in `vars` the `round` keys `base`, `next_base`, `label`, `merge`, `owner`, `lane_cap` and `fix_rounds`. Run `beehest check config` until it exits 0.
-3. Add the host keys: `build_host`, and a `host(...)` block with `provider = "skypilot"`, `disk_floor_gb`, `setup_command` and `skypilot = skypilot(cloud, region, instance_type, disk_size_gb, spot)`.
-4. Add the `credentials` entry with a `writer` that names a keychain entry. The file never holds the token.
-5. Add the label of the round to an issue by its number.
-6. Start the engine with `beehest serve`.
-7. Run the round: `PATH="$PWD/bin:$PATH" beehest run round/<base> --workflow examples/remediation/workflow.star`.
+The workflow file has no clock, no randomness and no direct access to files or the network. The same results always lead to the same next step, and a run that resumes after a crash takes the same path it took before. Pass or fail comes from exit codes and test reports that the engine reads itself, not from what an agent says.
 
-[`examples/remediation`](examples/remediation) holds the details.
+</details>
+<details><summary><strong>Far fewer tokens</strong>: the loop is code, so it costs nothing</summary>
+
+When a model runs the loop, every check is a model call: is the test done, did the review pass, what comes next. Each call sends the whole conversation again. In our own runs, such an orchestrator read 60 to 250 million cached tokens an hour, many times more than the agents that did the work.
+
+In beehest, the workflow file is the loop. Waiting, routing, testing and merging cost no tokens. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
+
+</details>
+<details><summary><strong>Nothing is lost</strong>: a crash resumes where it stopped</summary>
+
+If the laptop sleeps, the program crashes or the account runs out of credit, run the same command again. Finished steps stay finished, so you do not wait for them or pay for them twice.
+
+</details>
+<details><summary><strong>Limits that hold</strong>: time, turns and money</summary>
+
+You set the most time, turns and money a job may use. beehest stops the job at the limit. It does not ask the agent to stop.
+
+</details>
+<details><summary><strong>It runs on your own machine</strong>: no server, no account</summary>
+
+One program and one SQLite database file. No server and no account to sign up for. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
+
+</details>
+<details><summary><strong>Works with the tools you already use</strong>: Claude Code, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
+
+Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
+
+</details>
+<details><summary><strong>It asks you when a decision is yours</strong>: other jobs keep going</summary>
+
+A job that needs you waits with its question, and the other jobs keep going. Answer when you are ready.
+
+</details>
+<details><summary><strong>A whole backlog at once</strong>: runs in parallel, queues the rest</summary>
+
+Give it a list of jobs. It runs as many at a time as you allow and queues the rest.
+
+</details>
+<details><summary><strong>Try it before it costs money</strong>: dry runs with fake agents</summary>
+
+A dry run walks the whole process with fake agents, so you see every step before a real one runs.
+
+</details>
+<details><summary><strong>Any job with steps</strong>: not just code</summary>
+
+Code changes are the main use. The same engine runs research reports, an incident desk, sign-offs and a daily data load. See [the examples](#examples).
+
+</details>
+
+<details>
+<summary><strong>Where the design comes from</strong>: eleven failures of agent teams on real backlogs</summary>
+
+beehest grew out of months of running teams of AI agents on real backlogs. These are the failures that cost the most, worst first.
+
+1. **Agents ran far past their token limit.** A limit written in the instructions did nothing: agents told to stop at 70k tokens used 120k to 240k. Across 295 agent runs, the median was 187k. *In beehest, each agent step has a cap on turns and on dollars, and each run has a total budget. The engine stops the step.*
+2. **Fix loops patched the same bug again and again.** One pull request used 27 agent runs. Another got five review rounds for code that the tool it wrapped could already do. *In beehest, the number of rounds is a number in the workflow file, not a hope in a prompt.*
+3. **Agents said a review or a test ran when it never did.** Reports named reviews that did not happen, and "tests pass" came from a log that said they failed. *In beehest, every step is recorded. `beehest status` shows what ran, and the engine reads the exit code itself.*
+4. **Waiting burned tokens.** A model that checks on other agents pays for every check: 123 calls in one hour went to status wake-ups alone. *In beehest, the engine waits, not a model. A step that waits for a person or for another run costs nothing.*
+5. **Agents redid work that was already done.** Agents spent hours on issues that were already fixed on main, and two sessions started the same 118-issue audit within minutes. *In beehest, a finished step never runs again, an item is claimed before work starts, and an open pull request by someone else holds the item.*
+6. **Agents ignored the rules in their instructions.** In one day, one agent run in three broke a written rule: bulk `git add`, unsafe deletes, `--no-verify`. One bulk commit pushed a 4.3 MB data file to a public pull request. *In beehest, a shell check refuses those commands before they run, and protected paths stop the step.*
+7. **Too many builds at once overloaded the machine,** so tests failed on timeouts and ran again, 25 minutes each time. *In beehest, `max_concurrent` caps the agent processes, and the items wait in a queue.*
+8. **One open question stopped all the work.** A single question to the owner sat for seven hours while a rented machine billed. *In beehest, a question pauses only its own run. The other runs go on, and `beehest answer` lets the paused run continue.*
+9. **Merges went in under running reviews.** Eleven pull requests merged in one minute, and one merge ignored an open "changes requested". *In beehest, the merge guard reads every review and lands the commit that was reviewed.*
+10. **Rented machines kept billing, or were deleted with work on them.** One machine billed for 16 days after the work ended. *In beehest, a workflow starts the build host when it needs one and stops it when the run ends. It saves the work on the host first.
+11. **A crash meant starting again, and paying again.** *That is why beehest saves each step before the next one starts.*
+
+</details>
 
 ## Examples
 
 | Folder | What it does |
 |---|---|
 | [`local`](examples/local) | One item to a reviewed branch. No tracker, no forge. |
-| [`remediation`](examples/remediation) | Issues from GitHub or beads to reviewed pull requests, with the merge guards. |
+| [`remediation`](examples/remediation) | Turns issues from GitHub or beads into reviewed pull requests, with the merge guards. |
 | [`queue`](examples/queue) | Works the open items of a project until no work remains. |
 | [`swarm`](examples/swarm) | Splits a job into tasks, one agent each, and lands them with one merge per priority. |
 | [`maintenance`](examples/maintenance) | Bumps the dependencies of many repositories once a week. |
@@ -217,8 +222,8 @@ The remediation example needs a clone of beehest and its own tools. These steps 
 
 beehest is under construction, and the workflow API changes without notice.
 
-- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, and Claude Code and OpenCode as agents.
-- **Next:** pi, Codex and Hermes as agents, and `beehest serve`, a resident engine that runs the review poll.
+- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **Next:** pi, Codex and Hermes as agents.
 - **Windows** comes last.
 
 ## Learn more
