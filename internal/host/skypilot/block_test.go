@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
-	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -63,7 +62,7 @@ func TestDecodeBlock_ANilBlockAndAnEmptyBlockLeaveEveryChoiceToSkyPilot(t *testi
 func TestNew_ReadsTheBlockOnceAndPassesItsPlacementToSkyLaunch(t *testing.T) {
 	t.Parallel()
 
-	h, _, _, _ := newHost(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}))
+	h, _, _ := newHost(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}))
 
 	assert.Equal(t, block{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8"}, h.values)
 	assert.Equal(t, "gcp/us-central1", h.infra())
@@ -98,7 +97,7 @@ func TestNew_RefusesADiskSizeOutsideTenToSixtyFiveThousandFiveHundredThirtySixAn
 	}
 
 	for _, size := range []int{10, 65536} {
-		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} })
+		_, err := New("c", hostConfig(&placed{diskSizeGB: size}), nil, nil)
 
 		require.NoError(t, err, size)
 	}

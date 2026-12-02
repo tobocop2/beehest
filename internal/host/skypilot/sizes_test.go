@@ -14,7 +14,7 @@ const sizeTableText = "3:n2-standard-4,n2-standard-16"
 func launchedType(t *testing.T, placement *placed, queued int) string {
 	t.Helper()
 
-	h, _, sky, _ := newHost(t, hostConfig(placement))
+	h, sky, _ := newHost(t, hostConfig(placement))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.UpQueued(context.Background(), queued))
@@ -65,7 +65,7 @@ func TestUpQueued_NoSizeLeavesTheChoiceToSkyPilot(t *testing.T) {
 func TestUp_StartsTheFirstRowOfTheTable(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, _ := newHost(t, hostConfig(&placed{instanceSizes: sizeTableText}))
+	h, sky, _ := newHost(t, hostConfig(&placed{instanceSizes: sizeTableText}))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
@@ -84,7 +84,7 @@ func TestHasSizeTable_IsTrueOnlyForAnInstanceSizesTable(t *testing.T) {
 		"no_size_key":         {&placed{cloud: "gcp"}, false},
 		"no_block":            {nil, false},
 	} {
-		h, _, _, _ := newHost(t, hostConfig(tc.placement))
+		h, _, _ := newHost(t, hostConfig(tc.placement))
 
 		assert.Equal(t, tc.want, h.HasSizeTable(), name)
 	}

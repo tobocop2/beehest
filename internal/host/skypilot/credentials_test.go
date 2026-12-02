@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host/hosttest"
-	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
@@ -23,7 +22,7 @@ func declaredNone() model.HostConfig {
 func TestUp_AClusterRunsNoSshGAfterTheLaunchWhateverItsCredentialsValueIs(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, ssh := newHost(t, declaredNone())
+	h, sky, ssh := newHost(t, declaredNone())
 	sky.Plan("", "launch")
 	ssh.Plan("forwardagent yes\nforwardx11 no\n", "-G")
 
@@ -46,7 +45,7 @@ func TestUp_ASetupCommandOfAClusterRunsInTheLaunchAndNoSshGFollowsIt(t *testing.
 	ssh.Plan("forwardagent yes\nforwardx11 no\n", "-G")
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, ssh,
 		WithCheckout("beehest", "main", "https://example.test/o/n.git"))
 	require.NoError(t, err)
 
@@ -63,14 +62,14 @@ func TestUp_ASetupCommandOfAClusterRunsInTheLaunchAndNoSshGFollowsIt(t *testing.
 func TestUp_AClusterThatFailsToLaunchRunsNoSshCall(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, ssh := newHost(t, hostConfig(nil))
+	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.PlanFail("launch")
 
 	require.Error(t, h.Up(t.Context()))
 	assert.Empty(t, ssh.Calls, "the ssh config entry of the cluster exists only after the launch")
 }
 
-func TestUp_TheQueueLinkOfAClusterForcesNoCredentialOptionOnAnyCall(t *testing.T) {
+func TestUp_TheLinkOfAClusterForcesNoCredentialOptionOnAnyCall(t *testing.T) {
 	t.Parallel()
 
 	sky, ssh := &proctest.Scripted{}, &proctest.Scripted{}
@@ -78,17 +77,11 @@ func TestUp_TheQueueLinkOfAClusterForcesNoCredentialOptionOnAnyCall(t *testing.T
 	ssh.Plan(hosttest.CleanSSHConfig, "-G")
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	var queueLink *link.Link
-
-	h, err := New(clusterName, declaredNone(), sky, ssh, func(l *link.Link, _ model.HostConfig, _ Slot) Queue {
-		queueLink = l
-
-		return &fakeQueue{}
-	})
+	h, err := New(clusterName, declaredNone(), sky, ssh)
 	require.NoError(t, err)
 	require.NoError(t, h.Up(t.Context()))
 
-	queueLink.Exec(t.Context(), "true")
+	h.link.Exec(t.Context(), "true")
 
 	assert.Equal(t, [][]string{
 		{"-o", "BatchMode=yes", clusterName, model.ShellQuote("flock"), model.ShellQuote("--version")},

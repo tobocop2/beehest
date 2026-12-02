@@ -40,7 +40,7 @@ func newOptionHost(t *testing.T, cfg model.HostConfig, options ...Option) (*Host
 
 	sky, ssh := &proctest.Scripted{}, &proctest.Scripted{}
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} }, options...)
+	h, err := New(clusterName, cfg, sky, ssh, options...)
 	require.NoError(t, err)
 
 	return h, sky, ssh
@@ -122,7 +122,7 @@ func TestUp_ASetupCommandGoesToATaskFileThatClonesTheProjectAndRunsTheCommandAnd
 	ssh := &proctest.Scripted{}
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, ssh,
 		WithCheckout("beehest", "main", "https://example.test/o/n.git"))
 	require.NoError(t, err)
 	require.NoError(t, h.Up(context.Background()))
@@ -161,7 +161,7 @@ func launchWithSetup(t *testing.T, command string, project, branch, url string) 
 	ssh := &proctest.Scripted{}
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, ssh,
 		WithCheckout(project, branch, url))
 	require.NoError(t, err)
 	require.NoError(t, h.Up(context.Background()))
@@ -217,7 +217,7 @@ func TestUp_ASetupCommandWithAFailedLaunchStillDeletesTheTaskFile(t *testing.T) 
 	sky := &taskReader{Scripted: &proctest.Scripted{}}
 	sky.PlanFail("boom", "launch")
 
-	h, err := New(clusterName, cfg, sky, &proctest.Scripted{}, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, &proctest.Scripted{},
 		WithCheckout("beehest", "main", "https://example.test/o/n.git"))
 	require.NoError(t, err)
 	require.ErrorIs(t, h.Up(context.Background()), link.ErrCommand)

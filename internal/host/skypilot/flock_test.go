@@ -14,7 +14,7 @@ import (
 func TestUp_RefusesAClusterWhoseHeadNodeHasNoFlock(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, ssh := newHost(t, hostConfig(nil))
+	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan("", "launch")
 	ssh.PlanResult(model.CommandResult{ExitCode: 127, Stderr: "flock: command not found"}, "flock")
 
@@ -27,7 +27,7 @@ func TestUp_RefusesAClusterWhoseHeadNodeHasNoFlock(t *testing.T) {
 func TestUp_ChecksFlockOnTheHeadNodeAfterTheClusterLaunches(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, ssh := newHost(t, hostConfig(nil))
+	h, sky, ssh := newHost(t, hostConfig(nil))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))

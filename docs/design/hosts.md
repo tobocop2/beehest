@@ -32,7 +32,7 @@ A try that runs again after a crash has the key of its first run, and the tries 
 - The wait states are in `host/jobwait`.
 - No adapter copies them.
 
-The adapters never import each other, and `depguard` denies every pair. `skypilot` takes its job queue as a parameter, and `cmd/beehest` passes the Slurm queue. The tests of that pair live in `host/skyslurm`.
+The adapters never import each other, and `depguard` denies every pair. `skypilot` runs its jobs on the job queue of SkyPilot, so it needs no other adapter.
 
 The job id, job state, disk reading and host status types live in `model`, so layer 2 declares its own interfaces without importing `host`. Nothing outside a provider names SkyPilot or Slurm.
 
@@ -124,17 +124,19 @@ The last line of a pass of the root stage is `HOST-SETUP-ROOT-DONE`. The last li
 
 `host/skypilot` is the SkyPilot adapter. It runs the `sky` and `ssh` command lines through `proc.Runner`, links no cloud library and opens no listener. The `sky` command starts its own local API server; only a project that selects this provider gets it. A project with no `host` block builds no adapter and needs neither `sky` nor Slurm.
 
-It composes the Slurm adapter: SkyPilot creates and deletes the cluster, and the Slurm queue runs the jobs.
+SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the jobs: `sky exec -d` starts a job, `sky queue -o json` lists it, `sky cancel` stops it and `sky logs` reads its log.
 
 - `Up` is the first call and `Down` the last.
 - `Up` runs `sky launch --down` with `host.idle_minutes`. It passes `host.max_run` as the SkyPilot setting for the lifetime of an instance, which SkyPilot documents for GPU instances only.
 - With `spot = True`, `Up` adds `--use-spot` and leaves out the `host.max_run` setting. SkyPilot refuses a spot instance in the instance group that the setting makes. The queue still limits each job to `host.max_run`, so the run limit still ends the job.
 - With `disk_size_gb`, `Up` adds `--disk-size`. With `host.setup_command`, `Up` writes a task file and adds it to the launch line. SkyPilot runs the `setup` field of the file once, when it creates the cluster. The setup clones the project at the head of `base_branch` into `~/beehest-setup/<project>` and runs the command there. The command installs the tools. Each gate job still clones its own head. `Up` deletes the task file and its folder after the launch. SkyPilot runs the `setup` field again on each `sky launch` of a cluster that exists, and the clone fails when its folder exists. beehest starts only an absent host, so the setup runs once for each cluster. Keep it so: do not call `Up` on a host that runs. SkyPilot runs the setup inside `sky launch`, not through the ssh link of beehest.
 - A cluster that SkyPilot takes back deletes itself with the instance. beehest starts no watchdog: `--down -i` is the only self-delete.
-- `Status` reads `sky status -r -o json <cluster>`, then `sinfo` and `df` through the Slurm adapter.
-- The Slurm adapter calls the SkyPilot slot: `Hold` after the job is queued, `Release` once the work is banked.
-- The `skypilot` provider keeps its own slot and its own run limit (the `timeout` in the slot command).
-- The Slurm queue of the `skypilot` provider sends `--time` with `host.max_run`, rounded up to whole minutes, as the `slurm` provider does. This ends the whole gate job at the run limit.
+- `Status` reads `sky status -r -o json <cluster>`, then the drain marker and `df` over `ssh`.
+- `Submit` runs one `sky exec -d` job. The job name holds the nonce of the job. The job id holds the launch hash of the cluster (`cluster_hash` of `sky status -r -o json`), the job number and the nonce.
+- The job runs under `timeout -k 30` with `host.max_run`, rounded up to whole seconds. This ends the whole gate job at the run limit.
+- `Wait` reads `sky queue -o json`, then the launch hash. A cluster that is gone, or that came back with another launch hash, ends the wait as lost, so the job number of a new cluster is never read for an old job. The answer `{}` of a cluster that is not up has no key for the cluster: it is a read with no answer, never a dead job.
+- `Cancel` and the proof of a lost job run `sky cancel <cluster> <number> -y` and then read the queue.
+- `Drain` writes a marker file in the login folder of the head node. SkyPilot has no node drain, so `Submit` reads the marker and refuses a draining host.
 - Every parser refuses an answer it does not recognise.
 
 ### Teardown
@@ -143,11 +145,11 @@ It composes the Slurm adapter: SkyPilot creates and deletes the cluster, and the
 
 ### The invariant
 
-A job holds its slot until its work is banked, for at most `host.max_run`.
+A job runs for at most `host.max_run`, and `Wait` banks its work before it returns.
 
 - The provider deletes an idle host with no beehest code alive.
-- A provider that does not own its machine (`ssh`, `slurm`) has no idle delete. So `Down` is a no-op, `Teardown` is a bank, and the slot is a no-op.
-- SkyPilot counts only its own job queue. So `Submit` also starts a `sky exec -d` job that waits for a bank marker. `Wait` banks the work of the host, writes the marker, and returns a final state.
+- A provider that does not own its machine (`ssh`, `slurm`) has no idle delete. So `Down` is a no-op and `Teardown` is a bank.
+- On `skypilot`, `Wait` banks the work of the host and returns a final state. No second job holds the cluster: the idle timer of SkyPilot counts the job of the gate.
 - When the bank fails, `Wait` returns the state of the job together with the error.
 - `Wait` and `Teardown` scan the same root: the login folder of the head node by its absolute path (`WorkRoot`).
 - `Teardown` is the only way to stop a host with the guards. It scans, banks and stops the host. It takes no function, so a caller cannot pass a stub for the check.
@@ -234,7 +236,7 @@ A dropped link never submits the job again.
 |---|---|
 | `ssh` | `stopped`, when `systemctl --user stop` answers: exit 0, or exit 5 for a unit that is not loaded. The call writes the cancel marker first, and it makes the state folder if the machine has none. After the stop it resets the unit, so no failed unit stays. |
 | `slurm` | `ended`, when `squeue` or `sacct` names a final state after `scancel`: `succeeded`, `failed`, `canceled` or `timed_out`. A state that is not final is no proof. An empty record (`died`) is no proof, because the accounting record can come late. The exit status of `scancel` is not read. |
-| `skypilot` | `gone`, when `sky status -r -o json <cluster>` answers an empty list. The call names the cluster, because an unnamed call lists only the clusters of the current user. When the cluster is up, the Slurm proof of its queue (`ended`). A call that fails, an answer that is not recognized, an answer that lists other clusters and not this one, and a cluster that is not up are no proof, and the queue is not asked. The read does not cover a cluster in a workspace that the user cannot see, or a record that SkyPilot drops when it fails validation. |
+| `skypilot` | `gone`, when `sky status -r -o json <cluster>` answers an empty list. The call names the cluster, because an unnamed call lists only the clusters of the current user. When the cluster is up with the launch hash of the job, the proof comes from the queue after `sky cancel` (`ended`). A cluster that is up with another launch hash is `gone`, and nothing is canceled. A call that fails, an answer that is not recognized, an answer that lists other clusters and not this one, and a cluster that is not up are no proof, and the queue is not asked. The read does not cover a cluster in a workspace that the user cannot see, or a record that SkyPilot drops when it fails validation. |
 
 The key `host.lost_job_wait` is the time that the engine waits for a proof. See the host block below.
 

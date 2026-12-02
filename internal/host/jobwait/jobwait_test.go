@@ -228,6 +228,21 @@ func TestWait_NoRepositoriesIsNothingToBank(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestWait_AnEngineWithNoReleaseBanksAndEndsTheWait(t *testing.T) {
+	t.Parallel()
+
+	banked := 0
+	s := &scripted{reads: []reading{{state: model.JobSucceeded}}}
+	c := newClock()
+	e := jobwait.New(s, nil, jobwait.Clock{Poll: time.Second, Now: c.read, Sleep: c.sleep}, func(context.Context, string) error { banked++; return nil }, 0, jobwait.Limits{})
+
+	state, err := e.Wait(t.Context(), job)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.JobSucceeded, state)
+	assert.Equal(t, 1, banked, "the bank runs and no release is called")
+}
+
 func TestWait_AReleaseErrorIsReturnedWithTheState(t *testing.T) {
 	t.Parallel()
 
