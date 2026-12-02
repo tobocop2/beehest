@@ -1,6 +1,6 @@
 // Package jobwait is the wait of a host adapter for a job that a scheduler runs. It reads the state of the job until it is final.
 // It ends the wait as lost, stale or stuck when the scheduler gives no usable answer, and as died when a record stays empty.
-// A final job has its work banked and its slot released. The states and their time limits are the same for every adapter.
+// A final job has its work banked and its slot released, when the adapter has a slot. The states and their time limits are the same for every adapter.
 package jobwait
 
 import (
@@ -142,7 +142,7 @@ type Limits struct {
 	StopLimit time.Duration
 }
 
-// New returns the engine of a scheduler. bank banks the work of a job: the folder of the job, or the whole work root when the folder is empty. release ends the slot of a job after the bank.
+// New returns the engine of a scheduler. bank banks the work of a job: the folder of the job, or the whole work root when the folder is empty. release ends the slot of a job after the bank; nil means the job has no slot.
 // stale is the time a running job may keep its log still; zero means the default.
 func New(sched Scheduler, release func(ctx context.Context, job Job) error, clock Clock, bank func(ctx context.Context, folder string) error, stale time.Duration, limits Limits) *Engine {
 	if stale <= 0 {
@@ -300,6 +300,10 @@ func (e *Engine) banked(ctx context.Context, job Job, state model.JobState) (mod
 
 	if err := e.bank(ctx, job.Folder); err != nil && !errors.Is(err, host.ErrNoRepos) {
 		return state, fmt.Errorf("job %s is %s but the host holds work that is not banked: %w", id, state, err)
+	}
+
+	if e.release == nil {
+		return state, nil
 	}
 
 	if err := e.release(ctx, job); err != nil {

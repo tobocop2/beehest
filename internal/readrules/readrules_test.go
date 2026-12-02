@@ -46,8 +46,6 @@ const (
 	alertsHeld      = "the github adapter test TestOpenAlerts_AFailedReadIsAnError goes red when the read maps a failed command to an empty list, and TestMerge_AlertsOnAndTheReadFailsRefuses covers the merge; this package cannot drive either"
 	noEngine        = "a read for display or for a command line, which this test does not prove"
 	doesWork        = "the method starts, creates or records something; its error is the result of the action"
-
-	queueReadProof = "TestQueueReads_AFailedReadOfTheQueueReachesTheCallerOfTheHost"
 )
 
 // rules maps "directory.Interface.Method" to its rule.
@@ -123,17 +121,11 @@ var rules = map[string]rule{
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
-	"internal/host/skypilot.Queue.Readings":  {Proof: "TestStatus_ReportsTheFailureOfSkyStatusAndOfTheQueue", Needle: "err"},
-	"internal/host/skypilot.Queue.Submit":    {Proof: queueReadProof, Needle: "Submit"},
-	"internal/host/skypilot.Queue.Wait":      {Proof: queueReadProof, Needle: "Wait"},
-	"internal/host/skypilot.Queue.WorkRoot":  {Proof: queueReadProof, Needle: "WorkRoot"},
-	"internal/host/skypilot.Queue.Log":       {Proof: queueReadProof, Needle: "Log"},
-	"internal/host/skypilot.Queue.LostProof": {Proof: queueReadProof, Needle: "LostProof"},
-	"internal/flow.hostKeeper.Ready":         {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
-	"internal/host.readier.Ready":            {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
-	"internal/flow.hostKeeper.LostProof":     {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
-	"internal/flow.hostKeeper.Sized":         {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
-	"internal/flow.hostKeeper.Defer":         {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
+	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
+	"internal/host.readier.Ready":        {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
+	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
+	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
+	"internal/flow.hostKeeper.Defer":     {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
 	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
 	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},

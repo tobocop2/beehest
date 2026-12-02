@@ -457,17 +457,12 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 		options = append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url))
 	}
 
-	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), slurmQueue, options...)
+	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {
 		return nil, err
 	}
 
 	return h, nil
-}
-
-// slurmQueue builds the Slurm queue that SkyPilot runs its jobs on. Every job it submits ends at `host.max_run`, as on the Slurm host.
-func slurmQueue(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue { //nolint:ireturn // SkyPilot takes the queue as a builder that returns the interface it owns
-	return slurm.New(l, config, slot, slurm.WithLimit(config.MaxRun))
 }
 
 // newSSHHost builds the host of a machine that the owner provides. It runs no ssh: the first call to the machine is Up.

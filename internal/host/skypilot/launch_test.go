@@ -40,7 +40,7 @@ func newOptionHost(t *testing.T, cfg model.HostConfig, options ...Option) (*Host
 
 	sky, ssh := &proctest.Scripted{}, &proctest.Scripted{}
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} }, options...)
+	h, err := New(clusterName, cfg, sky, ssh, options...)
 	require.NoError(t, err)
 
 	return h, sky, ssh
@@ -122,7 +122,7 @@ func TestUp_ASetupCommandGoesToATaskFileThatClonesTheProjectAndRunsTheCommandAnd
 	ssh := &proctest.Scripted{}
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, ssh,
 		WithCheckout("beehest", "main", "https://example.test/o/n.git"))
 	require.NoError(t, err)
 	require.NoError(t, h.Up(context.Background()))
@@ -161,7 +161,7 @@ func launchWithSetup(t *testing.T, command string, project, branch, url string) 
 	ssh := &proctest.Scripted{}
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := New(clusterName, cfg, sky, ssh, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, ssh,
 		WithCheckout(project, branch, url))
 	require.NoError(t, err)
 	require.NoError(t, h.Up(context.Background()))
@@ -217,7 +217,7 @@ func TestUp_ASetupCommandWithAFailedLaunchStillDeletesTheTaskFile(t *testing.T) 
 	sky := &taskReader{Scripted: &proctest.Scripted{}}
 	sky.PlanFail("boom", "launch")
 
-	h, err := New(clusterName, cfg, sky, &proctest.Scripted{}, func(*link.Link, model.HostConfig, Slot) Queue { return &fakeQueue{} },
+	h, err := New(clusterName, cfg, sky, &proctest.Scripted{},
 		WithCheckout("beehest", "main", "https://example.test/o/n.git"))
 	require.NoError(t, err)
 	require.ErrorIs(t, h.Up(context.Background()), link.ErrCommand)
@@ -274,7 +274,7 @@ func TestNew_ASetupCommandNeedsACheckoutToCloneFrom(t *testing.T) {
 	cfg := hostConfig(nil)
 	cfg.SetupCommand = "make setup"
 
-	_, err := New(clusterName, cfg, nil, nil, nil)
+	_, err := New(clusterName, cfg, nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.ErrorContains(t, err, "`host.setup_command` needs the project name, the base branch and the clone URL")
@@ -291,7 +291,7 @@ func TestNew_ACheckoutWithOneEmptyFieldIsRefusedAndTheMessageNamesTheFix(t *test
 		cfg := hostConfig(nil)
 		cfg.SetupCommand = "make setup"
 
-		_, err := New(clusterName, cfg, nil, nil, nil, WithCheckout(checkout[0], checkout[1], checkout[2]))
+		_, err := New(clusterName, cfg, nil, nil, WithCheckout(checkout[0], checkout[1], checkout[2]))
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.ErrorContains(t, err, "give all three, or remove the key", name)

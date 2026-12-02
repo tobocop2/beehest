@@ -1,7 +1,6 @@
 package hosttest_test
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -9,14 +8,11 @@ import (
 
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
-	"github.com/tobocop2/beehest/internal/host/link"
-	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/host/slurm"
 	"github.com/tobocop2/beehest/internal/host/slurmtest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
 // lostSSH returns the ssh adapter over a fake machine and a job that it ran.
@@ -65,43 +61,12 @@ func lostSlurm(t *testing.T) (host.Host, hosttest.LostJob) {
 	}
 }
 
-// lostSkyPilot returns the SkyPilot adapter over a fake cluster that sky lists as up, and a job that it queued.
-// The link switch drops the ssh link to the head node: the proof then comes from the queue, so it is no proof until the link is back.
-func lostSkyPilot(t *testing.T) (host.Host, hosttest.LostJob) {
-	t.Helper()
-
-	f := slurmtest.New(hosttest.Working)
-	f.Up = true
-
-	sky := &proctest.Scripted{}
-	sky.Plan(fmt.Sprintf(`[{"name": %q, "status": "UP"}]`, slurmtest.Target), "status")
-	sky.Plan("", "exec")
-
-	cfg := model.HostConfig{Provider: skypilot.Name, IdleMinutes: 60, MaxRun: 2 * time.Hour}
-
-	h, err := skypilot.New(slurmtest.Target, cfg, sky, f.SSH(), func(l *link.Link, config model.HostConfig, slot skypilot.Slot) skypilot.Queue {
-		return slurm.New(l, config, slot, slurm.WithLimit(config.MaxRun))
-	})
-	require.NoError(t, err)
-
-	id, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: hosttest.PassingCommand})
-	require.NoError(t, err)
-
-	return h, hosttest.LostJob{
-		ID:       id,
-		LinkDown: func() { f.Mu.Lock(); defer f.Mu.Unlock(); f.Drops = -1 },
-		LinkUp:   func() { f.Mu.Lock(); defer f.Mu.Unlock(); f.Drops = 0 },
-		Proof:    model.LostEnded,
-	}
-}
-
 func TestHostConformance_ALostJobGivesNoProofWhileTheLinkIsDownOnEveryAdapter(t *testing.T) {
 	t.Parallel()
 
 	for name, build := range map[string]func(*testing.T) (host.Host, hosttest.LostJob){
-		string(ssh.Name):      lostSSH,
-		string(slurm.Name):    lostSlurm,
-		string(skypilot.Name): lostSkyPilot,
+		string(ssh.Name):   lostSSH,
+		string(slurm.Name): lostSlurm,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

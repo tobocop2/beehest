@@ -276,7 +276,7 @@ func skyPilotStop(t *testing.T, keys string) (hostStop, *proctest.Scripted) {
 	sky.Plan("", "launch")
 	sshRunner.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := skypilot.New(project.BuildHost, *project.Host, sky, sshRunner, slurmQueue)
+	h, err := skypilot.New(project.BuildHost, *project.Host, sky, sshRunner)
 	require.NoError(t, err)
 
 	return stopOf(h, nil), sky

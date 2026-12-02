@@ -14,7 +14,7 @@ const sizeTableText = "3:n2-standard-4,n2-standard-16"
 func launchedType(t *testing.T, placement *placed, queued int) string {
 	t.Helper()
 
-	h, _, sky, _ := newHost(t, hostConfig(placement))
+	h, sky, _ := newHost(t, hostConfig(placement))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.UpQueued(context.Background(), queued))
@@ -65,7 +65,7 @@ func TestUpQueued_NoSizeLeavesTheChoiceToSkyPilot(t *testing.T) {
 func TestUp_StartsTheFirstRowOfTheTable(t *testing.T) {
 	t.Parallel()
 
-	h, _, sky, _ := newHost(t, hostConfig(&placed{instanceSizes: sizeTableText}))
+	h, sky, _ := newHost(t, hostConfig(&placed{instanceSizes: sizeTableText}))
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
@@ -84,7 +84,7 @@ func TestHasSizeTable_IsTrueOnlyForAnInstanceSizesTable(t *testing.T) {
 		"no_size_key":         {&placed{cloud: "gcp"}, false},
 		"no_block":            {nil, false},
 	} {
-		h, _, _, _ := newHost(t, hostConfig(tc.placement))
+		h, _, _ := newHost(t, hostConfig(tc.placement))
 
 		assert.Equal(t, tc.want, h.HasSizeTable(), name)
 	}
@@ -103,7 +103,7 @@ func TestNew_RefusesABadSizeTableAndNamesTheKey(t *testing.T) {
 		"type_is_an_option":         "3:--x,b",
 		"type_is_empty":             "3:a,",
 	} {
-		_, err := New("c", hostConfig(&placed{instanceSizes: table}), nil, nil, nil)
+		_, err := New("c", hostConfig(&placed{instanceSizes: table}), nil, nil)
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.Contains(t, err.Error(), "host.skypilot.instance_sizes", name)
@@ -113,7 +113,7 @@ func TestNew_RefusesABadSizeTableAndNamesTheKey(t *testing.T) {
 func TestNew_RefusesAnInstanceTypeWithASizeTable(t *testing.T) {
 	t.Parallel()
 
-	_, err := New("c", hostConfig(&placed{instanceType: "a", instanceSizes: "3:a,b"}), nil, nil, nil)
+	_, err := New("c", hostConfig(&placed{instanceType: "a", instanceSizes: "3:a,b"}), nil, nil)
 
 	require.ErrorIs(t, err, ErrConfig)
 	assert.Contains(t, err.Error(), "instance_type")
