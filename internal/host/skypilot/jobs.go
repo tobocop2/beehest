@@ -520,7 +520,7 @@ func (h *Host) readings(ctx context.Context) (model.HostStatus, error) {
 }
 
 // freeBytes reads the free space of the login folder of the head node.
-func (h *Host) freeBytes(ctx context.Context) (int64, error) {
+func (h *Host) freeBytes(ctx context.Context) (uint64, error) {
 	out, err := h.link.Remote(ctx, "df", "df", "-P", "-k", ".")
 	if err != nil {
 		return 0, err
