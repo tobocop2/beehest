@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -172,6 +173,8 @@ func TestSandboxPlan_TheNestedHookPathsThatExistAtLaunchAreDeniedForWriteAsExact
 	require.NoError(t, os.MkdirAll(filepath.Join(r.work, "two/.claude/hooks"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(r.work, "two/.claude/settings.json"), []byte("{}"), 0o600))
 	require.NoError(t, os.MkdirAll(filepath.Join(r.work, "node_modules/dep/.git/hooks"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(r.work, "node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(r.work, "node_modules/dep/node_modules/n/.git/hooks"), 0o700))
 	require.NoError(t, os.MkdirAll(filepath.Join(r.work, "src"), 0o700))
 
 	req := request()
@@ -181,9 +184,166 @@ func TestSandboxPlan_TheNestedHookPathsThatExistAtLaunchAreDeniedForWriteAsExact
 	require.NoError(t, err)
 
 	plan := r.f.spec.Sandbox
-	for _, name := range []string{"deep/a/.husky", "one/.githooks", "two/.claude/hooks", "two/.claude/settings.json", "node_modules/dep/.git/hooks"} {
+	for _, name := range []string{"deep/a/.husky", "one/.githooks", "two/.claude/hooks", "two/.claude/settings.json", "node_modules/dep/.git/hooks", "node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks", "node_modules/dep/node_modules/n/.git/hooks"} {
 		assert.Contains(t, plan.DenyWrite, filepath.Join(r.work, name), name)
 	}
 
 	assert.NotContains(t, plan.DenyWrite, filepath.Join(r.work, "src"), "control: an ordinary folder stays writable")
+}
+
+// rooted returns each relative path under the root, in the order given.
+func rooted(root string, names ...string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = filepath.Join(root, name)
+	}
+
+	return out
+}
+
+func TestNestedHooks_ThePackagesNestedInPackagesAreListedAtEveryDepthScopedOrNot(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t,
+		"node_modules/a/node_modules/b/.git/hooks/", "node_modules/a/node_modules/b/node_modules/c/node_modules/d/.git/hooks/",
+		"node_modules/a/node_modules/@s/p/.git/hooks/", "node_modules/@t/q/node_modules/@u/r/.git/hooks/",
+		"node_modules/a/node_modules/plain/src/.git/hooks/", "node_modules/a/node_modules/nohooks/.git/objects/",
+		"src/node_modules/p/node_modules/q/.git/hooks/",
+	)
+
+	want := rooted(root,
+		"node_modules/@t/q/node_modules/@u/r/.git/hooks", "node_modules/a/node_modules/@s/p/.git/hooks", "node_modules/a/node_modules/b/.git/hooks",
+		"node_modules/a/node_modules/b/node_modules/c/node_modules/d/.git/hooks", "src/node_modules/p/node_modules/q/.git/hooks",
+	)
+
+	assert.Equal(t, want, nestedHooks(root), "a package of a dependency folder inside a package is listed; a repository deeper in a package folder is not")
+}
+
+func TestNestedHooks_ThePackagesOfThePnpmStoreAreListedIncludingScopedIdsAndPackagesNestedInStorePackages(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t,
+		"node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks/", "node_modules/.pnpm/@s+p@2.0.0/node_modules/@s/p/.git/hooks/",
+		"node_modules/.pnpm/a@1.0.0/node_modules/a/node_modules/n/.git/hooks/", "node_modules/.pnpm/lock.yaml",
+		"node_modules/.pnpm/node_modules/hoisted/.git/hooks/", "node_modules/.pnpm/b@1.0.0/node_modules/b/src/",
+	)
+
+	want := rooted(root,
+		"node_modules/.pnpm/@s+p@2.0.0/node_modules/@s/p/.git/hooks", "node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks",
+		"node_modules/.pnpm/a@1.0.0/node_modules/a/node_modules/n/.git/hooks",
+	)
+
+	assert.Equal(t, want, nestedHooks(root), "each store package is listed; a file of the store and the hoist folder are not read")
+}
+
+func TestNestedHooks_ALinkBelowTheTopIsNotEnteredAndALinkAtTheTopIsListed(t *testing.T) {
+	t.Parallel()
+
+	outside := nestedTree(t, "x/.git/hooks/", "y/.git/hooks/")
+	root := nestedTree(t, "node_modules/a/node_modules/", "node_modules/.pnpm/a@1.0.0/node_modules/store/.git/hooks/", "node_modules/@s/", "node_modules/a/node_modules/@t/")
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x"), filepath.Join(root, "node_modules/@s/scoped")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x"), filepath.Join(root, "node_modules/a/node_modules/@t/skipped")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "x"), filepath.Join(root, "node_modules/a/node_modules/linked")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "y"), filepath.Join(root, "node_modules/toplink")))
+	require.NoError(t, os.Symlink(filepath.Join(root, "node_modules/.pnpm/a@1.0.0/node_modules/store"), filepath.Join(root, "node_modules/store")))
+
+	want := rooted(root, "node_modules/.pnpm/a@1.0.0/node_modules/store/.git/hooks", "node_modules/@s/scoped/.git/hooks", "node_modules/store/.git/hooks", "node_modules/toplink/.git/hooks")
+
+	assert.Equal(t, want, nestedHooks(root), "the link below the top of a package is left out; the links at the top and the real store folder are listed")
+}
+
+func TestNestedHooks_AStoreFolderThatIsALinkIsNotReadAsAStore(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/")
+	outside := nestedTree(t, "a@1.0.0/node_modules/a/.git/hooks/")
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "node_modules/.pnpm")))
+
+	assert.Empty(t, nestedHooks(root), "a store that is a link is read as one package, and its own repository has no hooks folder")
+}
+
+func TestNestedHooks_ALinkLoopInAStorePackageAndAScopeLinkAtTheTopEnd(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks/", "node_modules/@loop/")
+	require.NoError(t, os.Symlink(root, filepath.Join(root, "node_modules/.pnpm/a@1.0.0/node_modules/self")))
+	require.NoError(t, os.Symlink(filepath.Join(root, "node_modules"), filepath.Join(root, "node_modules/.pnpm/a@1.0.0/node_modules/up")))
+	require.NoError(t, os.Remove(filepath.Join(root, "node_modules/@loop")))
+	require.NoError(t, os.Symlink(root, filepath.Join(root, "node_modules/@loop")))
+
+	assert.Equal(t, rooted(root, "node_modules/.pnpm/a@1.0.0/node_modules/a/.git/hooks"), nestedHooks(root))
+}
+
+func TestNestedHooks_AStoreFolderThatCannotBeReadListsNothing(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, storeHooks(filepath.Join(t.TempDir(), "missing")), "a store folder that is not there holds no package")
+}
+
+// listedWithin returns the nested hooks of the root, and fails the test when the walk does not end within the bound.
+func listedWithin(t *testing.T, root string) []string {
+	t.Helper()
+
+	done := make(chan []string, 1)
+
+	go func() { done <- nestedHooks(root) }()
+
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the walk does not end: links of the store or of a package lead back to the work folder")
+
+		return nil
+	}
+}
+
+func TestNestedHooks_StoreLinksToTheWorkFolderDoNotMakeTheWalkBranchWithoutEnd(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/.pnpm/real@1.0.0/node_modules/real/.git/hooks/")
+	for _, name := range []string{"one", "two", "three"} {
+		require.NoError(t, os.Symlink(root, filepath.Join(root, "node_modules/.pnpm", name)))
+	}
+
+	assert.Equal(t, rooted(root, "node_modules/.pnpm/real@1.0.0/node_modules/real/.git/hooks"), listedWithin(t, root), "a store link is not entered; the real store package is listed once")
+}
+
+func TestNestedHooks_DependencyFolderLinksOfPackagesToTheirOwnDependencyFolderDoNotMakeTheWalkBranchWithoutEnd(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/one/", "node_modules/two/", "node_modules/three/", "node_modules/.pnpm/id@1.0.0/node_modules/p/", "node_modules/.pnpm/id@1.0.0/node_modules/p/.git/hooks/")
+	for _, name := range []string{"node_modules/one", "node_modules/two", "node_modules/three", "node_modules/.pnpm/id@1.0.0/node_modules/p"} {
+		require.NoError(t, os.Symlink(filepath.Join(root, "node_modules"), filepath.Join(root, name, "node_modules")))
+	}
+
+	assert.Equal(t, rooted(root, "node_modules/.pnpm/id@1.0.0/node_modules/p/.git/hooks"), listedWithin(t, root), "a dependency folder that is a link is not entered; the real package is listed once")
+}
+
+func TestNestedHooks_AStoreFolderInsideAScopeFolderIsNotReadAsAStore(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/@s/.pnpm/a@1.0.0/node_modules/a/.git/hooks/")
+
+	assert.Empty(t, nestedHooks(root), "the store folder is only at the top of a dependency folder; below a scope folder it is one package with no hooks folder")
+}
+
+func TestNestedHooks_ATopLevelScopeFolderThatIsALinkIsReadThroughTheLink(t *testing.T) {
+	t.Parallel()
+
+	outside := nestedTree(t, "pkg/.git/hooks/")
+	root := nestedTree(t, "node_modules/")
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "node_modules/@s")))
+
+	assert.Equal(t, rooted(root, "node_modules/@s/pkg/.git/hooks"), nestedHooks(root), "the package of a scope folder that is a link at the top is listed under the link path, which the sandbox denies with its target")
+}
+
+func TestNestedHooks_ATopLevelDependencyFolderThatIsALinkIsReadThroughTheLink(t *testing.T) {
+	t.Parallel()
+
+	outside := nestedTree(t, "pkg/.git/hooks/")
+	root := nestedTree(t, "src/")
+	require.NoError(t, os.Symlink(outside, filepath.Join(root, "node_modules")))
+
+	assert.Equal(t, rooted(root, "node_modules/pkg/.git/hooks"), nestedHooks(root), "the package of a dependency folder that is a link at the top is listed under the link path")
 }
