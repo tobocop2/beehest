@@ -280,20 +280,14 @@ func TestRoundSync_ASyncedLineLandsWhateverTheOrderOfItsFieldsAndKeepsAnEqualSig
 	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
 }
 
-func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWithTheReason(t *testing.T) {
+func TestRoundSync_AConflictThatTheAgentDoesNotResolveEndsThePassWaitingWithTheReason(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
 	rig.setRound("steps", nil)
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc"}})
 
-	engine := waitOverEngine(t, rig)
-
-	in, err := pinnedInput(moduleChecker(t), testItem, testProject, rig.file, modeOff())
-	require.NoError(t, err)
-
-	in.Entry = "round"
-	result, err := engine.run(in)
+	result, err := rig.run(t)
 
 	require.NoError(t, err)
 	assert.Nil(t, result.Stopped)
@@ -307,10 +301,10 @@ func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWi
 	assert.Equal(t, "waiting", value.State)
 	assert.Equal(t, "sync-conflict", value.Reason)
 
-	joined := strings.Join(stepNames(t, engine), " ")
+	joined := strings.Join(stepNames(t, rig.last), " ")
 	assert.Contains(t, joined, "agent:sync-resolve-1#", "one agent step resolves the conflict")
 	assert.Contains(t, joined, "round_sync:sync-again-1#", "the round checks the trunk again after the agent")
-	assert.Contains(t, joined, "wait:round-wait#")
+	assert.NotContains(t, joined, "wait:", "the pass ends waiting and holds no wait in the run")
 	assert.NotContains(t, joined, "agent:queue-audit-1#", "no item builds on the stale base")
 	assert.NotContains(t, joined, "item_list:round-queue-1-items#")
 	assert.NotContains(t, joined, "gate:")
@@ -342,13 +336,17 @@ func TestRoundSync_ARefusedSyncWaitsWithTheReasonAndAfterTheOwnerLandsItTheRound
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.answers = []string{"CONTINUE", "STOP"}
 	withSync(t, rig, &syncScript{lines: []string{"state=refused reason=sync-refused", "state=current"}})
 
 	result, _, err := runSync(t, rig, false)
 
 	require.NoError(t, err)
 	assert.Nil(t, result.Stopped, "a refusal is no failed step")
+	require.Len(t, rig.questions, 1)
+
+	_, err = rig.continueRun(t)
+
+	require.NoError(t, err, "the owner lands the sync and runs round continue")
 	require.Len(t, rig.questions, 2)
 	assert.Contains(t, rig.questions[0], "sync-refused")
 	assert.NotContains(t, rig.questions[1], "sync-")
@@ -396,7 +394,7 @@ func TestRoundSync_AReviewThatDoesNotApproveTheSyncStopsTheRoundWithTheReasonAnd
 	assert.NotContains(t, steps, "agent:queue-audit-1#")
 }
 
-func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing.T) {
+func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheContinueSyncsAgain(t *testing.T) {
 	t.Parallel()
 
 	for _, state := range []string{"stale", "head-moved"} {
@@ -404,7 +402,6 @@ func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing
 			t.Parallel()
 
 			rig := newRoundRig(t, "")
-			rig.answers = []string{"CONTINUE", "STOP"}
 			withSync(t, rig, &syncScript{lines: []string{"synced"}, land: CommandOutput{RC: 2, Stdout: "state=" + state + "\n"}})
 
 			result, _, err := runSync(t, rig, false)
@@ -412,9 +409,12 @@ func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing
 			require.NoError(t, err)
 			assert.Nil(t, result.Stopped)
 
+			_, err = rig.continueRun(t)
+			require.NoError(t, err)
+
 			joined := strings.Join(stepNames(t, rig.last), " ")
 			assert.Contains(t, joined, "agent:queue-audit-1#", "the pass goes on")
-			assert.Contains(t, joined, "round_land:sync-land-2#", "the next pass syncs and lands again")
+			assert.Contains(t, joined, "round_land:sync-land-2#", "the pass after the continue syncs and lands again")
 		})
 	}
 }

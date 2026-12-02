@@ -131,7 +131,7 @@ func requeueUntil(bound time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// finish lets the held child go and answers the owner until the run ends. It reports false when the run did not end in time.
+// finish lets the held child go and answers the owner until the run of the round item and its chain of passes end. It reports false when they did not end in time.
 func (p *requeueRound) finish(t *testing.T, bound time.Duration) (runOutcome, bool) {
 	t.Helper()
 
@@ -141,20 +141,39 @@ func (p *requeueRound) finish(t *testing.T, bound time.Duration) (runOutcome, bo
 		close(p.release)
 	}
 
+	var (
+		out   runOutcome
+		begun bool
+	)
+
 	end := time.Now().Add(bound)
 
 	for time.Now().Before(end) {
-		select {
-		case out := <-p.done:
-			return out, true
-		default:
+		if !begun {
+			select {
+			case out = <-p.done:
+				begun = true
+			default:
+			}
 		}
 
 		p.rig.answerOnce(t, p.client, p.owner)
+
+		if begun && !p.chainRuns(t) {
+			return out, true
+		}
+
 		time.Sleep(50 * time.Millisecond)
 	}
 
 	return runOutcome{}, false
+}
+
+// chainRuns reports whether a pass of the round runs now.
+func (p *requeueRound) chainRuns(t *testing.T) bool {
+	t.Helper()
+
+	return chainRuns(passRunsOf(t, p.client, p.rig.roundBaseOf(t)))
 }
 
 func (p *requeueRound) reads() int { return p.queue.passes() }
@@ -269,11 +288,8 @@ func TestRound_TheRequeueTimerStartsAPassThatSpawnsAReadyRowIntoAFreeLaneWhileAC
 	ok := requeueUntil(8*time.Second, func() bool { return p.reads() >= 2 && requeueSpawned(t, p.engine, 2) })
 	assert.True(t, ok, "the timer starts pass 2 while child 1 is held, and pass 2 spawns the ready row: reads=%d", p.reads())
 
-	select {
-	case <-p.done:
-		t.Error("the round ended: the open child 1 was canceled or lost")
-	default:
-	}
+	assert.True(t, p.chainRuns(t), "the chain of passes goes on: the open child 1 was not canceled or lost")
+	assert.False(t, itemEnded(p.rig.last, "1"), "child 1 is held and still open")
 
 	_, _ = p.finish(t, 60*time.Second)
 }
@@ -328,7 +344,7 @@ func TestRound_AChildThatEndsBeforeTheRequeueTimerStartsTheNextPassAtOnce(t *tes
 	assert.NotContains(t, names, "item_list:round-queue-4-items#", "no timer pass between")
 }
 
-func TestRound_AnAnswerBeforeTheRequeueTimerEndsTheOwnerWaitAsToday(t *testing.T) {
+func TestRound_ARoundThatFindsNothingToMoveEndsWaitingAfterOneQueueReadWhateverTheTimer(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
@@ -339,7 +355,7 @@ func TestRound_AnAnswerBeforeTheRequeueTimerEndsTheOwnerWaitAsToday(t *testing.T
 
 	out, err := rig.runOn(t, engine)
 	require.NoError(t, err)
-	assert.Equal(t, "waiting", requeueStateOf(t, out), "STOP returns waiting")
+	assert.Equal(t, "waiting", requeueStateOf(t, out), "the pass that finds nothing to move returns waiting")
 
 	names := strings.Join(stepNames(t, engine), " ")
 	assert.Contains(t, names, "item_list:round-queue-1-items#")
@@ -358,11 +374,7 @@ func TestRound_TimerPassesDoNotUseUpThePassBound(t *testing.T) {
 	ok := requeueUntil(60*time.Second, func() bool { return p.reads() >= 8 })
 	assert.True(t, ok, "more timer passes than the bound of 2: reads=%d", p.reads())
 
-	select {
-	case out := <-p.done:
-		t.Errorf("the round ended after the pass bound: %s", out.result.Value)
-	default:
-	}
+	assert.True(t, p.chainRuns(t), "the chain did not end at the pass bound: timer passes stand outside it")
 
 	_, _ = p.finish(t, 60*time.Second)
 }
@@ -537,14 +549,10 @@ func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
 
-	ran := make(chan error, 1)
-
 	roundItem := model.RoundItem(rig.roundBaseOf(t))
 
-	go func() {
-		_, runErr := first.runEntry(roundItem, testProject, rig.file, "", modeOff())
-		ran <- runErr
-	}()
+	_, err = first.runEntry(roundItem, testProject, rig.file, "", modeOff())
+	require.NoError(t, err, "pass 0 ends at once and asks for pass 1, which waits in its gather")
 
 	var before string
 
@@ -557,14 +565,18 @@ func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.
 	}))
 	stop()
 	require.NoError(t, first.Shutdown())
-	require.Error(t, <-ran, "the stopped engine ends the call of the first engine")
 
 	close(release)
 
+	// The second engine recovers the pass that the first one left open, and the chain goes on from its record.
 	second := rig.engine(t)
 	rig.last = second
 
-	out, err := rig.runOn(t, second)
+	base := rig.roundBaseOf(t)
+	client := rig.h.client(t, testVersion)
+	rig.awaitChain(t, client, &answering{}, base)
+
+	out, err := rig.lastResult(second, roundChain{passes: passRunsOf(t, client, base)})
 	require.NoError(t, err)
 	assert.Equal(t, "waiting", requeueStateOf(t, out))
 
@@ -586,7 +598,7 @@ func TestRound_ADryRunWithTheRequeueTimerOnEndsAtOnce(t *testing.T) {
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, WithVars(vars)), out.String())
 
-	assert.Contains(t, out.String(), "round-queue-1", "the round reads the queue once")
-	assert.NotContains(t, out.String(), "round-queue-2", "the dry run ends at the owner wait: no timer pass")
-	assert.NotContains(t, out.String(), "first_of", "the empty dry queue has no child to gather")
+	assert.Contains(t, out.String(), "next_pass:round-next-0#1", "the dry run runs pass 0, which asks for pass 1")
+	assert.NotContains(t, out.String(), "round-queue", "the dry run starts no pass, so it reads no queue")
+	assert.NotContains(t, out.String(), "first_of", "a dry run starts no pass, so it gathers nothing")
 }

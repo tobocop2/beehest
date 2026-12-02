@@ -81,7 +81,6 @@ func TestRound_TheNextRoundIsCutFromTheOldBaseAndTheIntegrationPullRequestOnceIt
 	rig.setRound("base", "integration")
 	rig.setRound("next_base", "round-v")
 	rig.setRound("integration_pr", json.Number("9"))
-	rig.answer = "CONTINUE"
 	integrationState(rig, "MERGED")
 
 	_, err := rig.run(t)
@@ -97,7 +96,6 @@ func TestRound_ARoundWithNoIntegrationNumberCutsWithTheNumberThatTheToolFound(t 
 	rig := newRoundRig(t, "")
 	rig.setRound("base", "integration")
 	rig.setRound("next_base", "round-v")
-	rig.answer = "CONTINUE"
 	integrationState(rig, "MERGED")
 
 	_, err := rig.run(t)
@@ -106,18 +104,19 @@ func TestRound_ARoundWithNoIntegrationNumberCutsWithTheNumberThatTheToolFound(t 
 	assert.Equal(t, []string{"round_cut --old integration --new round-v --pr 9 --trunk main"}, commandsNamed(rig, cutProgram))
 }
 
-func TestRound_AStopFromTheOwnerCutsNoNextRoundEvenWhenTheIntegrationPullRequestMerged(t *testing.T) {
+func TestRound_APassThatWaitsOverAMergedIntegrationPullRequestCutsNoNextRound(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
 	rig.setRound("next_base", "round-v")
-	integrationState(rig, "MERGED")
+	mergedAfterTheFirstRead(rig)
 
 	_, err := rig.run(t)
 
 	require.NoError(t, err)
-
-	assert.Empty(t, commandsNamed(rig, cutProgram))
+	assert.Empty(t, commandsNamed(rig, cutProgram), "the chain of passes never cuts: only a run of the round item does")
+	require.NotEmpty(t, rig.questions)
+	assert.Contains(t, rig.questions[0], "beehest round continue main")
 }
 
 func TestRound_TheCutOfTheNextRoundThatTheToolRefusesEndsTheRunWithItsReason(t *testing.T) {
@@ -125,7 +124,6 @@ func TestRound_TheCutOfTheNextRoundThatTheToolRefusesEndsTheRunWithItsReason(t *
 
 	rig := newRoundRig(t, "")
 	rig.setRound("next_base", "round-v")
-	rig.answer = "CONTINUE"
 	integrationState(rig, "MERGED")
 
 	previous := rig.h.commands.reply
@@ -213,21 +211,6 @@ func TestRound_ANoChildIsOpenBeforeTheRoundReadsTheIntegrationPullRequestAndWait
 	assert.ElementsMatch(t, rig.kids.started(), rig.kids.reviewedAtIntegration(), "every child had ended its review before the round asks the owner")
 }
 
-// waitOverEngine is the engine of the round rig with a clock that moves one hour at each reading, so a wait of one hour is over at its second reading.
-// The example file stays as it is.
-func waitOverEngine(t *testing.T, rig *roundRig) *Engine {
-	t.Helper()
-
-	start := time.Now()
-
-	var readings atomic.Int64
-
-	return rig.engineWith(t, func(deps *Deps) {
-		deps.Clock.Reading = func() time.Time { return start.Add(time.Duration(readings.Add(1)) * time.Hour) }
-		deps.Clock.OwnerWait = 10 * time.Millisecond
-	})
-}
-
 // roundValue is what the entry round returns: the state of the round, its base and its integration pull request.
 type roundValue struct {
 	State string `json:"state"`
@@ -235,12 +218,31 @@ type roundValue struct {
 	PR    int    `json:"pr"`
 }
 
+// mergedAfterTheFirstRead makes the integration tool answer OPEN to its first call, which is the cut check of pass 0, and MERGED to every later call.
+func mergedAfterTheFirstRead(rig *roundRig) {
+	previous := rig.h.commands.reply
+
+	var calls atomic.Int64
+
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Run[0] != integrationProgram {
+			return previous(request)
+		}
+
+		if calls.Add(1) == 1 {
+			return CommandOutput{Stdout: "pr=9 state=OPEN\n"}, nil
+		}
+
+		return CommandOutput{Stdout: "pr=9 state=MERGED\n"}, nil
+	}
+}
+
 func TestRound_AMergedIntegrationPullRequestWithANextBaseEndsWaitingAndTheContinueCutsTheNextRound(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
 	rig.setRound("next_base", "round-v")
-	integrationState(rig, "MERGED")
+	mergedAfterTheFirstRead(rig)
 
 	result, err := rig.run(t)
 
@@ -248,12 +250,17 @@ func TestRound_AMergedIntegrationPullRequestWithANextBaseEndsWaitingAndTheContin
 	assert.Empty(t, commandsNamed(rig, cutProgram), "a round that waits cuts nothing")
 	require.NotEmpty(t, rig.questions, "the pass that waits says why")
 	assert.Contains(t, rig.questions[0], "beehest round continue main", "the text names the command that continues the round")
-	assert.NotNil(t, result)
 
-	_, err = rig.continueRun(t)
+	var value roundValue
+
+	require.NoError(t, json.Unmarshal(result.Value, &value))
+	assert.Equal(t, roundValue{State: "waiting", Base: "main", PR: 9}, value)
+
+	continued, err := rig.continueRun(t)
 
 	require.NoError(t, err)
-	assert.NotEmpty(t, commandsNamed(rig, cutProgram), "the continue of a merged integration pull request cuts the next round")
+	assert.NotEmpty(t, commandsNamed(rig, cutProgram), "the continue of a merged integration pull request cuts the next round in pass 0")
+	assert.Contains(t, string(continued.Value), `"state":"cut"`, "the run of the round item ends with the cut, and asks for no pass")
 }
 
 func TestRound_TheFileOfTheExampleReadsNoEnvironmentVariable(t *testing.T) {
@@ -269,7 +276,12 @@ func TestRound_ARoundWhoseItemBaseIsNotItsBaseSettingSpawnsNoChildAndNamesBothBa
 	t.Parallel()
 
 	rig := newRoundRig(t, "1 3")
-	_, err := rig.engine(t).RunFile(testRound, testProject, rig.file, modeOff())
+	engine := rig.engine(t)
+	rig.last = engine
+
+	// The round item is round/integration/s1, and the round setting names the base main.
+	chain := rig.followBase(t, engine, testRoundBase)
+	_, err := rig.lastResult(engine, chain)
 
 	require.ErrorContains(t, err, "the round item "+testRound+" has the base integration/s1, and the base given to spawn is main")
 	assert.Empty(t, rig.kids.started(), "no child started")

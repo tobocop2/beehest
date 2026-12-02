@@ -738,7 +738,10 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 	// The answer is due until a read ends it: an error or a missing record leaves it due for the next read.
 	owner.pending = true
 
-	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Question != "" })
+	// The loop answers the waits of the round item and its passes. A run of another item that waits is no wait of the round.
+	asker := cmp.Or(r.item, testItem)
+
+	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Question != "" && info.Item == asker })
 	if at < 0 {
 		owner.open, owner.pending = false, false
 
@@ -770,7 +773,7 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 		reply = Reply{Text: r.scopeAnswer}
 	}
 
-	require.NoError(t, client.Reply(cmp.Or(r.item, testItem), reply))
+	require.NoError(t, client.Reply(asker, reply))
 
 	owner.given++
 	owner.open, owner.pending = true, false

@@ -69,7 +69,13 @@ func (r *roundRig) continueRoundItem(t *testing.T) roundChain {
 func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 	t.Helper()
 
-	base := r.roundBaseOf(t)
+	return r.followBase(t, engine, r.roundBaseOf(t))
+}
+
+// followBase is followRoundItem for the round item of the base named, which a test gives when the round setting has no base or another one.
+func (r *roundRig) followBase(t *testing.T, engine *Engine, base string) roundChain {
+	t.Helper()
+
 	r.item = model.RoundItem(base)
 	client := r.h.client(t, testVersion)
 	known := passRunsOf(t, client, base)
@@ -93,18 +99,29 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 		return roundChain{err: out.err}
 	}
 
-	// A pass that ends has started the pass after it in its end step, so a status with no pass that runs holds the whole chain.
-	waitOn(t, waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, read: func() (struct{}, bool, error) {
-		r.answerOnce(t, client, owner)
-
-		return struct{}{}, !slices.ContainsFunc(passRunsOf(t, client, base), func(info RunInfo) bool { return info.State == runRunning || info.State == runQueued }), nil
-	}})
+	r.awaitChain(t, client, owner, base)
 
 	started := slices.DeleteFunc(passRunsOf(t, client, base), func(info RunInfo) bool {
 		return slices.ContainsFunc(known, func(old RunInfo) bool { return old.ID == info.ID })
 	})
 
 	return roundChain{passes: started, result: out.result}
+}
+
+// awaitChain waits until no pass of the round runs. A pass that ends has started the pass after it in its end step, so a status with no pass that runs holds the whole chain. The owner loop answers the waits on the way.
+func (r *roundRig) awaitChain(t *testing.T, client *Client, owner *answering, base string) {
+	t.Helper()
+
+	waitOn(t, waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, read: func() (struct{}, bool, error) {
+		r.answerOnce(t, client, owner)
+
+		return struct{}{}, !chainRuns(passRunsOf(t, client, base)), nil
+	}})
+}
+
+// chainRuns reports whether a pass of the list runs or waits for its turn.
+func chainRuns(passes []RunInfo) bool {
+	return slices.ContainsFunc(passes, func(info RunInfo) bool { return info.State == runRunning || info.State == runQueued })
 }
 
 // passRunsOf lists the pass runs of the base that the status shows, ordered by round and number.

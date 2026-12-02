@@ -2,11 +2,11 @@ package flow
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,19 +38,23 @@ func TestExampleDone_ARoundWithNoIntegrationPullRequestMergesOneItemInTheFirstPa
 	}
 }
 
-func TestRound_ARoundKilledAfterItsSpawnAndResumedSpawnsNothingAgain(t *testing.T) {
+func TestRound_APassCanceledAfterItsSpawnAndResumedSpawnsNothingAgain(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "1")
-	client := rig.h.client(t, testVersion)
+	base := rig.roundBaseOf(t)
+	pass := passID(base, 1, 1)
 
-	var once sync.Once
+	var (
+		once   sync.Once
+		engine *Engine
+	)
 
-	// The child runs its first agent after the round recorded the spawn. The kill is a cancel of the round at that point.
+	// The child runs its first agent after pass 1 recorded the spawn. The kill is a cancel of pass 1 at that point.
 	inner := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		once.Do(func() {
-			if err := client.Cancel(testItem); err != nil {
+			if err := dbos.CancelWorkflow(engine.ctx, pass); err != nil {
 				t.Error(err)
 			}
 
@@ -60,21 +64,23 @@ func TestRound_ARoundKilledAfterItsSpawnAndResumedSpawnsNothingAgain(t *testing.
 		return inner(request)
 	}
 
-	engine := rig.engine(t)
+	engine = rig.engine(t)
+	rig.last = engine
 
-	_, err := engine.RunFile(testItem, testProject, rig.file, modeOff())
-	require.Error(t, err, "the cancel ends the first run of the round")
+	chain := rig.followRoundItem(t, engine)
+	require.NoError(t, chain.err)
+	require.Equal(t, runCancelled, stateOfRun(t, rig.h.client(t, testVersion), pass), "the cancel ends pass 1, and the chain stops there")
 
-	handle := resumeRun(t, engine, client)
-
-	waitOn(t, waiting[struct{}]{what: "the resumed run to show a question", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
-		infos, statusErr := client.Status()
-
-		return struct{}{}, statusErr == nil && slices.ContainsFunc(infos, func(info RunInfo) bool { return info.Question != "" }), nil
-	}})
-	require.NoError(t, client.Reply(testItem, Reply{From: shipOwner, Text: "STOP"}))
+	handle, err := dbos.ResumeWorkflow[ItemResult](engine.ctx, pass)
+	require.NoError(t, err)
 
 	_, err = resultOfHandle(t, handle)
+	require.NoError(t, err)
+
+	client := rig.h.client(t, testVersion)
+	rig.awaitChain(t, client, &answering{}, base)
+
+	_, err = rig.lastResult(engine, roundChain{passes: passRunsOf(t, client, base)})
 	require.NoError(t, err)
 
 	spawns := 0
@@ -85,7 +91,7 @@ func TestRound_ARoundKilledAfterItsSpawnAndResumedSpawnsNothingAgain(t *testing.
 		}
 	}
 
-	assert.Equal(t, 1, spawns, "the resumed round reads the recorded spawn and starts no second child")
+	assert.Equal(t, 1, spawns, "the resumed pass reads the recorded spawn and starts no second child")
 	assert.Equal(t, 1, planRuns(rig), "the child of the item ran its plan once")
 	assert.Equal(t, []string{"1"}, rig.merger.landed(), "the item landed once")
 }

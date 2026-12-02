@@ -259,7 +259,7 @@ func TestRoundIdle_ARoundWithNoItemListOverAnEmptyQueueSaysNoRowIsReady(t *testi
 
 	require.Len(t, rig.questions, 1)
 	assert.Contains(t, rig.questions[0], "The queue has no ready row. Rows: 0 ready, 0 failed, 0 stopped, 0 on hold, 0 done, 0 running.")
-	assert.Contains(t, rig.questions[0], "Then answer CONTINUE")
+	assert.Contains(t, rig.questions[0], "Then run beehest round continue main to check the queue again.")
 }
 
 func TestRoundIdle_ARoundWithNoItemListCountsTheRowsByStateAndNamesTheFailedIds(t *testing.T) {

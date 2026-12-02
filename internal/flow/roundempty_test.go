@@ -27,18 +27,11 @@ func integrationReplies(rig *roundRig, lines ...string) {
 	}
 }
 
-// outcomeOf runs the round over the engine that waits and returns its value, or the error of the run.
+// outcomeOf runs the round item and its chain, and returns the value of the last pass, or the error of the run.
 func outcomeOf(t *testing.T, rig *roundRig) (roundValue, error) {
 	t.Helper()
 
-	engine := waitOverEngine(t, rig)
-	rig.last = engine
-
-	in, err := pinnedInput(moduleChecker(t), testItem, testProject, rig.file, modeOff())
-	require.NoError(t, err)
-
-	in.Entry = "round"
-	result, err := engine.run(in)
+	result, err := rig.run(t)
 
 	var value roundValue
 
@@ -113,12 +106,14 @@ func TestRound_AContinueAfterAnEmptyAnswerAsksTheForgeAgainAndTheOpenedPullReque
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.answers = []string{"CONTINUE", "STOP"}
 	integrationReplies(rig, "pr=0 state=EMPTY", "pr=9 state=OPEN")
 
 	_, err := rig.run(t)
-
 	require.NoError(t, err)
+
+	_, err = rig.continueRun(t)
+	require.NoError(t, err)
+
 	assert.Len(t, commandsNamed(rig, integrationProgram), 2)
 	require.Len(t, rig.questions, 2)
 	assert.Contains(t, strings.ToLower(rig.questions[0]), "no integration pull request")
@@ -130,12 +125,14 @@ func TestRound_AContinueAfterAnEmptyAnswerCutsNoNextRoundWhenNextBaseIsSet(t *te
 
 	rig := newRoundRig(t, "")
 	rig.setRound("next_base", "round-v")
-	rig.answers = []string{"CONTINUE", "STOP"}
 	integrationReplies(rig, "pr=0 state=EMPTY")
 
 	_, err := rig.run(t)
-
 	require.NoError(t, err)
-	assert.Len(t, commandsNamed(rig, integrationProgram), 2, "the answer CONTINUE asks the forge again")
-	assert.Empty(t, commandsNamed(rig, cutProgram), "an empty round never counts as merged, so the answer CONTINUE cuts no next round")
+	assert.Len(t, commandsNamed(rig, integrationProgram), 2, "pass 0 reads the pull request for the cut, and the pass that waits reads it again")
+
+	_, err = rig.continueRun(t)
+	require.NoError(t, err)
+	assert.Len(t, commandsNamed(rig, integrationProgram), 4, "the continue asks the forge again, in pass 0 and in the pass after it")
+	assert.Empty(t, commandsNamed(rig, cutProgram), "an empty round never counts as merged, so the continue cuts no next round")
 }

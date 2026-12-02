@@ -82,9 +82,13 @@ func TestRound_AMissingBaseIsRefusedByTheWorkflow(t *testing.T) {
 	rig := newRoundRig(t, "21")
 	rig.setRound("base", nil)
 
-	_, err := rig.run(t)
+	engine := rig.engine(t)
+	rig.last = engine
 
-	require.ErrorContains(t, err, "vars.round.base is missing")
+	// The round setting names no base, so the test names the base of the round item.
+	chain := rig.followBase(t, engine, "main")
+
+	require.ErrorContains(t, chain.err, "vars.round.base is missing")
 	assert.Empty(t, rig.kids.started(), "the round starts no child")
 	assert.Empty(t, rig.h.agents.seen(), "the round runs no agent")
 }
