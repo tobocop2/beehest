@@ -626,3 +626,40 @@ func TestHostStop_AbsentReadsAnSshHostThatDoesNotAnswerAsAFailedRead(t *testing.
 	require.ErrorIs(t, err, host.ErrDiskRead, "the owner provides the machine, so one that does not answer is a failed read")
 	assert.False(t, absent)
 }
+
+func TestHostStop_UpStartsAWrappedHostWithASizeTableAtTheSizeOfTheQueue(t *testing.T) {
+	t.Parallel()
+
+	sized := &sizedStartingHost{startingHost: startingHost{state: model.HostAbsent}}
+	wrapped := host.WithDiskWait(sized, 1, 0, 0, host.NewFleet())
+
+	assert.True(t, hasSizeTable(wrapped), "the host as the program builds it, wrapped by the disk floor")
+
+	started, _, err := stopOf(wrapped, nil).Up(t.Context(), "p", "", func(string) (int, error) { return 9, nil })
+
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.Equal(t, []int{9}, sized.queued)
+	assert.Zero(t, sized.ups, "the plain start is not used")
+}
+
+// unsizedStartingHost is a sizedStartingHost whose project gives it no size table.
+type unsizedStartingHost struct{ *sizedStartingHost }
+
+func (unsizedStartingHost) HasSizeTable() bool { return false }
+
+func TestHostStop_UpStartsAWrappedHostWithNoSizeTableWithThePlainStart(t *testing.T) {
+	t.Parallel()
+
+	inner := &sizedStartingHost{startingHost: startingHost{state: model.HostAbsent}}
+	wrapped := host.WithDiskWait(unsizedStartingHost{inner}, 1, 0, 0, host.NewFleet())
+
+	assert.False(t, hasSizeTable(wrapped), "the provider answers false, so the wrapped host answers false")
+
+	started, _, err := stopOf(wrapped, nil).Up(t.Context(), "p", "", func(string) (int, error) { return 9, nil })
+
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.Empty(t, inner.queued, "the sized start is not used")
+	assert.Equal(t, 1, inner.ups, "the plain start is used")
+}
