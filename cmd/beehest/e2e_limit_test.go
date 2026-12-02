@@ -82,10 +82,10 @@ func scriptDirWith(t *testing.T, text string) string {
 	return dir
 }
 
-func TestRunWithinLimit_CountsTheLimitFromTheStartOfAScriptThatWaitedForASlot(t *testing.T) {
+func TestRunWithinLimit_AScriptThatAsksToRunInParallelDoesNotWaitForASlot(t *testing.T) {
 	t.Parallel()
 
-	// The command runs for 0.2 s so that it is still alive when the limit has passed. A command that exits at once races the expired limit and passes by chance.
+	// The command runs for 0.2 s so that it is still alive when the limit has passed, because a command that exits at once races the expired limit.
 	p := testscript.Params{Dir: scriptDirWith(t, "exec sleep 0.2\n")}
 
 	// Control: with the deadline set before the script asks for a slot, the 1.5 s wait uses the 1 s limit and the script fails.

@@ -294,6 +294,9 @@ def settings(project):
         if got[key].strip() == "":
             _round_refuse(key, "is blank. Write %s." % ROUND_KEYS[key][1])
 
+    if not got["source_checkout"].startswith("/"):
+        _round_refuse("source_checkout", "is %r, which is not an absolute path. Write %s." % (got["source_checkout"], ROUND_KEYS["source_checkout"][1]))
+
     if not _valid_base(got["base"]):
         _round_refuse("base", "is %r. Write a branch name such as integration/r2: letters, digits, `.`, `_` and `-`, with `/` between parts." % got["base"])
 
