@@ -167,7 +167,7 @@ func TestOpen_Refuses(t *testing.T) {
 
 		dir := t.TempDir()
 		open(t, dir, project, newClock())
-		execRaw(t, raw(t, dir), "PRAGMA user_version = 99")
+		execRaw(t, raw(t, dir), "UPDATE beehest_schema SET version = 99 WHERE store = 'local'")
 
 		_, err := local.Open(t.Context(), dir, project, newClock().Now)
 		require.ErrorContains(t, err, "schema version 99")
@@ -459,4 +459,64 @@ func TestHeldRows_RefusesARowItCannotRead(t *testing.T) {
 
 	_, err := s.HeldRows(t.Context())
 	require.ErrorContains(t, err, "local store")
+}
+
+// version1File is a local.db of version 1, as v0.1.0-alpha.6 writes it, with two items and two comments that were added out of the order of their ids and keys.
+const version1File = `
+CREATE TABLE items (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (project, id));
+CREATE TABLE claims (project TEXT NOT NULL, item TEXT NOT NULL, holder TEXT NOT NULL, lease_ends INTEGER NOT NULL, PRIMARY KEY (project, item));
+CREATE TABLE item_keys (project TEXT NOT NULL, key TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (project, key));
+CREATE TABLE item_links (project TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL, PRIMARY KEY (project, id));
+CREATE TABLE comments (project TEXT NOT NULL, item TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (project, item, key));
+INSERT INTO items VALUES ('alpha', 'b', 'Filed first', '', 'open');
+INSERT INTO items VALUES ('alpha', 'a', 'Filed second', '', 'open');
+INSERT INTO comments VALUES ('alpha', 'b', 'z', 'first');
+INSERT INTO comments VALUES ('alpha', 'b', 'a', 'second');
+INSERT INTO claims VALUES ('alpha', 'b', 'h', 1);
+PRAGMA user_version = 1;
+`
+
+func TestOpen_UpgradesAFileOfVersion1InPlaceAndKeepsTheOrderOfItsRows(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	old, err := sql.Open("sqlite", filepath.Join(dir, database))
+	require.NoError(t, err)
+
+	_, err = old.ExecContext(t.Context(), version1File)
+	require.NoError(t, err)
+	require.NoError(t, old.Close())
+
+	s := open(t, dir, project, newClock())
+	ctx := t.Context()
+	require.NoError(t, s.Add(ctx, "0", "Filed third", ""))
+	require.NoError(t, s.Comment(ctx, "b", "0", "third"))
+
+	items, err := s.ItemList(ctx, "")
+	require.NoError(t, err)
+
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+
+	require.Equal(t, []string{"b", "a", "0"}, ids, "the old items keep the order they were added in, and a new item comes after them")
+
+	comments, err := s.Comments(ctx, "b")
+	require.NoError(t, err)
+	require.Equal(t, []model.ItemComment{
+		{Text: "first", Association: model.AssociationOwner},
+		{Text: "second", Association: model.AssociationOwner},
+		{Text: "third", Association: model.AssociationOwner},
+	}, comments)
+
+	held, err := s.HeldRows(ctx)
+	require.NoError(t, err)
+	require.Len(t, held, 1, "the claim row of the old file stays")
+
+	var versions string
+
+	require.NoError(t, raw(t, dir).QueryRowContext(ctx,
+		`SELECT (SELECT version FROM beehest_schema WHERE store = 'local') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&versions))
+	require.Equal(t, "2 0", versions, "the version row of the local store, and a header version of 0")
 }

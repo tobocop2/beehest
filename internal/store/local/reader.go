@@ -28,7 +28,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 		err := rows.Scan(&text)
 
 		return model.ItemComment{Text: text, Association: model.AssociationOwner}, err
-	}, `SELECT text FROM comments WHERE project = ? AND item = ? ORDER BY rowid`, s.project, id)
+	}, `SELECT text FROM comments WHERE project = ? AND item = ? ORDER BY seq`, s.project, id)
 
 	return got, err
 }

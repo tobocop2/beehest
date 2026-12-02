@@ -22,7 +22,7 @@ func openTestRoot(t *testing.T, dir string) *os.Root {
 }
 
 func internalSpec() SQLiteFile {
-	return SQLiteFile{Name: "test.db", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER); PRAGMA user_version = 1;`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
+	return SQLiteFile{Name: "test.db", Store: "test", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER);`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
 }
 
 func TestSecure_SkipsAFileThatIsGone(t *testing.T) {
