@@ -430,6 +430,27 @@ func TestAgents_AGuardThatDidNotLoadIsAViolationLine(t *testing.T) {
 	assert.Empty(t, got.Violations)
 }
 
+func TestAgents_AGuardWhoseMarkerComesAfterACallIsReportedOnlyForARunWithACall(t *testing.T) {
+	t.Parallel()
+
+	req := request()
+	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
+	missing := agent.Result{Outcome: agent.OutcomeExited, GuardMissing: true, GuardNeedsCall: true}
+
+	f := newAgentFixture("session=s1\n", missing)
+	got, err := f.agents.Run(t.Context(), req)
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Violations, "a run with no shell call has nothing that the hook could have checked")
+
+	f = newAgentFixture("session=s1\n", missing)
+	f.bash = []string{"go test ./..."}
+	got, err = f.agents.Run(t.Context(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{guardNotLoaded}, got.Violations)
+}
+
 func TestAgents_AnOutputWithNoResultLineIsAViolationLine(t *testing.T) {
 	t.Parallel()
 

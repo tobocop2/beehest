@@ -248,7 +248,7 @@ governance-validate: ai-rulez-version
 governance-verify: governance-validate  ## Validate the config and render it without writing files
 	ai-rulez generate --dry-run --no-self-mcp --quiet
 
-chat-commands:  ## Rewrite the Claude Code and OpenCode command files from the list in internal/chatcommands
+chat-commands:  ## Rewrite the Claude Code, Codex and OpenCode command files from the list in internal/chatcommands
 	go test ./cmd/beehest -run 'TestChatCommands_' -count=1 -args -update
 
 clean:

@@ -30,3 +30,20 @@ func TestShellCall_RefusesAnotherToolAndAnEmptyCommand(t *testing.T) {
 	_, err = agent.ShellCall("", "bash", "", "")
 	require.ErrorContains(t, err, "not a call of the shell tool")
 }
+
+func TestDecodePreToolUse_ReadsTheDirectoryAndTheCommandOfTheNamedTool(t *testing.T) {
+	t.Parallel()
+
+	const event = `{"cwd":"/work","tool_name":"Bash","tool_input":{"command":"ls"}}`
+
+	call, err := agent.DecodePreToolUse(event, "Bash")
+
+	require.NoError(t, err)
+	assert.Equal(t, agent.HookCall{Dir: "/work", Command: "ls"}, call)
+
+	_, err = agent.DecodePreToolUse(event, "bash")
+	require.ErrorContains(t, err, "not a call of the shell tool")
+
+	_, err = agent.DecodePreToolUse("not json", "Bash")
+	require.Error(t, err)
+}

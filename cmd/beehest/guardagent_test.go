@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/model"
@@ -45,11 +46,15 @@ func guardRun(t *testing.T, name model.Agent, event string) (int, string) {
 	return code, stderr.String()
 }
 
+// preToolUseEvent is the PreToolUse event of the shell tool that Claude Code and Codex both send.
+func preToolUseEvent(command string) string {
+	return `{"hook_event_name":"PreToolUse","cwd":"/work","tool_name":"Bash","tool_input":{"command":"` + command + `"}}`
+}
+
 // guardEvents is the hook input of each agent for the shell call of one command, in the format the adapter of that agent sends.
 var guardEvents = map[model.Agent]func(command string) string{
-	claude.Name: func(command string) string {
-		return `{"hook_event_name":"PreToolUse","cwd":"/work","tool_name":"Bash","tool_input":{"command":"` + command + `"}}`
-	},
+	claude.Name: preToolUseEvent,
+	codex.Name:  preToolUseEvent,
 	opencode.Name: func(command string) string {
 		return `{"directory":"/work","tool":"bash","args":{"command":"` + command + `"}}`
 	},
