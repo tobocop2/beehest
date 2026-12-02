@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,9 +49,9 @@ type commandFunc func(args []string) model.CommandResult
 
 func (f commandFunc) Run(_ context.Context, args []string) model.CommandResult { return f(args) }
 
-func (c *fakeCluster) sky() proc.Runner { return commandFunc(c.runSky) } //nolint:ireturn // the host takes the runner contract
+func (c *fakeCluster) sky() proc.Runner { return commandFunc(c.runSky) }
 
-func (c *fakeCluster) ssh() proc.Runner { return commandFunc(c.runSSH) } //nolint:ireturn // the host takes the runner contract
+func (c *fakeCluster) ssh() proc.Runner { return commandFunc(c.runSSH) }
 
 func failed(text string) model.CommandResult { return model.CommandResult{ExitCode: 1, Stderr: text} }
 
@@ -127,18 +128,20 @@ func (c *fakeCluster) runSky(args []string) model.CommandResult {
 
 // runJobCommand answers the sky calls that need the cluster to be up and the queue to be readable.
 func (c *fakeCluster) runJobCommand(args []string) model.CommandResult {
-	if !c.up {
-		if args[0] == "queue" {
-			return ok("Failed to get the job queue for cluster 'lane-host'.\n  ClusterNotUpError: cluster lane-host is not up\n{}\n")
-		}
-
+	switch {
+	case !c.up && args[0] == "queue":
+		return ok("Failed to get the job queue for cluster 'lane-host'.\n  ClusterNotUpError: cluster lane-host is not up\n{}\n")
+	case !c.up:
 		return failed("ClusterNotUpError: cluster lane-host is not up")
-	}
-
-	if c.queueDown && args[0] != "exec" {
+	case c.queueDown && args[0] != "exec":
 		return failed("ssh: connection to the head node refused")
 	}
 
+	return c.runQueueCommand(args)
+}
+
+// runQueueCommand answers the sky calls of the job queue of a cluster that is up.
+func (c *fakeCluster) runQueueCommand(args []string) model.CommandResult {
 	switch args[0] {
 	case "exec":
 		c.jobs = append(c.jobs, &fakeJob{name: args[4], command: args[6], status: "RUNNING", final: finalStatus(args[6])})
@@ -147,9 +150,7 @@ func (c *fakeCluster) runJobCommand(args []string) model.CommandResult {
 	case "queue":
 		return ok(c.queueText())
 	case "cancel":
-		if number := atoi(args[2]); number >= 1 && number <= len(c.jobs) && c.jobs[number-1].status == "RUNNING" {
-			c.jobs[number-1].status = "CANCELLED" //nolint:misspell // SkyPilot's spelling
-		}
+		c.cancel(atoi(args[2]))
 
 		return ok("")
 	case "logs":
@@ -163,10 +164,18 @@ func (c *fakeCluster) runJobCommand(args []string) model.CommandResult {
 	return failed("sky: unknown command " + args[0])
 }
 
-func atoi(text string) int {
-	var n int
+// cancel stops the job with the number when it runs. A job that ended keeps its status.
+func (c *fakeCluster) cancel(number int) {
+	if number >= 1 && number <= len(c.jobs) && c.jobs[number-1].status == "RUNNING" {
+		c.jobs[number-1].status = jobCancelStatus
+	}
+}
 
-	_, _ = fmt.Sscanf(text, "%d", &n)
+func atoi(text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0
+	}
 
 	return n
 }
@@ -286,7 +295,7 @@ func newFakeHost(t *testing.T, mode hosttest.Mode) (*Host, *fakeCluster) {
 	return h, c
 }
 
-func newConformingHost(t *testing.T, mode hosttest.Mode) host.Host { //nolint:ireturn // the factory of the conformance suite returns the contract
+func newConformingHost(t *testing.T, mode hosttest.Mode) host.Host {
 	t.Helper()
 
 	h, _ := newFakeHost(t, mode)

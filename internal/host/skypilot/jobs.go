@@ -85,7 +85,12 @@ func (h *Host) named(ctx context.Context, name string) (string, error) {
 			continue
 		}
 
-		if state, _ := queueState(*record.Status); state == model.JobCanceled {
+		state, err := queueState(*record.Status)
+		if err != nil {
+			return "", err
+		}
+
+		if state == model.JobCanceled {
 			continue
 		}
 

@@ -61,17 +61,17 @@ func TestQueueState_MapsEveryStatusOfTheSkyQueueAndRefusesTheRest(t *testing.T) 
 	t.Parallel()
 
 	for status, want := range map[string]model.JobState{
-		"INIT":                model.JobPending,
-		"PENDING":             model.JobPending,
-		"SETTING_UP":          model.JobPending,
-		"RUNNING":             model.JobRunning,
-		"JobStatus.RUNNING":   model.JobRunning,
-		"SUCCEEDED":           model.JobSucceeded,
-		"FAILED":              model.JobFailed,
-		"FAILED_SETUP":        model.JobFailed,
-		"FAILED_DRIVER":       model.JobFailed,
-		"CANCELLED":           model.JobCanceled,
-		"JobStatus.CANCELLED": model.JobCanceled,
+		"INIT":                         model.JobPending,
+		"PENDING":                      model.JobPending,
+		"SETTING_UP":                   model.JobPending,
+		"RUNNING":                      model.JobRunning,
+		"JobStatus.RUNNING":            model.JobRunning,
+		"SUCCEEDED":                    model.JobSucceeded,
+		"FAILED":                       model.JobFailed,
+		"FAILED_SETUP":                 model.JobFailed,
+		"FAILED_DRIVER":                model.JobFailed,
+		jobCancelStatus:                model.JobCanceled,
+		"JobStatus." + jobCancelStatus: model.JobCanceled,
 	} {
 		got, err := queueState(status)
 

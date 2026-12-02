@@ -3,6 +3,7 @@ package skypilot
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func newJobHost(t *testing.T) (*Host, *proctest.Scripted, *proctest.Scripted) {
 
 // queuedJob is the answer of `sky queue -o json` with one job.
 func queuedJob(number int, name, status string) string {
-	return `{"lane-host": [{"job_id": ` + string(rune('0'+number)) + `, "job_name": "` + name + `", "status": "` + status + `", "log_path": "~/sky_logs/job"}]}`
+	return `{"lane-host": [{"job_id": ` + strconv.Itoa(number) + `, "job_name": "` + name + `", "status": "` + status + `", "log_path": "~/sky_logs/job"}]}`
 }
 
 func TestSubmit_RunsOneSkyJobNamedByTheNonceUnderTheRunLimit(t *testing.T) {
@@ -216,6 +217,18 @@ func TestSubmit_AKeyedSubmitStartsNothingWhenTheQueueCannotBeRead(t *testing.T) 
 	assert.False(t, sky.Called("exec"), "a read that fails is no proof that the job is absent")
 }
 
+func TestSubmit_AKeyedSubmitStartsNothingWhenTheQueueHoldsTheNameWithAStatusItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newJobHost(t)
+	sky.Plan(queuedJob(4, "gate-"+jobwait.KeyDigest("run-1/step-3"), "WEIRD"), "queue")
+
+	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "true", Key: "run-1/step-3"})
+
+	require.ErrorIs(t, err, errQueueState)
+	assert.False(t, sky.Called("exec"), "a job that cannot be read may be the job of the key")
+}
+
 func TestSubmit_AKeyedSubmitNamesTheJobByTheDigestOfItsKey(t *testing.T) {
 	t.Parallel()
 
@@ -264,7 +277,7 @@ func TestSubmit_AKeyedSubmitAfterACancelOfItsJobStartsANewJob(t *testing.T) {
 	first, err := h.Submit(t.Context(), spec)
 	require.NoError(t, err)
 	require.NoError(t, h.Cancel(t.Context(), first))
-	require.Equal(t, "CANCELLED", c.jobStatus(1))
+	require.Equal(t, jobCancelStatus, c.jobStatus(1))
 
 	retry, err := h.Submit(t.Context(), spec)
 	require.NoError(t, err)
@@ -348,7 +361,7 @@ func TestCancel_StopsTheSkyJobAndTheWaitReadsCanceled(t *testing.T) {
 
 	require.NoError(t, h.Cancel(t.Context(), id))
 
-	assert.Equal(t, "CANCELLED", c.jobStatus(1))
+	assert.Equal(t, jobCancelStatus, c.jobStatus(1))
 	assert.Equal(t, 1, c.skyCalled("cancel"))
 
 	state, err := h.Wait(t.Context(), id)
@@ -381,7 +394,7 @@ func TestCancel_AJobThatStaysRunningAfterTheStopLimitIsAnErrorWithTheSkyCommands
 	err := h.Cancel(t.Context(), lostJobID)
 
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "sky queue lane-host", "the advice names the queue to read")
+	require.ErrorContains(t, err, "sky queue lane-host", "the advice names the queue to read")
 	assert.ErrorContains(t, err, "sky cancel lane-host 7")
 }
 
@@ -400,7 +413,7 @@ func TestWait_AJobOfAClusterThatIsGoneEndsAsLostAndTheProofIsGone(t *testing.T) 
 
 	assert.Equal(t, model.JobLost, state)
 	require.ErrorIs(t, err, host.ErrLost)
-	assert.ErrorContains(t, err, "may still run", "the advice of a lost job")
+	require.ErrorContains(t, err, "may still run", "the advice of a lost job")
 
 	proof, err := h.LostProof(t.Context(), id)
 

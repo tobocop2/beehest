@@ -55,7 +55,7 @@ func TestHost_ALostJobOnAClusterThatCameBackWithAnotherLaunchIsProvedGoneAndNoth
 func TestHost_ALostJobOnTheSameClusterIsCanceledAndThenReadFromTheQueue(t *testing.T) {
 	t.Parallel()
 
-	for status, kind := range map[string]string{"CANCELLED": model.LostEnded, "SUCCEEDED": model.LostEnded, "FAILED": model.LostEnded, "RUNNING": "", "PENDING": ""} {
+	for status, kind := range map[string]string{jobCancelStatus: model.LostEnded, "SUCCEEDED": model.LostEnded, "FAILED": model.LostEnded, "RUNNING": "", "PENDING": ""} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 
@@ -154,7 +154,7 @@ func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testin
 
 			h, sky, _ := newHost(t, hostConfig(placement()))
 			tc.plan(sky)
-			sky.Plan(queueWith("CANCELLED"), "queue")
+			sky.Plan(queueWith(jobCancelStatus), "queue")
 
 			proof, err := h.LostProof(t.Context(), lostJobID)
 

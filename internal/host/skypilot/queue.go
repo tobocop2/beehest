@@ -20,6 +20,9 @@ var (
 
 const jobStatusPrefix = "JobStatus."
 
+// jobCancelStatus is the status that the sky queue gives a job that was canceled. It is the spelling of SkyPilot.
+const jobCancelStatus = "CANCELLED" //nolint:misspell // SkyPilot's spelling
+
 // queueRecord is one job of the answer of `sky queue -o json`.
 type queueRecord struct {
 	JobID   *int64  `json:"job_id"`
@@ -76,7 +79,7 @@ func queueState(status string) (model.JobState, error) {
 		return model.JobSucceeded, nil
 	case "FAILED", "FAILED_SETUP", "FAILED_DRIVER":
 		return model.JobFailed, nil
-	case "CANCELLED": //nolint:misspell // SkyPilot's spelling
+	case jobCancelStatus:
 		return model.JobCanceled, nil
 	}
 
