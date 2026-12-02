@@ -44,10 +44,17 @@ type Profile struct {
 	TurnsFlag   string
 	BudgetFlag  string
 	StreamsCost bool
-	// Sandbox is true when the CLI has a sandbox that the adapter maps a SandboxPlan to. A run with a sandbox on an adapter without it does not start.
+	// Sandbox is true when a run of the CLI with a sandbox can start: the CLI has a sandbox that the adapter maps a SandboxPlan to, or Confine is true.
+	// A run with a sandbox on an adapter without it does not start.
 	// MinVersion is the oldest version of the CLI that knows every setting of that mapping; an older CLI ignores a setting it does not know.
 	Sandbox    bool
 	MinVersion string
+	// Confine is true for a CLI that has no sandbox of its own. For a run with a sandbox the runner starts the whole CLI under Spec.Enforcer, so every
+	// process of the CLI, its shell included, has the limits of the plan. A CLI with a sandbox of its own keeps Confine false: the runner does not replace it.
+	Confine bool
+	// Seed lists the files of the login folder, by path inside it, that a confined run needs. The shared login folder is read only to a confined run. The runner makes a folder
+	// for the run (loginFolder), copies each file of Seed into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
+	Seed []string
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.

@@ -96,7 +96,16 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 		maps.Copy(env, spec.Sandbox.GitEnv())
 	}
 
-	return list(env, p, spec.Runner.ConfigDir, spec.Token)
+	return list(env, p, configDirOf(spec, p), spec.Token)
+}
+
+// configDirOf returns the config folder of the runner, or for a confined run the login folder of the run. A runner with no config folder keeps none.
+func configDirOf(spec Spec, p Profile) string {
+	if spec.Runner.ConfigDir != "" && spec.Sandbox != nil && p.Confine {
+		return loginFolder(spec)
+	}
+
+	return spec.Runner.ConfigDir
 }
 
 // setTrace sets in env the trace parent of the run and each name of exportNames that base holds with a value. An empty trace parent leaves env as it is:

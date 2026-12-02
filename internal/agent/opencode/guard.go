@@ -36,9 +36,17 @@ func (Adapter) Guard(command, runDir string, write, _ []string) agent.Launch {
 	return openOutput(launch(command, runDir), write)
 }
 
-// Sandbox returns the launch of Guard. The profile has no sandbox, so the runner never asks; the answer keeps the run closed and guarded if it ever does.
-func (Adapter) Sandbox(_ agent.SandboxPlan, guard, runDir string, write, _ []string) agent.Launch {
-	return openOutput(launch(guard, runDir), write)
+// Sandbox returns the launch of Guard and the variables that OpenCode needs inside the confinement that the runner gives it. OpenCode has no sandbox setting: the runner starts
+// the whole CLI under the enforcer of beehest, which closes every path that the plan does not list, the home folder included. The temporary, cache and state folders of
+// OpenCode then lie in the temporary folder of the plan, the one place that the plan lets the CLI write besides the work folder.
+func (Adapter) Sandbox(plan agent.SandboxPlan, guard, runDir string, write, _ []string) agent.Launch {
+	box := openOutput(launch(guard, runDir), write)
+
+	box.Env["TMPDIR"] = plan.Temp
+	box.Env["XDG_CACHE_HOME"] = filepath.Join(plan.Temp, "cache")
+	box.Env["XDG_STATE_HOME"] = filepath.Join(plan.Temp, "state")
+
+	return box
 }
 
 // configContent is the variable that holds a config for the run, over the config files.

@@ -217,7 +217,7 @@ A call of the engine in a clone or a worktree starts from `PATH`, `HOME` and `TM
 
 The step ends as `not-started`, with a note, when:
 
-- the adapter of the runner has no sandbox;
+- the adapter of the runner has no sandbox, and it is not one that beehest confines, or the project has no enforcer that runs here (the note names the enforcer);
 - the system is Windows (Claude Code runs commands there with no sandbox);
 - the Claude Code version is below the minimum;
 - the version cannot be read;
@@ -226,7 +226,7 @@ The step ends as `not-started`, with a note, when:
 
 A Claude Code that does not know a sandbox key ignores it and exits with code 0, so the minimum version is the only guard.
 
-No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox yet, so a project that runs an OpenCode step sets `sandbox = "off"`.
+No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox of its own, so the runner starts the whole OpenCode process under the enforcer of the project (Landlock on Linux, Seatbelt on macOS), the one that runs the gate. The shell of OpenCode and every process it starts have the limits of the plan: the work folder and the temporary folder are writable, and the rest of the home folder is closed. The login folder of the runner is read only. The run copies the login files that the profile names into a login folder of its own in the temporary folder and gives that folder to OpenCode as its data folder, so the session store of a sandboxed step lives for that step only, and a resume of an earlier session finds nothing. The shell can still read the login that the run uses.
 
 On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. `make smoke-sandbox` ran the real CLI (Claude Code 2.1.333, bubblewrap 0.9.0) on Linux. The result is in "Proved on Linux" below. beehest installs no package.
 

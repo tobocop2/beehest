@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os/exec"
 	"strconv"
 	"testing"
 
@@ -21,6 +22,7 @@ func (s stub) Check() error { return s.err }
 func (stub) Run(context.Context, Plan, int, Command) (int, error) {
 	return 0, nil
 }
+func (s stub) Start(context.Context, Plan, int, Command) (*exec.Cmd, error) { return nil, s.err }
 
 // recording is an enforcer that keeps what Execute gave it.
 type recording struct {
@@ -35,6 +37,23 @@ type recording struct {
 func (*recording) Name() string { return "recording" }
 func (*recording) Check() error { return nil }
 func (r *recording) Run(ctx context.Context, plan Plan, port int, cmd Command) (int, error) {
+	r.note(ctx, plan, port, cmd)
+
+	return r.code, r.err
+}
+
+func (r *recording) Start(ctx context.Context, plan Plan, port int, cmd Command) (*exec.Cmd, error) {
+	r.note(ctx, plan, port, cmd)
+
+	if r.err != nil {
+		return nil, r.err
+	}
+
+	return exec.CommandContext(ctx, "true"), nil
+}
+
+// note keeps what the caller gave the enforcer, and whether the proxy listened at that time.
+func (r *recording) note(ctx context.Context, plan Plan, port int, cmd Command) {
 	r.plan, r.port, r.cmd = plan, port, cmd
 
 	if port > 0 {
@@ -45,8 +64,6 @@ func (r *recording) Run(ctx context.Context, plan Plan, port int, cmd Command) (
 			_ = conn.Close()
 		}
 	}
-
-	return r.code, r.err
 }
 
 func TestExecute_APlanWithNoNetworkStartsNoProxyAndLeavesTheEnvironmentAlone(t *testing.T) {
@@ -88,6 +105,69 @@ func TestExecute_AProxyThatCannotStartMeansTheCommandDoesNotRun(t *testing.T) {
 	_, err := execute(t.Context(), e, Plan{Network: true}, Command{}, func(context.Context, []string) (*Proxy, error) { return nil, failure })
 	require.ErrorIs(t, err, failure)
 	assert.Zero(t, e.port)
+	assert.Empty(t, e.cmd.Argv)
+}
+
+func TestLaunch_APlanWithNoNetworkReturnsTheStartedProcessAndNoProxy(t *testing.T) {
+	t.Parallel()
+
+	e := &recording{}
+	env := []string{"PATH=/bin", "HTTPS_PROXY=http://other:1"}
+
+	child, stop, err := Launch(t.Context(), e, Plan{Read: []string{"/usr"}}, Command{Argv: []string{"true"}, Env: env})
+	require.NoError(t, err)
+	require.NotNil(t, child, "the caller gets the process of the enforcer")
+	assert.Zero(t, e.port)
+	assert.Equal(t, env, e.cmd.Env)
+
+	stop()
+}
+
+func TestLaunch_APlanWithNetworkKeepsTheProxyAliveUntilStop(t *testing.T) {
+	t.Parallel()
+
+	e := &recording{}
+
+	child, stop, err := Launch(t.Context(), e, Plan{Network: true, Domains: []string{"a.example"}}, Command{Env: []string{"PATH=/bin"}})
+	require.NoError(t, err)
+	require.NotNil(t, child)
+	assert.True(t, e.alive, "the proxy listened when the command started")
+	assert.Contains(t, e.cmd.Env, "HTTPS_PROXY=http://127.0.0.1:"+strconv.Itoa(e.port))
+
+	conn, err := (&net.Dialer{Timeout: testTimeout}).DialContext(t.Context(), "tcp", "127.0.0.1:"+strconv.Itoa(e.port))
+	require.NoError(t, err, "the proxy still listens after Launch returned")
+	require.NoError(t, conn.Close())
+
+	stop()
+
+	_, err = (&net.Dialer{Timeout: testTimeout}).DialContext(t.Context(), "tcp", "127.0.0.1:"+strconv.Itoa(e.port))
+	assert.Error(t, err, "stop closed the proxy")
+}
+
+func TestLaunch_ACommandThatCannotStartClosesTheProxyAndReturnsNoProcess(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("the command could not start")
+	e := &recording{err: failure}
+
+	child, stop, err := Launch(t.Context(), e, Plan{Network: true}, Command{})
+	require.ErrorIs(t, err, failure)
+	assert.Nil(t, child)
+	assert.Nil(t, stop)
+
+	_, err = (&net.Dialer{Timeout: testTimeout}).DialContext(t.Context(), "tcp", "127.0.0.1:"+strconv.Itoa(e.port))
+	assert.Error(t, err, "no proxy outlives a command that did not start")
+}
+
+func TestLaunch_AProxyThatCannotStartMeansTheCommandDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	failure := errors.New("no port")
+	e := &recording{}
+
+	child, _, err := launch(t.Context(), e, Plan{Network: true}, Command{}, func(context.Context, []string) (*Proxy, error) { return nil, failure })
+	require.ErrorIs(t, err, failure)
+	assert.Nil(t, child)
 	assert.Empty(t, e.cmd.Argv)
 }
 

@@ -232,3 +232,15 @@ func TestRunUploadPack_AnEnforcerOrAGitThatCannotRunOrStartStopsTheCopyAndSaysWh
 		})
 	}
 }
+
+func (*recorded) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}
+
+func (*passThrough) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}
+
+func (unavailable) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}

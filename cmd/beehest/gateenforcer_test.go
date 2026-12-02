@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,4 +156,8 @@ func TestGateSandbox_AppliesOnlyToAProjectWithTheSandboxOnThatBuildsHere(t *test
 	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", false))
 	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", true))
 	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil).Applies("p", true))
+}
+
+func (*fakeEnforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
 }

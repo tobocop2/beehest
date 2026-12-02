@@ -518,6 +518,42 @@ func run(t *testing.T, e Enforcer, ctx context.Context, line string, cmd sandbox
 	return e.Run(ctx, sandbox.Plan{Read: sandbox.SystemRead(), Write: sandbox.SystemWrite()}, 0, cmd)
 }
 
+func TestStart_ReturnsTheRunningHelperAndWaitGivesTheExitCodeOfTheCommand(t *testing.T) {
+	t.Parallel()
+
+	e := runnable(t)
+
+	var out bytes.Buffer
+
+	cmd := sandbox.Command{Argv: []string{"sh", "-c", "echo started; exit 7"}, Dir: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin"}, Stdout: &out}
+
+	child, err := e.Start(t.Context(), sandbox.Plan{Read: sandbox.SystemRead(), Write: sandbox.SystemWrite()}, 0, cmd)
+	require.NoError(t, err)
+	require.NotNil(t, child.Process, "the helper runs when Start returns")
+
+	var exited *exec.ExitError
+
+	require.ErrorAs(t, child.Wait(), &exited)
+	assert.Equal(t, 7, codeOf(exited))
+	assert.Equal(t, "started\n", out.String(), "the output of the command goes to the writer of the command")
+}
+
+// refusingWriter fails every write.
+type refusingWriter struct{ err error }
+
+func (w refusingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestRun_AWriterThatFailsIsAnErrorOfTheWaitAndNotAnExitCode(t *testing.T) {
+	t.Parallel()
+
+	e := runnable(t)
+	refused := errors.New("the disk is full")
+
+	_, err := run(t, e, t.Context(), "echo output", sandbox.Command{Stdout: refusingWriter{refused}})
+	require.ErrorIs(t, err, refused)
+	require.ErrorContains(t, err, "wait for the sandbox helper")
+}
+
 func TestRun_TheExitCodeOfTheCommandPassesThroughAndItsOutputGoesToTheWriters(t *testing.T) {
 	t.Parallel()
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os/exec"
 	"runtime"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
@@ -32,6 +33,11 @@ func (Enforcer) Check() error {
 // Run is never called: Check refuses first.
 func (Enforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command) (int, error) {
 	return 0, fmt.Errorf("%w: Landlock is a Linux feature", sandbox.ErrUnavailable)
+}
+
+// Start is never called: Check refuses first.
+func (Enforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, fmt.Errorf("%w: Landlock is a Linux feature", sandbox.ErrUnavailable)
 }
 
 // RunHelper does nothing on this system: the program is never the helper.

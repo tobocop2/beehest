@@ -182,6 +182,7 @@ var rules = map[string]rule{
 	"internal/takeover.Reader.PRView":              {NotHeld: inAdapter},
 	"internal/takeover.Reader.ReviewComments":      {NotHeld: inAdapter},
 	"internal/sandbox.Enforcer.Run":                {Exempt: doesWork},
+	"internal/sandbox.Enforcer.Start":              {Exempt: doesWork},
 	"internal/store.Writer.Create":                 {Exempt: doesWork},
 
 	// Reads with no failed-read case at the consumer in this test. Each method has its own entry, so a new method on one of these interfaces fails the test.

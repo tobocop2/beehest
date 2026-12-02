@@ -239,3 +239,7 @@ func TestSocketNamesFor_OnlyLinuxHasAnAbstractSocket(t *testing.T) {
 		}
 	}
 }
+
+func (unconfined) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}

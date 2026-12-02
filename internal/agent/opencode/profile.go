@@ -32,7 +32,10 @@ func New() Adapter { return Adapter{} }
 // The prompt arrives on stdin and no message argument follows "run". The profile never passes --auto: without it OpenCode rejects a permission request
 // in a run that cannot ask, so a path outside the work folder stays closed to the file tools. "bash" and "edit" need no approval.
 // A step with edits = False sets the permission "edit" to deny in OPENCODE_PERMISSION. The shell stays open, as for Claude; forbid_commands is the check.
-// The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner.
+// OpenCode has no sandbox of its own, and its permission rules do not bind its shell. A step with a sandbox runs the whole CLI under the enforcer of beehest (Confine),
+// so the shell has the limits of the plan.
+// The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner. A confined run reads that folder and never writes it: it gets
+// a copy of auth.json in a folder of its own, so its session store lives for the step only.
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
@@ -43,6 +46,9 @@ func (Adapter) Profile() agent.Profile {
 		ModelFlag:   "--model",
 		Resume:      func(id string) []string { return []string{"--session", id} },
 		StreamsCost: true,
+		Sandbox:     true,
+		Confine:     true,
+		Seed:        []string{"opencode/auth.json"},
 
 		VersionArgs:     []agent.VersionArgs{{From: privateServerFrom, Args: []string{"--standalone"}}},
 		SupportedFrom:   pinnedVersion,

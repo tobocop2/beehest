@@ -454,3 +454,7 @@ var (
 	errNoEnforcer = errors.New("no enforcer runs here")
 	errNoPath     = errors.New("no path")
 )
+
+func (*recorded) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}
