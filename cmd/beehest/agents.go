@@ -334,12 +334,8 @@ type stepReady struct {
 // readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
 // The sandbox plan of a step that can start names the Go module cache of its project.
 func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, guard string) (stepReady, string) {
-	if note := a.diskNote(ctx, request.Project); note != "" {
-		return stepReady{}, note
-	}
-
 	folder, unknown := a.configFolder(runner, adapter)
-	if note := confinedFolderNote(request, runner, adapter, folder); note != "" {
+	if note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder)); note != "" {
 		return stepReady{}, note
 	}
 
