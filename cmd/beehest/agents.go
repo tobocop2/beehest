@@ -334,11 +334,11 @@ type stepReady struct {
 // readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
 // The sandbox plan of a step that can start names the Go module cache of its project.
 func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, guard string) (stepReady, string) {
-	if note := a.diskNote(ctx, request.Project); note != "" {
+	folder, unknown := a.configFolder(runner, adapter)
+	if note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder)); note != "" {
 		return stepReady{}, note
 	}
 
-	folder, unknown := a.configFolder(runner, adapter)
 	box, note := a.boxOf(ctx, request, folder, dir, adapter, guard)
 	skills, missing := a.skillsOf(request, folder)
 	enforcer, unconfined := a.enforcerOf(request.Project, adapter, box)
@@ -487,6 +487,17 @@ func (a agents) configFolder(runner model.Runner, adapter agent.Adapter) (string
 	}
 
 	return filepath.Join(home, rel), ""
+}
+
+// confinedFolderNote returns the reason why a sandboxed step of a CLI that beehest confines cannot start with no config folder, or "". The run copies the login out of
+// that folder, and the CLI has no default folder, so an empty folder names no login.
+func confinedFolderNote(request flow.AgentRequest, runner model.Runner, adapter agent.Adapter, folder string) string {
+	if folder != "" || request.Sandbox == nil || adapter == nil || !adapter.Profile().Confine {
+		return ""
+	}
+
+	return fmt.Sprintf("the runner %s has no config_dir, and %s has no default config folder to copy its login from. The step did not start. Set config_dir on the runner.",
+		runner.Name, adapter.Profile().Binary)
 }
 
 // target returns the runner of the login and the worktree of the item. A request with no prompt, an unknown login or no worktree is refused.
