@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -28,7 +27,15 @@ type sizedHosts struct {
 	sizedErr, deferErr, launchErr error
 }
 
-func (s *sizedHosts) Sized(string, string) (bool, error) { return true, s.sizedErr }
+// Sized answers as the real keeper does: a size table that cannot be read gives false and the error.
+func (s *sizedHosts) Sized(string, string) (bool, error) { return s.sizedErr == nil, s.sizedErr }
+
+func (s *sizedHosts) Absent(context.Context, string, string) (bool, error) {
+	s.smu.Lock()
+	defer s.smu.Unlock()
+
+	return s.absent, nil
+}
 
 func (s *sizedHosts) Defer(_ context.Context, _, cluster string) (bool, string, error) {
 	s.smu.Lock()
@@ -147,7 +154,7 @@ func gateSteps(t *testing.T, h *harness) []string {
 	return names
 }
 
-func TestGateStart_AGateOnAHostWithNoSizeTableRecordsTheStepsOfTheBase(t *testing.T) {
+func TestGateStart_AGateOnAHostWithNoSizeTableRecordsTheSameStepsAsAGateOnASizedHost(t *testing.T) {
 	t.Parallel()
 
 	unsized, _ := placeHarness(t, []string{"A"})
@@ -156,11 +163,8 @@ func TestGateStart_AGateOnAHostWithNoSizeTableRecordsTheStepsOfTheBase(t *testin
 	sizedRun, _ := sizedHarness(t, true)
 	sized := gateSteps(t, sizedRun)
 
-	assert.Equal(t, []string{"gate:reuse", "host_job", "DBOS.getResult"}, plain, "the steps that the same gate records at the base")
-	assert.NotContains(t, plain, gateHostStepName, "a host with no size table records no start step")
-	assert.Contains(t, sized, gateHostStepName, "the control: a host with a size table records the start step")
-	assert.Equal(t, slices.DeleteFunc(sized, func(name string) bool { return name == gateHostStepName }), plain,
-		"the only step that a size table adds is the start")
+	assert.Equal(t, []string{"gate:reuse", patchMarkerPrefix + gateHostPatch, gateHostStepName, "host_job", "DBOS.getResult"}, plain, "every gate on a host records the start step behind its patch")
+	assert.Equal(t, sized, plain, "a size table adds no step")
 }
 
 func TestGateStart_ARestartedGateReadsTheRecordOfItsStartAndStartsNoSecondHost(t *testing.T) {
@@ -252,19 +256,66 @@ func TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally(
 	require.ErrorIs(t, err, errReadHost)
 }
 
-func TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted(t *testing.T) {
+func TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeStarted(t *testing.T) {
 	t.Parallel()
 
-	for name, set := range map[string]func(*sizedHosts){
-		"a size table that cannot be read": func(s *sizedHosts) { s.sizedErr = errReadHost },
-		"a start that fails":               func(s *sizedHosts) { s.launchErr = errReadHost },
-	} {
-		h, hosts := sizedHarness(t, true)
-		set(hosts)
+	h, hosts := sizedHarness(t, true)
+	hosts.launchErr = errReadHost
 
-		engine := launchHostEngine(t, h, newPlaceGate("A"))
+	engine := launchHostEngine(t, h, newPlaceGate("A"))
 
-		require.Error(t, receive(t, queueHostGate(engine, "project-one", "1", "A", "A")).err, name)
-		assert.Empty(t, hosts.launched(), name)
-	}
+	require.Error(t, receive(t, queueHostGate(engine, "project-one", "1", "A", "A")).err)
+	assert.Empty(t, hosts.launched())
+}
+
+// oldRunResumes records the gate of host A on a build with no host keeper, which has the steps of a build before every gate started its host.
+// It stops that engine and resumes the gate on an engine that holds hosts, then returns the end of the gate.
+func oldRunResumes(t *testing.T, hosts hostKeeper) <-chan gateEnd {
+	t.Helper()
+
+	h, _ := placeHarness(t, []string{"A"})
+	h.hosts = nil
+	gated := newPlaceGate("A")
+	deps := h.deps()
+	deps.Gate = gated
+
+	engine, err := NewEngine(t.Context(), h.opts, deps)
+	require.NoError(t, err)
+	dbos.RegisterWorkflow(engine.ctx, gateQueuer{engine}.queue, dbos.WithWorkflowName("test-queue-gate"))
+	require.NoError(t, engine.Launch())
+
+	ended := queueHostGate(engine, "project-one", "1", "A", "A")
+
+	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
+	require.NoError(t, engine.Shutdown())
+
+	h.hosts = hosts
+	regated := newPlaceGate("A")
+	close(regated.release)
+
+	launchHostEngine(t, h, regated)
+
+	require.Error(t, receive(t, ended).err, "the stop of the first engine ends its wait with an error")
+
+	return ended
+}
+
+func TestGateStart_AGateThatAnOlderBuildRecordedWithNoStartStepReplaysAndStartsNoHost(t *testing.T) {
+	t.Parallel()
+
+	hosts := newAbsentHosts(true)
+	ended := oldRunResumes(t, hosts)
+
+	require.NoError(t, receive(t, ended).err, "the record holds a job where the start step now stands, so the gate replays")
+	assert.Zero(t, hosts.launched(), "a gate of an older build starts a host with no size table never")
+	assert.Zero(t, hosts.asked(), "the older rule asks no host")
+}
+
+func TestGateStart_AGateThatAnOlderBuildRecordedEndsWithTheErrorOfASizeTableThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	hosts := &sizedHosts{upHosts: &upHosts{}, absent: true, sizedErr: errReadHost}
+
+	require.ErrorContains(t, receive(t, oldRunResumes(t, hosts)).err, errReadHost.Error(), "the text of the read error, which crossed a recorded step and came back as a new value, not an error of the replay")
+	assert.Empty(t, hosts.launched())
 }

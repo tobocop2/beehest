@@ -54,8 +54,10 @@ func (u *upHosts) Up(_ context.Context, project, cluster string, waiting func(st
 	return u.started, cmp.Or(cluster, defaultCluster), u.err
 }
 
-// Sized says no host has a size table, and Defer says no host is left for a gate.
+// Sized says no host has a size table, Absent says no host is absent, and Defer says no host is left for a gate.
 func (*upHosts) Sized(string, string) (bool, error) { return false, nil }
+
+func (*upHosts) Absent(context.Context, string, string) (bool, error) { return false, nil }
 
 func (*upHosts) Defer(_ context.Context, _, cluster string) (bool, string, error) {
 	return false, cmp.Or(cluster, defaultCluster), nil
