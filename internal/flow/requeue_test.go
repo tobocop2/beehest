@@ -22,6 +22,7 @@ import (
 )
 
 // These tests run the example round with a fake clock that moves one minute at each reading, so a requeue timer of minutes ends in real milliseconds.
+// The result waits poll at 10 ms, and the loops that count the passes of the round keep the poll of the harness, so each phase of a child ends at once and the pass counts stay the same.
 
 const requeueKey = "requeue_minutes"
 
@@ -98,6 +99,7 @@ func startRequeue(t *testing.T, items string, hidden, hold bool, change func(*ro
 		deps.Clock.Reading = func() time.Time { return start.Add(time.Duration(readings.Add(1)) * time.Minute) }
 		deps.Clock.Window = 20 * time.Millisecond
 		deps.Clock.OwnerWait = 10 * time.Millisecond
+		deps.Clock.Result = 10 * time.Millisecond
 	})
 	rig.last = p.engine
 
