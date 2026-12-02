@@ -255,6 +255,9 @@ func (h *Host) stateDir(ctx context.Context) (string, error) {
 	return dir, err
 }
 
+// MachineGiven says that the owner provides the machine. beehest cannot start it, so a machine that does not answer is unreachable, not absent.
+func (*Host) MachineGiven() bool { return true }
+
 // Status reports the machine absent when ssh cannot connect, draining when Drain marked it, and its free disk space.
 // A df answer that does not parse is a reading that is not readable, which the guards refuse.
 func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {

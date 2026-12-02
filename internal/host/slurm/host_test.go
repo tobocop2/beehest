@@ -370,3 +370,11 @@ func TestQueue_WithoutAHostSendsNoTimeLimit(t *testing.T) {
 
 	assert.NotContains(t, strings.Join(ssh.Calls[0], " "), "--time")
 }
+
+func TestMachineGiven_TheOwnerProvidesTheHeadNode(t *testing.T) {
+	t.Parallel()
+
+	h, _, _, _ := newClusterHost(t, hosttest.Working, hostConfig())
+
+	assert.True(t, h.MachineGiven())
+}

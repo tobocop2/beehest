@@ -64,9 +64,10 @@ func (e *Engine) recordedStart(ctx dbos.Context, in ExclusiveInput, host string,
 	return host, nil
 }
 
-// startAbsent reads the host with no lock. A host that is not absent is not this gate's to start, and the gate goes on as it did before: it takes no lock and waits for none.
+// startAbsent reads the host with no lock. A host that is not absent is not this gate's to start: the gate takes no lock, waits for none and submits its job.
+// A read that fails, such as a host that does not answer, ends the gate with the error of the read.
 // An absent host is read again under the placement lock, and Up starts it only if it is still absent, so two gates start one host. A host that a second read finds in
-// another state than absent or up gives a state error, and the gate goes on as it did before.
+// another state than absent or up gives a state error, and the gate submits its job.
 func (e *Engine) startAbsent(ctx context.Context, in ExclusiveInput, host string, heldLock bool) (hostStart, error) {
 	absent, err := e.deps.Hosts.Absent(ctx, in.Project, host)
 	if err != nil || !absent {
