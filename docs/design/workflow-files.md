@@ -1196,6 +1196,7 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 - A timeout is not a kill, and a suspicious mutant is not a kill.
 - The step line of `beehest status <run id>` shows the four numbers of the counts line as `applied`, `killed`, `lived` and `timed_out`, for a whole log with a counts line. The same numbers show for gremlins and for mutmut, because both targets print the same counts line. The Go package `internal/mutation` reads them with the rules of this section, and a test runs it over every log of `examples/remediation/mutation_logs/` beside the step. A step with exit code 0 and text on its standard error shows no numbers, because the step then says that the log could not be read.
 - A dry run answers a command in the slot class `mutation` with a whole log: `mutation-pr: not applicable: dry run` and the end marker. So the dry run passes the mutation step.
+- The record of a command in a slot class names the class, so the dry run line of such a step shows `"class":"<name>"` in its output.
 
 **The contract of the command.** Any target prints these lines on its standard output, whatever the tool under it. The step reads no file of the tool.
 

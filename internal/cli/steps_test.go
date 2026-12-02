@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/mutation"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 func intPtr(n int) *int { return &n }
@@ -386,4 +388,53 @@ func TestStatus_AMutationStepShowsItsFourNumbersBesideItsExitCode(t *testing.T) 
 
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, stdout, `"applied":8,"killed":6,"lived":0,"timed_out":2`)
+}
+
+func TestStatus_AStepLinePrintsTheFieldsOfItsModuleInOrderAfterTheExitCode(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	start := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
+	fields := step.Fields{{Name: "hits", Value: step.Int(0)}, {Name: "note", Value: step.Text("two words")}, {Name: "empty", Value: step.Text("")}, {Name: "clean", Value: step.Bool(true)}}
+	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{
+		{Name: "command:work#1", State: "done", Started: start, Ended: start, Seconds: secs(0), ExitCode: intPtr(0), Fields: fields},
+	}}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "command:work#1\t2026-10-31T09:00:00Z\t0s\tdone\texit_code=0 hits=0 note=\"two words\" empty=\"\" clean=true\nrun\tdone\n", stdout)
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "item-14-r1", "--json")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `"fields":{"hits":0,"note":"two words","empty":"","clean":true}`)
+}
+
+func TestStatus_EveryNameTheStepLinePrintsIsACoreNameThatALineMayNotTake(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	start := time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
+	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{{
+		Name: "agent:work#1", State: "done", Started: start, Ended: start, Seconds: secs(0),
+		ExitCode: intPtr(1), Counts: &mutation.Counts{}, Label: "l", Login: "x", Model: "m", Stop: "s", Verdict: "v", Head: "h", Rewrote: true,
+		Passed: boolPtr(true), Gate: []flow.GateStep{{Name: "lint", Status: "pass"}}, WaitsOn: []string{"r2"}, OutputUnreadable: true, Error: "boom",
+	}}}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "item-14-r1")
+
+	require.Equal(t, 0, code, stderr)
+
+	line := strings.Split(strings.Split(stdout, "\n")[0], "\t")[4]
+	printed := map[string]bool{}
+
+	for _, field := range strings.Fields(strings.ReplaceAll(line, `error="boom"`, "error=boom")) {
+		name, _, _ := strings.Cut(field, "=")
+		assert.Contains(t, step.CoreNames(), name, "the status line prints a name that a line could also take")
+
+		printed[name] = true
+	}
+
+	assert.Len(t, printed, len(step.CoreNames()), "every core name appears on the line of a step that has every field")
 }
