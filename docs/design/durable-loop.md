@@ -878,7 +878,7 @@ A failed step shows its error. The last line is `run`: the state of the run (run
 - While the run waits for a spawned child, the last line is `step in progress` with no start time and no duration, and the field `waits_on` names the runs of the children that have not ended.
 - A step with no recorded start or end shows an empty column. A duration is never shown for an end that is before its start.
 
-`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `applied`, `killed`, `lived`, `timed_out`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields of the slot class of the step, with the keys in the declared order and a zero count kept as `0`. It is left out for a step with no such fields.
+`--json` prints one object for scripts. Its fields are `run`, `state`, `error` (left out when empty) and `steps`. Each step has `name`, `state` and, when it has them, `duration_seconds`, `waits_on`, `started`, `ended`, `error`, `exit_code`, `label`, `login`, `model`, `scope_off`, `stop`, `verdict`, `head`, `passed`, `gate` (a list of `name` and `status`) and `fields`. `fields` is one object of the fields that the module of the slot class of the step gives, with the keys in the declared order and a zero count kept as `0`. For the class `mutation`, the counts `applied`, `killed`, `lived` and `timed_out` are keys of `fields` and not keys of the step. `fields` is left out for a step with no such fields.
 
 #### `beehest status --item <item>`: the lanes of one item
 
