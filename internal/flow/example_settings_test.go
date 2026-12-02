@@ -203,10 +203,25 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"a blank base":            {map[string]any{"base": " "}, "vars.round.base is blank"},
 		"a blank owner":           {map[string]any{"owner": ""}, "vars.round.owner is blank"},
 		"a blank source_checkout": {map[string]any{"source_checkout": " "}, "vars.round.source_checkout is blank. Write the absolute path of the checkout of the owner"},
-		"a number checkout":       {map[string]any{"source_checkout": json.Number("3")}, "vars.round.source_checkout is"},
+		"a number checkout":       {map[string]any{"source_checkout": json.Number("3")}, "vars.round.source_checkout is 3, of type int. Write the absolute path of the checkout of the owner, which the agents cannot write in."},
 	} {
 		assert.Contains(t, refusalOf(t, roundVars(with(roundSettings(), test.change))), test.want, name)
 	}
+}
+
+func TestRound_ARelativeSourceCheckoutIsRefusedWithTheKeyAndTheFix(t *testing.T) {
+	t.Parallel()
+
+	for _, checkout := range []string{"own/checkout", "./checkout", "../checkout", "~/code/project", "checkout"} {
+		refusal := refusalOf(t, roundVars(with(roundSettings(), map[string]any{"source_checkout": checkout})))
+
+		assert.Contains(t, refusal, "vars.round.source_checkout is "+strconv.Quote(checkout)+", which is not an absolute path. Write the absolute path of the checkout of the owner", checkout)
+	}
+
+	shown, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{"source_checkout": "/srv/work/checkout"})))
+
+	require.NoError(t, err)
+	assert.Contains(t, shown, `"source_checkout": "/srv/work/checkout"`)
 }
 
 func TestRound_TheDefaultRecordOfTheBaseRedsIsNamedByTheBaseOfTheRound(t *testing.T) {

@@ -982,7 +982,7 @@ func (t e2eT) Run(name string, f func(testscript.T)) {
 
 func (e2eT) Verbose() bool { return testing.Verbose() }
 
-// serialT runs each script in the test that holds it. A script that asks to run in parallel would otherwise wait for a free slot of the test binary, and the wait would count against the limit.
+// serialT runs each script in the test that holds it, so a script never waits for a free slot of the test binary.
 type serialT struct{ testscript.T }
 
 func (serialT) Parallel() {}
