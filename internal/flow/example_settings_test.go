@@ -126,14 +126,14 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	require.NoError(t, err)
 	for _, want := range []string{
 		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`, `"source_checkout": "/own/checkout"`,
-		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"wait_hours": 24`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
+		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
 	} {
 		assert.Contains(t, shown, want)
 	}
 
 	all := with(roundSettings(), map[string]any{
 		"next_base": "integration/s2", "owner_email": "o@example.com", "source_checkout": "/src", "integration_pr": json.Number("7"), "merge": true, "acceptance": "a.sh",
-		"base_result": "b.md", "ledger_dir": "/ledger", "base_reds": []any{"TestX"}, "base_reds_file": "reds.md", "lane_kind": "papers", "allow_paths": []any{"docs"}, "wait_hours": json.Number("12"),
+		"base_result": "b.md", "ledger_dir": "/ledger", "base_reds": []any{"TestX"}, "base_reds_file": "reds.md", "lane_kind": "papers", "allow_paths": []any{"docs"},
 	})
 
 	shown, err = settingsOf(t, roundVars(all))
@@ -141,7 +141,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	require.NoError(t, err)
 	for _, want := range []string{
 		`"next_base": "integration/s2"`, `"owner_email": "o@example.com"`, `"source_checkout": "/src"`, `"integration_pr": 7`, `"merge": True`, `"acceptance": "a.sh"`,
-		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`, `"wait_hours": 12`,
+		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`,
 	} {
 		assert.Contains(t, shown, want)
 	}
@@ -189,7 +189,6 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"a blank label":           {map[string]any{"label": " "}, "vars.round.label is blank"},
 		"an item that is no id":   {map[string]any{"label": nil, "items": []any{"not an id"}}, `vars.round.items lists "not an id"`},
 		"a round id as an item":   {map[string]any{"label": nil, "items": []any{"round/x"}}, `vars.round.items lists "round/x"`},
-		"wait_hours zero":         {map[string]any{"wait_hours": json.Number("0")}, "vars.round.wait_hours is 0"},
 		"integration_pr negative": {map[string]any{"integration_pr": json.Number("-1")}, "vars.round.integration_pr is -1"},
 		"an unknown lane kind":    {map[string]any{"lane_kind": "code"}, `vars.round.lane_kind is "code". Write impl, papers or design`},
 		"papers with no paths":    {map[string]any{"lane_kind": "papers"}, "vars.round.allow_paths is empty"},
@@ -280,7 +279,7 @@ func TestRound_ARoundThatIsNotADictIsRefused(t *testing.T) {
 func TestRound_ACountBelowItsLimitIsRefusedWithTheKey(t *testing.T) {
 	t.Parallel()
 
-	for key, limit := range map[string]int{"lane_cap": 1, "fix_rounds": 1, "wait_hours": 1, "integration_pr": 0} {
+	for key, limit := range map[string]int{"lane_cap": 1, "fix_rounds": 1, "integration_pr": 0} {
 		atLimit, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{key: json.Number(strconv.Itoa(limit))})))
 
 		require.NoError(t, err, key)

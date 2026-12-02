@@ -97,7 +97,7 @@ project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "wait_hours": 72, "source_checkout": "/own/checkout"},
+        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "source_checkout": "/own/checkout"},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "the-review-skill",
     },

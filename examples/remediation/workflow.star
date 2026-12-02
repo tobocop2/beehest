@@ -95,7 +95,6 @@ ROUND_KEYS = {
     "base_reds_file": ("string", "the file of the known base reds"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
-    "wait_hours": ("int", "the hours that the round waits for the owner, 1 or more"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
@@ -122,7 +121,6 @@ ROUND_DEFAULTS = {
     "base_reds_file": "",
     "lane_kind": "impl",
     "allow_paths": [],
-    "wait_hours": 24,
     "requeue_minutes": 10,
     "steps": {},
     "design_after": DESIGN_AFTER,
@@ -194,7 +192,7 @@ def _round_lists(got):
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
 
 def _round_numbers(got):
-    for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("wait_hours", 1), ("integration_pr", 0)]:
+    for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("integration_pr", 0)]:
         if got[key] < least:
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
@@ -1296,8 +1294,16 @@ def round(item):
     return round_work(item, project, round_settings, p)
 
 def round_start(project, round_settings, p):
-    """Pass 0, the run of the round item. It starts no sync and no item. It records the base reds, derives the gate list and asks for pass 1 with the state that the last pass of the round carried.
+    """Pass 0, the run of the round item. It starts no sync and no item. When vars.round.next_base is set and the integration pull request is merged, it cuts the next round and asks for no pass. Else it records the base reds, derives the gate list and asks for pass 1 with the state that the last pass of the round carried.
     The pass before a continue waited and recorded no state of its own, so `acked` is set to `seen` here: the hold for the host losses that the owner has read does not come back at once. The held reason is cleared."""
+    # A continue after the merge of the integration pull request cuts the next round and starts no pass.
+    if round_settings["next_base"] != "":
+        integration = round_integration(project, round_settings, "round-integration-cut")
+        if integration.merged:
+            next_round(project, round_settings, integration.pr)
+
+            return {"state": "cut", "base": round_settings["next_base"]}
+
     record_base_reds(round_settings)
     derive_gate_list(project)
     next_pass(held = "", seen = p.seen, acked = p.seen, posted = p.posted, name = "round-next-0")
@@ -1313,7 +1319,7 @@ def round_work(item, project, round_settings, p):
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the pass returns the state waiting with the reason and its text. The text names `beehest round continue <base>`.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. `beehest round continue <base>` sets `acked` to `seen`, so the round holds again only after a newer loss.
-    A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting. When the integration pull request is merged and vars.round.next_base is set, it cuts the next round instead."""
+    A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting, also when the integration pull request is merged: the owner decides with `beehest round continue <base>`, and pass 0 cuts the next round."""
     n = p.number
     base = round_settings["base"]
     held = p.held
@@ -1376,11 +1382,6 @@ def round_work(item, project, round_settings, p):
 
     # No ready row can move and no child run of this round is open.
     integration = round_integration(project, round_settings)
-    if integration.merged and round_settings["next_base"] != "":
-        next_round(project, round_settings, integration.pr)
-
-        return {"state": "cut", "base": round_settings["next_base"]}
-
     message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr)
     print(message)
 
