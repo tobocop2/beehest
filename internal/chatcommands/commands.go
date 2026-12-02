@@ -37,8 +37,8 @@ const runSub = "run"
 // All returns the chat commands in the order that the docs list them.
 func All() []Command {
 	return []Command{
-		{Name: "queue", Help: "Add an item to the backlog of an beehest project that has the local tracker", ArgHint: "<project> <id> <title>", Runs: []string{"item add"}, Body: queueBody},
-		{Name: "run", Help: "Start an beehest run for an item, or continue its open run", ArgHint: "<item> [project] [--workflow <file>]", Runs: []string{runSub, "resume", "fork"}, Body: runBody},
+		{Name: "queue", Help: "Add an item to the backlog of a beehest project that has the local tracker", ArgHint: "<project> <id> <title>", Runs: []string{"item add"}, Body: queueBody},
+		{Name: "run", Help: "Start a beehest run for an item, or continue its open run", ArgHint: "<item> [project] [--workflow <file>]", Runs: []string{runSub, "resume", "fork"}, Body: runBody},
 		{Name: "status", Help: "Show the beehest runs and the questions that wait for an answer", ArgHint: "[--config <folder>]", Runs: []string{"status"}, Body: statusBody},
 		{Name: "answer", Help: "Answer the question of a paused beehest item", ArgHint: "<item> <text>", Runs: []string{"answer"}, Body: answerBody},
 		{Name: "cancel", Help: "Stop the open beehest run of an item", ArgHint: "<item>", Runs: []string{"cancel", "resume", runSub}, Body: cancelBody},

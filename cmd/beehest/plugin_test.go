@@ -19,7 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/cli"
 )
 
-// The Claude Code plugin in plugins/claude-code is a thin layer: each command file runs an beehest command. This file checks the plugin folder against the
+// The Claude Code plugin in plugins/claude-code is a thin layer: each command file runs a beehest command. This file checks the plugin folder against the
 // manifest rules of the Claude Code plugin docs (https://code.claude.com/docs/en/plugins/manifest-reference) and against the real command tree of beehest.
 
 const pluginFolder = "../../plugins/claude-code"
@@ -113,7 +113,7 @@ func readTree(t *testing.T) beehestTree {
 func (tree beehestTree) problemsOf(line string) []string {
 	fields := strings.Fields(line)
 	if len(fields) == 0 || fields[0] != "beehest" {
-		return []string{"not an beehest command: " + line}
+		return []string{"not a beehest command: " + line}
 	}
 
 	var walked []string

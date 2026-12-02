@@ -1,6 +1,6 @@
 # The Claude Code plugin
 
-The plugin in `plugins/claude-code` lets a user drive beehest from a Claude Code chat. It holds no method. Each slash command shows an beehest command, runs it, and reports the output.
+The plugin in `plugins/claude-code` lets a user drive beehest from a Claude Code chat. It holds no method. Each slash command shows a beehest command, runs it, and reports the output.
 
 ## Before you start
 

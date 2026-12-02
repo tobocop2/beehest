@@ -1,5 +1,5 @@
 ---
-description: Add an item to the backlog of an beehest project that has the local tracker
+description: Add an item to the backlog of a beehest project that has the local tracker
 argument-hint: <project> <id> <title>
 allowed-tools: Bash(beehest item add:*)
 disable-model-invocation: true

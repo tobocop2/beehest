@@ -1,5 +1,5 @@
 ---
-description: "Start an beehest run for an item, or continue its open run. Arguments: <item> [project] [--workflow <file>]"
+description: "Start a beehest run for an item, or continue its open run. Arguments: <item> [project] [--workflow <file>]"
 ---
 
 Take one item through its workflow with beehest.

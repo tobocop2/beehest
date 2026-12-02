@@ -1,5 +1,5 @@
 ---
-description: "Add an item to the backlog of an beehest project that has the local tracker. Arguments: <project> <id> <title>"
+description: "Add an item to the backlog of a beehest project that has the local tracker. Arguments: <project> <id> <title>"
 ---
 
 Add one item to the backlog with beehest.
