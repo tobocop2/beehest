@@ -95,7 +95,6 @@ ROUND_KEYS = {
     "base_reds_file": ("string", "the file of the known base reds"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
-    "wait_hours": ("int", "the hours that the round waits for the owner, 1 or more"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
@@ -122,7 +121,6 @@ ROUND_DEFAULTS = {
     "base_reds_file": "",
     "lane_kind": "impl",
     "allow_paths": [],
-    "wait_hours": 24,
     "requeue_minutes": 10,
     "steps": {},
     "design_after": DESIGN_AFTER,
@@ -194,7 +192,7 @@ def _round_lists(got):
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
 
 def _round_numbers(got):
-    for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("wait_hours", 1), ("integration_pr", 0)]:
+    for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("integration_pr", 0)]:
         if got[key] < least:
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
@@ -1010,7 +1008,7 @@ SYNC_FIELDS = {
 # The states of round_land after which the pass goes on. A moved base or a moved head lands nothing, and the next pass syncs again.
 SYNC_LAND_STATES = ["landed", "stale", "head-moved"]
 
-# Each reason that ends a pass before its queue audit, with what the owner does before the answer CONTINUE.
+# Each reason that ends a pass before its queue audit, with what the owner does before `beehest round continue <base>`.
 SYNC_REASONS = {
     "sync-conflict": "The agent did not resolve the conflict on the sync branch. Merge the branch that the sync step names into the sync branch, resolve and push.",
     "sync-refused": "The forge refused the merge for the workflow permission. Merge the trunk into the round branch by hand.",
@@ -1038,10 +1036,10 @@ def sync_check(name, round_settings, project):
 
     return fields
 
-def sync_land(item, project, round_settings, line, n):
+def sync_land(item, project, round_settings, line, n, carried):
     """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head with the statuses of both.
     The gate has no base, so it runs the gate command only: no new-tests check and no mutation step. Its pin_base is the round base, so it reads the pin file there.
-    A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the engine counts HOST_LOSS_LIMIT host losses in the tree of the run.
+    A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the losses of this pass (the count of the engine for the tree of the run) and the `carried` losses of the passes before it reach HOST_LOSS_LIMIT.
     Returns sync_end with the reason sync-red, sync-review or host-loss when the pass must end, else an empty reason."""
     head = line["head"]
     for step, run in [("sync-fetch-%d" % n, ["git", "fetch", "origin", line["branch"]]), ("sync-checkout-%d" % n, ["git", "checkout", "--detach", head])]:
@@ -1051,7 +1049,7 @@ def sync_land(item, project, round_settings, line, n):
     check = gate(name = "sync-gate-%d" % n, head = head, pin_base = round_settings["base"])
     losses = check.host_losses
     for k in range(1, HOST_LOSS_LIMIT + 1):
-        if not is_host_void(check) or check.host_losses >= HOST_LOSS_LIMIT:
+        if not is_host_void(check) or carried + check.host_losses >= HOST_LOSS_LIMIT:
             break
 
         check = gate(name = "sync-gate-%d-host-%d" % (n, k), head = head, pin_base = round_settings["base"])
@@ -1094,8 +1092,8 @@ def sync_land(item, project, round_settings, line, n):
 
     return sync_end("", losses)
 
-def sync_trunk(item, project, round_settings, n):
-    """Merges a moved trunk into the round branch at the start of pass `n`, before its queue audit. Returns sync_end: a reason of SYNC_REASONS that ends the pass, or an empty reason, and the host_losses that its gate read.
+def sync_trunk(item, project, round_settings, n, carried):
+    """Merges a moved trunk into the round branch at the start of pass `n`, before its queue audit. Returns sync_end: a reason of SYNC_REASONS that ends the pass, or an empty reason, and the host_losses that its gate read. `carried` is the host losses of the passes before.
     A conflict gets the fetch of both branches, sync-resolve-fetch-<n>, one agent step, sync-resolve-<n>, on the sync branch, the push of its head by the engine, and then one more check. The tool merges the forge side and writes no checkout."""
     line = sync_check("sync-%d" % n, round_settings, project)
 
@@ -1132,7 +1130,7 @@ def sync_trunk(item, project, round_settings, n):
         return sync_end("sync-refused")
 
     if state == "synced":
-        return sync_land(item, project, round_settings, line, n)
+        return sync_land(item, project, round_settings, line, n, carried)
 
     return sync_end("")
 
@@ -1143,17 +1141,17 @@ def host_hold(seen, acked):
 
     return ""
 
-def round_question(reason, seen, idle, pr):
-    """The question of round-wait: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
-    `pr` is the integration pull request of the round. With 0 the question says that the round has no integration pull request."""
+def round_message(base, reason, seen, idle, pr):
+    """The text that a waiting pass returns: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
+    `base` is the branch of the round, which the command round continue names. `pr` is the integration pull request of the round. With 0 the text says that the round has no integration pull request."""
     empty = "" if pr != 0 else " The round branch has no commit that the trunk lacks, so there is no integration pull request."
     if reason == "":
-        return "The round has no item it can move. %s%s Then answer CONTINUE to check the queue again, or STOP to end the round." % (idle, empty)
+        return "The round has no item it can move. %s%s Then run beehest round continue %s to check the queue again." % (idle, empty, base)
 
     if reason == "host-loss":
-        return "The engine counted %d host losses in this round. %s%s Then answer CONTINUE to go on. The round asks again after a newer loss." % (seen, SYNC_REASONS[reason], empty)
+        return "The engine counted %d host losses in this round. %s%s Then run beehest round continue %s to go on. The round holds again after a newer loss." % (seen, SYNC_REASONS[reason], empty, base)
 
-    return "The round did not merge the trunk into the round branch: %s. %s%s Then answer CONTINUE to check the trunk again." % (reason, SYNC_REASONS[reason], empty)
+    return "The round did not merge the trunk into the round branch: %s. %s%s Then run beehest round continue %s to check the trunk again." % (reason, SYNC_REASONS[reason], empty, base)
 
 def round_integration(project, round_settings, name = "round-integration"):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
@@ -1209,12 +1207,6 @@ def derive_gate_list(project):
         steps += ["--steps", name]
 
     command(name = "gate-list", run = ["beehest", "check", "gate-list"] + steps + ["--map", json.encode(project.vars.get("gate_map", {}))] + files, stop_on_rc = [2])
-
-# A bound for the loop of the round, because Starlark has no while. A pass ends one run or starts one, so the bound is far above the work of any real round.
-MAX_PASSES = 500
-
-# The passes that the requeue timer adds to the bound, so that a round that waits for a long time on its children never uses the bound up. At a requeue of one minute they cover 69 days.
-MAX_TIMER_PASSES = 100000
 
 def queue_audit(item, project, round_settings, n, q):
     """Runs the agent step queue-audit-<n> after the queue read `q` of the pass and before every spawn, also when the queue is empty.
@@ -1289,112 +1281,158 @@ def idle_reason(q, round_settings):
 
     return " ".join(clauses)
 
+# A bound for the chain of passes of one run of the round item: a pass ends one run or starts one, so the bound is far above the work of any real round.
+MAX_PASSES = 500
+
+# The passes that the requeue timer adds to the bound, so that a round that waits for a long time on its children never uses the bound up. At a requeue of one minute they cover 69 days.
+MAX_TIMER_PASSES = 100000
+
 def round(item):
-    """The round: one entry for the whole round, with one child run (the entry pipeline) for each item. `item` is the round itself, an id that no tracker row uses.
-    A pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n> (first_of: waits until a run ends or, with requeue_minutes above 0, until that many minutes pass, takes every run that ended in the same read and counts its host losses; a timer ends the wait with no run and starts the next pass, which reads the queue and spawns the ready rows into the free lanes). A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round. A child lands in the pass after it ended. A pass that merged or held an item starts the next pass at once; a pass that only deferred waits. The round never returns while a child run is open, but a step that stops the run, such as an exit code 2 of a sync check, ends it with the open runs.
-    A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the round waits in round-wait with the reason.
-    The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
-    At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. CONTINUE sets `acked` to `seen`, so the round asks again only after a newer loss.
-    It stops when no ready row can move and no child run is open: then it runs round-integration and waits for the owner in round-wait. CONTINUE starts another pass, which checks the trunk again.
-    A STOP or the timeout returns the state waiting with the reason, an empty text when no sync held the round. When the integration pull request is merged and vars.round.next_base is set, the round cuts the next round."""
+    """One pass of the round. `item` is the round itself, an id that no tracker row uses. The round runs as a chain of passes: each pass runs once, and a pass that has more to do ends with next_pass.
+    round_pass reads the number of the pass and the state that the pass before it carried. The run of the round item is pass 0: it records the base reds, derives the gate list and asks for pass 1. A pass of a number above 0 is round_work.
+    `beehest round continue <base>` is a new run of the round item, so it is a new pass 0. It sets `acked` to `seen` and clears the held reason, as the answer of the owner did when the round waited in the run."""
     project = facts()
     round_settings = settings(project)
+    p = round_pass(name = "round-pass")
+    if p.number == 0:
+        return round_start(project, round_settings, p)
 
-    # The round starts its host once. The child entry pipeline calls no host builtin, so a child cannot stop it. finish stops it.
-    host_up(name = "round-host", host = project.build_host)
-    record_base_reds(round_settings)
-    derive_gate_list(project)
+    return round_work(item, project, round_settings, p)
 
-    runs = []
-    held = ""
-    seen = 0
-    acked = 0
-    posted = []
-
-    requeue = round_settings["requeue_minutes"]
-    passes = MAX_PASSES + (MAX_TIMER_PASSES if requeue > 0 else 0)
-
-    for n in range(1, passes + 1):
-        if held == "":
-            held = host_hold(seen, acked)
-
-        if held == "":
-            synced = sync_trunk(item, project, round_settings, n)
-            held = synced.reason
-            seen = max(seen, synced.host_losses)
-
-        landed = False
-        if held == "":
-            q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"])
-            queue_audit(item, project, round_settings, n, q)
-
-            # The round lands from the queue only: the last run of a done row is the one record, whoever started that run. A child lands in the pass after it ended.
-            approved = approved_runs(q, round_settings)
-            if len(approved) > 0:
-                landing = land(approved, project, round_settings, n, item.id)
-                seen = max(seen, landing.host_losses)
-                landed = landing.moved
-                integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
-
-                # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
-                if landing.landed:
-                    report_survival(project, round_settings, n, integration.pr, posted)
-
-            take = ready_items(q, round_settings)
-            if len(take) > 0:
-                runs = runs + spawn(items = take, entry = "pipeline", base = round_settings["base"], name = "round-spawn-%d" % n).runs
-
-        gathered = len(runs) > 0
-        if gathered:
-            ended = [e.outcome for e in first_of(runs = runs, timeout = "%dm" % requeue if requeue > 0 else "", name = "round-gather-%d" % n).runs]
-            ended_items = [e.item for e in ended]
-            runs = [r for r in runs if r.item not in ended_items]
-            for result in ended:
-                if result.ok and result.value != None:
-                    seen = max(seen, result.value["host_losses"])
-
-                # A child that ended not ok (an error of a builtin, or a cancel) never ran its own sweep. The step returns its error, so a host that is gone does not end the round.
-                if not result.ok:
-                    sweep(project, "sweep-failed-%s-%d" % (result.item, n))
-
-        # A pass that merged or held an item reads the queue again: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
-        # A pass that only deferred changed no row, so the round waits.
-        if gathered or landed:
-            continue
-
-        # No ready row can move and no child run of this round is open.
-        integration = round_integration(project, round_settings)
-        answer = wait(
-            round_question(held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr),
-            name = "round-wait",
-            timeout = "%dh" % round_settings["wait_hours"],
-            to = [round_settings["owner"]],
-            choices = ["CONTINUE", "STOP"],
-        )
-        if answer.timed_out or answer.answer == "STOP":
-            return {"state": "waiting", "base": round_settings["base"], "pr": integration.pr, "reason": held}
-
-        if held == "host-loss":
-            acked = seen
-
-        held = ""
-
-        if integration.merged and round_settings["next_base"] != "":
+def round_start(project, round_settings, p):
+    """Pass 0, the run of the round item. It starts no sync and no item. When vars.round.next_base is set and the integration pull request is merged, it cuts the next round and asks for no pass. Else it records the base reds, derives the gate list and asks for pass 1 with the state that the last pass of the round carried.
+    The pass before a continue waited and recorded no state of its own, so `acked` is set to `seen` here: the hold for the host losses that the owner has read does not come back at once. The held reason is cleared."""
+    # A continue after the merge of the integration pull request cuts the next round and starts no pass.
+    if round_settings["next_base"] != "":
+        integration = round_integration(project, round_settings, "round-integration-cut")
+        if integration.merged:
             next_round(project, round_settings, integration.pr)
+
             return {"state": "cut", "base": round_settings["next_base"]}
 
-    return {"state": "waiting", "base": round_settings["base"], "pr": 0, "reason": held}
+    record_base_reds(round_settings)
+    derive_gate_list(project)
+    next_pass(held = "", seen = p.seen, acked = p.seen, posted = p.posted, name = "round-next-0")
+
+    return {"state": "running", "base": round_settings["base"]}
+
+def round_work(item, project, round_settings, p):
+    """Pass `p.number` of the round, with one child run (the entry pipeline) for each item.
+    The pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n>.
+    round-gather-<n> is first_of: it waits until a run ends or, with requeue_minutes above 0, until that many minutes pass, takes every run that ended in the same read and counts its host losses. A timer ends the wait with no run and starts the next pass, which reads the queue and spawns the ready rows into the free lanes.
+    The open runs are the runs of the round that an earlier pass spawned and that are still running, which round_pass lists with the ended ones and run_read tells apart, and the runs of this pass. A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round.
+    A child lands in the pass after it ended. A pass that merged or held an item, or that waited for open runs, asks for the next pass with the state that it carries. A pass that only deferred ends and returns the state waiting. A step that stops the run, such as an exit code 2 of a sync check, ends the pass with no next pass.
+    A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the pass returns the state waiting with the reason and its text. The text names `beehest round continue <base>`.
+    The host losses hold it too. `seen` is the highest host_losses that a child result gave, or the losses that the pass before it carried plus the count of the engine for the tree of this pass at the landing or the sync gate. Each pass is its own tree, so the pass adds its count to the carried one.
+    At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. `beehest round continue <base>` sets `acked` to `seen`, so the round holds again only after a newer loss.
+    A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting, also when the integration pull request is merged: the owner decides with `beehest round continue <base>`, and pass 0 cuts the next round."""
+    n = p.number
+    base = round_settings["base"]
+    held = p.held
+    seen = p.seen
+    acked = p.acked
+    posted = list(p.posted)
+
+    # Each pass asks host_up, and the engine answers it once for the round: the first pass starts the host if no other run did, and a later pass reads the answer from its row and starts nothing.
+    # The child entry pipeline calls no host builtin, so a child cannot stop it. finish of the pass that ends the round stops it.
+    host_up(name = "round-host", host = project.build_host)
+
+    # The record lists each item that an earlier pass spawned, ended or not. Only the runs that are still open are gathered. The host losses of a run that ended in the meantime still count.
+    runs = []
+    if len(p.runs) > 0:
+        read = run_read(items = [r.item for r in p.runs], name = "round-open-%d" % n)
+        for r, last in zip(p.runs, read.runs):
+            if last["state"] == "running":
+                runs.append(r)
+            elif last["state"] == "done" and type(last["value"]) == "dict":
+                seen = max(seen, last["value"].get("host_losses", 0))
+            elif last["state"] in ["failed", "cancelled"]:
+                # A child that ended between two passes was in no gather of the round, so this read is the first one that sees its end.
+                swept_once(project, posted, r.item, n)
+
+    requeue = round_settings["requeue_minutes"]
+
+    # The chain of passes has no end of its own, so each pass compares its number with the bound. A continue starts a new chain at pass 0.
+    if n > MAX_PASSES + (MAX_TIMER_PASSES if requeue > 0 else 0):
+        message = "The round ran %d passes, which is the most that one chain of passes runs. Run beehest round continue %s to start a new chain." % (n - 1, base)
+        print(message)
+
+        return {"state": "waiting", "base": base, "pr": 0, "reason": held, "message": message}
+
+    if held == "":
+        held = host_hold(seen, acked)
+
+    if held == "":
+        synced = sync_trunk(item, project, round_settings, n, p.seen)
+        held = synced.reason
+        seen = max(seen, p.seen + synced.host_losses)
+
+    landed = False
+    if held == "":
+        q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"])
+        queue_audit(item, project, round_settings, n, q)
+
+        # The round lands from the queue only: the last run of a done row is the one record, whoever started that run. A child lands in the pass after it ended.
+        approved = approved_runs(q, round_settings)
+        if len(approved) > 0:
+            landing = land(approved, project, round_settings, n, item.id)
+            seen = max(seen, p.seen + landing.host_losses)
+            landed = landing.moved
+            integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+
+            # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
+            if landing.landed:
+                report_survival(project, round_settings, n, integration.pr, posted)
+
+        take = ready_items(q, round_settings)
+        if len(take) > 0:
+            runs = runs + spawn(items = take, entry = "pipeline", base = base, name = "round-spawn-%d" % n).runs
+
+    gathered = len(runs) > 0
+    if gathered:
+        ended = [e.outcome for e in first_of(runs = runs, timeout = "%dm" % requeue if requeue > 0 else "", name = "round-gather-%d" % n).runs]
+        for result in ended:
+            if result.ok and result.value != None:
+                seen = max(seen, result.value["host_losses"])
+
+            # A child that ended not ok (an error of a builtin, or a cancel) never ran its own sweep. The step returns its error, so a host that is gone does not end the round.
+            if not result.ok:
+                swept_once(project, posted, result.item, n)
+
+    # A pass that merged or held an item reads the queue again in the next pass: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
+    # A pass that only deferred changed no row, so the round waits.
+    if gathered or landed:
+        next_pass(held = held, seen = seen, acked = acked, posted = posted, name = "round-next-%d" % n)
+
+        return {"state": "running", "base": base}
+
+    # No ready row can move and no child run of this round is open.
+    integration = round_integration(project, round_settings)
+    message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr)
+    print(message)
+
+    return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
+
+def swept_once(project, posted, item, n):
+    """Sweeps the lane of a child that ended not ok, as the step sweep-failed-<item>-<n>, once for the whole chain: `posted` carries the key of each swept child to the later passes, which list the ended child too."""
+    key = "swept:" + item
+    if key in posted:
+        return
+
+    posted.append(key)
+    sweep(project, "sweep-failed-%s-%d" % (item, n))
 
 def main(item):
-    """The entry of a run that a user started. A round item has the field id only, and a tracker item has a title, so `beehest run <item>` on a stopped tracker item starts a new attempt of its pipeline."""
+    """The entry of a run that a user started, and of each pass of a round. A round item has the field id only, and a tracker item has a title, so `beehest run <item>` on a stopped tracker item starts a new attempt of its pipeline."""
     if hasattr(item, "title"):
         return pipeline(item)
 
     return round(item)
 
 def finish(item):
-    """The engine calls finish after main on every end of the run except a cancel: success, error and command stop. A child run never calls it.
-    It stops the build host once. A host that this round did not launch (host_up started it) is never stopped: another run may use it.
+    """The engine calls finish after main on every end of the run except a cancel: success, error and command stop. A child run never calls it. A round calls it after each of its passes.
+    A pass that asks for a next pass stops nothing: the next pass uses the host, and finish prints that the host stays up. The pass that ends the round (the last pass, a wait, the bound or an error) stops the host when the round started it.
+    A host that another run launched is never stopped: another run may use it.
     The stop banks the work on the host first. A host that cannot bank its work stays up and finish prints the reason: the round has no item issue for a comment."""
     stop = host_teardown(name = "round-teardown", host = facts().build_host)
     if not stop.down:

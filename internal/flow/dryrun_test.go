@@ -786,6 +786,49 @@ func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
 	}
 }
 
+func TestDryRun_WithPassOneAFileThatCannotBeReadFailsTheRun(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	err := DryRun(t.Context(), flowModules(), filepath.Join(t.TempDir(), "missing.star"), "round/integration", nil, &out, dryRound, WithPass(1))
+
+	require.Error(t, err)
+	assert.NotContains(t, out.String(), "host_up")
+}
+
+func TestDryRun_WithPassOneARoundWalksTheSecondPassAndStartsTheHostAndReadsTheQueue(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound, WithPass(1)), out.String())
+
+	assert.Contains(t, out.String(), "host_up:round-host#1")
+	assert.Contains(t, out.String(), "item_list:")
+	assert.NotContains(t, out.String(), "FAILED")
+}
+
+func TestDryRun_APassBelowZeroOrAPassOfAnItemThatIsNoRoundIsRefusedBeforeAnyStep(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range map[string]struct {
+		item   string
+		number int
+	}{"below zero": {"round/integration", -1}, "no round item": {"12", 2}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			err := DryRun(t.Context(), flowModules(), dryRoundFile, call.item, nil, &out, dryRound, WithPass(call.number))
+
+			require.ErrorIs(t, err, errNoSuchPass)
+			assert.Empty(t, out.String())
+		})
+	}
+}
+
 func TestDryRun_ARoundRunsWithNoEnvironmentVariablesToTheEndOverTheEmptyDryQueue(t *testing.T) {
 	t.Parallel()
 
@@ -794,9 +837,9 @@ func TestDryRun_ARoundRunsWithNoEnvironmentVariablesToTheEndOverTheEmptyDryQueue
 	// The round reads every setting from the project vars, so the run has no environment at all.
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound), out.String())
 
-	assert.Contains(t, out.String(), "host_up:round-host#1")
-	assert.Contains(t, out.String(), "agent:queue-audit-1#1")
-	assert.Contains(t, out.String(), "integration_pull:round-integration#1")
+	// A dry run runs the round item as pass 0 and starts no pass after it: the pass records the base reds and asks for the next one.
+	assert.Contains(t, out.String(), "round_pass:round-pass#1")
+	assert.Contains(t, out.String(), "next_pass:round-next-0#1")
 	assert.Contains(t, out.String(), "host_teardown:round-teardown#1")
 	assert.NotContains(t, out.String(), "not run in a dry run")
 	assert.NotContains(t, out.String(), "FAILED")

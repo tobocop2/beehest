@@ -450,6 +450,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 - A gate, its key and a `command` call with a `host` run on that recorded cluster. A run that did not call `host_up` uses the first declared host.
 - A project with no host, and a build with no host keeper, start nothing and give `started` false.
 - The start is a recorded step, so a replay of a recorded start does not launch again. A crash after the launch and before the record is not covered today: the repeat finds the host up and gives `started` false, so `host_teardown` does not stop it. A crash during the launch fails the repeat, because the host is in a launching state. A later change fixes both cases.
+- A pass of a round that asks `host_up` after an earlier pass of the same chain asked it gets the answer of the engine, with `started` false, and the call starts nothing. The row of the pass holds that answer, and the engine writes it when a pass asks for the next pass. A call that names another cluster than the row starts that cluster.
 - The example calls `host_up` first in the round, with the `build_host` of the project file.
 
 `host_up` reads the host first:
@@ -465,7 +466,9 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 `host_teardown(name)` stops the build host of the project after it banks the work on it, and returns `down` and `reason`.
 
 - The call stops the cluster that `host_up` recorded, unless its own optional `host` names another.
-- It stops only a host that a `host_up` of the same run launched. Otherwise it gives `down` false and a reason, and stops nothing.
+- It stops only a host that the chain launched: a `host_up` or a gate of the same run, or of an earlier pass of the same chain of passes. Otherwise it gives `down` false and a reason, and stops nothing. A host that another run launched is never stopped.
+- A run that asked for a next pass and ended with no error stops nothing: `down` is false, and the reason says that the round goes on. The pass that ends the chain stops the host. The chain ends with the last pass, a wait, the pass bound, a stop on a code, or an error.
+- A canceled pass runs no `finish`, so it leaves the host to the idle watchdog.
 - A host that cannot bank its work stays up: `down` is false and `reason` says why, so the workflow can report it.
 - A project with no host block, or a provider with no teardown, also gives `down` false with the reason.
 - A build with no host stopper fails the call.
@@ -1118,6 +1121,8 @@ It checks that:
 #### The dry run and the fixture
 
 `beehest check workflow --dry-run` runs the file for one item over fakes. Every agent call ends as done, every review approves, and every gate passes.
+
+A dry run walks one run. For a round item (`--item round/<base>`) it walks pass 0, which ends at `next_pass` and starts no pass after it. `--dry-run-pass <n>` walks pass `n` of a new round instead, over a pass row that carries no state. It needs `--dry-run`, and the item must be a round item for `n` above 0. A negative `n`, an `n` above 0 for an item that is no round item, and the flag without `--dry-run` each exit 2 with a message that names the fix.
 
 A dry run takes no real time at a `sleep`, a `wait` or a `recv`. A call with no entry in the fixture times out at once, with `timed_out` true. A `wait` with no `timeout` and no entry hangs for ever in a real run, so a dry run refuses it and says that it has no deadline.
 

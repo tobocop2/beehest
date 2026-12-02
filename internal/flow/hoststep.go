@@ -3,6 +3,8 @@ package flow
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
@@ -43,6 +45,7 @@ var errNoHosts = &absentError{message: "this build cannot stop a host. Use a bui
 // hostUp launches the build host of the project when it is absent, and tells the run whether this call launched it.
 // The cluster deletes itself when idle (host.idle_minutes). A project with no host, a host that is already up and a build with no host keeper
 // start nothing and give started false. A host that fails to start, or that is in a state other than absent or up, ends the step with the error.
+// A pass of a round whose row says that an earlier pass of the chain asked for the host gets that answer, with started false, and calls no host method.
 // The result is recorded, so a replay returns the first answer and launches nothing. A replay after a crash between the launch and the record
 // finds the host up and reports started false: that run then does not stop the host, and the idle watchdog deletes it.
 func (s *script) hostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
@@ -52,10 +55,12 @@ func (s *script) hostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return nil, err
 	}
 
-	value, err := s.durable("host_up", label, func(ctx context.Context, _ string) (stepResult, error) { return s.startHost(ctx, cluster) })
+	value, err := s.durable("host_up", label, func(ctx context.Context, _ string) (stepResult, error) { return s.upOrChained(ctx, cluster) })
 	if err != nil {
 		return nil, err
 	}
+
+	s.hostAsked = true
 
 	if outputs, ok := value.(*starlarkstruct.Struct); ok {
 		s.noteHost(outputs)
@@ -77,6 +82,28 @@ func (s *script) noteHost(outputs *starlarkstruct.Struct) {
 		}
 	}
 }
+
+// upOrChained answers host_up from the row of the pass when an earlier pass of the chain asked for the host: started is false, and no host call runs.
+// A round has one host, so a call that names another cluster than the row is refused. A run that is no pass, and a pass whose row holds no host, start the host as startHost does.
+func (s *script) upOrChained(ctx context.Context, cluster string) (stepResult, error) {
+	chained, ok, err := s.chainHost(ctx)
+	if err != nil {
+		return stepResult{}, err
+	}
+
+	if !ok {
+		return s.startHost(ctx, cluster)
+	}
+
+	if cluster != "" && chained.Cluster != "" && cluster != chained.Cluster {
+		return stepResult{}, fmt.Errorf("%w: host_up names the cluster %s, and an earlier pass of this round already uses the cluster %s. Name %s, or name no cluster", errSecondHost, cluster, chained.Cluster, chained.Cluster)
+	}
+
+	return stepResult{Outputs: upOutputs(false, chained.Cluster)}, nil
+}
+
+// errSecondHost is returned when a pass of a round names a build host other than the host of the round.
+var errSecondHost = errors.New("a round has one build host")
 
 // startHost is the recorded start of the host. The record holds the cluster that the call resolved, so a replay and host_teardown read the same choice.
 func (s *script) startHost(ctx context.Context, cluster string) (stepResult, error) {
@@ -117,6 +144,8 @@ func (e *Engine) gatesWaiting(project string, list lister) func(cluster string) 
 // hostTeardown stops the build host of the project: it banks the work first. The output down is true when the host is released, which for the providers
 // ssh and slurm means banked and not in use by beehest; the machine stays up. A host that stays up is a result, not an error: down is false and reason says why,
 // so the workflow can report it. A build with no host stopper fails the call, and so does a run that was canceled.
+// The host belongs to the chain of passes: this run stops it when this run launched it, or when the row of the pass says an earlier pass of the chain did.
+// A run that asked for a next pass and ended with no error stops nothing, because the next pass uses the host. A host that another run launched is never stopped.
 func (s *script) hostTeardown(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var label, cluster string
 
@@ -128,18 +157,35 @@ func (s *script) hostTeardown(b *starlark.Builtin, args starlark.Tuple, kwargs [
 		return nil, errNoHosts
 	}
 
-	if !s.hostStarted {
-		return s.durable("host_teardown", label, func(context.Context, string) (stepResult, error) {
-			return stepResult{Outputs: teardownOutputs(false, reasonNotStarted)}, nil
-		})
+	outputs, err := s.durableFields("host_teardown", label, nil, func(ctx context.Context, _ string) (stepResult, error) { return s.stopOrRefuse(ctx, cluster) })
+	if err != nil {
+		return nil, err
 	}
 
-	return s.durable("host_teardown", label, func(ctx context.Context, _ string) (stepResult, error) {
-		return s.stopHost(ctx, cmp.Or(cluster, s.hostChosen, s.gateStarted))
-	})
+	s.noteRefusedStop(outputs, cluster)
+
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, outputs), nil
 }
 
-// reasonNotStarted is the reason of a stop that does nothing: another run owns the host, or this run started none.
+// stopOrRefuse is the recorded decision of host_teardown: refuse while the chain goes on, refuse a host that the chain did not launch, else stop the host.
+func (s *script) stopOrRefuse(ctx context.Context, cluster string) (stepResult, error) {
+	if s.chainGoesOn() {
+		return stepResult{Outputs: teardownOutputs(false, reasonChainGoesOn)}, nil
+	}
+
+	chained, _, err := s.chainHost(ctx)
+	if err != nil {
+		return stepResult{}, err
+	}
+
+	if !s.hostStarted && !chained.Started {
+		return stepResult{Outputs: teardownOutputs(false, reasonNotStarted)}, nil
+	}
+
+	return s.stopHost(ctx, cmp.Or(cluster, s.hostChosen, s.gateStarted, chained.Cluster))
+}
+
+// reasonNotStarted is the reason of a stop that does nothing: another run owns the host, or the chain started none.
 const reasonNotStarted = "this run did not start the host, so it does not stop it"
 
 // stopHost is the recorded stop of the host. A canceled run records nothing, so a resume stops the host again.

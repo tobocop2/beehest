@@ -14,7 +14,6 @@ func TestExampleRestarted_TheRoundLandsAnApprovedRunThatTheOwnerStartedWithBeehe
 	t.Parallel()
 
 	rig := newRoundRig(t, "1")
-	rig.answers = []string{"CONTINUE", "STOP"} // the round waits, and the owner asks for one more pass
 	engine := rig.engine(t)
 	rig.last = engine
 
@@ -83,7 +82,6 @@ func TestExampleRestarted_AChildThatEndedInAPassLandsOnceInThePassAfter(t *testi
 	t.Parallel()
 
 	rig := newRoundRig(t, "1")
-	rig.answers = []string{"CONTINUE", "STOP"}
 
 	_, err := rig.run(t)
 
@@ -99,7 +97,6 @@ func TestExampleRestarted_AnItemThatALandingRejectedIsOfferedOnce(t *testing.T) 
 	t.Parallel()
 
 	rig := newRoundRig(t, "1")
-	rig.answers = []string{"CONTINUE", "STOP"}
 	rig.merger.script["1"] = []merge.Result{{Stop: merge.Refused, Lines: []string{"REFUSE: has the label hold"}, Refusal: []string{"REFUSE: has the label hold"}}}
 
 	_, err := rig.run(t)

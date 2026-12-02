@@ -3,7 +3,6 @@ package flow
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -77,59 +76,14 @@ func idlePrior(t *testing.T, engine *Engine, item string, how string) {
 	}
 }
 
-// idleRun runs the round on the engine and answers each question of the round (and no question of another run). before runs with the client just before the nth answer.
-func idleRun(t *testing.T, rig *roundRig, engine *Engine, before func(n int, client *Client)) {
+// idleRun runs the round item on the engine and follows its chain to the end. A pass that finds nothing to do waits and ends the chain with its message, which the rig records as the question of the round.
+// A test that needs the owner to act before a continue runs the continue itself with continueRun. before is not used: a waiting pass has no answer to give.
+func idleRun(t *testing.T, rig *roundRig, engine *Engine, _ func(n int, client *Client)) {
 	t.Helper()
 
 	rig.last = engine
-	done := make(chan runOutcome, 1)
-
-	go func() {
-		result, err := engine.RunFile(testItem, testProject, rig.file, modeOff())
-		done <- runOutcome{result: result, err: err}
-	}()
-
-	client := rig.h.client(t, testVersion)
-	owner := &answering{}
-
-	out := waitOn(t, waiting[runOutcome]{what: "the round to end", ch: done, read: func() (runOutcome, bool, error) {
-		idleAnswerOnce(t, rig, client, owner, before)
-
-		return runOutcome{}, false, nil
-	}})
-	require.NoError(t, out.err)
-}
-
-// idleAnswerOnce answers the question of the round, once, after the step before of the owner.
-func idleAnswerOnce(t *testing.T, rig *roundRig, client *Client, owner *answering, before func(n int, client *Client)) {
-	t.Helper()
-
-	infos, err := client.Status()
-	if err != nil {
-		return
-	}
-
-	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Item == testItem && info.Question != "" })
-	if at < 0 {
-		owner.open = false
-
-		return
-	}
-
-	if _, recorded := receiveRecord(client, infos[at].ID); owner.open || !recorded {
-		return
-	}
-
-	rig.questions = append(rig.questions, infos[at].Question)
-
-	if before != nil {
-		before(owner.given, client)
-	}
-
-	require.NoError(t, client.Reply(testItem, Reply{From: shipOwner, Text: rig.answerFor(owner.given)}))
-
-	owner.given++
-	owner.open = true
+	_, err := rig.runOn(t, engine)
+	require.NoError(t, err)
 }
 
 // idleExists reports whether the store holds the run id.
@@ -156,7 +110,7 @@ func TestRoundIdle_AFailedListedItemIsNamedWithItsStateAndBothOwnerSteps(t *test
 	assert.True(t, strings.HasPrefix(question, idleFirstSentence), "the first sentence stays for the golden: %s", question)
 	assert.Contains(t, question, "item 432 is failed: run beehest resume 432")
 	assert.Contains(t, question, "run beehest cancel 432, and the next pass starts a new attempt")
-	assert.Contains(t, question, "Then answer CONTINUE to check the queue again, or STOP to end the round.")
+	assert.Contains(t, question, "Then run beehest round continue main to check the queue again.")
 	assert.NotContains(t, question, "integration pull request", "the text does not send the owner to the pull request")
 }
 
@@ -164,11 +118,13 @@ func TestRoundIdle_AContinueWithNoOwnerStepStartsNoNewAttemptAndAsksAgainWithThe
 	t.Parallel()
 
 	rig := idleRig(t, idleItem, queueItem(idleItem, model.SeverityP1))
-	rig.answers = []string{"CONTINUE", "STOP"}
 	engine := rig.engine(t)
 	idlePrior(t, engine, idleItem, "fail")
 
 	idleRun(t, rig, engine, nil)
+
+	_, err := rig.continueRun(t)
+	require.NoError(t, err)
 
 	assert.False(t, idleExists(t, rig.h.client(t, testVersion), runID(idleItem, 2)), "the round starts no attempt after a failed one on its own")
 	require.Len(t, rig.questions, 2, "CONTINUE asks again")
@@ -179,15 +135,14 @@ func TestRoundIdle_ACancelOfTheFailedRunThenContinueStartsTheNextAttempt(t *test
 	t.Parallel()
 
 	rig := idleRig(t, idleItem, queueItem(idleItem, model.SeverityP1))
-	rig.answers = []string{"CONTINUE", "STOP"}
 	engine := rig.engine(t)
 	idlePrior(t, engine, idleItem, "fail")
 
-	idleRun(t, rig, engine, func(n int, client *Client) {
-		if n == 0 {
-			require.NoError(t, client.Cancel(idleItem))
-		}
-	})
+	idleRun(t, rig, engine, nil)
+	require.NoError(t, rig.h.client(t, testVersion).Cancel(idleItem))
+
+	_, err := rig.continueRun(t)
+	require.NoError(t, err)
 
 	assert.True(t, idleExists(t, rig.h.client(t, testVersion), runID(idleItem, 2)), "a canceled last run lets the round start the next attempt")
 	assert.Contains(t, startedChildren(rig), idleItem)
@@ -304,7 +259,7 @@ func TestRoundIdle_ARoundWithNoItemListOverAnEmptyQueueSaysNoRowIsReady(t *testi
 
 	require.Len(t, rig.questions, 1)
 	assert.Contains(t, rig.questions[0], "The queue has no ready row. Rows: 0 ready, 0 failed, 0 stopped, 0 on hold, 0 done, 0 running.")
-	assert.Contains(t, rig.questions[0], "Then answer CONTINUE")
+	assert.Contains(t, rig.questions[0], "Then run beehest round continue main to check the queue again.")
 }
 
 func TestRoundIdle_ARoundWithNoItemListCountsTheRowsByStateAndNamesTheFailedIds(t *testing.T) {
