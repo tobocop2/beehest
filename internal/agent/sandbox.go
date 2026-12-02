@@ -65,6 +65,8 @@ func sandboxProblem(spec Spec, p Profile, goos string) string {
 		return p.Binary + " has no sandbox, so a step with the sandbox on does not start. Set sandbox = \"off\" in the project, or use a Claude runner for the step."
 	case goos == "windows":
 		return p.Binary + " runs commands with no sandbox on Windows, so a step with the sandbox on does not start. Set sandbox = \"off\" in the project to run it with no sandbox."
+	case p.Confine && spec.Enforcer == nil:
+		return p.Binary + " has no sandbox of its own, and the step names no enforcer to run it under, so the step does not start. Set sandbox = \"off\" in the project to run it with no sandbox."
 	}
 
 	return ""
@@ -83,11 +85,11 @@ func guardProblem(spec Spec, p Profile, goos string) string {
 // the step author turns the reason off.
 type versionNeed struct{ least, subject, stop, off string }
 
-// versionNeeds lists what the spec needs from the version of the CLI. A sandbox needs MinVersion.
+// versionNeeds lists what the spec needs from the version of the CLI. A sandbox of the CLI needs MinVersion. A CLI that the runner confines has no sandbox settings to know.
 func versionNeeds(spec Spec, p Profile) []versionNeed {
 	var needs []versionNeed
 
-	if spec.Sandbox != nil {
+	if spec.Sandbox != nil && !p.Confine {
 		needs = append(needs, versionNeed{p.MinVersion, "the sandbox", "the sandbox is not started", `set sandbox = "off" in the project to run it with no sandbox`})
 	}
 

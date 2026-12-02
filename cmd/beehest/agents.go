@@ -25,6 +25,8 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // snippetRunes is the longest command text in one violation line.
@@ -91,6 +93,8 @@ type agents struct {
 	checkouts string
 	// disk is the disk floor that a step meets before its agent starts.
 	disk localDisk
+	// enforcer returns the enforcer that the sandbox_enforcer value of a project asks for, which runs the whole CLI of a step whose agent has no sandbox of its own.
+	enforcer func(name string) (sandbox.Enforcer, error)
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.
@@ -102,8 +106,6 @@ type moduleFill interface {
 
 // newAgents runs the agent CLIs with the environment of the process.
 func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table adapters, folders *fstree.Folders) agents {
-	repos := gitexec.NewRepositories(reposFolder(opts.StateDir))
-
 	return agents{
 		runners:  cfg.Runners,
 		trees:    trees,
@@ -114,10 +116,11 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		guard:    guardCommand(os.Executable),
 		home:     os.UserHomeDir,
 		identity: worktree.GitIdentity,
-		repos:    repos,
+		repos:    gitexec.NewRepositories(reposFolder(opts.StateDir)),
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
+		enforcer: gitreads.ChooseEnforcer,
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),
@@ -288,7 +291,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 	tap := a.tapOf(adapter, request)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, guard, ready.box, ready.skills)
-	spec.ConfigFolder, spec.BeforeStart = ready.folder, a.fillOf(request.Project, dir, ready.box)
+	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, a.fillOf(request.Project, dir, ready.box), ready.enforcer
 
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model), request.Forbid, protect)
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
@@ -319,11 +322,13 @@ func (a agents) fillOf(project, dir string, box *agent.SandboxPlan) func(context
 	}
 }
 
-// stepReady is what a step needs before it starts: the config folder of its runner, its sandbox plan and its skill folders.
+// stepReady is what a step needs before it starts: the config folder of its runner, its sandbox plan, the enforcer that runs its CLI and its skill folders.
+// The enforcer is nil for a step with no sandbox, and for a CLI that has a sandbox of its own.
 type stepReady struct {
-	folder string
-	box    *agent.SandboxPlan
-	skills []string
+	folder   string
+	box      *agent.SandboxPlan
+	enforcer sandbox.Enforcer
+	skills   []string
 }
 
 // readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
@@ -336,9 +341,10 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 	folder, unknown := a.configFolder(runner, adapter)
 	box, note := a.boxOf(ctx, request, folder, dir, adapter, guard)
 	skills, missing := a.skillsOf(request, folder)
+	enforcer, unconfined := a.enforcerOf(request.Project, adapter, box)
 
-	ready := stepReady{folder: folder, box: box, skills: skills}
-	if note = cmp.Or(note, unknown, missing); note != "" || box == nil {
+	ready := stepReady{folder: folder, box: box, enforcer: enforcer, skills: skills}
+	if note = cmp.Or(note, unknown, missing, unconfined); note != "" || box == nil {
 		return ready, note
 	}
 
@@ -430,6 +436,22 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 	}
 
 	return &plan, ""
+}
+
+// enforcerOf returns the enforcer that runs the whole CLI of a sandboxed step whose agent has no sandbox of its own, or the reason why none can run here.
+// A step with no sandbox, an agent with a sandbox of its own and an agent with no adapter need none.
+func (a agents) enforcerOf(project string, adapter agent.Adapter, box *agent.SandboxPlan) (sandbox.Enforcer, string) { //nolint:ireturn // the table holds each enforcer by the interface
+	if box == nil || adapter == nil || !adapter.Profile().Confine {
+		return nil, ""
+	}
+
+	enforcer, err := a.enforcer(a.projects[project].SandboxEnforcer)
+	if err != nil {
+		return nil, fmt.Sprintf("%s has no sandbox of its own, so beehest runs it under its own enforcer, and none can run here: %v. The step did not start. "+
+			"Use an enforcer that this system runs, or set sandbox = \"off\" in the project to run it with no sandbox.", adapter.Profile().Binary, err)
+	}
+
+	return enforcer, ""
 }
 
 // skillsOf returns the folder of each skill that the prompt of the step declares, in the config folder of the runner, or the reason why the step cannot start.
