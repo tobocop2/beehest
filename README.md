@@ -31,6 +31,7 @@ You write the workflow in [Starlark](https://github.com/bazelbuild/starlark), th
   <a href="https://github.com/bazelbuild/starlark"><img src="https://img.shields.io/badge/workflows-Starlark-c4a7e7?style=flat-square&labelColor=191724" alt="Workflows in Starlark"></a>
   <a href="https://www.dbos.dev/"><img src="https://img.shields.io/badge/durable-DBOS%20%2B%20SQLite-31748f?style=flat-square&labelColor=191724" alt="Durable on DBOS and SQLite"></a>
   <a href="https://claude.ai/code"><img src="https://img.shields.io/badge/agent-Claude%20Code-ebbcba?logo=claude&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: Claude Code"></a>
+  <a href="https://github.com/openai/codex"><img src="https://img.shields.io/badge/agent-Codex-ebbcba?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZWJiY2JhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDYgNi02IDZNMTIgMTloOCIvPjwvc3ZnPgo%3D&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: Codex"></a>
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
@@ -158,7 +159,7 @@ One program and one SQLite database file. No server and no account to sign up fo
 </details>
 <details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
 
-Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [OpenCode](https://opencode.ai) or [Codex](https://github.com/openai/codex). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
+Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
 
 </details>
 <details><summary><strong>It asks you when a decision is yours</strong>: other jobs keep going</summary>
