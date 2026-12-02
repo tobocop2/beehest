@@ -20,6 +20,9 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
+// neverEnds is a job command whose job stays RUNNING in the fake cluster until a cancel.
+const neverEnds = "tail -f /dev/null"
+
 const sshDropped = 255 // the exit status of ssh for a link that dropped
 
 // fakeJob is one job in the queue of the fake cluster. It runs until the second read of the queue, then takes its final status.
@@ -80,6 +83,14 @@ func (c *fakeCluster) retire() {
 	defer c.mu.Unlock()
 
 	c.up, c.draining, c.jobs = false, false, nil
+}
+
+// jobsNamed is the number of jobs of the fake cluster that have the name and are not canceled.
+func (c *fakeCluster) jobsNamed(name string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return len(slices.DeleteFunc(slices.Clone(c.jobs), func(job *fakeJob) bool { return job.name != name || job.status == jobCancelStatus }))
 }
 
 // jobStatus is the status of the job with the number, or NONE.
@@ -150,6 +161,10 @@ func (c *fakeCluster) runQueueCommand(args []string) model.CommandResult {
 	case "queue":
 		return ok(c.queueText())
 	case "cancel":
+		if !slices.Contains(args, "-y") {
+			return failed("Aborted!")
+		}
+
 		c.cancel(atoi(args[2]))
 
 		return ok("")
@@ -202,6 +217,8 @@ func finalStatus(command string) string {
 	script := scriptOf(command)
 
 	switch {
+	case strings.Contains(script, neverEnds):
+		return "RUNNING"
 	case strings.Contains(script, hosttest.UnknownCommand):
 		return "WEIRD"
 	case hosttest.Mangled(script), strings.Contains(script, hosttest.FailingCommand):
@@ -283,16 +300,24 @@ func newFakeHost(t *testing.T, mode hosttest.Mode) (*Host, *fakeCluster) {
 	t.Helper()
 
 	c := newFakeCluster(mode)
+
+	return newHostOver(t, c, c.sky()), c
+}
+
+// newHostOver returns a host that runs its sky commands on the runner sky, which is the fake cluster or a runner over it, and its ssh commands on the cluster.
+func newHostOver(t *testing.T, c *fakeCluster, sky proc.Runner) *Host {
+	t.Helper()
+
 	config := model.HostConfig{Provider: Name, IdleMinutes: 60, MaxRun: 24 * time.Hour, LostAfter: 20 * time.Millisecond}
 
 	var count atomic.Int64
 
-	h, err := New(clusterName, config, c.sky(), c.ssh(),
+	h, err := New(clusterName, config, sky, c.ssh(),
 		WithClock(jobwait.Clock{Poll: time.Millisecond, Now: time.Now, Sleep: proc.Sleep}),
 		WithNonce(func() string { return fmt.Sprintf("n%d", count.Add(1)) }))
 	require.NoError(t, err)
 
-	return h, c
+	return h
 }
 
 func newConformingHost(t *testing.T, mode hosttest.Mode) host.Host {

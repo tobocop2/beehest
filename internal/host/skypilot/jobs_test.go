@@ -3,6 +3,8 @@ package skypilot
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,12 +45,21 @@ func (c *stepClock) clock() jobwait.Clock {
 	}
 }
 
+// refuseCancelWithoutYes is the sky CLI with no terminal: `sky cancel` asks for a confirmation and aborts, unless the flag -y is given.
+func refuseCancelWithoutYes(args []string) (string, bool) {
+	if args[0] == "cancel" && !slices.Contains(args, "-y") {
+		return "Aborted!", false
+	}
+
+	return "", true
+}
+
 // newJobHost returns a host over scripted runners. The sky lists the cluster as up with the launch hash h1, the marker of Drain is absent,
 // and the wait runs on a clock that a pause moves. The nonce of every job is n1.
 func newJobHost(t *testing.T) (*Host, *proctest.Scripted, *proctest.Scripted) {
 	t.Helper()
 
-	sky, ssh := &proctest.Scripted{}, &proctest.Scripted{}
+	sky, ssh := (&proctest.Scripted{}).Strict(refuseCancelWithoutYes), &proctest.Scripted{}
 	clock := &stepClock{now: time.Unix(1_000_000, 0)}
 
 	h, err := New(clusterName, hostConfig(nil), sky, ssh, WithClock(clock.clock()), WithNonce(func() string { return "n1" }))
@@ -76,7 +87,7 @@ func TestSubmit_RunsOneSkyJobNamedByTheNonceUnderTheRunLimit(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, model.JobID("h1:3-n1"), id, "the id holds the launch hash of the cluster, the job number and the nonce")
-	assert.Equal(t, []string{"status", "exec", "queue"}, firstWords(sky))
+	assert.Equal(t, []string{"status", "exec", "queue", "status"}, firstWords(sky))
 	assert.Equal(t, []string{"exec", clusterName, "-d", "-n", "gate-n1", "--", "cd ~ && timeout -k 30 43200 sh -c 'echo hi'"}, sky.Calls[1],
 		"one sky exec, named with the nonce, under a timeout of host.max_run")
 }
@@ -826,4 +837,115 @@ func TestDrain_ReportsTheFailureOfTheHeadNode(t *testing.T) {
 
 	require.ErrorIs(t, h.Drain(t.Context()), link.ErrCommand)
 	require.ErrorIs(t, h.Resume(t.Context()), link.ErrCommand)
+}
+
+func TestSubmit_TwoSubmittersOfOneKeyAtTheSameTimeLeaveOneJobAndGetTheSameId(t *testing.T) {
+	t.Parallel()
+
+	c := newFakeCluster(hosttest.Working)
+	require.NoError(t, newHostOver(t, c, c.sky()).Up(t.Context()))
+
+	// Each submitter reads the queue and finds no job of the key before either one runs `sky exec`.
+	var bothRead sync.WaitGroup
+
+	bothRead.Add(2)
+
+	meet := func(args []string) model.CommandResult {
+		if args[0] == "exec" {
+			bothRead.Done()
+			bothRead.Wait()
+		}
+
+		return c.runSky(args)
+	}
+	first, second := newHostOver(t, c, commandFunc(meet)), newHostOver(t, c, commandFunc(meet))
+
+	spec := model.JobSpec{Name: "gate", Command: neverEnds, Key: "run-1/step-3"}
+	ids := make([]model.JobID, 2)
+	errs := make([]error, 2)
+
+	var done sync.WaitGroup
+
+	for i, h := range []*Host{first, second} {
+		done.Go(func() { ids[i], errs[i] = h.Submit(t.Context(), spec) })
+	}
+
+	done.Wait()
+
+	require.NoError(t, errors.Join(errs...))
+	assert.Equal(t, 2, c.skyCalled("exec"), "both submitters started a job")
+	assert.Equal(t, 1, c.jobsNamed("gate-"+jobwait.KeyDigest(spec.Key)), "the younger job is canceled")
+	assert.Equal(t, ids[0], ids[1], "both submitters hold the job that is left")
+	assert.Equal(t, "RUNNING", c.jobStatus(1), "the older job is the one that stays")
+}
+
+func TestSubmit_ADuplicateJobThatCannotBeCanceledIsAnError(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newJobHost(t)
+	name := "gate-n1"
+	sky.Plan("", "exec")
+	sky.Plan(`{"lane-host": [{"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
+	sky.PlanFail("boom", "cancel")
+
+	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "true"})
+
+	require.ErrorIs(t, err, link.ErrCommand)
+	assert.True(t, sky.Called("cancel", clusterName, "4", "-y"), "the job with the higher number is the one that goes")
+	assert.False(t, sky.Called("cancel", clusterName, "3"))
+}
+
+func TestSubmit_AClusterReplacedWhileTheJobIsPlacedIsRefusedAndItsJobIsNotNamedByTheOldHash(t *testing.T) {
+	t.Parallel()
+
+	c := newFakeCluster(hosttest.Working)
+
+	var queued bool
+
+	replace := func(args []string) model.CommandResult {
+		result := c.runSky(args)
+		if args[0] == "queue" && !queued && c.skyCalled("exec") > 0 {
+			queued = true
+
+			c.retire()
+			c.runSky([]string{"launch"})
+		}
+
+		return result
+	}
+	h := newHostOver(t, c, commandFunc(replace))
+	require.NoError(t, h.Up(t.Context()))
+
+	id, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: neverEnds})
+
+	require.ErrorIs(t, err, errLaunchChanged)
+	assert.NotErrorIs(t, err, host.ErrLost)
+	assert.Empty(t, id)
+}
+
+func TestSubmit_ALaunchReadThatFailsAfterTheJobIsPlacedIsItsOwnError(t *testing.T) {
+	t.Parallel()
+
+	c := newFakeCluster(hosttest.Working)
+
+	var statuses int
+
+	failSecond := func(args []string) model.CommandResult {
+		if args[0] == "status" {
+			if statuses++; statuses == 2 {
+				return failed("boom")
+			}
+		}
+
+		return c.runSky(args)
+	}
+	h := newHostOver(t, c, commandFunc(failSecond))
+	require.NoError(t, h.Up(t.Context()))
+
+	statuses = 0
+
+	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: neverEnds})
+
+	require.ErrorIs(t, err, link.ErrCommand)
+	assert.NotErrorIs(t, err, errLaunchChanged)
 }

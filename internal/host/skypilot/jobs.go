@@ -22,6 +22,8 @@ var (
 	errDraining  = errors.New("the host is draining and takes no new job. Resume the host, or use another host")
 	errNotQueued = errors.New("sky exec returned, but the sky queue holds no job of that name")
 	errWorkRoot  = errors.New("the head node gave a login folder that is not one absolute path")
+	// errLaunchChanged is the refusal of a Submit whose cluster was replaced while the job was placed: the job number could belong to the old or to the new cluster.
+	errLaunchChanged = errors.New("the cluster was replaced while the job was placed")
 )
 
 const (
@@ -72,25 +74,39 @@ func (h *Host) jobs(ctx context.Context) ([]queueRecord, error) {
 	return records, nil
 }
 
-// named returns the number of the job that the queue holds under name, or an empty text when it holds none.
+// named returns the number of the job that the queue holds under name, or an empty text when it holds none. Two live jobs of one name give the lower number.
 func (h *Host) named(ctx context.Context, name string) (string, error) {
-	records, err := h.jobs(ctx)
-	if err != nil {
+	numbers, err := h.liveNumbers(ctx, name)
+	if err != nil || len(numbers) == 0 {
 		return "", err
 	}
+
+	return strconv.FormatInt(numbers[0], 10), nil
+}
+
+// liveNumbers returns the numbers of the jobs that the queue holds under name and that were not canceled, the lowest first.
+func (h *Host) liveNumbers(ctx context.Context, name string) ([]int64, error) {
+	records, err := h.jobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var numbers []int64
 
 	for _, record := range records {
 		live, err := liveNamed(record, name)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 
 		if live {
-			return strconv.FormatInt(*record.JobID, 10), nil
+			numbers = append(numbers, *record.JobID)
 		}
 	}
 
-	return "", nil
+	slices.Sort(numbers)
+
+	return numbers, nil
 }
 
 // liveNamed reports whether the record is a job of the name that was not canceled. A canceled job is the job of an earlier try, and its retry starts a new one.
@@ -197,7 +213,22 @@ func (h *Host) Submit(ctx context.Context, spec model.JobSpec) (model.JobID, err
 		return "", err
 	}
 
+	if err = h.placedOn(ctx, hash, name); err != nil {
+		return "", err
+	}
+
 	return model.JobID(jobwait.Job{ID: hash + ":" + number, Nonce: nonce, Folder: spec.Folder}.String()), nil
+}
+
+// placedOn is nil when the cluster still has the launch hash that Submit read first. The hash is read again after the job number,
+// so the job is on that cluster only when both reads agree. A cluster that was replaced in between is an error, and its job is never named by the old hash.
+func (h *Host) placedOn(ctx context.Context, hash, name string) error {
+	err := h.sameLaunch(ctx, hash)
+	if errors.Is(err, host.ErrLost) {
+		return fmt.Errorf("%w: cluster %s, job %s", errLaunchChanged, h.cluster, name)
+	}
+
+	return err
 }
 
 // admit returns the launch hash of the cluster when the cluster takes a new job: it is listed, and its host does not drain.
@@ -250,17 +281,24 @@ func (h *Host) existing(ctx context.Context, key, name string) (string, error) {
 }
 
 // start runs `sky exec` for the command and reads the number of the new job from the queue by its name.
+// Two submitters of one key can both start a job. The job with the lowest number is the job of the key, and each submitter cancels the others, so one job is left.
 func (h *Host) start(ctx context.Context, name, command string) (string, error) {
 	if _, err := link.Run(ctx, h.sky, "sky exec", []string{"exec", h.cluster, "-d", "-n", name, "--", command}); err != nil {
 		return "", err
 	}
 
-	number, err := h.named(ctx, name)
-	if err != nil || number == "" {
+	numbers, err := h.liveNumbers(ctx, name)
+	if err != nil || len(numbers) == 0 {
 		return "", cmp.Or(err, fmt.Errorf("%w: %s", errNotQueued, name))
 	}
 
-	return number, nil
+	for _, younger := range numbers[1:] {
+		if _, err := link.Run(ctx, h.sky, "sky cancel", []string{"cancel", h.cluster, strconv.FormatInt(younger, 10), "-y"}); err != nil {
+			return "", err
+		}
+	}
+
+	return strconv.FormatInt(numbers[0], 10), nil
 }
 
 // nameAndNonce returns the name of the sky job and the nonce in it. A keyed spec takes the digest of the key as the nonce, so the same key gets the same name.
