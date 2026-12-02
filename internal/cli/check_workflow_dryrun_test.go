@@ -28,7 +28,7 @@ func runDry(t *testing.T, env map[string]string, args ...string) (int, string, s
 // roundProject is a project file whose vars hold the round settings of the remediation example. It sets sandbox = "off" because the test build
 // has no sandbox enforcer, which refuses every local gate of a sandboxed project; check_workflow_sandbox_test.go pins that refusal.
 const roundProject = "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"g\", test_report = \"r.xml\", sandbox = \"off\", vars = {\"round\": " +
-	"{\"base\": \"integration\", \"owner\": \"owner\", \"owner_email\": \"owner@example.com\", \"lane_cap\": 3, \"fix_rounds\": 5, \"label\": \"beehest-round\"}})\n"
+	"{\"base\": \"integration\", \"owner\": \"owner\", \"owner_email\": \"owner@example.com\", \"lane_cap\": 3, \"fix_rounds\": 5, \"source_checkout\": \"/own/checkout\", \"label\": \"beehest-round\"}})\n"
 
 func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatReadsTheEmptyDryQueueWithNoEnvironment(t *testing.T) {
 	t.Parallel()
@@ -54,6 +54,23 @@ func TestCheckWorkflowDryRun_TheRemediationExampleWithNoRoundInTheProjectVarsIsR
 	assert.Contains(t, stdout, "REFUSE: the project vars hold no round.")
 }
 
+func TestCheckWorkflowDryRun_TheRemediationExampleWithNoSourceCheckoutIsRefusedAndNamesTheKeyBeforeAnyAgent(t *testing.T) {
+	t.Parallel()
+
+	project := strings.Replace(roundProject, `"source_checkout": "/own/checkout", `, "", 1)
+	require.NotEqual(t, roundProject, project, "the fixture holds the key that the test removes")
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "projects/code.star", project)
+
+	code, stdout, _ := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "12", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+
+	require.Equal(t, 1, code, stdout)
+	assert.Contains(t, stdout, "vars.round.source_checkout is missing. Add it: the absolute path of the checkout of the owner")
+	assert.NotContains(t, stdout, "agent:", "no agent step is reached")
+	assert.NotContains(t, stdout, "protect_paths must list")
+}
+
 func TestCheckWorkflowDryRun_TheDefaultDryRunOfTheRemediationExampleWithATrackerItemWalksThePipeline(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +89,7 @@ func pipelineStdout(t *testing.T, change string) string {
 	t.Helper()
 
 	project := strings.Replace(roundProject, `vars = {`, `vars = {"mutation_command": ["sh", "m.sh"], "review_skill": "the-skill", `, 1)
-	project = strings.Replace(project, `"label": "beehest-round"`, `"label": "beehest-round", "source_checkout": "/own/checkout"`+change, 1)
+	project = strings.Replace(project, `"label": "beehest-round"`, `"label": "beehest-round"`+change, 1)
 
 	dir := t.TempDir()
 	writeConfig(t, dir, "projects/code.star", project)

@@ -51,6 +51,7 @@ project(
     #     "owner": "your-login",            # the login of the owner; required
     #     "lane_cap": 4,                    # the lanes that run at once, 1 or more; required
     #     "fix_rounds": 5,                  # the fix rounds for one item, 1 or more; required
+    #     "source_checkout": "/home/you/code/project",  # the absolute path of the checkout of the owner; the agents cannot write in it; required
     #     "label": "beehest-round",         # the tracker label that selects the items; set this or "items", not both; required
     #     # "items": ["12", "15"],          # the explicit list of item ids, in place of "label"
     #     "next_base": "integration/r3",    # the branch of the next round; empty means the round does not cut
@@ -64,7 +65,7 @@ project(
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
     #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
-    # }},                                 # optional. Also: owner_email, source_checkout, acceptance, base_result, ledger_dir, base_reds, base_reds_file, allow_paths
+    # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
     # The host argument is required when build_host is a cluster name, and refused when build_host is "local".
