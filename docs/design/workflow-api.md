@@ -202,12 +202,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `merge` | `name` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `own` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `repo` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
-| `next_pass` | `-` | #383: new, records the next pass of the round with the loop state that it carries; the engine starts it under its fixed id when the run ends | 1: `examples/round-passes/workflow.star` |
-| `next_pass` | `acked` | #383: new | 1: `examples/round-passes/workflow.star` |
-| `next_pass` | `held` | #383: new | 1: `examples/round-passes/workflow.star` |
-| `next_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
-| `next_pass` | `posted` | #383: new | 1: `examples/round-passes/workflow.star` |
-| `next_pass` | `seen` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `next_pass` | `-` | #383: new, records the next pass of the round with the loop state that it carries; the engine starts it under its fixed id when the run ends | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `next_pass` | `acked` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `next_pass` | `held` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `next_pass` | `name` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `next_pass` | `posted` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `next_pass` | `seen` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
 | `now` | `-` | unchanged | 2: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` |
 | `paths_outside` | `-` | #586: new, lists the changed paths outside an allowed set | 1: `internal/workflow/lib/review_fix.star` |
 | `paths_outside` | `allow` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
@@ -295,17 +295,17 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
-| `round_pass` | `-` | #383: new, reads the round, the pass number, the carried loop state and the open runs of the round | 1: `examples/round-passes/workflow.star` |
-| `round_pass` | `name` | #383: new | 1: `examples/round-passes/workflow.star` |
+| `round_pass` | `-` | #383: new, reads the round, the pass number, the carried loop state and the open runs of the round | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
+| `round_pass` | `name` | #383: new | 2: `examples/remediation/workflow.star`, `examples/round-passes/workflow.star` |
 | `round_sync` | `-` | #381: new, the engine merges the trunk into the round branch through a sync branch, as the writer | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `trunk` | #381: new | 1: `examples/remediation/workflow.star` |
 | `sandbox` | `-` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `sandbox` | `network` | unchanged | 1: `examples/swarm/workflow.star` |
-| `run_read` | `-` | #498: new, reads the free slots and the last run of each listed item | 1: `internal/workflow/lib/queue.star` |
-| `run_read` | `items` | #498: new | 1: `internal/workflow/lib/queue.star` |
-| `run_read` | `name` | #498: new | 1: `internal/workflow/lib/queue.star` |
+| `run_read` | `-` | #498: new, reads the free slots and the last run of each listed item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
+| `run_read` | `items` | #498: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
+| `run_read` | `name` | #498: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `send` | `-` | #588: new, puts a message on the inbox of the parent run, of a child run or of the open run of an item of the project | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `name` | #588: new | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `to` | #854: `"item:<id>"` added to `"parent"` and a run that `spawn` returned | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
@@ -330,7 +330,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `-` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 11 more |
 | `wait` | `choices` | unchanged | 4: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 2 more |
 | `wait` | `name` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 11 more |
-| `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
+| `wait` | `question` | unchanged | 8: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 6 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |

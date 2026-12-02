@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // These tests run the sweep that the round makes for a child run that ended not ok: the lane of that child cannot sweep itself.
@@ -122,7 +123,7 @@ func cleanRequestsOf(rig *roundRig) []CommandRequest {
 // splitByRun splits the requests of the clean command into those of the run of the round and those of a child run.
 func splitByRun(requests []CommandRequest) (ofRound, ofChildren []CommandRequest) {
 	for _, request := range requests {
-		if request.Item == testItem {
+		if strings.HasPrefix(request.Item, model.KindRound+"/") {
 			ofRound = append(ofRound, request)
 		} else {
 			ofChildren = append(ofChildren, request)
@@ -147,14 +148,23 @@ func childFailed(t *testing.T, rig *roundRig, item string) bool {
 func recordedStep(t *testing.T, engine *Engine, prefix string) (name, output string) {
 	t.Helper()
 
-	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	rows, err := engine.store().List()
 	require.NoError(t, err)
 
 	var found []dbos.StepInfo
 
-	for _, step := range steps {
-		if strings.HasPrefix(step.StepName, prefix) {
-			found = append(found, step)
+	for _, row := range rows {
+		if !strings.HasPrefix(row.ID, passPrefix) && row.ID != testRun {
+			continue
+		}
+
+		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, row.ID)
+		require.NoError(t, stepsErr)
+
+		for _, step := range steps {
+			if strings.HasPrefix(step.StepName, prefix) {
+				found = append(found, step)
+			}
 		}
 	}
 
@@ -175,7 +185,7 @@ func TestRound_AChildThatAnErrorEndedGetsOneSweepFromTheRound(t *testing.T) {
 
 	swept := cleanRequestsOf(rig)
 	require.Len(t, swept, 1, "the lane never reached its own sweep, so the one sweep is the sweep of the round")
-	assert.Equal(t, testItem, swept[0].Item, "the request is of the run of the round")
+	assert.Equal(t, model.RoundItem("main"), swept[0].Item, "the request is of the run of the round")
 	assert.Equal(t, []string{"clean-lane"}, swept[0].Run)
 
 	name, output := recordedStep(t, rig.last, "command:sweep-failed-1-1#")
