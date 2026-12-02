@@ -741,7 +741,7 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 	// The loop answers the waits of the round item and its passes. A run of another item that waits is no wait of the round.
 	asker := cmp.Or(r.item, testItem)
 
-	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Question != "" && info.Item == asker })
+	at := slices.IndexFunc(infos, func(info RunInfo) bool { return info.Question != "" && (info.Item == "" || info.Item == asker) })
 	if at < 0 {
 		owner.open, owner.pending = false, false
 

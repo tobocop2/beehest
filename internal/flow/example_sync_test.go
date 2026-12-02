@@ -476,6 +476,8 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
+	roundItem := model.RoundItem(rig.roundBaseOf(t))
+	pass := passID(rig.roundBaseOf(t), 1, 1)
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc", "synced", "state=current"}})
 
 	current, err := os.ReadFile(rig.file)
@@ -513,7 +515,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
 
-	go func() { _, _ = first.RunFile(testItem, testProject, rig.file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+	go func() { _, _ = first.RunFile(roundItem, testProject, rig.file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(rig.h.agents.seen()) >= 1 }))
 	stop()
@@ -522,27 +524,26 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 
 	require.NoError(t, os.WriteFile(rig.file, current, 0o600)) //nolint:gosec // the example copy of this test
 	rig.h.agents.hangAt = 0
-	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
+	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(roundItem))
 
 	engine := rig.engine(t)
 
 	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
-		last, found, readErr := latestRun(engine.store(), testItem)
+		state := stateOfRun(t, rig.h.client(t, testVersion), pass)
 
-		return readErr == nil && found && (last.terminal() || slices.ContainsFunc(stepNamesOf(t, engine, testRun), func(name string) bool {
+		return state == runDone || state == runFailed || slices.ContainsFunc(stepNamesOf(t, engine, pass), func(name string) bool {
 			return strings.HasPrefix(name, "round_sync:sync-again-1#")
-		}))
+		})
 	}))
 
-	last, found, err := latestRun(engine.store(), testItem)
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, pass)
 	require.NoError(t, err)
-	require.True(t, found)
 
-	if last.Status.Error != nil {
-		assert.NotContains(t, last.Status.Error.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
+	if _, runErr := resultOfHandle(t, handle); runErr != nil {
+		assert.NotContains(t, runErr.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
 	}
 
-	names := strings.Join(stepNamesOf(t, engine, testRun), " ")
+	names := strings.Join(stepNamesOf(t, engine, pass), " ")
 	assert.NotContains(t, names, "command:sync-resolve-fetch-1#", "a run that recorded the old resolve runs no fetch")
 	assert.NotContains(t, names, "DBOS.patch-sync-resolve-fetch-1", "a run that passed the call records no marker")
 	assert.Contains(t, names, "round_sync:sync-again-1#", "the round went on past the resolve")

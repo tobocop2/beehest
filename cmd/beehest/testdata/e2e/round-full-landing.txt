@@ -54,14 +54,15 @@ chmod 755 fake/remedy
 exec beehestround item add round round/integration/s1 --title 'The round' --body-file round.txt
 exec beehestround item add round 432 --title 'The child' --body-file child.txt
 
-exec beehestround run round/integration/s1 round --workflow flow/workflow.star &
-waitstatus 'paused: The round has no item it can move'
+exec sh serve.sh serve &serve&
+waitstatus 'engine: serve, pid'
+exec beehestround run round/integration/s1 round --workflow flow/workflow.star
+waitstatus 'item-432-r1	done'
+waitline serve.err 'step round_integration done'
+kill -INT serve
+wait serve
 exec beehestround status
 stdout 'item-432-r1	done'
-stdout 'item 432 is not in the queue: it is closed'
-exec beehestround answer round/integration/s1 --as agent STOP
-wait
-stdout 'finished'
 
 # The sync landed, the child ran each step once, and the landing merged its pull request into the round branch. The forge opened three pull requests: the sync into the round branch,
 # the integration of the round into the trunk, and the child on the round branch.
@@ -181,3 +182,6 @@ echo '{"type":"result","subtype":"success","session_id":"s1","result":"done"}'
 #!/bin/sh
 # The remedy tool of the round runs only the read-only report step, which passes. The gate list is `beehest check gate-list`, which these rounds do not call. The forge writes run in the engine, on the forge of the script.
 exit 0
+-- serve.sh --
+# The engine of the round runs in this process, so the chain of passes goes on after the run of pass 0 ends. The step lines go to serve.err.
+exec beehestround "$@" 2> serve.err

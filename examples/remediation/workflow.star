@@ -1036,10 +1036,10 @@ def sync_check(name, round_settings, project):
 
     return fields
 
-def sync_land(item, project, round_settings, line, n):
+def sync_land(item, project, round_settings, line, n, carried):
     """Puts the folder of the round at the head of a synced line, runs the gate command on it, reviews the sync pull request and lands it pinned to that head with the statuses of both.
     The gate has no base, so it runs the gate command only: no new-tests check and no mutation step. Its pin_base is the round base, so it reads the pin file there.
-    A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the engine counts HOST_LOSS_LIMIT host losses in the tree of the run.
+    A void gate with a host cause runs again as sync-gate-<n>-host-<k>, until the losses of this pass (the count of the engine for the tree of the run) and the `carried` losses of the passes before it reach HOST_LOSS_LIMIT.
     Returns sync_end with the reason sync-red, sync-review or host-loss when the pass must end, else an empty reason."""
     head = line["head"]
     for step, run in [("sync-fetch-%d" % n, ["git", "fetch", "origin", line["branch"]]), ("sync-checkout-%d" % n, ["git", "checkout", "--detach", head])]:
@@ -1049,7 +1049,7 @@ def sync_land(item, project, round_settings, line, n):
     check = gate(name = "sync-gate-%d" % n, head = head, pin_base = round_settings["base"])
     losses = check.host_losses
     for k in range(1, HOST_LOSS_LIMIT + 1):
-        if not is_host_void(check) or check.host_losses >= HOST_LOSS_LIMIT:
+        if not is_host_void(check) or carried + check.host_losses >= HOST_LOSS_LIMIT:
             break
 
         check = gate(name = "sync-gate-%d-host-%d" % (n, k), head = head, pin_base = round_settings["base"])
@@ -1092,8 +1092,8 @@ def sync_land(item, project, round_settings, line, n):
 
     return sync_end("", losses)
 
-def sync_trunk(item, project, round_settings, n):
-    """Merges a moved trunk into the round branch at the start of pass `n`, before its queue audit. Returns sync_end: a reason of SYNC_REASONS that ends the pass, or an empty reason, and the host_losses that its gate read.
+def sync_trunk(item, project, round_settings, n, carried):
+    """Merges a moved trunk into the round branch at the start of pass `n`, before its queue audit. Returns sync_end: a reason of SYNC_REASONS that ends the pass, or an empty reason, and the host_losses that its gate read. `carried` is the host losses of the passes before.
     A conflict gets the fetch of both branches, sync-resolve-fetch-<n>, one agent step, sync-resolve-<n>, on the sync branch, the push of its head by the engine, and then one more check. The tool merges the forge side and writes no checkout."""
     line = sync_check("sync-%d" % n, round_settings, project)
 
@@ -1130,7 +1130,7 @@ def sync_trunk(item, project, round_settings, n):
         return sync_end("sync-refused")
 
     if state == "synced":
-        return sync_land(item, project, round_settings, line, n)
+        return sync_land(item, project, round_settings, line, n, carried)
 
     return sync_end("")
 
@@ -1323,7 +1323,7 @@ def round_work(item, project, round_settings, p):
     The open runs are the runs of the round that an earlier pass spawned and that are still running, which round_pass lists with the ended ones and run_read tells apart, and the runs of this pass. A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round.
     A child lands in the pass after it ended. A pass that merged or held an item, or that waited for open runs, asks for the next pass with the state that it carries. A pass that only deferred ends and returns the state waiting. A step that stops the run, such as an exit code 2 of a sync check, ends the pass with no next pass.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the pass returns the state waiting with the reason and its text. The text names `beehest round continue <base>`.
-    The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
+    The host losses hold it too. `seen` is the highest host_losses that a child result gave, or the losses that the pass before it carried plus the count of the engine for the tree of this pass at the landing or the sync gate. Each pass is its own tree, so the pass adds its count to the carried one.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. `beehest round continue <base>` sets `acked` to `seen`, so the round holds again only after a newer loss.
     A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting, also when the integration pull request is merged: the owner decides with `beehest round continue <base>`, and pass 0 cuts the next round."""
     n = p.number
@@ -1359,9 +1359,9 @@ def round_work(item, project, round_settings, p):
         held = host_hold(seen, acked)
 
     if held == "":
-        synced = sync_trunk(item, project, round_settings, n)
+        synced = sync_trunk(item, project, round_settings, n, p.seen)
         held = synced.reason
-        seen = max(seen, synced.host_losses)
+        seen = max(seen, p.seen + synced.host_losses)
 
     landed = False
     if held == "":
@@ -1372,7 +1372,7 @@ def round_work(item, project, round_settings, p):
         approved = approved_runs(q, round_settings)
         if len(approved) > 0:
             landing = land(approved, project, round_settings, n, item.id)
-            seen = max(seen, landing.host_losses)
+            seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
             integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
 

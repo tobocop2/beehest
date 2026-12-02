@@ -69,5 +69,5 @@ func TestExampleRound_ARefusedSyncEndsThePassWaitingAndNamesRoundContinue(t *tes
 	assert.Equal(t, "sync-refused", value.Reason)
 	assert.Contains(t, value.Message, "Then run beehest round continue "+syncRoundBase+" to check the trunk again.")
 	assert.NotContains(t, value.Message, "CONTINUE", "no answer of the owner ends the pass: the owner runs the command")
-	assert.Empty(t, rig.questions, "the pass asks the owner nothing")
+	assert.Equal(t, []string{value.Message}, rig.questions, "the rig records the waiting message as the one thing the owner reads")
 }
