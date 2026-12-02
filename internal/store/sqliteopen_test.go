@@ -525,3 +525,13 @@ func namesIn(t *testing.T, dir string) []string {
 
 	return names
 }
+
+func TestOpenSQLite_OpensAFileInARelativeFolderFromTheCurrentDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "state"), 0o700))
+	t.Chdir(root)
+
+	openTest(t, "state")
+
+	assert.FileExists(t, filepath.Join(root, "state", testFile))
+}
