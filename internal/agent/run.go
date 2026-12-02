@@ -151,6 +151,8 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
+	// Thread is the token total of the session at the end of the run, or zero for a CLI that reports no session total.
+	Thread Tokens
 	// GuardMissing is true when the launch named a marker file for its hook (Launch.Loaded) and the file was not there when the run ended: the hook did not load,
 	// so the CLI ran its shell commands with no check. The runner sets it; the caller turns it into a violation.
 	GuardMissing bool

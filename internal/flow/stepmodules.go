@@ -86,7 +86,8 @@ const coreVersion = 22
 // Version 15 adds the start mark step of an editing call, and the commit step after its read step, in a project with a repository.
 // Version 16 removes the event that carried the cost of a failed run to the queuing run: the cost is read from the record of the failed phase.
 // Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
-const agentVersion = 17
+// Version 18 adds the thread field to the limit record, the phase output and the recorded lost run: the token total of the session at the end of a run, from which a resumed run counts its own tokens.
+const agentVersion = 18
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.

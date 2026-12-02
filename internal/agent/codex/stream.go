@@ -41,7 +41,7 @@ type item struct {
 }
 
 // usage is the token count of turn.completed. Codex reports the total of the thread, so it includes the runs of the thread before this one, and its input count holds the cached tokens.
-// The stream holds no count for one run, so a run that resumes a thread reports the earlier tokens too.
+// The stream holds no count for one run, so the caller takes the thread total that the previous run of the session ended with away from it (Seen.Thread).
 type usage struct {
 	Input     int64 `json:"input_tokens"`
 	Cached    int64 `json:"cached_input_tokens"`
@@ -121,13 +121,13 @@ func completedSeen(it item) agent.Seen {
 	return agent.Seen{Said: []agent.Said{{Text: it.Text}}}
 }
 
-// completeSeen is the result line of a turn: the tokens of the thread, which replace the sum of the earlier lines.
+// completeSeen is the result line of a turn: the tokens of the thread, which replace the sum of the earlier lines and are the thread total.
 func completeSeen(u *usage) agent.Seen {
 	seen := agent.Seen{Result: true}
 
 	if u != nil {
 		seen.Usage = agent.Tokens{Input: max(u.Input, 0), CachedInput: max(u.Cached, 0), Output: max(u.Output, 0), Reasoning: max(u.Reasoning, 0)}
-		seen.Counted, seen.Total = true, true
+		seen.Counted, seen.Total, seen.Thread = true, true, true
 	}
 
 	return seen
