@@ -315,6 +315,8 @@ type roundRig struct {
 	forge merger
 	// folder is the folder of the round item, whose head a gate after a checkout of a sync head judges.
 	folder *roundFolder
+	// item is the item that the owner loop answers for. It is empty for item 12 of the single run, and the round item for a run that follows a chain.
+	item string
 }
 
 // setRound sets the round setting `key` of the project of the rig before the run starts. A nil value removes the key.
@@ -731,7 +733,7 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 		reply = Reply{Text: r.scopeAnswer}
 	}
 
-	require.NoError(t, client.Reply(testItem, reply))
+	require.NoError(t, client.Reply(cmp.Or(r.item, testItem), reply))
 
 	owner.given++
 	owner.open, owner.pending = true, false
