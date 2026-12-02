@@ -77,7 +77,7 @@ stdout 'item-432-r2	done'
 # The pass after the landing finds the item closed and ends waiting.
 exec sh serve2.sh serve &serve2&
 waitstatus 'engine: serve, pid'
-exec beehestround round continue integration/s1 --workflow flow/workflow.star
+exec beehestround round continue integration/s1 round --workflow flow/workflow.star
 waitline serve2.err 'step integration_pull:round-integration done'
 kill -INT serve2
 wait serve2
