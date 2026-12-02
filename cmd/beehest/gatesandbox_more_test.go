@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -187,4 +188,16 @@ func TestProjectGate_ASandboxedProjectGateRunsTheCommandUnderTheEnforcer(t *test
 	assert.Equal(t, 5, code)
 	assert.Contains(t, out, "sandbox fake plan: {")
 	assert.Equal(t, []string{"sh", "-c", "make check"}, fake.argv)
+}
+
+func (*envEnforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}
+
+func (stuckEnforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
+}
+
+func (brokenEnforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
 }

@@ -21,4 +21,8 @@ func TestEnforcer_CannotRunOutsideMacOS(t *testing.T) {
 
 	_, err := e.Run(t.Context(), sandbox.Plan{}, 0, sandbox.Command{})
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+
+	child, err := e.Start(t.Context(), sandbox.Plan{}, 0, sandbox.Command{})
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	assert.Nil(t, child)
 }

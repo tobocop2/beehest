@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -552,4 +553,8 @@ func TestSandbox_APlanForARefusedCloneIsEmptyAndSaysTheGateDidNotRun(t *testing.
 	assert.Equal(t, sandbox.Plan{}, plan, "no plan is made")
 	assert.Contains(t, note, "holds core.hookspath, which beehest does not allow")
 	assert.True(t, strings.HasSuffix(note, " The gate did not run."), note)
+}
+
+func (*recorder) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
 }

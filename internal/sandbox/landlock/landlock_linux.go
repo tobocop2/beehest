@@ -137,22 +137,36 @@ type spec struct {
 
 // Run starts the helper in its own process group and waits for it. The helper becomes the command, so the exit code is the one of the command.
 func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (int, error) {
-	child, raw, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
+	child, err := e.Start(ctx, plan, proxyPort, cmd)
 	if err != nil {
 		return 0, err
 	}
 
-	err = e.runHelper(child, raw)
+	err = child.Wait()
 	if err == nil {
 		return 0, nil
 	}
 
 	var exited *exec.ExitError
 	if !errors.As(err, &exited) {
-		return 0, fmt.Errorf("start the sandbox helper: %w", err)
+		return 0, fmt.Errorf("wait for the sandbox helper: %w", err)
 	}
 
 	return codeOf(exited), nil
+}
+
+// Start starts the helper in its own process group and returns it without waiting. The helper becomes the command, so Wait gives the exit code of the command.
+func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
+	child, raw, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := e.startHelper(child, raw); err != nil {
+		return nil, fmt.Errorf("start the sandbox helper: %w", err)
+	}
+
+	return child, nil
 }
 
 // helperCommand makes the process that runs this program as the helper, in its own process group, and the spec text that it reads. The helper gets the
@@ -175,8 +189,17 @@ func (e Enforcer) helperCommand(ctx context.Context, s spec, cmd sandbox.Command
 	return child, raw, nil
 }
 
-// runHelper starts child with the read end of a pipe as its descriptor specFD, writes raw to the pipe while the helper reads it, and waits for the helper.
+// runHelper starts child as startHelper does and waits for it.
 func (e Enforcer) runHelper(child *exec.Cmd, raw []byte) error {
+	if err := e.startHelper(child, raw); err != nil {
+		return err
+	}
+
+	return child.Wait()
+}
+
+// startHelper starts child with the read end of a pipe as its descriptor specFD, and writes raw to the pipe while the helper reads it.
+func (e Enforcer) startHelper(child *exec.Cmd, raw []byte) error {
 	read, write, err := e.pipe()
 	if err != nil {
 		return fmt.Errorf("open the pipe for the sandbox plan: %w", err)
@@ -189,11 +212,7 @@ func (e Enforcer) runHelper(child *exec.Cmd, raw []byte) error {
 	err = child.Start()
 	_ = read.Close() // the helper holds its own copy; with this one closed, a write to a helper that exited fails at once
 
-	if err != nil {
-		return err
-	}
-
-	return child.Wait()
+	return err
 }
 
 // writeSpec writes raw to the pipe and closes it, so the helper reads to the end of the spec.

@@ -3,6 +3,7 @@ package enforcers
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,4 +60,8 @@ func TestOrder_NamesEveryEnforcerOfTheTable(t *testing.T) {
 	}
 
 	assert.Len(t, table, len(Order()))
+}
+
+func (stub) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
+	return nil, errors.ErrUnsupported
 }

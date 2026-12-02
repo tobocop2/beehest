@@ -5,6 +5,7 @@ package seatbelt
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -153,4 +154,27 @@ func TestRun_ASandboxExecThatCannotStartIsAnError(t *testing.T) {
 	_, err := Enforcer{program: filepath.Join(t.TempDir(), "absent")}.Run(t.Context(), sandbox.Plan{Read: sandbox.SystemRead()}, 0, command(systemPath, "true"))
 
 	require.ErrorContains(t, err, "start sandbox-exec")
+}
+
+func TestStart_ReturnsTheStartedProcessAndWaitGivesTheExitCodeOfTheCommand(t *testing.T) {
+	t.Parallel()
+
+	child, err := New().Start(t.Context(), sandbox.Plan{Read: sandbox.SystemRead()}, 0, command(systemPath, "/bin/sh", "-c", "exit 7"))
+	require.NoError(t, err)
+	require.NotNil(t, child.Process, "the process runs when Start returns")
+
+	var exited *exec.ExitError
+
+	require.ErrorAs(t, child.Wait(), &exited)
+	assert.Equal(t, 7, exited.ExitCode())
+}
+
+func TestStart_AProgramThatIsNotFoundIsAMissingProgramError(t *testing.T) {
+	t.Parallel()
+
+	child, err := New().Start(t.Context(), sandbox.Plan{}, 0, command(systemPath, "beehest-no-such-program"))
+
+	require.ErrorAs(t, err, new(missingProgram))
+	assert.Nil(t, child)
+	assert.Contains(t, err.Error(), "beehest-no-such-program")
 }
