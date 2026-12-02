@@ -58,7 +58,7 @@ exec sh serve.sh serve &serve&
 waitstatus 'engine: serve, pid'
 exec beehestround run round/integration/s1 round --workflow flow/workflow.star
 waitstatus 'item-432-r1	done'
-waitline serve.err 'step round_integration done'
+waitline serve.err 'step integration_pull:round-integration done'
 kill -INT serve
 wait serve
 exec beehestround status

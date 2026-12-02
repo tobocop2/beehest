@@ -525,7 +525,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 
 	require.NoError(t, os.WriteFile(rig.file, current, 0o600)) //nolint:gosec // the example copy of this test
 	rig.h.agents.hangAt = 0
-	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(roundItem))
+	// The pass is a run of its own, so the launch of the new engine recovers it on the file as it is now: the move command of an item reaches no pass.
 
 	engine := rig.engine(t)
 

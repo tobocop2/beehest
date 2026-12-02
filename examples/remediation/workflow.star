@@ -1345,6 +1345,9 @@ def round_work(item, project, round_settings, p):
                 runs.append(r)
             elif last["state"] == "done" and type(last["value"]) == "dict":
                 seen = max(seen, last["value"].get("host_losses", 0))
+            elif last["state"] in ["failed", "cancelled"]:
+                # A child that ended between two passes was in no gather of the round, so this read is the first one that sees its end.
+                swept_once(project, posted, r.item, n)
 
     requeue = round_settings["requeue_minutes"]
 
@@ -1393,7 +1396,7 @@ def round_work(item, project, round_settings, p):
 
             # A child that ended not ok (an error of a builtin, or a cancel) never ran its own sweep. The step returns its error, so a host that is gone does not end the round.
             if not result.ok:
-                sweep(project, "sweep-failed-%s-%d" % (result.item, n))
+                swept_once(project, posted, result.item, n)
 
     # A pass that merged or held an item reads the queue again in the next pass: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
     # A pass that only deferred changed no row, so the round waits.
@@ -1408,6 +1411,15 @@ def round_work(item, project, round_settings, p):
     print(message)
 
     return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
+
+def swept_once(project, posted, item, n):
+    """Sweeps the lane of a child that ended not ok, as the step sweep-failed-<item>-<n>, once for the whole chain: `posted` carries the key of each swept child to the later passes, which list the ended child too."""
+    key = "swept:" + item
+    if key in posted:
+        return
+
+    posted.append(key)
+    sweep(project, "sweep-failed-%s-%d" % (item, n))
 
 def main(item):
     """The entry of a run that a user started, and of each pass of a round. A round item has the field id only, and a tracker item has a title, so `beehest run <item>` on a stopped tracker item starts a new attempt of its pipeline."""
