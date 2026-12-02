@@ -77,11 +77,18 @@ func (h *Host) jobs(ctx context.Context) ([]queueRecord, error) {
 	return records, nil
 }
 
-// named returns the number of the job that the queue holds under name, or an empty text when it holds none. Two live jobs of one name give the lower number.
+// named returns the number of the job that the queue holds under name, or an empty text when it holds none.
+// Two live jobs of one name are a duplicate start of one key: the lowest number is the job of the key, and named cancels every other one. A retry that finds a copy left by a failed cancel cancels it again.
 func (h *Host) named(ctx context.Context, name string) (string, error) {
 	numbers, err := h.liveNumbers(ctx, name)
 	if err != nil || len(numbers) == 0 {
 		return "", err
+	}
+
+	for _, younger := range numbers[1:] {
+		if _, err := link.Run(ctx, h.sky, "sky cancel", []string{cancelCommand, h.cluster, strconv.FormatInt(younger, 10), "-y"}); err != nil {
+			return "", err
+		}
 	}
 
 	return strconv.FormatInt(numbers[0], 10), nil
@@ -296,24 +303,18 @@ func (h *Host) existing(ctx context.Context, key, name string) (string, error) {
 }
 
 // start runs `sky exec` for the command and reads the number of the new job from the queue by its name.
-// Two submitters of one key can both start a job. The job with the lowest number is the job of the key, and each submitter cancels the others, so one job is left.
+// Two submitters of one key can both start a job: named keeps the job with the lowest number and cancels the others, so one job is left.
 func (h *Host) start(ctx context.Context, name, command string) (string, error) {
 	if _, err := link.Run(ctx, h.sky, "sky exec", []string{"exec", h.cluster, "-d", "-n", name, "--", command}); err != nil {
 		return "", err
 	}
 
-	numbers, err := h.liveNumbers(ctx, name)
-	if err != nil || len(numbers) == 0 {
+	number, err := h.named(ctx, name)
+	if err != nil || number == "" {
 		return "", cmp.Or(err, fmt.Errorf("%w: %s", errNotQueued, name))
 	}
 
-	for _, younger := range numbers[1:] {
-		if _, err := link.Run(ctx, h.sky, "sky cancel", []string{cancelCommand, h.cluster, strconv.FormatInt(younger, 10), "-y"}); err != nil {
-			return "", err
-		}
-	}
-
-	return strconv.FormatInt(numbers[0], 10), nil
+	return number, nil
 }
 
 // nameAndNonce returns the name of the sky job and the nonce in it. A keyed spec takes the digest of the key as the nonce, so the same key gets the same name.

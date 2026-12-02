@@ -949,3 +949,43 @@ func TestSubmit_ALaunchReadThatFailsAfterTheJobIsPlacedIsItsOwnError(t *testing.
 	require.ErrorIs(t, err, link.ErrCommand)
 	assert.NotErrorIs(t, err, errLaunchChanged)
 }
+
+func TestSubmit_ADuplicateThatFailedToCancelIsCanceledByTheNextSubmitOfTheKey(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newJobHost(t)
+	name := "gate-" + jobwait.KeyDigest("run-1/step-3")
+	sky.Plan(`{"lane-host": [{"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
+	sky.PlanFail("boom", "cancel")
+
+	spec := model.JobSpec{Name: "gate", Command: "true", Key: "run-1/step-3"}
+
+	_, err := h.Submit(t.Context(), spec)
+	require.ErrorIs(t, err, link.ErrCommand)
+
+	sky.Plan("", "cancel")
+
+	id, err := h.Submit(t.Context(), spec)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.JobID("h1:3-"+jobwait.KeyDigest("run-1/step-3")), id)
+	assert.False(t, sky.Called("exec"), "the queue holds the job of the key, so none starts")
+	assert.Equal(t, 2, countCalls(sky, "cancel", clusterName, "4", "-y"), "the second Submit cancels the copy that the first one left")
+}
+
+// countCalls is the number of calls whose arguments hold the words in a row.
+func countCalls(sky *proctest.Scripted, words ...string) int {
+	count := 0
+
+	for _, call := range sky.Calls {
+		for start := 0; start+len(words) <= len(call); start++ {
+			if slices.Equal(call[start:start+len(words)], words) {
+				count++
+
+				break
+			}
+		}
+	}
+
+	return count
+}
