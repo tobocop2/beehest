@@ -54,7 +54,6 @@ func TestRound_AnEmptyIntegrationAnswerEndsTheStepAndTheRoundWaitsWithPullReques
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.setRound("wait_hours", json.Number("1"))
 	integrationReplies(rig, "pr=0 state=EMPTY")
 
 	value, err := outcomeOf(t, rig)
@@ -100,7 +99,6 @@ func TestRound_AnIntegrationAnswerWithNoNumberThatIsNotEmptyStillStopsTheRun(t *
 			t.Parallel()
 
 			rig := newRoundRig(t, "")
-			rig.setRound("wait_hours", json.Number("1"))
 			integrationReplies(rig, line)
 
 			_, err := outcomeOf(t, rig)

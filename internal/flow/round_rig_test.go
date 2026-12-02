@@ -3,6 +3,7 @@ package flow
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -662,9 +663,18 @@ func (r *roundRig) runOn(t *testing.T, engine *Engine) (ItemResult, error) {
 	return r.lastResult(engine, r.followRoundItem(t, engine))
 }
 
+// continueRun is a `beehest round continue` of the round that run started: a new run of the round item and its chain, and the result as run gives it.
+func (r *roundRig) continueRun(t *testing.T) (ItemResult, error) {
+	t.Helper()
+
+	return r.lastResult(r.last, r.continueRoundItem(t))
+}
+
 // lastResult is the result of the last pass of the chain, or the result of the run of the round item when the chain is empty. A pass that failed returns its error.
 func (r *roundRig) lastResult(engine *Engine, chain roundChain) (ItemResult, error) {
 	if chain.err != nil || len(chain.passes) == 0 {
+		r.noteWaiting(chain.result)
+
 		return chain.result, chain.err
 	}
 
@@ -673,7 +683,22 @@ func (r *roundRig) lastResult(engine *Engine, chain roundChain) (ItemResult, err
 		return ItemResult{}, err
 	}
 
-	return handle.GetResult()
+	result, err := handle.GetResult()
+	r.noteWaiting(result)
+
+	return result, err
+}
+
+// noteWaiting records the text that a waiting pass returned as the last question of the round, so a test reads why the round waits as it read the question of the wait.
+func (r *roundRig) noteWaiting(result ItemResult) {
+	var value struct {
+		State   string `json:"state"`
+		Message string `json:"message"`
+	}
+
+	if json.Unmarshal(result.Value, &value) == nil && value.State == "waiting" {
+		r.questions = append(r.questions, value.Message)
+	}
 }
 
 // answering is what the loop of run knows about the waits that it answered: how many, and whether the last one still shows in the status.

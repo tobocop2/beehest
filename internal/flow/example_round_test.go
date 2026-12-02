@@ -214,22 +214,6 @@ func TestRound_ANoChildIsOpenBeforeTheRoundReadsTheIntegrationPullRequestAndWait
 	assert.ElementsMatch(t, rig.kids.started(), rig.kids.reviewedAtIntegration(), "every child had ended its review before the round asks the owner")
 }
 
-func TestRound_TheWaitTimeoutIsTheRoundWaitHours(t *testing.T) {
-	t.Parallel()
-
-	for _, hours := range []int{24, 3} {
-		rig := newRoundRig(t, "")
-		rig.setRound("wait_hours", json.Number(strconv.Itoa(hours)))
-		start := time.Now()
-
-		_, err := rig.run(t)
-
-		require.NoError(t, err)
-		require.Len(t, rig.deadlines, 1, "the round asked the owner once")
-		assert.WithinDuration(t, start.Add(time.Duration(hours)*time.Hour), rig.deadlines[0], time.Minute, "the wait of the round ends after vars.round.wait_hours")
-	}
-}
-
 // waitOverEngine is the engine of the round rig with a clock that moves one hour at each reading, so a wait of one hour is over at its second reading.
 // The example file stays as it is.
 func waitOverEngine(t *testing.T, rig *roundRig) *Engine {
@@ -252,49 +236,25 @@ type roundValue struct {
 	PR    int    `json:"pr"`
 }
 
-func TestRound_ATimeoutReturnsTheStateWaitingWithTheBaseAndThePullRequestAndCutsNoNextRound(t *testing.T) {
+func TestRound_AMergedIntegrationPullRequestWithANextBaseEndsWaitingAndTheContinueCutsTheNextRound(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.setRound("wait_hours", json.Number("1"))
 	rig.setRound("next_base", "round-v")
 	integrationState(rig, "MERGED")
 
-	engine := waitOverEngine(t, rig)
-
-	// The entry round keeps its value in the result, which main drops.
-	in, err := pinnedInput(moduleChecker(t), testItem, testProject, rig.file, modeOff())
-	require.NoError(t, err)
-
-	in.Entry = "round"
-	result, err := engine.run(in)
+	result, err := rig.run(t)
 
 	require.NoError(t, err)
-	assert.Nil(t, result.Stopped)
+	assert.Empty(t, commandsNamed(rig, cutProgram), "a round that waits cuts nothing")
+	require.NotEmpty(t, rig.questions, "the pass that waits says why")
+	assert.Contains(t, rig.questions[0], "beehest round continue main", "the text names the command that continues the round")
+	assert.NotNil(t, result)
 
-	var value roundValue
-
-	require.NoError(t, json.Unmarshal(result.Value, &value))
-	assert.Equal(t, roundValue{State: "waiting", Base: "main", PR: 9}, value)
-	assert.NotContains(t, strings.Join(stepNames(t, engine), " "), "item_list:round-queue-2-items#", "a timeout ends the round and starts no second pass")
-
-	assert.Empty(t, commandsNamed(rig, cutProgram), "a timeout is a STOP and cuts nothing")
-}
-
-func TestRound_AContinueStartsAnotherPassThatAsksTheQueueAgain(t *testing.T) {
-	t.Parallel()
-
-	rig := newRoundRig(t, "")
-	rig.answers = []string{"CONTINUE", "STOP"}
-
-	_, err := rig.run(t)
+	_, err = rig.continueRun(t)
 
 	require.NoError(t, err)
-
-	joined := strings.Join(stepNames(t, rig.last), " ")
-	assert.Contains(t, joined, "item_list:round-queue-1-items#")
-	assert.Contains(t, joined, "item_list:round-queue-2-items#", "the answer CONTINUE starts the second pass")
-	assert.NotContains(t, joined, "item_list:round-queue-3-items#", "the answer STOP after it ends the round")
+	assert.NotEmpty(t, commandsNamed(rig, cutProgram), "the continue of a merged integration pull request cuts the next round")
 }
 
 func TestRound_TheFileOfTheExampleReadsNoEnvironmentVariable(t *testing.T) {

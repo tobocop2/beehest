@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -194,14 +195,25 @@ func walkText(t *testing.T, h *harness, text string) (ItemResult, error) {
 func stepNames(t *testing.T, engine *Engine) []string {
 	t.Helper()
 
-	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	rows, err := engine.store().List()
 	require.NoError(t, err)
+	slices.SortFunc(rows, func(a, b dbos.WorkflowStatus) int { return a.CreatedAt.Compare(b.CreatedAt) })
 
 	var names []string
 
-	for _, step := range steps {
-		if strings.Contains(step.StepName, "#") {
-			names = append(names, step.StepName)
+	for _, row := range rows {
+		// The run of item 12, and the run of a round item with each pass that its chain started.
+		if row.ID != testRun && !strings.HasPrefix(row.ID, passPrefix) && !strings.HasPrefix(row.ID, runPrefix+model.KindRound+"/") {
+			continue
+		}
+
+		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, row.ID)
+		require.NoError(t, stepsErr)
+
+		for _, step := range steps {
+			if strings.Contains(step.StepName, "#") {
+				names = append(names, step.StepName)
+			}
 		}
 	}
 

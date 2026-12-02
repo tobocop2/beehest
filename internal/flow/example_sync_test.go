@@ -284,7 +284,6 @@ func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWi
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.setRound("wait_hours", json.Number("1"))
 	rig.setRound("steps", nil)
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc"}})
 

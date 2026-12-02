@@ -1314,7 +1314,7 @@ def round_work(item, project, round_settings, p):
     """Pass `p.number` of the round, with one child run (the entry pipeline) for each item.
     The pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n>.
     round-gather-<n> is first_of: it waits until a run ends or, with requeue_minutes above 0, until that many minutes pass, takes every run that ended in the same read and counts its host losses. A timer ends the wait with no run and starts the next pass, which reads the queue and spawns the ready rows into the free lanes.
-    The open runs are the runs of the round that an earlier pass spawned, which round_pass gives, and the runs of this pass. A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round.
+    The open runs are the runs of the round that an earlier pass spawned and that are still running, which round_pass lists with the ended ones and run_read tells apart, and the runs of this pass. A run that ended not ok (an error, or a cancel) gets one sweep from the round, the step sweep-failed-<item>-<n>, because the lane that it ended cannot sweep itself; a host that is gone at that sweep is recorded in the step and does not end the round.
     A child lands in the pass after it ended. A pass that merged or held an item, or that waited for open runs, asks for the next pass with the state that it carries. A pass that only deferred ends and returns the state waiting. A step that stops the run, such as an exit code 2 of a sync check, ends the pass with no next pass.
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the pass returns the state waiting with the reason and its text. The text names `beehest round continue <base>`.
     The host losses hold it too. `seen` is the highest host_losses that a child result, the landing or the sync gate gave: the count of the engine for the tree of the run, and no count of the round.
@@ -1329,7 +1329,16 @@ def round_work(item, project, round_settings, p):
 
     # Each pass starts its host if no other run did. The child entry pipeline calls no host builtin, so a child cannot stop it. finish stops it.
     host_up(name = "round-host", host = project.build_host)
-    runs = list(p.runs)
+
+    # The record lists each item that an earlier pass spawned, ended or not. Only the runs that are still open are gathered. The host losses of a run that ended in the meantime still count.
+    runs = []
+    if len(p.runs) > 0:
+        read = run_read(items = [r.item for r in p.runs], name = "round-open-%d" % n)
+        for r, last in zip(p.runs, read.runs):
+            if last["state"] == "running":
+                runs.append(r)
+            elif last["state"] == "done" and type(last["value"]) == "dict":
+                seen = max(seen, last["value"].get("host_losses", 0))
 
     requeue = round_settings["requeue_minutes"]
 
