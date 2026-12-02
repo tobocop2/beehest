@@ -124,7 +124,7 @@ func TestNestedHooks_TheHooksOfAGitDependencyAreListedAtEveryDepthOfTheDependenc
 	root := nestedTree(t,
 		"node_modules/dep/.git/hooks/", "node_modules/@scope/pkg/.git/hooks/", "app/node_modules/dep/.git/hooks/", "app/.husky/",
 		"node_modules/plain/src/a.go", "node_modules/gitfile/.git", "node_modules/deep/src/.git/hooks/", "node_modules/@scope/@inner/pkg/.git/hooks/",
-		"node_modules/.bin/tool", "node_modules/nohooks/.git/objects/",
+		"node_modules/.bin/tool", "node_modules/nohooks/.git/objects/", "node_modules/@s/.git/hooks/",
 	)
 
 	want := []string{"app/.husky", "app/node_modules/dep/.git/hooks", "node_modules/@scope/pkg/.git/hooks", "node_modules/dep/.git/hooks"}
