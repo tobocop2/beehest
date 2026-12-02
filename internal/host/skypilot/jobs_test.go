@@ -919,7 +919,7 @@ func TestSubmit_AClusterReplacedWhileTheJobIsPlacedIsRefusedAndItsJobIsNotNamedB
 	id, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: neverEnds})
 
 	require.ErrorIs(t, err, errLaunchChanged)
-	assert.NotErrorIs(t, err, host.ErrLost)
+	require.NotErrorIs(t, err, host.ErrLost)
 	assert.Empty(t, id)
 }
 

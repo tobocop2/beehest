@@ -27,6 +27,9 @@ var (
 )
 
 const (
+	// cancelCommand is the sky command that stops a job.
+	cancelCommand = "cancel"
+
 	// stateFolder is the folder in the login folder of the head node that holds the lock files of the slot classes, the markers of the jobs that wait and the drain marker.
 	stateFolder   = ".beehest"
 	slotsFolder   = "slots"
@@ -91,6 +94,14 @@ func (h *Host) liveNumbers(ctx context.Context, name string) ([]int64, error) {
 		return nil, err
 	}
 
+	numbers, err := liveIn(records, name)
+	slices.Sort(numbers)
+
+	return numbers, err
+}
+
+// liveIn returns the numbers of the records that are live jobs of the name.
+func liveIn(records []queueRecord, name string) ([]int64, error) {
 	var numbers []int64
 
 	for _, record := range records {
@@ -103,8 +114,6 @@ func (h *Host) liveNumbers(ctx context.Context, name string) ([]int64, error) {
 			numbers = append(numbers, *record.JobID)
 		}
 	}
-
-	slices.Sort(numbers)
 
 	return numbers, nil
 }
@@ -208,16 +217,22 @@ func (h *Host) Submit(ctx context.Context, spec model.JobSpec) (model.JobID, err
 
 	name, nonce := nameAndNonce(spec, h.nonce)
 
+	number, err := h.numberOn(ctx, hash, spec, name, nonce)
+	if err != nil {
+		return "", err
+	}
+
+	return model.JobID(jobwait.Job{ID: hash + ":" + number, Nonce: nonce, Folder: spec.Folder}.String()), nil
+}
+
+// numberOn returns the number of the job of the spec, and refuses it when the cluster that holds it is not the one of the hash.
+func (h *Host) numberOn(ctx context.Context, hash string, spec model.JobSpec, name, nonce string) (string, error) {
 	number, err := h.numberOf(ctx, spec, name, nonce)
 	if err != nil {
 		return "", err
 	}
 
-	if err = h.placedOn(ctx, hash, name); err != nil {
-		return "", err
-	}
-
-	return model.JobID(jobwait.Job{ID: hash + ":" + number, Nonce: nonce, Folder: spec.Folder}.String()), nil
+	return number, h.placedOn(ctx, hash, name)
 }
 
 // placedOn is nil when the cluster still has the launch hash that Submit read first. The hash is read again after the job number,
@@ -293,7 +308,7 @@ func (h *Host) start(ctx context.Context, name, command string) (string, error) 
 	}
 
 	for _, younger := range numbers[1:] {
-		if _, err := link.Run(ctx, h.sky, "sky cancel", []string{"cancel", h.cluster, strconv.FormatInt(younger, 10), "-y"}); err != nil {
+		if _, err := link.Run(ctx, h.sky, "sky cancel", []string{cancelCommand, h.cluster, strconv.FormatInt(younger, 10), "-y"}); err != nil {
 			return "", err
 		}
 	}
@@ -383,7 +398,7 @@ func (s scheduler) Stop(ctx context.Context, job jobwait.Job) error {
 		return err
 	}
 
-	_, err := link.Run(ctx, s.h.sky, "sky cancel", []string{"cancel", s.h.cluster, number, "-y"})
+	_, err := link.Run(ctx, s.h.sky, "sky cancel", []string{cancelCommand, s.h.cluster, number, "-y"})
 
 	return err
 }
@@ -449,7 +464,7 @@ func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, 
 
 // queueProof runs `sky cancel` and then reads the state of the job. The result of the cancel is not read: it does nothing for a job that already ended, and the state read owns that fact.
 func (h *Host) queueProof(ctx context.Context, id model.JobID, number string) model.LostProof {
-	h.sky.Run(ctx, []string{"cancel", h.cluster, number, "-y"})
+	h.sky.Run(ctx, []string{cancelCommand, h.cluster, number, "-y"})
 
 	state, _, err := h.jobState(ctx, number)
 
