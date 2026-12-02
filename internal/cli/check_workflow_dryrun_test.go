@@ -36,13 +36,65 @@ func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatReadsTheEmptyDryQu
 	dir := t.TempDir()
 	writeConfig(t, dir, "projects/code.star", roundProject)
 
-	_, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	// A dry run walks one run, so the pass that starts the host and reads the queue is a pass after pass 0.
+	_, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", "--dry-run-pass", "1", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
 
 	assert.Empty(t, stderr)
 	assert.Contains(t, stdout, "host_up:round-host#1", stdout)
 	assert.Contains(t, stdout, "item_list:")
 	assert.NotContains(t, stdout, "not run in a dry run: read the open items of the project")
 	assert.NotContains(t, stdout, "env:")
+}
+
+func TestCheckWorkflowDryRun_PassZeroOfTheRemediationExampleEndsWithNextPass(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "projects/code.star", roundProject)
+
+	code, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", "--dry-run-pass", "0", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+
+	require.Equal(t, 0, code, stdout)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "next_pass:round-next-0#1")
+	assert.NotContains(t, stdout, "item_list:", "a dry run walks one run, so pass 0 does not reach the queue read of pass 1")
+}
+
+func TestCheckWorkflowDryRun_ANegativePassIsRefusedWithTheNumber(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "projects/code.star", roundProject)
+
+	code, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "round/integration", "--dry-run-pass", "-1", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr, "--dry-run-pass: no such pass: the pass number is -1. Give 0 or more")
+	assert.NotContains(t, stdout, "host_up")
+}
+
+func TestCheckWorkflowDryRun_APassAboveZeroOfAnItemThatIsNoRoundIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "projects/code.star", roundProject)
+
+	code, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "12", "--dry-run-pass", "1", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr, "item 12 is no round item, so it has no pass 1")
+	assert.NotContains(t, stdout, "preflight:", "the refusal comes before any step")
+}
+
+func TestCheckWorkflowDryRun_APassNumberWithoutDryRunIsRefused(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "workflow", "--dry-run-pass", "1", filepath.Join("..", "..", "examples", "remediation", "workflow.star")}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	assert.Equal(t, 2, code, stdout.String())
+	assert.Contains(t, stderr.String(), "--dry-run-pass needs --dry-run")
 }
 
 func TestCheckWorkflowDryRun_TheRemediationExampleWithNoRoundInTheProjectVarsIsRefused(t *testing.T) {

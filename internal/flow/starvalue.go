@@ -108,6 +108,18 @@ type script struct {
 	// gateStarted is the cluster that a gate of this run started when host_up had left it for the first gate. It counts as a start of this run for host_teardown.
 	gateStarted string
 
+	// hostAsked is true once a host_up call of this run answered, whether it launched the host or not.
+	hostAsked bool
+
+	// mainErr is the error that the main function of the run ended with, set before finish runs. A run with no error leaves it nil.
+	mainErr error
+
+	// stopRefused is true once host_teardown refused to stop the host because the chain goes on, and refusedCluster is the cluster that the call named.
+	// finishFailed is true once finish ended in error: the chain then goes on no more.
+	stopRefused    bool
+	refusedCluster string
+	finishFailed   bool
+
 	// hostChosen is the cluster that host_up recorded. host_teardown stops that cluster when the call names none.
 	hostChosen string
 

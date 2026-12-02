@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -74,7 +75,7 @@ type syncGate struct {
 }
 
 func (g *syncGate) Submit(ctx context.Context, project, item, host, base, pinBase, baseSHA string, slot model.Slot) (GateJob, error) {
-	if item == testItem {
+	if isRoundItem(item) {
 		g.mu.Lock()
 		g.bases = append(g.bases, base)
 		g.pinBases = append(g.pinBases, pinBase)
@@ -94,7 +95,7 @@ func (g *syncGate) roundPinBases() []string {
 
 func (g *syncGate) Run(ctx context.Context, project, item, host string, job GateJob) (GateResult, error) {
 	result, err := g.gate.Run(ctx, project, item, host, job)
-	if item == testItem && g.red {
+	if isRoundItem(item) && g.red {
 		result.Passed = false
 		result.Steps = []GateStep{{Name: "command", Status: failStatus}}
 	}
@@ -170,13 +171,13 @@ func (s *syncScript) answer(land bool) CommandOutput {
 func checkoutInRound(t *testing.T, rig *roundRig, request CommandRequest) CommandOutput {
 	t.Helper()
 
-	if request.Item == testItem {
+	if isRoundItem(request.Item) {
 		rig.folder.sync()
 	}
 
 	words := request.Run[1:]
 
-	dir, err := rig.h.trees.per(t.Context(), testItem)
+	dir, err := rig.h.trees.per(t.Context(), model.RoundItem(rig.roundBaseOf(t)))
 	require.NoError(t, err)
 
 	result := repoGit{binary: rig.repo.binary, dir: dir, home: rig.repo.home}.Run(t.Context(), words)
@@ -280,21 +281,14 @@ func TestRoundSync_ASyncedLineLandsWhateverTheOrderOfItsFieldsAndKeepsAnEqualSig
 	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
 }
 
-func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWithTheReason(t *testing.T) {
+func TestRoundSync_AConflictThatTheAgentDoesNotResolveEndsThePassWaitingWithTheReason(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.setRound("wait_hours", json.Number("1"))
 	rig.setRound("steps", nil)
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc"}})
 
-	engine := waitOverEngine(t, rig)
-
-	in, err := pinnedInput(moduleChecker(t), testItem, testProject, rig.file, modeOff())
-	require.NoError(t, err)
-
-	in.Entry = "round"
-	result, err := engine.run(in)
+	result, err := rig.run(t)
 
 	require.NoError(t, err)
 	assert.Nil(t, result.Stopped)
@@ -308,10 +302,10 @@ func TestRoundSync_AConflictThatTheAgentDoesNotResolveStopsTheRoundInRoundWaitWi
 	assert.Equal(t, "waiting", value.State)
 	assert.Equal(t, "sync-conflict", value.Reason)
 
-	joined := strings.Join(stepNames(t, engine), " ")
+	joined := strings.Join(stepNames(t, rig.last), " ")
 	assert.Contains(t, joined, "agent:sync-resolve-1#", "one agent step resolves the conflict")
 	assert.Contains(t, joined, "round_sync:sync-again-1#", "the round checks the trunk again after the agent")
-	assert.Contains(t, joined, "wait:round-wait#")
+	assert.NotContains(t, joined, "wait:", "the pass ends waiting and holds no wait in the run")
 	assert.NotContains(t, joined, "agent:queue-audit-1#", "no item builds on the stale base")
 	assert.NotContains(t, joined, "item_list:round-queue-1-items#")
 	assert.NotContains(t, joined, "gate:")
@@ -343,13 +337,17 @@ func TestRoundSync_ARefusedSyncWaitsWithTheReasonAndAfterTheOwnerLandsItTheRound
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	rig.answers = []string{"CONTINUE", "STOP"}
 	withSync(t, rig, &syncScript{lines: []string{"state=refused reason=sync-refused", "state=current"}})
 
 	result, _, err := runSync(t, rig, false)
 
 	require.NoError(t, err)
 	assert.Nil(t, result.Stopped, "a refusal is no failed step")
+	require.Len(t, rig.questions, 1)
+
+	_, err = rig.continueRun(t)
+
+	require.NoError(t, err, "the owner lands the sync and runs round continue")
 	require.Len(t, rig.questions, 2)
 	assert.Contains(t, rig.questions[0], "sync-refused")
 	assert.NotContains(t, rig.questions[1], "sync-")
@@ -397,7 +395,7 @@ func TestRoundSync_AReviewThatDoesNotApproveTheSyncStopsTheRoundWithTheReasonAnd
 	assert.NotContains(t, steps, "agent:queue-audit-1#")
 }
 
-func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing.T) {
+func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheContinueSyncsAgain(t *testing.T) {
 	t.Parallel()
 
 	for _, state := range []string{"stale", "head-moved"} {
@@ -405,7 +403,6 @@ func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing
 			t.Parallel()
 
 			rig := newRoundRig(t, "")
-			rig.answers = []string{"CONTINUE", "STOP"}
 			withSync(t, rig, &syncScript{lines: []string{"synced"}, land: CommandOutput{RC: 2, Stdout: "state=" + state + "\n"}})
 
 			result, _, err := runSync(t, rig, false)
@@ -413,9 +410,12 @@ func TestRoundSync_ALandingOnAMovedBaseGoesOnAndTheNextPassSyncsAgain(t *testing
 			require.NoError(t, err)
 			assert.Nil(t, result.Stopped)
 
+			_, err = rig.continueRun(t)
+			require.NoError(t, err)
+
 			joined := strings.Join(stepNames(t, rig.last), " ")
 			assert.Contains(t, joined, "agent:queue-audit-1#", "the pass goes on")
-			assert.Contains(t, joined, "round_land:sync-land-2#", "the next pass syncs and lands again")
+			assert.Contains(t, joined, "round_land:sync-land-2#", "the pass after the continue syncs and lands again")
 		})
 	}
 }
@@ -477,6 +477,8 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
+	roundItem := model.RoundItem(rig.roundBaseOf(t))
+	pass := passID(rig.roundBaseOf(t), 1, 1)
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc", "synced", "state=current"}})
 
 	current, err := os.ReadFile(rig.file)
@@ -514,7 +516,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
 
-	go func() { _, _ = first.RunFile(testItem, testProject, rig.file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+	go func() { _, _ = first.RunFile(roundItem, testProject, rig.file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(rig.h.agents.seen()) >= 1 }))
 	stop()
@@ -523,27 +525,26 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 
 	require.NoError(t, os.WriteFile(rig.file, current, 0o600)) //nolint:gosec // the example copy of this test
 	rig.h.agents.hangAt = 0
-	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
+	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(roundItem))
 
 	engine := rig.engine(t)
 
 	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
-		last, found, readErr := latestRun(engine.store(), testItem)
+		state := stateOfRun(t, rig.h.client(t, testVersion), pass)
 
-		return readErr == nil && found && (last.terminal() || slices.ContainsFunc(stepNamesOf(t, engine, testRun), func(name string) bool {
+		return state == runDone || state == runFailed || slices.ContainsFunc(stepNamesOf(t, engine, pass), func(name string) bool {
 			return strings.HasPrefix(name, "round_sync:sync-again-1#")
-		}))
+		})
 	}))
 
-	last, found, err := latestRun(engine.store(), testItem)
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, pass)
 	require.NoError(t, err)
-	require.True(t, found)
 
-	if last.Status.Error != nil {
-		assert.NotContains(t, last.Status.Error.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
+	if _, runErr := resultOfHandle(t, handle); runErr != nil {
+		assert.NotContains(t, runErr.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
 	}
 
-	names := strings.Join(stepNamesOf(t, engine, testRun), " ")
+	names := strings.Join(stepNamesOf(t, engine, pass), " ")
 	assert.NotContains(t, names, "command:sync-resolve-fetch-1#", "a run that recorded the old resolve runs no fetch")
 	assert.NotContains(t, names, "DBOS.patch-sync-resolve-fetch-1", "a run that passed the call records no marker")
 	assert.Contains(t, names, "round_sync:sync-again-1#", "the round went on past the resolve")
@@ -647,7 +648,7 @@ func answerSyncAgents(t *testing.T, rig *roundRig, script *syncScript) {
 		}
 
 		if strings.Contains(request.Prompt, syncResolveMarker) && !script.idle {
-			dir, err := rig.h.trees.per(t.Context(), testItem)
+			dir, err := rig.h.trees.per(t.Context(), model.RoundItem(rig.roundBaseOf(t)))
 			require.NoError(t, err)
 			commitIn(t, dir, "sync-merge.txt")
 		}

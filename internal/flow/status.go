@@ -854,8 +854,12 @@ func (c *Client) latest(item string) (run, error) {
 	return latestOf(c.store(), c.version, item)
 }
 
-// newest returns the newest run of an item, whatever build started it.
+// newest returns the newest run of an item, whatever build started it. For a round item it is the newest of the run of the round and its passes, so a move or a join reaches the open pass.
 func (c *Client) newest(item string) (run, error) {
+	if base, isRound := model.RoundBase(item); isRound {
+		return roundRunOf(c.store(), base)
+	}
+
 	return newestOf(c.store(), item)
 }
 

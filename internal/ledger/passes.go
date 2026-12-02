@@ -20,6 +20,14 @@ type Carried struct {
 	Seen   int      `json:"seen"`
 	Acked  int      `json:"acked"`
 	Posted []string `json:"posted"`
+	// Host is the build host of the chain of passes. The engine writes it when a pass hands over to the next pass; a script cannot set it. It is nil until a pass asks for the host.
+	Host *Host `json:"host,omitempty"`
+}
+
+// Host is the build host that a chain of passes uses. Started is true when the chain launched the host, so the chain stops it. Cluster names the host.
+type Host struct {
+	Started bool   `json:"started"`
+	Cluster string `json:"cluster"`
 }
 
 // Pass is one pass of a round as the passes table records it.

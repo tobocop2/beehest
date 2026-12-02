@@ -56,5 +56,5 @@ def main(item):
     round_settings = settings(project)
     record_base_reds(round_settings)
     head = command(name = "sync-head", run = ["git", "rev-parse", "origin/integration/r1"]).stdout.strip()
-    ended = sync_land(item, project, round_settings, {"branch": "integration/r1", "head": head, "pr": "7"}, 1)
+    ended = sync_land(item, project, round_settings, {"branch": "integration/r1", "head": head, "pr": "7"}, 1, 0)
     command(name = "sync-result", run = ["sh", "-c", "echo " + ended.reason + " > @WORK@/sync.result"])

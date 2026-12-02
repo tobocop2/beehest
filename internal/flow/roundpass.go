@@ -38,6 +38,41 @@ var errNotARound = errors.New("the item is no round item")
 // errSecondNextPass is returned when a run asks for its next pass twice.
 var errSecondNextPass = errors.New("next_pass runs once in a run")
 
+// errNoSuchPass is returned when a dry run asks for a pass that the item cannot have.
+var errNoSuchPass = errors.New("no such pass")
+
+// runPass runs the round item of in as pass number of a new round, over a pass row that carries no state, under the id that the chain gives the pass, and returns the result.
+// A dry run uses it to walk a pass after pass 0. The round is the open round of the base, or a new one.
+func (e *Engine) runPass(in ItemInput, number int) error {
+	id, err := e.seedPass(in.Item, number)
+	if err != nil {
+		return err
+	}
+
+	handle, err := dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(id))
+	if err != nil {
+		return fmt.Errorf("start pass %s: %w", id, err)
+	}
+
+	_, err = e.result(handle, in.Item)
+
+	return err
+}
+
+// seedPass opens the round of the round item and writes the row of pass number with no carried state. It returns the id of the pass.
+func (e *Engine) seedPass(item string, number int) (string, error) {
+	base, _ := model.RoundBase(item) // CheckDryPass refused an item that is no round item
+
+	round, err := e.ledger.BeginRound(e.ctx, base, buildVersion(e.version), stepListOf(e.version))
+	if err != nil {
+		return "", err
+	}
+
+	id := passID(base, round, number)
+
+	return id, e.ledger.SetPass(e.ctx, ledger.Pass{Base: base, Round: round, Number: number, Run: id, State: ledger.PassState(runRunning)})
+}
+
 // passID names pass n of round k of a base: round-<base>-r<k>-p<n>, the id of an item run of the round item. A second start of the same pass joins the first.
 func passID(base string, round, pass int) string {
 	return passPrefix + base + attemptMarker + strconv.Itoa(round) + passMarker + strconv.Itoa(pass)
@@ -290,13 +325,17 @@ func (e *Engine) queuePass(ctx context.Context, base string, slot passSlot, carr
 }
 
 // endPass ends a run of a round in one recorded step that marks a pass run done and starts the pass that next_pass asked for; a run that is no pass and asked for none records nothing.
-func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string) error {
+func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string, ran *HostRun) error {
 	round, number, isPass := passOfRun(workflowID(ctx))
 	if !isPass && next == "" {
 		return nil
 	}
 
 	_, err := runStep(e, ctx, passEndStep, func(c context.Context) (struct{}, error) {
+		if err := e.handOverHost(c, in, round, number, next, ran); err != nil {
+			return struct{}{}, err
+		}
+
 		return struct{}{}, e.chainPass(c, in, round, number, next)
 	})
 	if err != nil {

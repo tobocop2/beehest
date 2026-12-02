@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -9,21 +10,37 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+var errNoRoundSetting = errors.New("the round setting has no base")
+
 // roundChain is what one run of the round item came to: its error, and the pass runs that its chain ran, in the order of their numbers.
 type roundChain struct {
 	err    error
 	passes []RunInfo
+	// result is what the run of the round item itself came to, which is pass 0. The result of the last pass is in passes.
+	result ItemResult
 }
 
-// roundBaseOf is the base of the round setting of the project of the rig.
+// roundBase is the base of the round setting of the project of the rig.
+func (r *roundRig) roundBase() (string, error) {
+	settings, found := r.project.Vars["round"].(map[string]any)
+	if !found {
+		return "", errNoRoundSetting
+	}
+
+	base, isText := settings["base"].(string)
+	if !isText || base == "" {
+		return "", errNoRoundSetting
+	}
+
+	return base, nil
+}
+
+// roundBaseOf is roundBase for a test: it fails the test when the setting or its base is missing.
 func (r *roundRig) roundBaseOf(t *testing.T) string {
 	t.Helper()
 
-	settings, found := r.project.Vars["round"].(map[string]any)
-	require.True(t, found, "the project of the rig has no round setting")
-
-	base, isText := settings["base"].(string)
-	require.True(t, isText && base != "", "the round setting has no base")
+	base, err := r.roundBase()
+	require.NoError(t, err, "the round setting of the project of the rig has no base")
 
 	return base
 }
@@ -52,7 +69,13 @@ func (r *roundRig) continueRoundItem(t *testing.T) roundChain {
 func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 	t.Helper()
 
-	base := r.roundBaseOf(t)
+	return r.followBase(t, engine, r.roundBaseOf(t))
+}
+
+// followBase is followRoundItem for the round item of the base named, which a test gives when the round setting has no base or another one.
+func (r *roundRig) followBase(t *testing.T, engine *Engine, base string) roundChain {
+	t.Helper()
+
 	r.item = model.RoundItem(base)
 	client := r.h.client(t, testVersion)
 	known := passRunsOf(t, client, base)
@@ -60,7 +83,7 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 	done := make(chan runOutcome, 1)
 
 	go func() {
-		result, err := engine.RunFile(r.item, testProject, r.file, modeOff())
+		result, err := engine.runEntry(r.item, testProject, r.file, r.entry, modeOff())
 		done <- runOutcome{result: result, err: err}
 	}()
 
@@ -76,18 +99,29 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 		return roundChain{err: out.err}
 	}
 
-	// A pass that ends has started the pass after it in its end step, so a status with no pass that runs holds the whole chain.
-	waitOn(t, waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, read: func() (struct{}, bool, error) {
-		r.answerOnce(t, client, owner)
-
-		return struct{}{}, !slices.ContainsFunc(passRunsOf(t, client, base), func(info RunInfo) bool { return info.State == runRunning || info.State == runQueued }), nil
-	}})
+	r.awaitChain(t, client, owner, base)
 
 	started := slices.DeleteFunc(passRunsOf(t, client, base), func(info RunInfo) bool {
 		return slices.ContainsFunc(known, func(old RunInfo) bool { return old.ID == info.ID })
 	})
 
-	return roundChain{passes: started}
+	return roundChain{passes: started, result: out.result}
+}
+
+// awaitChain waits until no pass of the round runs. A pass that ends has started the pass after it in its end step, so a status with no pass that runs holds the whole chain. The owner loop answers the waits on the way.
+func (r *roundRig) awaitChain(t *testing.T, client *Client, owner *answering, base string) {
+	t.Helper()
+
+	waitOn(t, waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, read: func() (struct{}, bool, error) {
+		r.answerOnce(t, client, owner)
+
+		return struct{}{}, !chainRuns(passRunsOf(t, client, base)), nil
+	}})
+}
+
+// chainRuns reports whether a pass of the list runs or waits for its turn.
+func chainRuns(passes []RunInfo) bool {
+	return slices.ContainsFunc(passes, func(info RunInfo) bool { return info.State == runRunning || info.State == runQueued })
 }
 
 // passRunsOf lists the pass runs of the base that the status shows, ordered by round and number.

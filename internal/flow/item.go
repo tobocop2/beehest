@@ -70,6 +70,8 @@ type ItemResult struct {
 	Value json.RawMessage `json:"value,omitempty"`
 	// NextPass is the id of the pass of the round that next_pass asked for. The engine starts it after the release. It is empty for a run that asked for none.
 	NextPass string `json:"next_pass,omitempty"`
+	// Host is what the run did with the build host. The engine writes it into the row of the next pass, so the chain of passes starts and stops the host once. It is nil for a run that asked for no host.
+	Host *HostRun `json:"host,omitempty"`
 }
 
 // StoppedOutputLimit is the most characters of the output of a stopping step that a status line or a queue row shows.
@@ -100,7 +102,7 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 			return result, ended
 		}
 
-		return result, e.endPass(ctx, in, result.NextPass)
+		return result, e.endPass(ctx, in, result.NextPass, result.Host)
 	})
 }
 

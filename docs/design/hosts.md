@@ -346,6 +346,7 @@ Only the `skypilot` provider starts a machine, so only it has a size. The `ssh` 
 - A read of the state that fails ends the gate with the error `ErrDiskRead`, which is not retried. The refusal of the job at its submit gives the same error.
 - An `ssh` or `slurm` host that does not answer is unreachable, not absent: beehest cannot start the machine of the owner. The read ends the gate with `ErrDiskRead`, and the gate takes no lock and starts nothing.
 - The run that placed the gate owns the host that the gate started. `host_teardown` stops it as it stops a host that `host_up` started, and the idle watchdog stays a backstop.
+- A chain of passes owns the host once. The engine writes the host into the row of each next pass: whether the chain launched it, and the cluster. A later pass starts no host, and only the pass that ends the chain stops it. A chain has one host: a `host_up` in a later pass that names another cluster than the row fails with an error that names both. A pass whose `finish` fails after `host_teardown` refused to stop the host ends the chain, so the engine then stops the host the chain launched.
 - Only a gate starts a deferred host. The batch library gates through the same `gate` call. A `command` call that needs the host before any gate fails until a gate has started it.
 - A host that is up keeps its size. `host_up` never resizes it. The next size is picked when the host is absent again, after the idle watchdog or `host_teardown` deleted it.
 - A queue that cannot be read ends the gate with an error. No host starts at a guessed size.
