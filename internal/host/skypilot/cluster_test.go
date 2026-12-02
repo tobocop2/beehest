@@ -195,7 +195,7 @@ func atoi(text string) int {
 	return n
 }
 
-// queueText is the answer of `sky queue -o json`. Reading the queue moves a running job one step.
+// queueText is the answer of `sky queue -o json`, newest job first. Reading the queue moves a running job one step.
 func (c *fakeCluster) queueText() string {
 	rows := make([]string, 0, len(c.jobs))
 
@@ -208,6 +208,8 @@ func (c *fakeCluster) queueText() string {
 
 		rows = append(rows, fmt.Sprintf(`{"job_id": %d, "job_name": %q, "status": %q, "log_path": "~/sky_logs/job-%d"}`, i+1, job.name, job.status, i+1))
 	}
+
+	slices.Reverse(rows) // sky queue lists the newest job first (ORDER BY job_id DESC in sky/skylet/job_lib.py)
 
 	return fmt.Sprintf("{%q: [%s]}\n", clusterName, strings.Join(rows, ","))
 }

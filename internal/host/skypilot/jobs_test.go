@@ -885,7 +885,7 @@ func TestSubmit_ADuplicateJobThatCannotBeCanceledIsAnError(t *testing.T) {
 	h, sky, _ := newJobHost(t)
 	name := "gate-n1"
 	sky.Plan("", "exec")
-	sky.Plan(`{"lane-host": [{"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
+	sky.Plan(`{"lane-host": [{"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
 	sky.PlanFail("boom", "cancel")
 
 	_, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "true"})
@@ -955,7 +955,7 @@ func TestSubmit_ADuplicateThatFailedToCancelIsCanceledByTheNextSubmitOfTheKey(t 
 
 	h, sky, _ := newJobHost(t)
 	name := "gate-" + jobwait.KeyDigest("run-1/step-3")
-	sky.Plan(`{"lane-host": [{"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
+	sky.Plan(`{"lane-host": [{"job_id": 4, "job_name": "`+name+`", "status": "RUNNING"}, {"job_id": 3, "job_name": "`+name+`", "status": "RUNNING"}]}`, "queue")
 	sky.PlanFail("boom", "cancel")
 
 	spec := model.JobSpec{Name: "gate", Command: "true", Key: "run-1/step-3"}
