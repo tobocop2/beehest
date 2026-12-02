@@ -966,12 +966,35 @@ func TestE2E_TheAdmitAndLedgerStepsOfTheExampleReachTheLedgerFolderThroughTheRea
 		return e2eSetup(env)
 	}
 
-	testscript.Run(t, testscript.Params{
-		Dir:      "testdata/e2e-ledger",
-		Setup:    setup,
-		Deadline: time.Now().Add(e2eLedgerLimit),
-		Cmds:     map[string]func(*testscript.TestScript, bool, []string){"replace": cmdReplace, "subst": cmdSubst, "exitcode": cmdExitCode},
-	})
+	runWithinLimit(e2eT{t}, testscript.Params{
+		Dir:   "testdata/e2e-ledger",
+		Setup: setup,
+		Cmds:  map[string]func(*testscript.TestScript, bool, []string){"replace": cmdReplace, "subst": cmdSubst, "exitcode": cmdExitCode},
+	}, e2eLedgerLimit)
+}
+
+// e2eT adapts a test to the interface that testscript runs on.
+type e2eT struct{ *testing.T }
+
+func (t e2eT) Run(name string, f func(testscript.T)) {
+	t.T.Run(name, func(t *testing.T) { f(e2eT{t}) })
+}
+
+func (e2eT) Verbose() bool { return testing.Verbose() }
+
+// serialT runs each script in the test that holds it. A script that asks to run in parallel would otherwise wait for a free slot of the test binary, and the wait would count against the limit.
+type serialT struct{ testscript.T }
+
+func (serialT) Parallel() {}
+
+func (t serialT) Run(name string, f func(testscript.T)) {
+	t.T.Run(name, func(inner testscript.T) { f(serialT{inner}) })
+}
+
+// runWithinLimit runs the scripts of p and fails a script that runs longer than limit, counted from the start of the script.
+func runWithinLimit(t testscript.T, p testscript.Params, limit time.Duration) {
+	p.Deadline = time.Now().Add(limit)
+	testscript.RunT(serialT{t}, p)
 }
 
 func TestScripts(t *testing.T) {
