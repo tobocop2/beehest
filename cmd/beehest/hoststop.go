@@ -56,8 +56,13 @@ func (s hostStop) Up(ctx context.Context, project, cluster string, waiting func(
 	return started, chosen, err
 }
 
+// givenMachine is a host whose machine the owner provides, so beehest cannot start it. Such a host that does not answer is unreachable, not absent.
+type givenMachine interface {
+	MachineGiven() bool
+}
+
 // Absent says whether the host of the cluster is absent. It reads the state and starts nothing. A project with no host block, and a host in any other state, give false.
-// A read that fails ends in host.ErrDiskRead, the known error that the refusal of a job at its submit gave before a gate read the host.
+// A read that fails, and a read of a host with a given machine that does not answer, end in host.ErrDiskRead, the known error that the refusal of a job at its submit gives.
 func (s hostStop) Absent(ctx context.Context, project, cluster string) (bool, error) {
 	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
@@ -73,9 +78,19 @@ func (s hostStop) Absent(ctx context.Context, project, cluster string) (bool, er
 		return false, err
 	}
 
+	return readAbsent(ctx, h, project)
+}
+
+// readAbsent reads the state of the host and says whether it is absent. A host with a given machine that reads absent does not answer, so the read fails.
+func readAbsent(ctx context.Context, h host.Host, project string) (bool, error) {
 	status, err := h.Status(ctx)
 	if err != nil {
 		return false, fmt.Errorf("project %s: read the host before the start: %w: %w", project, err, host.ErrDiskRead)
+	}
+
+	// Only a provider that gives its machine has the method, so the assertion tells the two kinds of host apart.
+	if given, ok := h.(givenMachine); ok && given.MachineGiven() && status.State == model.HostAbsent {
+		return false, fmt.Errorf("project %s: read the host before the start: the machine does not answer: %w", project, host.ErrDiskRead)
 	}
 
 	return status.State == model.HostAbsent, nil

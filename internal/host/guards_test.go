@@ -488,3 +488,26 @@ func TestTeardown_AHostThatCannotBeReadAfterDownIsNotConfirmedDeleted(t *testing
 type downFails struct{ *stubHost }
 
 func (downFails) Down(context.Context) error { return errDown }
+
+// givenStub is a stub host whose machine the owner provides.
+type givenStub struct{ *stubHost }
+
+func (givenStub) MachineGiven() bool { return true }
+
+// machineGiven asks a host whether the owner provides its machine, as the caller of the contract does.
+func machineGiven(h host.Host) bool {
+	given, ok := h.(interface{ MachineGiven() bool })
+
+	return ok && given.MachineGiven()
+}
+
+func TestMachineGiven_AWrappedHostKeepsTheAnswerOfItsProvider(t *testing.T) {
+	t.Parallel()
+
+	fleet := host.NewFleet()
+
+	assert.True(t, machineGiven(host.WithDiskFloor(givenStub{&stubHost{}}, 50)), "a provider that gives its machine")
+	assert.True(t, machineGiven(host.WithDiskWait(givenStub{&stubHost{}}, 50, time.Hour, time.Hour, fleet)), "with a wait")
+	assert.False(t, machineGiven(host.WithDiskFloor(&stubHost{}, 50)), "a provider that says nothing starts its machine")
+	assert.False(t, machineGiven(host.WithDiskWait(&tearing{stubHost: &stubHost{}}, 50, time.Hour, time.Hour, fleet)), "a provider with a teardown that says nothing")
+}

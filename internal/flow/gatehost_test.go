@@ -205,20 +205,22 @@ func TestGateHost_AGateOnAHostThatIsUpStartsNothing(t *testing.T) {
 	assert.Equal(t, []string{"job:1"}, hosts.log.all())
 }
 
-func TestGateHost_AGateOnADrainingHostSubmitsItsJobAsItDidBefore(t *testing.T) {
+func TestGateHost_AGateOnADrainingHostSubmitsItsJobAndStartsNothing(t *testing.T) {
 	t.Parallel()
 
+	// A host that drains is not absent, so the read says false, and a start over it is refused with the state error.
 	hosts := newAbsentHosts(false)
+	hosts.refuses = fmt.Errorf("the host is %q: %w", model.HostDraining, model.ErrHostState)
 	engine := absentHarness(t, hosts, "")
 
 	require.NoError(t, receive(t, queueHostGate(engine, "project-one", "1", "A", "A")).err)
 
 	assert.Zero(t, hosts.asked(), "a host that is not absent is not asked to start")
 	assert.Zero(t, hosts.launched(), "a draining host is not started")
-	assert.Equal(t, []string{"job:1"}, hosts.log.all(), "the job was submitted as at the base")
+	assert.Equal(t, []string{"job:1"}, hosts.log.all(), "the gate submitted its job")
 }
 
-func TestGateHost_AGateThatFindsTheHostDrainingUnderTheLockSubmitsItsJobAsItDidBefore(t *testing.T) {
+func TestGateHost_AGateThatFindsTheHostDrainingUnderTheLockSubmitsItsJob(t *testing.T) {
 	t.Parallel()
 
 	hosts := newAbsentHosts(true)
@@ -229,7 +231,7 @@ func TestGateHost_AGateThatFindsTheHostDrainingUnderTheLockSubmitsItsJobAsItDidB
 
 	assert.Equal(t, 1, hosts.asked(), "the gate asked the host")
 	assert.Zero(t, hosts.launched(), "a draining host is not started")
-	assert.Equal(t, []string{"job:1"}, hosts.log.all(), "the job was submitted as at the base")
+	assert.Equal(t, []string{"job:1"}, hosts.log.all(), "the gate submitted its job")
 }
 
 func TestGateHost_TwoGatesOnAnAbsentHostStartItOnce(t *testing.T) {

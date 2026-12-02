@@ -333,19 +333,23 @@ Only the `skypilot` provider starts a machine, so only it has a size. The `ssh` 
 - A row takes a queue of up to `<limit>` jobs. The last row takes every longer queue, so no queue length has no size.
 - The limits are whole numbers above zero, and each limit is above the one before it. A table that breaks a rule is refused when the host is built (`beehest check config` builds it), and the refusal names the key.
 - `instance_type` is the table of one row. Set `instance_type` or `instance_sizes`, never both: the refusal names both keys.
-- Only a host whose block has an `instance_sizes` table is deferred. A `skypilot` block with `instance_type` alone, or with no size key, starts at `host_up` as before.
+- Only a host whose block has an `instance_sizes` table is deferred. A `skypilot` block with `instance_type` alone, or with no size key, starts at `host_up`.
 - `host_up` on an absent host with an `instance_sizes` table starts nothing. It records `deferred` and the cluster. At that point no gate exists, so the queue length is 0 and cannot size the host.
 - A gate on any host starts the host when the host is absent, so the rerun of a gate after a host loss, or after the idle watchdog deleted the host, finds a host. A host that is up starts nothing. Only a deferred host reads the queue for its size.
 - The first gate that is placed on the cluster starts the host. It takes the count of the gates that already wait or run on the cluster in the gate queue (`slots:gate:<count>`, the partition of the cluster). The count covers every project that shares the cluster. No second counter exists.
 - The start is a recorded step of the gate (`gate:host`). A replay reads the record and starts no second host.
-- A gate makes one read of the state of its host, with no lock. A host that is not absent starts nothing, and the gate takes no lock and waits for none. The read is one more call to the provider for each gate (`sky status -r` for `skypilot`, `df` over ssh for `ssh` and `slurm`).
+- A gate makes one read of the state of its host, with no lock. A host that is not absent starts nothing, and the gate takes no lock and waits for none. The read is one more call to the provider for each gate. Each provider reads these commands:
+  - `skypilot`: `sky status -r -o json <cluster>`. If the cluster is listed, it then runs `test -e .beehest/draining` and `df -P -k .` on the head node over ssh.
+  - `ssh`: `pwd -P` for the login folder unless `work_root` is an absolute path, `test -d <work root>` when `work_root` is set, then `df -P -k <work root>` and `test -e <work root>/.beehest/drain`.
+  - `slurm`: `sinfo -h -N -o %T` and `df -P -k .` on the head node.
 - Only a host that is absent makes the gate take the placement lock of the engine and read the state a second time. If the host is still absent, the gate starts it. Two gates that are placed at once start one host, because the second gate finds the host up on its second read. The cost: while a slow start runs (`sky launch` can take minutes), the placement of every other gate of the engine waits for it.
-- A read of the state that fails ends the gate with the error `ErrDiskRead`, which is not retried. The refusal of the job at its submit gave the same error before a gate read the host.
+- A read of the state that fails ends the gate with the error `ErrDiskRead`, which is not retried. The refusal of the job at its submit gives the same error.
+- An `ssh` or `slurm` host that does not answer is unreachable, not absent: beehest cannot start the machine of the owner. The read ends the gate with `ErrDiskRead`, and the gate takes no lock and starts nothing.
 - The run that placed the gate owns the host that the gate started. `host_teardown` stops it as it stops a host that `host_up` started, and the idle watchdog stays a backstop.
 - Only a gate starts a deferred host. The batch library gates through the same `gate` call. A `command` call that needs the host before any gate fails until a gate has started it.
 - A host that is up keeps its size. `host_up` never resizes it. The next size is picked when the host is absent again, after the idle watchdog or `host_teardown` deleted it.
 - A queue that cannot be read ends the gate with an error. No host starts at a guessed size.
-- `ssh` and `slurm` have no table. `host_up` starts and records them as before, and a gate on an absent one starts it as it does for any host.
+- `ssh` and `slurm` have no table. `host_up` checks and records them, and a gate on one that does not answer ends with the error of the read.
 - Every gate on a host records the step `gate:host`, behind the DBOS patch `gate-starts-an-absent-host`. A gate that an older build recorded replays on the older rule: only a host with an `instance_sizes` table has the step. The gate module keeps its version.
 
 #### The build_host key

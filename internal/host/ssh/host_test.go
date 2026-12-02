@@ -249,3 +249,11 @@ func TestEveryCallPutsTheTargetAfterTheGuardAndAllowsNoWeakHostKeyPolicy(t *test
 		assert.Contains(t, options, "BatchMode=yes")
 	}
 }
+
+func TestMachineGiven_TheOwnerProvidesTheMachine(t *testing.T) {
+	t.Parallel()
+
+	h, _, _ := newHost(t, sshtest.New(hosttest.Working), config())
+
+	assert.True(t, h.MachineGiven())
+}

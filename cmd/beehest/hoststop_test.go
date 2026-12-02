@@ -600,3 +600,29 @@ func TestHostStop_ReadyOfAProjectWithNoHostIsFalseAndAnyOtherFaultIsAnError(t *t
 	require.ErrorIs(t, err, model.ErrUndeclaredHost)
 	assert.Empty(t, built, "no host is built for a cluster that the project does not declare")
 }
+
+func TestHostStop_AbsentReadsAnSshHostThatDoesNotAnswerAsAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	machine := sshtest.New(hosttest.Working)
+
+	stop := hostStop{programs: program.Programs{Hosts: func(string, string) (host.Host, error) {
+		built, err := ssh.New("gates", sshAt(), machine.SSH())
+		if err != nil {
+			return nil, err
+		}
+
+		return host.WithDiskWait(built, 1, 0, 0, host.NewFleet()), nil
+	}}}
+
+	absent, err := stop.Absent(t.Context(), "p", "")
+	require.NoError(t, err, "control: a machine that answers is read")
+	assert.False(t, absent, "control: a machine that answers and is up is not absent")
+
+	machine.Drops = -1
+
+	absent, err = stop.Absent(t.Context(), "p", "")
+
+	require.ErrorIs(t, err, host.ErrDiskRead, "the owner provides the machine, so one that does not answer is a failed read")
+	assert.False(t, absent)
+}
