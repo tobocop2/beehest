@@ -304,8 +304,7 @@ type roundRig struct {
 	q       *fakeQueue
 	last    *Engine // the engine of the last run
 	project model.Project
-	answer  string   // the answer to the first wait of the round, STOP when empty
-	answers []string // the answers to the waits in order, which win over answer
+	answer  string // the answer to the first wait of the round, STOP when empty
 	// scopeAnswer is the answer to the question of the scope check, which names no people. The other waits get answer as before.
 	scopeAnswer string
 	// deadlines is the deadline of each wait that run answered, as the status showed it, in order.
@@ -791,12 +790,8 @@ func receiveRecord(client ownerClient, id string) (int, bool) {
 	return records[len(records)-1].StepID, true
 }
 
-// answerFor is the answer to the nth wait of the round: the nth of answers, then answer for the first wait, and STOP for the rest.
+// answerFor is the answer to the nth wait of the round: answer for the first wait, and STOP for the rest.
 func (r *roundRig) answerFor(n int) string {
-	if n < len(r.answers) {
-		return r.answers[n]
-	}
-
 	if n == 0 {
 		return cmp.Or(r.answer, "STOP")
 	}
