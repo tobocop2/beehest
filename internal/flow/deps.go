@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -234,8 +235,10 @@ type beats interface {
 // Overload replaces the first wait of the backoff after an overload of the provider.
 // LostPoll replaces the time of the durable sleep between two looks for the proof that a lost gate job can no longer run.
 // Window replaces the longest time that one turn of first_of waits before it reads its runs again.
+// Result replaces the interval at which a wait for the result of a run reads the store, apart from the queues and the loops that Poll paces. When it is zero, a result wait uses Poll.
 type clock struct {
 	Window    time.Duration
+	Result    time.Duration
 	CapWait   time.Duration
 	Overload  time.Duration
 	LostPoll  time.Duration
@@ -305,13 +308,17 @@ func (c clock) after(d time.Duration, f func()) func() {
 	return func() { timer.Stop() }
 }
 
+// resultPoll is the interval of a result wait: Result, or Poll when Result is zero.
+func (c clock) resultPoll() time.Duration { return cmp.Or(c.Result, c.Poll) }
+
 // resultOptions makes a result wait poll at the interval of the clock.
 func (c clock) resultOptions() []dbos.GetResultOption {
-	if c.Poll <= 0 {
+	poll := c.resultPoll()
+	if poll <= 0 {
 		return nil
 	}
 
-	return []dbos.GetResultOption{dbos.WithHandlePollingInterval(c.Poll)}
+	return []dbos.GetResultOption{dbos.WithHandlePollingInterval(poll)}
 }
 
 // CommandRequest is one program that a command call or a gate call runs. Host is empty for the item folder.

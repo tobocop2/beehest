@@ -493,6 +493,15 @@ func TestClock_TheZeroValueAddsNoResultOption(t *testing.T) {
 
 	assert.Nil(t, clock{}.resultOptions())
 	assert.Len(t, clock{Poll: tickEvery}.resultOptions(), 1)
+	assert.Len(t, clock{Result: tickEvery}.resultOptions(), 1, "the result interval alone turns the option on")
+}
+
+func TestClock_AResultWaitPollsAtItsOwnIntervalAndFallsBackToThePoll(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, time.Duration(0), clock{}.resultPoll())
+	assert.Equal(t, time.Hour, clock{Poll: time.Hour}.resultPoll(), "with no result interval the poll is the interval")
+	assert.Equal(t, tickEvery, clock{Poll: time.Hour, Result: tickEvery}.resultPoll(), "the result interval wins over the poll")
 }
 
 func TestLaunch_ReportsAnAgentProcessFileItCannotRead(t *testing.T) {
