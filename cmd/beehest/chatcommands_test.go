@@ -14,11 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/chatcommands"
 )
 
-// The chat commands come from one list, internal/chatcommands. The files of the Claude Code plugin and the OpenCode command files are generated from it.
+// The chat commands come from one list, internal/chatcommands. The files of the Claude Code plugin, the OpenCode command files and the Codex skills are generated from it.
 // `make chat-commands` rewrites them: it runs these tests with -update.
 
 const (
@@ -36,6 +37,10 @@ func generatedChatFiles() map[string]string {
 	for _, c := range chatcommands.All() {
 		files["claude-code/"+claude.CommandPath(c)] = claude.RenderCommand(c)
 		files["opencode/"+opencode.CommandPath(c)] = opencode.RenderCommand(c)
+
+		for name, text := range codex.CommandFiles(c) {
+			files["codex/"+name] = text
+		}
 	}
 
 	return files
@@ -57,7 +62,7 @@ func strayFiles(t *testing.T, files map[string]string) []string {
 	t.Helper()
 
 	var stray []string
-	for _, pattern := range []string{"claude-code/skills/*/SKILL.md", "opencode/commands/*.md"} {
+	for _, pattern := range []string{"claude-code/skills/*/SKILL.md", "opencode/commands/*.md", "codex/skills/*/SKILL.md", "codex/skills/*/agents/openai.yaml"} {
 		found, err := filepath.Glob(filepath.Join(pluginsFolder, pattern))
 		require.NoError(t, err)
 		for _, file := range found {

@@ -676,3 +676,51 @@ func fileExists(path string) bool {
 
 	return err == nil
 }
+
+// preflighted is an adapter whose profile refuses a step with a guard when its config folder is the given one.
+type preflighted struct {
+	agent.Adapter
+
+	seen   *string
+	reason string
+}
+
+func (a preflighted) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.Preflight = func(folder string) string {
+		*a.seen = folder
+
+		return a.reason
+	}
+
+	return profile
+}
+
+func TestRunner_AStepWithAGuardDoesNotStartWhenThePreflightOfTheProfileGivesAReason(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct {
+		guard, reason string
+		outcome       agent.Outcome
+		called        bool
+	}{
+		"guard_and_reason_refuse_the_step":      {"beehest check command", "the config folder holds a hook", agent.OutcomeNotStarted, true},
+		"guard_and_no_reason_start_the_step":    {"beehest check command", "", agent.OutcomeExited, true},
+		"no_guard_starts_without_the_preflight": {"", "the config folder holds a hook", agent.OutcomeExited, false},
+	}
+
+	for name, c := range cases {
+		f := newFixture(t, "claude", claude.Name, "")
+
+		var folder string
+
+		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, reason: c.reason}, c.guard
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, c.outcome, got.Outcome, name+": "+got.Note)
+		assert.Equal(t, c.called, folder == f.config, name)
+
+		if c.outcome == agent.OutcomeNotStarted {
+			assert.Equal(t, c.reason, got.Note, name)
+		}
+	}
+}

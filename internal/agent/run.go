@@ -154,6 +154,9 @@ type Result struct {
 	// GuardMissing is true when the launch named a marker file for its hook (Launch.Loaded) and the file was not there when the run ended: the hook did not load,
 	// so the CLI ran its shell commands with no check. The runner sets it; the caller turns it into a violation.
 	GuardMissing bool
+	// GuardNeedsCall is true when the marker of the launch exists only after a shell call (Launch.LoadedOnCall). A caller reads GuardMissing for such a run
+	// only when the output of the run holds a shell call, because a run with no call has nothing that the hook could have checked.
+	GuardNeedsCall bool
 }
 
 // AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
@@ -251,7 +254,16 @@ func prepare(spec Spec, goos string) (Profile, string) {
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
 	}
 
-	return p, ""
+	return p, preflightProblem(spec, p)
+}
+
+// preflightProblem says why the config folder stops a step with a guard, or returns "" when the step has no guard or the profile has no Preflight.
+func preflightProblem(spec Spec, p Profile) string {
+	if spec.Guard == "" || p.Preflight == nil {
+		return ""
+	}
+
+	return p.Preflight(spec.ConfigFolder)
 }
 
 // optionProblem says why the profile cannot set an option that the spec asks for, or returns "" when it can set each one.
@@ -371,7 +383,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle), runDir, launch.Loaded).AddNote(note)
+	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle), runDir, launch).AddNote(note)
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
@@ -456,8 +468,10 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 }
 
 // withGuardProof sets GuardMissing on the result when the launch named a marker file and the file is not in the run folder.
-func withGuardProof(result Result, runDir, marker string) Result {
-	result.GuardMissing = marker != "" && !loaded(runDir, marker)
+// It also passes on whether the marker exists only after a shell call.
+func withGuardProof(result Result, runDir string, launch Launch) Result {
+	result.GuardMissing = launch.Loaded != "" && !loaded(runDir, launch.Loaded)
+	result.GuardNeedsCall = launch.LoadedOnCall
 
 	return result
 }

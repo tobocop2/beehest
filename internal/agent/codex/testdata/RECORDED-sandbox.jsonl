@@ -1,0 +1,10 @@
+{"type":"beehest.fixture","note":"Recorded from the real codex 0.173.0 binary against a scripted Responses endpoint (probe run 3), not from a hosted model."}
+{"type":"thread.started","thread_id":"01a235af-10a2-7fa3-953e-5c6c390b29c6"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `fake-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/usr/bin/bash -lc 'echo in > inside-marker'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/usr/bin/bash -lc 'echo in > inside-marker'","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"/usr/bin/bash -lc 'curl -sS -m 3 http://127.0.0.1:18712/v1/models > net-marker'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"/usr/bin/bash -lc 'curl -sS -m 3 http://127.0.0.1:18712/v1/models > net-marker'","aggregated_output":"curl: (7) Failed to connect to 127.0.0.1 port 18712 after 0 ms: Couldn't connect to server\n","exit_code":7,"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Done."}}
+{"type":"turn.completed","usage":{"input_tokens":50,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":25,"reasoning_output_tokens":0}}

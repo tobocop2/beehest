@@ -673,9 +673,10 @@ func (t *sessionTap) deniedCalls() []agent.Denial {
 }
 
 // notesOf returns the violation lines that say the check did not see the whole run: the gaps in the output, and a guard that did not load.
+// A guard whose marker exists only after a shell call (GuardNeedsCall) is reported only for a run that made a call.
 func notesOf(tap *sessionTap, result agent.Result) []string {
 	notes := tap.incomplete()
-	if result.GuardMissing {
+	if result.GuardMissing && (len(tap.shellCalls()) > 0 || !result.GuardNeedsCall) {
 		notes = append(notes, guardNotLoaded)
 	}
 

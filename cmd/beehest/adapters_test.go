@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
@@ -60,8 +61,9 @@ func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *
 
 	assert.Equal(t, claude.New(nil), table.agent(claude.Name))
 	assert.Equal(t, opencode.New(), table.agent(opencode.Name))
+	assert.Equal(t, codex.New(), table.agent(codex.Name))
 	assert.Nil(t, table.agent(model.Agent("gpt")))
-	assert.Len(t, table.agents, 2)
+	assert.Len(t, table.agents, 3)
 }
 
 func TestAdapters_BuildTheAdapterTheProjectNames(t *testing.T) {

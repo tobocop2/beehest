@@ -10,7 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
-- `agent/claude` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
+- `agent/claude`, `agent/codex` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
 - `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
 
@@ -20,7 +20,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 
 - `timeout` limits the whole run. The Go module download before a sandboxed step does not count against it (see [sandbox.md](sandbox.md#the-go-module-cache)).
 - `idle_timeout` limits the time with no output. Each write of the CLI to its standard output or its standard error starts the time again.
-- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. OpenCode is the one exception: with no `timeout`, its total limit is one hour.
+- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. OpenCode and Codex are the exceptions: with no `timeout`, their total limit is one hour.
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
 
 ### The OpenCode adapter and its limits
@@ -43,6 +43,25 @@ A step author must know these limits:
 - **A run with no timeout ends after one hour.** A model over its usage quota prints nothing and retries. The note of the timed-out run names that cause.
 - **The pool never picks OpenCode.** OpenCode has no usage report, so the pool reads an unknown usage for it and skips it, and the doctor makes no login check for it. A step runs on OpenCode only when it names the runner with `runner = "<name>"`.
 - **The record names the runner and the model.** The render record of an agent step holds `label` (the free label of the call, left out when empty), `login` (the named runner, or the login that the pool picked) and `model` (the model that the step sets). The engine writes it before the agent starts, so `beehest status <run id>` and `beehest status <run id> --json` show all three on the step line while the step runs and after it fails, and `beehest status --item <item>` lists a running or failed lane with them. The dry run prints them in the render record. The engine reads both fields for display only, so a record without them replays as before.
+
+### The Codex adapter and its limits
+
+The adapter starts `codex exec --json` and reads its event stream. The prompt goes on stdin. A resumed step runs `codex exec ... resume <id>`.
+
+A step author must know these limits:
+
+- **Supported versions.** The adapter supports Codex from 0.173.0 up to but not including 0.174.0. Version 0.173.0 is the first with `onFailure = "block"` for a hook. The runner reads `codex --version` before every run, and a version outside the range does not start.
+- **The native sandbox always applies.** A step that edits runs with `--sandbox workspace-write`, and a step with `edits = False` runs with `--sandbox read-only`. The sandbox plan of beehest has no form in the Codex sandbox, so a step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **The sandbox needs bubblewrap on Linux.** Codex needs an unprivileged user and network namespace. On a host with `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu 24.04 and later), every shell command of the step exits with code 1 and the message `bwrap: loopback: Failed RTM_NEWADDR`. Set that kernel setting to 0, or add an AppArmor profile for bubblewrap.
+- **`forbid_commands` uses one inline hook.** The launch adds a `PreToolUse` hook on the shell tool with `onFailure = "block"`, so a crash, a timeout or a bad answer of the guard blocks the call. The launch also sets `--dangerously-bypass-hook-trust`, `--ignore-user-config` and `--ignore-rules`. The hook runs for a shell call and creates a marker file before it runs the guard. A run that made a shell call and has no marker gets a violation line. A run with no shell call has nothing that the hook could check, so it gets none.
+- **A foreign hook refuses the step.** Codex reads `hooks.json` in its config folder whatever the launch sets, and the bypass flag trusts it. A step with `forbid_commands` does not start when that file holds any hook group, or cannot be read. A hook that an administrator sets in the managed requirements of the system is not read and runs with no trust.
+- **Two tools have no guard.** The hook does not see `apply_patch` and `write_stdin`. The native sandbox bounds their writes.
+- **A call that the hook or the sandbox denies has no record.** The output stream holds an item for a call only when the call starts. The turn cap counts started calls, and the field `refused` of the record stays empty. The model gets the reason of the refusal.
+- **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. A step that resumes a thread reports the tokens of the earlier runs of that thread again, so the record of that step holds them too. A cost cap refuses the run.
+- **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Codex.
+- **A lost run starts again.** The transcript path names a path that no file holds, so a lost run does not resume.
+- **The pool never picks Codex.** The adapter reads no usage window. A step runs on Codex only when it names the runner with `runner =`. A run with no `timeout` ends after one hour.
+- **Not proven with a hosted model.** The recorded output comes from the real binary against a scripted endpoint. A run with a hosted model is owed until a login exists.
 
 ### The process of the CLI
 
@@ -181,7 +200,7 @@ Setup rules:
 - `beehest check workflow` refuses the same two cases, and an empty path, when both settings are list literals of text literals. A setting that is not a literal is left to the run.
 - A relative path starts at the folder of the step.
 - The hook gets the directories as `--protect` (absolute, comma-separated or repeated). `--protect` is required when `--forbid` lists the kind. The default `--forbid` list leaves the kind out, as it leaves out `git-write`.
-- The hook gets the directory of the command from the event: the `cwd` of Claude Code, or the `directory` that the OpenCode plugin forwards.
+- The hook gets the directory of the command from the event: the `cwd` of Claude Code, the `cwd` of Codex, or the `directory` that the OpenCode plugin forwards.
 - The step passes `protect_paths` in its recorded phase only when the list is not empty, so a replay of a step without it reads the same record as before.
 
 Path compare:
@@ -229,7 +248,7 @@ The hook runs `beehest check command --agent <agent> --forbid <kinds>`. It reads
 
 An agent session that keeps running across an upgrade of beehest carries the old hook, which has no `--agent`. The command refuses every call of that session until the session restarts. Each new run builds the hook again, so only a session that started before the upgrade is affected.
 
-The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
+The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, `agent/codex` reads the `PreToolUse` event of Codex, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
 
 The hook also sets `"onFailure": "block"`. With it, a hook that cannot start (for example, the program of beehest moved during the run), exits with another code or times out blocks the call too. Without the key, those failures let the call go ahead. The hooks page says of the key: "Requires Claude Code v2.1.295 or later." An older Claude Code ignores the key and fails open on those failures.
 
