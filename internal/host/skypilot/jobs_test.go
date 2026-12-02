@@ -157,12 +157,14 @@ func TestSubmit_StartsNothingOnAClusterThatCannotTakeAJob(t *testing.T) {
 		plan func(sky, ssh *proctest.Scripted)
 		want error
 	}{
-		"sky lists no cluster of that name": {func(sky, _ *proctest.Scripted) { sky.Plan(`[{"name": "other", "status": "UP", "cluster_hash": "h9"}]`, "status") }, errNoCluster},
-		"sky lists no launch hash":          {func(sky, _ *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP"}]`, "status") }, errClusterHash},
-		"sky status fails":                  {func(sky, _ *proctest.Scripted) { sky.PlanFail("boom", "status") }, link.ErrCommand},
-		"sky status is no list":             {func(sky, _ *proctest.Scripted) { sky.Plan("null", "status") }, errClusterList},
-		"the host drains":                   {func(_, ssh *proctest.Scripted) { ssh.Plan("", "test", "-e") }, errDraining},
-		"the marker read drops":             {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") }, link.ErrDropped},
+		"sky lists no cluster of that name": {func(sky, _ *proctest.Scripted) {
+			sky.Plan(`[{"name": "other", "status": "UP", "cluster_hash": "h9"}]`, "status")
+		}, errNoCluster},
+		"sky lists no launch hash": {func(sky, _ *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP"}]`, "status") }, errClusterHash},
+		"sky status fails":         {func(sky, _ *proctest.Scripted) { sky.PlanFail("boom", "status") }, link.ErrCommand},
+		"sky status is no list":    {func(sky, _ *proctest.Scripted) { sky.Plan("null", "status") }, errClusterList},
+		"the host drains":          {func(_, ssh *proctest.Scripted) { ssh.Plan("", "test", "-e") }, errDraining},
+		"the marker read drops":    {func(_, ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") }, link.ErrDropped},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -185,8 +187,8 @@ func TestSubmit_ReportsAFailureOfSkyExecAndOfTheQueueAfterIt(t *testing.T) {
 		plan func(sky *proctest.Scripted)
 		want error
 	}{
-		"sky exec fails":                    {func(sky *proctest.Scripted) { sky.PlanFail("boom", "exec") }, link.ErrCommand},
-		"the queue cannot be read":          {func(sky *proctest.Scripted) { sky.Plan("", "exec"); sky.PlanFail("boom", "queue") }, link.ErrCommand},
+		"sky exec fails":                     {func(sky *proctest.Scripted) { sky.PlanFail("boom", "exec") }, link.ErrCommand},
+		"the queue cannot be read":           {func(sky *proctest.Scripted) { sky.Plan("", "exec"); sky.PlanFail("boom", "queue") }, link.ErrCommand},
 		"the queue lists no job of the name": {func(sky *proctest.Scripted) { sky.Plan("", "exec"); sky.Plan(queueEmpty, "queue") }, errNotQueued},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -490,8 +492,8 @@ func TestWait_BanksTheFolderOfTheJobOrTheWholeLoginFolder(t *testing.T) {
 		id     model.JobID
 		called []string
 	}{
-		"a job with a folder":    {model.JobID(jobwait.Job{ID: "h1:7", Nonce: "n", Folder: "/home/lane/clone"}.String()), []string{"lane-host", "test", "-d", "/home/lane/clone"}},
-		"a job with no folder":   {lostJobID, []string{"lane-host", "pwd", "-P"}},
+		"a job with a folder":  {model.JobID(jobwait.Job{ID: "h1:7", Nonce: "n", Folder: "/home/lane/clone"}.String()), []string{"lane-host", "test", "-d", "/home/lane/clone"}},
+		"a job with no folder": {lostJobID, []string{"lane-host", "pwd", "-P"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -535,12 +537,12 @@ func TestObserve_ReadsTheStatusOfTheJobAndTheLogOnlyWhileItRuns(t *testing.T) {
 		size   int64
 		calls  int
 	}{
-		"pending":                    {"PENDING", "", model.JobPending, -1, 1},
-		"setting up":                 {"SETTING_UP", "", model.JobPending, -1, 1},
-		"succeeded":                  {"SUCCEEDED", "", model.JobSucceeded, -1, 1},
-		"running with a log":         {"RUNNING", "120\n", model.JobRunning, 120, 2},
-		"running with no log":        {"RUNNING", "-1\n", model.JobRunning, -1, 2},
-		"running with a size no number": {"RUNNING", "many\n", model.JobRunning, -1, 2},
+		"pending":                        {"PENDING", "", model.JobPending, -1, 1},
+		"setting up":                     {"SETTING_UP", "", model.JobPending, -1, 1},
+		"succeeded":                      {"SUCCEEDED", "", model.JobSucceeded, -1, 1},
+		"running with a log":             {"RUNNING", "120\n", model.JobRunning, 120, 2},
+		"running with no log":            {"RUNNING", "-1\n", model.JobRunning, -1, 2},
+		"running with a size no number":  {"RUNNING", "many\n", model.JobRunning, -1, 2},
 		"running and waiting for a slot": {"RUNNING", "beehest-waiting\n40\n", model.JobPending, -1, 2},
 	} {
 		t.Run(name, func(t *testing.T) {

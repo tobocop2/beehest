@@ -40,8 +40,8 @@ func TestHostConformance_DrainRefusesNewJobsAndResumeTakesThemAgainOnEveryAdapte
 	t.Parallel()
 
 	for name, build := range map[string]func(*testing.T) host.Host{
-		string(ssh.Name):      drainingSSH,
-		string(slurm.Name):    drainingSlurm,
+		string(ssh.Name):   drainingSSH,
+		string(slurm.Name): drainingSlurm,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

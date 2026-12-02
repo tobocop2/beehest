@@ -129,21 +129,25 @@ func TestHost_AnAnswerThatListsOtherClustersAndNotThisOneIsNoProofOfALostJob(t *
 func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testing.T) {
 	t.Parallel()
 
-	row := func(status string) string { return `[{"name": "lane-host", "status": "` + status + `", "cluster_hash": "h1"}]` }
+	row := func(status string) string {
+		return `[{"name": "lane-host", "status": "` + status + `", "cluster_hash": "h1"}]`
+	}
 
 	for name, tc := range map[string]struct {
 		plan func(sky *proctest.Scripted)
 		note string
 	}{
-		"sky cannot be reached":        {func(sky *proctest.Scripted) { sky.PlanFail("sky: no api server", "status") }, "cannot be read"},
-		"sky answers an odd text":      {func(sky *proctest.Scripted) { sky.Plan("not a list", "status") }, "cannot be read"},
-		"sky answers null":             {func(sky *proctest.Scripted) { sky.Plan("null", "status") }, "cannot be read"},
-		"sky has no answer":            {func(*proctest.Scripted) {}, "cannot be read"},
-		"the cluster is starting":      {func(sky *proctest.Scripted) { sky.Plan(row("INIT"), "status") }, "is not up"},
-		"the cluster is stopped":       {func(sky *proctest.Scripted) { sky.Plan(row("STOPPED"), "status") }, "is not up"},
-		"the cluster is stopping":      {func(sky *proctest.Scripted) { sky.Plan(row("AUTOSTOPPING"), "status") }, "is not up"},
-		"the cluster has no hash":      {func(sky *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP"}]`, "status") }, "launch of the cluster cannot be read"},
-		"the hash is not a plain word": {func(sky *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP", "cluster_hash": "a b"}]`, "status") }, "launch of the cluster cannot be read"},
+		"sky cannot be reached":   {func(sky *proctest.Scripted) { sky.PlanFail("sky: no api server", "status") }, "cannot be read"},
+		"sky answers an odd text": {func(sky *proctest.Scripted) { sky.Plan("not a list", "status") }, "cannot be read"},
+		"sky answers null":        {func(sky *proctest.Scripted) { sky.Plan("null", "status") }, "cannot be read"},
+		"sky has no answer":       {func(*proctest.Scripted) {}, "cannot be read"},
+		"the cluster is starting": {func(sky *proctest.Scripted) { sky.Plan(row("INIT"), "status") }, "is not up"},
+		"the cluster is stopped":  {func(sky *proctest.Scripted) { sky.Plan(row("STOPPED"), "status") }, "is not up"},
+		"the cluster is stopping": {func(sky *proctest.Scripted) { sky.Plan(row("AUTOSTOPPING"), "status") }, "is not up"},
+		"the cluster has no hash": {func(sky *proctest.Scripted) { sky.Plan(`[{"name": "lane-host", "status": "UP"}]`, "status") }, "launch of the cluster cannot be read"},
+		"the hash is not a plain word": {func(sky *proctest.Scripted) {
+			sky.Plan(`[{"name": "lane-host", "status": "UP", "cluster_hash": "a b"}]`, "status")
+		}, "launch of the cluster cannot be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

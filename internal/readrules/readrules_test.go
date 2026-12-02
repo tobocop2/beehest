@@ -121,11 +121,11 @@ var rules = map[string]rule{
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
-	"internal/flow.hostKeeper.Ready":         {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
-	"internal/host.readier.Ready":            {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
-	"internal/flow.hostKeeper.LostProof":     {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
-	"internal/flow.hostKeeper.Sized":         {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
-	"internal/flow.hostKeeper.Defer":         {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
+	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
+	"internal/host.readier.Ready":        {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
+	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
+	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateEndsWithTheErrorOfAHostThatCannotBeReadOrStarted", Needle: "sizedErr"},
+	"internal/flow.hostKeeper.Defer":     {Proof: "TestHostUp_AHostThatCannotBeReadFailsTheCallAndAHostThatIsUpStartsNormally", Needle: "deferErr"},
 
 	// The two calls of a host job start the job and wait for it. Their errors are the result of the action.
 	"internal/flow.HostJobRunner.Submit": {Exempt: doesWork},

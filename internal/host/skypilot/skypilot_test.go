@@ -216,10 +216,16 @@ func TestStatus_ReportsTheFailureOfSkyStatusAndOfEachReadOfTheHeadNode(t *testin
 	require.ErrorIs(t, err, link.ErrCommand)
 
 	for name, plan := range map[string]func(ssh *proctest.Scripted){
-		"the marker read drops":       func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") },
-		"the marker read fails":       func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") },
-		"the disk read fails":         func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e"); ssh.PlanFail("df: boom", "df") },
-		"the disk answer is no table": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e"); ssh.Plan("no disk", "df") },
+		"the marker read drops": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 255}, "test", "-e") },
+		"the marker read fails": func(ssh *proctest.Scripted) { ssh.PlanResult(model.CommandResult{ExitCode: 2}, "test", "-e") },
+		"the disk read fails": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.PlanFail("df: boom", "df")
+		},
+		"the disk answer is no table": func(ssh *proctest.Scripted) {
+			ssh.PlanResult(model.CommandResult{ExitCode: 1}, "test", "-e")
+			ssh.Plan("no disk", "df")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

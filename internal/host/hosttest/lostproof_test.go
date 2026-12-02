@@ -65,8 +65,8 @@ func TestHostConformance_ALostJobGivesNoProofWhileTheLinkIsDownOnEveryAdapter(t 
 	t.Parallel()
 
 	for name, build := range map[string]func(*testing.T) (host.Host, hosttest.LostJob){
-		string(ssh.Name):      lostSSH,
-		string(slurm.Name):    lostSlurm,
+		string(ssh.Name):   lostSSH,
+		string(slurm.Name): lostSlurm,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
