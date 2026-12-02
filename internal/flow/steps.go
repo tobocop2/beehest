@@ -14,7 +14,6 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/mutation"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -57,9 +56,6 @@ type StepLine struct {
 	WaitsOn  []string `json:"waits_on,omitempty"`
 	Error    string   `json:"error,omitempty"`
 	ExitCode *int     `json:"exit_code,omitempty"`
-	// Counts holds the four numbers of the counts line of a whole mutation log: applied, killed, lived and timed_out. They show beside exit_code, a zero too.
-	// It is nil for a step whose output holds no such log.
-	*mutation.Counts
 	// Fields are the extra fields that the module of the slot class of a command call reads from its output, in the order that the module declares them.
 	// It is empty for a call in no class, and for a class that has no line.
 	Fields step.Fields `json:"fields,omitempty"`
@@ -570,23 +566,9 @@ func (l *StepLine) fromCommand(result recorded[CommandOutput]) {
 		l.read = &classRead{class: result.Class, record: step.CommandRecord{Stdout: result.Outputs.Stdout, Stderr: result.Outputs.Stderr, RC: result.Outputs.RC}}
 	}
 
-	if counts, ok := countsOf(result.Outputs); ok {
-		l.Counts = &counts
-	}
-
 	if result.Stopped != nil {
 		l.Stop = stopOnRC
 	}
-}
-
-// countsOf returns the numbers of the mutation log that a command printed. A command with exit code 0 and text on its standard error has no readable log:
-// the host could not read it, so the step refuses it and the line shows no numbers.
-func countsOf(out CommandOutput) (mutation.Counts, bool) {
-	if out.RC == 0 && strings.TrimSpace(out.Stderr) != "" {
-		return mutation.Counts{}, false
-	}
-
-	return mutation.ReadCounts(out.Stdout)
 }
 
 // unfinishedLine makes the line of the step that has no ending record. It is empty when the run is at a clean point between two steps and is not open.
