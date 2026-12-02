@@ -67,6 +67,35 @@ func TestCheckWorkflowDryRun_TheDefaultDryRunOfTheRemediationExampleWithATracker
 	assert.Contains(t, stdout, "preflight:intake", "the pipeline starts with the intake check of the item")
 }
 
+// pipelineStdout is the dry run of the pipeline of the example for item 12, over a project file whose round settings take the changes. The project names the mutation command and the review skill that the pipeline reads.
+func pipelineStdout(t *testing.T, change string) string {
+	t.Helper()
+
+	project := strings.Replace(roundProject, `vars = {`, `vars = {"mutation_command": ["sh", "m.sh"], "review_skill": "the-skill", `, 1)
+	project = strings.Replace(project, `"label": "beehest-round"`, `"label": "beehest-round", "source_checkout": "/own/checkout"`+change, 1)
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "projects/code.star", project)
+
+	_, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", "--item", "12", filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, " agent:implement#", "the dry run reaches the implement agent")
+
+	return stdout
+}
+
+func TestCheckWorkflowDryRun_TheRemediationExampleWithALedgerFolderRunsTheAdmitStepBeforeTheImplementAgent(t *testing.T) {
+	t.Parallel()
+
+	stdout := pipelineStdout(t, `, "ledger_dir": "/ledger", "acceptance": "accept.sh", "base_result": "base.out"`)
+	admit := strings.Index(stdout, " command:admit-implement#1")
+
+	assert.Positive(t, admit, stdout)
+	assert.Less(t, admit, strings.Index(stdout, " agent:implement#"), "the admission check runs before the implement agent")
+	assert.NotContains(t, pipelineStdout(t, ""), "admit-implement", "a round with no ledger_dir runs no admission check")
+}
+
 func TestCheckWorkflowDryRun_TheFactsOfANamedProjectHoldItsVars(t *testing.T) {
 	t.Parallel()
 
