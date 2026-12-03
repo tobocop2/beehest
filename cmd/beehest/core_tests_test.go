@@ -65,6 +65,28 @@ func namesExamplesFolder(literal string) bool {
 	return slices.Contains(strings.Split(literal, "/"), "examples")
 }
 
+// allowedConstantSpecs returns the declarations of file that the guard does not read: the package-level const of the given name with one string literal as its value.
+// A var, a declaration inside a function and a const with any other value are reads.
+func allowedConstantSpecs(file *ast.File, name string) map[*ast.ValueSpec]bool {
+	skipped := map[*ast.ValueSpec]bool{}
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok || len(vs.Names) != 1 || vs.Names[0].Name != name || len(vs.Values) != 1 {
+				continue
+			}
+			if lit, ok := vs.Values[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				skipped[vs] = true
+			}
+		}
+	}
+	return skipped
+}
+
 // fileReadsExamples is true when the Go file p of tree holds a string literal that names the examples folder.
 func fileReadsExamples(tree fs.FS, p string) (bool, error) {
 	src, err := fs.ReadFile(tree, p)
@@ -75,12 +97,12 @@ func fileReadsExamples(tree fs.FS, p string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	allowed := allowedExampleConstants()[p]
+	skipped := allowedConstantSpecs(file, allowedExampleConstants()[p])
 	reads := false
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
-			return !slices.ContainsFunc(x.Names, func(id *ast.Ident) bool { return id.Name == allowed })
+			return !skipped[x]
 		case *ast.BasicLit:
 			reads = reads || (x.Kind == token.STRING && namesExamplesFolder(strings.Trim(x.Value, "\"`")))
 		}
@@ -218,6 +240,25 @@ func TestExamplesReaders_AllowsTheNamedConstantOfTheNamedFileAndNothingElse(t *t
 	got, err = examplesReaders(tree)
 	require.NoError(t, err)
 	require.Equal(t, []string{"cmd/beehest/other_test.go", "cmd/beehest/tree_names_test.go"}, got, "another constant of the named file is a read")
+}
+
+func TestExamplesReaders_AVarALocalOrAComputedConstOfTheNamedConstantIsARead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, src string }{
+		{"a package var", "package main\nvar methodExample = \"examples/remediation\"\n"},
+		{"a local var", "package main\nfunc f() { var methodExample = \"examples/local\"; _ = methodExample }\n"},
+		{"a local const", "package main\nfunc f() { const methodExample = \"examples/local\" }\n"},
+		{"a const with a computed value", "package main\nconst methodExample = prefix + \"examples/remediation\"\n"},
+		{"a const of two names", "package main\nconst methodExample, other = \"examples/remediation\", \"x\"\n"},
+	} {
+		tree := fstest.MapFS{
+			"internal/a/ok_test.go":          {Data: []byte("package a\n")},
+			"cmd/beehest/tree_names_test.go": {Data: []byte(c.src)},
+		}
+		got, err := examplesReaders(tree)
+		require.NoError(t, err, c.name)
+		require.Equal(t, []string{"cmd/beehest/tree_names_test.go"}, got, c.name)
+	}
 }
 
 func TestAllowedExampleConstants_EachIsDeclaredWithAnExamplesPathInItsFile(t *testing.T) {
