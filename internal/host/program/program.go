@@ -138,9 +138,9 @@ func (p Programs) Git(ctx context.Context, project, dir string, timeout time.Dur
 	return strings.TrimSpace(out.Stdout), nil
 }
 
-// Shell runs a command with sh in dir on this machine and returns its output and exit code. The limit ends it, and the code is then timedOut.
+// Shell runs a command with sh in dir on this machine and returns its output and exit code. The limit ends it, and the code is then model.ExitTimedOut.
 // It starts nothing when the disk is under the floor of the project.
-func (p Programs) Shell(ctx context.Context, project, dir, command string, limit time.Duration, timedOut int) (string, int) {
+func (p Programs) Shell(ctx context.Context, project, dir, command string, limit time.Duration) (string, int) {
 	if err := p.CheckDisk(ctx, project); err != nil {
 		return err.Error() + "\n", 1
 	}
@@ -148,7 +148,7 @@ func (p Programs) Shell(ctx context.Context, project, dir, command string, limit
 	result := p.Local(project, "sh", dir, limit).Run(ctx, []string{"-c", command})
 
 	if result.TimedOut {
-		return result.Stdout + result.Stderr, timedOut
+		return result.Stdout + result.Stderr, model.ExitTimedOut
 	}
 
 	return result.Stdout + result.Stderr, result.ExitCode
