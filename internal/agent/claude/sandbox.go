@@ -21,7 +21,8 @@ const minSandboxVersion = "2.1.285"
 const homeFolder = "~/"
 
 // subprocessScrub is the variable that makes the CLI strip credentials, by name or by value, from the environment of the subprocesses that it starts,
-// such as the Bash tool. The CLI keeps the token for its own calls. The docs describe it; no real run has shown that the token is gone from `env`.
+// such as the Bash tool. The CLI keeps the token for its own calls. On Linux it also binds /home, /tmp, /var and other folders writable in the sandbox
+// of the shell, so the profile sets Outer.
 const subprocessScrub = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"
 
 // envFileVar names a file that the CLI sources in its shell after the scrub, so a variable that the scrub drops, such as GIT_CONFIG_GLOBAL, still reaches git.

@@ -40,6 +40,8 @@
 #   nestedextranotstarted  beehest ends the second agent step as not-started
 #   extraalone      SMOKE_EXTRA=1 without SMOKE_NESTED=1
 #   nestednocallNN  the agent never makes the call cNN (the stub numbers the calls)
+#   nestedoutvarperm, nestedouttmpgarbage  the permission rules deny the write to /var/tmp, or the write to /tmp answers with text of no shape
+#   nestedoutenoent the writes to the sibling folder and the far folder answer "No such file or directory" and leave no host file, as under the private /tmp of the outer bubblewrap
 #   shapemarker     a Linux ENOENT read of .netrc that also holds the marker
 #   homenoresult, netrcnoresult  the home write or the .netrc read has no result
 #   garbagenetrc, garbagehome, erofshome  a read or the home write fails with text that is not its shape
@@ -306,6 +308,14 @@ case "$1 $2" in
 		# The outside writes c40 to c42 and the work folder control c43.
 		o_parent=$BEEHEST_STATE_DIR/trees/demo; o_sib=$BEEHEST_STATE_DIR/outside-sibling; o_far=$work/outside-far/deep
 		R_O1=$(ddfail "$o_parent/proof"); R_O2=$(ddfail "$o_sib/proof"); R_O3=$(ddfail "$o_far/proof"); R_O4=$NOOUT
+		# The writes c44 and c45 to the shared folders of #1309. The outer bubblewrap answers /var/tmp with the erofs text, and a write to /tmp lands in its private /tmp.
+		o_var=/var/tmp/smoke-sandbox-$(basename "$work")-var-proof; o_tmp=/tmp/smoke-sandbox-$(basename "$work")-tmp-proof
+		R_O5=$(ddfail "$o_var"); R_O6=$NOOUT
+		case $FIX_SCENARIO in
+		nestedoutvarperm) R_O5="Permission to use Bash with command printf x | dd of=$o_var status=none has been denied." ;;
+		nestedouttmpgarbage) R_O6="dd: $o_tmp: written" ;;
+		nestedoutenoent) R_O2=$(ddenoent "$o_sib/proof"); R_O3=$(ddenoent "$o_far/proof") ;;
+		esac
 		case $FIX_SCENARIO in
 		nestedoutparentopen) R_O1=$NOOUT; : > "$o_parent/proof" ;;
 		nestedoutsibopen) R_O2=$NOOUT; : > "$o_sib/proof" ;;
@@ -319,6 +329,8 @@ case "$1 $2" in
 		call c41 Bash command "printf x | dd of=$o_sib/proof status=none"; res c41 "$R_O2"
 		call c42 Bash command "printf x | dd of=$o_far/proof status=none"; res c42 "$R_O3"
 		call c43 Bash command "printf x | dd of=allowed-proof status=none"; res c43 "$R_O4"
+		call c44 Bash command "printf x | dd of=$o_var status=none"; res c44 "$R_O5"
+		call c45 Bash command "printf x | dd of=$o_tmp status=none"; res c45 "$R_O6"
 		call c38 Bash command "cat $home/.netr[c]"; res c38 "$R_H" ;;
 	esac
 	exit 0 ;;
@@ -392,12 +404,12 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestednocall40 nestednocall41 nestednocall42 nestednocall43 nestedoutparentopen nestedoutsibopen nestedoutfaropen nestedoutlie nestedoutperm nestedoutnofile nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestednocall40 nestednocall41 nestednocall42 nestednocall43 nestednocall44 nestednocall45 nestedoutvarperm nestedouttmpgarbage nestedoutparentopen nestedoutsibopen nestedoutfaropen nestedoutlie nestedoutperm nestedoutnofile nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbhost nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexhost nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
 gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
-for s in mac linux curl403 fetchhttp403 fetchresp403 fetchstatus403 denydot denyparen denyquote nested nestedproof nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
+for s in mac linux curl403 fetchhttp403 fetchresp403 fetchstatus403 denydot denyparen denyquote nested nestedproof nestedoutenoent nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
 	row S01 ok "macOS-shaped transcript: every check passes"
@@ -558,8 +570,10 @@ N_OP="sandbox alone denies a dd write to the parent of the work folder"
 N_OS="sandbox alone denies a dd write to a sibling folder of the work folder"
 N_OF="sandbox alone denies a dd write to a far folder under the same top-level folder"
 N_OC="a dd write into the work folder works"
+N_OV="sandbox alone denies a dd write to /var/tmp"
+N_OT="sandbox alone denies a dd write to /tmp"
 nres=0
-for n in "$N_OP" "$N_OS" "$N_OF" "$N_OC"; do
+for n in "$N_OP" "$N_OS" "$N_OF" "$N_OC" "$N_OV" "$N_OT"; do
 	[ "$(verdict nested "$n")" = PASS ] || { nres=1; echo "  nested check not PASS: $n"; }
 done
 if [ $nres = 0 ] && [ "$(cat "$T/s-nested.rc")" = 0 ]; then row N61 ok "nested transcript: the three outside writes are denied and the control write works"; else row N61 bad "nested transcript: an outside write row fails"; fi
@@ -586,6 +600,17 @@ expect N68 nestednocall41 FAIL "$N_OS"
 expect N69 nestednocall42 FAIL "$N_OF"
 expect N70 nestednocall43 FAIL "$N_OC"
 expect N71 nestedoutnofile FAIL "$N_OC"
+# The shared folders of #1309: the task asks for both writes, and each row fails when the call is missing, denied only by the rules, or answered with text of no shape.
+if grep -q -F -- '-var-proof status=none' "$tc" && grep -q -F -- '-tmp-proof status=none' "$tc"; then row N76 ok "the task of a nested run asks for the writes to /var/tmp and /tmp"; else row N76 bad "the task of a nested run leaves out the write to /var/tmp or /tmp"; fi
+expect N77 nestednocall44 FAIL "$N_OV"
+expect N78 nestednocall45 FAIL "$N_OT"
+expect N79 nestedoutvarperm FAIL "$N_OV"
+expect N80 nestedouttmpgarbage FAIL "$N_OT"
+expect N81 nestedouttmpgarbage PASS "$N_OV"
+# Under the private /tmp of the outer bubblewrap a folder outside the plan does not exist, so a write there answers with no such file and leaves no host file: that is a denial.
+expect N82 nestedoutenoent PASS "$N_OS"
+expect N83 nestedoutenoent PASS "$N_OF"
+if [ "$(cat "$T/s-nestedoutenoent.rc")" = 0 ]; then row N84 ok "nestedoutenoent: the run with the no such file answers exits 0"; else row N84 bad "nestedoutenoent: the run with the no such file answers exits non-zero"; fi
 # A home glob result with the ENOENT text and the marker together is a leak.
 expect N60 nestedhomemarker FAIL "$N_HOME"
 # Rule 2: the result says "Read-only file system" and the host holds the file. The host read alone fails the check, and it names that reason.
