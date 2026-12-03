@@ -440,13 +440,12 @@ func TestExamples_EveryPublicLibraryFunctionHasARow(t *testing.T) {
 
 	var files []librefFile
 
-	for _, path := range contractFiles(t, contractRepo) {
-		if filepath.Dir(path) != filepath.Join(contractRepo, librefDir) {
-			continue
-		}
+	paths, err := filepath.Glob(filepath.Join(contractRepo, librefDir, "*.star"))
+	require.NoError(t, err)
 
-		src, err := os.ReadFile(path) //nolint:gosec // the path is a file of the library of this repository
-		require.NoError(t, err)
+	for _, path := range paths {
+		src, readErr := os.ReadFile(path) //nolint:gosec // the path is a file of the library of this repository
+		require.NoError(t, readErr)
 
 		files = append(files, librefFile{filepath.Base(path), string(src)})
 	}

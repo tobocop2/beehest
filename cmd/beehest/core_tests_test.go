@@ -34,7 +34,6 @@ func allowedExampleReaders() []string {
 		"cmd/beehest/e2e_swarm_test.go",
 		"cmd/beehest/e2e_test.go",
 		"cmd/beehest/merge_test.go",
-		"cmd/beehest/tree_names_test.go",
 		"internal/cli/check_workflow_dryrun_test.go",
 		"internal/flow/capguards_test.go",
 		"internal/flow/dryrun_test.go",
@@ -49,12 +48,16 @@ func allowedExampleReaders() []string {
 		"internal/flow/example_supervisor_test.go",
 		"internal/flow/example_take_test.go",
 		"internal/flow/example_test.go",
-		"internal/flow/examples_use_test.go",
 		"internal/flow/patched_test.go",
 		"internal/flow/queueloop_test.go",
-		"internal/flow/restart_text_test.go",
 		"internal/flow/round_rig_test.go",
 	}
+}
+
+// allowedExampleConstants names, for a core test file, the one constant that holds a path of the examples folder without reading it.
+// The path only skips the folder in a scan of the whole tree.
+func allowedExampleConstants() map[string]string {
+	return map[string]string{"cmd/beehest/tree_names_test.go": "methodExample"}
 }
 
 // namesExamplesFolder is true when a string literal holds a path element equal to examples.
@@ -72,11 +75,14 @@ func fileReadsExamples(tree fs.FS, p string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	allowed := allowedExampleConstants()[p]
 	reads := false
 	ast.Inspect(file, func(n ast.Node) bool {
-		lit, ok := n.(*ast.BasicLit)
-		if ok && lit.Kind == token.STRING {
-			reads = reads || namesExamplesFolder(strings.Trim(lit.Value, "\"`"))
+		switch x := n.(type) {
+		case *ast.ValueSpec:
+			return !slices.ContainsFunc(x.Names, func(id *ast.Ident) bool { return id.Name == allowed })
+		case *ast.BasicLit:
+			reads = reads || (x.Kind == token.STRING && namesExamplesFolder(strings.Trim(x.Value, "\"`")))
 		}
 		return true
 	})
@@ -194,6 +200,47 @@ func TestExamplesReaders_ReturnsTheErrorOfAMissingRoot(t *testing.T) {
 	t.Parallel()
 	_, err := examplesReaders(fstest.MapFS{"internal/a/ok_test.go": {Data: []byte("package a\n")}})
 	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestExamplesReaders_AllowsTheNamedConstantOfTheNamedFileAndNothingElse(t *testing.T) {
+	t.Parallel()
+	const decl = "package main\nconst methodExample = \"examples/remediation\"\n"
+	tree := fstest.MapFS{
+		"internal/a/ok_test.go":          {Data: []byte("package a\n")},
+		"cmd/beehest/tree_names_test.go": {Data: []byte(decl)},
+		"cmd/beehest/other_test.go":      {Data: []byte(decl)},
+	}
+	got, err := examplesReaders(tree)
+	require.NoError(t, err)
+	require.Equal(t, []string{"cmd/beehest/other_test.go"}, got, "the same constant in another file is a read")
+
+	tree["cmd/beehest/tree_names_test.go"] = &fstest.MapFile{Data: []byte(decl + "const other = \"examples/local\"\n")}
+	got, err = examplesReaders(tree)
+	require.NoError(t, err)
+	require.Equal(t, []string{"cmd/beehest/other_test.go", "cmd/beehest/tree_names_test.go"}, got, "another constant of the named file is a read")
+}
+
+func TestAllowedExampleConstants_EachIsDeclaredWithAnExamplesPathInItsFile(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	require.NoError(t, err)
+	tree := os.DirFS(root)
+	for file, name := range allowedExampleConstants() {
+		src, readErr := fs.ReadFile(tree, file)
+		require.NoError(t, readErr, file)
+		parsed, parseErr := parser.ParseFile(token.NewFileSet(), file, src, parser.SkipObjectResolution)
+		require.NoError(t, parseErr, file)
+		found := false
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if ok && len(spec.Names) == 1 && spec.Names[0].Name == name && len(spec.Values) == 1 {
+				lit, isLit := spec.Values[0].(*ast.BasicLit)
+				found = found || (isLit && namesExamplesFolder(strings.Trim(lit.Value, "\"`")))
+			}
+			return true
+		})
+		require.True(t, found, "%s declares no constant %s with a path of the examples folder: remove the entry from allowedExampleConstants", file, name)
+	}
 }
 
 func TestReaderDrift_NamesAReadOutsideTheListAndAStaleEntry(t *testing.T) {
