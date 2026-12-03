@@ -1,0 +1,49 @@
+name: Flake check
+
+# No branch filter: pull requests into integration branches run this job too.
+on:
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - go.mod
+      - go.sum
+      - .github/workflows/flake-check.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: flake-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    name: nix (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      # Builds beehest from this source. A go.mod or go.sum change without a new vendorHash fails here with a hash mismatch.
+      - name: nix build
+        run: nix build .#default --print-build-logs
+
+      # The flake app runs the binary that the build made. The output must hold the version of the flake.
+      - name: nix run beehest --version
+        run: nix run . -- --version
+
+      - name: Keep the lock file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flake-lock-${{ matrix.os }}
+          path: flake.lock
+          if-no-files-found: ignore

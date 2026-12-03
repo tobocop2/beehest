@@ -1,0 +1,77 @@
+{
+  description = "Run a coding-agent workflow as a durable program: the engine runs the steps, and no agent holds a credential";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "x86_64-darwin"
+        "aarch64-darwin"
+      ];
+      forAllSystems = nixpkgs.lib.genAttrs systems;
+
+      # No file in the repository holds a version. The flake names the build by its own commit.
+      version = "0.0.0-${self.shortRev or self.dirtyShortRev or "dirty"}";
+
+      mkBeehest =
+        pkgs:
+        pkgs.buildGoModule {
+          pname = "beehest";
+          inherit version;
+          src = self;
+
+          # The hash of the vendored modules, the DBOS fork from the go.mod replace directive included.
+          # Run "nix build" after a change to go.mod or go.sum: Nix prints the new hash in its "got:" line.
+          vendorHash = nixpkgs.lib.fakeHash;
+
+          subPackages = [ "cmd/beehest" ];
+          ldflags = [
+            "-s"
+            "-w"
+            "-X main.version=${version}"
+          ];
+
+          # The tests need git, a network and agent CLIs. The CI workflow of the repository runs them.
+          doCheck = false;
+
+          doInstallCheck = true;
+          installCheckPhase = ''
+            runHook preInstallCheck
+            $out/bin/beehest --version | grep -F "${version}"
+            runHook postInstallCheck
+          '';
+
+          meta = {
+            description = "Run a coding-agent workflow as a durable program";
+            homepage = "https://github.com/tobocop2/beehest";
+            license = pkgs.lib.licenses.mit;
+            mainProgram = "beehest";
+            platforms = systems;
+          };
+        };
+    in
+    {
+      packages = forAllSystems (
+        system:
+        let
+          beehest = mkBeehest nixpkgs.legacyPackages.${system};
+        in
+        {
+          inherit beehest;
+          default = beehest;
+        }
+      );
+
+      apps = forAllSystems (system: {
+        default = {
+          type = "app";
+          program = "${self.packages.${system}.default}/bin/beehest";
+          meta.description = "Run beehest";
+        };
+      });
+    };
+}

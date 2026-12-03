@@ -110,6 +110,7 @@ You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/opena
 
 ```bash
 brew install --cask tobocop2/tap/beehest
+# or, with Nix on Linux and macOS: nix profile install github:tobocop2/beehest
 
 cd ~/work/myrepo                  # the top folder of your git repository
 beehest init                      # writes the project file, workflow.star and prompts/
