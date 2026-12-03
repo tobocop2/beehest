@@ -121,6 +121,23 @@ func TestRun_AJoinThatFailsReportsTheErrorAndClosesTheClient(t *testing.T) {
 	assert.Zero(t, rig.engines, "a join that fails for another cause starts no engine")
 }
 
+func TestRun_ARefusalOfTheEngineGivesExitCodeAndNoJoinLine(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.running = true
+	rig.steering.joinRefusal = errFake
+
+	code, stdout, stderr := rig.execute(t.Context(), "run", "12")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, errFake.Error())
+	assert.NotContains(t, stderr, "joins the engine", "a refused start joined nothing")
+	assert.Empty(t, stdout)
+	assert.True(t, rig.steering.closeOK)
+	assert.Zero(t, rig.engines, "a refusal starts no engine")
+}
+
 func TestRun_AJoinWhoseEngineStoppedTakesOverTheItemOnItsOwnEngine(t *testing.T) {
 	t.Parallel()
 

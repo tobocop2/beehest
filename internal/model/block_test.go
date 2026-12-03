@@ -1,9 +1,11 @@
 package model_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -55,6 +57,23 @@ func TestBlock_StringListsTheKeysInOrderAndLeavesOutThePosition(t *testing.T) {
 
 	assert.Equal(t, `{port=22 user="ci"}`, one.String())
 	assert.Equal(t, one.String(), other.String())
+}
+
+func TestBlock_JSONHoldsTheEntriesAndNotThePosition(t *testing.T) {
+	t.Parallel()
+
+	one, err := json.Marshal(map[string]*model.Block{"b": model.NewBlock("a.star:1:1", []model.BlockEntry{model.TextEntry("user", "ci")})})
+	require.NoError(t, err)
+
+	other, err := json.Marshal(map[string]*model.Block{"b": model.NewBlock("z.star:7:7", []model.BlockEntry{model.TextEntry("user", "ci")})})
+	require.NoError(t, err)
+
+	changed, err := json.Marshal(map[string]*model.Block{"b": model.NewBlock("a.star:1:1", []model.BlockEntry{model.TextEntry("user", "root")})})
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `{"b":"{user=\"ci\"}"}`, string(one))
+	assert.Equal(t, string(one), string(other), "the position is not part of the encoding")
+	assert.NotEqual(t, string(one), string(changed), "a changed entry changes the encoding")
 }
 
 func TestBlock_ATrueOrFalseKeyReadsAsABoolAndAsNeitherTextNorWhole(t *testing.T) {

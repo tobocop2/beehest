@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -19,6 +21,9 @@ const (
 
 // errOtherBuild is returned when the engine that runs is not this build. It dequeues only runs of its own version, so a run for another build would wait for ever.
 var errOtherBuild = errors.New("the engine that runs is another build")
+
+// errOtherConfig is returned when the engine that runs loaded another config than the client.
+var errOtherConfig = errors.New("the engine that runs holds another config")
 
 // ErrEngineGone is returned when the engine that held the state folder stops while a joined run waits. The run stays open, and the next engine of the same build recovers it: beehest run takes over at once.
 var ErrEngineGone = errors.New("the engine stopped before the run ended")
@@ -135,24 +140,18 @@ func (c *Client) EngineRuns() (bool, error) {
 // The lock decides whether an engine runs. The description of an engine that stopped is never returned.
 func (c *Client) Engine() (EngineInfo, bool, error) {
 	running, live, err := engineState(c.dir)
+	info := live.EngineInfo
+	info.OtherConfig = configDiffers(c.configDigest, info.Config)
 
-	return live.EngineInfo, running, err
+	return info, running, err
 }
 
 // JoinRun gives the item to the engine that holds the state folder and waits for its result.
 // The run enters the items queue with the id of its attempt, so two joins of one item make one run. The engine dequeues it, and agents.max_concurrent applies.
 // The run picks its login at its first agent step, as a run that beehest run starts does. When no engine holds the state folder for a while, the call returns ErrEngineGone and the run stays open.
 func (c *Client) JoinRun(ctx context.Context, item, project, file string, options ...RunOption) (ItemResult, error) {
-	in, err := pinnedInput(c.checker, item, project, file, options...)
+	in, err := c.joinInput(item, project, file, options)
 	if err != nil {
-		return ItemResult{}, err
-	}
-
-	if err := in.check(); err != nil {
-		return ItemResult{}, err
-	}
-
-	if err := c.sameBuildAsEngine(); err != nil {
 		return ItemResult{}, err
 	}
 
@@ -161,7 +160,25 @@ func (c *Client) JoinRun(ctx context.Context, item, project, file string, option
 		return ItemResult{}, err
 	}
 
+	if in.OnJoined != nil {
+		in.OnJoined()
+	}
+
 	return c.await(ctx, handle, item)
+}
+
+// joinInput pins the workflow file and refuses an input, or an engine of another build, that the start cannot use.
+func (c *Client) joinInput(item, project, file string, options []RunOption) (ItemInput, error) {
+	in, err := pinnedInput(c.checker, item, project, file, options...)
+	if err != nil {
+		return ItemInput{}, err
+	}
+
+	if err := in.check(); err != nil {
+		return ItemInput{}, err
+	}
+
+	return in, c.sameBuildAsEngine()
 }
 
 // planAndHandle plans the attempt for the item and returns the run to wait for.
@@ -237,12 +254,45 @@ func (c *Client) liveVersion() (string, error) {
 	return latest.Name, nil
 }
 
-// handleOf retrieves the run to join, or enqueues the next attempt for the version of this build.
+// sameConfigAsEngine refuses a start when the engine that runs loaded another config than this client. The engine reads the config once, so a run that it starts would use the old values.
+// A start with the policy replace holds probe.lock already, so it reads the engine under that lock.
+func (c *Client) sameConfigAsEngine(in ItemInput) error {
+	if c.configDigest == "" {
+		return nil
+	}
+
+	state := engineState
+	if in.OnOpen == workflow.OnOpenReplace {
+		state = engineStateHeld
+	}
+
+	_, live, err := state(c.dir)
+	if err != nil {
+		return err
+	}
+
+	if configDiffers(c.configDigest, live.Config) {
+		return fmt.Errorf("%w: the config folder or the BEEHEST_AGENTS_* environment differs from what the engine loaded at its start. Restart beehest serve, or wait for the engine of beehest run to end, then start the item again", errOtherConfig)
+	}
+
+	return nil
+}
+
+// handleOf retrieves the run to join, or starts the next attempt. A new attempt needs an engine that loaded the config of this client: an open run keeps the config that it started with and joins.
 func (c *Client) handleOf(plan attemptPlan, in ItemInput) (dbos.WorkflowHandle[ItemResult], error) {
 	if plan.Join != "" {
 		return retrieve[ItemResult](c.store(), plan.Join)
 	}
 
+	if err := c.sameConfigAsEngine(in); err != nil {
+		return nil, err
+	}
+
+	return c.startAttempt(plan, in)
+}
+
+// startAttempt enqueues the next attempt for the version of this build, or hands it to the debounce.
+func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHandle[ItemResult], error) {
 	if in.Debounce > 0 {
 		return c.debounce(in, plan.Attempt)
 	}

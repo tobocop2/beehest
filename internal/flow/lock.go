@@ -38,6 +38,15 @@ type EngineInfo struct {
 	PID  int    `json:"pid"`
 	// Since is the time, in UTC, when the engine took the state folder.
 	Since time.Time `json:"since"`
+	// Config is the digest of the config that the engine loaded at its start. It is empty for an engine that was given none.
+	Config string `json:"config,omitempty"`
+	// OtherConfig is true when Client.Engine finds that the config of the client differs from Config. The engine never writes it.
+	OtherConfig bool `json:"other_config,omitempty"`
+}
+
+// configDiffers reports whether two config digests name different configs. A digest that is empty is unknown and differs from none.
+func configDiffers(mine, engine string) bool {
+	return mine != "" && engine != "" && mine != engine
 }
 
 // liveEngine is what a check learns about the engine that holds the state folder.
@@ -66,6 +75,11 @@ func engineState(dir string) (running bool, live liveEngine, err error) {
 
 	defer func() { err = errors.Join(err, probe.Unlock()) }()
 
+	return engineStateHeld(dir)
+}
+
+// engineStateHeld is engineState for a caller that holds probe.lock already, as a start with the policy replace does. A second take of the lock in the same process waits for ever.
+func engineStateHeld(dir string) (running bool, live liveEngine, err error) {
 	engine, err := holdEngine(dir)
 	if errors.Is(err, ErrStateBusy) {
 		live, err = readLiveEngine(dir)
@@ -100,8 +114,11 @@ func engineRuns(dir string) (bool, error) {
 }
 
 // writeEngineInfo writes the description of the engine that holds the lock. A client never reads a part of the file.
-func writeEngineInfo(dir, mode string, pid int, since time.Time) error {
-	text, err := json.Marshal(EngineInfo{Mode: mode, PID: pid, Since: since.UTC()})
+func writeEngineInfo(dir string, info EngineInfo) error {
+	info.Since = info.Since.UTC()
+	info.OtherConfig = false
+
+	text, err := json.Marshal(info)
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", engineInfoName, err)
 	}

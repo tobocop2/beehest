@@ -94,6 +94,8 @@ type Options struct {
 	// Progress receives one line when a run starts and one when each top-level step of a run starts and ends.
 	// A client writes there the runs that a cancel of a canceled run stopped. A nil Progress prints nothing.
 	Progress io.Writer
+	// ConfigDigest is the digest of the config that the options were built from. The engine writes it into engine.info, and a client that holds another digest refuses to start a run on this engine. Empty means the digest is unknown.
+	ConfigDigest string
 	// Mode is ModeRun or ModeServe: what beehest status says about the engine that holds the state folder. The empty value means ModeRun.
 	Mode string
 	// Modules are the step modules that the engine runs. The engine builds its builtins, its step kinds and its tables of signatures and results from them.
@@ -324,7 +326,7 @@ func openFolder(opts Options) (store, *flock.Flock, error) {
 		return store{}, nil, err
 	}
 
-	held, err := claimFolder(state.dir, applicationVersion(opts.Version), cmp.Or(opts.Mode, ModeRun))
+	held, err := claimFolder(state.dir, applicationVersion(opts.Version), EngineInfo{Mode: cmp.Or(opts.Mode, ModeRun), PID: os.Getpid(), Since: time.Now(), Config: opts.ConfigDigest})
 	if err != nil {
 		return store{}, nil, errors.Join(err, state.log.Close())
 	}
@@ -333,7 +335,7 @@ func openFolder(opts Options) (store, *flock.Flock, error) {
 }
 
 // claimFolder takes the engine lock of the state folder and writes the version and the description of this engine, all under probe.lock, so no check reads the files of an engine that stopped. It leaves the engine lock free when it fails.
-func claimFolder(dir, version, mode string) (*flock.Flock, error) {
+func claimFolder(dir, version string, info EngineInfo) (*flock.Flock, error) {
 	probe, err := holdProbe(dir)
 	if err != nil {
 		return nil, err
@@ -344,7 +346,7 @@ func claimFolder(dir, version, mode string) (*flock.Flock, error) {
 		return nil, errors.Join(err, probe.Unlock())
 	}
 
-	err = errors.Join(announceEngine(dir, version), writeEngineInfo(dir, mode, os.Getpid(), time.Now()))
+	err = errors.Join(announceEngine(dir, version), writeEngineInfo(dir, info))
 	if err != nil {
 		err = errors.Join(err, held.Unlock())
 	}

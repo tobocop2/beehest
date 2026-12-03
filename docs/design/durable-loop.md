@@ -1069,8 +1069,9 @@ The client commands that join a run, show the schedules, or cancel a run take th
 
 #### The file `engine.info`
 
-- The engine writes `engine.info` the same way, under the same `probe.lock` rule. It holds the mode (`run` or `serve`), the pid and the start time in UTC.
-- `beehest status` reads `engine.info` only while `engine.lock` is held. It prints `engine: serve, pid N, since T`, `engine: run, pid N` or `no engine runs`.
+- The engine writes `engine.info` the same way, under the same `probe.lock` rule. It holds the mode (`run` or `serve`), the pid and the start time in UTC. It also holds `config`, the digest of the config that the engine loaded: a sha256 of the loaded config with the `BEEHEST_AGENTS_*` overlay, without the config folder path and the project file paths. A comment-only edit and a move of the folder keep the digest.
+- A client that starts a new run compares its own digest with `config`. If the two differ, the client refuses the start before it changes any run, and the message names the config folder and the `BEEHEST_AGENTS_*` environment as the causes and tells the operator to restart `beehest serve`. A start with `--on-open replace` is refused before the cancel of the open run. An empty digest on either side means unknown and gives no refusal. An open run keeps its config and still joins.
+- `beehest status` reads `engine.info` only while `engine.lock` is held. It prints `engine: serve, pid N, since T`, `engine: run, pid N` or `no engine runs`. While the digests differ, it adds one `config:` line that names both causes and says to restart `beehest serve`.
 - The lock decides whether an engine runs. The file only describes the engine.
 - A client that finds `engine.lock` free removes the version and the info that a crashed engine left.
 
