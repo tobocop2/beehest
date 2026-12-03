@@ -174,10 +174,20 @@ func TestRunner_ARunWithNoEnforcerForAnAdapterThatNeedsOneDoesNotStart(t *testin
 	assert.NoFileExists(t, filepath.Join(f.records, "args"))
 }
 
+// selfContained is an adapter whose CLI has a sandbox of its own that needs no outer layer.
+type selfContained struct{ agent.Adapter }
+
+func (a selfContained) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.Outer = false
+
+	return profile
+}
+
 func TestRunner_AnAdapterWithASandboxOfItsOwnIsNotRunUnderTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := boxed(t)
 	enforcer := &startingEnforcer{}
-	f.spec.Enforcer = enforcer
+	f.spec.Adapter, f.spec.Enforcer = selfContained{f.spec.Adapter}, enforcer
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
@@ -216,4 +226,71 @@ func TestRunner_ProcessesThatOutliveAConfinedCliAreKilled(t *testing.T) { //noli
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assertGone(t, f.records)
+}
+
+// outerBoxed is a sandboxed fixture of the Claude adapter, whose sandbox needs the outer layer, with an enforcer for that layer and a shared git directory.
+func outerBoxed(t *testing.T) (*fixture, *startingEnforcer) {
+	t.Helper()
+
+	f := boxed(t)
+	f.spec.Sandbox.GitDirs = []string{t.TempDir()}
+	enforcer := &startingEnforcer{}
+	f.spec.Enforcer = enforcer
+
+	return f, enforcer
+}
+
+func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderTheEnforcerWithTheWritePathsOfThePlan(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	out := filepath.Join(t.TempDir(), "outputs", "1.step", "output.json")
+	f.spec.Write = []string{out}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, filepath.Join(f.records, "claude"), enforcer.cmd.Argv[0], "the enforcer got the CLI program")
+	assert.Contains(t, record(t, f.records, "args"), "--settings", "the sandbox of the CLI still runs inside the outer layer")
+	assert.Equal(t, f.config, enforcer.login, "the CLI keeps the config folder of the runner")
+	assert.Equal(t, "do the step", record(t, f.records, "stdin"), "the prompt reached the CLI on its standard input")
+
+	assert.Contains(t, enforcer.plan.Write, f.work, "a step that may edit writes the work folder")
+	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0], "a commit writes the shared git directory")
+	assert.Contains(t, enforcer.plan.Write, filepath.Dir(out), "the folder of the output file is writable")
+	assert.Contains(t, enforcer.plan.Write, f.config, "the CLI writes its session to the config folder of the runner")
+	assert.Contains(t, enforcer.plan.Read, f.records, "the folder of the CLI is readable")
+	assert.False(t, enforcer.plan.Network, "the CLI reaches its own servers: the outer layer starts no proxy")
+	assert.Empty(t, enforcer.plan.Domains)
+	assert.Zero(t, enforcer.port)
+}
+
+func TestRunner_AReviewRunUnderTheOuterLayerGetsNoWriteRuleForTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.NoEdits = true
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, enforcer.plan.Read, f.work, "a review reads the work folder")
+	assert.NotContains(t, enforcer.plan.Write, f.work, "a review cannot write it")
+	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0])
+}
+
+func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderItsOwnSandboxAloneWhenTheSpecNamesNoEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := boxed(t)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, record(t, f.records, "args"), "--settings", "the CLI ran with its own sandbox")
+}
+
+func TestRunner_AnOuterLayerThatCannotStartEndsTheRunNotStartedAndRunsNoCode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	enforcer.startErr = errors.New("bwrap is not installed")
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "bwrap is not installed")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI never ran outside the outer layer")
 }

@@ -380,6 +380,8 @@ func TestProfile_ClaudeHasTheSandboxCapabilityAndAMinimumVersion(t *testing.T) {
 
 	assert.True(t, profile.Sandbox)
 	assert.Equal(t, "2.1.285", profile.MinVersion, "the oldest version that knows every key of the sandbox settings")
+	assert.True(t, profile.Outer, "with the scrub variable set, the sandbox of the CLI binds folders outside the plan writable, so the run needs the outer layer")
+	assert.False(t, profile.Confine, "the sandbox of the CLI still runs inside the outer layer")
 }
 
 func countOf(list []string, item string) int {
