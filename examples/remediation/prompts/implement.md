@@ -38,6 +38,7 @@ library for one that already does the job. Name what you found, or write that yo
 **Build-versus-buy rows.** The plan at the end of this prompt holds one row for each component it adds. Do not hand-roll a component
 that its row marks `replace` or `delete`: use the existing feature, or leave the component out. If a component you add has no row, write the row first (component, existing feature, citation, verdict) and put
 it in your report. A `keep` row says what the feature cannot do.
+**"End to end" has one meaning.** Write "end to end" only for a run with the real server, a real model and a real tool call. Name a real host against a fake server by what it is.
 **The engine has claimed this item.** Claim nothing.
 **Name the tempting wrong fix and why it is wrong.** Prefer enabling an existing judgement over writing a rival one.
 **Read the files that the item names before you start, and no others.**
