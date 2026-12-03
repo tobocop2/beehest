@@ -104,7 +104,7 @@ func TestSessionTap_RemovesAJSONEscapedSecretFromEachFieldThatTheEndOfARunKeeps(
 func TestAgents_TheTapOfARunRemovesTheSecretsOfTheEngineFromWhatItKeeps(t *testing.T) {
 	t.Parallel()
 
-	tap := agents{}.tapOf(claude.New(nil), flow.AgentRequest{Redact: agent.Redactor(`pa"ss<w>ord&ABCDEFGH`)}, false)
+	tap := agents{}.tapOf(claude.New(nil), flow.AgentRequest{Redact: agent.Redactor(`pa"ss<w>ord&ABCDEFGH`)}, "", "")
 
 	_, err := tap.Write([]byte(`{"type":"result","session_id":"s1","result":"the key is pa\"ss<w>ord&ABCDEFGH"}` + "\n"))
 	require.NoError(t, err)

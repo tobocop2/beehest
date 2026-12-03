@@ -41,7 +41,7 @@ type item struct {
 }
 
 // usage is the token count of turn.completed. Codex reports the total of the thread, so it includes the runs of the thread before this one, and its input count holds the cached tokens.
-// The stream holds no count for one run, so the caller takes the thread total that the previous run of the session ended with away from it (Seen.Thread).
+// The stream holds no count for one run, so the caller takes the thread total that the rollout file held when the run started away from it (Seen.Thread).
 type usage struct {
 	Input     int64 `json:"input_tokens"`
 	Cached    int64 `json:"cached_input_tokens"`

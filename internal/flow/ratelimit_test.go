@@ -887,34 +887,6 @@ func TestRateLimit_TheRerunResumesTheSessionOfTheLimitedRun(t *testing.T) {
 	assert.Equal(t, "Work on the item.\n", requests[1].Prompt, "the note goes with the limited run, not into the prompt")
 }
 
-func TestRateLimit_TheRerunGetsTheThreadTotalThatTheLimitedRunEndedWith(t *testing.T) {
-	t.Parallel()
-
-	h := limitedHarness(t, limitReset.Add(-30*time.Millisecond))
-
-	stopped := limited(limitReset, 0)
-	stopped.Thread = agent.Tokens{Input: 130, Output: 25}
-	inTurn(h, stopped, exited)
-
-	_, err := h.engine(t).Run(testItem, testProject)
-	require.NoError(t, err)
-
-	requests := h.agents.seen()
-	require.Len(t, requests, 2)
-	require.NotNil(t, requests[1].Lost)
-	assert.Equal(t, agent.Tokens{Input: 130, Output: 25}, requests[1].Lost.Thread, "the rerun counts its tokens from the total of the session that the limited run recorded")
-}
-
-func TestPhaseOutput_RecordsTheThreadTotalOnlyForARunThatHasOne(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, agent.Tokens{Input: 7}, phaseOutput(agent.Result{Thread: agent.Tokens{Input: 7}}).Thread)
-
-	out, err := json.Marshal(PhaseOutput{Outcome: agent.OutcomeExited})
-	require.NoError(t, err)
-	assert.NotContains(t, string(out), `"thread"`, "a run with no thread total keeps the form of its phase output")
-}
-
 func TestRateLimit_ARerunAfterALimitedRunWithNoSessionGetsTheNoteAndTheDiffSummaryInThePrompt(t *testing.T) {
 	t.Parallel()
 

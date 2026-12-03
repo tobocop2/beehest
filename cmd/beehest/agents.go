@@ -288,7 +288,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 	}
 
 	request, resumed := replayOf(request, ready.folder, dir, adapter)
-	tap := a.tapOf(adapter, request, resumed)
+	tap := a.tapOf(adapter, request, ready.folder, dir)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, guard, ready.box, ready.skills)
 	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, a.fillOf(request.Project, dir, ready.box), ready.enforcer
@@ -354,12 +354,17 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 }
 
 // tapOf returns the log of a run. It gives each new session id to the request, and each message text and tool call.
-func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, resumed bool) *sessionTap {
+// A run that resumes a session of a CLI that reports the total of the whole session counts from the total that the transcript file of the session holds now.
+func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, dir string) *sessionTap {
 	tap := newSessionTap(adapter, a.prices, request.Named)
 	tap.said, tap.redact = request.Said, request.Redact
 
-	if resumed {
-		tap.baseline, tap.thread = request.Lost.Thread, request.Lost.Thread
+	if adapter == nil || request.Resume == "" {
+		return tap
+	}
+
+	if total := adapter.Profile().SessionTotal; total != nil {
+		tap.baseline = total(adapter.TranscriptPath(folder, dir, request.Resume))
 	}
 
 	return tap
@@ -388,7 +393,7 @@ func replayOf(request flow.AgentRequest, folder, dir string, adapter agent.Adapt
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
 func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec, modelName string) agent.Result {
 	result := a.run(ctx, spec)
-	result.Spend, result.Thread = tap.spent(modelName, result.Streamed), tap.threadTokens()
+	result.Spend = tap.spent(modelName, result.Streamed)
 
 	return result
 }
@@ -746,11 +751,9 @@ type sessionTap struct {
 	usage agent.Tokens
 	// counted is true when a line carried a token count, even 0.
 	counted bool
-	// baseline is the session token total that the earlier run of a resumed session ended with.
+	// baseline is the session token total that the earlier runs of a resumed session ended with.
 	baseline agent.Tokens
-	// thread is the last session token total that a line reported, or the baseline when none did.
-	thread agent.Tokens
-	prices agent.Prices
+	prices   agent.Prices
 	// named receives each new session id at the line that holds it, or is nil.
 	named func(session string)
 	// said receives each message text and tool call at the line that holds it, or is nil.
@@ -884,7 +887,7 @@ func (t *sessionTap) addCost(seen agent.Seen) {
 
 	switch {
 	case seen.Thread:
-		t.thread, t.usage = seen.Usage, seen.Usage.Less(t.baseline)
+		t.usage = seen.Usage.Less(t.baseline)
 	case seen.Total:
 		t.usage = seen.Usage
 	default:
@@ -892,14 +895,6 @@ func (t *sessionTap) addCost(seen agent.Seen) {
 	}
 
 	t.counted = t.counted || seen.Counted
-}
-
-// threadTokens returns the token total of the session at the end of the run.
-func (t *sessionTap) threadTokens() agent.Tokens {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	return t.thread
 }
 
 // shellCalls returns the command of each shell call that ran. A call that the CLI refused before it ran is left out.
