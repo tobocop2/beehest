@@ -18,6 +18,16 @@ Two more tests read this page. One checks that the Use column of each row gives 
 
 A call uses a keyword when it names the keyword, when it passes the value at the position of the keyword, or when it splats a dict that the same file builds with that key.
 
+## The editor stubs
+
+`beehest workflow stubs --out <folder>` writes Python stubs of the builtins, so a Starlark language server can complete names and keywords and show docs. The server is an external program, such as `starlark-lsp start --builtin-paths <folder>`. beehest does not embed it, because the server needs cgo and the release builds with `CGO_ENABLED=0`.
+
+The command reads the same list of step modules as `beehest check workflow`. It writes `beehest.py` and `json/__init__.py`. `beehest.py` has one `def` for each builtin and one parameter for each keyword, in the form `def name(keyword: type = None) -> dict:`. The keywords keep the order of the call. A required keyword that follows an optional one is keyword-only, behind a bare `*`. A docstring lists each keyword with its doc under `Args:`. A keyword with a default shows that default, and any other optional keyword shows `None`. `json/__init__.py` holds the functions of the `json` module of Starlark.
+
+The text comes from the registry: the field `Doc` of a builtin and the fields `Doc` and `Default` of a keyword. A builtin or keyword with no `Doc` gets no docstring line. The module `flow` documents the builtins that need no repository and no tracker so far: `agent`, `command`, `write`, `wait`, `sleep`, `now`, `env`, `facts`, `struct`, `sandbox`, `patched`, `earlier_calls`, `earlier_reads`, `host_up`, `host_teardown`, `paths_outside`, `closing_references` and `keep_issues`. A test fails for an empty `Doc` in these builtins, and a test fails when a `Default` differs from the value that the call takes when it leaves the keyword out. The other builtins get their docs in a later change.
+
+A golden copy of the stubs is in `internal/stubgen/testdata`. A test in `internal/cli` runs the command and fails when the output differs from the copy. To update the copy, run `beehest workflow stubs --out internal/stubgen/testdata`. A new builtin or keyword changes the stubs, so it changes the golden copy in the same change.
+
 ## The fields of `facts()`
 
 `facts()` returns the ten fields below. Every other setting of a project lives under `vars`.
