@@ -34,7 +34,7 @@ func TestStatus_ADifferentConfigGetsALine(t *testing.T) {
 	_, stdout, _ := rig.execute(t.Context(), "status")
 
 	assert.Contains(t, stdout, "engine: serve, pid 4242")
-	assert.Contains(t, stdout, "config: the config folder or the BEEHEST_AGENTS_* environment differs from what the engine loaded. Restart beehest serve to use them.\n")
+	assert.Contains(t, stdout, "config: the config folder or the BEEHEST_ environment differs from what the engine loaded. Restart beehest serve to use them.\n")
 
 	rig.steering.engine.OtherConfig = false
 

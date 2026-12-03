@@ -901,7 +901,7 @@ func printEngine(stdout io.Writer, engine *flow.EngineInfo) {
 	}
 
 	if engine != nil && engine.OtherConfig {
-		_, _ = fmt.Fprintln(stdout, "config: the config folder or the BEEHEST_AGENTS_* environment differs from what the engine loaded. Restart beehest serve to use them.")
+		_, _ = fmt.Fprintln(stdout, "config: the config folder or the BEEHEST_ environment differs from what the engine loaded. Restart beehest serve to use them.")
 	}
 }
 

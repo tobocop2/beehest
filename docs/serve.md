@@ -18,7 +18,7 @@ If another engine holds the state folder, `beehest serve` exits with code 1 and 
 
 A build that differs from the build of the engine cannot join it. After an upgrade, restart `beehest serve`.
 
-`beehest serve` reads the config folder and the `BEEHEST_AGENTS_*` environment once, at its start. If you change a value in the folder, or run a command with another `BEEHEST_AGENTS_*` value, `beehest run` and `beehest round continue` refuse to start a new run, and the message names both causes and says to restart `beehest serve`. A refused start changes nothing: with `--on-open replace`, the open run of the item stays open. A change that only edits a comment does not count. An open run keeps the config that it started with and still joins. `beehest status` shows a `config:` line while the config of the command differs from the config of the engine.
+`beehest serve` reads the config folder and the `BEEHEST_` environment variables that set config values (for example `BEEHEST_AGENTS_*`, `BEEHEST_REVIEW_POLL_MINUTES` and `BEEHEST_POOL_<window>_MAX`) once, at its start. If you change a value in the folder, or run a command with another value in one of these variables, `beehest run` and `beehest round continue` refuse to start a new run, and the message names both causes and says to restart `beehest serve`. A refused start changes nothing: with `--on-open replace`, the open run of the item stays open. A change that only edits a comment does not count. An open run keeps the config that it started with and still joins. `beehest status` shows a `config:` line while the config of the command differs from the config of the engine.
 
 ## Check the engine
 
