@@ -295,7 +295,6 @@ func TestExamples_EveryBuiltinAndKeywordHasAUse(t *testing.T) {
 	}
 }
 
-
 func TestContractSplats_AnAssignmentInAnotherFileAddsNoKey(t *testing.T) {
 	t.Parallel()
 
