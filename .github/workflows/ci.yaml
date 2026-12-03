@@ -105,6 +105,11 @@ jobs:
           echo "$RUNNER_TEMP/contract-tools" >> "$GITHUB_PATH"
           echo "BEEHEST_BD_132=$RUNNER_TEMP/contract-tools/bd" >> "$GITHUB_ENV"
 
+      # The tests of the liter-llm package link its native library. The download is checked against its sha256.
+      - name: Native library of liter-llm
+        if: startsWith(matrix.slice, '1/')
+        run: make liter-llm-native
+
       - name: Race tests
         run: make test GO_TEST_SLICE=${{ matrix.slice }}
         env:
