@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // dependencyFolder is the name of a folder of installed packages.
@@ -57,7 +59,7 @@ func hooksOf(path string, entry fs.DirEntry) ([]string, bool) {
 	case dependencyFolder:
 		return packageHooks(path, true), entry.IsDir()
 	case ".husky", ".githooks":
-		return []string{path}, true
+		return denyable(path), true
 	case ".claude":
 		return append(settingsIn(path), existing(filepath.Join(path, "hooks"))...), false
 	}
@@ -141,7 +143,7 @@ func settingsIn(folder string) []string {
 
 	for _, entry := range entries {
 		if match, _ := filepath.Match("settings*.json", entry.Name()); match { //nolint:errcheck // the pattern is fixed and valid
-			out = append(out, filepath.Join(folder, entry.Name()))
+			out = append(out, denyable(filepath.Join(folder, entry.Name()))...)
 		}
 	}
 
@@ -151,6 +153,16 @@ func settingsIn(folder string) []string {
 // existing returns the path as a list of one when it exists, or none.
 func existing(path string) []string {
 	if _, err := os.Lstat(path); err != nil {
+		return nil
+	}
+
+	return denyable(path)
+}
+
+// denyable returns the path as a list of one, or none when the path is a link that loops: bubblewrap cannot bind such a path, and it fails every shell call of the
+// step. A link with no target, or one that leads through a file or a folder that cannot be read, stays on the list, because the sandbox starts and denies a write there.
+func denyable(path string) []string {
+	if _, err := os.Stat(path); errors.Is(err, syscall.ELOOP) {
 		return nil
 	}
 
