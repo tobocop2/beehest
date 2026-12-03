@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -887,4 +888,146 @@ func TestAwaitClaim_ARunThatEndedWithNoTrustStopsTheWaitWhenTheGraceTimeIsOver(t
 
 	require.ErrorIs(t, err, errClaimLost)
 	require.ErrorContains(t, err, "holds no claim on the item")
+}
+
+// shortSleep is how long the machine sleeps in the stamp tests: below the trust limit, so no sleep reaches the limit by itself.
+const shortSleep = 4 * time.Minute
+
+// onLeaseClock is an engine over a test clock whose monotonic reading stays and whose wall reading jumps by each sleep. Its timers never fire.
+func onLeaseClock(t *testing.T) (*harness, *Engine, *leaseClock) {
+	t.Helper()
+
+	harness := newHarness(t)
+	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
+
+	timers := &timerSet{}
+
+	return harness, launchedWith(t, harness, func(deps *Deps) {
+		clk.install(&deps.Clock)
+		deps.Clock.After = timers.after
+	}), clk
+}
+
+// heldAttempt is an attempt of the run testRun that holds a claim for the item and has no first trust yet.
+func heldAttempt(engine *Engine) *attempt {
+	a := &attempt{id: testRun, in: ItemInput{Item: testItem, Project: testProject}, cancel: func() {}}
+	engine.holds.add(a, claimHold{project: testProject, owner: testOwner})
+
+	return a
+}
+
+func TestTrust_ATickRenewalAfterAShortSleepStampsTheWallReading(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(shortSleep)
+	run.engine.beatClaims()
+	assert.Len(t, run.harness.beats.seen(), 1, "a sleep below the limit renews at the tick, as before")
+
+	run.clock.advance(trustLimit - time.Second)
+
+	_, err := run.engine.claimed(testRun, testItem)
+	require.NoError(t, err)
+	assert.Len(t, run.harness.beats.seen(), 1, "the tick stamped the wall reading of the renewal, so the sleep before it does not age the claim again")
+
+	run.finish()
+	require.NoError(t, receive(t, run.done).err)
+}
+
+func TestTrust_ARunThatReachedItsReleaseStampsTheWallReadingOfItsReplay(t *testing.T) {
+	t.Parallel()
+
+	harness, engine, clk := onLeaseClock(t)
+
+	_, err := engine.Run(testItem, testProject)
+	require.NoError(t, err)
+
+	renewals := len(harness.beats.seen())
+	a := heldAttempt(engine)
+
+	clk.sleep(shortSleep)
+	require.NoError(t, engine.trustClaim(t.Context(), a, claimTake{owner: testOwner + testItem}))
+	assert.Len(t, harness.beats.seen(), renewals, "a run that reached its release renews nothing")
+
+	clk.advance(trustLimit - time.Second)
+
+	_, _, reason, _ := engine.holds.distrust(testRun, engine.deps.Clock)
+	assert.Empty(t, reason, "the claim is trusted for the replay from the moment it was stamped, whatever the machine slept before")
+}
+
+func TestTrust_ATakeThatBeganBeforeASleepKeepsItsOwnWallReading(t *testing.T) {
+	t.Parallel()
+
+	_, engine, clk := onLeaseClock(t)
+	a := heldAttempt(engine)
+	took := clk.Now()
+
+	clk.sleep(wakeSleep)
+	require.NoError(t, engine.firstTrust(t.Context(), a, claimTake{owner: testOwner, took: took}))
+
+	_, _, woke := engine.holds.woken(testRun, engine.deps.Clock)
+	assert.True(t, woke, "the lease began at the take, before the sleep, so the claim is unverified after it")
+}
+
+func TestTrust_AFirstRenewalAfterAShortSleepStampsTheWallReading(t *testing.T) {
+	t.Parallel()
+
+	harness, engine, clk := onLeaseClock(t)
+	a := heldAttempt(engine)
+
+	clk.sleep(shortSleep)
+	require.NoError(t, engine.firstRenewal(t.Context(), a, testOwner))
+	assert.Len(t, harness.beats.seen(), 1)
+
+	clk.advance(trustLimit - time.Second)
+
+	_, _, reason, _ := engine.holds.distrust(testRun, engine.deps.Clock)
+	assert.Empty(t, reason, "the renewal stamped its own wall reading, so the sleep before it does not age the claim again")
+}
+
+// blockingBeats answers a renewal, once on is set, by waiting for its context to end. It reports how much time that context had when the call began.
+type blockingBeats struct {
+	beats
+	on   atomic.Bool
+	left chan time.Duration
+}
+
+func (b *blockingBeats) Beat(ctx context.Context, project, owner string) (string, error) {
+	if !b.on.Load() {
+		return b.beats.Beat(ctx, project, owner)
+	}
+
+	deadline, _ := ctx.Deadline()
+	b.left <- time.Until(deadline)
+
+	<-ctx.Done()
+
+	return "", ctx.Err()
+}
+
+func TestTrust_AVerificationRenewalThatHangsEndsAtTheNormalLimitAndGivesUpTheClaim(t *testing.T) {
+	t.Parallel()
+
+	const limit = 200 * time.Millisecond
+
+	hanging := &blockingBeats{left: make(chan time.Duration, 1)}
+	run := runTimed(t, func(deps *Deps) {
+		hanging.beats, deps.Beats = deps.Beats, hanging
+		deps.Clock.Beat = limit
+	})
+
+	hanging.on.Store(true)
+	run.clock.sleep(wakeSleep)
+	run.engine.beatClaims()
+
+	left := receive[time.Duration](t, hanging.left)
+	assert.Positive(t, left, "the renewal runs under the normal limit of a renewal, not under no time")
+	assert.LessOrEqual(t, left, limit)
+
+	requireDies(t, run.agent)
+
+	outcome := receive(t, run.done)
+	require.ErrorIs(t, outcome.err, errClaimLost)
+	require.ErrorContains(t, outcome.err, "after a wake, the claim renewal failed")
 }

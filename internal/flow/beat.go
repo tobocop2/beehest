@@ -274,9 +274,10 @@ func (row claimHold) age(clk clock) time.Duration {
 }
 
 // woke is true for a claim that a sleep of the machine made unverified: the wall age of the last good renewal reached the limit and the monotonic age did not.
-// The store row can still name this engine, so one renewal gives the verdict. A claim with no good renewal, a lost claim and a freed claim are never unverified.
+// The store row can still name this engine, so one renewal gives the verdict. A lost claim and a freed claim are never unverified.
+// A claim with no good renewal has a monotonic age past the limit, so it is never unverified either.
 func (row claimHold) woke(clk clock) bool {
-	return row.lost == "" && !row.released && !row.renewed.IsZero() && clk.now().Sub(row.renewed) < trustLimit && row.age(clk) >= trustLimit
+	return row.lost == "" && !row.released && clk.now().Sub(row.renewed) < trustLimit && row.age(clk) >= trustLimit
 }
 
 // woken returns the attempt of the run and its claim when a sleep of the machine made the claim unverified.
