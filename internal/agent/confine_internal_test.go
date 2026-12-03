@@ -64,9 +64,12 @@ func TestCopyLogin_CopiesEachFileWithItsFolderAndReportsTheFirstFileThatFails(t 
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
-	err = copyLogin(login, shared, []string{"opencode/first-missing.json", "opencode/second-missing.json"})
-	require.ErrorContains(t, err, "copy opencode/first-missing.json", "the first of two failing files ends the copy")
-	assert.NotContains(t, err.Error(), "second-missing", "the error names only the first failing file")
+	require.NoError(t, os.MkdirAll(filepath.Join(shared, "opencode", "first-unreadable.json"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(shared, "opencode", "second-unreadable.json"), 0o700))
+
+	err = copyLogin(login, shared, []string{"opencode/first-unreadable.json", "opencode/second-unreadable.json"})
+	require.ErrorContains(t, err, "copy opencode/first-unreadable.json", "the first of two failing files ends the copy")
+	assert.NotContains(t, err.Error(), "second-unreadable", "the error names only the first failing file")
 
 	blocked := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(blocked, "opencode", "auth.json"), 0o700))
@@ -75,4 +78,17 @@ func TestCopyLogin_CopiesEachFileWithItsFolderAndReportsTheFirstFileThatFails(t 
 	parentIsFile := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(parentIsFile, "opencode"), nil, 0o600))
 	require.ErrorContains(t, copyLogin(parentIsFile, shared, []string{"opencode/auth.json", "opencode/missing.json"}), "copy opencode/auth.json", "a parent that is a file")
+}
+
+func TestCopyLogin_AMissingFileIsSkippedAndTheNextFileIsStillCopied(t *testing.T) {
+	t.Parallel()
+
+	shared := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(shared, "opencode"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(shared, "opencode", "later.json"), []byte("later"), 0o600))
+
+	login := filepath.Join(t.TempDir(), "login")
+	require.NoError(t, copyLogin(login, shared, []string{"opencode/missing.json", "opencode/later.json"}), "a missing file is skipped and the next file is copied")
+	assert.NoFileExists(t, filepath.Join(login, "opencode", "missing.json"))
+	assert.FileExists(t, filepath.Join(login, "opencode", "later.json"))
 }

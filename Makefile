@@ -83,7 +83,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -116,6 +116,15 @@ build:  ## Build bin/beehest
 
 remedy:  ## Build bin/remedy, the tool of the remediation example (not part of the release)
 	go build -trimpath -o $(REMEDY) ./examples/remediation/tools/cmd/remedy
+
+# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive, keeps the library in the user cache and writes
+# the machine-local link file into the package. The file is ignored by git. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
+LITER_LLM_PKG := internal/agent/literllm
+liter-llm-native:  ## Download the liter-llm native library (sha256 checked) and write the machine-local link file into $(LITER_LLM_PKG)
+	scripts/liter-llm-native.sh
+	go run github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup -link static -dir $(LITER_LLM_PKG)
+	@# TEMPORARY WORKAROUND for an upstream bug: lib/native-static-libs.txt in the v2.8.0 release archive ends with the color reset ESC[0m. Setup copies it into the link file and cgo refuses it. Tracking issue: #1322. Delete the next line when a liter-llm release captures the native-static-libs output without color.
+	@perl -pi -e 's/\e\[0m//g' $(LITER_LLM_PKG)/liter-llm_cgo_link.go
 
 goreleaser-install:  ## Install goreleaser $(GORELEASER_VERSION) into the Go bin folder
 	goreleaser --version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v?$(subst .,\.,$(patsubst v%,%,$(GORELEASER_VERSION)))[[:space:]]*$$' || go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
@@ -188,7 +197,7 @@ test-times:  ## Write the recorded time of each flow test to scripts/flow-test-t
 # One run of go test each: the other packages, and the flow tests that FLOW_LIST assigns to the shard. "test" starts the runs of the slice
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
 .PHONY: test-run-other $(FLOW_RUN_TARGETS)
-test-run-other:
+test-run-other: liter-llm-native
 	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$') > test-other.log 2>&1; \
 	rc=$$?; echo "== test-other.log"; cat test-other.log; exit $$rc
 

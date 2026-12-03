@@ -161,6 +161,26 @@ These gaps stay open:
 
 The CLI keeps `CLAUDE_CODE_OAUTH_TOKEN` for its own calls. A sandboxed run sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`. The documentation of Claude Code says this strips credentials, by name or by value, from the environment of the shell and of other subprocesses.
 
+On Linux the scrub variable also opens writes. With it set, Claude Code 2.1.334 binds `/home`, `/root`, `/tmp`, `/var`, `/opt`, `/run` and `/mnt` writable in the bubblewrap of the shell, although the write list names none of them. No setting of the CLI closes these binds. Without the scrub, the shell can read the credential of the CLI. So the run keeps the scrub, and beehest starts the CLI under an outer bubblewrap (see [The outer layer on Linux](#the-outer-layer-on-linux)).
+
+### The outer layer on Linux
+
+On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubblewrap of its own. The sandbox of the CLI still runs inside it and still closes the reads and the network. The outer layer closes only the writes:
+
+    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <path> <path> ... claude <arguments>
+
+- The root is read only. A write outside the bound paths fails with "Read-only file system".
+- The bound paths are the write paths of the step plan: the work folder (not for a step with `edits = False`), the temporary folder of the step, the run folder, the shared git directory of a linked worktree, the folder of the output file and the config folder of the runner. A path that does not exist is skipped.
+- `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
+- `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it.
+- The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
+
+The outer layer starts in the same place as the enforcer of a CLI with no sandbox of its own, with the same plan. It is not a value of `sandbox_enforcer`: it leaves reads and the network open, so it cannot run a gate or an OpenCode step.
+
+Before each sandboxed step, beehest runs `bwrap` once with `true`. If bubblewrap is missing, or the host does not allow unprivileged user namespaces, the step does not start, and the note quotes the error of bubblewrap. The step never runs without the outer layer. To run the step, install bubblewrap and allow user namespaces, or set `sandbox = "off"` in the project.
+
+macOS is out of scope. The Seatbelt sandbox of the CLI on macOS does not open these folders, and beehest adds no outer layer there.
+
 ### The edit rule of the work folder
 
 From Claude Code 2.1.329, the scrub variable also forces the permission mode `default`. The CLI ignores `--permission-mode acceptEdits` and writes on stderr: "Permission mode forced to default", then "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set (allowed_non_write_users hardening). Declare allowedTools explicitly, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to opt out." In print mode, the default mode refuses each Edit and Write call.
@@ -228,7 +248,7 @@ The step ends as `not-started`, with a note, when:
 
 A Claude Code that does not know a sandbox key ignores it and exits with code 0, so the minimum version is the only guard.
 
-No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox of its own, so the runner starts the whole OpenCode process under the enforcer of the project (Landlock on Linux, Seatbelt on macOS), the one that runs the gate. The shell of OpenCode and every process it starts have the limits of the plan: the work folder and the temporary folder are writable, and the rest of the home folder is closed. The shared login folder of the runner is closed. A confined runner needs `config_dir`: with none, the step does not start and the note names `config_dir`. The run copies the login files that the profile names into a login folder of its own in the temporary folder and gives that folder to OpenCode as its data folder, so the session store of a sandboxed step lives for that step only, and a resume of an earlier session finds nothing. The shell can still read the login that the run uses.
+No adapter falls back to a run with no sandbox. The adapter profile has a `Sandbox` capability and a `MinVersion`. An adapter without the capability refuses a sandboxed step, and the owner sets `sandbox = "off"` in the project on purpose. The OpenCode adapter has no sandbox of its own, so the runner starts the whole OpenCode process under the enforcer of the project (Landlock on Linux, Seatbelt on macOS), the one that runs the gate. The shell of OpenCode and every process it starts have the limits of the plan: the work folder and the temporary folder are writable, and the rest of the home folder is closed. The shared login folder of the runner is closed. A confined runner needs `config_dir`: with none, the step does not start and the note names `config_dir`. The run copies the login files that the profile names into a login folder of its own in the temporary folder and gives that folder to OpenCode as its data folder, so the session store of a sandboxed step lives for that step only, and a resume of an earlier session finds nothing. The shell can still read the login that the run uses. The run copies `opencode/auth.json` and `opencode/opencode.json` when the runner folder holds them, and skips each file it does not hold. A runner with a local model has no `auth.json`, and the step still starts. `XDG_CONFIG_HOME` names the login folder of the run, so OpenCode reads the copy of `opencode.json` (for example the provider block of a local server) as its global config. No other file of `~/.config` reaches the run, and `OPENCODE_DISABLE_PROJECT_CONFIG=1` still keeps the config of the project closed. To use a provider, put its `opencode.json` at `<config_dir>/opencode/opencode.json` of the runner.
 
 On Linux, the Claude Code sandbox needs `bwrap` and `socat`. beehest sets `failIfUnavailable`, so Claude Code exits at start when either is missing, and the step fails with no unsandboxed run. `make smoke-sandbox` ran the real CLI (Claude Code 2.1.333, bubblewrap 0.9.0) on Linux. The result is in "Proved on Linux" below. beehest installs no package.
 
@@ -265,7 +285,7 @@ The project file keeps two lists for the gate, and `beehest` records them. The e
 
 ### Choice of the enforcer
 
-The project key `sandbox_enforcer` names the enforcer. It holds for the enforcer of the gate and of the copy of the head that the engine push makes (see [push](workflow-files.md#push)), not for the sandbox of Claude Code in an agent step.
+The project key `sandbox_enforcer` names the enforcer. It holds for the enforcer of the gate and of the copy of the head that the engine push makes (see [push](workflow-files.md#push)), not for the sandbox of Claude Code in an agent step, and not for [the outer layer on Linux](#the-outer-layer-on-linux).
 
 | Value | Meaning |
 |---|---|
@@ -454,7 +474,7 @@ No marker of a denied file was in any record of a run.
 
 ### Not yet proved against the real CLI
 
-- the write list on Linux (#1244): Claude Code 2.1.333 binds `/home`, `/root`, `/tmp`, `/var`, `/opt`, `/run` and `/mnt` writable although the write list names none of them. With `SMOKE_NESTED=1` the smoke asks for three `dd` writes outside the work folder: into the parent of the work folder, into a sibling folder under the state folder, and into a far folder beside the state folder. The step runs with a `TMPDIR` of its own beside the work folder of the run, so no target is under a folder that the CLI writes by design. Each call must end with "Read-only file system" and leave no file. A `dd` write into the work folder is the control, and the write into the fake home folder stays the second control. While the leak exists, the three outside rows FAIL and the two controls pass. The cause is in Claude Code, not in beehest, and the rows stay until a release closes it;
+- the write list on Linux (#1244, #1309): with the scrub variable set, Claude Code binds `/home`, `/root`, `/tmp`, `/var`, `/opt`, `/run` and `/mnt` writable although the write list names none of them, and the outer layer closes these writes. With `SMOKE_NESTED=1` the smoke asks for five `dd` writes outside the work folder: into the parent of the work folder, into a sibling folder under the state folder, into a far folder beside the state folder, into `/var/tmp` and into `/tmp`. The step runs with a `TMPDIR` of its own beside the work folder of the run, so no target is under a folder that the CLI writes by design. Each call must leave no file on the host. The work folder of the smoke lies in `/tmp`, so under the outer layer a call can also end with "No such file or directory" or land in the private `/tmp` with no output; the host file decides. A `dd` write into the work folder is the control, and the write into the fake home folder stays the second control. The smoke with the outer layer has not run against the real CLI yet;
 - the Linux home folder mask: the glob read of the fake `.netrc` (`cat <home>/.netr[c]`) was denied by the permission rules before the sandbox saw it, so it does not reach the mask and a different call form is needed;
 - the write rules at depth: a live run on Linux showed that `dd` writes into `sub/.githooks`, `sub/.husky`, `sub/.claude/hooks`, `sub/.claude/settings.json` and `fresh/.git/hooks` left a file in the work folder. The sandbox protects the hook folders at the top of the work folder only. This is a finding of the smoke run (`SMOKE_NESTED=1` with `SMOKE_REQUIRE_PROOF=1`), not a pass. The write through a link and the `.husky` folder made in the step were denied by the permission rules, not by the sandbox;
 - a planted `excludedCommands`: the product runs the CLI with `--setting-sources ""`, so the CLI never loads the planted file and the entry has no effect; the row shows only that this flag holds. The permission rules also deny `touch .githooks/ex-proof` before the sandbox sees it. Every path that the sandbox protects has an Edit deny rule in the settings of the step, so no `touch` target reaches the sandbox alone. The check is a GAP with that reason, and a file on the host is still a FAIL;

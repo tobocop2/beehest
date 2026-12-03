@@ -95,6 +95,8 @@ type agents struct {
 	disk localDisk
 	// enforcer returns the enforcer that the sandbox_enforcer value of a project asks for, which runs the whole CLI of a step whose agent has no sandbox of its own.
 	enforcer func(name string) (sandbox.Enforcer, error)
+	// outer is the enforcer of the outer layer around a CLI whose own sandbox needs one (Profile.Outer), or nil on a system where that sandbox needs none.
+	outer sandbox.Enforcer
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.
@@ -120,7 +122,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
-		enforcer: gitreads.ChooseEnforcer,
+		enforcer: gitreads.ChooseEnforcer, outer: outerLayer(opts.Env["PATH"]),
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),
@@ -447,17 +449,29 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 	return &plan, ""
 }
 
-// enforcerOf returns the enforcer that runs the whole CLI of a sandboxed step whose agent has no sandbox of its own, or the reason why none can run here.
-// A step with no sandbox, an agent with a sandbox of its own and an agent with no adapter need none.
+// enforcerOf returns the enforcer that runs the whole CLI of a sandboxed step whose agent has no sandbox of its own, or whose sandbox needs the outer layer of
+// this system, or the reason why none can run here. A step with no sandbox, an agent with a sandbox that needs nothing more and an agent with no adapter need none.
 func (a agents) enforcerOf(project string, adapter agent.Adapter, box *agent.SandboxPlan) (sandbox.Enforcer, string) { //nolint:ireturn // the table holds each enforcer by the interface
-	if box == nil || adapter == nil || !adapter.Profile().Confine {
+	if box == nil || adapter == nil {
 		return nil, ""
 	}
 
+	switch profile := adapter.Profile(); {
+	case profile.Confine:
+		return a.confinerOf(project, profile)
+	case profile.Outer && a.outer != nil:
+		return a.outerOf(profile)
+	}
+
+	return nil, ""
+}
+
+// confinerOf returns the enforcer that the sandbox_enforcer value of the project asks for, or the reason why none can run here.
+func (a agents) confinerOf(project string, profile agent.Profile) (sandbox.Enforcer, string) { //nolint:ireturn // the table holds each enforcer by the interface
 	enforcer, err := a.enforcer(a.projects[project].SandboxEnforcer)
 	if err != nil {
 		return nil, fmt.Sprintf("%s has no sandbox of its own, so beehest runs it under its own enforcer, and none can run here: %v. The step did not start. "+
-			"Use an enforcer that this system runs, or set sandbox = \"off\" in the project to run it with no sandbox.", adapter.Profile().Binary, err)
+			"Use an enforcer that this system runs, or set sandbox = \"off\" in the project to run it with no sandbox.", profile.Binary, err)
 	}
 
 	return enforcer, ""

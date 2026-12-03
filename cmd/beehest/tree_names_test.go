@@ -33,8 +33,26 @@ var forbiddenNames = []*regexp.Regexp{
 	regexp.MustCompile("(?i)ci-" + "fi" + "x"),
 	regexp.MustCompile("(?i)brood" + "bee"),
 	regexp.MustCompile("(?i)lang" + "graph"),
+}
+
+// languageNames are the name of a language and the extension of its files. The engine names them only in the files of stubFiles.
+var languageNames = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bpy` + `thon\b`),
 	regexp.MustCompile(`[A-Za-z0-9_]\.p` + `y\b`),
+}
+
+// stubFiles are the files that write or describe the stubs for a Starlark language server. The server reads only files of one language, so these files name it and its extension.
+// Each entry is a folder prefix or a file prefix.
+var stubFiles = []string{"internal/stubgen/", "internal/cli/workflowstubs", "docs/design/workflow-api.md"}
+
+// writesStubs is true for a file of stubFiles.
+func writesStubs(rel string) bool {
+	for _, prefix := range stubFiles {
+		if strings.HasPrefix(rel, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // methodExample is the example that holds the method. The scan skips it. The test that no core test reads the examples folder allows this one constant by name (see allowedExampleConstants).
@@ -71,6 +89,13 @@ func namesIn(tree fs.FS, rel string) ([]string, error) {
 			hits = append(hits, rel+" matches "+name.String())
 		}
 	}
+	if !writesStubs(rel) {
+		for _, name := range languageNames {
+			if name.Match(data) {
+				hits = append(hits, rel+" matches "+name.String())
+			}
+		}
+	}
 	return hits, nil
 }
 
@@ -92,6 +117,25 @@ func TestNamesIn_LeavesPlainWordsAlone(t *testing.T) {
 	hits, err := namesIn(tree, "note.md")
 	require.NoError(t, err)
 	require.Empty(t, hits)
+}
+
+func TestNamesIn_AllowsTheLanguageNameOnlyInTheFilesThatWriteStubs(t *testing.T) {
+	t.Parallel()
+
+	text := []byte("stubs in Py" + "thon, file beehest." + "py")
+
+	for rel, want := range map[string]bool{
+		"internal/stubgen/stubgen.go":   false,
+		"internal/cli/workflowstubs.go": false,
+		"docs/design/workflow-api.md":   false,
+		"internal/stubgenx/other.go":    true,
+		"internal/cli/check.go":         true,
+		"docs/design/workflow-files.md": true,
+	} {
+		hits, err := namesIn(fstest.MapFS{rel: {Data: text}}, rel)
+		require.NoError(t, err)
+		require.Equal(t, want, len(hits) > 0, rel)
+	}
 }
 
 func TestNamesIn_LeavesMethodWordsAloneInAnyFile(t *testing.T) {

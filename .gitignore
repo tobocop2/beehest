@@ -18,6 +18,7 @@ opencode.json
 
 # Go
 bin/
+/internal/agent/literllm/liter-llm_cgo_link.go
 coverage.out
 coverage-flow-*.out
 test-*.log

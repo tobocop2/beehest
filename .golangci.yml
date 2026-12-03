@@ -170,6 +170,8 @@ linters:
               desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/agent/claude
               desc: the remedy binary imports the forge backend, and no other backend
+            - pkg: github.com/tobocop2/beehest/internal/agent/literllm
+              desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/host/skypilot
               desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/host/slurm
@@ -190,6 +192,8 @@ linters:
             - pkg: github.com/tobocop2/beehest/internal/forge/github
               desc: only cmd/beehest and the remedy binary import a backend
             - pkg: github.com/tobocop2/beehest/internal/agent/claude
+              desc: only cmd/beehest and the remedy binary import a backend
+            - pkg: github.com/tobocop2/beehest/internal/agent/literllm
               desc: only cmd/beehest and the remedy binary import a backend
             - pkg: github.com/tobocop2/beehest/internal/host/skypilot
               desc: only cmd/beehest and the remedy binary import a backend
@@ -478,6 +482,7 @@ linters:
           files:
             - "**/internal/flow/**"
             - "**/internal/realtools/**"
+            - "**/internal/stubgen/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -508,6 +513,7 @@ linters:
             - github.com/tobocop2/beehest/internal/step
             - github.com/tobocop2/beehest/internal/mutation
             - github.com/tobocop2/beehest/internal/flow
+            - github.com/tobocop2/beehest/internal/stubgen
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
             - github.com/tobocop2/beehest/internal/roundintegration
@@ -560,6 +566,7 @@ linters:
             - "!**/internal/step/**"
             - "!**/internal/mutation/**"
             - "!**/internal/flow/**"
+            - "!**/internal/stubgen/**"
             - "!**/internal/cli/**"
             - "!**/internal/tui/**"
           deny:

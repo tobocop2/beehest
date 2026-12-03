@@ -17,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -32,6 +33,20 @@ func (a confining) Profile() agent.Profile {
 	return profile
 }
 
+// openCodeLike is an adapter that has the profile and the confined launch of OpenCode and runs the fake CLI of the fixture.
+type openCodeLike struct{ agent.Adapter }
+
+func (openCodeLike) Profile() agent.Profile {
+	profile := opencode.New().Profile()
+	profile.Binary = "claude"
+
+	return profile
+}
+
+func (openCodeLike) Sandbox(plan agent.SandboxPlan, guard, runDir string, write, skills []string) agent.Launch {
+	return opencode.New().Sandbox(plan, guard, runDir, write, skills)
+}
+
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
 type startingEnforcer struct {
 	plan     sandbox.Plan
@@ -40,6 +55,8 @@ type startingEnforcer struct {
 	startErr error
 	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
 	login, seeded string
+	// configSeen is the text of opencode/opencode.json under the XDG_CONFIG_HOME that the CLI got, or "" when that folder had none.
+	configSeen string
 }
 
 func (*startingEnforcer) Name() string { return "starting" }
@@ -51,14 +68,26 @@ func (*startingEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command
 func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
 	e.plan, e.port, e.cmd = plan, port, cmd
 
+	var configHome string
+
 	for _, pair := range cmd.Env {
 		if value, ok := strings.CutPrefix(pair, "CLAUDE_CONFIG_DIR="); ok {
 			e.login = value
+		}
+
+		if value, ok := strings.CutPrefix(pair, "XDG_CONFIG_HOME="); ok {
+			configHome = value
 		}
 	}
 
 	if raw, err := os.ReadFile(filepath.Join(e.login, "settings.json")); err == nil {
 		e.seeded = string(raw)
+	}
+
+	if configHome != "" {
+		if raw, err := os.ReadFile(filepath.Join(configHome, "opencode", "opencode.json")); err == nil { //nolint:gosec // a path that the run of the test made
+			e.configSeen = string(raw)
+		}
 	}
 
 	if e.startErr != nil {
@@ -174,10 +203,20 @@ func TestRunner_ARunWithNoEnforcerForAnAdapterThatNeedsOneDoesNotStart(t *testin
 	assert.NoFileExists(t, filepath.Join(f.records, "args"))
 }
 
+// selfContained is an adapter whose CLI has a sandbox of its own that needs no outer layer.
+type selfContained struct{ agent.Adapter }
+
+func (a selfContained) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.Outer = false
+
+	return profile
+}
+
 func TestRunner_AnAdapterWithASandboxOfItsOwnIsNotRunUnderTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := boxed(t)
 	enforcer := &startingEnforcer{}
-	f.spec.Enforcer = enforcer
+	f.spec.Adapter, f.spec.Enforcer = selfContained{f.spec.Adapter}, enforcer
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
@@ -197,15 +236,42 @@ func TestRunner_ATotalTimeoutKillsACliThatRunsUnderTheEnforcer(t *testing.T) { /
 	assert.Less(t, time.Since(started), 20*time.Second, "the group of the enforcer process died with the run")
 }
 
-func TestRunner_AConfinedRunWithALoginFileThatCannotBeCopiedDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_AConfinedRunWithALoginFileThatCannotBeReadDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, _ := confined(t, "")
+	require.NoError(t, os.Remove(filepath.Join(f.config, "settings.json")))
+	require.NoError(t, os.Mkdir(filepath.Join(f.config, "settings.json"), 0o700))
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome, "a file that is there and cannot be read is not the same as no file")
+	assert.Contains(t, got.Note, "copy settings.json of the login folder of the runner")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"))
+}
+
+func TestRunner_AConfinedRunWithNoLoginFileInTheRunnerFolderStartsWithoutIt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
 	require.NoError(t, os.Remove(filepath.Join(f.config, "settings.json")))
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
-	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "copy settings.json of the login folder of the runner")
-	assert.NoFileExists(t, filepath.Join(f.records, "args"))
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.seeded, "the runner folder has no file of the seed, so the run has none")
+	assert.NoFileExists(t, filepath.Join(enforcer.login, "settings.json"))
+}
+
+func TestRunner_AConfinedOpenCodeRunFindsTheSeededConfigUnderTheXdgConfigHomeThatTheCliGot(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
+	require.NoError(t, os.MkdirAll(filepath.Join(f.config, "opencode"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(f.config, "opencode", "opencode.json"), []byte(`{"provider":{"lilbee":{}}}`), 0o600))
+
+	enforcer := &startingEnforcer{}
+	f.spec.Adapter, f.spec.Enforcer = openCodeLike{f.spec.Adapter}, enforcer
+
+	got := agent.Runner{Version: seen("1.19.5\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.JSONEq(t, `{"provider":{"lilbee":{}}}`, enforcer.configSeen, "OpenCode reads the config that the runner seeded from the runner folder, in the folder that XDG_CONFIG_HOME names")
 }
 
 func TestRunner_ProcessesThatOutliveAConfinedCliAreKilled(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -216,4 +282,71 @@ func TestRunner_ProcessesThatOutliveAConfinedCliAreKilled(t *testing.T) { //noli
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assertGone(t, f.records)
+}
+
+// outerBoxed is a sandboxed fixture of the Claude adapter, whose sandbox needs the outer layer, with an enforcer for that layer and a shared git directory.
+func outerBoxed(t *testing.T) (*fixture, *startingEnforcer) {
+	t.Helper()
+
+	f := boxed(t)
+	f.spec.Sandbox.GitDirs = []string{t.TempDir()}
+	enforcer := &startingEnforcer{}
+	f.spec.Enforcer = enforcer
+
+	return f, enforcer
+}
+
+func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderTheEnforcerWithTheWritePathsOfThePlan(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	out := filepath.Join(t.TempDir(), "outputs", "1.step", "output.json")
+	f.spec.Write = []string{out}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, filepath.Join(f.records, "claude"), enforcer.cmd.Argv[0], "the enforcer got the CLI program")
+	assert.Contains(t, record(t, f.records, "args"), "--settings", "the sandbox of the CLI still runs inside the outer layer")
+	assert.Equal(t, f.config, enforcer.login, "the CLI keeps the config folder of the runner")
+	assert.Equal(t, "do the step", record(t, f.records, "stdin"), "the prompt reached the CLI on its standard input")
+
+	assert.Contains(t, enforcer.plan.Write, f.work, "a step that may edit writes the work folder")
+	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0], "a commit writes the shared git directory")
+	assert.Contains(t, enforcer.plan.Write, filepath.Dir(out), "the folder of the output file is writable")
+	assert.Contains(t, enforcer.plan.Write, f.config, "the CLI writes its session to the config folder of the runner")
+	assert.Contains(t, enforcer.plan.Read, f.records, "the folder of the CLI is readable")
+	assert.False(t, enforcer.plan.Network, "the CLI reaches its own servers: the outer layer starts no proxy")
+	assert.Empty(t, enforcer.plan.Domains)
+	assert.Zero(t, enforcer.port)
+}
+
+func TestRunner_AReviewRunUnderTheOuterLayerGetsNoWriteRuleForTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.NoEdits = true
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, enforcer.plan.Read, f.work, "a review reads the work folder")
+	assert.NotContains(t, enforcer.plan.Write, f.work, "a review cannot write it")
+	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0])
+}
+
+func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderItsOwnSandboxAloneWhenTheSpecNamesNoEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := boxed(t)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, record(t, f.records, "args"), "--settings", "the CLI ran with its own sandbox")
+}
+
+func TestRunner_AnOuterLayerThatCannotStartEndsTheRunNotStartedAndRunsNoCode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	enforcer.startErr = errors.New("bwrap is not installed")
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "bwrap is not installed")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI never ran outside the outer layer")
 }

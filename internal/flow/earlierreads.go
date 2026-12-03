@@ -41,25 +41,36 @@ func readerOf[T any](ctx dbos.Context, ids []string, prefix string) (any, error)
 	return collect[T](ctx, ids, prefix)
 }
 
+// earlierReadsArgs are the arguments of an earlier_reads call. A keyword that the call leaves out holds its default.
+type earlierReadsArgs struct {
+	kind, name, item string
+	own              bool
+}
+
+// earlierReadsCall unpacks the arguments of the earlier_reads builtin.
+func earlierReadsCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (earlierReadsArgs, error) {
+	var call earlierReadsArgs
+
+	err := unpack(b, args, kwargs, map[string]any{kindKeyword: &call.kind, nameKeyword: &call.name, itemKeyword: &call.item, ownRunKeyword: &call.own})
+
+	return call, err
+}
+
 // earlierReads gives the reads that the recorded steps of a kind and a name made in the other runs of the item, in one recorded step.
 // The newest run comes first, and the newest step of a run comes first in that run. With own_run the steps of this run that come before the call come first of all.
 // A step that failed and a record that cannot be read are left out. The item is the item of the run when the call names none. A replay returns the first read.
 func (s *script) earlierReads(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	var (
-		kind, name, item string
-		own              bool
-	)
-
-	if err := unpack(b, args, kwargs, map[string]any{kindKeyword: &kind, nameKeyword: &name, itemKeyword: &item, ownRunKeyword: &own}); err != nil {
-		return nil, err
+	call, argsErr := earlierReadsCall(b, args, kwargs)
+	if argsErr != nil {
+		return nil, argsErr
 	}
 
-	if _, known := earlierReaders()[kind]; !known {
-		return nil, fmt.Errorf("%s cannot read steps of kind %q. Use one of: %s", b.Name(), kind, strings.Join(slices.Sorted(maps.Keys(earlierReaders())), ", "))
+	if _, known := earlierReaders()[call.kind]; !known {
+		return nil, fmt.Errorf("%s cannot read steps of kind %q. Use one of: %s", b.Name(), call.kind, strings.Join(slices.Sorted(maps.Keys(earlierReaders())), ", "))
 	}
 
-	return s.durable(earlierReadsKind, name, func(context.Context, string) (stepResult, error) {
-		reads, err := s.readEarlier(kind, name, cmp.Or(item, s.in.Item), own)
+	return s.durable(earlierReadsKind, call.name, func(context.Context, string) (stepResult, error) {
+		reads, err := s.readEarlier(call.kind, call.name, cmp.Or(call.item, s.in.Item), call.own)
 
 		return stepResult{Outputs: earlierReadsOutputs(reads)}, err
 	})

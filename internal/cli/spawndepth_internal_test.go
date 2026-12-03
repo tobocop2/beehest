@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
@@ -16,6 +18,37 @@ func TestEngineOptions_TheConcurrencyModeOfTheConfigReachesTheOptions(t *testing
 	cfg.Agents.Concurrency = config.ConcurrencyAdaptive
 
 	assert.Equal(t, config.ConcurrencyAdaptive, flowCommands{}.engineOptions(cfg, "/state").Concurrency)
+}
+
+func TestDigestedOptions_TheDigestOfTheConfigReachesTheOptions(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	want, err := config.Digest(cfg)
+	require.NoError(t, err)
+
+	opts, err := flowCommands{}.digestedOptions(cfg, "/state")
+
+	require.NoError(t, err)
+	assert.NotEmpty(t, opts.ConfigDigest)
+	assert.Equal(t, want, opts.ConfigDigest)
+
+	cfg.Agents.MaxConcurrent++
+	changed, err := flowCommands{}.digestedOptions(cfg, "/state")
+
+	require.NoError(t, err)
+	assert.NotEqual(t, opts.ConfigDigest, changed.ConfigDigest, "a changed value gives another digest")
+}
+
+func TestDigestedOptions_AConfigThatCannotBeEncodedIsRefused(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	cfg.Pools["claude"] = config.Pool{"five_hour": math.NaN()}
+
+	_, err := flowCommands{}.digestedOptions(cfg, "/state")
+
+	require.ErrorContains(t, err, "digest the config")
 }
 
 func TestEngineOptions_TheItemsQueuesReachTheHighestMaxSpawnDepthOfTheProjects(t *testing.T) {

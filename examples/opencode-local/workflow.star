@@ -1,0 +1,75 @@
+# A workflow whose agent steps run OpenCode on a local model that lilbee serves. No hosted model account is needed.
+# The items are GitHub issues, and the result is a draft pull request. Run an item with `beehest run <item> <project> --workflow workflow.star`.
+
+load("@beehest//review_fix.star", "is_void", "void_names")
+
+# The model of every agent step: lilbee/ and the key under provider.lilbee.models in the block of `lilbee agent-config opencode`. The line `Model:` of the README names the same key.
+MODEL = "lilbee/Gpt-Oss-20B"
+
+# The runner of runners.star. OpenCode reports no usage, so the pool never picks it, and every agent call must name it.
+RUNNER = "local"
+
+# The branch that the pull request targets. Set BASE when the base_branch of the project is not main.
+BASE = env("BASE", default = "main")
+
+# The gates in a row that may give no verdict before the item stops.
+VOID_LIMIT = 3
+
+def capped(step, name, item):
+    """Stops the item when a cap ended the agent step. The output `stop` is "turns", "budget" or "context", and the work of a capped run may be half done."""
+    if step.stop != "":
+        fail("REFUSE: the %s step stopped at the %s cap before it finished. Raise the cap or split the item. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (name, step.stop, item.id, item.id, item.id))
+
+def judged(item):
+    """Runs the gate and returns the first result that judged the code. A gate that failed a step is red and judged the code.
+    A gate with an unknown step and no failed step is void: the host killed it, or it did not run. It gave no verdict, so the gate runs again.
+    After VOID_LIMIT void results in a row the item stops: the code was never judged, and a fix step would change working code."""
+    for _ in range(VOID_LIMIT):
+        check = gate(name = "check")  # The gate command is the one in the project file.
+
+        if not is_void(check):
+            return check
+
+    fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command, then run beehest run %s again." % (VOID_LIMIT, void_names(check), item.id))
+
+def main(item):
+    # The project turns the shell guard off, so the steps read and edit the work folder with the rights of your user. Run this workflow only on a repository that you trust.
+    plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, edits = False, inputs = {"item": item})
+    capped(plan, "plan", item)
+
+    implement = agent(name = "implement", prompt = "prompts/implement.md", runner = RUNNER, model = MODEL, inputs = {"item": item, "plan": plan.text, "base": facts().base_branch})
+    capped(implement, "implement", item)
+
+    # A pass is one gate, one review and, when the head is not approved, one fix. The loop stops at the first approved head.
+    approved = False
+
+    for _ in range(3):
+        check = judged(item)
+        findings = check.report
+
+        if check.passed:
+            review = agent(
+                name = "review",
+                prompt = "prompts/review.md",
+                runner = RUNNER,
+                model = MODEL,
+                pin = check.head,
+                outputs = ["verdict"],
+                edits = False,
+                inputs = {"item": item},
+            )
+            capped(review, "review", item)
+            approved = review.verdict == "approve"
+            findings = review.text
+
+        if approved:
+            break
+
+        fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, inputs = {"item": item, "findings": findings})
+        capped(fix, "fix", item)
+
+    # The engine pushes the head that the gate and the review saw, so no step of the item needs a credential, and then opens a draft pull request.
+    # An item that used all of its passes is not pushed.
+    if approved:
+        push(name = "push", branch = item.id, head = check.head, expect = "")
+        pr_open(name = "open", title = item.title, body = item.body, base = BASE)

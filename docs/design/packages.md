@@ -23,6 +23,7 @@ flowchart TD
         step["step<br/>step module contract"]
         mutation["mutation<br/>module of the mutation slot class"]
         flow["flow<br/>DBOS workflow per item"]
+        stubgen["stubgen<br/>stubs of the builtins"]
     end
 
     subgraph L2["Layer 2: round policy"]
@@ -144,6 +145,7 @@ flowchart TD
 
     main --> flow
     cli --> flow
+    cli --> stubgen
     flow --> agent
     flow --> config
     flow --> proc
@@ -153,6 +155,7 @@ flowchart TD
     main --> step
     main --> mutation
     mutation --> step
+    stubgen --> step
     step --> model
 
     tui -.-> flow
