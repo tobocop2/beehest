@@ -91,7 +91,7 @@ func TestRun_AReadPathInAWritePathIsWritableAndAWritePathInAReadPathStaysWritabl
 	), optionsOf(t, plan), "a read bind after the write bind around it would close that part of the write path")
 }
 
-func TestRun_TheRootIsReadOnlyAndEachWritePathAndEachReadPathInTmpIsBoundParentFirst(t *testing.T) {
+func TestRun_TheRootIsReadOnlyAndTheWritePathsAndTheReadPathsInTmpOutsideThemAreBoundInPathOrder(t *testing.T) {
 	t.Parallel()
 
 	plan := sandbox.Plan{
