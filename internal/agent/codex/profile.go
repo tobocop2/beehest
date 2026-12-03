@@ -1,7 +1,9 @@
 package codex
 
 import (
+	"io/fs"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -38,8 +40,41 @@ func (Adapter) Profile() agent.Profile {
 	}
 }
 
-// TranscriptPath returns <configDir>/sessions/<session>, a path that no file holds. Codex names its session files by date, so a start after a lost run
-// finds no file and begins again with the note of the lost run.
+// TranscriptPath returns the rollout file of the session, found by its name under <configDir>/sessions in whatever dated folder Codex put it.
+// A session with no such file gets <configDir>/sessions/<session>, a path that no file holds, so a start after a lost run begins again with the note.
 func (Adapter) TranscriptPath(configDir, _, session string) string {
-	return filepath.Join(configDir, "sessions", session)
+	root := filepath.Join(configDir, "sessions")
+	if found := findRollout(root, session); found != "" {
+		return found
+	}
+
+	return filepath.Join(root, session)
+}
+
+// findRollout returns the rollout file of the session under root, or "" when root is missing or holds none.
+// The trailing separator makes the walk enter root when it is a symlink, as Codex does. A folder that cannot be read is skipped, so it hides no file after it.
+func findRollout(root, session string) string {
+	rollout, found := rolloutName(session), ""
+	err := filepath.WalkDir(root+string(filepath.Separator), func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case entry == nil:
+			return err
+		case err == nil && !entry.IsDir() && rollout.MatchString(entry.Name()):
+			found = path
+
+			return filepath.SkipAll
+		}
+
+		return nil
+	})
+	if err != nil {
+		return ""
+	}
+
+	return found
+}
+
+// rolloutName matches the file name that Codex gives the rollout of one thread: rollout-<time>-<id>.jsonl, with the id taken whole.
+func rolloutName(session string) *regexp.Regexp {
+	return regexp.MustCompile(`^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-` + regexp.QuoteMeta(session) + `\.jsonl$`)
 }
