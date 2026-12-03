@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to republish (for example v0.1.0)."
+        required: true
+      channel:
+        description: "Channel to republish alone. The release must exist already."
+        type: choice
+        options: [all, github, docker, homebrew]
+        default: all
 
 permissions:
   contents: write
@@ -12,20 +22,51 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # packages: write lets GITHUB_TOKEN push the image to ghcr.io.
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
+      - name: Pick the channel
+        id: channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: sh scripts/release-channel.sh "${CHANNEL:-all}" "$TAG" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Install goreleaser
         run: make goreleaser-install
 
       - name: Publish the release
-        run: goreleaser release --clean
+        run: |
+          set -eu
+          if [ -n "$SKIP" ]; then
+            goreleaser release --clean --skip="$SKIP"
+          else
+            goreleaser release --clean
+          fi
         env:
+          SKIP: ${{ steps.channel.outputs.skip }}
+          BEEHEST_SKIP_RELEASE: ${{ steps.channel.outputs.skip_release }}
+          BEEHEST_LATEST: ${{ steps.channel.outputs.latest }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
