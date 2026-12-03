@@ -1,6 +1,7 @@
 package step_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -116,6 +117,88 @@ func TestRegistry_RefusesAClassWithNoName(t *testing.T) {
 	_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Dry: step.DryAnswer{Stdout: "x"}}}}})
 
 	require.ErrorContains(t, err, `module "m" declares a command class with no name`)
+}
+
+func TestRegistry_RefusesAModuleThatDeclaresTheDefaultClass(t *testing.T) {
+	t.Parallel()
+
+	_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: "default"}}}})
+
+	require.ErrorContains(t, err, `module "m" declares the command class "default", which is reserved`)
+}
+
+func TestRegistry_RefusesAModuleThatDeclaresTheGateClass(t *testing.T) {
+	t.Parallel()
+
+	_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: "gate"}}}})
+
+	require.ErrorContains(t, err, `module "m" declares the command class "gate", which is reserved`)
+}
+
+func TestRegistry_RefusesAClassNameThatNoHostBlockCanHold(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"a_space":              "a b",
+		"only_a_space":         " ",
+		"a_path":               "../x",
+		"a_slash":              "a/b",
+		"a_leading_dot":        ".a",
+		"a_leading_dash":       "-a",
+		"a_leading_underscore": "_a",
+		"a_trailing_newline":   "a\n",
+		"a_letter_past_z":      "é",
+	}
+
+	for name, class := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: class}}}})
+
+			require.ErrorContains(t, err, fmt.Sprintf(`module "m" declares the command class %q. Use letters, digits`, class))
+		})
+	}
+}
+
+func TestRegistry_OwnsAClassWithAPlainNameThatIsNotReserved(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"default_in_another_case": "Default",
+		"gate_in_another_case":    "GATE",
+		"default_with_a_suffix":   "default-2",
+		"gate_with_a_suffix":      "gates",
+		"every_allowed_mark":      "a.b_c-1",
+		"one_digit":               "9",
+	}
+
+	for name, class := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			registry, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: class}}}})
+			require.NoError(t, err)
+
+			_, owned := registry.DryAnswer(class)
+			assert.True(t, owned)
+		})
+	}
+}
+
+func TestRegistry_ReportsEachModuleThatDeclaresARefusedClass(t *testing.T) {
+	t.Parallel()
+
+	_, err := step.NewRegistry([]step.Module{
+		{Name: "first", Commands: []step.CommandClass{{Class: "gate"}, {Class: "a b"}}},
+		{Name: "second", Commands: []step.CommandClass{{Class: "gate"}}},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `module "first" declares the command class "gate"`)
+	assert.Contains(t, err.Error(), `module "first" declares the command class "a b"`)
+	assert.Contains(t, err.Error(), `module "second" declares the command class "gate"`)
+	assert.NotContains(t, err.Error(), "both own", "no module owns a refused class")
 }
 
 func TestRegistry_DryAnswerGivesTheAnswerOfTheOwnerOfAClass(t *testing.T) {

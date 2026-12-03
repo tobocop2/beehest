@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/step"
 )
 
 func TestStateOf_MapsEveryStoreStatusToARunState(t *testing.T) {
@@ -162,6 +163,18 @@ func TestLatestRun_SkipsRunsWhoseNameEndsInNoAttemptNumber(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, found)
+}
+
+func TestOpenClient_RefusesAModuleThatDeclaresAReservedClass(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.opts.Modules = []step.Module{StepModule(), {Name: "intruder", Commands: []step.CommandClass{{Class: "gate"}}}}
+
+	client, err := OpenClient(t.Context(), harness.opts, ReleaseDeps{})
+
+	require.ErrorContains(t, err, `the step modules are invalid: module "intruder" declares the command class "gate", which is reserved`)
+	assert.Nil(t, client)
 }
 
 func TestClient_StatusReportsAStoreThatIsGone(t *testing.T) {

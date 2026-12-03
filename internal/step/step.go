@@ -29,7 +29,7 @@ type Module struct {
 	Commands []CommandClass
 }
 
-// CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name is not empty.
+// CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name matches model.SlotClassPattern and is neither model.DefaultClass nor model.GateClass.
 type CommandClass struct {
 	Class string
 	// Dry is what a command call in the class prints in a dry run. It is data, so the dry run runs no code of the module.
@@ -75,7 +75,7 @@ type Registry struct {
 	classes  map[string]CommandClass
 }
 
-// NewRegistry builds the registry of the modules. It fails when two modules, or one module twice, name the same builtin or the same step kind.
+// NewRegistry builds the registry of the modules. It refuses a builtin, step kind or command class named twice, and an empty, reserved or malformed class name.
 func NewRegistry(modules []Module) (Registry, error) {
 	b := builder{registry: Registry{builtins: map[string]Builtin{}, classes: map[string]CommandClass{}}, builtinOwner: map[string]string{}, kindOwner: map[string]string{}, classOwner: map[string]string{}}
 
@@ -94,7 +94,7 @@ func NewRegistry(modules []Module) (Registry, error) {
 	return b.registry, nil
 }
 
-// builder collects the registry and the clashes of a list of modules. The owner maps name the module that first took a builtin, a kind or a class.
+// builder collects the registry and the problems of a list of modules. The owner maps name the module that first took a builtin, a kind or a class.
 type builder struct {
 	registry     Registry
 	builtinOwner map[string]string
@@ -105,8 +105,8 @@ type builder struct {
 
 func (b *builder) addClasses(module Module) {
 	for _, command := range module.Commands {
-		if command.Class == "" {
-			b.problems = append(b.problems, fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module.Name))
+		if err := checkClassName(module.Name, command.Class); err != nil {
+			b.problems = append(b.problems, err)
 
 			continue
 		}
@@ -120,6 +120,20 @@ func (b *builder) addClasses(module Module) {
 		b.classOwner[command.Class] = module.Name
 		b.registry.classes[command.Class] = command
 	}
+}
+
+// checkClassName refuses the class names that no module can own: an empty name, a reserved name and a name that is not a plain word.
+func checkClassName(module, class string) error {
+	switch {
+	case class == "":
+		return fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module)
+	case class == model.DefaultClass || class == model.GateClass:
+		return fmt.Errorf("module %q declares the command class %q, which is reserved. Rename it or remove it", module, class)
+	case !model.SlotClassPattern.MatchString(class):
+		return fmt.Errorf("module %q declares the command class %q. Use letters, digits, dot, underscore and hyphen, and start with a letter or a digit", module, class)
+	}
+
+	return nil
 }
 
 func (b *builder) addBuiltins(module Module) {
