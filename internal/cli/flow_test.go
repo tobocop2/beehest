@@ -174,6 +174,8 @@ type fakeSteering struct {
 	joinedOnOpens []string
 	// joinedDebounces lists the debounce window that each JoinRun call recorded.
 	joinedDebounces []time.Duration
+	// joinRefusal is what JoinRun returns when the engine refuses the start: before the call says that it joined.
+	joinRefusal error
 	// joinErrs are the errors of the first calls of JoinRun, one for each call, before joinErr applies.
 	joinErrs []error
 	// joinBlock holds JoinRun until the context ends.
@@ -208,6 +210,14 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 	s.joinedOnOpens = append(s.joinedOnOpens, string(in.OnOpen))
 	s.joinedDebounces = append(s.joinedDebounces, in.Debounce)
 	s.joined = append(s.joined, item+"@"+project+" "+file)
+
+	if s.joinRefusal != nil {
+		return flow.ItemResult{}, s.joinRefusal
+	}
+
+	if in.OnJoined != nil {
+		in.OnJoined()
+	}
 
 	if s.joinBlock {
 		<-ctx.Done()

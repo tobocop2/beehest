@@ -306,3 +306,104 @@ func TestPulls_PreflightFindsAnOpenPullRequestThatNamesTheItemBehindAMergedOneOn
 
 	assert.Equal(t, []int{31}, f.reads)
 }
+
+// basedForge answers the list of a state as the forge does: with a base filter in the arguments, only the rows into that base.
+// A search for a pull request that names the item finds nothing.
+type basedForge struct {
+	preflightForge
+}
+
+// over is the pulls of project p over the basedForge itself. The over of the embedded forge would hand out the embedded forge, which lists without the base filter.
+func (f *basedForge) over() pulls {
+	return pulls{
+		projects: map[string]config.Project{"p": {}},
+		forge:    func(model.Project) (forge.Forge, error) { return f, nil },
+	}
+}
+
+// mergedInto makes a basedForge whose merged pull requests are the numbers with the base of each, in the order given.
+func mergedInto(rows ...model.PullRequest) *basedForge {
+	f := &basedForge{}
+	f.state = "MERGED"
+	f.listed = map[string][]model.PullRequest{"merged": rows}
+
+	return f
+}
+
+// mergedRow is a merged pull request with its number and the base it merged into.
+func mergedRow(number int, base string) model.PullRequest {
+	return model.PullRequest{Number: number, BaseRefName: &base}
+}
+
+func (f *basedForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
+	f.asked = append(f.asked, args)
+
+	state := slices.Index(args, "--state")
+	if slices.Contains(args, "--search") {
+		return nil, nil
+	}
+
+	at := slices.Index(args, "--base")
+
+	var rows []model.PullRequest
+
+	for _, row := range f.listed[args[state+1]] {
+		if at >= 0 && *row.BaseRefName != args[at+1] {
+			continue
+		}
+
+		rows = append(rows, row)
+	}
+
+	return rows, nil
+}
+
+func TestPulls_PreflightLetsAnItemRunWhoseOnlyMergedPullRequestMergedIntoAnotherBase(t *testing.T) {
+	t.Parallel()
+
+	f := mergedInto(mergedRow(4, "integration/s2"))
+
+	result, err := f.over().Preflight(t.Context(), "p", "1115", preflight.Request{ExpectBase: "integration/s3"}, true)
+
+	require.NoError(t, err)
+	assert.True(t, result.OK())
+	assert.Empty(t, f.reads, "the pull request into the other base is not read")
+}
+
+func TestPulls_PreflightStopsAnItemForAMergedPullRequestIntoTheRoundBaseBesideOneIntoAnother(t *testing.T) {
+	t.Parallel()
+
+	f := mergedInto(mergedRow(9, "integration/s2"), mergedRow(4, "integration/s3"))
+
+	result, err := f.over().Preflight(t.Context(), "p", "1115", preflight.Request{ExpectBase: "integration/s3"}, true)
+
+	require.NoError(t, err)
+	assert.Equal(t, preflight.Merged, result.Stop)
+	assert.Equal(t, []int{4}, f.reads, "the merge into the other base does not hide the one into the round base")
+}
+
+func TestPulls_PreflightThatNamesNoBaseListsTheMergedPullRequestsOfEveryBase(t *testing.T) {
+	t.Parallel()
+
+	f := mergedInto(mergedRow(4, "integration/s2"))
+
+	result, err := f.over().Preflight(t.Context(), "p", "1115", preflight.Request{}, true)
+
+	require.NoError(t, err)
+	assert.Equal(t, preflight.Merged, result.Stop)
+	assert.Equal(t, []int{4}, f.reads)
+}
+
+func TestPulls_PreflightFindsTheOpenPullRequestOfTheItemWhateverItsBase(t *testing.T) {
+	t.Parallel()
+
+	f := mergedInto()
+	f.state = "OPEN"
+	f.listed = map[string][]model.PullRequest{"open": {mergedRow(8, "integration/s2")}}
+
+	result, err := f.over().Preflight(t.Context(), "p", "1115", preflight.Request{ExpectBase: "integration/s3"}, true)
+
+	require.NoError(t, err)
+	assert.Equal(t, 8, result.Pull.Number, "the open lookup has no base filter, so an open pull request into another base still claims the item")
+	assert.Equal(t, []int{8}, f.reads)
+}

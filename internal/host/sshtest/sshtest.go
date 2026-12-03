@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,10 @@ const (
 	User = "lane"
 	// Root is the login folder of the machine.
 	Root = "/home/" + User
+	// UID is the user id of the login user.
+	UID = "1000"
+	// ControllersFile is the path of the controllers file of the user manager of the login user.
+	ControllersFile = "/sys/fs/cgroup/user.slice/user-" + UID + ".slice/user@" + UID + ".service/cgroup.controllers"
 )
 
 // Unit is one transient unit on the fake machine. Polls counts the reads of its properties.
@@ -64,6 +69,10 @@ type Machine struct {
 	Options       [][]string
 	Fail          map[string]int    // the exit status of every command whose words start with the key
 	Say           map[string]string // the stdout of every command whose words start with the key
+
+	Controllers       string // the list that the controllers file of the user manager holds; empty means cpuset cpu io memory pids
+	NoControllersFile bool   // the controllers file of the user manager is not there
+	NoPressure        bool   // the kernel has no memory pressure file
 }
 
 // New returns a machine. A test builds the link over SSH().
@@ -177,10 +186,6 @@ func (m *Machine) dropped(command string) bool {
 
 func (m *Machine) command(words []string) model.CommandResult {
 	switch words[0] {
-	case "id":
-		return ok(User + "\n")
-	case "pwd":
-		return ok(Root + "\n")
 	case "loginctl":
 		return m.linger()
 	case "systemctl":
@@ -197,7 +202,52 @@ func (m *Machine) command(words []string) model.CommandResult {
 		return m.tail(words)
 	}
 
+	return m.identity(words)
+}
+
+// identity answers the commands that read who the user is and what the kernel offers. Any other command goes on to files.
+func (m *Machine) identity(words []string) model.CommandResult {
+	switch words[0] {
+	case "id":
+		return m.id(words)
+	case "cat":
+		return m.cat(words[len(words)-1])
+	case "pwd":
+		return ok(Root + "\n")
+	}
+
 	return m.files(words)
+}
+
+// id answers `id -ru` with the user id and any other call with the login name.
+func (*Machine) id(words []string) model.CommandResult {
+	if slices.Contains(words, "-ru") {
+		return ok(UID + "\n")
+	}
+
+	return ok(User + "\n")
+}
+
+// cat answers a read of the two kernel files that the admission keys need: the controllers of the user manager and the memory pressure.
+// Controllers, NoControllersFile and NoPressure change or take them away. Any other file is not there.
+func (m *Machine) cat(file string) model.CommandResult {
+	switch {
+	case file == ControllersFile && !m.NoControllersFile:
+		return ok(m.controllers() + "\n")
+	case file == "/proc/pressure/memory" && !m.NoPressure:
+		return ok("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+	}
+
+	return failure(1, "cat: "+file+": No such file or directory")
+}
+
+// controllers returns the list that the controllers file holds: the Controllers field, or a list with every controller of a normal host.
+func (m *Machine) controllers() string {
+	if m.Controllers != "" {
+		return m.Controllers
+	}
+
+	return "cpuset cpu io memory pids"
 }
 
 // flock answers `flock --version`: the machine has util-linux unless NoFlock is set.

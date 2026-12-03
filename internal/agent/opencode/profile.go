@@ -34,8 +34,9 @@ func New() Adapter { return Adapter{} }
 // A step with edits = False sets the permission "edit" to deny in OPENCODE_PERMISSION. The shell stays open, as for Claude; forbid_commands is the check.
 // OpenCode has no sandbox of its own, and its permission rules do not bind its shell. A step with a sandbox runs the whole CLI under the enforcer of beehest (Confine),
 // so the shell has the limits of the plan.
-// The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner. A confined run neither reads nor writes that folder: the engine copies auth.json into a folder of the run before the enforcer starts,
-// so the session store of the run lives for the step only.
+// The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner. A confined run neither reads nor writes that folder: the engine copies auth.json
+// and opencode.json (the provider block of the operator, such as a local server) from it into a folder of the run before the enforcer starts, when the runner folder holds them,
+// so the session store of the run lives for the step only. OpenCode reads the copy of opencode.json as its global config, and no other file of the operator.
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
@@ -48,7 +49,7 @@ func (Adapter) Profile() agent.Profile {
 		StreamsCost: true,
 		Sandbox:     true,
 		Confine:     true,
-		Seed:        []string{"opencode/auth.json"},
+		Seed:        []string{"opencode/auth.json", "opencode/opencode.json"},
 
 		VersionArgs:     []agent.VersionArgs{{From: privateServerFrom, Args: []string{"--standalone"}}},
 		SupportedFrom:   pinnedVersion,

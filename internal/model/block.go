@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -75,6 +76,11 @@ func (b *Block) String() string {
 	}
 
 	return "{" + strings.Join(parts, " ") + "}"
+}
+
+// MarshalJSON encodes the block as its String text, so an encoded config holds the entries of a block and not its position.
+func (b *Block) MarshalJSON() ([]byte, error) {
+	return json.Marshal(b.String())
 }
 
 // Text returns the text of a key, and whether the call gave the key.
