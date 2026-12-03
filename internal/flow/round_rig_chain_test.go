@@ -112,11 +112,18 @@ func (r *roundRig) followBase(t *testing.T, engine *Engine, base string) roundCh
 func (r *roundRig) awaitChain(t *testing.T, client *Client, owner *answering, base string) {
 	t.Helper()
 
-	waitOn(t, waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, read: func() (struct{}, bool, error) {
+	waitOn(t, r.chainWait(t, client, owner, base))
+}
+
+// chainWait is the wait of awaitChain. It reads the status after each announce of a question, on every guard tick while an answer is due, and once every stallEvery otherwise. Each read lists the runs of the store twice.
+func (r *roundRig) chainWait(t *testing.T, client *Client, owner *answering, base string) waiting[struct{}] {
+	t.Helper()
+
+	return waiting[struct{}]{what: "the chain of passes to end", wake: r.h.wake, settling: owner.due, read: func() (struct{}, bool, error) {
 		r.answerOnce(t, client, owner)
 
 		return struct{}{}, !chainRuns(passRunsOf(t, client, base)), nil
-	}})
+	}}
 }
 
 // chainRuns reports whether a pass of the list runs or waits for its turn.
