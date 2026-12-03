@@ -43,10 +43,6 @@ const (
 	trackedMarker = "beehest-gate-tracked-report"
 )
 
-// ExitTimedOut is the code that a Shell returns for a command that the time limit of the shell itself killed. It is not an exit code of the command,
-// so a command that exits 124 on its own is a failure, and a command that the limit killed is unresolved.
-const ExitTimedOut = -2
-
 // stepTimedOut is the code that the gate gives a step that its own timeout killed. It is never a code of the shell.
 const stepTimedOut = -3
 
@@ -376,7 +372,7 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 		result, err := signaled(ctx, request.Project, head, ran.output, abort)
 
 		return true, result, err
-	case abort == ExitTimedOut:
+	case abort == model.ExitTimedOut:
 		return true, timedOut(request, head, ran.output), nil
 	}
 
@@ -410,7 +406,7 @@ func (g Gate) runSpecs(ctx context.Context, request Request) (specRun, int) {
 }
 
 // runSpec runs one step under its own limit. A step that its own limit killed while the gate still runs gives stepTimedOut and the reason in its output,
-// so the gate goes on with the next step. A kill by the limit of the whole gate keeps ExitTimedOut and stops the gate.
+// so the gate goes on with the next step. A kill by the limit of the whole gate keeps model.ExitTimedOut and stops the gate.
 func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec) (string, int) {
 	stepCtx, cancel := ctx, context.CancelFunc(func() {})
 	if spec.Timeout > 0 {
@@ -421,7 +417,7 @@ func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec)
 
 	out, code := g.shell(stepCtx, request.Dir, probed(request.pins, spec.Command))
 
-	if code == ExitTimedOut && ctx.Err() == nil && errors.Is(stepCtx.Err(), context.DeadlineExceeded) {
+	if code == model.ExitTimedOut && ctx.Err() == nil && errors.Is(stepCtx.Err(), context.DeadlineExceeded) {
 		return out + "\n" + timeoutNote(spec) + "\n", stepTimedOut
 	}
 
@@ -450,7 +446,7 @@ func (r *specRun) add(spec model.GateSpec, count int, out string, code int) bool
 		r.void = voidReason(out)
 	}
 
-	if r.void != "" || code > signalBase || code == ExitTimedOut {
+	if r.void != "" || code > signalBase || code == model.ExitTimedOut {
 		return true
 	}
 

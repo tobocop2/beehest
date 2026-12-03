@@ -26,7 +26,7 @@ func hangingFirst(ran *[]string) gate.Shell {
 		if command == "make build" {
 			<-ctx.Done()
 
-			return "building\n", gate.ExitTimedOut
+			return "building\n", model.ExitTimedOut
 		}
 
 		return "ok\n", 0
@@ -74,7 +74,7 @@ func TestSteps_ALimitOfTheWholeGateStillStopsTheLaterStepsOfAListWithStepTimeout
 	shell := func(_ context.Context, _, command string) (string, int) {
 		ran = append(ran, command)
 
-		return "partial\n", gate.ExitTimedOut
+		return "partial\n", model.ExitTimedOut
 	}
 	g := gate.New(shell, (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
 
@@ -151,7 +151,7 @@ func TestSteps_WhenTheStepLimitAndTheLimitOfTheWholeGateBothFireTheGateStopsAndE
 		<-ctx.Done()
 		<-whole.Done() // both deadlines have passed when the shell returns
 
-		return "building\n", gate.ExitTimedOut
+		return "building\n", model.ExitTimedOut
 	}
 	g := gate.New(shell, (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
 

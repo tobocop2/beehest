@@ -6,7 +6,6 @@ import (
 	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"
-	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
@@ -27,7 +26,7 @@ func gatePolicy() gaterun.Policy {
 	return gaterun.Policy{
 		Source: sourceOf, RepositoryOf: repositoryOf, SharedGitDirs: sharedGitDirs, CredentialPaths: credentialPaths, WithSocket: withSocket, SocketOf: socketOf,
 		ExpandAll: expandAll, ReadNote: readNote, WritablePaths: writablePaths, CommonOf: commonOf, ClosedPaths: worktree.ClosedPaths, WithoutSocket: withoutSocket,
-		GitIdentity: worktree.GitIdentity, StartCarry: carryOf, TimedOut: gate.ExitTimedOut,
+		GitIdentity: worktree.GitIdentity, StartCarry: carryOf,
 	}
 }
 

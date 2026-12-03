@@ -169,7 +169,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 		}
 
 		if !g.sandbox.Applies(project, false) {
-			return g.programs.Shell(ctx, project, root, command, cmp.Or(g.timeout, gateTimeout), gate.ExitTimedOut)
+			return g.programs.Shell(ctx, project, root, command, cmp.Or(g.timeout, gateTimeout), model.ExitTimedOut)
 		}
 
 		if err := g.programs.CheckDisk(ctx, project); err != nil {
@@ -192,7 +192,7 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
 		}
 
-		return g.programs.Shell(ctx, project, dir, command, cmp.Or(g.timeout, gateTimeout), gate.ExitTimedOut)
+		return g.programs.Shell(ctx, project, dir, command, cmp.Or(g.timeout, gateTimeout), model.ExitTimedOut)
 	}
 }
 

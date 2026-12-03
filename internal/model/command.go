@@ -13,6 +13,13 @@ type CommandResult struct {
 	TimedOut bool
 }
 
+// ExitTimedOut is the code that a runner gives a command that its own time limit killed. It is not an exit code of the command, so a command that exits 124
+// on its own is a failure, and a command that the limit killed is unresolved. It is never the success code.
+const ExitTimedOut = -2
+
+// SandboxFailed is the exit code of a command that the sandbox could not start. The command ran no code.
+const SandboxFailed = 1
+
 // ReportLimit is the most bytes of command output that beehest keeps. The tail of an output holds the findings.
 const ReportLimit = 16 * 1024
 

@@ -461,7 +461,7 @@ func TestProjectGate_ALocalGateThatTheTimeoutKillsIsNotAnExitCode(t *testing.T) 
 	started := time.Now()
 	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "echo partial; exec sleep 30")
 
-	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
+	assert.Equal(t, model.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
 	_, own := gate.shellFor("p")(t.Context(), t.TempDir(), "exit 124")
@@ -479,7 +479,7 @@ func TestProjectGate_AGateProgramJobThatTheTimeoutKillsIsNotAnExitCode(t *testin
 	started := time.Now()
 	_, code := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "echo partial; exec sleep 30")
 
-	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
+	assert.Equal(t, model.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
 	_, own := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "exit 124")
