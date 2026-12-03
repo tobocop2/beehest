@@ -183,7 +183,7 @@ func TestTrust_ARenewalOfARunThatIsGoneLeavesNoTimerBehind(t *testing.T) {
 	harness := newHarness(t)
 	engine := launchedWith(t, harness, func(deps *Deps) { deps.Clock.After = timers.after })
 
-	engine.trust(&attempt{id: "run-gone"}, time.Now())
+	engine.trust(&attempt{id: "run-gone"}, time.Now(), time.Now())
 
 	require.Len(t, timers.all(), 1)
 	assert.True(t, timers.stoppedAt(0))
@@ -238,19 +238,224 @@ func TestTrust_AHangingRenewalCannotHoldTheCancelPastTheDeadline(t *testing.T) {
 	require.ErrorContains(t, outcome.err, "its lease can end")
 }
 
-func TestTrust_ASleepOfTheMachineEndsTheTrustAtTheNextTick(t *testing.T) {
+func TestTrust_AProcessThatRanWithNoRenewalForTheLimitGivesUpTheClaimWithNoRenewal(t *testing.T) {
 	t.Parallel()
 
 	run := runTimed(t, nil)
 
-	run.clock.sleep(trustLimit)
+	run.clock.advance(trustLimit)
 	run.engine.beatClaims()
 
 	requireDies(t, run.agent)
 
 	outcome := receive(t, run.done)
 	require.ErrorIs(t, outcome.err, errClaimLost)
-	assert.Empty(t, run.harness.beats.seen(), "the claim is lost at once; no renewal runs")
+	assert.Empty(t, run.harness.beats.seen(), "a stall is not a wake: the claim goes and the store is not asked")
+}
+
+func TestTrust_ASleepAndAStallTogetherGiveUpTheClaimWithNoRenewal(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(wakeSleep)
+	run.clock.advance(trustLimit)
+	run.engine.beatClaims()
+
+	requireDies(t, run.agent)
+
+	outcome := receive(t, run.done)
+	require.ErrorIs(t, outcome.err, errClaimLost)
+	assert.Empty(t, run.harness.beats.seen(), "the monotonic age is at the limit, so the wake earns no renewal")
+}
+
+func TestTrust_AReadAfterAWakeAsksTheStoreOnceAndKeepsTheClaim(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(wakeSleep)
+
+	_, err := run.engine.claimed(testRun, testItem)
+	require.NoError(t, err, "the store row is still ours, so the read passes")
+	assert.Len(t, run.harness.beats.seen(), 1)
+	assert.True(t, alive(run.agent))
+
+	_, err = run.engine.claimed(testRun, testItem)
+	require.NoError(t, err)
+	assert.Len(t, run.harness.beats.seen(), 1, "the renewal stamped both readings, so the next read asks nothing")
+
+	run.finish()
+	require.NoError(t, receive(t, run.done).err)
+}
+
+func TestTrust_AClaimVerifiedAfterAWakeStaysTrustedForTheWholeLimit(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(wakeSleep)
+	run.engine.beatClaims()
+	run.clock.advance(trustLimit - time.Second)
+
+	_, err := run.engine.claimed(testRun, testItem)
+	require.NoError(t, err, "the wall age counts from the renewal, not from before the sleep")
+	assert.Len(t, run.harness.beats.seen(), 1)
+
+	timers := run.timers.all()
+	require.Len(t, timers, 2)
+	assert.Equal(t, trustLimit, timers[1].after, "the timer of the verified claim counts the whole limit")
+
+	run.finish()
+	require.NoError(t, receive(t, run.done).err)
+}
+
+func TestTrust_AReadAfterAWakeGivesUpTheClaimWhenAnotherEngineHoldsTheRow(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.harness.beats.fail(testOwner+testItem, "heartbeat for session-x failed: it holds no claim row", nil)
+	run.clock.sleep(wakeSleep)
+
+	_, err := run.engine.claimed(testRun, testItem)
+	require.ErrorIs(t, err, errClaimLost)
+	require.ErrorContains(t, err, "after a wake, another engine holds the claim")
+	requireDies(t, run.agent)
+
+	outcome := receive(t, run.done)
+	require.ErrorIs(t, outcome.err, errClaimLost)
+}
+
+func TestTrust_AReadAfterAWakeGivesUpTheClaimWhenTheRenewalFails(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.harness.beats.fail(testOwner+testItem, "", errFake)
+	run.clock.sleep(wakeSleep)
+
+	_, err := run.engine.claimed(testRun, testItem)
+	require.ErrorIs(t, err, errClaimLost)
+	require.ErrorContains(t, err, "after a wake, the claim renewal failed: "+errFake.Error())
+	requireDies(t, run.agent)
+
+	outcome := receive(t, run.done)
+	require.ErrorIs(t, outcome.err, errClaimLost)
+}
+
+func TestTrust_TheTimerAfterAWakeVerifiesTheClaimAndArmsANewTimer(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(wakeSleep)
+	run.timers.fireLast()
+
+	assert.Len(t, run.harness.beats.seen(), 1, "the timer asks the store before it decides")
+	assert.True(t, alive(run.agent))
+	assert.NotEmpty(t, run.engine.holds.snapshot())
+
+	timers := run.timers.all()
+	require.Len(t, timers, 2)
+	assert.True(t, run.timers.stoppedAt(0))
+	assert.Equal(t, trustLimit, timers[1].after)
+
+	run.finish()
+	require.NoError(t, receive(t, run.done).err)
+}
+
+func TestTrust_TheTimerAfterAWakeGivesUpTheClaimWhenAnotherEngineHoldsTheRow(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.harness.beats.fail(testOwner+testItem, "heartbeat for session-x failed: it holds no claim row", nil)
+	run.clock.sleep(wakeSleep)
+	run.timers.fireLast()
+
+	requireDies(t, run.agent)
+
+	outcome := receive(t, run.done)
+	require.ErrorIs(t, outcome.err, errClaimLost)
+	require.ErrorContains(t, outcome.err, "after a wake, another engine holds the claim")
+}
+
+func TestTrust_AWaitForTheClaimAfterAWakeAsksTheStoreAndReturnsTheClaim(t *testing.T) {
+	t.Parallel()
+
+	run := runTimed(t, nil)
+
+	run.clock.sleep(wakeSleep)
+
+	claim, holder, err := run.engine.awaitClaim(t.Context(), PhaseInput{Run: testRun, Item: testItem})
+	require.NoError(t, err)
+	require.NotNil(t, claim)
+	require.NotNil(t, holder)
+	assert.Len(t, run.harness.beats.seen(), 1)
+
+	run.finish()
+	require.NoError(t, receive(t, run.done).err)
+}
+
+func TestClaimHold_WokeIsTrueOnlyWhenTheWallAgeReachedTheLimitAndTheMonotonicAgeDidNot(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1_000_000, 0)
+
+	cases := map[string]struct {
+		row   claimHold
+		mono  time.Duration
+		sleep time.Duration
+		woke  bool
+	}{
+		"no sleep":                         {row: claimHold{renewed: now}},
+		"a sleep below the limit":          {row: claimHold{renewed: now}, sleep: trustLimit - time.Second},
+		"a sleep at the limit":             {row: claimHold{renewed: now}, sleep: trustLimit, woke: true},
+		"a sleep far above the limit":      {row: claimHold{renewed: now}, sleep: 8 * time.Hour, woke: true},
+		"a stall at the limit":             {row: claimHold{renewed: now}, mono: trustLimit},
+		"a stall and a sleep":              {row: claimHold{renewed: now}, mono: trustLimit, sleep: wakeSleep},
+		"a freed claim":                    {row: claimHold{renewed: now, released: true}, sleep: wakeSleep},
+		"a lost claim":                     {row: claimHold{renewed: now, lost: "gone"}, sleep: wakeSleep},
+		"no good renewal yet":              {row: claimHold{}, sleep: wakeSleep},
+		"a stamp that carries its wall":    {row: claimHold{renewed: now, wall: now.Round(0).Add(wakeSleep)}, sleep: wakeSleep},
+		"a stamp whose wall is far behind": {row: claimHold{renewed: now, wall: now.Round(0).Add(-wakeSleep)}, woke: true},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := clock{
+				Now:  func() time.Time { return now.Add(tc.mono) },
+				Wall: func() time.Time { return now.Round(0).Add(tc.mono + tc.sleep) },
+			}
+
+			assert.Equal(t, tc.woke, tc.row.woke(clk))
+		})
+	}
+}
+
+func TestHolds_WokenFindsTheClaimOfTheRunThatWoke(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1_000_000, 0)
+	clk := clock{Now: func() time.Time { return now }, Wall: func() time.Time { return now.Round(0).Add(wakeSleep) }}
+	first := &attempt{id: "run-1"}
+
+	var held holds
+
+	held.mu.Lock()
+	held.rows = map[*attempt]claimHold{first: {renewed: now}}
+	held.mu.Unlock()
+
+	a, row, woke := held.woken("run-1", clk)
+	assert.True(t, woke)
+	assert.Same(t, first, a)
+	assert.Equal(t, now, row.renewed)
+
+	_, _, woke = held.woken("run-2", clk)
+	assert.False(t, woke, "a run with no claim has nothing to verify")
 }
 
 func TestTrust_TheReasonOfALostDeadlineNamesTheLastFailure(t *testing.T) {

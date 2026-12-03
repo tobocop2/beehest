@@ -575,7 +575,15 @@ The engine counts the time on the monotonic clock and on the wall clock, and it 
 Two things end the trust:
 
 - At each good renewal, the engine arms a timer for that time. The timer fires whatever a renewal in flight does.
-- Each tick also checks the time, because a timer cannot see a sleep of the machine. After a sleep, the trust ends at the first tick.
+- Each tick also checks the time, because a timer cannot see a sleep of the machine.
+
+A sleep of the machine does not end the trust at once. If the wall time since the last good renewal reaches the limit while the monotonic time does not, the claim is unverified. The store row can still name this engine. The engine then makes one renewal, under its normal limit, before it passes a write or starts an agent. The first tick, the first read of the claim or the timer makes it, and all three make the same renewal.
+
+- If the renewal works, the claim stays. The stamp of the renewal keeps both readings, so the claim is trusted for a whole limit from the renewal.
+- If the tracker says that another engine holds the claim, the claim goes. The reason is "after a wake, another engine holds the claim".
+- If the renewal fails or times out, the claim goes at once, because the lease can already have ended. The reason is "after a wake, the claim renewal failed".
+
+A process that ran for the whole limit with no good renewal did not sleep. That claim goes with no renewal, as before: a tracker call that hangs, or a tick that did not run.
 
 #### Failed renewals and loss
 
@@ -608,7 +616,7 @@ A phase that `beehest resume` reopened waits for its run to take the claim again
 
 #### The check before a write
 
-A write that the engine makes for an item happens only while the run that ordered it holds a trusted claim. The writes are a pull request comment, the opening of a pull request, a push, the ready mark of a hand-off, the tracker writes (create, status and comment), a merge, and the start of the program of a `command` or a `write` step. A program can write to the forge, so its start counts as a write. Each write reads the claim once, at the call, and runs under a context that the loss of the claim ends. The read checks the wall clock as well as the monotonic clock, so it also refuses a write after a sleep of the machine, before any tick has marked the claim lost. Two callers make this read. An item run makes it for each of its writes, through one write handle for the run. A child that a run queued (the merge of a member, or the host job of a command with a slot class) makes it when its call starts. The child names the run and its item in its input, and it waits for that run, as a phase does, when `beehest resume` reopens the child before the run. A child that names no run is refused. The writes that reduce what a lost run exposes run with no claim: the return of a pull request to draft, the disarm of a queued merge, the notice to the owner, and the release of the claim. The undo of a `write` step runs only while the context of the run is live. After a loss that a renewal found, it does not run. After a lease that lapsed before any renewal noticed, it runs with no claim. A gate writes nothing, and its program needs no claim. A program that is already running when the claim is lost, and that ignores the end of its context, can still write until the lease ends.
+A write that the engine makes for an item happens only while the run that ordered it holds a trusted claim. The writes are a pull request comment, the opening of a pull request, a push, the ready mark of a hand-off, the tracker writes (create, status and comment), a merge, and the start of the program of a `command` or a `write` step. A program can write to the forge, so its start counts as a write. Each write reads the claim once, at the call, and runs under a context that the loss of the claim ends. The read checks the wall clock as well as the monotonic clock. After a sleep of the machine, the read makes one renewal before it decides: the write passes if the store row still names this engine, and it is refused if another engine holds the row or the renewal fails. Two callers make this read. An item run makes it for each of its writes, through one write handle for the run. A child that a run queued (the merge of a member, or the host job of a command with a slot class) makes it when its call starts. The child names the run and its item in its input, and it waits for that run, as a phase does, when `beehest resume` reopens the child before the run. A child that names no run is refused. The writes that reduce what a lost run exposes run with no claim: the return of a pull request to draft, the disarm of a queued merge, the notice to the owner, and the release of the claim. The undo of a `write` step runs only while the context of the run is live. After a loss that a renewal found, it does not run. After a lease that lapsed before any renewal noticed, it runs with no claim. A gate writes nothing, and its program needs no claim. A program that is already running when the claim is lost, and that ignores the end of its context, can still write until the lease ends.
 
 ### Process control
 
