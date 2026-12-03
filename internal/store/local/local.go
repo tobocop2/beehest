@@ -31,7 +31,7 @@ const (
 )
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
-// seq is the order in which the items, and the comments, were added: each new row takes the highest seq of its table plus one.
+// seq is the order in which the items were added: each new item takes the highest seq plus one.
 const schema = `
 CREATE TABLE IF NOT EXISTS items (
 	project TEXT NOT NULL,
@@ -51,12 +51,25 @@ CREATE TABLE IF NOT EXISTS claims (
 );
 `
 
-// upgrade gives the items and the comments of a file of version 1 the column seq, in the order that SQLite stored them.
+// upgrade moves a file of version 1 to version 2. It makes every table from the statements of a new file and copies the rows of version 1 into them.
+// The items and the comments take seq in the order that SQLite stored them. An older build that still has the file open then fails on each insert of an item
+// or a comment: items has no default for seq, and the table comments is gone.
 const upgrade = `
-ALTER TABLE items ADD COLUMN seq BIGINT NOT NULL DEFAULT 0;
-UPDATE items SET seq = rowid;
-ALTER TABLE comments ADD COLUMN seq BIGINT NOT NULL DEFAULT 0;
-UPDATE comments SET seq = rowid;
+ALTER TABLE items RENAME TO items_v1;
+ALTER TABLE claims RENAME TO claims_v1;
+ALTER TABLE item_keys RENAME TO item_keys_v1;
+ALTER TABLE item_links RENAME TO item_links_v1;
+` + schema + writerSchema + `
+INSERT INTO items (project, id, title, body, state, seq) SELECT project, id, title, body, state, rowid FROM items_v1 ORDER BY rowid;
+INSERT INTO claims (project, item, holder, lease_ends) SELECT project, item, holder, lease_ends FROM claims_v1;
+INSERT INTO item_keys (project, key, id) SELECT project, key, id FROM item_keys_v1;
+INSERT INTO item_links (project, id, parent) SELECT project, id, parent FROM item_links_v1;
+INSERT INTO item_comments (project, item, key, text, seq) SELECT project, item, key, text, rowid FROM comments ORDER BY rowid;
+DROP TABLE items_v1;
+DROP TABLE claims_v1;
+DROP TABLE item_keys_v1;
+DROP TABLE item_links_v1;
+DROP TABLE comments;
 `
 
 // insertItem adds an open item and returns a row only when it did. An id that exists is left as it is. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
@@ -84,7 +97,7 @@ func Open(ctx context.Context, stateDir, project string, now func() time.Time) (
 		Schema:  schema + writerSchema,
 		Upgrade: upgrade,
 		Version: schemaVersion,
-		Owned:   []string{"items", "claims", "item_keys", "item_links", "comments"},
+		Owned:   []string{"items", "claims", "item_keys", "item_links", "item_comments"},
 		BusyMs:  busyTimeoutMs,
 	})
 	if err != nil {

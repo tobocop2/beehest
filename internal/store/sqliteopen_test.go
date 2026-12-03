@@ -168,15 +168,31 @@ func TestOpenSQLite_RefusesASymbolicLinkAtTheWalPath(t *testing.T) {
 	require.ErrorContains(t, err, testFile+"-wal is a symbolic link")
 }
 
-func TestOpenSQLite_RefusesAFileOfAnotherSchemaVersionAndNamesTheFix(t *testing.T) {
+func TestOpenSQLite_RefusesAFileOfAnOlderSchemaVersionAndNamesTheFix(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	rawExec(t, filepath.Join(dir, testFile), `PRAGMA user_version = 99`)
+	rawExec(t, filepath.Join(dir, testFile), `PRAGMA user_version = 1`)
 
-	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
-	require.ErrorContains(t, err, "schema version 99, and this build knows version 1")
-	require.ErrorContains(t, err, "move test.db away")
+	spec := testSpec()
+	spec.Version = 3
+
+	_, err := store.OpenSQLite(t.Context(), dir, spec)
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away")
+}
+
+func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 1`)
+
+	upgraded, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.NoError(t, err)
+	require.NoError(t, upgraded.Close())
+
+	_, err = store.OpenSQLite(t.Context(), dir, testSpec())
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 2, and this build knows version 1. Use a build that knows version 2, or move test.db away")
 }
 
 func TestOpenSQLite_RefusesAFileOfANewerVersionThatHoldsEveryOwnedTable(t *testing.T) {
@@ -209,7 +225,7 @@ func TestOpenSQLite_TakesAFileOfVersionZeroThatHoldsOnlyItsOwnTables(t *testing.
 
 	db := openTest(t, dir)
 
-	assert.Equal(t, "1 0", versionsOf(t, db), "the version row of the store, and a header version of 0")
+	assert.Equal(t, "1 1", versionsOf(t, db), "the version row of the store, and the same version in the SQLite header for an older build")
 }
 
 // versionsOf returns the version row of the test store and the version in the SQLite header, as one text.
@@ -248,17 +264,42 @@ func TestOpenSQLite_UpgradesAFileWhoseHeaderHoldsThePreviousVersionAndKeepsItsRo
 
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT x, y FROM t`).Scan(&x, &y))
 	assert.Equal(t, [2]int{5, 7}, [2]int{x, y}, "the row of the old file, with the column of the upgrade")
-	assert.Equal(t, "2 0", versionsOf(t, db), "the version moves to the table, and the header holds 0")
+	assert.Equal(t, "2 2", versionsOf(t, db), "the version row of record, and the header for an older build, which reads only the header")
 }
 
-func TestOpenSQLite_RefusesAFileWhoseHeaderHoldsTheVersionOfTheBuildWithNoVersionRow(t *testing.T) {
+func TestOpenSQLite_RefusesAnUpgradeThatLeavesATableOfAnotherOwnerAndKeepsTheFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 2`)
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); CREATE TABLE other (x INTEGER); CREATE INDEX t_x ON t (x); PRAGMA user_version = 1`)
 
 	_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
-	require.ErrorContains(t, err, "move test.db away", "only the version row says a file is at the version of the build; a header of that number is a file of another store")
+	require.EqualError(t, err, `cannot open test.db: the file holds "other", which beehest does not own. Move test.db away, and beehest makes a new file`,
+		"the index of the owned table t is not foreign, and the table other is")
+
+	db, err := sql.Open("sqlite", filepath.Join(dir, testFile))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	var read string
+
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT (SELECT count(*) FROM pragma_table_info('t')) || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&read))
+	assert.Equal(t, "1 1", read, "the upgrade is rolled back: t has no new column, and the header keeps version 1")
+}
+
+func TestOpenSQLite_RefusesAFileWithNoVersionRowWhoseHeaderHoldsTheVersionOfTheBuildOrAHigherOne(t *testing.T) {
+	t.Parallel()
+
+	for _, header := range []string{"2", "99"} {
+		dir := t.TempDir()
+		rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = `+header)
+
+		_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+		require.EqualError(t, err, "cannot open test.db: the file has no schema version for the store test, and its SQLite header holds version "+header+
+			". It is a file of another store, or a damaged file. Move test.db away, and beehest makes a new file")
+	}
 }
 
 func TestOpenSQLite_RefusesAFileWhoseVersionRowIsNotANumber(t *testing.T) {

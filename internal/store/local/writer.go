@@ -12,7 +12,7 @@ import (
 var _ store.Writer = (*Store)(nil)
 
 // writerSchema adds the tables of the writer to a file. Each statement may run again on a file that has them.
-// item_keys maps a key to the item that Create filed for it, so a repeated Create finds that item. comments holds one row for each item and key, and seq is the order of the rows.
+// item_keys maps a key to the item that Create filed for it, so a repeated Create finds that item. item_comments holds one row for each item and key, and seq is the order of the rows.
 const writerSchema = `
 CREATE TABLE IF NOT EXISTS item_keys (
 	project TEXT NOT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS item_links (
 	parent  TEXT NOT NULL,
 	PRIMARY KEY (project, id)
 );
-CREATE TABLE IF NOT EXISTS comments (
+CREATE TABLE IF NOT EXISTS item_comments (
 	project TEXT NOT NULL,
 	item    TEXT NOT NULL,
 	key     TEXT NOT NULL,
@@ -37,8 +37,8 @@ CREATE TABLE IF NOT EXISTS comments (
 `
 
 // insertComment adds a comment after the last one, once for each key. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
-const insertComment = `INSERT INTO comments (project, item, key, text, seq)
-	SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1 FROM comments WHERE true
+const insertComment = `INSERT INTO item_comments (project, item, key, text, seq)
+	SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1 FROM item_comments WHERE true
 	ON CONFLICT DO NOTHING`
 
 // Create files an open item for the key and returns its id. The ids are the project name, a hyphen and a number that no item of the project uses.

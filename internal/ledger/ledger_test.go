@@ -153,7 +153,8 @@ func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
 	require.NoError(t, other.Close())
 
 	_, err = Open(t.Context(), dir)
-	require.ErrorContains(t, err, "schema version 99")
+	require.EqualError(t, err, "the ledger: cannot open ledger.db: the file has no schema version for the store ledger, and its SQLite header holds version 99. "+
+		"It is a file of another store, or a damaged file. Move ledger.db away, and beehest makes a new file")
 }
 
 // A ledger.db of version 1, as v0.1.0-alpha.4 writes it, has the tables and no index rounds_one_open.
@@ -263,7 +264,27 @@ INSERT INTO round_items VALUES ('integration/r2', 4, '12', 1, 'item-12-r1', '', 
 
 	require.NoError(t, held.DB().QueryRowContext(ctx,
 		`SELECT (SELECT version FROM beehest_schema WHERE store = 'ledger') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&versions))
-	assert.Equal(t, "3 0", versions, "the version row of the ledger, and a header version of 0")
+	assert.Equal(t, "3 3", versions, "the version row of the ledger, and the same version in the SQLite header, which v0.1.0-alpha.6 refuses as a newer version")
+}
+
+func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsVersion2(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeOldLedger(t, dir, `CREATE TABLE items (x INTEGER); PRAGMA user_version = 2`)
+
+	_, err := Open(t.Context(), dir)
+	require.ErrorContains(t, err, `the file holds "items", which beehest does not own. Move ledger.db away, and beehest makes a new file`,
+		"a local.db of version 2 named ledger.db takes the upgrade of the ledger, and the check after it finds the table of the other store")
+
+	var tables int
+
+	reopened, err := sql.Open("sqlite", filepath.Join(dir, FileName))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = reopened.Close() })
+	require.NoError(t, reopened.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables))
+	assert.Equal(t, 1, tables, "the refused upgrade leaves the file with its one table")
 }
 
 func TestOpen_RefusesANewFileThatHoldsATableOfAnotherOwner(t *testing.T) {

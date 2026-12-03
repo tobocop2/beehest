@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -12,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	// The driver registers itself under the name sqlite, as it does for the workflow store.
@@ -34,13 +34,11 @@ const (
 	versionRead = `SELECT version FROM beehest_schema WHERE store = ?`
 	// versionWrite records the schema version of a store.
 	versionWrite = `INSERT INTO beehest_schema (store, version) VALUES (?, ?) ON CONFLICT (store) DO UPDATE SET version = excluded.version`
-	// clearHeaderVersion sets the version in the SQLite header to 0, so the table of the schema versions is the one place of the version.
-	clearHeaderVersion = `PRAGMA user_version = 0`
 )
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
 // Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
-// Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs.
+// Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
 type SQLiteFile struct {
@@ -213,19 +211,17 @@ func prepareSQLite(ctx context.Context, db *sql.DB, file SQLiteFile) error {
 	return tx.Commit()
 }
 
-// migrate makes the table of the schema versions, runs the statements that the version of the file needs, and records the version of the build.
+// migrate makes the table of the schema versions, brings the file to the version of the build, and records that version in the table and in the SQLite header.
+// The table is the version of record. The header copy is for an older build, which reads only the header: it refuses the file as one of a newer version.
 func migrate(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 	_, err := tx.ExecContext(ctx, versionTable)
-
-	var statements string
 	if err == nil {
-		statements, err = statementsFor(ctx, tx, file)
+		err = bringUp(ctx, tx, file)
 	}
 
-	for _, query := range []string{statements, clearHeaderVersion} {
-		if err == nil {
-			_, err = tx.ExecContext(ctx, query)
-		}
+	header := headerVersion(file.Version)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, header)
 	}
 
 	if err == nil {
@@ -235,27 +231,65 @@ func migrate(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 	return err
 }
 
-// statementsFor returns the statements that bring the file to the version of the build. A file with no row for its store holds its version in the SQLite header:
-// 0 is a new file, which must hold no table of another owner, and Version-1 runs Upgrade first. Any other version is refused.
-func statementsFor(ctx context.Context, tx *sql.Tx, file SQLiteFile) (string, error) {
+// bringUp runs the statements that the version of the file needs. After an upgrade the file must hold only owned objects, so a file of another store is refused.
+func bringUp(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
+	statements, upgraded, err := statementsFor(ctx, tx, file)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, statements)
+	}
+
+	if err == nil && upgraded {
+		err = refuseForeign(ctx, tx, file)
+	}
+
+	return err
+}
+
+// statementsFor returns the statements that bring the file to the version of the build, and whether they upgrade it.
+// A file with no row for its store holds its version in the SQLite header: 0 is a new file, which must hold no object of another owner, and Version-1 runs Upgrade first.
+func statementsFor(ctx context.Context, tx *sql.Tx, file SQLiteFile) (string, bool, error) {
 	var row sql.NullInt64
 	var header int64
 
 	err := tx.QueryRowContext(ctx, `SELECT (`+versionRead+`), (SELECT user_version FROM pragma_user_version)`, file.Store).Scan(&row, &header)
-	if err != nil {
-		return "", err
-	}
 
 	switch {
-	case !row.Valid && header == 0:
-		return file.Schema, refuseForeign(ctx, tx, file)
-	case !row.Valid && header == int64(file.Version-1):
-		return file.Upgrade + file.Schema, nil
-	case row.Int64 == int64(file.Version):
-		return file.Schema, nil
+	case err != nil:
+		return "", false, err
+	case row.Valid:
+		return file.Schema, false, checkRow(file, row.Int64)
+	case header == 0:
+		return file.Schema, false, refuseForeign(ctx, tx, file)
+	case header == int64(file.Version-1):
+		return file.Upgrade + file.Schema, true, nil
 	}
 
-	return "", refuseVersion(file, cmp.Or(row.Int64, header))
+	return "", false, refuseHeader(file, header)
+}
+
+// headerVersion returns the statement that writes version into the SQLite header. PRAGMA takes no parameter, so the number is part of the text.
+func headerVersion(version int) string {
+	return "PRAGMA user_version = " + strconv.Itoa(version)
+}
+
+// checkRow refuses a version row that is not the version of the build.
+func checkRow(file SQLiteFile, version int64) error {
+	if version != int64(file.Version) {
+		return refuseVersion(file, version)
+	}
+
+	return nil
+}
+
+// refuseHeader refuses a file with no version row whose SQLite header holds neither 0 nor the version before the build.
+// A lower version is a file of an older build. A build that writes a higher version also writes the version row, so that file is of another store or damaged.
+func refuseHeader(file SQLiteFile, header int64) error {
+	if header < int64(file.Version) {
+		return refuseVersion(file, header)
+	}
+
+	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s away, and beehest makes a new file",
+		file.Store, header, file.Name)
 }
 
 // refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
@@ -296,11 +330,12 @@ func InList(values []string) (string, []any) {
 	return `(?` + strings.Repeat(`, ?`, len(values)-1) + `)`, args
 }
 
-// foreignQuery returns the query for the first object that is not in owned, and its arguments. Owned must not be empty.
+// foreignQuery returns the query for the first object that is not in owned and is not an index of an owned table, and its arguments. Owned must not be empty.
 func foreignQuery(owned []string) (string, []any) {
 	list, args := InList(owned)
 
-	return `SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ` + list + ` ORDER BY name LIMIT 1`, args
+	return `SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ` + list +
+		` AND NOT (type = 'index' AND tbl_name IN ` + list + `) ORDER BY name LIMIT 1`, append(args, args...)
 }
 
 // refuseForeign refuses a file that holds an object that the schema does not name.
