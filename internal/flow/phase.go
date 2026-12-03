@@ -114,8 +114,6 @@ type PhaseOutput struct {
 	CapStop *CapStop `json:"cap_stop,omitempty"`
 	// ResumeOf is the session of the lost start or the limited run that this run was given to resume, and is left out of a recorded phase for any other run.
 	ResumeOf string `json:"resume_of,omitempty"`
-	// Thread is the token total of the session at the end of the run, for a CLI that reports the total of the whole session. It is left out of a recorded phase for any other run.
-	Thread agent.Tokens `json:"thread,omitzero"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
 }
@@ -267,7 +265,7 @@ func (e *Engine) writeData(in PhaseInput) (string, error) {
 func phaseOutput(result agent.Result) PhaseOutput {
 	return PhaseOutput{
 		Outcome: result.Outcome, ExitCode: result.ExitCode, Note: result.Note, Session: result.Session, Transcript: result.Transcript,
-		Text: result.Text, Skills: result.Skills, Violations: result.Violations, Denials: result.Denials, Stderr: result.Stderr, Spend: result.Spend, Limit: result.Limit, Resumed: result.Resumed, Thread: result.Thread,
+		Text: result.Text, Skills: result.Skills, Violations: result.Violations, Denials: result.Denials, Stderr: result.Stderr, Spend: result.Spend, Limit: result.Limit, Resumed: result.Resumed,
 	}
 }
 

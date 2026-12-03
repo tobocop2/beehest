@@ -87,7 +87,8 @@ const coreVersion = 22
 // Version 16 removes the event that carried the cost of a failed run to the queuing run: the cost is read from the record of the failed phase.
 // Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
 // Version 18 adds the thread field to the limit record, the phase output and the recorded lost run: the token total of the session at the end of a run, from which a resumed run counts its own tokens.
-const agentVersion = 18
+// Version 19 removes the thread field from the limit record, the phase output and the recorded lost run: a resumed run counts from the total that the rollout file of the session holds.
+const agentVersion = 19
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.

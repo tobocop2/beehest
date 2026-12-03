@@ -35,6 +35,9 @@ type Profile struct {
 	// ResumeLast is true when those arguments open a subcommand, so the runner puts them after every other argument.
 	Resume     func(id string) []string
 	ResumeLast bool
+	// SessionTotal returns the token total of a session from its transcript file, for a CLI that reports the total of the whole session (Seen.Thread). The run of a
+	// resumed session counts its tokens from that total. A nil SessionTotal means the CLI reports the tokens of one run.
+	SessionTotal func(transcript string) Tokens
 	// TurnsFlag and BudgetFlag are the flags that cap the turns and the dollars of one run. An empty flag means the CLI has no such option.
 	// A set turn cap on a profile without TurnsFlag is enforced by the runner, which counts the shell calls of the run (the tool steps) as turns.
 	// A set cost cap on a profile without BudgetFlag refuses the run, because the runner learns the cost of a run too late to stop it,
@@ -225,7 +228,7 @@ type Denial struct {
 // Usage is the tokens that the line reports for the part of the run that it closes, or zero when it reports none; the caller adds the Usage of all lines, except that
 // a line with Total set replaces the sum, as the last Cost of a run replaces the earlier ones.
 // Total is true when Usage is the total of the run so far, so the caller keeps it in place of the tokens that earlier lines gave.
-// Thread is true when Usage is the total of the whole session, so the run counts as Usage less the session total that the earlier run ended with.
+// Thread is true when Usage is the total of the whole session, so the run counts as Usage less the session total that the transcript file held when the run started.
 // Counted is true when the line carries a token count, even a count of 0, so a CLI that reports 0 tokens differs from a CLI that reports none.
 // Limit is the provider limit that the line reports as the reason the CLI refused more work, or nil when it reports none. A line that only warns that
 // a limit is near reports none.

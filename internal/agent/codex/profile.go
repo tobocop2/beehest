@@ -32,6 +32,8 @@ func (Adapter) Profile() agent.Profile {
 		Resume:     func(id string) []string { return []string{"resume", id} },
 		ResumeLast: true,
 
+		SessionTotal: SessionTotal,
+
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		GuardPosixOnly:  true,

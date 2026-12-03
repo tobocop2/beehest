@@ -40,8 +40,6 @@ type limitRecord struct {
 	Session string `json:"session,omitempty"`
 	// Note is the note of a fresh rerun after the reset.
 	Note string `json:"note,omitempty"`
-	// Thread is the token total of the session at the end of the limited run. The rerun that resumes the session counts its tokens from it.
-	Thread agent.Tokens `json:"thread,omitzero"`
 	agent.Spend
 
 	Passed bool `json:"reset_passed,omitempty"`
@@ -58,7 +56,7 @@ func (r limitRecord) rerun() *LostRun {
 		return nil
 	}
 
-	return &LostRun{Session: r.Session, Note: r.Note, Continue: r.continued(), Thread: r.Thread}
+	return &LostRun{Session: r.Session, Note: r.Note, Continue: r.continued()}
 }
 
 // afterLimit returns the input of the rerun after the limit that record holds. in is the input of the try, so the notes of two limits never stack.
@@ -146,7 +144,7 @@ func (s *script) limitRecordOf(ctx context.Context, in PhaseInput, ended PhaseOu
 	}
 
 	return limitRecord{
-		LimitWait: wait, Session: cmp.Or(ended.Session, ended.ResumeOf), Note: wait.note(view, stat), Thread: ended.Thread, Spend: ended.Spend,
+		LimitWait: wait, Session: cmp.Or(ended.Session, ended.ResumeOf), Note: wait.note(view, stat), Spend: ended.Spend,
 		Passed: limit.Kind != agent.LimitOverload && !limit.ResetsAt.After(now),
 	}
 }
