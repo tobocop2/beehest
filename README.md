@@ -9,11 +9,11 @@
 
 <p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
 
-<p align="center"><strong>beehest runs AI agents through workflows you write as code.</strong></p>
+<p align="center"><strong>Agents can do the work, but left alone they don't reliably follow a process. beehest runs them through yours.</strong></p>
 
-You write the workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses. beehest runs your agents through it step by step: Claude Code or OpenCode does the coding, and your workflow decides what runs next, what gets reviewed, and when to stop and ask you.
+You write the process as a workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses. beehest runs your agents through it step by step: the agents do the work, and your workflow decides what runs next, what gets reviewed, and when to stop and ask you.
 
-- **One program, no server.** The Starlark interpreter, SQLite and the durable engine are built in. 31.6 MB static binary, about a 12 MB download.
+- **One program, no server.** The Starlark interpreter, SQLite and the durable engine are built in, in one small executable under 100 MB.
 - **Nothing else to install** but the agent CLI you already use, plus git for code workflows.
 - **Built for coding loops, not limited to them.** See the [examples](#examples).
 
