@@ -278,3 +278,16 @@ func TestStop_IsAClosedSetWithTheCodesACallerBranchesOn(t *testing.T) {
 	assert.Equal(t, "UNKNOWN", preflight.Stop(200).String())
 	assert.Equal(t, 2, preflight.Stop(200).Code())
 }
+
+func TestCheck_TheRecoveryOfAMergedPullRequestNamesTheBaseTheCallerExpects(t *testing.T) {
+	t.Parallel()
+
+	merged := pull{state: "MERGED", base: "integration/s2", gone: true}
+
+	expected := check(t, merged.fake(t), preflight.Request{PR: 1, ExpectBase: "integration/s3"})
+	unnamed := check(t, merged.fake(t), preflight.Request{PR: 1})
+
+	assert.Contains(t, expected.Lines[1], "'integration/s3'")
+	assert.NotContains(t, expected.Lines[1], "integration/s2")
+	assert.Contains(t, unnamed.Lines[1], "'integration/s2'", "a caller that names no base gets the base of the pull request")
+}
