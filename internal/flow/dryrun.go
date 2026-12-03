@@ -190,11 +190,11 @@ func startDry(out io.Writer, item string, options []DryOption) (dryChoice, error
 	return printDryAdmission(out, chosen), nil
 }
 
-// printDryAdmission prints the admission keys of the host of the project, when it has any, and says that a run does not use them yet. It returns the choice.
+// printDryAdmission prints the admission keys of the host of the project, when it has any. It returns the choice.
 func printDryAdmission(out io.Writer, chosen dryChoice) dryChoice {
 	if chosen.admission != "" {
 		// A failed write has no recovery.
-		_, _ = fmt.Fprintf(out, "host admission keys (read, but a run does not use them yet): %s\n", chosen.admission)
+		_, _ = fmt.Fprintf(out, "host admission keys: %s\n", chosen.admission)
 	}
 
 	return chosen
