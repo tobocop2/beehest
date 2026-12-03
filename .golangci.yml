@@ -170,6 +170,8 @@ linters:
               desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/agent/claude
               desc: the remedy binary imports the forge backend, and no other backend
+            - pkg: github.com/tobocop2/beehest/internal/agent/literllm
+              desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/host/skypilot
               desc: the remedy binary imports the forge backend, and no other backend
             - pkg: github.com/tobocop2/beehest/internal/host/slurm
@@ -190,6 +192,8 @@ linters:
             - pkg: github.com/tobocop2/beehest/internal/forge/github
               desc: only cmd/beehest and the remedy binary import a backend
             - pkg: github.com/tobocop2/beehest/internal/agent/claude
+              desc: only cmd/beehest and the remedy binary import a backend
+            - pkg: github.com/tobocop2/beehest/internal/agent/literllm
               desc: only cmd/beehest and the remedy binary import a backend
             - pkg: github.com/tobocop2/beehest/internal/host/skypilot
               desc: only cmd/beehest and the remedy binary import a backend

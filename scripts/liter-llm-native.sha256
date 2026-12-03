@@ -1,0 +1,8 @@
+# sha256 of each native archive of liter-llm v2.8.0, read from the .sha256 file of each release asset.
+# Update these lines together with the module version in go.mod.
+b224aa8a9a11ab3e121560e2cabefdce477beb1dee3057883723b2ae4bfbf1fd  liter-llm-go-v2.8.0-macos-arm64.tar.gz
+577c037cf40d1b39d9fc3b3aa082a0cad03abe29d0bbca10c6b6de61a4cb239d  liter-llm-go-v2.8.0-macos-x86_64.tar.gz
+0eb83443ed03d6bc01f6ff5a9a6031c4f65d6591138c44429c87ea16912ba11b  liter-llm-go-v2.8.0-linux-x86_64.tar.gz
+345ac3e4706071ab11896f1265e4e719cfffac20bf978ef0f003e9f855a508bc  liter-llm-go-v2.8.0-linux-x86_64-musl.tar.gz
+33eee28198a2e24e83fd6ff39156ef92e51e53c20232e1b84ad1b9f2aad2537f  liter-llm-go-v2.8.0-linux-aarch64.tar.gz
+54484474463dcbb15d436c431d4cadd462d507020395204b0d83d9f5d388c287  liter-llm-go-v2.8.0-linux-aarch64-musl.tar.gz
