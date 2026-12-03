@@ -754,6 +754,9 @@ type harness struct {
 	// announces gives the project of a run the notify command of the rig, so that the announce of each question fires wake. A wait that reads on wake sets it.
 	announces atomic.Bool
 
+	// listen is the set of queues that the engine of the harness runs workers for. It is nil, and so every queue has a worker, unless a test names the queues it uses.
+	listen []string
+
 	gateStatus gateStatuses // nil, and so no gate is reused, unless a test sets it
 	// repository says whether a project has a git repository. It is nil, and so every project has one, unless a test sets it.
 	repository func(project string) bool
@@ -956,6 +959,28 @@ func (h *harness) fresh(t *testing.T) {
 	require.NoError(t, os.RemoveAll(h.opts.StateDir))
 }
 
+// listenTo limits the engines that the harness builds to the workers of the named queues, so no worker polls a queue that the test never uses.
+// A queue that the test uses and the call leaves out never runs its jobs.
+func (h *harness) listenTo(names ...string) {
+	h.listen = names
+}
+
+// listenedBy is the set of queues that the engine runs workers for.
+func listenedBy(engine *Engine) []string {
+	return dbos.ListenedQueues(engine.ctx)
+}
+
+// agentQueues are the queues of the agent steps, the only queues that a flow of agent steps and no gate uses.
+func agentQueues() []string {
+	return []string{queueName, reviewsQueueName}
+}
+
+// gatedQueues are the queues of a flow that runs agent steps, gates and commands over a harness whose hosts give one slot for each class.
+func gatedQueues() []string {
+	return append(agentQueues(), exclusiveQueueName,
+		slotQueueName(model.GateClass, 1), slotQueueName(model.DefaultClass, 1), slotQueueName("mutation", 1))
+}
+
 // engine builds and launches an engine over the harness. The cleanup shuts it down.
 func (h *harness) engine(t *testing.T) *Engine {
 	t.Helper()
@@ -971,6 +996,10 @@ func (h *harness) engineWith(t *testing.T, change func(*Engine)) *Engine {
 	require.NoError(t, err)
 
 	change(engine)
+
+	if h.listen != nil {
+		dbos.ListenQueues(engine.ctx, h.listen...)
+	}
 
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })

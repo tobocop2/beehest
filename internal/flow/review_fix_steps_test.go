@@ -268,7 +268,12 @@ func TestReviewFix_AFixOnAnotherRunnerThanTheImplementerStartsAFreshSession(t *t
 		loop := strings.Replace(libraryLoop(rig.head, ", rounds = 2"), `session = ""`, `session = "implement-session"`, 1)
 		require.NoError(t, os.WriteFile(file, []byte(loop), 0o600), name)
 
-		_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+		rig.h.listenTo(gatedQueues()...)
+
+		engine := rig.h.engine(t)
+		assert.ElementsMatch(t, gatedQueues(), listenedBy(engine), name)
+
+		_, err := engine.RunFile(testItem, testProject, file, modeOff())
 		require.NoError(t, err, name)
 
 		var fixes int
