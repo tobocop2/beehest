@@ -32,8 +32,13 @@ type replace struct {
 	}
 }
 
-// modFile is the part of go mod edit -json that names local paths.
+// modFile is the part of go mod edit -json that names local paths, the go line and the requirements.
 type modFile struct {
+	Go      string
+	Require []struct {
+		Path    string
+		Version string
+	}
 	Replace []replace
 }
 
@@ -60,6 +65,8 @@ type tree struct {
 	copy string
 	out  *os.Root
 	sums map[string]sum
+	// spares holds the roots of the spare copies that the detection runs in.
+	spares []*os.Root
 }
 
 // openTree makes the folder copy and opens it and the worktree dir, or returns the note of a failure.
@@ -78,9 +85,9 @@ func openTree(dir, copy string) (*tree, string) {
 	return t, ""
 }
 
-// close closes the worktree and the copy.
+// close closes the worktree, the copy and the spare copies.
 func (t *tree) close() {
-	for _, root := range []*os.Root{t.root, t.out} {
+	for _, root := range append([]*os.Root{t.root, t.out}, t.spares...) {
 		if root != nil {
 			_ = root.Close()
 		}
@@ -88,19 +95,37 @@ func (t *tree) close() {
 }
 
 // download copies the module files, runs go mod download all in the copy with the go command that command gives for a GOWORK value, and writes
-// the checksum files that it changed back into the worktree. It returns the note of a failure.
+// the checksum files that it changed back into the worktree, unless the build needs no go.sum line that the committed file lacks. It returns the
+// note of a failure.
 func (t *tree) download(ctx context.Context, command func(work string) goCommand) string {
 	if note := t.top(); note != "" {
 		return note
 	}
 
 	g := command(workFile(filepath.Join(t.copy, "go.work")))
-	if note := t.locals(ctx, g); note != "" {
+
+	main, note := t.locals(ctx, g)
+	if note != "" {
+		return note
+	}
+
+	return t.fill(ctx, g, main)
+}
+
+// fill runs go mod download all in the copy for the module cache, then writes the checksum files back unless the detection settles that the build
+// needs no go.sum line the file lacks. The detection covers a single module with a go line of 1.17 or later.
+func (t *tree) fill(ctx context.Context, g goCommand, main *modFile) string {
+	probes, note := t.probes(g, main)
+	if note != "" {
 		return note
 	}
 
 	if _, note := g.run(ctx, "mod", "download", "all"); note != "" {
 		return note
+	}
+
+	if t.settled(ctx, probes) {
+		return ""
 	}
 
 	return t.back()
@@ -112,8 +137,8 @@ func (t *tree) top() string {
 }
 
 // locals copies the go.mod file of each use folder and local replace folder, or returns the note that names a path outside the worktree, a link, or
-// why go cannot read a file.
-func (t *tree) locals(ctx context.Context, g goCommand) string {
+// why go cannot read a file. It returns the go.mod of the worktree, or nil for a workspace.
+func (t *tree) locals(ctx context.Context, g goCommand) (*modFile, string) {
 	work := filepath.Join(t.copy, "go.work")
 	if !exists(work) {
 		return t.replaces(ctx, g, ".")
@@ -121,27 +146,30 @@ func (t *tree) locals(ctx context.Context, g goCommand) string {
 
 	var space workspace
 	if note := cmp.Or(decode(ctx, g, &space, "work", "edit", "-json", work), t.targets("go.work", ".", space.Replace)); note != "" {
-		return note
+		return nil, note
 	}
 
 	for _, use := range space.Use {
 		folder, note := t.local("go.work", ".", use.DiskPath)
-		if note = cmp.Or(note, t.folder(folder), t.replaces(ctx, g, folder)); note != "" {
-			return note
+		note = cmp.Or(note, t.folder(folder))
+
+		_, replaced := t.replaces(ctx, g, folder)
+		if note = cmp.Or(note, replaced); note != "" {
+			return nil, note
 		}
 	}
 
-	return ""
+	return nil, ""
 }
 
-// replaces copies the go.mod file of each local replace folder of the go.mod file in folder, or returns the note of a failure.
-func (t *tree) replaces(ctx context.Context, g goCommand, folder string) string {
+// replaces copies the go.mod file of each local replace folder of the go.mod file in folder, or returns the note of a failure. It returns that go.mod.
+func (t *tree) replaces(ctx context.Context, g goCommand, folder string) (*modFile, string) {
 	var file modFile
 	if note := decode(ctx, g, &file, "mod", "edit", "-json", filepath.Join(t.copy, folder, "go.mod")); note != "" {
-		return note
+		return nil, note
 	}
 
-	return t.targets(filepath.Join(folder, "go.mod"), folder, file.Replace)
+	return &file, t.targets(filepath.Join(folder, "go.mod"), folder, file.Replace)
 }
 
 // targets copies the go.mod file of each local replace path that file names relative to base, or returns the note of a failure.
