@@ -33,14 +33,6 @@ const noKeyword = "-"
 // contractPair is one builtin, or one keyword of a builtin when keyword is not noKeyword.
 type contractPair struct{ builtin, keyword string }
 
-func (p contractPair) String() string {
-	if p.keyword == noKeyword {
-		return p.builtin
-	}
-
-	return p.builtin + "." + p.keyword
-}
-
 // contractCode is the builtin set of the engine: json, and each builtin of the module with each keyword of its signature.
 // The order of the keywords of a builtin is the order of their positions.
 func contractCode() (pairs map[contractPair]bool, order map[string][]string) {
