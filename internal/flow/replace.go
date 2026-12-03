@@ -17,6 +17,11 @@ func (c *Client) underReplace(in ItemInput, start func() error) error {
 	}
 
 	return c.underProbe(func() error {
+		// A replace starts a new attempt, so the config check comes before the cancel: a refused start changes nothing.
+		if err := c.sameConfigAsEngine(in); err != nil {
+			return err
+		}
+
 		if err := c.replaceHeld(in.Item, in.Project, in.Debounce > 0); err != nil {
 			return err
 		}

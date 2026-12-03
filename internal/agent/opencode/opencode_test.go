@@ -39,6 +39,12 @@ func TestProfile_RunsJSONOutputWithNoPermissionAutoApprove(t *testing.T) {
 	assert.Empty(t, p.TokenVar)
 }
 
+func TestProfile_TheSeedOfAConfinedRunCarriesTheLoginAndTheConfigOfTheOperator(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"opencode/auth.json", "opencode/opencode.json"}, opencode.New().Profile().Seed)
+}
+
 func TestProfile_HasNoNativeCapsAndStreamsItsCost(t *testing.T) {
 	t.Parallel()
 

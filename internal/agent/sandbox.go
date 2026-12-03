@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -41,6 +42,11 @@ type SandboxPlan struct {
 	DenyWritePatterns []string
 	Network           []string
 	Identity          GitIdentity
+}
+
+// LoginFolder returns the login folder of a confined run: a folder in the temporary folder of the plan, where the runner copies the login files of the profile.
+func (p SandboxPlan) LoginFolder() string {
+	return filepath.Join(p.Temp, "login")
 }
 
 // GitIdentity is the user.name and the user.email of a git commit.

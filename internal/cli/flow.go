@@ -183,7 +183,22 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, err
 	}
 
-	return cfg, f.engineOptions(cfg, state), nil
+	opts, err := f.digestedOptions(cfg, state)
+
+	return cfg, opts, err
+}
+
+// digestedOptions builds the options of the engine and adds the digest of the config. The engine writes the digest at its start, and a client compares its own with it.
+func (f flowCommands) digestedOptions(cfg config.Config, state string) (flow.Options, error) {
+	digest, err := config.Digest(cfg)
+	if err != nil {
+		return flow.Options{}, err
+	}
+
+	opts := f.engineOptions(cfg, state)
+	opts.ConfigDigest = digest
+
+	return opts, nil
 }
 
 // engineOptions builds the options of the engine from the config and the state folder.
@@ -522,10 +537,7 @@ func (f flowCommands) joinLater(stdout, stderr io.Writer, cfg config.Config, opt
 // When that engine stops before the run ends, the run stays open in the store, and this command runs its own engine for the item: the launch of that engine recovers the run.
 // The run sits in the queue of that engine, so agents.max_concurrent applies to it, and its progress lines go to the log of that engine.
 func (f flowCommands) joinEngine(stdout, stderr io.Writer, client Steering, cfg config.Config, opts flow.Options, item, project, file string) error {
-	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintf(stderr, "item %s joins the engine that runs: its progress shows in the log of that engine\n", item)
-
-	result, err := client.JoinRun(f.ctx, item, project, file, startsOf(cfg, project, opts)...)
+	result, err := client.JoinRun(f.ctx, item, project, file, append(startsOf(cfg, project, opts), joinNotice(stderr, item))...)
 	if err = errors.Join(err, client.Close()); err != nil {
 		if f.ctx.Err() != nil {
 			return errInterrupted
@@ -541,6 +553,14 @@ func (f flowCommands) joinEngine(stdout, stderr io.Writer, client Steering, cfg 
 	}
 
 	return finish(stdout, item, result)
+}
+
+// joinNotice is the start option that says the item joins the engine once the engine accepts the start. A refused start says nothing about a join.
+func joinNotice(stderr io.Writer, item string) flow.RunOption {
+	return flow.RunOnJoined(func() {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s joins the engine that runs: its progress shows in the log of that engine\n", item)
+	})
 }
 
 // runOnEngine opens the engine, runs the item on it and shuts it down.
@@ -878,6 +898,10 @@ func printEngine(stdout io.Writer, engine *flow.EngineInfo) {
 		_, _ = fmt.Fprintf(stdout, "\nengine: run, pid %d\n", engine.PID)
 	default:
 		_, _ = fmt.Fprintln(stdout, "\nengine: running")
+	}
+
+	if engine != nil && engine.OtherConfig {
+		_, _ = fmt.Fprintln(stdout, "config: the config folder or the BEEHEST_ environment differs from what the engine loaded. Restart beehest serve to use them.")
 	}
 }
 
