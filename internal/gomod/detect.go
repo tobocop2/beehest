@@ -36,9 +36,9 @@ func pruned(goLine string) bool {
 	return version.Compare("go"+goLine, prunedFrom) >= 0
 }
 
-// arguments returns the module@version argument of each requirement of the go.mod.
+// arguments returns the module@version argument of each requirement of the go.mod, after a -- so that no path of an agent-written go.mod reads as a flag.
 func (m *modFile) arguments() []string {
-	args := make([]string, 0, len(m.Require))
+	args := append(make([]string, 0, len(m.Require)+1), "--")
 	for _, require := range m.Require {
 		args = append(args, require.Path+"@"+require.Version)
 	}

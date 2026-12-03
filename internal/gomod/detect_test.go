@@ -19,8 +19,8 @@ const (
 	// addExtra and addZip make the fake go add that line to the go.sum of the folder it runs in.
 	addExtra = `echo 'example.com/extra v1.0.0 h1:e=' >> go.sum`
 	addZip   = `echo 'example.com/dep v1.0.0 h1:x=' >> go.sum`
-	// requireDep is the argument that the explicit download of the module requirement list has.
-	requireDep = "mod download example.com/dep@v1.0.0"
+	// requireDep is the arguments of the explicit download of the requirement list: the modules come after --, so none reads as a flag.
+	requireDep = "mod download -- example.com/dep@v1.0.0"
 )
 
 // detectRig is a rig over a module with one requirement, the go line and the go.sum text it gets, and a fake go that runs the case script for each call

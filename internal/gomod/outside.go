@@ -150,16 +150,23 @@ func (t *tree) locals(ctx context.Context, g goCommand) (*modFile, string) {
 	}
 
 	for _, use := range space.Use {
-		folder, note := t.local("go.work", ".", use.DiskPath)
-		note = cmp.Or(note, t.folder(folder))
-
-		_, replaced := t.replaces(ctx, g, folder)
-		if note = cmp.Or(note, replaced); note != "" {
+		if note := t.use(ctx, g, use.DiskPath); note != "" {
 			return nil, note
 		}
 	}
 
 	return nil, ""
+}
+
+// use copies the go.mod and go.sum files of the use folder at path of the go.work file, and the go.mod file of each local replace folder of it, or
+// returns the note of a failure.
+func (t *tree) use(ctx context.Context, g goCommand, path string) string {
+	folder, note := t.local("go.work", ".", path)
+	note = cmp.Or(note, t.folder(folder))
+
+	_, replaced := t.replaces(ctx, g, folder)
+
+	return cmp.Or(note, replaced)
 }
 
 // replaces copies the go.mod file of each local replace folder of the go.mod file in folder, or returns the note of a failure. It returns that go.mod.
