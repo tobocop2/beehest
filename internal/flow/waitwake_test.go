@@ -308,3 +308,21 @@ func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t
 
 	assert.True(t, <-answered, "the owner answers a question that showed after the announce, with no announce again")
 }
+
+func TestChainWait_TheGuardReadsEveryTickOnlyWhileAnAnswerIsDue(t *testing.T) {
+	t.Parallel()
+
+	wake := newWakeups()
+	rig := &roundRig{batchRig: &batchRig{h: &harness{wake: wake}}}
+	owner := &answering{}
+
+	wait := rig.chainWait(t, nil, owner, "main")
+
+	require.NotNil(t, wait.settling, "the wait for the end of the chain settles on the owner loop")
+	assert.Same(t, wake, wait.wake, "the wait reads after each announce of the harness")
+	assert.False(t, wait.settling(), "no answer is due, so the guard reads once every stallEvery")
+
+	owner.pending = true
+
+	assert.True(t, wait.settling(), "an answer is due, so the guard reads on every tick")
+}
