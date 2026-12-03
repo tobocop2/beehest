@@ -54,6 +54,9 @@ type AgentRequest struct {
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
+	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
+	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
+	Prepared func(ctx context.Context)
 	// Named receives each new session id of the agent at the output line that holds it, before the run ends. The engine saves the id at once,
 	// so a replay of a lost step can resume the session.
 	Named func(session string)

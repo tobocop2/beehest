@@ -293,7 +293,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 	tap := a.tapOf(adapter, request, ready.folder, dir)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, guard, ready.box, ready.skills)
-	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, a.fillOf(request.Project, dir, ready.box), ready.enforcer
+	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, startOf(a.fillOf(request.Project, dir, ready.box), request.Prepared), ready.enforcer
 
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model), request.Forbid, protect)
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
@@ -308,6 +308,25 @@ func (a agents) diskNote(ctx context.Context, project string) string {
 	}
 
 	return ""
+}
+
+// startOf returns the function that the runner calls just before the CLI starts: the fill, then prepared, so the engine reads the folder after the fill.
+// Either one may be nil.
+func startOf(fill func(context.Context) string, prepared func(context.Context)) func(context.Context) string {
+	if prepared == nil {
+		return fill
+	}
+
+	return func(ctx context.Context) string {
+		var note string
+		if fill != nil {
+			note = fill(ctx)
+		}
+
+		prepared(ctx)
+
+		return note
+	}
 }
 
 // fillOf returns the function that fills the Go module cache of a sandboxed step, or nil for a step with no cache. The runner calls it after every
