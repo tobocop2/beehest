@@ -56,6 +56,7 @@ func allowedExampleReaders() []string {
 
 // allowedExampleConstants names, for a core test file, the one constant that holds a path of the examples folder without reading it.
 // The path only skips the folder in a scan of the whole tree.
+// The guard reads string literals only. A carved-out constant used as a path, a constant from another file, and a built string such as "exam" + "ples" all pass.
 func allowedExampleConstants() map[string]string {
 	return map[string]string{"cmd/beehest/tree_names_test.go": "methodExample"}
 }
@@ -264,6 +265,17 @@ func TestExamplesReaders_AVarALocalOrAComputedConstOfTheNamedConstantIsARead(t *
 		require.NoError(t, err, c.name)
 		require.Equal(t, []string{"cmd/beehest/tree_names_test.go"}, got, c.name)
 	}
+}
+
+func TestExamplesReaders_AConstWithoutAValueInTheNamedFileIsNoReadAndNoPanic(t *testing.T) {
+	t.Parallel()
+	tree := fstest.MapFS{
+		"internal/a/ok_test.go":          {Data: []byte("package a\n")},
+		"cmd/beehest/tree_names_test.go": {Data: []byte("package main\nconst (\n\ta = \"x\"\n\tmethodExample\n)\n")},
+	}
+	got, err := examplesReaders(tree)
+	require.NoError(t, err)
+	require.Empty(t, got)
 }
 
 func TestAllowedExampleConstants_EachIsDeclaredWithAnExamplesPathInItsFile(t *testing.T) {
