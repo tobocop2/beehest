@@ -482,6 +482,7 @@ linters:
           files:
             - "**/internal/flow/**"
             - "**/internal/realtools/**"
+            - "**/internal/stubgen/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -512,6 +513,7 @@ linters:
             - github.com/tobocop2/beehest/internal/step
             - github.com/tobocop2/beehest/internal/mutation
             - github.com/tobocop2/beehest/internal/flow
+            - github.com/tobocop2/beehest/internal/stubgen
             - github.com/tobocop2/beehest/internal/roundsync
             - github.com/tobocop2/beehest/internal/roundcut
             - github.com/tobocop2/beehest/internal/roundintegration
@@ -564,6 +566,7 @@ linters:
             - "!**/internal/step/**"
             - "!**/internal/mutation/**"
             - "!**/internal/flow/**"
+            - "!**/internal/stubgen/**"
             - "!**/internal/cli/**"
             - "!**/internal/tui/**"
           deny:
