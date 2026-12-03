@@ -4,7 +4,7 @@ This page is the contract of the builtins and keywords that a workflow file can 
 
 ## The rule
 
-Every builtin and every keyword that the engine registers has one use in `examples/` or in the embedded library `internal/workflow/lib`, and a test for that use. A pair with no use is removed. The test `TestExamples_EveryBuiltinAndKeywordHasAUse` in `internal/flow` enforces the rule. It reads the registry of the engine, the table below and every call in the Starlark files. It fails for these cases:
+Every builtin and every keyword that the engine registers has one use in `examples/` or in the embedded library `internal/workflow/lib`, and a test for that use. A pair with no use is removed. The test `TestExamples_EveryBuiltinAndKeywordHasAUse` in `examples/` enforces the rule. It reads the registry of the engine, the table below and every call in the Starlark files. It fails for these cases:
 
 - A builtin or keyword of the code with no row in the table.
 - A pair of the code that no call uses.
@@ -14,7 +14,7 @@ The check reads the builtins from the list of step modules that the composition 
 
 A use counts only when an entry reaches it. The entries are the code at the top of each file, the functions `main` and `finish` of each file that runs (a file that another file loads does not run), and each function that the keyword `entry` of a call lists. The keyword `entry` lists a string, a parameter that a call fills with a string, or a variable: a variable lists the strings of the values that it is bound to. A function is reached when reached code reads its name, in a call or as a value. The test binds each name with the resolver of `go.starlark.net`, as `beehest check workflow` does. A keyword of a call, an attribute, a local variable and a string are no reads. A function that no entry reaches gives no use. One exception stays: `item_create.shared` is used only by `foreign_followup` of the remediation example, and `pr_take` (all its keywords) only by `take_over` of the same file. No entry calls them yet, and #438 wires them in. The test names these pairs and fails when an entry reaches one of them, so the exception ends with #438.
 
-Two more tests read this page. One checks that the Use column of each row gives the count of files and the first two files of the calls, and that the Change column holds `unchanged` or `#<number>: <text>`. The other checks that the table of `facts()` holds the ten fields that the check of workflow files and the `facts` struct hold.
+Two more tests read this page. One checks that the Use column of each row gives the count of files and the first two files of the calls, and that the Change column holds `unchanged` or `#<number>: <text>`. The other, in `internal/flow`, checks that the table of `facts()` holds the ten fields that the check of workflow files and the `facts` struct hold.
 
 A call uses a keyword when it names the keyword, when it passes the value at the position of the keyword, or when it splats a dict that the same file builds with that key.
 

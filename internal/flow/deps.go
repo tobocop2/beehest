@@ -292,7 +292,12 @@ func (c clock) reading() time.Time {
 // age returns how long ago since began, a reading of now. It counts the larger of the monotonic and the wall time, because the monotonic clock stops
 // while the machine sleeps and the lease in the tracker does not. The larger count can only make the engine stop trusting the claim early.
 func (c clock) age(since time.Time) time.Duration {
-	return max(c.now().Sub(since), c.wall().Sub(since.Round(0)))
+	return c.ageWall(since, since.Round(0))
+}
+
+// ageWall is age for a start whose wall reading is known: the monotonic age of since, or the wall age of wall, whichever is larger.
+func (c clock) ageWall(since, wall time.Time) time.Duration {
+	return max(c.now().Sub(since), c.wall().Sub(wall))
 }
 
 // after starts f once d has passed and returns the function that stops the timer.

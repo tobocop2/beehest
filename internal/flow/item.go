@@ -200,7 +200,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 	}
 
 	e.holds.freed(a)
-	e.trust(a, e.deps.Clock.now())
+	e.trust(a, e.deps.Clock.now(), e.deps.Clock.wall())
 
 	return nil
 }
@@ -209,7 +209,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 // needs one good renewal before the first agent starts.
 func (e *Engine) firstTrust(ctx context.Context, a *attempt, taken claimTake) error {
 	if !taken.took.IsZero() {
-		e.trust(a, taken.took)
+		e.trust(a, taken.took, taken.took.Round(0))
 
 		return nil
 	}
@@ -315,11 +315,11 @@ func (e *Engine) firstRenewal(ctx context.Context, a *attempt, owner string) err
 	first := e.deps.Clock.now()
 
 	for {
-		start := e.deps.Clock.now()
+		start, wall := e.deps.Clock.now(), e.deps.Clock.wall()
 
 		text, err := e.beatOne(ctx, claimHold{project: a.in.Project, owner: owner}, trustLimit-e.deps.Clock.age(first))
 		if err == nil || text != "" {
-			e.settle(a, start, text, err)
+			e.settle(a, start, wall, text, err)
 
 			return nil
 		}

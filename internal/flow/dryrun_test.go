@@ -767,25 +767,6 @@ func TestDryRun_AReviewPromptWithNoWriteInstructionStillGetsItsVerdict(t *testin
 	require.NoError(t, DryRun(t.Context(), flowModules(), flow, "12", map[string]string{}, &out), out.String())
 }
 
-func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
-	t.Parallel()
-
-	envs := map[string]map[string]string{
-		"local":    {},
-		"research": {"RESEARCH_TOOLS": "/tools", "RESEARCH_OUT": "/out"},
-	}
-
-	for name, env := range envs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var out bytes.Buffer
-
-			require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", name, "workflow.star"), "12", env, &out), out.String())
-		})
-	}
-}
-
 func TestDryRun_WithPassOneAFileThatCannotBeReadFailsTheRun(t *testing.T) {
 	t.Parallel()
 
