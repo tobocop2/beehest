@@ -34,7 +34,8 @@ type Filler struct {
 
 // Fill runs go mod download all on a copy of the module files of the item worktree dir and returns the module cache of the project, or "" for a folder with no go.mod and no go.work,
 // or with a vendor folder. It writes the go.sum lines of that download into dir only when the build needs a line that the committed go.sum lacks;
-// a go line before 1.17 and a workspace always get them, so a tidy module of that kind still gains the lines that only go mod download all adds.
+// a go line before 1.17 and a workspace always get them, and a module with a local replace gets them too in the measured case, so a tidy module of
+// that kind still gains the lines that only go mod download all adds.
 // The note says why the cache may be incomplete; the step starts with the cache as it is.
 func (f Filler) Fill(ctx context.Context, project, dir string) (string, string) {
 	cache := f.Cache(project, dir)

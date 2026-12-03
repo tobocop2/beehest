@@ -225,17 +225,42 @@ func TestFill_ADetectionThatFailsWritesBackAsAtTheBase(t *testing.T) {
 	}
 }
 
-func TestFill_ASpareCopyThatCannotBeMadeIsANote(t *testing.T) {
+func TestFill_ASpareCopyThatCannotBeMadeStillDownloadsAllAndWritesBackAsAtTheBase(t *testing.T) {
 	t.Parallel()
 
-	// A file at the name of the spare copy stops the copy before the download of all runs.
-	r := detectRig(t, "go 1.21", zipLine+modLine, addExtra)
-	write(t, filepath.Join(filepath.Dir(r.calls), "hook"), `case "$1 $2" in "mod edit") : > "$(dirname "$(pwd -P)")/detect-explicit" ;; esac`)
+	// A file at the name of a spare copy stops that copy. The download of all still runs, and no detection runs.
+	for _, folder := range []string{"detect-explicit", "detect-plain"} {
+		t.Run(folder, func(t *testing.T) {
+			t.Parallel()
 
-	cache, note := r.filler.Fill(t.Context(), "proj", r.work)
+			r := detectRig(t, "go 1.21", zipLine+modLine, addExtra)
+			write(t, filepath.Join(filepath.Dir(r.calls), "hook"), `case "$1 $2" in "mod edit") : > "$(dirname "$(pwd -P)")/`+folder+`" ;; esac`)
 
-	assert.NotEmpty(t, cache, "the step starts with the cache")
-	assert.Contains(t, note, "a spare copy of the module files cannot be made")
-	assert.Empty(t, r.downloads(t), "no download ran")
-	assert.Equal(t, zipLine+modLine, sumOf(t, r))
+			cache, note := r.filler.Fill(t.Context(), "proj", r.work)
+
+			assert.NotEmpty(t, cache)
+			assert.Empty(t, note, "the failed copy adds no note")
+			assert.Len(t, r.downloads(t), 1, "the download of all ran")
+			assert.Empty(t, r.detections(t), "no detection ran")
+			assert.Equal(t, zipLine+modLine+extraLine, sumOf(t, r))
+		})
+	}
+}
+
+func TestFill_ASpareCopyHoldsTheModuleFilesOfTheEngineCopyAndNothingOfTheWorktree(t *testing.T) {
+	t.Parallel()
+
+	// Each detection call lists the folder it runs in. The worktree also holds a source file and a note that the agent wrote.
+	script := `case "$*" in "mod download all") ` + addExtra + ` ;; *) { ls -A; echo --; } >> "$(dirname "$0")/listing" ;; esac`
+	r := detectRig(t, "go 1.21", zipLine+modLine, script)
+	write(t, filepath.Join(r.work, "main.go"), "package p\n")
+	write(t, filepath.Join(r.work, "notes.txt"), "agent notes\n")
+
+	_, note := r.filler.Fill(t.Context(), "proj", r.work)
+
+	require.Empty(t, note)
+
+	listing, err := os.ReadFile(filepath.Join(filepath.Dir(r.calls), "listing"))
+	require.NoError(t, err)
+	assert.Equal(t, "go.mod\ngo.sum\n--\ngo.mod\ngo.sum\n--\n", string(listing), "each spare copy holds go.mod and go.sum only")
 }

@@ -113,12 +113,10 @@ func (t *tree) download(ctx context.Context, command func(work string) goCommand
 }
 
 // fill runs go mod download all in the copy for the module cache, then writes the checksum files back unless the detection settles that the build
-// needs no go.sum line the file lacks. The detection covers a single module with a go line of 1.17 or later.
+// needs no go.sum line the file lacks. The detection covers a single module with a go line of 1.17 or later. A detection that cannot run leaves the
+// write-back as it always was.
 func (t *tree) fill(ctx context.Context, g goCommand, main *modFile) string {
-	probes, note := t.probes(g, main)
-	if note != "" {
-		return note
-	}
+	probes := t.probes(g, main)
 
 	if _, note := g.run(ctx, "mod", "download", "all"); note != "" {
 		return note

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"fmt"
 	"go/version"
 	"os"
 	"path/filepath"
@@ -71,10 +70,11 @@ func specsOf(main *modFile) []spec {
 }
 
 // probes makes the spare copies and returns one probe for each, or none for a main module that is a workspace or has a go line before 1.17. It runs
-// before the download of all, so each copy holds the original files.
-func (t *tree) probes(g goCommand, main *modFile) ([]probe, string) {
+// before the download of all, so each copy holds the original files. When a copy cannot be made it returns none, so the fill writes back as it
+// always has.
+func (t *tree) probes(g goCommand, main *modFile) []probe {
 	if main == nil || !pruned(main.Go) {
-		return nil, ""
+		return nil
 	}
 
 	var probes []probe
@@ -82,28 +82,24 @@ func (t *tree) probes(g goCommand, main *modFile) ([]probe, string) {
 	for _, spec := range specsOf(main) {
 		dir := filepath.Join(filepath.Dir(t.copy), spec.folder)
 
-		root, note := t.spare(dir)
-		if note != "" {
-			return nil, note
+		root, err := t.spare(dir)
+		if err != nil {
+			return nil
 		}
 
 		probes = append(probes, probe{g: g.with(dir, spec.flags), root: root, args: spec.args})
 	}
 
-	return probes, ""
+	return probes
 }
 
-// spare copies the folder copy into the new folder dir and opens it, or returns the note of a failure. The tree closes the root with its own.
-func (t *tree) spare(dir string) (*os.Root, string) {
+// spare copies the folder copy of the engine, never the worktree, into the new folder dir and opens it. The tree closes the root with its own.
+func (t *tree) spare(dir string) (*os.Root, error) {
 	copied := os.CopyFS(dir, os.DirFS(t.copy))
 	root, opened := os.OpenRoot(dir)
 	t.spares = append(t.spares, root)
 
-	if err := cmp.Or(copied, opened); err != nil {
-		return nil, failed(fmt.Sprintf("a spare copy of the module files cannot be made (%v)", err))
-	}
-
-	return root, ""
+	return root, cmp.Or(copied, opened)
 }
 
 // settled reports whether no probe changes the go.sum of its copy, so the build needs no go.sum line that the committed file lacks. With no probe it
