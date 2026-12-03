@@ -75,7 +75,10 @@ func runRefusedFlow(t *testing.T, f refusedFlow, refuse func(*sql.DB)) refusedOu
 
 	inTurn(h, f.results...)
 
+	h.listenTo(agentQueues()...)
+
 	engine := h.engine(t)
+	assert.ElementsMatch(t, agentQueues(), listenedBy(engine))
 	refuse(sqlOf(t, h))
 
 	var out refusedOutcome
