@@ -61,7 +61,7 @@ func (Adapter) Profile() agent.Profile {
 		Windows:    usageWindows(),
 		Sandbox:    true,
 		MinVersion: minSandboxVersion,
-		Outer:      true,
+		OuterOS:    scrubOpensWritesOn,
 	}
 }
 

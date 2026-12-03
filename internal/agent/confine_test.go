@@ -179,7 +179,7 @@ type selfContained struct{ agent.Adapter }
 
 func (a selfContained) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
-	profile.Outer = false
+	profile.OuterOS = ""
 
 	return profile
 }

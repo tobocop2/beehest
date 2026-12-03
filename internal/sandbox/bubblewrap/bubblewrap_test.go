@@ -54,7 +54,44 @@ func argsOf(t *testing.T, dir string) string {
 // shell is the environment of a command that runs the system programs.
 func shell() []string { return []string{"PATH=/usr/bin:/bin"} }
 
-func TestArgs_TheRootIsReadOnlyAndEachWritePathAndEachReadPathInTmpIsBoundParentFirst(t *testing.T) {
+// emptyOptions are the options of a plan with no path.
+func emptyOptions() []string {
+	return []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"}
+}
+
+// optionsOf returns the options that Run gives bubblewrap for a plan: each argument of its call before the command.
+func optionsOf(t *testing.T, plan sandbox.Plan) []string {
+	t.Helper()
+
+	dir := installed(t, fakeBwrap)
+
+	code, err := bubblewrap.New(dir).Run(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Env: shell()})
+	require.NoError(t, err)
+	require.Zero(t, code)
+
+	options, found := strings.CutSuffix(argsOf(t, dir), "\ntrue\n")
+	require.True(t, found, "the command follows the options")
+
+	return strings.Split(options, "\n")
+}
+
+func TestRun_AReadPathInAWritePathIsWritableAndAWritePathInAReadPathStaysWritable(t *testing.T) {
+	t.Parallel()
+
+	plan := sandbox.Plan{
+		Read:  []string{"/tmp/w/deep/r", "/tmp/w", "/tmp/wide", "/tmp/o", "/tmp/o/w/r"},
+		Write: []string{"/tmp/w", "/tmp/o/w"},
+	}
+
+	assert.Equal(t, append(emptyOptions(),
+		"--ro-bind-try", "/tmp/o", "/tmp/o",
+		"--bind-try", "/tmp/o/w", "/tmp/o/w",
+		"--bind-try", "/tmp/w", "/tmp/w",
+		"--ro-bind-try", "/tmp/wide", "/tmp/wide",
+	), optionsOf(t, plan), "a read bind after the write bind around it would close that part of the write path")
+}
+
+func TestRun_TheRootIsReadOnlyAndEachWritePathAndEachReadPathInTmpIsBoundParentFirst(t *testing.T) {
 	t.Parallel()
 
 	plan := sandbox.Plan{
@@ -67,18 +104,18 @@ func TestArgs_TheRootIsReadOnlyAndEachWritePathAndEachReadPathInTmpIsBoundParent
 		"--bind-try", "/home/o/.claude", "/home/o/.claude",
 		"--bind-try", "/home/o/state/trees/p/1", "/home/o/state/trees/p/1",
 		"--bind-try", "/tmp/b1/run", "/tmp/b1/run",
-		"--ro-bind-try", "/tmp/b1/run/login", "/tmp/b1/run/login",
 		"--ro-bind-try", "/tmp/review/work", "/tmp/review/work",
-	}, bubblewrap.Args(plan), "the device and process files are new mounts, a read path outside /tmp is under the read-only root, and a path that is read and written is bound writable once")
+	}, optionsOf(t, plan), "the device and process files are new mounts, a read path outside /tmp is under the read-only root, "+
+		"a read path in a write path gets no bind of its own, and a path that is read and written is bound writable once")
 }
 
-func TestArgs_AnEmptyPlanGetsOnlyTheReadOnlyRootAndTheNewMounts(t *testing.T) {
+func TestRun_AnEmptyPlanGetsOnlyTheReadOnlyRootAndTheNewMounts(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"}, bubblewrap.Args(sandbox.Plan{}))
+	assert.Equal(t, emptyOptions(), optionsOf(t, sandbox.Plan{}))
 }
 
-func TestArgs_APathThatIsNotAbsoluteGetsNoBind(t *testing.T) {
+func TestRun_APathThatIsNotAbsoluteGetsNoBind(t *testing.T) {
 	t.Parallel()
 
 	plan := sandbox.Plan{Read: []string{"", "tmp/x"}, Write: []string{"", ".", "work", "/tmp/w"}}
@@ -86,7 +123,7 @@ func TestArgs_APathThatIsNotAbsoluteGetsNoBind(t *testing.T) {
 	assert.Equal(t, []string{
 		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
 		"--bind-try", "/tmp/w", "/tmp/w",
-	}, bubblewrap.Args(plan), "bubblewrap would bind its own folder for an empty or relative path")
+	}, optionsOf(t, plan), "bubblewrap would bind its own folder for an empty or relative path")
 }
 
 func TestName_IsBubblewrap(t *testing.T) {
@@ -102,7 +139,7 @@ func TestCheck_PassesWhenBubblewrapRunsACommandThatDoesNothing(t *testing.T) {
 
 	require.NoError(t, bubblewrap.New(dir).Check())
 
-	assert.Equal(t, strings.Join(append(bubblewrap.Args(sandbox.Plan{}), "true"), "\n")+"\n", argsOf(t, dir), "the probe runs the options of the real launch")
+	assert.Equal(t, strings.Join(append(emptyOptions(), "true"), "\n")+"\n", argsOf(t, dir), "the probe runs the options of the real launch")
 }
 
 func TestCheck_ABubblewrapThatCannotMakeANamespaceRefusesWithItsOwnWords(t *testing.T) {
@@ -144,7 +181,7 @@ func TestStart_RunsTheCommandAfterTheOptionsOfThePlanWithItsEnvironmentFolderAnd
 
 	assert.Equal(t, "hello kept "+work+"\n", out.String(), "the command gets the input, the environment and the folder of the command")
 
-	assert.Equal(t, strings.Join(append(bubblewrap.Args(plan), "/bin/sh", "-c", `read line; echo "$line $MARK $(pwd)"`), "\n")+"\n", argsOf(t, dir))
+	assert.Equal(t, strings.Join(append(emptyOptions(), "--bind-try", work, work, "/bin/sh", "-c", `read line; echo "$line $MARK $(pwd)"`), "\n")+"\n", argsOf(t, dir))
 }
 
 func TestStart_AProgramThatCannotBeStartedIsAnError(t *testing.T) {

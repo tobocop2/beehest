@@ -19,7 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
-// Name is the name of this enforcer. It is not a value of sandbox_enforcer, because the enforcer leaves the reads and the network open.
+// Name is the name of this enforcer. It is not a value of sandbox_enforcer.
 const Name = "bubblewrap"
 
 // Program is the bubblewrap program that the enforcer looks up on the search path.
@@ -48,9 +48,10 @@ func New(path string) Enforcer { return Enforcer{path: path} }
 // Name returns Name.
 func (Enforcer) Name() string { return Name }
 
-// Args returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp, each read path in /tmp read only, and
-// each write path writable. A path inside another one is bound after it, so the mode of the inner path holds. A path that does not exist is skipped.
-func Args(plan sandbox.Plan) []string {
+// argsFor returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp, each read path in /tmp read only, and
+// each write path writable. A path inside another one is bound after it. A read path in a write path gets no bind, so it is writable. A path that does not
+// exist is skipped.
+func argsFor(plan sandbox.Plan) []string {
 	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", privateTmp}
 
 	writable := binds(plan)
@@ -66,20 +67,24 @@ func Args(plan sandbox.Plan) []string {
 	return args
 }
 
-// binds maps each path that the command needs bound to true when it may write it: each write path outside the fresh mounts, and each read path in /tmp.
+// binds maps each path that the command needs bound to true when it may write it: each write path outside the fresh mounts, and each read path in /tmp that
+// is in none of those write paths.
 // A path that is not absolute names no folder of the plan, and bubblewrap would take it from its own folder, so it gets no bind.
 func binds(plan sandbox.Plan) map[string]bool {
 	writable := map[string]bool{}
 
-	for _, path := range plan.Read {
-		if path = filepath.Clean(path); filepath.IsAbs(path) && within(path, privateTmp) {
-			writable[path] = false
-		}
-	}
-
 	for _, path := range plan.Write {
 		if path = filepath.Clean(path); filepath.IsAbs(path) && !slices.ContainsFunc(freshMounts(), func(dir string) bool { return within(path, dir) }) {
 			writable[path] = true
+		}
+	}
+
+	writes := slices.Collect(maps.Keys(writable))
+
+	for _, path := range plan.Read {
+		path = filepath.Clean(path)
+		if filepath.IsAbs(path) && within(path, privateTmp) && !slices.ContainsFunc(writes, func(dir string) bool { return within(path, dir) }) {
+			writable[path] = false
 		}
 	}
 
@@ -147,7 +152,7 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandb
 		return nil, fmt.Errorf("%s is not installed: %w", Program, err)
 	}
 
-	child := proc.GroupCommand(ctx, program, slices.Concat(Args(plan), cmd.Argv), cmd.Dir)
+	child := proc.GroupCommand(ctx, program, slices.Concat(argsFor(plan), cmd.Argv), cmd.Dir)
 	child.Env, child.Stdin = cmd.Env, cmd.Stdin
 	child.Stdout, child.Stderr = sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
 

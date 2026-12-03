@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ import (
 type outerAdapter struct{ lineAdapter }
 
 func (outerAdapter) Profile() agent.Profile {
-	return agent.Profile{Binary: "fakecli", Sandbox: true, Outer: true, BudgetFlag: "--max-budget-usd"}
+	return agent.Profile{Binary: "fakecli", Sandbox: true, OuterOS: "linux", BudgetFlag: "--max-budget-usd"}
 }
 
 // checkedLayer is an outer layer that counts its checks and fails them with err. The run of the fixture never starts it.
@@ -37,31 +38,24 @@ func (c *checkedLayer) Check() error {
 	return c.err
 }
 
-// outerRig is a rig whose agent needs the outer layer, and whose system has the layer given.
+// outerRig is a rig on Linux whose agent needs the outer layer there, with the layer given.
 func outerRig(t *testing.T, layer sandbox.Enforcer) *sandboxRig {
 	t.Helper()
 
 	r := newSandboxRig(t)
 	r.f.agents.adapter = func(model.Agent) agent.Adapter { return outerAdapter{} }
-	r.f.agents.outer = layer
+	r.f.agents.outer, r.f.agents.goos = layer, "linux"
 
 	return r
 }
 
-func TestOuterFor_LinuxGetsBubblewrapFoundOnThePathAndOtherSystemsGetNone(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, bubblewrap.New("/usr/bin:/bin"), outerFor("linux", "/usr/bin:/bin"))
-	assert.Nil(t, outerFor("darwin", "/usr/bin:/bin"), "the sandbox of the CLI on macOS keeps the writes in the plan")
-	assert.Nil(t, outerFor("windows", "/usr/bin:/bin"))
-}
-
-func TestNewAgents_TakesTheOuterLayerOfThisSystemFromThePathOfTheEngine(t *testing.T) {
+func TestNewAgents_TakesBubblewrapFromThePathOfTheEngineAndTheSystemOfThisProcess(t *testing.T) {
 	t.Parallel()
 
 	built := newAgents(config.Config{}, flow.Options{Env: map[string]string{"PATH": "/opt/tools:/usr/bin"}}, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
 
-	assert.Equal(t, outerLayer("/opt/tools:/usr/bin"), built.outer)
+	assert.Equal(t, bubblewrap.New("/opt/tools:/usr/bin"), built.outer)
+	assert.Equal(t, runtime.GOOS, built.goos)
 }
 
 func TestAgentRun_AStepWhoseSandboxNeedsTheOuterLayerRunsUnderIt(t *testing.T) {
@@ -116,18 +110,23 @@ func TestAgentRun_AStepWithNoSandboxGetsNoOuterLayer(t *testing.T) {
 	assert.Zero(t, layer.checks)
 }
 
-func TestAgentRun_ASystemWithNoOuterLayerRunsTheStepUnderTheSandboxOfTheCliAlone(t *testing.T) {
+func TestAgentRun_ASystemThatTheProfileDoesNotNameRunsTheStepUnderTheSandboxOfTheCliAlone(t *testing.T) {
 	t.Parallel()
 
-	r := outerRig(t, nil)
+	for _, goos := range []string{"darwin", "windows"} {
+		layer := &checkedLayer{}
+		r := outerRig(t, layer)
+		r.f.agents.goos = goos
 
-	req := request()
-	req.Sandbox = &model.Sandbox{}
+		req := request()
+		req.Sandbox = &model.Sandbox{}
 
-	got, err := r.f.agents.Run(t.Context(), req)
+		got, err := r.f.agents.Run(t.Context(), req)
 
-	require.NoError(t, err)
-	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-	assert.Nil(t, r.f.spec.Enforcer)
-	assert.NotNil(t, r.f.spec.Sandbox)
+		require.NoError(t, err)
+		assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+		assert.Nil(t, r.f.spec.Enforcer, goos)
+		assert.Zero(t, layer.checks, goos)
+		assert.NotNil(t, r.f.spec.Sandbox, goos)
+	}
 }
