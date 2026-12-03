@@ -57,9 +57,9 @@ A step author must know these limits:
 - **A foreign hook refuses the step.** Codex reads `hooks.json` in its config folder whatever the launch sets, and the bypass flag trusts it. A step with `forbid_commands` does not start when that file holds any hook group, or cannot be read. A hook that an administrator sets in the managed requirements of the system is not read and runs with no trust.
 - **Two tools have no guard.** The hook does not see `apply_patch` and `write_stdin`. The native sandbox bounds their writes.
 - **A call that the hook or the sandbox denies has no record.** The output stream holds an item for a call only when the call starts. The turn cap counts started calls, and the field `refused` of the record stays empty. The model gets the reason of the refusal.
-- **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. Beehest records the thread total at the end of each run, and a step that resumes the thread after a provider limit counts its tokens from that total. A step that resumes after a lost run has no such record, so it counts the earlier runs of the thread again, and a token cap can stop it early. A cost cap refuses the run.
+- **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. A step that starts a new thread counts only that thread. A step that resumes a thread counts the whole thread, with the earlier runs again, and a token cap can stop it early. This holds for a step with the `resume` keyword, which keeps no thread total, and for a step that resumes after a lost run, because the record of a lost run holds no thread total (#1298). A provider limit never stops a Codex run, because the adapter reports none. A cost cap refuses the run.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Codex.
-- **A lost run starts again.** The transcript path names a path that no file holds, so a lost run does not resume.
+- **A lost run resumes when the session file exists.** The transcript path of a session is its rollout file, which Codex writes in a folder by date under `sessions` in the login folder. Beehest finds the file by the session id. If no file has that id (a cleaned login folder, another login), the run starts again with the note. A step with the `resume` keyword still resumes the session that the keyword names.
 - **The pool never picks Codex.** The adapter reads no usage window. A step runs on Codex only when it names the runner with `runner =`. A run with no `timeout` ends after one hour.
 - **Not proven with a hosted model.** The recorded output comes from the real binary against a scripted endpoint. A run with a hosted model is owed until a login exists.
 
@@ -114,7 +114,7 @@ Not verified here: that a real Claude Code still runs the hook for a call that `
 
 ### How the adapter reads the calls
 
-The adapter reads the calls from the stream-json lines on stdout, which the runner already reads. It does not read the session file on disk. The session path stays in the result as a reference. The only check on the file is whether it exists, before a lost step resumes its session (see "The saved session" in durable-loop.md).
+The adapter reads the calls from the stream-json lines on stdout, which the runner already reads. It does not read the session file on disk. The session path stays in the result as a reference: for Codex it is the rollout file of the session, or a path that no file holds when the file does not exist. The only check on the file is whether it exists, before a lost step resumes its session (see "The saved session" in durable-loop.md).
 
 The tap gives each new session id to the request at the line that holds it, so the engine saves the id while the run goes on.
 
