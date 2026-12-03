@@ -7,7 +7,7 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
-// outerOf returns the outer layer for the CLI of a sandboxed step, or the reason why it cannot run here. A step never runs without it on a system that has one.
+// outerOf returns the outer layer for the CLI of a sandboxed step, or the reason why it cannot run here. A step never runs without it on the system that the profile names.
 func (a agents) outerOf(profile agent.Profile) (sandbox.Enforcer, string) { //nolint:ireturn // the runner takes each enforcer by the interface
 	if err := a.outer.Check(); err != nil {
 		return nil, fmt.Sprintf("%s runs under bubblewrap on this system, so that a sandboxed step writes only the folders of its plan, and the check of bubblewrap failed: %v. "+
