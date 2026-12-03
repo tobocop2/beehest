@@ -23,7 +23,8 @@ type rig struct {
 }
 
 // newRig returns a rig whose fake go runs the real go for edit commands, and runs download for go mod download.
-// The fake writes each call as an args= line followed by the environment it got.
+// The fake writes each call as an args= line followed by the environment it got. A file named hook in the folder of the fake is sourced at each call
+// before the call runs, with the call arguments as its own.
 func newRig(t *testing.T, download string) rig {
 	t.Helper()
 
@@ -32,7 +33,7 @@ func newRig(t *testing.T, download string) rig {
 
 	bin, work := t.TempDir(), evaluated(t, t.TempDir())
 	calls := filepath.Join(bin, "calls")
-	script := "#!/bin/sh\n{ echo \"args=$*\"; echo \"DIR=$(pwd -P)\"; env; } >> '" + calls + "'\n" +
+	script := "#!/bin/sh\n{ echo \"args=$*\"; echo \"DIR=$(pwd -P)\"; env; } >> '" + calls + "'\n[ -f '" + bin + "/hook' ] && . '" + bin + "/hook'\n" +
 		"case \"$1 $2\" in\n\"mod edit\"|\"work edit\") [ -f '" + bin + "/edit.out' ] && exec cat '" + bin + "/edit.out'; exec '" + real + "' \"$@\" ;;\nesac\n" + strings.ReplaceAll(download, "REALGO", real) + "\n"
 	require.NoError(t, exectest.Write(filepath.Join(bin, "go"), script))
 
@@ -56,8 +57,14 @@ func write(t *testing.T, path, text string) {
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 }
 
-// downloads returns the environment of each go mod download call the fake recorded, one map per call.
-func (r rig) downloads(t *testing.T) []map[string]string {
+// invocation is one call of the fake go: its arguments, and the environment it got with DIR as the folder it ran in.
+type invocation struct {
+	args string
+	env  map[string]string
+}
+
+// invocations returns each call the fake go recorded, in call order.
+func (r rig) invocations(t *testing.T) []invocation {
 	t.Helper()
 
 	raw, err := os.ReadFile(r.calls)
@@ -67,14 +74,10 @@ func (r rig) downloads(t *testing.T) []map[string]string {
 
 	require.NoError(t, err)
 
-	var calls []map[string]string
+	var calls []invocation
 
 	for _, call := range strings.Split(string(raw), "args=")[1:] {
 		lines := strings.Split(call, "\n")
-		if lines[0] != "mod download all" {
-			continue
-		}
-
 		env := map[string]string{}
 
 		for _, line := range lines[1:] {
@@ -83,7 +86,37 @@ func (r rig) downloads(t *testing.T) []map[string]string {
 			}
 		}
 
-		calls = append(calls, env)
+		calls = append(calls, invocation{args: lines[0], env: env})
+	}
+
+	return calls
+}
+
+// downloads returns the environment of each go mod download all call the fake recorded, one map per call.
+func (r rig) downloads(t *testing.T) []map[string]string {
+	t.Helper()
+
+	var calls []map[string]string
+
+	for _, call := range r.invocations(t) {
+		if call.args == "mod download all" {
+			calls = append(calls, call.env)
+		}
+	}
+
+	return calls
+}
+
+// detections returns each go mod download call the fake recorded that is not the download of all: the detection calls, in call order.
+func (r rig) detections(t *testing.T) []invocation {
+	t.Helper()
+
+	var calls []invocation
+
+	for _, call := range r.invocations(t) {
+		if strings.HasPrefix(call.args, "mod download") && call.args != "mod download all" {
+			calls = append(calls, call)
+		}
 	}
 
 	return calls
@@ -499,6 +532,18 @@ func TestFill_RunsGoWithAFixedEnvironment(t *testing.T) {
 
 	for _, name := range []string{"GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOINSECURE", "NETRC"} {
 		assert.NotContains(t, env, name)
+	}
+
+	require.Len(t, r.detections(t), 2)
+
+	for _, call := range r.detections(t) {
+		for _, name := range []string{"PATH", "GOENV", "GOPROXY", "GOTOOLCHAIN", "GOMODCACHE", "GOWORK", "HOME", "GOCACHE", "XDG_CONFIG_HOME"} {
+			assert.Equal(t, env[name], call.env[name], "a detection call has the %s of the download of all", name)
+		}
+
+		for _, name := range []string{"GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOINSECURE", "GOSUMDB", "NETRC"} {
+			assert.NotContains(t, call.env, name)
+		}
 	}
 
 	home := env["HOME"]
