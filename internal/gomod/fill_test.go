@@ -514,7 +514,8 @@ func TestFill_RunsGoWithAFixedEnvironment(t *testing.T) {
 
 	t.Setenv("NETRC", "/owner/.netrc")
 
-	r := newRig(t, fillsCache)
+	// Only the download of all adds a line, so neither detection call changes its copy and both run.
+	r := newRig(t, `case "$*" in "mod download all") `+fillsCache+` ;; esac`)
 	write(t, filepath.Join(r.work, "go.mod"), module)
 
 	cache, _ := r.filler.Fill(t.Context(), "proj", r.work)
