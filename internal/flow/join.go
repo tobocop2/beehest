@@ -272,7 +272,7 @@ func (c *Client) sameConfigAsEngine(in ItemInput) error {
 	}
 
 	if configDiffers(c.configDigest, live.Config) {
-		return fmt.Errorf("%w: the config folder or the BEEHEST_AGENTS_* environment differs from what the engine loaded at its start. Restart beehest serve, or wait for the engine of beehest run to end, then start the item again", errOtherConfig)
+		return fmt.Errorf("%w: the config folder or the BEEHEST_ environment differs from what the engine loaded at its start. Restart beehest serve, or wait for the engine of beehest run to end, then start the item again", errOtherConfig)
 	}
 
 	return nil

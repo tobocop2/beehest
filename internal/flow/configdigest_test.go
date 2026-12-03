@@ -40,7 +40,8 @@ func TestJoinRun_ANewAttemptIsRefusedWhenTheEngineRunsAnotherConfig(t *testing.T
 
 	require.ErrorIs(t, err, errOtherConfig)
 	require.ErrorContains(t, err, "Restart beehest serve")
-	require.ErrorContains(t, err, "the config folder or the BEEHEST_AGENTS_* environment differs", "the text names both causes")
+	require.ErrorContains(t, err, "the config folder or the BEEHEST_ environment differs", "the text names both causes")
+	assert.NotContains(t, err.Error(), "BEEHEST_AGENTS", "the text names the whole overlay, not one family of it")
 	assert.Empty(t, rowsOf(t, client, testItem), "the refusal comes before any run exists")
 	assert.Zero(t, joined, "a refused start never says that it joined")
 }
@@ -140,6 +141,17 @@ func TestSameConfigAsEngine_AnInfoFileThatCannotBeReadIsReported(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(client.dir, engineInfoName), []byte("{"), 0o600))
 
 	require.ErrorContains(t, client.sameConfigAsEngine(ItemInput{}), engineInfoName)
+}
+
+func TestSameConfigAsEngine_AClientWithNoDigestNeverReadsTheInfoFile(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.engine(t)
+	client := clientOfConfig(t, harness, "")
+	require.NoError(t, os.WriteFile(filepath.Join(client.dir, engineInfoName), []byte("{"), 0o600))
+
+	require.NoError(t, client.sameConfigAsEngine(ItemInput{}), "an unreadable info file would fail a read")
 }
 
 func TestJoinRun_AStartThatReplacesIsCheckedUnderTheLockItHolds(t *testing.T) {
