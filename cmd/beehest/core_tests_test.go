@@ -65,6 +65,15 @@ func namesExamplesFolder(literal string) bool {
 	return slices.Contains(strings.Split(literal, "/"), "examples")
 }
 
+// isNamedStringConst is true when vs declares only the name, with one string literal as its value.
+func isNamedStringConst(vs *ast.ValueSpec, name string) bool {
+	if len(vs.Names) != 1 || vs.Names[0].Name != name || len(vs.Values) != 1 {
+		return false
+	}
+	lit, ok := vs.Values[0].(*ast.BasicLit)
+	return ok && lit.Kind == token.STRING
+}
+
 // allowedConstantSpecs returns the declarations of file that the guard does not read: the package-level const of the given name with one string literal as its value.
 // A var, a declaration inside a function and a const with any other value are reads.
 func allowedConstantSpecs(file *ast.File, name string) map[*ast.ValueSpec]bool {
@@ -75,11 +84,7 @@ func allowedConstantSpecs(file *ast.File, name string) map[*ast.ValueSpec]bool {
 			continue
 		}
 		for _, spec := range gen.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok || len(vs.Names) != 1 || vs.Names[0].Name != name || len(vs.Values) != 1 {
-				continue
-			}
-			if lit, ok := vs.Values[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+			if vs, ok := spec.(*ast.ValueSpec); ok && isNamedStringConst(vs, name) {
 				skipped[vs] = true
 			}
 		}
