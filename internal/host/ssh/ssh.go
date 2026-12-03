@@ -480,7 +480,8 @@ func (h *Host) start(ctx context.Context, root, dir string, spec model.JobSpec) 
 
 // runUnit starts the transient unit that runs the command of spec.
 func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.JobSpec) error {
-	script := host.SlotWrap(spec.Slot, model.ShellQuote(path.Join(dir, slotsFolder, spec.Slot.Class)), model.ShellQuote(path.Join(dir, unit+waitingSuffix)), spec.Command)
+	admission := host.Admission{MaxPressure: h.config.MaxMemoryPressure, TargetLoad: h.config.TargetLoad}
+	script := host.SlotWrapAdmitting(spec.Slot, admission, model.ShellQuote(path.Join(dir, slotsFolder, spec.Slot.Class)), model.ShellQuote(path.Join(dir, unit+waitingSuffix)), spec.Command)
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	words := []string{
