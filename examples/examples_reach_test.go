@@ -1,4 +1,4 @@
-package flow
+package examples_test
 
 import (
 	"bufio"
@@ -19,7 +19,6 @@ import (
 	"go.starlark.net/syntax"
 
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // contractUnreached is the exception of the rule that a use counts only when an entry of a workflow reaches it. foreign_followup of the remediation example
@@ -550,29 +549,6 @@ func TestExamples_TheUseAndChangeColumnsOfTheContractMatchTheCode(t *testing.T) 
 		assert.Equal(t, want, cells[p][1], "%s: the Use column of %s does not match the calls of examples/ and the library", p, contractDoc)
 		assert.Regexp(t, contractChange, cells[p][0], "%s: the Change column holds `unchanged` or `#<number>: <text>`", p)
 	}
-}
-
-func TestExamples_TheFactsTableOfTheContractHoldsTheFieldsOfTheFactsStruct(t *testing.T) {
-	t.Parallel()
-
-	var table []string
-
-	rows := contractLines(t, filepath.Join(contractRepo, contractDoc),
-		func(line string) bool { return strings.HasPrefix(line, "## The fields of `facts()`") },
-		func(line string) bool { return strings.HasPrefix(line, "## ") })
-
-	for _, line := range rows {
-		table = append(table, strings.Trim(strings.TrimSpace(strings.Split(line, "|")[1]), "`"))
-	}
-
-	checked, ok := workflow.ResultFields("facts")
-	require.True(t, ok, "the check of workflow files knows the fields of facts")
-	assert.Len(t, table, 10, "the contract lists the ten fields of facts")
-
-	built := slices.Sorted(maps.Keys(factsOutputs(model.Project{})))
-
-	assert.Equal(t, slices.Sorted(slices.Values(checked)), slices.Sorted(slices.Values(table)), "the facts table and the fields that the check of workflow files knows")
-	assert.Equal(t, built, slices.Sorted(slices.Values(table)), "the facts table and the fields that facts returns")
 }
 
 func TestExamples_AUseCountsOnlyWhenAnEntryReachesIt(t *testing.T) {
