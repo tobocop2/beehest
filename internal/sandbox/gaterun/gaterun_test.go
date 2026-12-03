@@ -16,6 +16,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -102,7 +103,6 @@ func testPolicy() Policy {
 	policy.StartCarry = func(string, string, string) (Settle, error) {
 		return func(out string, code int) (string, int) { return out + "settled\n", code }, nil
 	}
-	policy.TimedOut = -2
 
 	return policy
 }
@@ -415,7 +415,8 @@ func TestSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCodeAndTheRecorde
 
 	out, code := boxOver(t, &recorder{block: true}).Run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
 
-	assert.Equal(t, -2, code, "the code is the one that the policy names for a command that the limit killed")
+	assert.Equal(t, gate.ExitTimedOut, code, "a policy that names no timeout code still gives the timeout code of the gate, never the success code")
+	assert.NotZero(t, code)
 	assert.Contains(t, out, "sandbox rec plan: {", "the plan is recorded even when the command times out")
 }
 
