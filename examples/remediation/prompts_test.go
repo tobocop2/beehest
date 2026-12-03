@@ -304,6 +304,15 @@ func buyRowRules() []rule {
 		{"buy_rows", "Do not hand-roll a component that its row marks `replace` or `delete`", []string{implement}},
 		{"buy_rows", "Build-versus-buy rows. Read the diff and list each component that it adds", []string{review}},
 		{"buy_rows", "Reject a component that copies the logic of another tool", []string{review}},
+		{"oracle_copy", "An oracle built to test a copy is a finding", []string{review}},
+		{"oracle_copy", "If the diff adds an oracle that tests a copy of the logic of another tool, report the oracle as a finding: the copy probably should not exist.", []string{review}},
+		{"end_to_end", "Accept \"end to end\" only for a run with the real server, a real model and a real tool call.", []string{review}},
+		{"end_to_end", "A real host against a fake server is not end to end: it must carry its own name in the report.", []string{review}},
+		{"end_to_end", "Write \"end to end\" only for a run with the real server, a real model and a real tool call.", []string{implement}},
+		{"end_to_end", "Name a real host against a fake server by what it is.", []string{implement}},
+		{"read_diff", "Read the whole diff before the verdict", []string{review}},
+		{"read_diff", "The reports of the lanes are claims.", []string{review}},
+		{"read_diff", "Read the diff of the pull request itself before you write the verdict, so that the pull request is not marked ready on the reports alone.", []string{review}},
 	}
 }
 
@@ -543,7 +552,7 @@ func TestPrompts_HoldEveryRuleOfTheBriefText(t *testing.T) {
 	}
 
 	// One phrase for each mapped or added row of the proof table that has a phrase of its own: a dropped phrase fails here.
-	assert.Equal(t, 169, counted)
+	assert.Equal(t, 178, counted)
 	assert.Positive(t, held)
 }
 
