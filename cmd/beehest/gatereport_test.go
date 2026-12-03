@@ -403,3 +403,18 @@ func TestGateSandbox_ASandboxedGateThatWritesNoReportStillFailsForTheMissingRepo
 	assert.False(t, result.Passed)
 	assert.Contains(t, result.Report, "no file matches the test_report glob")
 }
+
+func TestReportCarry_ACommandThatExitedZeroWithAReportThatCannotBeCarriedGivesTheSandboxFailureCode(t *testing.T) {
+	t.Parallel()
+
+	copied := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(copied, "reports"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(copied, "reports", "a.xml"), []byte(passingReport), 0o600))
+
+	carry := reportCarry{pattern: "reports/*.xml", from: copied, to: filepath.Join(t.TempDir(), "gone")}
+
+	out, code := carry.settle("ran\n", 0)
+
+	assert.Equal(t, model.SandboxFailed, code)
+	assert.Contains(t, out, "beehest sandbox: open the work folder for the test report")
+}

@@ -186,7 +186,7 @@ func TestSteps_AGateThatOurTimeoutKilledIsUnresolvedNotRed(t *testing.T) {
 	t.Parallel()
 
 	for _, report := range []string{"", "r/*.xml"} {
-		shell := &fakeShell{output: "partial\n", code: gate.ExitTimedOut}
+		shell := &fakeShell{output: "partial\n", code: model.ExitTimedOut}
 		g := build(shell, &fakeTree{states: []gate.State{clean(headA)}}, &fakeRemote{})
 		project := project("local")
 		project.TestReport = report

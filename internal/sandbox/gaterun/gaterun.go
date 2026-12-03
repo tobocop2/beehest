@@ -19,9 +19,6 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
-// SandboxFailed is the exit code of a gate that the sandbox could not start. The gate command ran no code.
-const SandboxFailed = 1
-
 // Settle gives the output and the code of a gate command after its test reports are carried to the real folder.
 type Settle func(out string, code int) (string, int)
 
@@ -55,8 +52,6 @@ type Policy struct {
 	GitIdentity func(ctx context.Context, git gitexec.Runner) agent.GitIdentity
 	// StartCarry reads the test reports of the copy before the command runs, and returns the call that carries them out after it.
 	StartCarry func(pattern, from, to string) (Settle, error)
-	// TimedOut is the code of a command that the limit killed.
-	TimedOut int
 }
 
 // Sandbox runs the gate commands of the projects that have their sandbox on and build here under the enforcer that the project asks for.
@@ -101,7 +96,7 @@ func (g Sandbox) Applies(project string, program bool) bool {
 }
 
 // Run runs argv in dir under the plan of the project and returns what it printed and its exit code. The first line of the output is the plan,
-// so the report of the gate step records it. The gate command ran no code when the code is SandboxFailed and the first words are "beehest sandbox".
+// so the report of the gate step records it. The gate command ran no code when the code is model.SandboxFailed and the first words are "beehest sandbox".
 func (g Sandbox) Run(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int) {
 	return g.runAt(ctx, project, folder{path: dir}, argv, env, limit)
 }

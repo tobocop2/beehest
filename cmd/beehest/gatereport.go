@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const (
@@ -99,7 +99,7 @@ func (c reportCarry) settle(out string, code int) (string, int) {
 	}
 
 	if err := c.finish(); err != nil {
-		return out + "beehest sandbox: " + err.Error() + "\n", gaterun.SandboxFailed
+		return out + "beehest sandbox: " + err.Error() + "\n", model.SandboxFailed
 	}
 
 	return out, code

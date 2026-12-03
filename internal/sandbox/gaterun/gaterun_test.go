@@ -16,7 +16,6 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
-	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -304,7 +303,7 @@ func TestSandbox_AnEnforcerThatCannotBeChosenRunsNoCommand(t *testing.T) {
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Equal(t, "beehest sandbox: no enforcer here\n", out)
 }
 
@@ -315,7 +314,7 @@ func TestSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T) {
 
 	out, code := boxOver(t, rec).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: make the temporary folder")
 	assert.False(t, rec.ran)
 }
@@ -336,7 +335,7 @@ func TestSandbox_ACopyThatCannotBeMadeRunsNoCommandAndNamesTheReason(t *testing.
 
 	out, code := box.Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: the lock is busy")
 	assert.False(t, rec.ran)
 }
@@ -386,7 +385,7 @@ func TestSandbox_APlanThatCannotBeMadeRunsNoCommandAndSaysTheGateDidNotRun(t *te
 
 			out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-			assert.Equal(t, SandboxFailed, code)
+			assert.Equal(t, model.SandboxFailed, code)
 			assert.Contains(t, out, tc.want)
 			assert.NotContains(t, out, "The step did not start.")
 			assert.False(t, rec.ran, "no command runs under a plan that could not be made")
@@ -405,7 +404,7 @@ func TestSandbox_ATestReportThatCannotBeCarriedRunsNoCommand(t *testing.T) {
 
 	out, code := box.RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "test_report is not inside the work folder. The gate did not run.")
 	assert.False(t, rec.ran)
 }
@@ -415,8 +414,7 @@ func TestSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCodeAndTheRecorde
 
 	out, code := boxOver(t, &recorder{block: true}).Run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
 
-	assert.Equal(t, gate.ExitTimedOut, code, "a policy that names no timeout code still gives the timeout code of the gate, never the success code")
-	assert.NotZero(t, code)
+	assert.Equal(t, model.ExitTimedOut, code, "a command that the limit killed gives the timeout code, never the success code")
 	assert.Contains(t, out, "sandbox rec plan: {", "the plan is recorded even when the command times out")
 }
 
@@ -425,7 +423,7 @@ func TestSandbox_AnEnforcerThatCannotRunTheCommandGivesTheReasonAfterThePlan(t *
 
 	out, code := boxOver(t, &recorder{err: errors.New("the helper did not start")}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "sandbox rec plan: {")
 	assert.Contains(t, out, "beehest sandbox: the helper did not start")
 }

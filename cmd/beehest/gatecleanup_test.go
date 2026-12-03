@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
-	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // ownTemp points the temporary folder at a new folder and returns the folder that beehest owns for gate copies in it.
@@ -119,7 +119,7 @@ func TestGateSandbox_AFolderOfGatesThatIsALinkIsRefused(t *testing.T) { //nolint
 
 	out, code := sandboxFor(t, &fakeEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "make the temporary folder")
 }
 
@@ -150,7 +150,7 @@ func TestGateSandbox_AFolderOfGatesThatAnotherUserCanWriteRunsNoCommand(t *testi
 		enforcer := &fakeEnforcer{}
 		out, code := sandboxFor(t, enforcer, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-		assert.Equal(t, gaterun.SandboxFailed, code, mode.String())
+		assert.Equal(t, model.SandboxFailed, code, mode.String())
 		assert.Contains(t, out, "can be written by another user", mode.String())
 		assert.Nil(t, enforcer.argv, "no command ran")
 		assert.Empty(t, entriesOf(t, root), "no gate folder was made")
@@ -168,7 +168,7 @@ func TestGateSandbox_AFolderOfGatesThatCannotBeListedOrWrittenRunsNoCommand(t *t
 
 		out, code := sandboxFor(t, &fakeEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-		assert.Equal(t, gaterun.SandboxFailed, code, name)
+		assert.Equal(t, model.SandboxFailed, code, name)
 		assert.Contains(t, out, "make the temporary folder", name)
 	}
 }
