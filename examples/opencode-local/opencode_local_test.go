@@ -1,0 +1,108 @@
+package opencodelocal_test
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/step"
+)
+
+func TestLoadFolder_TheOpenCodeLocalConfigFolderLoadsOneProjectAndOneRunner(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	github := func() *config.Entry { return &config.Entry{Keys: []string{"repo"}, Tools: []string{"gh"}} }
+	adapters := config.Adapters{
+		Trackers: map[model.TrackerName]*config.Entry{"local": {}, "github": github()},
+		Claims:   map[model.ClaimsName]*config.Entry{"local": {}},
+		Forges:   map[model.ForgeName]*config.Entry{"github": github()},
+		Agents:   map[model.Agent]*config.Entry{"opencode": {}},
+	}
+
+	cfg, problems := config.LoadFolder("config", nil, adapters)
+
+	require.Empty(t, problems)
+	require.Equal(t, []model.Runner{{Name: "local", Agent: "opencode", ConfigDir: filepath.Join(home, ".local/share")}}, cfg.Runners)
+	require.Equal(t, 1, cfg.Agents.MaxConcurrent)
+	require.Len(t, cfg.Projects, 1)
+
+	project := cfg.Projects["example"].Project
+	require.Equal(t, model.SandboxOff, project.Sandbox)
+	require.Equal(t, model.TrackerName("github"), project.Tracker)
+	require.Equal(t, model.ForgeName("github"), project.Forge)
+	require.Equal(t, "reports/*.xml", project.TestReport)
+}
+
+func TestCheckWorkflow_ExitsZeroForTheOpenCodeLocalWorkflow(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "workflow", "workflow.star"}, cli.BuildInfo{Registry: config.Adapters{}, Version: "x", Modules: []step.Module{flow.StepModule()}}, map[string]string{}, &stdout, &stderr)
+
+	require.Equal(t, 0, code, stderr.String())
+	require.Empty(t, stdout.String())
+	require.Empty(t, stderr.String())
+}
+
+func TestCheckWorkflowDryRun_ExitsZeroForTheOpenCodeLocalWorkflowWithNoEnvironment(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "workflow", "workflow.star", "--dry-run"}, cli.BuildInfo{Registry: config.Adapters{}, Version: "x", Modules: []step.Module{flow.StepModule()}}, map[string]string{}, &stdout, &stderr)
+
+	require.Equal(t, 0, code, stderr.String())
+	require.Contains(t, stdout.String(), "push:push")
+}
+
+func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	calls := regexp.MustCompile(`(?m)^[^#\n]*\bagent\(`).FindAll(text, -1)
+	require.Len(t, calls, 4, "the workflow has plan, implement, review and fix")
+	require.Len(t, regexp.MustCompile(`runner = RUNNER`).FindAll(text, -1), len(calls))
+	require.Len(t, regexp.MustCompile(`model = MODEL`).FindAll(text, -1), len(calls))
+	require.Regexp(t, `(?m)^MODEL = "lilbee/[^"]+"$`, string(text))
+	require.Regexp(t, `(?m)^RUNNER = "local"$`, string(text))
+	require.NotRegexp(t, `sandbox\s*=`, string(text))
+}
+
+func TestGuide_PullsOneGGUFFileOfARepositoryAndSetsItAsTheChatModel(t *testing.T) {
+	t.Parallel()
+
+	guide, err := os.ReadFile("README.md")
+	require.NoError(t, err)
+
+	pulled := regexp.MustCompile("lilbee model pull ([^` ]+)").FindSubmatch(guide)
+	require.NotNil(t, pulled, "the guide holds a pull command")
+	require.Regexp(t, `^[^/]+/[^/]+/[^/]+\.gguf$`, string(pulled[1]), "lilbee refuses a bare name and gives no model id for a repository")
+	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+string(pulled[1])+" lilbee serve --port", "the server answers only for the configured chat model")
+}
+
+func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {
+	t.Parallel()
+
+	guide, err := os.ReadFile("README.md")
+	require.NoError(t, err)
+
+	workflow, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	found := regexp.MustCompile(`(?m)^Model: (\S+)$`).FindSubmatch(guide)
+	require.NotNil(t, found, "the guide holds one line: Model: <name>")
+	require.Contains(t, string(workflow), `MODEL = "lilbee/`+string(found[1])+`"`)
+}
