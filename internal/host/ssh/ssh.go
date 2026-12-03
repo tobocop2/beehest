@@ -177,7 +177,7 @@ func (h *Host) Up(ctx context.Context) error {
 	return err
 }
 
-// checkTools checks what the host needs to run a job: linger for the user, systemd and flock.
+// checkTools checks what the host needs to run a job: linger for the user, systemd and flock, and the controllers and pressure file that the admission keys need.
 func (h *Host) checkTools(ctx context.Context, user string) error {
 	if err := h.checkLinger(ctx, user); err != nil {
 		return err
@@ -187,7 +187,11 @@ func (h *Host) checkTools(ctx context.Context, user string) error {
 		return err
 	}
 
-	return h.link.CheckFlock(ctx)
+	if err := h.link.CheckFlock(ctx); err != nil {
+		return err
+	}
+
+	return h.checkLimits(ctx)
 }
 
 func (h *Host) target() string { return h.link.Target() }
@@ -479,10 +483,15 @@ func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.J
 	script := host.SlotWrap(spec.Slot, model.ShellQuote(path.Join(dir, slotsFolder, spec.Slot.Class)), model.ShellQuote(path.Join(dir, unit+waitingSuffix)), spec.Command)
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
-	_, err := h.run(ctx, "systemd-run", "systemd-run", "--user", "--quiet", "--unit="+unit, "--remain-after-exit",
-		"-p", "RuntimeMaxSec="+strconv.FormatInt(h.config.RunLimitSeconds(), 10), "-p", "TimeoutStopSec="+strconv.Itoa(stopTimeout),
-		"-p", "WorkingDirectory="+root, "-p", "StandardOutput=append:"+path.Join(dir, unit+logSuffix), "-p", "StandardError=inherit",
-		"--", "sh", "-c", `eval "$(printf %s `+encoded+` | base64 -d)"`)
+	words := []string{
+		"systemd-run", "--user", "--quiet", "--unit=" + unit, "--remain-after-exit",
+		"-p", "RuntimeMaxSec=" + strconv.FormatInt(h.config.RunLimitSeconds(), 10), "-p", "TimeoutStopSec=" + strconv.Itoa(stopTimeout),
+		"-p", "WorkingDirectory=" + root, "-p", "StandardOutput=append:" + path.Join(dir, unit+logSuffix), "-p", "StandardError=inherit",
+	}
+	words = append(words, limitProps(h.config, spec.Slot)...)
+	words = append(words, "--", "sh", "-c", `eval "$(printf %s `+encoded+` | base64 -d)"`)
+
+	_, err := h.run(ctx, "systemd-run", words...)
 
 	return err
 }

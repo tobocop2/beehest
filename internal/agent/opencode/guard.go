@@ -23,7 +23,7 @@ var pluginTemplate string
 // Guard returns the launch that makes OpenCode run command before each bash call of one run: a plugin in the config folder of the run, which OPENCODE_CONFIG_DIR names.
 // The plugin sends the command the call as OpenCode gives it, as DecodeHook reads it, and refuses the call when the command exits with code 2, and on any other failure of the command.
 // The launch also closes the run: the project config, the Claude Code files and the external skills are off, no update or download runs,
-// and XDG_CONFIG_HOME names an empty folder so that no global plugin of the owner loads. OPENCODE_PURE stays unset, because it may switch off the plugin.
+// and XDG_CONFIG_HOME names an empty folder so that no global plugin of the owner loads (Sandbox names the login folder of the run there instead). OPENCODE_PURE stays unset, because it may switch off the plugin.
 // The plugin has the form of both plugin interfaces: OpenCode 1.x loads its server function and OpenCode 2.x loads its setup function, and each takes the hook of its own line.
 // The plugin writes a marker file when it loads (Launch.Loaded); the runner sets Result.GuardMissing when the marker is missing at the end of the run.
 // With an empty command the run stays open, and the launch only opens each file of write to the file tools (see openOutput); with no file either, it is empty.
@@ -39,9 +39,11 @@ func (Adapter) Guard(command, runDir string, write, _ []string) agent.Launch {
 // Sandbox returns the launch of Guard and the variables that OpenCode needs inside the confinement that the runner gives it. OpenCode has no sandbox setting: the runner starts
 // the whole CLI under the enforcer of beehest, which closes every path that the plan does not list, the home folder included. The temporary, cache and state folders of
 // OpenCode then lie in the temporary folder of the plan, the one place that the plan lets the CLI write besides the work folder.
+// XDG_CONFIG_HOME names the login folder of the run, so OpenCode reads the opencode.json that the runner seeds there from the runner folder (see Profile), and no other file of the owner.
 func (Adapter) Sandbox(plan agent.SandboxPlan, guard, runDir string, write, _ []string) agent.Launch {
 	box := openOutput(launch(guard, runDir), write)
 
+	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["TMPDIR"] = plan.Temp
 	box.Env["XDG_CACHE_HOME"] = filepath.Join(plan.Temp, "cache")
 	box.Env["XDG_STATE_HOME"] = filepath.Join(plan.Temp, "state")

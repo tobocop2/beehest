@@ -140,7 +140,7 @@ func verdict(v view, summary string, stop Stop, lines []string) Result {
 
 // judge returns the first stop in the order, or Unchanged. Only the branch check reads the forge again.
 func judge(ctx context.Context, r Reader, v view, req Request) (Stop, []string, error) {
-	if stop, lines := stateStop(v); stop != Unchanged {
+	if stop, lines := stateStop(v, req.ExpectBase); stop != Unchanged {
 		return stop, lines, nil
 	}
 
@@ -175,14 +175,24 @@ func read(ctx context.Context, r Reader, req Request) (view, error) {
 	}, nil
 }
 
-func stateStop(v view) (Stop, []string) {
+// mergedLines are the lines of the stop for a merged pull request. The recovery names the base the caller expects, or the base of the pull request when the caller names none.
+func mergedLines(v view, expectBase string) []string {
+	base := v.base
+	if expectBase != "" {
+		base = expectBase
+	}
+
+	return []string{
+		fmt.Sprintf("STOP: #%d is already MERGED. Anything you push to '%s' now lands on a branch nobody ships.", v.pr, v.ref),
+		fmt.Sprintf("  Recovery: branch from the CURRENT tip of '%s', re-apply the work, open a NEW pull request,", base),
+		fmt.Sprintf("  and say in its body that it continues #%d. Do not reopen a merged pull request.", v.pr),
+	}
+}
+
+func stateStop(v view, expectBase string) (Stop, []string) {
 	switch v.state {
 	case "MERGED":
-		return Merged, []string{
-			fmt.Sprintf("STOP: #%d is already MERGED. Anything you push to '%s' now lands on a branch nobody ships.", v.pr, v.ref),
-			fmt.Sprintf("  Recovery: branch from the CURRENT tip of '%s', re-apply the work, open a NEW pull request,", v.base),
-			fmt.Sprintf("  and say in its body that it continues #%d. Do not reopen a merged pull request.", v.pr),
-		}
+		return Merged, mergedLines(v, expectBase)
 	case "CLOSED":
 		return Closed, []string{
 			fmt.Sprintf("STOP: #%d is CLOSED and not merged. Somebody decided against it while you were working.", v.pr),

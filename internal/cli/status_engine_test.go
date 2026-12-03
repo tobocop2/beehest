@@ -24,6 +24,25 @@ func TestStatus_NamesTheServeEngineThatHoldsTheLock(t *testing.T) {
 	assert.NotContains(t, stdout, "no engine runs")
 }
 
+func TestStatus_ADifferentConfigGetsALine(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.running = true
+	rig.steering.engine = flow.EngineInfo{Mode: flow.ModeServe, PID: 4242, Since: time.Date(2026, 11, 4, 8, 30, 0, 0, time.UTC), OtherConfig: true}
+
+	_, stdout, _ := rig.execute(t.Context(), "status")
+
+	assert.Contains(t, stdout, "engine: serve, pid 4242")
+	assert.Contains(t, stdout, "config: the config folder or the BEEHEST_ environment differs from what the engine loaded. Restart beehest serve to use them.\n")
+
+	rig.steering.engine.OtherConfig = false
+
+	_, stdout, _ = rig.execute(t.Context(), "status")
+
+	assert.NotContains(t, stdout, "config:", "the same config gets no line")
+}
+
 func TestStatus_NamesTheRunEngineWithItsPidOnly(t *testing.T) {
 	t.Parallel()
 

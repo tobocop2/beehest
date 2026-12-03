@@ -290,3 +290,24 @@ func TestMachine_TailAnswersTheLastBytesOfTheScriptedLogOfTheUnitAndTheDefaultFo
 	assert.Equal(t, "log text\n", call(m, "tail", "-c", "5", "/work/.beehest/beehest-n2.log").Stdout)
 	assert.Equal(t, "log text\n", call(m, "tail", "-c", "5", "/work/.beehest/beehest-n9.log").Stdout)
 }
+
+func TestMachine_AnswersTheUserIdAndTheKernelFilesOfTheAdmissionKeysUnlessThePlanTakesThemAway(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+
+	assert.Equal(t, sshtest.UID+"\n", call(m, "id", "-ru").Stdout)
+	assert.Equal(t, "cpuset cpu io memory pids\n", call(m, "cat", sshtest.ControllersFile).Stdout)
+	assert.Contains(t, call(m, "cat", "/proc/pressure/memory").Stdout, "some avg10")
+	assert.Equal(t, 1, call(m, "cat", "/nosuch").ExitCode)
+
+	m.Controllers = "pids"
+	m.NoPressure = true
+
+	assert.Equal(t, "pids\n", call(m, "cat", sshtest.ControllersFile).Stdout)
+	assert.Equal(t, 1, call(m, "cat", "/proc/pressure/memory").ExitCode)
+
+	m.NoControllersFile = true
+
+	assert.Equal(t, 1, call(m, "cat", sshtest.ControllersFile).ExitCode)
+}

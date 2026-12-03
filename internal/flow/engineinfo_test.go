@@ -53,7 +53,7 @@ func TestClientEngine_AFileThatACrashedEngineLeftIsIgnoredWhenNoEngineHoldsTheLo
 
 	client := newHarness(t).client(t, testVersion)
 	require.NoError(t, announceEngine(client.dir, "v-old"))
-	require.NoError(t, writeEngineInfo(client.dir, ModeServe, 4242, time.Now().UTC()))
+	require.NoError(t, writeEngineInfo(client.dir, EngineInfo{Mode: ModeServe, PID: 4242, Since: time.Now().UTC()}))
 
 	info, running, err := client.Engine()
 	require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestWriteEngineInfo_AStartTimeThatJSONCannotEncodeWritesNoFile(t *testing.T
 	dir := t.TempDir()
 	tooLate := time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	err := writeEngineInfo(dir, ModeServe, 1, tooLate)
+	err := writeEngineInfo(dir, EngineInfo{Mode: ModeServe, PID: 1, Since: tooLate})
 
 	require.ErrorContains(t, err, "encode "+engineInfoName)
 	assert.NoFileExists(t, filepath.Join(dir, engineInfoName))
@@ -91,7 +91,7 @@ func TestWriteEngineInfo_AFolderThatCannotBeWrittenIsReported(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "missing")
 
-	err := writeEngineInfo(missing, ModeServe, 1, time.Now())
+	err := writeEngineInfo(missing, EngineInfo{Mode: ModeServe, PID: 1, Since: time.Now()})
 
 	require.ErrorContains(t, err, "write "+engineInfoName)
 	assert.NoFileExists(t, filepath.Join(missing, engineInfoName))
