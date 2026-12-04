@@ -30,6 +30,15 @@ func readingWithPressure(one, pressure float64) model.HostLoad {
 	return load
 }
 
+// overloadedByPressureWithAWaitingJob is a low load with a held slot and a waiting job under a memory pressure of 50 percent.
+func overloadedByPressureWithAWaitingJob() model.HostLoad {
+	load := readingWithPressure(0.1, 50)
+	load.Waiting = 1
+	load.Held = []model.SlotHolder{{Class: model.DefaultClass, Lock: 1}}
+
+	return load
+}
+
 func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 	t.Parallel()
 
@@ -43,6 +52,11 @@ func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 		{"draining_beats_overloaded", host.VerdictInput{State: model.HostDraining, Load: reading(9, 2, model.DefaultClass)}, host.VerdictDraining},
 		{"overloaded_over_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4.04, 0)}, host.VerdictOverloaded},
 		{"not_overloaded_exactly_at_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4, 0)}, host.VerdictIdle},
+		{"overloaded_beats_busy_by_a_held_slot", host.VerdictInput{Caps: verdictCaps, Load: reading(6, 0, model.DefaultClass)}, host.VerdictOverloaded},
+		{"overloaded_beats_busy_by_a_waiting_job", host.VerdictInput{Caps: verdictCaps, Load: reading(6, 2)}, host.VerdictOverloaded},
+		{"overloaded_beats_underused", host.VerdictInput{Caps: verdictCaps, Load: reading(1.6, 1), Limits: host.Admission{TargetLoad: 0.3}}, host.VerdictOverloaded},
+		{"overloaded_beats_underused_busy_and_idle_together", host.VerdictInput{Caps: verdictCaps, Load: overloadedByPressureWithAWaitingJob(), Limits: host.Admission{MaxPressure: 20}}, host.VerdictOverloaded},
+		{"cap_of_zero_is_not_a_taken_slot", host.VerdictInput{Caps: map[string]int{model.DefaultClass: 0}, Load: reading(0.1, 0, model.DefaultClass)}, host.VerdictIdle},
 		{"overloaded_over_the_target_load", host.VerdictInput{Load: reading(2.2, 0), Limits: host.Admission{TargetLoad: 0.5}}, host.VerdictOverloaded},
 		{"not_overloaded_exactly_at_the_target_load", host.VerdictInput{Load: reading(2, 0), Limits: host.Admission{TargetLoad: 0.5}}, host.VerdictIdle},
 		{"target_load_above_the_default_keeps_a_loaded_host_usable", host.VerdictInput{Load: reading(6, 0), Limits: host.Admission{TargetLoad: 2}}, host.VerdictIdle},
