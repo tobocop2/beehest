@@ -173,8 +173,8 @@ func TestReport_TheTermEndToEndWithNoRealServerLineIsRefused(t *testing.T) {
 	assert.Empty(t, gate.Report(goodReport+"Proven end  to\nend.\nA real server answered, not a fake one.\nThe real model read the diff.\n", reportHead).Failures, "a wrapped term with the two lines stands, and a negation after the words does not refuse the line")
 }
 
-// The check reads a negation only before the words, and the docs say so. Two forms pass by choice, and two known false refusals stay as they behave.
-func TestReport_OnlyANegationBeforeTheWordsCountsAndTwoFalseRefusalsStay(t *testing.T) {
+// The check reads a negation only before the words and in the same sentence, and the docs say so. Four forms pass by choice, and two kinds of known false refusal stay as they behave.
+func TestReport_OnlyANegationBeforeTheWordsInTheSameSentenceCounts(t *testing.T) {
 	t.Parallel()
 
 	const modelLine = "The real model read the diff.\n"
@@ -182,10 +182,12 @@ func TestReport_OnlyANegationBeforeTheWordsCountsAndTwoFalseRefusalsStay(t *test
 	const serverLine = "A real server answered.\n"
 
 	for name, text := range map[string]string{
-		"a negation after the real server": goodReport + "End to end.\nThe real server was not reachable.\n" + modelLine,
-		"a negation after the real model":  goodReport + "End to end.\n" + serverLine + "A real model: never used.\n",
+		"a negation after the real server":               goodReport + "End to end.\nThe real server was not reachable.\n" + modelLine,
+		"a negation after the real model":                goodReport + "End to end.\n" + serverLine + "A real model: never used.\n",
+		"a negation in an earlier sentence, server line": goodReport + "End to end.\nNo mocks. A real server answered.\n" + modelLine,
+		"a negation in an earlier sentence, model line":  goodReport + "End to end.\n" + serverLine + "No mocks. A real model answered.\n",
 	} {
-		assert.Empty(t, gate.Report(text, reportHead).Failures, name+" passes by choice: the rule reads only the words before")
+		assert.Empty(t, gate.Report(text, reportHead).Failures, name+" passes by choice: the rule reads only the words before, in the same sentence")
 	}
 
 	for name, text := range map[string]string{
