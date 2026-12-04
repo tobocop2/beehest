@@ -134,7 +134,7 @@ func TestReviewFixBeforeReview_AHeadThatIsNotADescendantOfTheBaseIsRefused(t *te
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
 
-	shown, err := reviewShown(t, tree,tree.other, "")
+	shown, err := reviewShown(t, tree, tree.other, "")
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "show False")
@@ -146,7 +146,7 @@ func TestReviewFixBeforeReview_AChangedPathOutsideTheAllowedPathsIsARefusal(t *t
 
 	tree := reviewTreeOf(t, "docs/a.md", "add a")
 
-	shown, err := reviewShown(t, tree,tree.base, `allow = ["src/**", "./pkg/*.go"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["src/**", "./pkg/*.go"], `)
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "show False")
@@ -158,7 +158,7 @@ func TestReviewFixBeforeReview_APathInsideAnAllowedGlobIsNotAFinding(t *testing.
 
 	tree := reviewTreeOf(t, "pkg/a.go", "add a")
 
-	shown, err := reviewShown(t, tree,tree.base, `allow = ["./pkg/*.go"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["./pkg/*.go"], `)
 
 	require.NoError(t, err)
 	assert.Equal(t, "show True ", shown, "the leading ./ of a glob is dropped, as for allow_paths")
@@ -204,7 +204,7 @@ func TestReviewFixBeforeReview_AClosingKeywordInACommitIsARefusalThatNamesTheCom
 
 			tree := reviewTreeOf(t, "src/a.go", c.message)
 
-			shown, err := reviewShown(t, tree,tree.base, "")
+			shown, err := reviewShown(t, tree, tree.base, "")
 
 			require.NoError(t, err)
 
@@ -314,7 +314,7 @@ func TestReviewFixBeforeReview_AGitCommandThatFailsIsAnErrorAndNotARefusal(t *te
 				base = tree.base
 			}
 
-			shown, err := reviewShown(t, tree,base, c.extra)
+			shown, err := reviewShown(t, tree, base, c.extra)
 
 			require.ErrorContains(t, err, c.want)
 			assert.Empty(t, shown, "a failed git command refuses nothing: the item stops")
@@ -362,7 +362,7 @@ func TestReviewFixBeforeReview_TheAllowListHasTheDialectOfTheAgentScope(t *testi
 
 			tree := reviewTreeOf(t, "docs/a.md", "add a")
 
-			shown, err := reviewShown(t, tree,tree.base, "allow = "+c.allow+", ")
+			shown, err := reviewShown(t, tree, tree.base, "allow = "+c.allow+", ")
 
 			require.NoError(t, err)
 
