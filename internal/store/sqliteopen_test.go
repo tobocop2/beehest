@@ -178,7 +178,7 @@ func TestOpenSQLite_RefusesAFileOfAnOlderSchemaVersionAndNamesTheFix(t *testing.
 	spec.Version = 3
 
 	_, err := store.OpenSQLite(t.Context(), dir, spec)
-	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away")
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build upgrades from version 2. Use a build that knows version 1 to read it, or move test.db away")
 }
 
 func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {

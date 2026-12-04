@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,24 +154,6 @@ func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
 	_, err = Open(t.Context(), dir)
 	require.EqualError(t, err, "the ledger: cannot open ledger.db: the file has no schema version for the store ledger, and its SQLite header holds version 99. "+
 		"It is a file of another store, or a damaged file. Move ledger.db away, and beehest makes a new file")
-}
-
-// A ledger.db of version 1, as v0.1.0-alpha.4 writes it, has the tables and no index rounds_one_open.
-// The build refuses it by its version and names the file to move away, so no old file opens without the index.
-func TestOpen_RefusesALedgerOfVersion1WithoutTheIndexOfOneOpenRound(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	version1 := strings.Replace(strings.Replace(version2Schema,
-		"CREATE UNIQUE INDEX IF NOT EXISTS rounds_one_open ON rounds (base) WHERE status = 'open';\n", "", 1),
-		"PRAGMA user_version = 2;", "PRAGMA user_version = 1;", 1)
-	require.NotContains(t, version1, "rounds_one_open ON")
-	require.Contains(t, version1, "PRAGMA user_version = 1;")
-
-	writeOldLedger(t, dir, version1)
-
-	_, err := Open(t.Context(), dir)
-	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move ledger.db away")
 }
 
 // version2Schema is the schema of a ledger.db of version 2, as v0.1.0-alpha.6 writes it: the version is in the SQLite header.

@@ -152,19 +152,16 @@ CREATE TABLE notes (x INTEGER);`)
 		`SELECT group_concat(name, ' ') FROM (SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name)`), "no beehest_schema and no passes: the upgrade is rolled back")
 }
 
-func TestOpen_AVersion1LedgerWithNoTablesFailsTheUpgradeAndStaysAsItWas(t *testing.T) {
+func TestOpen_AVersion1FileWithNoTablesUpgradesToAnEmptyLedger(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	writeOldLedger(t, dir, `PRAGMA user_version = 1`)
 
-	_, err := Open(t.Context(), dir)
-	require.ErrorContains(t, err, "no such table")
+	held := openLedger(t, dir)
 
-	raw := rawDB(t, dir)
-
-	assert.Equal(t, "1", text(t.Context(), t, raw, `SELECT user_version FROM pragma_user_version`))
-	assert.Equal(t, "0", text(t.Context(), t, raw, `SELECT count(*) FROM sqlite_master`), "the file has no object after the refused upgrade")
+	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend"}, tableNames(t, held.DB()), "the upgrade makes the round tables, so no statement meets a missing table")
+	assert.Equal(t, "3", text(t.Context(), t, held.DB(), `SELECT user_version FROM pragma_user_version`))
 }
 
 func TestOpen_UpgradesAVersion1LedgerOnlyOnce(t *testing.T) {

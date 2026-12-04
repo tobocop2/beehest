@@ -38,17 +38,19 @@ const (
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
 // Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
-// Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
+// Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds a version from UpgradeFrom up to Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
+// UpgradeFrom is the lowest header version that Upgrade takes. Zero means Version-1. An Upgrade that takes more than one version must run again on a file that has its changes.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
 type SQLiteFile struct {
-	Name    string
-	Store   string
-	Schema  string
-	Upgrade string
-	Version int
-	Owned   []string
-	BusyMs  int
+	Name        string
+	Store       string
+	Schema      string
+	Upgrade     string
+	Version     int
+	UpgradeFrom int
+	Owned       []string
+	BusyMs      int
 }
 
 // OpenSQLite opens a SQLite file in dir and makes its tables when they are missing. The folder must exist.
@@ -246,7 +248,7 @@ func bringUp(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 }
 
 // statementsFor returns the statements that bring the file to the version of the build, and whether they upgrade it.
-// A file with no row for its store holds its version in the SQLite header: 0 is a new file, which must hold no object of another owner, and Version-1 runs Upgrade first.
+// A file with no row for its store holds its version in the SQLite header: 0 is a new file, which must hold no object of another owner, and a version from the lowest upgrade version up to Version-1 runs Upgrade first.
 func statementsFor(ctx context.Context, tx *sql.Tx, file SQLiteFile) (string, bool, error) {
 	var row sql.NullInt64
 	var header int64
@@ -260,11 +262,20 @@ func statementsFor(ctx context.Context, tx *sql.Tx, file SQLiteFile) (string, bo
 		return file.Schema, false, checkRow(file, row.Int64)
 	case header == 0:
 		return file.Schema, false, refuseForeign(ctx, tx, file)
-	case header == int64(file.Version-1):
+	case header >= int64(lowestUpgrade(file)) && header < int64(file.Version):
 		return file.Upgrade + file.Schema, true, nil
 	}
 
 	return "", false, refuseHeader(file, header)
+}
+
+// lowestUpgrade returns the lowest header version that Upgrade takes.
+func lowestUpgrade(file SQLiteFile) int {
+	if file.UpgradeFrom == 0 {
+		return file.Version - 1
+	}
+
+	return file.UpgradeFrom
 }
 
 // headerVersion returns the statement that writes version into the SQLite header. PRAGMA takes no parameter, so the number is part of the text.
@@ -293,7 +304,12 @@ func refuseHeader(file SQLiteFile, header int64) error {
 }
 
 // refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
+// A newer file needs a newer build. An older file is below the lowest version that the build upgrades, so the build that knows its version is the oldest that reads it.
 func refuseVersion(file SQLiteFile, version int64) error {
+	if version < int64(file.Version) {
+		return fmt.Errorf("the file has schema version %d, and this build upgrades from version %d. Use a build that knows version %d to read it, or move %s away", version, lowestUpgrade(file), version, file.Name)
+	}
+
 	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.Name)
 }
 
