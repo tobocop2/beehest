@@ -168,12 +168,6 @@ func (c *fakeCluster) runQueueCommand(args []string) model.CommandResult {
 		c.cancel(atoi(args[2]))
 
 		return ok("")
-	case "logs":
-		if c.mode == hosttest.UnreadableLog {
-			return failed("sky: no log")
-		}
-
-		return ok("the log of job " + args[2] + "\n")
 	}
 
 	return failed("sky: unknown command " + args[0])
@@ -285,6 +279,14 @@ func (c *fakeCluster) runHead(words []string) model.CommandResult {
 			c.draining = true
 
 			return ok("")
+		}
+
+		if strings.Contains(words[2], "tail -c") {
+			if c.mode == hosttest.UnreadableLog {
+				return failed("tail: cannot open the log")
+			}
+
+			return ok("the log of " + words[4] + "\n")
 		}
 
 		return ok("-1\n")

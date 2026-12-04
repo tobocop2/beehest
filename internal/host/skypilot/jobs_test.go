@@ -711,31 +711,11 @@ func TestStuckAdvice_NamesTheClusterAndTheJobNumber(t *testing.T) {
 	assert.True(t, strings.Contains(advice, "sky queue lane-host") && strings.Contains(advice, "sky cancel lane-host 7"), advice)
 }
 
-func TestLog_ReadsTheEndOfTheLogWithSkyLogsAndKeepsAtMostSixteenKilobytes(t *testing.T) {
-	t.Parallel()
-
-	h, sky, _ := newJobHost(t)
-	sky.Plan(strings.Repeat("a", 20000)+"END", "logs")
-
-	got, err := h.Log(t.Context(), lostJobID)
-
-	require.NoError(t, err)
-	assert.Len(t, got, 16384)
-	assert.True(t, strings.HasSuffix(got, "END"), "the end of the log stays")
-	assert.True(t, sky.Called("logs", clusterName, "7", "--no-follow", "--tail", "200"))
-
-	sky.Plan("short", "logs")
-
-	got, err = h.Log(t.Context(), lostJobID)
-
-	require.NoError(t, err)
-	assert.Equal(t, "short", got)
-}
-
 func TestLog_ReadsOnlyAJobOfTheClusterThatTheIdNamesAndOnlyAnIdThatSubmitReturned(t *testing.T) {
 	t.Parallel()
 
-	h, sky, _ := newJobHost(t)
+	h, sky, ssh := newJobHost(t)
+	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
 	sky.Plan(`[{"name": "lane-host", "status": "UP", "cluster_hash": "h2"}]`, "status")
 
 	_, err := h.Log(t.Context(), lostJobID)
@@ -745,10 +725,10 @@ func TestLog_ReadsOnlyAJobOfTheClusterThatTheIdNamesAndOnlyAnIdThatSubmitReturne
 	_, err = h.Log(t.Context(), "7")
 
 	require.ErrorIs(t, err, errBadJobID)
-	assert.False(t, sky.Called("logs"), "no log of another run is read")
+	assert.Empty(t, ssh.Calls, "no log of another run is read")
 
 	sky.Plan(upList, "status")
-	sky.PlanFail("boom", "logs")
+	ssh.PlanFail("boom", "sh", "-c")
 
 	_, err = h.Log(t.Context(), lostJobID)
 

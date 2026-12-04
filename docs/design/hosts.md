@@ -124,7 +124,7 @@ The last line of a pass of the root stage is `HOST-SETUP-ROOT-DONE`. The last li
 
 `host/skypilot` is the SkyPilot adapter. It runs the `sky` and `ssh` command lines through `proc.Runner`, links no cloud library and opens no listener. The `sky` command starts its own local API server; only a project that selects this provider gets it. A project with no `host` block builds no adapter and needs neither `sky` nor Slurm.
 
-SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the jobs: `sky exec -d` starts a job, `sky queue -o json` lists it, `sky cancel` stops it and `sky logs` reads its log.
+SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the jobs: `sky exec -d` starts a job, `sky queue -o json` lists it, `sky cancel` stops it and `tail -c 16384` over `ssh` reads the end of its log file on the head node. The log path comes from the queue, so `Log` reads the same 16384 bytes as the other adapters.
 
 - `Up` is the first call and `Down` the last.
 - `Up` runs `sky launch --down` with `host.idle_minutes`. It passes `host.max_run` as the SkyPilot setting for the lifetime of an instance, which SkyPilot documents for GPU instances only.

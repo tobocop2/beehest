@@ -1,0 +1,141 @@
+package skypilot
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host/link"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/proctest"
+)
+
+func TestLog_ReadsTheLastSixteenKilobytesOfTheLogFileOnTheHeadNodeAndNeverAsksSkyForTheLog(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newJobHost(t)
+	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
+	ssh.Plan("the end of the log", "sh", "-c")
+
+	got, err := h.Log(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	assert.Equal(t, "the end of the log", got)
+	assert.False(t, sky.Called("logs"), "sky logs reads lines, so it is not asked for the log")
+	assert.True(t, ssh.CalledContaining(`tail -c "$2" "$p"`))
+	assert.True(t, ssh.Called("~/sky_logs/job", "16384"), "the head node gets the log path of the queue and the byte count")
+}
+
+func TestLog_ANinetySixStepGateWithNamesOfTheLongestLengthKeepsTheCodeOfEveryStep(t *testing.T) {
+	t.Parallel()
+
+	const count = 96
+
+	sky, ssh := &skyWithLines{Scripted: &proctest.Scripted{}}, &headWithTail{}
+	h, err := New(clusterName, hostConfig(nil), sky, ssh, WithNonce(func() string { return "n1" }))
+	require.NoError(t, err)
+
+	sky.Plan(upList, "status")
+	sky.Plan(queuedJob(7, "gate-n1", "FAILED"), "queue")
+
+	log, markers := gateLog(count)
+	sky.log, ssh.log = log, log
+
+	got, err := h.Log(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	require.Greater(t, strings.Count(log[len(log)-len(got):], "\n"), 200, "the closing block holds more lines than a read of 200 lines")
+
+	for _, marker := range markers {
+		assert.Equal(t, 1, strings.Count(got, marker), "the log read keeps %s", marker)
+	}
+}
+
+func TestLog_AJobThatTheQueueDoesNotListOrThatHasNoLogPathHasNoLogToRead(t *testing.T) {
+	t.Parallel()
+
+	for name, queue := range map[string]string{
+		"the queue lists no such job": queuedJob(8, "gate-n1", "SUCCEEDED"),
+		"the log path is empty":       strings.Replace(queuedJob(7, "gate-n1", "SUCCEEDED"), "~/sky_logs/job", "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, sky, ssh := newJobHost(t)
+			sky.Plan(queue, "queue")
+
+			_, err := h.Log(t.Context(), lostJobID)
+
+			require.ErrorContains(t, err, "lists no log for the job")
+			assert.Empty(t, ssh.Calls, "no read of a log goes to the head node")
+		})
+	}
+}
+
+func TestLog_ReadsTheQueueBeforeTheLaunchHashAndFailsOnAQueueThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newJobHost(t)
+	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
+	ssh.Plan("the log", "sh", "-c")
+
+	_, err := h.Log(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"queue", "status"}, firstWords(sky), "a cluster that came back between the reads is seen by the second read")
+
+	sky.PlanFail("boom", "queue")
+
+	_, err = h.Log(t.Context(), lostJobID)
+
+	require.ErrorIs(t, err, link.ErrCommand)
+}
+
+// skyWithLines is a sky runner that also answers `sky logs --tail <lines>` with the last lines of its log, as sky does.
+type skyWithLines struct {
+	*proctest.Scripted
+	log string
+}
+
+func (s *skyWithLines) Run(ctx context.Context, args []string) model.CommandResult {
+	at := slices.Index(args, "--tail")
+	if !slices.Contains(args, "logs") || at < 0 {
+		return s.Scripted.Run(ctx, args)
+	}
+
+	lines := strings.SplitAfter(s.log, "\n")
+	keep := atoi(args[at+1])
+
+	return ok(strings.Join(lines[max(0, len(lines)-keep):], ""))
+}
+
+// headWithTail is an ssh runner that answers the tail script of Log with the last bytes of its log, as `tail -c` does. The byte count is the last word.
+type headWithTail struct{ log string }
+
+func (h *headWithTail) Run(_ context.Context, args []string) model.CommandResult {
+	return ok(h.log[max(0, len(h.log)-atoi(args[len(args)-1])):])
+}
+
+// gateLog returns the log of a gate of count steps with names of the longest length, and the marker line of each step.
+func gateLog(count int) (string, []string) {
+	var log strings.Builder
+
+	log.WriteString(strings.Repeat("the output of a step before the closing block\n", 4000))
+
+	markers := make([]string, 0, count)
+
+	for n := range count {
+		marker := fmt.Sprintf("beehest-gate-step %s%02d rc=0", strings.Repeat("n", model.MaxStepName-2), n)
+		markers = append(markers, marker)
+
+		log.WriteString("\n" + strings.Repeat("x", gate.OutputLimit(count)) + "\n" + marker + "\n")
+	}
+
+	return log.String(), markers
+}
