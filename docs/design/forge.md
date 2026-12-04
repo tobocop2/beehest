@@ -25,6 +25,7 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | check logs | `Logs` | A failed check shows no log. |
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
+| merged pull requests | `MergedPullsRead` | The step `pr_merged` refuses with `ErrNoCapability`, and the call of `queue` with a base fails. |
 
 An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
 
@@ -52,6 +53,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | author association | `authorAssociation` | not read | derived: owner, organization member, collaborator, none |
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
+| merged pull requests | GraphQL list of the merged pull requests of a base | not built | not built |
 
 The GitHub and the Forgejo backends exist. The GitLab column records the intended mapping.
 
@@ -67,7 +69,7 @@ forgejo(url = "https://git.example")
 
 The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
 
-The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees and posting reviews. It lacks security alerts, native stacks, syncing a branch, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
+The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees and posting reviews. It lacks security alerts, native stacks, syncing a branch, queued merges, check logs and merged pull requests. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
 
 How the backend fills the gaps of the instance:
 

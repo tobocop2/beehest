@@ -236,6 +236,10 @@ def pr_list(base: str = None, name: str = None) -> dict:
     pass
 
 
+def pr_merged(base: str, name: str = None) -> dict:
+    pass
+
+
 def pr_open(title: str, base: str, body: str = None, parent: str = None, forbid_text: list = None, name: str = None) -> dict:
     pass
 

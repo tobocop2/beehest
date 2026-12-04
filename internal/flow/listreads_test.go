@@ -354,3 +354,49 @@ func TestListReads_AReplayReturnsTheWithheldRow(t *testing.T) {
 	require.NoError(t, receive(t, done).err)
 	assert.Equal(t, []string{"seen 8||True"}, h.commands.ran(), "the row recorded before the stop comes back withheld, whatever the forge says now")
 }
+
+func TestPRMerged_ReturnsTheMergedPullRequestsOfTheBaseWithTheirClosingIssuesAsOneRecordedStep(t *testing.T) {
+	t.Parallel()
+
+	h, q := queueHarness(t, nil)
+	q.mergedPulls = []model.MergedPull{
+		{Number: 31, Base: "main", Closing: []model.IssueRef{"#21", "acme/tools#4"}},
+		{Number: 32, Base: "main"},
+		{Number: 33, Base: "dev", Closing: []model.IssueRef{"#22"}},
+	}
+
+	file := `def main(item):
+    got = pr_merged(base = "main", name = "m")
+    command(name = "seen", run = ["seen"] + ["%d|%s|%s" % (p["number"], p["base"], ",".join(p["closing"])) for p in got.pulls])
+`
+
+	engine := h.engine(t)
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, file), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"31|main|#21,acme/tools#4", "32|main|"}, seenBy(t, h), "the forge applies the base, and a pull request that closes nothing has an empty list")
+	assert.Equal(t, []string{"main"}, q.mergedBases)
+	assert.Contains(t, strings.Join(stepNames(t, engine), " "), "pr_merged:m#1")
+}
+
+func TestPRMerged_AFailedReadFailsTheStepAndNamesTheBase(t *testing.T) {
+	t.Parallel()
+
+	h, q := queueHarness(t, nil)
+	q.mergedErr = errFake
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_merged(base = \"main\")\n"), modeOff())
+
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "read the pull requests merged into main for project")
+}
+
+func TestPRMerged_ABuildWithNoQueueReaderFailsTheCall(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_merged(base = \"main\")\n"), modeOff())
+
+	require.ErrorIs(t, err, errNoMerged)
+}

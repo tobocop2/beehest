@@ -35,6 +35,7 @@ const (
 	preflightName        = "preflight"
 	itemListName         = "item_list"
 	prListName           = "pr_list"
+	prMergedName         = "pr_merged"
 	runReadName          = "run_read"
 	itemCommentName      = "item_comment"
 	itemCreateName       = "item_create"
@@ -82,6 +83,7 @@ func resultFields() map[string][]string {
 		preflightName:    {"ok", "stop", "code", reasonField},
 		itemListName:     {ItemsKeyword},
 		prListName:       {"pulls"},
+		prMergedName:     {"pulls"},
 		runReadName:      {runsResult, "free"},
 		sleepName:        {"slept"},
 		waitName:         {"answer", "answers", "timed_out"},

@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -89,7 +90,7 @@ func (p *loopPreflight) askedItems() []string {
 	return slices.Clone(p.asked)
 }
 
-func TestQueueLoop_AnItemWithAnOpenPullRequestOfAnotherLoginStartsNoAgentAndIsHeld(t *testing.T) {
+func TestQueueLoop_AnItemWithAnOpenPullRequestOfAnotherLoginStartsNoAgentAndWritesNoHold(t *testing.T) {
 	t.Parallel()
 
 	r := newLoopRig(t, queueItem("21", model.SeverityP0), queueItem("22", model.SeverityP1), queueItem("23", model.SeverityP2))
@@ -98,9 +99,36 @@ func TestQueueLoop_AnItemWithAnOpenPullRequestOfAnotherLoginStartsNoAgentAndIsHe
 	require.NoError(t, r.run(t))
 	assert.ElementsMatch(t, []string{"21", "23"}, r.agents.started())
 	assert.Zero(t, r.agents.callsOf("22"), "an item that another login holds starts no agent")
-	assert.Equal(t, []string{testProject + "|22|hold"}, r.w.statuses)
+	assert.Empty(t, r.w.statuses, "a claim is a stop that the queue reads again, so the loop writes no hold")
+	assert.Empty(t, r.w.notes, "and no comment")
+}
+
+func TestQueueLoop_TheFailureCommentSaysWhatClearsTheHold(t *testing.T) {
+	t.Parallel()
+
+	r := newLoopRig(t, queueItem("21", model.SeverityP0))
+	r.agents.setAct(func(context.Context, string) error { return errors.New("provider down") })
+
+	require.NoError(t, r.run(t))
 	require.Len(t, r.w.notes, 1)
-	assert.Contains(t, r.w.notes[0], "its author is 'dev', who is not on the list of own logins. The item is claimed.")
+	assert.Contains(t, r.w.notes[0], "provider down")
+	assert.Contains(t, r.w.notes[0], "To run this item again, remove the hold label.")
+}
+
+func TestQueueLoop_TheLoopStartsNoRunAfterThreeFailureHoldsAndEndsNamingTheHeldItems(t *testing.T) {
+	t.Parallel()
+
+	r := newLoopRig(t,
+		queueItem("21", model.SeverityP0), queueItem("22", model.SeverityP0), queueItem("23", model.SeverityP1),
+		queueItem("24", model.SeverityP1), queueItem("30", model.SeverityP2), queueItem("31", model.SeverityP2))
+	r.agents.setAct(func(context.Context, string) error { return errors.New("provider down") })
+
+	err := r.run(t)
+
+	require.Error(t, err, "the loop ends with a failure that names the held items")
+	assert.Contains(t, err.Error(), "held items are")
+	assert.GreaterOrEqual(t, len(r.w.statuses), 3, "three failure holds reach the cap")
+	assert.Less(t, len(r.agents.started()), 6, "no run starts once the cap is reached")
 }
 
 func TestQueueLoop_TheEnginePushesAndOpensThePullRequestOnlyForAnAgentThatCommitted(t *testing.T) {

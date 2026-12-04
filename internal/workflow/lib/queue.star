@@ -1,9 +1,22 @@
 # The queue of the open work of a project: one row for each open item with its state, the open pull requests, and the free slots.
-# The library reads with item_list, pr_list and run_read, and with pr_state for a done run that owes a visit. It joins the reads here.
+# The library reads with item_list, pr_list and run_read, with pr_state for a done run that owes a visit, with pr_merged for a base, and with claim_stop for a stopped row. It joins the reads here.
 # A project that wants another policy copies this file into its workflow folder and loads it with load("//queue.star", "queue").
+
+load("@beehest//claims.star", "claim_stop")
 
 # The severities in the order of the queue, most severe first. A severity that is not in the list sorts last.
 SEVERITIES = ["P0", "P1", "P2", "P3", "P4"]
+
+# The step and the code of the stop of a run that began on an item that was held. The engine records the stop, and the hold is read again from the tracker and the labels of the pass.
+HELD_STEP = "queue"
+HELD_CODE = 9
+
+# The prefix of the step of a stop that claim_stop records, and the codes of its four causes. The queue calls claim_stop for such a stop, and any other stop stays.
+CLAIM_STEP = "claim_stop:"
+CLAIM_CODES = [8, 9, 10, 11]
+
+# The first code of a cause that needs the logins of the owner: claim_stop cannot judge it without them.
+LOGIN_CODE = 10
 
 def _idle(held):
     return "hold" if held else "ready"
@@ -20,11 +33,32 @@ def _foreign(value):
         return 0
     return folded["pr"]
 
-def _settle(run, held, name):
-    """The state of a row from the last run of its item. A run that succeeded is done, unless its foreign review is owed another visit or the item is held."""
+def _again(run, item, held, name, hold, own):
+    """The state of a stopped row when its stop is read again, with the reason and the code of the stop that stands.
+    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with a code from 8 to 11 is read by claim_stop, which judges the cause.
+    A code from 10 needs own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
+    stays = struct(state = "stopped", reason = run["stop_reason"], code = run["stop_code"])
+    step, code = run["stop_step"], run["stop_code"]
+    if step == HELD_STEP and code == HELD_CODE:
+        return stays if held else struct(state = "ready", reason = "", code = 0)
+    if not step.startswith(CLAIM_STEP) or code not in CLAIM_CODES:
+        return stays
+    if code >= LOGIN_CODE and len([login for login in own.get("logins", []) if login != ""]) == 0:
+        return stays
+    again = claim_stop(name = "%s-stop-%s" % (name, item), id = item, hold = hold, own = own)
+    if again.ok:
+        return struct(state = _idle(held), reason = "", code = 0)
+    return struct(state = "stopped", reason = again.reason, code = again.code)
+
+def _settle(run, item, held, name, hold, own, delivered):
+    """The state of a row from the last run of its item. A run that succeeded is done, unless its foreign review is owed another visit or the item is held.
+    An item that a merged pull request delivered is delivered, unless it has an open run, or a done run that is not held. A stopped row is read again by _again."""
     state = run["state"]
     stopped = state == "stopped"
+    step, reason, code = (run["stop_step"], run["stop_reason"], run["stop_code"]) if stopped else ("", "", 0)
     value = None
+    if delivered != 0 and state in ["none", "failed", "stopped"]:
+        return struct(state = "delivered", stop_step = "", stop_reason = "", stop_code = 0, value = None)
     if state == "done":
         owed = _foreign(run["value"])
         if owed != 0 and pr_state(pr = owed, name = "%s-state-%s" % (name, run["item"])).state == "MERGED":
@@ -34,14 +68,25 @@ def _settle(run, held, name):
             state = "hold"
         else:
             value = run["value"]
-    elif state not in ["running", "failed", "stopped"]:
+    elif stopped:
+        again = _again(run, item, held, name, hold, own)
+        state, reason, code = again.state, again.reason, again.code
+        if state != "stopped":
+            step = ""
+    elif state not in ["running", "failed"]:
         state = _idle(held)
-    return struct(
-        state = state,
-        stop_step = run["stop_step"] if stopped else "",
-        stop_reason = run["stop_reason"] if stopped else "",
-        value = value,
-    )
+    return struct(state = state, stop_step = step, stop_reason = reason, stop_code = code, value = value)
+
+def _delivered(base, name):
+    """The number of the first pull request merged into base that closes each issue, by the reference "#N". A call with no base reads nothing and delivers nothing."""
+    found = {}
+    if base == "":
+        return found
+    for pull in pr_merged(base = base, name = name + "-merged").pulls:
+        for ref in pull["closing"]:
+            if ref not in found or pull["number"] < found[ref]:
+                found[ref] = pull["number"]
+    return found
 
 def _joined(pulls, hold):
     """What the open pull requests of each branch say about the item of that branch. Of many pull requests on one branch the lowest number counts, and one with the hold label holds the item."""
@@ -55,9 +100,13 @@ def _joined(pulls, hold):
         joined[p["branch"]] = struct(number = number, author = author, changes_requested = changes_requested, held = held)
     return joined
 
-def queue(name, hold = "", label = "", base = ""):
+def queue(name, hold = "", label = "", base = "", own = {}):
     """Reads the open items, the open pull requests and the last run of each item. Returns rows, free and pulls.
     A `label` other than "" keeps only the rows of the items that carry that tracker label. A `base` other than "" keeps only the pull requests on that base in `pulls`.
+    A `base` other than "" also reads the pull requests merged into it: a row whose issue one of them closes by a closing keyword has the state delivered and the field delivered, the number of that pull request, else 0.
+    A delivered row replaces a ready, hold, failed or stopped row. It does not replace a running row, a done row, or a row whose foreign review is owed another visit.
+    A stopped row has the field stop_code. A stop of a claim_stop step with a code from 8 to 11 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
+    The row is ready, or hold, when the new read is clear. The codes 10 and 11 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
     A pull request that names an open item by its branch holds that item when it carries the `hold` label, whatever its base.
     The reads are recorded steps named <name>-items, <name>-pulls, <name>-runs and <name>-state-<item>, so a replay returns the first answers.
     A label adds the read <name>-all and a base adds the read <name>-all-pulls: the rows join with every open item and every open pull request.
@@ -72,10 +121,12 @@ def queue(name, hold = "", label = "", base = ""):
     pulls = listed_pulls if base == "" else pr_list(name = name + "-all-pulls").pulls
     read = run_read(items = [i["id"] for i in items], name = name + "-runs")
     joined = _joined(pulls, hold)
+    delivered = _delivered(base, name)
     rows = []
     for item, run in zip(items, read.runs):
         pull = joined.get(item["id"], struct(number = 0, author = "", changes_requested = False, held = False))
-        settled = _settle(run, item["hold"] or pull.held, name)
+        number = delivered.get("#" + item["id"], 0)
+        settled = _settle(run, item["id"], item["hold"] or pull.held, name, hold, own, number)
         rows.append(struct(
             item = item["id"],
             state = settled.state,
@@ -87,6 +138,8 @@ def queue(name, hold = "", label = "", base = ""):
             labels = list(item["labels"]),
             stop_step = settled.stop_step,
             stop_reason = settled.stop_reason,
+            stop_code = settled.stop_code,
+            delivered = number if settled.state == "delivered" else 0,
             value = settled.value,
         ))
     ids = [i["id"] for i in named]

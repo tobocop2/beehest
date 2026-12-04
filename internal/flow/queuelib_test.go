@@ -42,6 +42,28 @@ type fakeQueue struct {
 	// labelsAsked and basesAsked hold the label of each ItemList call and the base of each OpenPulls call.
 	labelsAsked []string
 	basesAsked  []string
+	// mergedPulls answers MergedPulls for the base that each pull request names, mergedErr fails the read, and mergedBases holds the base of each call.
+	mergedPulls []model.MergedPull
+	mergedErr   error
+	mergedBases []string
+}
+
+// MergedPulls serves the merged pull requests on the base, and records the base of each call.
+func (q *fakeQueue) MergedPulls(_ context.Context, _, base string) ([]model.MergedPull, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	q.mergedBases = append(q.mergedBases, base)
+
+	var out []model.MergedPull
+
+	for _, pull := range q.mergedPulls {
+		if pull.Base == base {
+			out = append(out, pull)
+		}
+	}
+
+	return out, q.mergedErr
 }
 
 // ItemList serves the items that carry the label, or every item for an empty label, as a tracker does.
