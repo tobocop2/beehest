@@ -204,7 +204,7 @@ func newEngineReading(ctx context.Context, cfg config.Config, opts flow.Options,
 	return newEngineOn(ctx, cfg, opts, read, engineAdapters(opts))
 }
 
-// engineAdapters returns the table of the engine. Its local stores open the database of the options, so they share the pool of the ledger.
+// engineAdapters returns the table of the engine and of the owner command. Its local stores open the database of the options, so they share the pool of the ledger.
 func engineAdapters(opts flow.Options) adapters {
 	return newAdaptersFor(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env, databaseHeld(opts.Database))
 }
