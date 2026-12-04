@@ -1193,6 +1193,12 @@ The engine has no admission builtin. The tool `remedy admit` owns the rules, and
 - Exit code 1 holds the lane back, for example for a new behavior with no design row in the ledger. Exit code 2 refuses the lane, for example for an unset `acceptance` or `base_result`. Both end the item with the step name and the lines of the tool, and no agent starts.
 - When the review loop ends with a design decision (`replace` or `delete`), the step `ledger-design` runs `remedy ledger add <item id> design design --state <ledger_dir>`. The ledger then holds the design row for the next run of the item.
 
+#### The text rules of `examples/remediation/`
+
+- The list `ATTRIBUTION` holds the patterns that no posted text may match: an issue, a comment, a pull request body or title, and a commit message. The last pattern refuses a phase number, such as "Phase 2". A text names a change by its problem, fix and result.
+- The round setting `issue_headings` is a list of headings. With the list set, `file_parked` refuses a finding whose body lacks one of them as a whole line, before it files any issue. With the list empty, the check is off.
+- The lane report check of `remedy report` refuses the term "end to end" in a report that has no line with "real server" and no line with "real model". A report that uses a fake server names the fake and does not use the term.
+
 #### The mutation step of `examples/remediation/`
 
 The engine has no mutation builtin. The project owns the tool and the workflow runs it as a host command.

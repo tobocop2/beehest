@@ -23,8 +23,20 @@ func parkedRig(t *testing.T, parked string) (*agentRig, *fakeWriter, runOutcome)
 func parkedRigSeeded(t *testing.T, parked string, seed map[string]string) (*agentRig, *fakeWriter, runOutcome) {
 	t.Helper()
 
+	return parkedRigSet(t, parked, seed, nil)
+}
+
+// parkedRigSet is parkedRigSeeded with round settings added to the round of the rig.
+func parkedRigSet(t *testing.T, parked string, seed map[string]string, round map[string]any) (*agentRig, *fakeWriter, runOutcome) {
+	t.Helper()
+
 	rig, file := exampleRig(t, func(int) string { return "changes" })
 	rig.setRound("fix_rounds", oneFixRound)
+
+	for key, value := range round {
+		rig.setRound(key, value)
+	}
+
 	writer := newFakeWriter()
 	maps.Copy(writer.keys, seed)
 	rig.h.writer = writer
@@ -85,7 +97,7 @@ func TestExampleFiling_AnItemWhoseIDIsAGitHubNumberAddsNoPatternToTheForbidTextO
 	require.NotEmpty(t, rig.merger.given)
 
 	for _, given := range rig.merger.given {
-		assert.Len(t, given.ForbidText, 4, "an id of only digits is a GitHub number, so it adds no pattern to the four attribution patterns")
+		assert.Len(t, given.ForbidText, 5, "an id of only digits is a GitHub number, so it adds no pattern to the four attribution patterns and the ban on a phase number")
 	}
 }
 
@@ -130,6 +142,68 @@ func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAl
 			}
 		})
 	}
+}
+
+// The ban on "Phase N" is a pattern of the attribution list, so the step that files an issue refuses it before the post and names the pattern, never the text.
+func TestExampleFiling_APhaseNumberInAPostedTextRefusesTheStepBeforeThePost(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ from, to string }{
+		"in the body":  {"It spins.", "It spins until Phase 2 of the plan."},
+		"in the found": {"it hangs.", "it hangs, as in phase 12."},
+		"in the title": {"The retry loop never stops", "Phase 3 retry loop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, writer, outcome := parkedRig(t, strings.Replace(parkedOne, tc.from, tc.to, 1))
+
+			require.ErrorContains(t, outcome.err, `matches the forbidden pattern "(?i)\\bphase [0-9]+\\b"`)
+			assert.NotContains(t, outcome.err.Error(), "Phase", "the refusal names the pattern and never quotes the text")
+			assert.Empty(t, writer.created, "the issue is not filed")
+		})
+	}
+
+	for name, clean := range map[string]string{
+		"a word that holds phase":    strings.Replace(parkedOne, "It spins.", "It spins in the phase of the moon.", 1),
+		"a number with no phase":     strings.Replace(parkedOne, "It spins.", "It spins 2 times.", 1),
+		"a phase with a letter only": strings.Replace(parkedOne, "It spins.", "It spins in Phase B.", 1),
+	} {
+		t.Run("control: "+name, func(t *testing.T) {
+			t.Parallel()
+
+			_, writer, outcome := parkedRig(t, clean)
+
+			require.NoError(t, outcome.err)
+			assert.Len(t, writer.created, 1)
+		})
+	}
+}
+
+func TestExampleFiling_AFindingWhoseBodyLacksAHeadingOfTheTemplateFilesNothing(t *testing.T) {
+	t.Parallel()
+
+	headings := map[string]any{"issue_headings": []any{"## Problem", "## Solution"}}
+	one := parkedOne[1 : len(parkedOne)-1]
+	second := strings.NewReplacer("retry-loop", "second", `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt hangs.\n## Solution\nStop."`).Replace(one)
+	both := strings.Replace(one, `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt spins.\n## Solution\nStop."`, 1)
+
+	_, writer, outcome := parkedRigSet(t, "["+both+","+second+"]", nil, headings)
+
+	require.NoError(t, outcome.err, "control: every heading is present, so both findings are filed")
+	assert.Len(t, writer.created, 2)
+
+	// The first finding lacks the heading "## Solution", the second holds both: neither is filed, because every finding is checked before the first issue.
+	_, writer, outcome = parkedRigSet(t, "["+second+","+one+"]", nil, headings)
+
+	require.ErrorContains(t, outcome.err, `the body of the finding retry-loop has no line "## Solution"`)
+	assert.Empty(t, writer.created, "a bad entry files nothing, not even the entry that holds every heading")
+
+	// The setting is off while the list is empty: the same findings are filed.
+	_, writer, outcome = parkedRigSet(t, "["+second+","+one+"]", nil, nil)
+
+	require.NoError(t, outcome.err)
+	assert.Len(t, writer.created, 2, "with no issue_headings the step files as before")
 }
 
 func TestExampleFiling_NoParkedFindingFilesNothing(t *testing.T) {

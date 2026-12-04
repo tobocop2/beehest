@@ -41,14 +41,14 @@ var loadedPatterns = sync.OnceValues(func() ([]string, error) {
 	return patterns, nil
 })
 
-func TestAttribution_TheExampleForbidsTheFourAttributionMarks(t *testing.T) {
+func TestAttribution_TheExampleForbidsTheFourAttributionMarksAndAPhaseNumber(t *testing.T) {
 	t.Parallel()
 
 	patterns, err := loadedPatterns()
 
 	require.NoError(t, err)
 	assert.Equal(t,
-		[]string{"(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude"},
+		[]string{"(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"},
 		patterns)
 }
 
