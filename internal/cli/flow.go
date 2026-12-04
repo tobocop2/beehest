@@ -188,15 +188,22 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 	return cfg, opts, err
 }
 
-// digestedOptions builds the options of the engine and adds the digest of the config. The engine writes the digest at its start, and a client compares its own with it.
+// digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.
+// A database address that BEEHEST_DATABASE_URL holds and that is not usable is refused here, before any command opens a file.
 func (f flowCommands) digestedOptions(cfg config.Config, state string) (flow.Options, error) {
 	digest, err := config.Digest(cfg)
 	if err != nil {
 		return flow.Options{}, err
 	}
 
+	database, err := config.DatabaseOf(f.env)
+	if err != nil {
+		return flow.Options{}, err
+	}
+
 	opts := f.engineOptions(cfg, state)
 	opts.ConfigDigest = digest
+	opts.Database = database
 
 	return opts, nil
 }

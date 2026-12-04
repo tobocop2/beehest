@@ -143,7 +143,7 @@ func TestFlowFactory_TheEngineOfTheRunCommandPicksTheRunnerFromTheUsageTheClaude
 
 	require.NoError(t, os.Mkdir(opts.StateDir, 0o700))
 
-	items, err := local.Open(t.Context(), opts.StateDir, "p", time.Now)
+	items, err := local.Open(t.Context(), config.Database{}, opts.StateDir, "p", time.Now)
 	require.NoError(t, err)
 	require.NoError(t, items.Add(t.Context(), "12", "an item", "its body"))
 	require.NoError(t, items.Close())

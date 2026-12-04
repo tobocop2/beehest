@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS item_comments (
 
 // insertComment adds a comment after the last one, once for each key. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
 const insertComment = `INSERT INTO item_comments (project, item, key, text, seq)
-	SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1 FROM item_comments WHERE true
+	SELECT CAST($1 AS TEXT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), COALESCE(MAX(seq), 0) + 1 FROM item_comments WHERE true
 	ON CONFLICT DO NOTHING`
 
 // Create files an open item for the key and returns its id. The ids are the project name, a hyphen and a number that no item of the project uses.
@@ -96,7 +96,7 @@ func (s *Store) findOrInsert(ctx context.Context, tx *sql.Tx, key string, item s
 func keyed(ctx context.Context, tx *sql.Tx, project, key string) (string, error) {
 	var id string
 
-	err := tx.QueryRowContext(ctx, `SELECT id FROM item_keys WHERE project = ? AND key = ?`, project, key).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM item_keys WHERE project = $1 AND key = $2`, project, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -108,11 +108,11 @@ func keyed(ctx context.Context, tx *sql.Tx, project, key string) (string, error)
 func (s *Store) insert(ctx context.Context, tx *sql.Tx, key string, item store.NewItem) (string, error) {
 	id, err := s.addNumbered(ctx, tx, item)
 	if err == nil {
-		_, err = tx.ExecContext(ctx, `INSERT INTO item_keys (project, key, id) VALUES (?, ?, ?)`, s.project, key, id)
+		_, err = tx.ExecContext(ctx, `INSERT INTO item_keys (project, key, id) VALUES ($1, $2, $3)`, s.project, key, id)
 	}
 
 	if err == nil && item.Parent != "" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO item_links (project, id, parent) VALUES (?, ?, ?)`, s.project, id, item.Parent)
+		_, err = tx.ExecContext(ctx, `INSERT INTO item_links (project, id, parent) VALUES ($1, $2, $3)`, s.project, id, item.Parent)
 	}
 
 	return id, err
@@ -123,7 +123,7 @@ func (s *Store) insert(ctx context.Context, tx *sql.Tx, key string, item store.N
 func (s *Store) addNumbered(ctx context.Context, tx *sql.Tx, item store.NewItem) (string, error) {
 	var count int
 
-	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE project = ?`, s.project).Scan(&count)
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE project = $1`, s.project).Scan(&count)
 
 	var id string
 
@@ -147,7 +147,7 @@ func (s *Store) addNumbered(ctx context.Context, tx *sql.Tx, item store.NewItem)
 func (s *Store) SetStatus(ctx context.Context, id string, status store.Status) error {
 	var one int
 
-	err := s.db.QueryRowContext(ctx, `UPDATE items SET state = ? WHERE project = ? AND id = ? RETURNING 1`, string(status), s.project, id).Scan(&one)
+	err := s.db.QueryRowContext(ctx, `UPDATE items SET state = $1 WHERE project = $2 AND id = $3 RETURNING 1`, string(status), s.project, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missing(id, s.project)
 	}
@@ -173,7 +173,7 @@ func (s *Store) Comment(ctx context.Context, id, key, text string) error {
 	return inTx(ctx, s.db, "comment on "+id, func(tx *sql.Tx) error {
 		var one int
 
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM items WHERE project = ? AND id = ?`, s.project, id).Scan(&one)
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM items WHERE project = $1 AND id = $2`, s.project, id).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return missing(id, s.project)
 		}

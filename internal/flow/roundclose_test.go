@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
@@ -21,7 +22,7 @@ const testRoundBase = "integration/s1"
 func beginRound(t *testing.T, dir, base string) {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), dir)
+	held, err := ledger.Open(t.Context(), config.Database{}, dir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()
@@ -35,7 +36,7 @@ func beginRound(t *testing.T, dir, base string) {
 func roundRow(t *testing.T, dir, base string) (string, string) {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), dir)
+	held, err := ledger.Open(t.Context(), config.Database{}, dir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()
@@ -257,7 +258,7 @@ func TestRoundClose_AFailedReadOrWriteOfTheItemsLeavesTheRoundOpen(t *testing.T)
 func beginRoundOf(t *testing.T, dir, base, id string) {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), dir)
+	held, err := ledger.Open(t.Context(), config.Database{}, dir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()
