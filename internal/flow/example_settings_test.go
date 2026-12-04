@@ -132,7 +132,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 
 	require.NoError(t, err)
 	for _, want := range []string{
-		`"next_base": "integration/s2"`, `"owner_email": "o@example.com"`,`"integration_pr": 7`, `"merge": True`, `"acceptance": "a.sh"`,
+		`"next_base": "integration/s2"`, `"owner_email": "o@example.com"`, `"integration_pr": 7`, `"merge": True`, `"acceptance": "a.sh"`,
 		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`, `"issue_headings": ["## Problem", "## Solution"]`,
 	} {
 		assert.Contains(t, shown, want)
