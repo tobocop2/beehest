@@ -169,7 +169,7 @@ The keyword `max_context_percent` of the `agent` call takes a whole number from 
 - The context is the last turn of the main agent: `input_tokens` plus `cache_read_input_tokens` plus `cache_creation_input_tokens` of the assistant line. A sub-agent turn does not count.
 - The window is `agents.context_window_tokens`, which defaults to 200000. A model with a larger window needs that key set, or the limit fires at a smaller share of the real window.
 - The check runs when a line arrives, so a run can pass the limit by one turn. The first turn at or past the limit stops the run, even if a later turn would shrink the context.
-- An agent CLI that reports no such figure never reaches the limit. Claude Code reports it. Codex and OpenCode do not, so the limit has no effect on them.
+- An agent CLI that reports no such figure never reaches the limit. Claude Code reports it. Codex, Gemini and OpenCode do not, so the limit has no effect on them.
 - The workflow decides what follows. beehest does not start a replacement lane or write a hand-off note: the library does not give a workflow a hand-off.
 
 `beehest resume` starts a new agent run with the same cap for each run. The cap of one agent run does not count across resumes. For the cap of an item run, see [Cost budgets](#cost-budgets).
@@ -683,7 +683,7 @@ When the loss record holds a session, the agents layer decides once, before the 
 
 The rerun after a provider limit uses the same decision. The phase input of the rerun holds `limited`: the session of the limit record, the note of the limit and the prompt of the resumed session (the limit of the login stopped you, it has reset, continue the step). The note of the limit says that the limit of the login stopped the step, then holds the same diff summary and the same request to read `git status` and `git diff` as the note of a lost step. Each rerun of a try starts from the input of the try, so two limits in a row give one note. If the rerun itself is lost after it named a session, that newer session wins. If it is lost before it named one, the note of the loss goes into the prompt and the rerun resumes the limited session. `beehest resume` of a rerun that failed keeps the phase input, so it resumes the limited session again. A run that recorded an agent step under an earlier agent module does not move to this build: `resume --on-this-build` refuses it, as it refuses any run that recorded a step of a module whose version changed. Start such an item again.
 
-A session that cannot resume, and a loss before the agent named a session, start the agent again with the prompt and the note. Codex resumes a lost run when a rollout file with the session id exists. OpenCode keeps every session in one database, so the check asks OpenCode with its export command, and it resumes a lost run when the exit code is 0. A start that the CLI refuses at run time fails the step as any failed run does.
+A session that cannot resume, and a loss before the agent named a session, start the agent again with the prompt and the note. Codex resumes a lost run when a rollout file with the session id exists. Gemini names a session file by time, and the adapter returns a path that no file holds, so a lost Gemini run starts again with the note. OpenCode keeps every session in one database, so the check asks OpenCode with its export command, and it resumes a lost run when the exit code is 0. A start that the CLI refuses at run time fails the step as any failed run does.
 
 #### The note in the prompt
 

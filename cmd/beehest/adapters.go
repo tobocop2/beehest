@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/cli"
@@ -163,7 +164,7 @@ const skyTimeout = 30 * time.Minute
 const stepAgent = claude.Name
 
 // agentEntries returns the agent entries. env is the environment of the caller, which the usage read of an agent passes to its CLI.
-// The codex and opencode entries have no doctor fix text.
+// The codex, gemini and opencode entries have no doctor fix text.
 func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 	return map[model.Agent]agentAdapter{
 		claude.Name: {
@@ -174,6 +175,7 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 		},
 		codex.Name:    {build: func() agent.Adapter { return codex.New() }, hook: codex.DecodeHook},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }, hook: gemini.DecodeHook},
 		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, hook: opencode.DecodeHook},
 	}
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/forge"
@@ -62,8 +63,12 @@ func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *
 	assert.Equal(t, claude.New(nil), table.agent(claude.Name))
 	assert.Equal(t, opencode.New(), table.agent(opencode.Name))
 	assert.Equal(t, codex.New(), table.agent(codex.Name))
+	assert.Equal(t, gemini.New(), table.agent(gemini.Name))
+	assert.Equal(t, gemini.New(), table.agent(model.Agent("gemini")), "a step names the agent by the word gemini")
+	first, second := table.agent(gemini.Name), table.agent(gemini.Name)
+	assert.NotSame(t, first, second, "each call builds its own adapter, so one run owns its message text")
 	assert.Nil(t, table.agent(model.Agent("gpt")))
-	assert.Len(t, table.agents, 3)
+	assert.Len(t, table.agents, 4)
 }
 
 func TestAdapters_BuildTheAdapterTheProjectNames(t *testing.T) {

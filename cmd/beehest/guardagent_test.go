@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/model"
@@ -55,6 +56,9 @@ func preToolUseEvent(command string) string {
 var guardEvents = map[model.Agent]func(command string) string{
 	claude.Name: preToolUseEvent,
 	codex.Name:  preToolUseEvent,
+	gemini.Name: func(command string) string {
+		return `{"hook_event_name":"BeforeTool","cwd":"/work","tool_name":"run_shell_command","tool_input":{"command":"` + command + `"}}`
+	},
 	opencode.Name: func(command string) string {
 		return `{"directory":"/work","tool":"bash","args":{"command":"` + command + `"}}`
 	},

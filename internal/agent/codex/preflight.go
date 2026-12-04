@@ -20,7 +20,8 @@ const hooksFileName = "hooks.json"
 
 // foreignHookProblem says why a step with a guard cannot start with the config folder, or returns "". Codex reads hooks.json there whatever the launch sets,
 // and the bypass flag of the guard trusts it, so a hook that beehest did not write would run. A file that cannot be read or decoded is refused too.
-func foreignHookProblem(configFolder string) string {
+// Codex reads no hook file from the work folder, so the work folder is not read.
+func foreignHookProblem(configFolder, _ string) string {
 	raw, err := fs.ReadFile(os.DirFS(configFolder), hooksFileName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""

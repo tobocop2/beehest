@@ -5,7 +5,7 @@
 # The Claude CLI then uses the login stored for that folder. Log in once with:
 #   CLAUDE_CONFIG_DIR=<config_dir> claude
 # This file calls three constructors: pool(), agents() and runner(). Each takes keyword arguments only.
-# Arguments of runner(): name (once each), agent (claude, codex or opencode), config_dir, keychain.
+# Arguments of runner(): name (once each), agent (claude, codex, gemini or opencode), config_dir, keychain.
 # keychain is optional. It names the macOS Keychain entry that holds a login token, for a machine
 # with no logged-in profile. Make the token with `CLAUDE_CONFIG_DIR=<config_dir> claude setup-token`
 # and store it with:

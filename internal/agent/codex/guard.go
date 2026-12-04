@@ -2,9 +2,7 @@ package codex
 
 import (
 	"encoding/json"
-	"maps"
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -44,22 +42,11 @@ func (Adapter) Guard(command, runDir string, write, _ []string) agent.Launch {
 func addDirs(write []string) []string {
 	var args []string
 
-	for _, dir := range slices.Sorted(maps.Keys(foldersOf(write))) {
+	for _, dir := range agent.FoldersOf(write) {
 		args = append(args, "--add-dir", dir)
 	}
 
 	return args
-}
-
-// foldersOf returns the set of the folders that hold the files.
-func foldersOf(files []string) map[string]struct{} {
-	set := make(map[string]struct{}, len(files))
-
-	for _, file := range files {
-		set[filepath.Dir(file)] = struct{}{}
-	}
-
-	return set
 }
 
 // Sandbox returns the launch of Guard. The profile has no Sandbox, so the runner never asks for a plan.
