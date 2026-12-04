@@ -27,12 +27,14 @@ const (
 )
 
 // claimHold is one claim a run holds. renewed is when the last good renewal began, or when the claim was taken; it is zero until the first trust.
+// wall is the wall reading of that start, or zero when only the monotonic reading is known.
 // failure is the text of the last renewal that failed since then. lost is why the engine stopped trusting the claim, or empty. stop ends the timer of the trust.
 // ctx is the context of the claim: it ends when the claim is lost or dropped, and every agent of the run runs under it. cancel ends it.
 type claimHold struct {
 	project string
 	owner   string
 	renewed time.Time
+	wall    time.Time
 	// before is the last renewal of the claim lease that the store held when this process took the run over, or the zero time when the store held none.
 	// It is the last time the process that ran the item before this one was alive.
 	before  time.Time
@@ -174,8 +176,9 @@ func (h *holds) fail(a *attempt, reason string) {
 	h.rows[a] = row
 }
 
-// renew records that a renewal which began at start worked, and swaps the timer of the trust for stop. It reports false, and keeps nothing, for an attempt whose claim is gone or lost.
-func (h *holds) renew(a *attempt, start time.Time, stop func()) bool {
+// renew records that a renewal which began at start, wall reading wall, worked, and swaps the timer of the trust for stop.
+// It reports false, and keeps nothing, for an attempt whose claim is gone or lost.
+func (h *holds) renew(a *attempt, start, wall time.Time, stop func()) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -188,7 +191,7 @@ func (h *holds) renew(a *attempt, start time.Time, stop func()) bool {
 		row.stop()
 	}
 
-	row.renewed, row.failure, row.stop = start, "", stop
+	row.renewed, row.wall, row.failure, row.stop = start, wall, "", stop
 	h.rows[a] = row
 
 	return true
@@ -253,11 +256,38 @@ func (h *holds) distrust(id string, clk clock) (holder *attempt, claim context.C
 		return nil, nil, row.lost, false
 	case row.renewed.IsZero():
 		return nil, nil, "no renewal of the claim has worked yet", true
-	case clk.age(row.renewed) >= trustLimit:
+	case row.age(clk) >= trustLimit:
 		return nil, nil, lapse(row), false
 	}
 
 	return a, row.ctx, "", false
+}
+
+// age is how long ago the last good renewal of the claim began, on the larger of the monotonic and the wall clock.
+func (row claimHold) age(clk clock) time.Duration {
+	wall := row.wall
+	if wall.IsZero() {
+		wall = row.renewed.Round(0)
+	}
+
+	return clk.ageWall(row.renewed, wall)
+}
+
+// woke is true for a claim that a sleep of the machine made unverified: the wall age of the last good renewal reached the limit and the monotonic age did not.
+// The store row can still name this engine, so one renewal gives the verdict. A lost claim and a freed claim are never unverified.
+// A claim with no good renewal has a monotonic age past the limit, so it is never unverified either.
+func (row claimHold) woke(clk clock) bool {
+	return row.lost == "" && !row.released && clk.now().Sub(row.renewed) < trustLimit && row.age(clk) >= trustLimit
+}
+
+// woken returns the attempt of the run and its claim when a sleep of the machine made the claim unverified.
+func (h *holds) woken(id string, clk clock) (*attempt, claimHold, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	a, row, found := h.find(id)
+
+	return a, row, found && row.woke(clk)
 }
 
 // lapse says why the engine stops trusting a claim that no renewal kept alive.
@@ -272,12 +302,19 @@ func lapse(row claimHold) string {
 
 // beatClaims renews every claim this process holds.
 // A tracker that says the claim is gone ends the run at once. A renewal that fails for any other reason is tried again on the next tick,
-// until one tick before the lease of the last good renewal can end. Each tick counts that time on the monotonic and on the wall clock, so a sleep of the machine ends the trust.
+// until one tick before the lease of the last good renewal can end. Each tick counts that time on the monotonic and on the wall clock.
+// A claim that a sleep of the machine made unverified is not given up: one renewal gives the verdict. A claim with no good renewal for the limit of the monotonic clock goes without one.
 func (e *Engine) beatClaims() {
 	for a, row := range e.holds.snapshot() {
-		now := e.deps.Clock.now()
+		if row.woke(e.deps.Clock) {
+			e.verify(a, row)
 
-		left := trustLimit - e.deps.Clock.age(row.renewed)
+			continue
+		}
+
+		now, wall := e.deps.Clock.now(), e.deps.Clock.wall()
+
+		left := trustLimit - row.age(e.deps.Clock)
 		if left <= 0 {
 			e.lose(a, lapse(row))
 
@@ -285,18 +322,43 @@ func (e *Engine) beatClaims() {
 		}
 
 		text, err := e.beatOne(e.ctx, row, left)
-		e.settle(a, now, text, err)
+		e.settle(a, now, wall, text, err)
 	}
 }
 
-// settle applies the answer of a renewal that began at start to the claim of the attempt: the tracker says the claim is gone, the renewal worked,
+// verify gives the verdict on a claim that a sleep of the machine made unverified. The tick, the read of the claim and the timer of the trust all run it.
+// One renewal under its normal limit asks the store. The row still names this engine: the claim stays, stamped at the start of the renewal. Another engine holds the row,
+// or the renewal failed: the claim goes at once, because its lease can have ended.
+func (e *Engine) verify(a *attempt, row claimHold) {
+	start, wall := e.deps.Clock.now(), e.deps.Clock.wall()
+
+	text, err := e.beatOne(e.ctx, row, trustLimit)
+
+	switch {
+	case text != "":
+		e.lose(a, "after a wake, another engine holds the claim: "+text)
+	case err != nil:
+		e.lose(a, "after a wake, the claim renewal failed: "+err.Error())
+	default:
+		e.trust(a, start, wall)
+	}
+}
+
+// verifyWake runs verify for the claim of the run when a sleep of the machine made it unverified.
+func (e *Engine) verifyWake(run string) {
+	if a, row, woke := e.holds.woken(run, e.deps.Clock); woke {
+		e.verify(a, row)
+	}
+}
+
+// settle applies the answer of a renewal that began at start, wall reading wall, to the claim of the attempt: the tracker says the claim is gone, the renewal worked,
 // or it failed and the next tick tries again.
-func (e *Engine) settle(a *attempt, start time.Time, text string, err error) {
+func (e *Engine) settle(a *attempt, start, wall time.Time, text string, err error) {
 	switch {
 	case text != "":
 		e.lose(a, text)
 	case err == nil:
-		e.trust(a, start)
+		e.trust(a, start, wall)
 	default:
 		e.holds.note(a, err.Error())
 		e.logger.Warn("cannot renew the claim; the next tick tries again", "run", a.id, "error", err)
@@ -305,16 +367,23 @@ func (e *Engine) settle(a *attempt, start time.Time, text string, err error) {
 
 // trust stamps the claim of an attempt with the start of a good renewal and arms the timer that ends the trust.
 // The timer fires whatever a renewal in flight does, so a tracker call that hangs cannot hold the cancel past the lease.
-func (e *Engine) trust(a *attempt, start time.Time) {
-	stop := e.deps.Clock.after(trustLimit-e.deps.Clock.age(start), func() { e.deadline(a, start) })
-	if !e.holds.renew(a, start, stop) {
+func (e *Engine) trust(a *attempt, start, wall time.Time) {
+	stop := e.deps.Clock.after(trustLimit-e.deps.Clock.ageWall(start, wall), func() { e.deadline(a, start) })
+	if !e.holds.renew(a, start, wall, stop) {
 		stop()
 	}
 }
 
 // deadline ends the trust in the claim of an attempt whose last good renewal began at stamp, when no later renewal worked.
+// A claim that a sleep of the machine made unverified is verified instead.
 func (e *Engine) deadline(a *attempt, stamp time.Time) {
-	if row, expired := e.holds.expired(a, stamp); expired {
+	row, expired := e.holds.expired(a, stamp)
+
+	switch {
+	case !expired:
+	case row.woke(e.deps.Clock):
+		e.verify(a, row)
+	default:
 		e.lose(a, lapse(row))
 	}
 }
@@ -339,6 +408,8 @@ func (e *Engine) beatOne(parent context.Context, row claimHold, left time.Durati
 // never by item: another run may hold the item, and its claim is not the claim of this one. item is the item that the error names.
 // DBOS stores the error of the run, so the reason passes through the redactor.
 func (e *Engine) claimed(run, item string) (context.Context, error) {
+	e.verifyWake(run)
+
 	_, claim, reason, _ := e.holds.distrust(run, e.deps.Clock)
 
 	return claim, e.lostError(item, reason)
@@ -360,6 +431,8 @@ func (e *Engine) awaitClaim(ctx context.Context, in PhaseInput) (context.Context
 	graceEnd := e.deps.Clock.now().Add(cmp.Or(e.deps.Clock.Grace, trustGrace))
 
 	for {
+		e.verifyWake(in.Run)
+
 		holder, claim, reason, early := e.holds.distrust(in.Run, e.deps.Clock)
 		if reason == "" {
 			return claim, holder, nil

@@ -23,7 +23,7 @@ var (
 	errNoCommand    = errors.New("the shell call of the hook event has no command")
 )
 
-// preToolUse is the part of a PreToolUse event that the guard reads. Claude Code and Codex send the same shape.
+// preToolUse is the part of a PreToolUse event that the guard reads. Claude Code, Codex and Gemini (as its BeforeTool event) send the same shape.
 type preToolUse struct {
 	Cwd       string `json:"cwd"`
 	ToolName  string `json:"tool_name"`

@@ -40,7 +40,6 @@ const (
 	dryOwner    = "dry-run-owner"
 	dryPull     = 1
 	dryTree     = "dry-run-tree"
-	dryNewTest  = "dry TestDryRun"
 	dryOutLimit = 160
 	dryPoll     = 25 * time.Millisecond
 	dryWait     = time.Millisecond
@@ -190,11 +189,11 @@ func startDry(out io.Writer, item string, options []DryOption) (dryChoice, error
 	return printDryAdmission(out, chosen), nil
 }
 
-// printDryAdmission prints the admission keys of the host of the project, when it has any, and says that a run does not use them yet. It returns the choice.
+// printDryAdmission prints the admission keys of the host of the project, when it has any. It returns the choice.
 func printDryAdmission(out io.Writer, chosen dryChoice) dryChoice {
 	if chosen.admission != "" {
 		// A failed write has no recovery.
-		_, _ = fmt.Fprintf(out, "host admission keys (read, but a run does not use them yet): %s\n", chosen.admission)
+		_, _ = fmt.Fprintf(out, "host admission keys: %s\n", chosen.admission)
 	}
 
 	return chosen
@@ -621,7 +620,7 @@ func (g dryGate) Run(ctx context.Context, _, _, _ string, job GateJob) (GateResu
 	result.Passed, result.Steps = dryVerdict(passed, run <= g.void)
 
 	if job.Plan.Base != "" {
-		result.Checks = &GateChecks{NewTests: []string{dryNewTest}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+		result.Checks = &GateChecks{Secrets: new(int)}
 	}
 
 	return result, nil
@@ -640,16 +639,16 @@ func (g dryGate) tree(ctx context.Context) string {
 
 // dryVerdict is the verdict and the steps of one fake gate run. A void run gives no verdict, so its step is unknown. Any other run that does not pass fails its step.
 func dryVerdict(passed, void bool) (bool, []GateStep) {
-	status := passStatus
+	status, code := passStatus, 0
 
 	switch {
 	case void:
-		status = unknownStatus
+		status, code = unknownStatus, gatepkg.NoCode
 	case !passed:
-		status = failStatus
+		status, code = failStatus, 1
 	}
 
-	return status == passStatus, []GateStep{{Name: gatepkg.StepCommand, Status: status}}
+	return status == passStatus, []GateStep{{Name: gatepkg.StepCommand, Status: status, RC: code}}
 }
 
 // dryWaits ends every wait and recv at once. The fixture gives the answer of a call; a call with no entry times out, or is refused when it has no deadline to time out on.

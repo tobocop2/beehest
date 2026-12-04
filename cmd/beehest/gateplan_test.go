@@ -31,7 +31,7 @@ func TestProjectGate_RunJudgesTheRecordedPlanAndNotTheGateOfTheConfigNow(t *test
 	got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{Plan: recorded})
 
 	require.NoError(t, err)
-	assert.Equal(t, []flow.GateStep{{Name: "fmt", Status: "pass"}, {Name: "lint", Status: "pass"}}, got.Steps, "the steps are the steps of the recorded list, not the make check of the config")
+	assert.Equal(t, []flow.GateStep{{Name: "fmt", Status: "pass", Output: "ok"}, {Name: "lint", Status: "pass", Output: "ok"}}, got.Steps, "the steps are the steps of the recorded list, not the make check of the config")
 	assert.Equal(t, []string{"-c", "recorded-fmt"}, calls.args[2])
 	assert.Equal(t, []string{"-c", "recorded-lint"}, calls.args[3])
 }

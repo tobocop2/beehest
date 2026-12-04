@@ -291,11 +291,11 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 		return agent.Result{Outcome: agent.OutcomeNotStarted, Note: note}, nil
 	}
 
-	request, resumed := replayOf(request, ready.folder, dir, adapter)
+	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter)
 	tap := a.tapOf(adapter, request, ready.folder, dir)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, guard, ready.box, ready.skills)
-	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, a.fillOf(request.Project, dir, ready.box), ready.enforcer
+	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, startOf(a.fillOf(request.Project, dir, ready.box), request.Prepared), ready.enforcer
 
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model), request.Forbid, protect)
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
@@ -310,6 +310,25 @@ func (a agents) diskNote(ctx context.Context, project string) string {
 	}
 
 	return ""
+}
+
+// startOf returns the function that the runner calls just before the CLI starts: the fill, then prepared, so the engine reads the folder after the fill.
+// Either one may be nil.
+func startOf(fill func(context.Context) string, prepared func(context.Context)) func(context.Context) string {
+	if prepared == nil {
+		return fill
+	}
+
+	return func(ctx context.Context) string {
+		var note string
+		if fill != nil {
+			note = fill(ctx)
+		}
+
+		prepared(ctx)
+
+		return note
+	}
 }
 
 // fillOf returns the function that fills the Go module cache of a sandboxed step, or nil for a step with no cache. The runner calls it after every
@@ -375,15 +394,15 @@ func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, 
 }
 
 // replayOf returns the request to run for a start that follows a lost run, and whether it resumes the session of that run.
-// The session resumes when the CLI has a resume option and the transcript file of the session exists: the run then continues the session with the short prompt.
+// The session resumes when the CLI has a resume option and holds the session: the run then continues the session with the short prompt.
 // Otherwise the run starts as the request says, with the note after the prompt. A request that follows no lost run stays as it is.
-func replayOf(request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (flow.AgentRequest, bool) {
+func replayOf(ctx context.Context, env map[string]string, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (flow.AgentRequest, bool) {
 	lost := request.Lost
 	if lost == nil {
 		return request, false
 	}
 
-	if _, err := os.Stat(adapter.TranscriptPath(folder, dir, lost.Session)); err == nil && adapter.Profile().Resume != nil {
+	if holdsSession(ctx, env, adapter, folder, dir, lost.Session) {
 		request.Resume, request.Prompt = lost.Session, lost.Continue
 
 		return request, true
@@ -392,6 +411,22 @@ func replayOf(request flow.AgentRequest, folder, dir string, adapter agent.Adapt
 	request.Prompt += "\n\n" + lost.Note
 
 	return request, false
+}
+
+// holdsSession says whether the CLI of the adapter can resume the session: it has a resume option, and its Holds says yes or, with no Holds, the transcript file exists.
+func holdsSession(ctx context.Context, env map[string]string, adapter agent.Adapter, folder, dir, session string) bool {
+	profile := adapter.Profile()
+	if profile.Resume == nil {
+		return false
+	}
+
+	if profile.Holds != nil {
+		return profile.Holds(ctx, env, folder, dir, session)
+	}
+
+	_, err := os.Stat(adapter.TranscriptPath(folder, dir, session))
+
+	return err == nil
 }
 
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
@@ -441,6 +476,10 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 
 	if request.Sandbox == nil {
 		return nil, ""
+	}
+
+	if note := boundLoopNote(adapter, dir); note != "" {
+		return nil, note
 	}
 
 	plan, note := a.sandboxPlan(ctx, request, folder, dir)

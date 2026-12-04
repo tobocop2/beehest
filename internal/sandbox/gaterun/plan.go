@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -51,7 +52,7 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 
 	plan.Read = append(plan.Read, at.readable(project, clone.Git, g.Policy.SharedGitDirs)...)
 
-	settle, err := g.Policy.StartCarry(at.report, copied.WorkTree, dir)
+	settle, err := g.Policy.StartCarry(at.reports, copied.WorkTree, dir)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
@@ -59,7 +60,7 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, clone.Git.Runner(dir, proc.DefaultTimeout))}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
-	return settle(execute(ctx, enforcer, plan, command, limit, g.Policy.TimedOut))
+	return settle(execute(ctx, enforcer, plan, command, limit))
 }
 
 // commandEnv returns the environment of the command: env without the SSH agent, its temporary folder, and for a command call the git variables of the engine.
@@ -105,7 +106,7 @@ func (g Sandbox) envOf(env []string) []string {
 
 // notStarted is the output and the code of a gate that the sandbox could not start.
 func notStarted(reason string) (string, int) {
-	return "beehest sandbox: " + reason + "\n", SandboxFailed
+	return "beehest sandbox: " + reason + "\n", model.SandboxFailed
 }
 
 // withLimit returns ctx with a deadline of limit, or ctx itself when limit is not set.
@@ -117,8 +118,8 @@ func withLimit(ctx context.Context, limit time.Duration) (context.Context, conte
 	return ctx, func() {}
 }
 
-// execute runs the command under the enforcer, with the limit when it is set, and puts the plan before the output. A command that the limit killed has the code timedOut.
-func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration, timedOut int) (string, int) {
+// execute runs the command under the enforcer, with the limit when it is set, and puts the plan before the output. A command that the limit killed has the code model.ExitTimedOut.
+func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration) (string, int) {
 	ctx, cancel := withLimit(ctx, limit)
 	defer cancel()
 
@@ -131,9 +132,9 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return text, timedOut
+		return text, model.ExitTimedOut
 	case err != nil:
-		return text + "beehest sandbox: " + err.Error() + "\n", SandboxFailed
+		return text + "beehest sandbox: " + err.Error() + "\n", model.SandboxFailed
 	}
 
 	return text, code

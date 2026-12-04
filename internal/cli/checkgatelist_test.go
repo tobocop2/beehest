@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -173,6 +174,24 @@ func TestCheckGateList_AStepsFlagWithNoMapHoldsEachCommandToAnEmptyMap(t *testin
 	assert.Equal(t, 2, code)
 	assert.Contains(t, out, "unmapped ship:test: make test\n")
 	assert.Contains(t, out, "unmapped ship:run-2: make lint\n")
+}
+
+func TestCheckGateList_AStepsNameLongerThanSixtyFourCharactersIsExitCodeTwo(t *testing.T) {
+	t.Parallel()
+
+	file := ciFile(t, "ci.yaml", jobsHead+"run: make lint\n")
+	longest := strings.Repeat("n", 64)
+
+	code, out, errOut := runGateList(t, "--steps", longest, "--map", `{"make test": ["`+longest+`"], "make lint": []}`, file)
+
+	assert.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "check-gatelist: OK (steps 2, refused 0)\n")
+
+	code, out, errOut = runGateList(t, "--steps", longest+"n", "--map", `{"make test": ["`+longest+`n"], "make lint": []}`, file)
+
+	assert.Equal(t, 2, code)
+	assert.Empty(t, out)
+	assert.Contains(t, errOut, "of 65 characters. A step name holds at most 64 characters")
 }
 
 func TestCheckGateList_AMapThatIsNotAnObjectOfListsOfTextIsExitCodeTwo(t *testing.T) {

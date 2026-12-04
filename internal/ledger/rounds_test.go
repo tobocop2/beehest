@@ -5,6 +5,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/store"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 const testBase = "integration/r2"
@@ -21,7 +25,7 @@ func itemState(t *testing.T, held *Ledger, round int, item string) (ItemState, i
 		run     string
 	)
 
-	require.NoError(t, held.DB().QueryRowContext(t.Context(), `SELECT state, attempt, run_id FROM round_items WHERE base = ? AND round = ? AND item = ?`, testBase, round, item).Scan(&state, &attempt, &run))
+	require.NoError(t, held.DB().QueryRowContext(t.Context(), `SELECT state, attempt, run_id FROM round_items WHERE base = $1 AND round = $2 AND item = $3`, testBase, round, item).Scan(&state, &attempt, &run))
 
 	return state, attempt, run
 }
@@ -29,7 +33,13 @@ func itemState(t *testing.T, held *Ledger, round int, item string) (ItemState, i
 func TestOpenRound_ABaseWithNoOpenRoundIsRefusedAndNamed(t *testing.T) {
 	t.Parallel()
 
-	_, err := openLedger(t, t.TempDir()).OpenRound(t.Context(), testBase)
+	storetest.OnEachBackend(t, runOpenRound_ABaseWithNoOpenRoundIsRefusedAndNamed)
+}
+
+func runOpenRound_ABaseWithNoOpenRoundIsRefusedAndNamed(t *testing.T, database config.Database) {
+	t.Helper()
+
+	_, err := openLedgerOn(t, database, t.TempDir()).OpenRound(t.Context(), testBase)
 	require.ErrorIs(t, err, ErrNoRound)
 	require.ErrorContains(t, err, testBase)
 }
@@ -37,7 +47,13 @@ func TestOpenRound_ABaseWithNoOpenRoundIsRefusedAndNamed(t *testing.T) {
 func TestBeginRound_OpensRoundOneThenReturnsTheOpenRoundAndOpensTheNextAfterAClose(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runBeginRound_OpensRoundOneThenReturnsTheOpenRoundAndOpensTheNextAfterAClose)
+}
+
+func runBeginRound_OpensRoundOneThenReturnsTheOpenRoundAndOpensTheNextAfterAClose(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	first, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -62,7 +78,7 @@ func TestBeginRound_OpensRoundOneThenReturnsTheOpenRoundAndOpensTheNextAfterAClo
 
 	var build, steps string
 
-	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT build_version, step_versions FROM rounds WHERE base = ? AND round = 2`, testBase).Scan(&build, &steps))
+	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT build_version, step_versions FROM rounds WHERE base = $1 AND round = 2`, testBase).Scan(&build, &steps))
 	assert.Equal(t, "v2", build)
 	assert.Equal(t, "core1", steps)
 }
@@ -70,7 +86,13 @@ func TestBeginRound_OpensRoundOneThenReturnsTheOpenRoundAndOpensTheNextAfterAClo
 func TestSetRoundItem_ASecondWriteOfTheItemReplacesItsRow(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSetRoundItem_ASecondWriteOfTheItemReplacesItsRow)
+}
+
+func runSetRoundItem_ASecondWriteOfTheItemReplacesItsRow(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	require.NoError(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: 1, Item: "12", Attempt: 1, Run: "item-12-r1", State: ItemRunning}))
@@ -85,7 +107,13 @@ func TestSetRoundItem_ASecondWriteOfTheItemReplacesItsRow(t *testing.T) {
 func TestCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows)
+}
+
+func runCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	number, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -109,7 +137,7 @@ func TestCloseRound_MarksTheRunningItemsOfTheOpenRoundCancelledAndKeepsTheRows(t
 
 	var status RoundStatus
 
-	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT status FROM rounds WHERE base = ? AND round = ?`, testBase, number).Scan(&status))
+	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT status FROM rounds WHERE base = $1 AND round = $2`, testBase, number).Scan(&status))
 	assert.Equal(t, RoundClosed, status)
 
 	_, err = held.CloseRound(ctx, testBase)
@@ -126,7 +154,7 @@ func TestCloseRound_AFailedWriteNamesItsStepAndAFailedItemWriteLeavesTheRoundOpe
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			held := openLedger(t, t.TempDir())
+			held := openLedgerOn(t, config.Database{}, t.TempDir())
 			ctx := t.Context()
 
 			number, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -150,7 +178,13 @@ func TestCloseRound_AFailedWriteNamesItsStepAndAFailedItemWriteLeavesTheRoundOpe
 func TestRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed)
+}
+
+func runRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	require.NoError(t, held.Close())
 
 	ctx := t.Context()
@@ -178,7 +212,13 @@ func TestRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing
 func TestIntegrationPR_ARoundStartsWithNoneAndKeepsTheNumberItRecordsApartFromTheNextRound(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runIntegrationPR_ARoundStartsWithNoneAndKeepsTheNumberItRecordsApartFromTheNextRound)
+}
+
+func runIntegrationPR_ARoundStartsWithNoneAndKeepsTheNumberItRecordsApartFromTheNextRound(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	first, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -207,7 +247,13 @@ func TestIntegrationPR_ARoundStartsWithNoneAndKeepsTheNumberItRecordsApartFromTh
 func TestBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow)
+}
+
+func runBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for range 2 {
@@ -218,23 +264,30 @@ func TestBeginRound_ASecondBeginWhileARoundIsOpenLeavesOneRow(t *testing.T) {
 
 	var rows int
 
-	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT count(*) FROM rounds WHERE base = ?`, testBase).Scan(&rows))
+	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT count(*) FROM rounds WHERE base = $1`, testBase).Scan(&rows))
 	assert.Equal(t, 1, rows)
 }
 
 func TestRounds_TheSchemaRefusesASecondOpenRoundOfABaseAndKeepsClosedOnes(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runRounds_TheSchemaRefusesASecondOpenRoundOfABaseAndKeepsClosedOnes)
+}
+
+func runRounds_TheSchemaRefusesASecondOpenRoundOfABaseAndKeepsClosedOnes(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	_, err := held.BeginRound(ctx, testBase, "v1", "core1")
 	require.NoError(t, err)
 
-	insert := `INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions) VALUES (?, ?, ?, 0, 0, 'v1', 'core1')`
+	insert := `INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions) VALUES ($1, $2, $3, 0, 0, 'v1', 'core1')`
 
 	_, err = held.DB().ExecContext(ctx, insert, testBase, 2, RoundOpen)
-	require.ErrorContains(t, err, "UNIQUE constraint failed: rounds.base")
+	require.Error(t, err)
+	assert.True(t, store.IsUniqueViolation(err), "a base holds one open round")
 
 	for _, number := range []int{2, 3} {
 		_, err = held.DB().ExecContext(ctx, insert, testBase, number, RoundClosed)
@@ -248,7 +301,13 @@ func TestRounds_TheSchemaRefusesASecondOpenRoundOfABaseAndKeepsClosedOnes(t *tes
 func TestRunningItems_ReturnsTheRunningItemsOfTheRoundOnly(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runRunningItems_ReturnsTheRunningItemsOfTheRoundOnly)
+}
+
+func runRunningItems_ReturnsTheRunningItemsOfTheRoundOnly(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for _, row := range []RoundItem{
@@ -268,7 +327,7 @@ func TestRunningItems_ReturnsTheRunningItemsOfTheRoundOnly(t *testing.T) {
 func TestRunningItems_ARowThatDoesNotReadIsAnErrorThatNamesTheRound(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
 	ctx := t.Context()
 
 	_, err := held.DB().ExecContext(ctx, `INSERT INTO round_items (base, round, item, attempt, run_id, branch, pull_request, head, state) VALUES (?, 1, '12', 'x', 'item-12-r1', '', 0, '', ?)`, testBase, ItemRunning)

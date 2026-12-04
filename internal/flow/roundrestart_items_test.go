@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
@@ -43,7 +44,7 @@ func openJoinedItem(t *testing.T) (*harness, *Engine) {
 func itemStateInLedger(t *testing.T, h *harness) string {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), h.opts.StateDir)
+	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()
@@ -91,7 +92,7 @@ func TestRoundRestart_AJoinedItemRunOfThisBuildStaysOpen(t *testing.T) {
 func ledgerExec(t *testing.T, h *harness, statement string) {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), h.opts.StateDir)
+	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()

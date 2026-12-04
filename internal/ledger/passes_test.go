@@ -5,12 +5,21 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 func TestSetPass_WritesThePassAndItsCarriedStateAndRaisesTheLastPassOfTheRound(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSetPass_WritesThePassAndItsCarriedStateAndRaisesTheLastPassOfTheRound)
+}
+
+func runSetPass_WritesThePassAndItsCarriedStateAndRaisesTheLastPassOfTheRound(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	number, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -35,7 +44,7 @@ func TestSetPass_WritesThePassAndItsCarriedStateAndRaisesTheLastPassOfTheRound(t
 
 	var column int
 
-	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT last_pass FROM rounds WHERE base = ? AND round = ?`, testBase, number).Scan(&column))
+	require.NoError(t, held.DB().QueryRowContext(ctx, `SELECT last_pass FROM rounds WHERE base = $1 AND round = $2`, testBase, number).Scan(&column))
 	assert.Equal(t, 2, column, "the write of pass 1 after pass 2 keeps the last pass at 2")
 
 	none, err := held.LastPass(ctx, testBase, number+1)
@@ -50,7 +59,13 @@ func TestSetPass_WritesThePassAndItsCarriedStateAndRaisesTheLastPassOfTheRound(t
 func TestSetPassState_ChangesTheStateAndKeepsTheCarriedState(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSetPassState_ChangesTheStateAndKeepsTheCarriedState)
+}
+
+func runSetPassState_ChangesTheStateAndKeepsTheCarriedState(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	pass := Pass{Base: testBase, Round: 1, Number: 1, Run: "round-integration/r2-r1-p1", State: "running", Carried: Carried{Held: "h", Posted: []string{}}}
@@ -67,7 +82,13 @@ func TestSetPassState_ChangesTheStateAndKeepsTheCarriedState(t *testing.T) {
 func TestEndPasses_EndsTheRunningPassesOfTheOpenRoundOnly(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runEndPasses_EndsTheRunningPassesOfTheOpenRoundOnly)
+}
+
+func runEndPasses_EndsTheRunningPassesOfTheOpenRoundOnly(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	require.ErrorIs(t, held.EndPasses(ctx, testBase, "running", "ended"), ErrNoRound)
@@ -92,10 +113,16 @@ func TestEndPasses_EndsTheRunningPassesOfTheOpenRoundOnly(t *testing.T) {
 	}
 }
 
-func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
+func TestRunningItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runRunningItems_ListsTheRunningItemsOfOneRoundByItem)
+}
+
+func runRunningItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for _, item := range []RoundItem{
@@ -107,14 +134,14 @@ func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 		require.NoError(t, held.SetRoundItem(ctx, item))
 	}
 
-	got, err := held.OpenItems(ctx, testBase, 1)
+	got, err := held.RunningItems(ctx, testBase, 1)
 	require.NoError(t, err)
 	assert.Equal(t, []RoundItem{
 		{Base: testBase, Round: 1, Item: "21", Attempt: 1, Run: "item-21-r1", State: ItemRunning},
 		{Base: testBase, Round: 1, Item: "22", Attempt: 2, Run: "item-22-r2", State: ItemRunning},
 	}, got)
 
-	none, err := held.OpenItems(ctx, testBase, 3)
+	none, err := held.RunningItems(ctx, testBase, 3)
 	require.NoError(t, err)
 	assert.Empty(t, none)
 }
@@ -122,7 +149,7 @@ func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 func TestSetPass_AFailedWriteOfTheLastPassNamesIt(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
 	ctx := t.Context()
 
 	_, err := held.BeginRound(ctx, testBase, "v1", "core1")
@@ -138,7 +165,13 @@ func TestSetPass_AFailedWriteOfTheLastPassNamesIt(t *testing.T) {
 func TestPasses_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runPasses_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed)
+}
+
+func runPasses_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	require.NoError(t, held.Close())
 
 	ctx := t.Context()
@@ -152,16 +185,13 @@ func TestPasses_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing
 	_, err = held.LastPass(ctx, testBase, 1)
 	require.ErrorContains(t, err, "read the last pass of round 1 of base "+testBase+" in the ledger")
 
-	_, err = held.OpenItems(ctx, testBase, 1)
-	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
-
 	require.ErrorContains(t, held.EndPasses(ctx, testBase, "running", "ended"), "read the open round of base "+testBase)
 }
 
 func TestEndPasses_AFailedWriteNamesIt(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
 	ctx := t.Context()
 
 	_, err := held.BeginRound(ctx, testBase, "v1", "core1")

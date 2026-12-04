@@ -141,7 +141,7 @@ func TestProjectGate_ALocalGateReportsAPassOnTheHeadOfTheWorktree(t *testing.T) 
 	got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 
 	require.NoError(t, err)
-	assert.Equal(t, flow.GateResult{Passed: true, Report: "ok", Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{{Name: "command", Status: "pass"}}}, got)
+	assert.Equal(t, flow.GateResult{Passed: true, Report: "ok", Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{{Name: "command", Status: "pass", Output: "ok"}}}, got)
 	assert.Equal(t, []string{"git", "git", "sh", "git", "git"}, calls.binaries, "the tree is read before the gate runs and again after it")
 	assert.Equal(t, []string{"-c", "make check"}, calls.args[2])
 	assert.Equal(t, "/tree", calls.dirs[2])
@@ -307,12 +307,12 @@ func TestProjectGate_AHostGateChecksOutTheHeadItReportsAndRunsNothingHere(t *tes
 			got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
 
 			require.NoError(t, err)
-			status := "fail"
-			if test.want {
-				status = "pass"
+			step := flow.GateStep{Name: "command", Status: "pass"}
+			if !test.want {
+				step = flow.GateStep{Name: "command", Status: "unknown", RC: -1}
 			}
 
-			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{{Name: "command", Status: status}}}, got)
+			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{step}}, got, "a failed job with no step marker in its log gives an unknown step")
 			assert.NotContains(t, calls.binaries, "sh", "the gate runs on the host and never here")
 			assert.Contains(t, hosted.spec.Command, "git clone -- https://example.test/repo.git tree")
 			assert.Contains(t, hosted.spec.Command, "git checkout --detach abc123")
@@ -461,7 +461,7 @@ func TestProjectGate_ALocalGateThatTheTimeoutKillsIsNotAnExitCode(t *testing.T) 
 	started := time.Now()
 	_, code := gate.shellFor("p")(t.Context(), t.TempDir(), "echo partial; exec sleep 30")
 
-	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
+	assert.Equal(t, model.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
 	_, own := gate.shellFor("p")(t.Context(), t.TempDir(), "exit 124")
@@ -479,7 +479,7 @@ func TestProjectGate_AGateProgramJobThatTheTimeoutKillsIsNotAnExitCode(t *testin
 	started := time.Now()
 	_, code := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "echo partial; exec sleep 30")
 
-	assert.Equal(t, igate.ExitTimedOut, code, "a real kill by the local runner")
+	assert.Equal(t, model.ExitTimedOut, code, "a real kill by the local runner")
 	assert.Less(t, time.Since(started), 20*time.Second)
 
 	_, own := gate.programShellFor("p")(t.Context(), t.TempDir(), t.TempDir(), "exit 124")

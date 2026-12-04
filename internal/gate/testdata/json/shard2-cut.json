@@ -1,0 +1,24 @@
+{"Time":"2026-12-04T16:49:02.109559072Z","Action":"start","Package":"fxcap/shard"}
+{"Time":"2026-12-04T16:49:02.112538382Z","Action":"run","Package":"fxcap/shard","Test":"TestS3"}
+{"Time":"2026-12-04T16:49:02.112599962Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"=== RUN   TestS3\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:02.112624852Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"--- FAIL: TestS3 (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:02.114758232Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"panic: planned panic in S3 [recovered, repanicked]\n"}
+{"Time":"2026-12-04T16:49:02.114775152Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\n"}
+{"Time":"2026-12-04T16:49:02.114779322Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"goroutine 6 [running]:\n"}
+{"Time":"2026-12-04T16:49:02.114784012Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"testing.tRunner.func1.2({0x6b5920, 0x4c21e152520})\n"}
+{"Time":"2026-12-04T16:49:02.114787742Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/usr/local/go/src/testing/testing.go:2125 +0x232\n"}
+{"Time":"2026-12-04T16:49:02.114790722Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-04T16:49:02.114793492Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/usr/local/go/src/testing/testing.go:2128 +0x329\n"}
+{"Time":"2026-12-04T16:49:02.114796492Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"panic({0x6b5920?, 0x4c21e152520?})\n"}
+{"Time":"2026-12-04T16:49:02.114804222Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/usr/local/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-04T16:49:02.114808582Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"fxcap/shard.plant(...)\n"}
+{"Time":"2026-12-04T16:49:02.114811612Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/home/jobs/l1389c/fx/shard/shard_test.go:11\n"}
+{"Time":"2026-12-04T16:49:02.114814512Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"fxcap/shard.TestS3(0x4c21e25a248?)\n"}
+{"Time":"2026-12-04T16:49:02.114817422Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/home/jobs/l1389c/fx/shard/shard_test.go:19 +0x66\n"}
+{"Time":"2026-12-04T16:49:02.114820242Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"testing.tRunner(0x4c21e25a248, 0x6d6238)\n"}
+{"Time":"2026-12-04T16:49:02.114823172Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/usr/local/go/src/testing/testing.go:2195 +0xea\n"}
+{"Time":"2026-12-04T16:49:02.114825952Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-04T16:49:02.114829442Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"\t/usr/local/go/src/testing/testing.go:2260 +0x4d4\n"}
+{"Time":"2026-12-04T16:49:02.115287042Z","Action":"fail","Package":"fxcap/shard","Test":"TestS3","Elapsed":0}
+{"Time":"2026-12-04T16:49:02.115319832Z","Action":"output","Package":"fxcap/shard","Output":"FAIL\tfxcap/shard\t0.005s\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:02.115330252Z","Action":"fail","Package":"fxcap/shard","Elapsed":0.006}

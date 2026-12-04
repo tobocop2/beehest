@@ -1,4 +1,4 @@
-package flow
+package examples_test
 
 import (
 	"bufio"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/syntax"
 
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -19,7 +20,7 @@ import (
 // that names no builtin or keyword of the code. The test has no list of exemptions.
 
 // contractRepo is the folder of the repository, seen from the folder of this package.
-const contractRepo = "../.."
+const contractRepo = ".."
 
 // contractDoc is the contract of the workflow API.
 const contractDoc = "docs/design/workflow-api.md"
@@ -44,7 +45,7 @@ func contractCode() (pairs map[contractPair]bool, order map[string][]string) {
 	pairs = map[contractPair]bool{{"json", noKeyword}: true}
 	order = map[string][]string{}
 
-	for _, b := range StepModule().Builtins {
+	for _, b := range flow.StepModule().Builtins {
 		pairs[contractPair{b.Name, noKeyword}] = true
 
 		for _, p := range b.Params {
@@ -291,21 +292,6 @@ func TestExamples_EveryBuiltinAndKeywordHasAUse(t *testing.T) {
 
 	for p := range rows {
 		assert.True(t, code[p], "%s: %s has a row and the code has no such builtin or keyword", p, contractDoc)
-	}
-}
-
-func TestExamples_TheCheckSeesTheBuiltinsThatTheRunPredeclares(t *testing.T) {
-	t.Parallel()
-
-	registry := moduleRegistry(t)
-	table := registry.Table()
-
-	for name := range (&script{e: &Engine{registry: registry}}).predeclared() {
-		assert.True(t, table.Has(name), "the run predeclares %s and the check does not know it", name)
-	}
-
-	for _, name := range registry.Names() {
-		assert.True(t, table.Has(name), name)
 	}
 }
 

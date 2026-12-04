@@ -212,11 +212,14 @@ func TestHolds_RenewMovesTheStartOfTheTrustOfTheNamedAttemptOnlyAndSwapsItsTimer
 	held.rows = map[*attempt]claimHold{first: {project: testProject, owner: testOwner, failure: "old", stop: func() { stopped++ }}, lost: {lost: "gone"}}
 	held.mu.Unlock()
 
-	assert.True(t, held.renew(first, start, func() {}))
-	assert.False(t, held.renew(&attempt{id: "run-1"}, start, func() {}), "another attempt of the run holds no row")
-	assert.False(t, held.renew(lost, start, func() {}), "a lost claim is not renewed")
+	wall := start.Add(time.Hour)
+
+	assert.True(t, held.renew(first, start, wall, func() {}))
+	assert.False(t, held.renew(&attempt{id: "run-1"}, start, wall, func() {}), "another attempt of the run holds no row")
+	assert.False(t, held.renew(lost, start, wall, func() {}), "a lost claim is not renewed")
 
 	assert.Equal(t, start, held.rows[first].renewed)
+	assert.Equal(t, wall, held.rows[first].wall, "the stamp keeps the wall reading of the renewal")
 	assert.Empty(t, held.rows[first].failure, "a good renewal forgets the earlier failure")
 	assert.Len(t, held.rows, 2)
 	assert.Equal(t, 1, stopped, "the timer of the earlier renewal stops")
@@ -370,7 +373,7 @@ func TestShutdown_StopsTheTrustTimerOfAClaimThatIsStillHeld(t *testing.T) {
 	engine, err := NewEngine(t.Context(), harness.opts, deps)
 	require.NoError(t, err)
 
-	engine.trust(holdClaim(engine, "run-1", claimHold{renewed: time.Now()}), time.Now())
+	engine.trust(holdClaim(engine, "run-1", claimHold{renewed: time.Now()}), time.Now(), time.Now())
 
 	require.NoError(t, engine.Shutdown())
 

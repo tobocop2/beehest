@@ -270,7 +270,7 @@ Both commands refuse a project whose tracker is not `local`. `beehest run <id>` 
 For a project with no forge and no `source`:
 
 - `base_branch` and `gate` are optional.
-- `test_report` is required only when `gate` is set.
+- `test_report` is required only when `gate` is set. With `gate_steps`, at least one step sets `report`, and the config refuses `test_report`.
 - `pin_file` is refused.
 - `gate_program` is refused.
 
@@ -286,7 +286,7 @@ No step reads git there:
 
 `beehest run` and `beehest check workflow --project <name>` refuse each such call for a project with no repository. `beehest run` refuses it before any step runs.
 
-A project with a source or a forge still needs `base_branch`, `gate` and `test_report`. Any other call that needs a forge gets the error "no forge" (`forge.ErrNoForge`).
+A project with a source or a forge still needs `base_branch`, and `gate` with `test_report` or `gate_steps` with a `report`. Any other call that needs a forge gets the error "no forge" (`forge.ErrNoForge`).
 
 ### Adapter names
 

@@ -45,7 +45,7 @@ func (l *Ledger) SetPass(ctx context.Context, pass Pass) error {
 	carried, err := json.Marshal(pass.Carried)
 	if err == nil {
 		_, err = l.db.ExecContext(ctx,
-			`INSERT INTO passes (base, round, pass, run_id, state, carried) VALUES (?, ?, ?, ?, ?, ?)
+			`INSERT INTO passes (base, round, pass, run_id, state, carried) VALUES ($1, $2, $3, $4, $5, $6)
 			 ON CONFLICT (base, round, pass) DO UPDATE SET run_id = excluded.run_id, state = excluded.state, carried = excluded.carried`,
 			pass.Base, pass.Round, pass.Number, pass.Run, pass.State, string(carried))
 	}
@@ -54,7 +54,8 @@ func (l *Ledger) SetPass(ctx context.Context, pass Pass) error {
 		return fmt.Errorf("record pass %d of round %d of base %s in the ledger: %w", pass.Number, pass.Round, pass.Base, err)
 	}
 
-	_, err = l.db.ExecContext(ctx, `UPDATE rounds SET last_pass = MAX(last_pass, ?) WHERE base = ? AND round = ?`, pass.Number, pass.Base, pass.Round)
+	_, err = l.db.ExecContext(ctx, `UPDATE rounds SET last_pass = CASE WHEN last_pass > $1 THEN last_pass ELSE $1 END WHERE base = $2 AND round = $3`,
+		pass.Number, pass.Base, pass.Round)
 	if err != nil {
 		return fmt.Errorf("record the last pass of round %d of base %s in the ledger: %w", pass.Round, pass.Base, err)
 	}
@@ -64,7 +65,7 @@ func (l *Ledger) SetPass(ctx context.Context, pass Pass) error {
 
 // SetPassState sets the state of a pass of a round and keeps the rest of its row.
 func (l *Ledger) SetPassState(ctx context.Context, base string, round, number int, state PassState) error {
-	_, err := l.db.ExecContext(ctx, `UPDATE passes SET state = ? WHERE base = ? AND round = ? AND pass = ?`, state, base, round, number)
+	_, err := l.db.ExecContext(ctx, `UPDATE passes SET state = $1 WHERE base = $2 AND round = $3 AND pass = $4`, state, base, round, number)
 	if err != nil {
 		return fmt.Errorf("set the state of pass %d of round %d of base %s in the ledger: %w", number, round, base, err)
 	}
@@ -78,7 +79,7 @@ func (l *Ledger) PassOf(ctx context.Context, base string, round, number int) (Pa
 
 	var carried string
 
-	err := l.db.QueryRowContext(ctx, `SELECT run_id, state, carried FROM passes WHERE base = ? AND round = ? AND pass = ?`, base, round, number).Scan(&pass.Run, &pass.State, &carried)
+	err := l.db.QueryRowContext(ctx, `SELECT run_id, state, carried FROM passes WHERE base = $1 AND round = $2 AND pass = $3`, base, round, number).Scan(&pass.Run, &pass.State, &carried)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Pass{}, fmt.Errorf("%w: pass %d of round %d of base %s", ErrNoPass, number, round, base)
 	}
@@ -98,7 +99,7 @@ func (l *Ledger) PassOf(ctx context.Context, base string, round, number int) (Pa
 func (l *Ledger) LastPass(ctx context.Context, base string, round int) (int, error) {
 	var last int
 
-	err := l.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(pass), 0) FROM passes WHERE base = ? AND round = ?`, base, round).Scan(&last)
+	err := l.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(pass), 0) FROM passes WHERE base = $1 AND round = $2`, base, round).Scan(&last)
 	if err != nil {
 		return 0, fmt.Errorf("read the last pass of round %d of base %s in the ledger: %w", round, base, err)
 	}
@@ -113,31 +114,10 @@ func (l *Ledger) EndPasses(ctx context.Context, base string, from, to PassState)
 		return err
 	}
 
-	_, err = l.db.ExecContext(ctx, `UPDATE passes SET state = ? WHERE base = ? AND round = ? AND state = ?`, to, base, number, from)
+	_, err = l.db.ExecContext(ctx, `UPDATE passes SET state = $1 WHERE base = $2 AND round = $3 AND state = $4`, to, base, number, from)
 	if err != nil {
 		return fmt.Errorf("end the %s passes of round %d of base %s in the ledger: %w", from, number, base, err)
 	}
 
 	return nil
-}
-
-// OpenItems returns the items of a round whose state is running, by item. The query gives each row as a JSON object whose keys are the field names of RoundItem.
-func (l *Ledger) OpenItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
-	var listed string
-
-	err := l.db.QueryRowContext(ctx,
-		`SELECT COALESCE(json_group_array(json_object('Base', base, 'Round', round, 'Item', item, 'Attempt', attempt, 'Run', run_id, 'State', state)), '[]')
-		 FROM (SELECT base, round, item, attempt, run_id, state FROM round_items WHERE base = ? AND round = ? AND state = ? ORDER BY item)`,
-		base, round, ItemRunning).Scan(&listed)
-
-	var items []RoundItem
-	if err == nil {
-		err = json.Unmarshal([]byte(listed), &items)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err)
-	}
-
-	return items, nil
 }

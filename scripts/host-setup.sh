@@ -15,11 +15,15 @@
 # It touches no heartbeat. The root stage deletes nothing outside /usr/local/go, /usr/local/go.new, /usr/local/go.old and its own temporary folder.
 # Both stages refuse a work root that is not its canonical path, a system folder, and an existing work root that the owner of the stage does not own.
 # The job stage makes the last folder of a missing work root only, as the job user, in a folder that the job user owns. It never changes the owner or the mode of a folder.
-# The root stage takes an optional --work-root. It makes a missing work root for the job user with install -d, only when no user other than root and
-# the admin can change a folder above it, and it leaves an existing work root as it is. A sticky folder that every user can write, such as /tmp,
-# counts as a folder that another user can change, because install -d follows a link that such a user plants. A work root in a folder of the job
+# The root stage takes an optional --work-root. It makes a missing work root for the job user with mkdir -m 0755 and chown -h, only when no user
+# other than root and the admin can change a folder above it, and it leaves an existing work root as it is. The parent may be a sticky folder
+# that root or the admin owns, such as /home/jobs: mkdir fails on a name that exists, chown -h follows no link, and no other user can rename the
+# new folder in a sticky parent. A sticky folder above the parent counts as a folder that another user can change. A work root in a folder of the job
 # user is left to the job stage. Every refusal that needs no job user runs before the first change. The owner of an existing work root, and a
 # parent that another user owns, wait until the job user exists.
+#
+# If the chown of a new work root fails, the stage removes the empty folder of root that it made and stops, so a rerun makes it again.
+# It keeps a folder that holds a file, a link, or a folder that another user owns, and says what it saw.
 #
 # Usage: sudo sh scripts/host-setup.sh --stage root --watchdog <systemd unit> --job-key <public key file> [--work-root <absolute path>]
 #        sh scripts/host-setup.sh --stage job --work-root <absolute path> --watchdog <systemd unit>
@@ -121,8 +125,8 @@ check_work_root_path() {
 # check_work_root_folder <owner user id> <login|root>: run the path check, then refuse an existing work root that is not a folder of the owner.
 # The root stage passes an empty owner before the job user exists: the owner of an existing work root, and a parent of another user, wait for the second run.
 # A missing work root needs a parent folder that exists. The job stage (login) needs a parent that the login user owns. The root stage needs
-# a parent that the job user owns, or a parent with no folder above it that a user other than root and the admin can change: then
-# install -d cannot meet a link that such a user put at the path between the check and the make.
+# a parent that the job user owns, or a parent that only root and the admin can change, with no such folder above it. The parent may be sticky:
+# mkdir fails on a name that exists, a link included, and chown -h follows no link, and in a sticky parent no other user can swap the new folder.
 check_work_root_folder() {
 	want_owner=$1
 	whose=$2
@@ -156,9 +160,13 @@ check_work_root_folder() {
 		*) return 0 ;;
 		esac
 	fi
-	sticky_unsafe=1
-	unsafe=$(changeable_up "$parent")
-	sticky_unsafe=
+	# The parent may be sticky: the stage makes the work root there with mkdir and chown -h, which follow no link. A sticky folder above it may not.
+	unsafe=$(changeable folder "$parent")
+	if [ -z "$unsafe" ] && [ "$parent" != "$top" ]; then
+		sticky_unsafe=1
+		unsafe=$(changeable_up "$(dirname -- "$parent")")
+		sticky_unsafe=
+	fi
 	[ -z "$unsafe" ] ||
 		fail "$unsafe can be written by a user other than root and the admin, so the root stage does not make the work root $work_root below it. Remove the write access of other users, or name a work root in a folder of the job user $job_user"
 }
@@ -418,8 +426,14 @@ check_unit_path() {
 }
 
 # make_job_work_root makes a missing work root for the job user, in the root stage. It runs after make_job_user, so the owner exists.
-# It runs the check right before the call, and it calls install -d only for a work root that does not exist, in a folder that the job user does
-# not own: install -d sets the owner and the mode of a folder that exists, and the root stage never changes either.
+# It runs the check right before the call, and it makes only a work root that does not exist, in a folder that the job user does not own.
+# mkdir -m 0755 with no -p fails on a name that exists, a link included, so a link planted after the check takes nothing over. Then chown -h
+# gives the new folder to the job user and follows no link. The stage never changes the owner or the mode of a folder that exists.
+# If the chown fails, the stage removes the folder that this run made, so the next run does not refuse a work root of root. It removes
+# the folder only if root still owns it and rmdir succeeds. rmdir takes an empty folder only and never follows a link, so a folder
+# with content, or a link that replaced the folder, stays. The stage stops with an error in both cases, and the message says why it kept
+# the folder: it is gone, root does not own it, or it is not an empty folder. It sets no trap: a failure of a later step must leave the
+# folder of the job user.
 make_job_work_root() {
 	[ -n "$work_root" ] || return 0
 	job_uid=$(id -u "$job_user")
@@ -427,7 +441,19 @@ make_job_work_root() {
 	[ ! -e "$work_root" ] || return 0
 	[ "$(stat -c %u -- "$(dirname -- "$work_root")")" != "$job_uid" ] || return 0
 	say "making the work root $work_root for $job_user"
-	sudo install -d -m 0755 -o "$job_user" -- "$work_root"
+	sudo mkdir -m 0755 -- "$work_root"
+	if ! sudo chown -h -- "$job_user" "$work_root"; then
+		if ! owner=$(stat -c %u -- "$work_root"); then
+			why='the folder is gone'
+		elif [ "$owner" != 0 ]; then
+			why='root does not own it'
+		elif sudo rmdir -- "$work_root"; then
+			fail "the chown of the work root $work_root to $job_user failed, so the stage removed the empty folder that it made. Fix the cause of the chown error, then run the stage again"
+		else
+			why='it is not an empty folder'
+		fi
+		fail "the chown of the work root $work_root to $job_user failed, and the stage did not remove it, because $why. Check it with ls -la '$work_root', remove it or give it to $job_user by hand, then run the stage again"
+	fi
 }
 
 # make_work_root makes a missing work root as the login user. It reads the folder again first, and it leaves an existing one as it is.

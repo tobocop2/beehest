@@ -19,7 +19,7 @@ const (
 // The words of the gate program use these paths and never a tool through the PATH, which head code can write.
 func programFirst(tools Tools) string {
 	return `gpabs() { for t in "$@"; do case $t in /*) ;; *) return 1 ;; esac; done; }; ` + tools.words() +
-		`gpabs "$gpbin" "$gpenv" "$gpfind" "$gpsort" "$gpreadlink" "$gpcat" "$gpshasum" && ` +
+		`gpabs "$gpbin" "$gpenv" "$gpfind" "$gpsort" "$gpreadlink" "$gpcat" "$gptail" "$gpshasum" && ` +
 		`case $gpshasum in */shasum) gpshaarg='-a 256' ;; *) gpshaarg= ;; esac`
 }
 
@@ -148,17 +148,6 @@ func programBefore(project model.Project, cloneURL, clone, baseSHA string) []str
 	return append(words, `{ gprestore || gpfail "the gate program of the base commit cannot be written into the copy"; }`)
 }
 
-// programClosing is the end of the candidate word: the words that run after every head command, the word that prints the logs, and the exit test.
-// A project with a gate program runs the final check there, and its failure fails the job.
-func programClosing(project model.Project) (words []string, logs, exit string) {
-	logs, exit = `cat ../checks.txt ../revert.txt`, `[ "$headrc" -eq 0 ]`
-	if len(project.GateProgram) == 0 {
-		return nil, logs, exit
-	}
-
-	return []string{`( ` + programCheck + ` ) > ../program.txt 2>&1; programrc=$?`}, `"$gpcat" ../checks.txt ../revert.txt ../program.txt`, exit + ` && [ "$programrc" -eq 0 ]`
-}
-
 // programResult is the result of a job that wrote a program marker line, or false when the log holds none.
 func programResult(log string, project model.Project) (Result, bool) {
 	for _, line := range strings.Split(log, "\n") {
@@ -167,7 +156,7 @@ func programResult(log string, project model.Project) (Result, bool) {
 			continue
 		}
 
-		steps := slices.Concat(hostSteps(project, StatusUnknown, StatusUnknown), []Step{{Name: model.StepGateProgram, Status: StatusFail}})
+		steps := slices.Concat(hostSteps(project, StatusUnknown), []Step{{Name: model.StepGateProgram, Status: StatusFail, RC: NoCode}})
 
 		return Result{Report: tail("the gate refused the head at the step " + model.StepGateProgram + ": " + reason + "\n"), Steps: steps}, true
 	}

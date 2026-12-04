@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const candidateGate = "g = gate(name = \"first\", base = \"main\")\ncommand(run = [\"show\", \",\".join(g.new_tests), str(g.checks[\"new\"]), str(g.checks[\"complete\"])])\n"
+const candidateGate = "g = gate(name = \"first\", base = \"main\")\ncommand(run = [\"show\", str(g.checks)])\n"
 
-func TestBeforeReview_ACandidateGateSubmitsTheBaseAndRecordsTheNewTestNamesOfItsChecks(t *testing.T) {
+func TestBeforeReview_ACandidateGateSubmitsTheBaseAndRecordsTheSecretScanOfItsChecks(t *testing.T) {
 	t.Parallel()
 
-	checks := &GateChecks{NewTests: []string{"pkg TestA", "pkg TestA/case"}, New: 2, Complete: true}
+	checks := &GateChecks{Secrets: new(int)}
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass, Checks: checks}}, nil)
 
 	_, err := walkText(t, h, bodyFlow(candidateGate))
@@ -20,21 +20,19 @@ func TestBeforeReview_ACandidateGateSubmitsTheBaseAndRecordsTheNewTestNamesOfIts
 	require.NoError(t, err)
 	assert.Equal(t, []string{"main"}, h.gate.bases)
 	require.Len(t, h.commands.ran(), 1)
-	assert.Contains(t, h.commands.ran()[0], "pkg TestA,pkg TestA/case")
-	assert.Contains(t, h.commands.ran()[0], "True")
+	assert.Contains(t, h.commands.ran()[0], "secrets_rc")
 }
 
-func TestBeforeReview_AGateWithNoBaseSubmitsNoBaseAndHasNoNewTests(t *testing.T) {
+func TestBeforeReview_AGateWithNoBaseSubmitsNoBaseAndHasNoChecks(t *testing.T) {
 	t.Parallel()
 
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, nil)
 
-	_, err := walkText(t, h, bodyFlow("g = gate(name = \"first\")\ncommand(run = [\"show\", str(len(g.new_tests)), str(g.checks[\"complete\"])])\n"))
+	_, err := walkText(t, h, bodyFlow("g = gate(name = \"first\")\ncommand(run = [\"show\", str(g.checks)])\n"))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{""}, h.gate.bases)
-	assert.Contains(t, h.commands.ran()[0], "0")
-	assert.Contains(t, h.commands.ran()[0], "False")
+	assert.NotContains(t, h.commands.ran()[0], "secrets_rc")
 }
 
 func TestBeforeReview_ACandidateGateReusesNoEarlierPassBecauseThePassHasNoChecks(t *testing.T) {

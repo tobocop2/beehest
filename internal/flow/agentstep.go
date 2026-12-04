@@ -2,6 +2,7 @@ package flow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -545,7 +546,7 @@ func checkPin(ctx context.Context, tree proc.Runner, pin string) error {
 // attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again.
 func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, error) {
 	for try := 1; ; try++ {
-		done, err := s.attempt(name, a, in, try)
+		done, err := s.attempt(name, a, &in, try)
 		if err != nil || done.Note == "" {
 			return done, err
 		}
@@ -560,27 +561,34 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 // The removal is recorded, so a replay after the agent finished never removes the file again.
 // A run that a provider limit stopped is followed by a wait for the reset and a rerun inside the same try: a limit spends no output try and no lane.
 // Each phase looks at the caps first, because the limited run can have spent money before the limit stopped it.
-func (s *script) attempt(name string, a agentArgs, in PhaseInput, try int) (stepResult, error) {
+// The first try that reads the start of the tracked files leaves it in in, so each later try carries it and the end check compares with the start of the call.
+func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (stepResult, error) {
 	in.Severity, in.Call, in.Rerun = string(s.severity), name, try > 1
 
-	if err := s.clearOutput(name, a, in, try); err != nil {
+	if err := s.clearOutput(name, a, *in, try); err != nil {
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, in, try)
+	ended, err := s.runPastLimits(name, *in, try)
 	if err != nil {
 		return stepResult{}, err
+	}
+
+	if in.StartTracked == nil {
+		in.StartTracked = ended.StartTracked
 	}
 
 	return s.read(name, a, ended, try)
 }
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
+// A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
 func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, error) {
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
 		ended, err := s.runOnce(name, in)
+		base.StartTracked = cmp.Or(base.StartTracked, ended.StartTracked)
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
@@ -687,7 +695,7 @@ func dollars(amount float64) string {
 // A violation does not fail the step: the workflow reads `violations` and decides. A problem with the output file is the Note of the result,
 // so the caller can run the agent again.
 func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult, error) {
-	head, rewrote, violations, err := a.endState(ctx, ended.Violations)
+	head, rewrote, violations, err := a.endState(ctx, ended.Violations, ended.StartTracked.files())
 	if err != nil {
 		return stepResult{}, err
 	}
@@ -964,14 +972,14 @@ func (a agentArgs) checkEnd(ctx context.Context) (head string, rewrote bool, err
 }
 
 // endState reads the folder after a run: its head, whether the run rewrote history, and the violations of the run with one more line
-// when a call with edits = False changed the folder.
-func (a agentArgs) endState(ctx context.Context, violations []string) (head string, rewrote bool, all []string, err error) {
+// when a call with edits = False changed the folder. start is the tracked files that differed from HEAD when the agent started.
+func (a agentArgs) endState(ctx context.Context, violations []string, start map[string]string) (head string, rewrote bool, all []string, err error) {
 	head, rewrote, err = a.checkEnd(ctx)
 	if err != nil {
 		return "", false, nil, err
 	}
 
-	changed, err := a.changedReadOnly(ctx, head)
+	changed, err := a.changedReadOnly(ctx, head, start)
 	if err != nil {
 		return "", false, nil, err
 	}
@@ -983,10 +991,12 @@ func (a agentArgs) endState(ctx context.Context, violations []string) (head stri
 	return head, rewrote, violations, nil
 }
 
-// changedReadOnly is true when a call with edits = False left the folder other than it found it: HEAD moved, or a tracked file differs from HEAD.
+// changedReadOnly is true when a call with edits = False left the folder other than it found it: HEAD moved, or the tracked files that differ from HEAD are
+// not the files that differed when the agent started (start, by content and mode). A file that differed before the call counts only when the call changed it further.
+// A file that the call changed back to HEAD counts too. A call with no start, such as a record made before the engine kept it, is compared with HEAD.
 // The permission mode refuses the file tools only, so a shell write passes it. Untracked files do not count: a reviewer may build tables there.
-// A plain folder, and a record made before the render step kept the start head, are not checked.
-func (a agentArgs) changedReadOnly(ctx context.Context, head string) (bool, error) {
+// A change of the index alone, with the content of each file as it was, is not read. A plain folder, and a record made before the render step kept the start head, are not checked.
+func (a agentArgs) changedReadOnly(ctx context.Context, head string, start map[string]string) (bool, error) {
 	if a.edits || a.plain || a.startHead == "" {
 		return false, nil
 	}
@@ -995,12 +1005,12 @@ func (a agentArgs) changedReadOnly(ctx context.Context, head string) (bool, erro
 		return true, nil
 	}
 
-	out, err := git(ctx, a.git, "status", "--porcelain", "--untracked-files=no")
+	now, err := dirtyTracked(ctx, a.git)
 	if err != nil {
 		return false, fmt.Errorf("read the tracked changes of the item folder: %w", err)
 	}
 
-	return strings.TrimSpace(out) != "", nil
+	return !maps.Equal(now, start), nil
 }
 
 // rewroteHistory is true when the commit the agent started on is not in the history of the commit it ended on: the agent amended, squashed or reset.

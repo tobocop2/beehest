@@ -57,8 +57,10 @@ var errEngineShutDown = errors.New("the engine has shut down")
 // Options holds the settings the engine and the client share.
 // Version is the build version that pins each run.
 // MaxConcurrent is agents.max_concurrent, the cap of the implement queue. MaxReviewConcurrent is agents.max_review_concurrent, the cap of the review queue.
+// Database is where the ledger lives: the zero value is ledger.db in the state folder.
 type Options struct {
 	StateDir            string
+	Database            config.Database
 	Version             string
 	MaxConcurrent       int
 	MaxReviewConcurrent int
@@ -404,7 +406,7 @@ func (e *Engine) registered(err error) (*Engine, error) {
 // open opens the ledger and the workflow store. The engine does not take the cancel of ctx.
 // A failure leaves nothing open.
 func (e *Engine) open(ctx context.Context, opts Options, state store) error {
-	held, err := ledger.Open(ctx, state.dir)
+	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
 		return err
 	}

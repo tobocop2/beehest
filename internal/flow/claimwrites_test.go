@@ -679,7 +679,7 @@ func lapsedWrites(t *testing.T, lapsed bool) {
 	const run = "lapse-run"
 
 	held := holdClaim(engine, run, claimHold{project: testProject, owner: "owner"})
-	require.True(t, engine.holds.renew(held, clk.Now(), func() {}))
+	require.True(t, engine.holds.renew(held, clk.Now(), clk.Wall(), func() {}))
 
 	claim, err := engine.claimed(run, testItem)
 	require.NoError(t, err)

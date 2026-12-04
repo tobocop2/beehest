@@ -1,0 +1,14 @@
+#!/bin/sh
+# Owner table of the fakes: the file owners in FAKE_STATE holds the lines "<uid> <path>" that the fake stat reads.
+# Usage: fake-owners set <uid> <path>   replace the line of the path, or add it
+path=$3
+owners=$FAKE_STATE/owners
+if [ -f "$owners" ]; then
+	: >"$owners.new"
+	while IFS= read -r line; do
+		[ "${line#* }" = "$path" ] || printf '%s\n' "$line" >>"$owners.new"
+	done <"$owners"
+	/bin/mv "$owners.new" "$owners"
+fi
+printf '%s %s\n' "$2" "$3" >>"$owners"
+exit 0

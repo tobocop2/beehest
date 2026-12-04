@@ -38,6 +38,10 @@ type Profile struct {
 	// SessionTotal returns the token total of a session from its transcript file, for a CLI that reports the total of the whole session (Seen.Thread). The run of a
 	// resumed session counts its tokens from that total. A nil SessionTotal means the CLI reports the tokens of one run.
 	SessionTotal func(transcript string) Tokens
+	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
+	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
+	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists.
+	Holds func(ctx context.Context, env map[string]string, configDir, dir, session string) bool
 	// TurnsFlag and BudgetFlag are the flags that cap the turns and the dollars of one run. An empty flag means the CLI has no such option.
 	// A set turn cap on a profile without TurnsFlag is enforced by the runner, which counts the shell calls of the run (the tool steps) as turns.
 	// A set cost cap on a profile without BudgetFlag refuses the run, because the runner learns the cost of a run too late to stop it,
@@ -52,6 +56,8 @@ type Profile struct {
 	// MinVersion is the oldest version of the CLI that knows every setting of that mapping; an older CLI ignores a setting it does not know.
 	Sandbox    bool
 	MinVersion string
+	// Binds lists the paths below the work folder, relative to it, that the CLI binds into its sandbox on every launch.
+	Binds []string
 	// Confine is true for a CLI that has no sandbox of its own. For a run with a sandbox the runner starts the whole CLI under Spec.Enforcer, so every
 	// process of the CLI, its shell included, has the limits of the plan. A CLI with a sandbox of its own keeps Confine false: the runner does not replace it.
 	Confine bool
@@ -87,9 +93,10 @@ type Profile struct {
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
-	// Preflight returns why a step with a guard cannot start with the given config folder, or "" when it can. A CLI sets it when its config folder can hold a hook
-	// that the launch cannot close and that the guard would trust. The runner calls it before the CLI starts, for a spec with a guard only. A nil Preflight refuses nothing.
-	Preflight func(configFolder string) string
+	// Preflight returns why a step with a guard cannot start with the given config folder and work folder, or "" when it can. A CLI sets it when its config folder
+	// or its work folder can hold a hook that the launch cannot close and that the guard would trust. The runner calls it before the CLI starts, for a spec with a guard only.
+	// A nil Preflight refuses nothing.
+	Preflight func(configFolder, dir string) string
 }
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.
@@ -299,8 +306,8 @@ type Adapter interface {
 	// Seen.Spent. The runner reads Seen.Spent once for each line; no other reader does, so a dedupe of the dollars by message id is allowed.
 	Calls(line string) Seen
 	// TranscriptPath returns where the CLI keeps the transcript of a session that ran in dir with the login folder configDir. Before a start that follows
-	// a lost run, the agents resume the session of that run only when the file exists, and they do not read it. A CLI that keeps no file for one session
-	// (it keeps every session in one database) returns a distinct path inside configDir that no file holds, and a lost run of it never resumes.
+	// a lost run, the agents resume the session of that run only when the file exists (or when Holds says yes), and they do not read it. A CLI that keeps
+	// no file for one session (it keeps every session in one database) sets Holds and returns a distinct path inside configDir that no file holds.
 	// A CLI that keeps one file for each session in a folder by date looks the file up by session id, and returns that placeholder path when none exists.
 	TranscriptPath(configDir, dir, session string) string
 }

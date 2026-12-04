@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bmatcuk/doublestar/v4"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
@@ -44,10 +43,6 @@ type rawProject struct {
 	BuildHost  hostNames
 	Host       *rawHost
 	TestReport text
-	// TestCommand is the command that runs the test suite alone, without the lint of the gate. The new-tests check runs it on the base.
-	TestCommand text
-	// TestPaths are the globs of the test files that the revert run copies from the head onto the base, for a new test that needs a changed helper.
-	TestPaths paths
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens.
 	Notify command
 	// NotifyTimeout is the limit on the notify command. Unset means DefaultNotifyTimeout.
@@ -98,7 +93,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "test_command?", "test_paths?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -159,13 +154,13 @@ func nestedBuiltins(file *loader, declared, hostDeclared []Block) []*starlark.Bu
 func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (*rawProject, error) {
 	raw := &rawProject{At: at, Tracker: defaultTracker, Claims: defaultClaims, BuildHost: hostNames{LocalHost}, MaxSpawnDepth: DefaultMaxSpawnDepth}
 
-	if err := refuseMovedKeys(at, kwargs); err != nil {
+	if err := errors.Join(refuseMovedKeys(at, kwargs), refuseRetiredKeys(at, kwargs)); err != nil {
 		return raw, err
 	}
 
 	host, held := nested[rawHost]{want: hostSpecName}, holders(declared)
 	dests := []any{
-		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.TestCommand, &raw.TestPaths, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
+		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
 		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
@@ -195,8 +190,8 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
-		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value, TestCommand: raw.TestCommand.Value,
-		TestPaths: slices.Clone(raw.TestPaths), Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value,
+		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -220,16 +215,7 @@ func checkKeys(raw rawProject, names adapters) (string, string, error) {
 		return host, source, noRepositoryKeys(raw)
 	}
 
-	return host, source, errors.Join(requireText(raw.At, "base_branch", raw.BaseBranch), gateKeys(raw), testReport(raw), testCommand(raw), testPaths(raw), pinFile(raw), gateProgram(raw), prLabel(raw))
-}
-
-// testPaths refuses an empty glob in test_paths: git reads it as every path, so the revert run would copy the code of the head too.
-func testPaths(raw rawProject) error {
-	if slices.ContainsFunc(raw.TestPaths, func(glob string) bool { return strings.TrimSpace(glob) == "" }) {
-		return refuseAt(raw.At, "`test_paths` holds an empty glob. Each entry names test files, for example `\"**/*_test.go\"`. Remove the empty entry.")
-	}
-
-	return nil
+	return host, source, errors.Join(requireText(raw.At, "base_branch", raw.BaseBranch), gateKeys(raw), pinFile(raw), gateProgram(raw), prLabel(raw))
 }
 
 // notifyCommand refuses a notify that is set and names no program: an empty list, or a first item with no text. An unset notify is allowed: the project then sends no notice.
@@ -317,7 +303,7 @@ func noRepositoryKeys(raw rawProject) error {
 	}
 
 	if raw.Gate != "" || len(raw.GateSteps) > 0 {
-		return errors.Join(gateKeys(raw), testReport(raw))
+		return gateKeys(raw)
 	}
 
 	return nil
@@ -439,7 +425,7 @@ func pinFile(raw rawProject) error {
 // gateProgramGlobMeta are the characters that make a gate_program entry a glob. An entry names one path.
 const gateProgramGlobMeta = `*?[]{}\`
 
-// gateProgram refuses a gate_program with an entry that is not a plain repository path, a duplicate, an entry inside another, or an overlap with test_paths.
+// gateProgram refuses a gate_program with an entry that is not a plain repository path, a duplicate, or an entry inside another.
 // It refuses a name that the gate tools add by the same rules. An empty list is the default. A path that the base branch lacks is legal: it means the path must stay absent.
 func gateProgram(raw rawProject) error {
 	for _, entry := range raw.GateProgram {
@@ -457,17 +443,11 @@ func gateProgram(raw rawProject) error {
 	return defaultNamesAgainst(raw, effectiveGateProgram(raw))
 }
 
-// gateProgramAgainst refuses an entry that repeats or contains one of the later entries, or that a test_paths glob can match.
+// gateProgramAgainst refuses an entry that repeats or contains one of the later entries.
 func gateProgramAgainst(raw rawProject, entry string, later []string) error {
 	for _, other := range later {
 		if err := gateProgramPair(raw.At, entry, other); err != nil {
 			return err
-		}
-	}
-
-	for _, glob := range raw.TestPaths {
-		if gateProgramOverlaps(entry, glob) {
-			return refuseAt(raw.At, "`gate_program` entry %q overlaps `test_paths` entry %q. A new test file would count as a change of the gate program. Narrow the glob or the entry.", entry, glob)
 		}
 	}
 
@@ -533,36 +513,6 @@ func gateProgramPair(at syntax.Position, first, second string) error {
 	return nil
 }
 
-// gateProgramOverlaps reports whether a test_paths glob can match a path of the entry. A file entry is matched by the glob.
-// A directory entry overlaps when the literal leading directories of the glob lie in it, contain it, or are empty.
-func gateProgramOverlaps(entry, glob string) bool {
-	if !strings.HasSuffix(entry, "/") {
-		match, err := doublestar.Match(glob, entry)
-
-		return err == nil && match
-	}
-
-	dir := strings.TrimSuffix(entry, "/")
-	literal := globLiteralPrefix(glob)
-
-	return literal == "" || literal == dir || strings.HasPrefix(literal, dir+"/") || strings.HasPrefix(dir, literal+"/")
-}
-
-// globLiteralPrefix is the leading directories of a glob that hold no glob character, joined by a slash.
-func globLiteralPrefix(glob string) string {
-	var literal []string
-
-	for _, segment := range strings.Split(glob, "/") {
-		if strings.ContainsAny(segment, gateProgramGlobMeta) {
-			break
-		}
-
-		literal = append(literal, segment)
-	}
-
-	return strings.Join(literal, "/")
-}
-
 // testReport refuses an unset test_report, and one that is set and empty. A gate with no test count would pass when it exits 0 with no test,
 // on this machine and on a build host alike.
 func testReport(raw rawProject) error {
@@ -571,15 +521,6 @@ func testReport(raw rawProject) error {
 	}
 
 	return requireText(raw.At, "test_report", raw.TestReport.Value)
-}
-
-// testCommand refuses a test_command that is set and empty. An unset test_command is allowed: the project then has no base suite run.
-func testCommand(raw rawProject) error {
-	if !raw.TestCommand.Set {
-		return nil
-	}
-
-	return requireText(raw.At, "test_command", raw.TestCommand.Value)
 }
 
 // hostNames is the build_host argument: one name, or a list of names that a run may choose. The first name is the default of a run.

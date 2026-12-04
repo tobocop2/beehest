@@ -99,7 +99,7 @@ func TestPins_APinFileThatIsAbsentAtTheBaseCommitVoidsTheStep(t *testing.T) {
 	result, ran := pinned(t, absentAtBase, map[string]string{"gofake": `echo "gofake version go0.0.1"`}, "")
 
 	assert.False(t, ran)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, ".tool-versions")
 }
 
@@ -125,7 +125,7 @@ func TestPins_AToolAtAnotherVersionVoidsTheStepAndTheGateDoesNotRun(t *testing.T
 
 	assert.False(t, ran)
 	assert.False(t, result.Passed)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "gofake")
 	assert.Contains(t, result.Report, "pins version 1.27.3")
 	assert.Contains(t, result.Report, "go1.26.0")
@@ -142,7 +142,7 @@ func TestPins_AToolAtThePinnedVersionLetsTheGateRunAndPass(t *testing.T) {
 
 		assert.True(t, ran, name)
 		assert.True(t, result.Passed, name)
-		assert.Equal(t, passed, result.Steps, name)
+		assert.Equal(t, passed, brief(result.Steps), name)
 	}
 }
 
@@ -157,7 +157,7 @@ func TestPins_AToolThatCannotBeReadVoidsTheStep(t *testing.T) {
 		result, ran := pinned(t, "gofake 1.27.3\n", tools, "r/*.xml")
 
 		assert.False(t, ran, name)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown), step(gate.StepTests, gate.StatusUnknown)}, result.Steps, name)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps), name)
 		assert.False(t, result.Passed, name)
 		assert.Contains(t, result.Report, "gofake", name)
 	}
@@ -176,7 +176,7 @@ func TestPins_AFileThatCannotBeUsedVoidsTheStepAndNamesTheFile(t *testing.T) {
 		result, ran := pinned(t, text, nil, "")
 
 		assert.False(t, ran, name)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps, name)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps), name)
 		assert.Contains(t, result.Report, ".tool-versions", name)
 	}
 }
@@ -190,6 +190,6 @@ func TestPins_AMissingPinFileVoidsTheStep(t *testing.T) {
 	result, err := g.Run(context.Background(), gate.Request{Project: p, Dir: t.TempDir(), BaseSHA: tipSHA})
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "absent")
 }

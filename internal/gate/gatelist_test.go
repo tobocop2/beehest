@@ -46,7 +46,7 @@ func TestSteps_AGateListGivesOneStepForEachSpecAndAFailedStepDoesNotStopTheLater
 	result, ran := runList(t, map[string]int{"make lint": 1})
 
 	assert.Equal(t, []string{"make fmt", "make lint", "make test"}, ran)
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusFail), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusFail), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 	assert.Contains(t, result.Report, "== lint ==")
 }
@@ -66,18 +66,18 @@ func TestSteps_AGateListKilledByASignalGivesEveryStepUnknownAndTheLaterStepsDoNo
 	result, ran := runList(t, map[string]int{"make lint": 137})
 
 	assert.Equal(t, []string{"make fmt", "make lint"}, ran)
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusUnknown), step("lint", gate.StatusUnknown), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusUnknown), step("lint", gate.StatusUnknown), step("test", gate.StatusUnknown)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 }
 
-func TestSteps_TheNamesOfAGateListEndWithTheTestsStepWhenTheProjectSetsATestReport(t *testing.T) {
+func TestSteps_TheNamesOfAGateListAreItsSpecsAndATestReportAddsNone(t *testing.T) {
 	t.Parallel()
 
 	p := listProject("local")
 	assert.Equal(t, []string{"fmt", "lint", "test"}, gate.StepNames(p))
 
 	p.TestReport = "r/*.xml"
-	assert.Equal(t, []string{"fmt", "lint", "test", gate.StepTests}, gate.StepNames(p))
+	assert.Equal(t, []string{"fmt", "lint", "test"}, gate.StepNames(p))
 
 	assert.Equal(t, []string{gate.StepCommand}, gate.StepNames(project("local")))
 }
@@ -123,7 +123,7 @@ func TestVerdict_AStepMarkerThatTheLogHoldsTwiceIsUnknownSoALaterLineCannotTurnA
 
 	result := hostListResult(t, model.JobFailed, log, nil)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusUnknown), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusUnknown), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 }
 
@@ -157,7 +157,7 @@ func TestVerdict_AFailedHostJobOfAGateListReadsEachStepFromItsMarkerAndAStepWith
 
 	result := hostListResult(t, model.JobFailed, log, nil)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusFail), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusFail), step("test", gate.StatusUnknown)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 }
 
@@ -166,7 +166,7 @@ func TestVerdict_AStepMarkerWithACodeThatIsNotANumberIsAFailure(t *testing.T) {
 
 	result := hostListResult(t, model.JobFailed, "beehest-gate-step fmt rc=x\nbeehest-gate-step lint rc=0\n", nil)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusUnknown)}, brief(result.Steps))
 }
 
 func TestSubmit_AHostGateWhosePinFileCannotBeReadStartsNoJob(t *testing.T) {
@@ -187,7 +187,7 @@ func TestVerdict_AFailedHostJobOfAGateListWhoseLogCannotBeReadGivesEveryStepUnkn
 
 	result := hostListResult(t, model.JobFailed, "", assert.AnError)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusUnknown), step("lint", gate.StatusUnknown), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusUnknown), step("lint", gate.StatusUnknown), step("test", gate.StatusUnknown)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 }
 
@@ -197,7 +197,7 @@ func TestVerdict_ASucceededHostJobOfAGateListPassesEveryStep(t *testing.T) {
 	result := hostListResult(t, model.JobSucceeded, "", nil)
 
 	assert.True(t, result.Passed)
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, brief(result.Steps))
 }
 
 func TestRun_AResumedHostJobOfAGateListJudgesTheListItWasSubmittedWithNotTheListOfTheConfigNow(t *testing.T) {
@@ -219,11 +219,11 @@ func TestRun_AResumedHostJobOfAGateListJudgesTheListItWasSubmittedWithNotTheList
 
 	require.NoError(t, err)
 	assert.True(t, result.Passed)
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusPass)}, result.Steps, "the step that the job never ran is not reported")
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusPass)}, brief(result.Steps), "the step that the job never ran is not reported")
 	assert.Equal(t, []string{"fmt", "lint"}, job.Plan.Required())
 }
 
-func TestPlan_AGateStringAsksForNoListAndATestReportAddsTheTestsStep(t *testing.T) {
+func TestPlan_AGateStringAsksForNoListAndATestReportAddsNoStep(t *testing.T) {
 	t.Parallel()
 
 	assert.Empty(t, gate.PlanOf(project("gpu-a")).Required())
@@ -231,5 +231,5 @@ func TestPlan_AGateStringAsksForNoListAndATestReportAddsTheTestsStep(t *testing.
 	p := listProject("gpu-a")
 	p.TestReport = "r/*.xml"
 
-	assert.Equal(t, []string{"fmt", "lint", "test", gate.StepTests}, gate.PlanOf(p).Required())
+	assert.Equal(t, []string{"fmt", "lint", "test"}, gate.PlanOf(p).Required())
 }

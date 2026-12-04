@@ -35,26 +35,27 @@ func runFailedHostJob(t *testing.T, remote gate.Remote) gate.Result {
 	return result
 }
 
-func TestVerdict_ACommandThatPassedWithNoTestCaseReadsAsPassedCommandAndFailedTests(t *testing.T) {
+func TestVerdict_ACommandThatPassedWithNoTestCaseFailsTheStepAndItsOutputNamesTheCause(t *testing.T) {
 	t.Parallel()
 
-	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobFailed}, log: "ok\nbeehest-gate-no-tests\nbeehest-gate-done\n"}
+	log := "beehest-gate-outputs\n\nthe command passed, but no test case was found in the files that the report glob \"reports/*.xml\" matches. The step failed.\nbeehest-gate-step command rc=1\n"
+	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobFailed}, log: log}
 
 	result := runFailedHostJob(t, remote)
 
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusFail)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "no test case")
 	assert.Contains(t, result.Report, "reports/*.xml")
 }
 
-func TestVerdict_AFailedCommandKeepsItsFailureWhenTheLogHasNoMarker(t *testing.T) {
+func TestVerdict_AFailedJobWhoseLogHasNoMarkerLeavesTheStepUnknown(t *testing.T) {
 	t.Parallel()
 
 	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobFailed}, log: "make: *** Error 2\nbeehest-gate-done\n"}
 
 	result := runFailedHostJob(t, remote)
 
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail), step(gate.StepTests, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 }
 
 func TestVerdict_AHostThatCannotReadItsLogKeepsTheOldReadingAndNamesBothCauses(t *testing.T) {
@@ -66,7 +67,7 @@ func TestVerdict_AHostThatCannotReadItsLogKeepsTheOldReadingAndNamesBothCauses(t
 	} {
 		result := runFailedHostJob(t, remote)
 
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail), step(gate.StepTests, gate.StatusUnknown)}, result.Steps)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 		assert.Contains(t, result.Report, "or the job found no test case")
 	}
 }
@@ -74,11 +75,12 @@ func TestVerdict_AHostThatCannotReadItsLogKeepsTheOldReadingAndNamesBothCauses(t
 func TestVerdict_ATrackedReportFileIsRefusedAndNamed(t *testing.T) {
 	t.Parallel()
 
-	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobFailed}, log: "beehest-gate-tracked-report reports/old.xml\nbeehest-gate-done\n"}
+	log := "beehest-gate-outputs\n\nthe repository tracks reports/old.xml, which matches the report glob \"reports/*.xml\". A tracked file cannot show that the tests ran.\nbeehest-gate-step command rc=1\n"
+	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobFailed}, log: log}
 
 	result := runFailedHostJob(t, remote)
 
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown), step(gate.StepTests, gate.StatusFail)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "reports/old.xml")
 	assert.Contains(t, result.Report, "tracks")
 }

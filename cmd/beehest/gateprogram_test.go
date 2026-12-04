@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
@@ -141,13 +142,33 @@ func TestProjectGate_TheEngineResolvesTheToolsOfTheGateProgramJobFromThePathAtIt
 	}
 }
 
+func TestResolveGateTools_EachToolIsTheProgramOfItsOwnName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	names := []string{"git", "env", "find", "sort", "readlink", "cat", "sha256sum", "tail"}
+
+	for _, name := range names {
+		require.NoError(t, exectest.Write(filepath.Join(dir, name), "#!/bin/sh\nexit 0\n"))
+	}
+
+	tools, err := resolveGateTools(dir)
+	require.NoError(t, err)
+
+	got := []string{tools.Git, tools.Env, tools.Find, tools.Sort, tools.Readlink, tools.Cat, tools.Digest, tools.Tail}
+
+	for i, name := range names {
+		assert.Equal(t, filepath.Join(dir, name), got[i], name)
+	}
+}
+
 func TestResolveGateTools_TakesShasumWhenThereIsNoSha256sumAndRefusesWhenThereIsNeither(t *testing.T) {
 	t.Parallel()
 
 	tools, err := resolveGateTools("")
 	require.NoError(t, err)
 
-	links := map[string]string{"git": tools.Git, "env": tools.Env, "find": tools.Find, "sort": tools.Sort, "readlink": tools.Readlink, "cat": tools.Cat}
+	links := map[string]string{"git": tools.Git, "env": tools.Env, "find": tools.Find, "sort": tools.Sort, "readlink": tools.Readlink, "cat": tools.Cat, "tail": tools.Tail}
 	folder := func() string {
 		dir := t.TempDir()
 
@@ -216,7 +237,7 @@ func TestProjectGate_ARunOfAProjectWithAGateProgramRunsTheJobThatClonesTheItemAn
 	assert.Contains(t, job, `clone --template="$gpempty" --no-local -- /tree`, "the job copies the worktree of the item")
 	assert.Contains(t, job, "gpsha="+anchorOld, "the job reads the base commit that the engine read")
 	assert.Contains(t, job, "gpurl=/src", "the job falls back to the source of the project")
-	assert.True(t, strings.HasSuffix(job, "gpcompare"), "the job ends with the final compare")
+	assert.Contains(t, job, `gpcompare; chk=$?`, "the job runs the final compare after the steps")
 }
 
 func TestProjectGate_ARunOfASandboxedProjectWithAGateProgramRunsTheJobUnderTheEnforcerWithTheItemReadable(t *testing.T) {

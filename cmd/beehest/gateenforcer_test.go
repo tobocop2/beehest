@@ -91,7 +91,7 @@ func TestGateSandbox_NoEnforcerGivesTheReasonAndRunsNoCode(t *testing.T) {
 
 	out, code := sandboxFor(t, nil, errors.New("not here")).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: not here")
 }
 
@@ -128,7 +128,7 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheSocketOfTheSSHAgentIsRefused(t 
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the credential path "+socket)
 }
 
@@ -145,7 +145,7 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheHomeFolderIsRefused(t *testing.
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "holds the home folder")
 }
 
