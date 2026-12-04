@@ -43,7 +43,7 @@ func envPoolMax(window string) string {
 const maxReviewPollMinutes = 10080
 
 // DefaultContextWindowTokens is the default of agents.context_window_tokens: the context window of the agent model, in tokens. A model with a larger window needs the key set.
-const DefaultContextWindowTokens = 200000
+const DefaultContextWindowTokens = 20000
 
 // DefaultReviewLookbackDays is the default of agents.review_lookback_days: the days that the review poll looks back for replies. The engine uses it when its options give none.
 // maxReviewLookbackDays is one year.
