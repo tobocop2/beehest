@@ -1663,7 +1663,7 @@ def _lane(item, project, round_settings):
 
         return comment
 
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"), round_settings["issue_headings"])
+    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"))
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
