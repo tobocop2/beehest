@@ -61,9 +61,10 @@ type Profile struct {
 	// Confine is true for a CLI that has no sandbox of its own. For a run with a sandbox the runner starts the whole CLI under Spec.Enforcer, so every
 	// process of the CLI, its shell included, has the limits of the plan. A CLI with a sandbox of its own keeps Confine false: the runner does not replace it.
 	Confine bool
-	// Outer is true for a CLI whose own sandbox does not keep the writes of a run inside the plan. When the spec of a run with a sandbox names an enforcer,
-	// the runner starts the whole CLI under it with the write paths of the plan and the config folder of the runner, and the sandbox of the CLI still runs inside.
-	Outer bool
+	// OuterOS is the system, as a GOOS value, on which the sandbox of the CLI does not keep the writes of a run inside the plan, or "" for a CLI that needs no
+	// outer layer. When the spec of a run with a sandbox of such a CLI names an enforcer, the runner starts the whole CLI under it with the write paths of the
+	// plan and the config folder of the runner, and the sandbox of the CLI still runs inside.
+	OuterOS string
 	// Seed lists the files of the login folder, by path inside it, that a confined run copies when the runner holds them. The shared login folder is read only to a confined run. The runner makes a folder
 	// for the run (loginFolder), copies each file of Seed that exists into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
 	// A file the runner does not hold is skipped; a file that exists and cannot be read ends the start.
