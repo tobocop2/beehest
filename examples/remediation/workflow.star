@@ -189,7 +189,7 @@ def _round_value(block, key):
     return value
 
 def _round_lists(got):
-    for key in ["base_reds", "allow_paths", "issue_headings"]:
+    for key in ["base_reds", "allow_paths"]:
         for entry in got[key]:
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
