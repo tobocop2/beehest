@@ -49,7 +49,7 @@ func TestPreflight_RefusesAConfigFolderWhoseHooksFileHoldsAHookOrCannotBeRead(t 
 				require.NoError(t, os.WriteFile(path, []byte(c.content), 0o600))
 			}
 
-			got := codex.New().Profile().Preflight(dir)
+			got := codex.New().Profile().Preflight(dir, t.TempDir())
 
 			if c.refused == "" {
 				assert.Empty(t, got)
@@ -66,5 +66,5 @@ func TestPreflight_RefusesAConfigFolderWhoseHooksFileHoldsAHookOrCannotBeRead(t 
 func TestPreflight_StartsWhenTheConfigFolderHasNoHooksFile(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir()))
+	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir(), t.TempDir()))
 }

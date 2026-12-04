@@ -90,9 +90,10 @@ type Profile struct {
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
-	// Preflight returns why a step with a guard cannot start with the given config folder, or "" when it can. A CLI sets it when its config folder can hold a hook
-	// that the launch cannot close and that the guard would trust. The runner calls it before the CLI starts, for a spec with a guard only. A nil Preflight refuses nothing.
-	Preflight func(configFolder string) string
+	// Preflight returns why a step with a guard cannot start with the given config folder and work folder, or "" when it can. A CLI sets it when its config folder
+	// or its work folder can hold a hook that the launch cannot close and that the guard would trust. The runner calls it before the CLI starts, for a spec with a guard only.
+	// A nil Preflight refuses nothing.
+	Preflight func(configFolder, dir string) string
 }
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.

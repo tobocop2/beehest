@@ -682,13 +682,14 @@ type preflighted struct {
 	agent.Adapter
 
 	seen   *string
+	dir    *string
 	reason string
 }
 
 func (a preflighted) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
-	profile.Preflight = func(folder string) string {
-		*a.seen = folder
+	profile.Preflight = func(folder, dir string) string {
+		*a.seen, *a.dir = folder, dir
 
 		return a.reason
 	}
@@ -710,14 +711,15 @@ func TestRunner_AStepWithAGuardDoesNotStartWhenThePreflightOfTheProfileGivesARea
 	for name, c := range cases {
 		f := newFixture(t, "claude", claude.Name, "")
 
-		var folder string
+		var folder, dir string
 
-		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, reason: c.reason}, c.guard
+		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, dir: &dir, reason: c.reason}, c.guard
 
 		got := agent.Runner{}.Run(context.Background(), f.spec)
 
 		assert.Equal(t, c.outcome, got.Outcome, name+": "+got.Note)
 		assert.Equal(t, c.called, folder == f.config, name)
+		assert.Equal(t, c.called, dir == f.work, name+": the preflight gets the work folder of the spec")
 
 		if c.outcome == agent.OutcomeNotStarted {
 			assert.Equal(t, c.reason, got.Note, name)
