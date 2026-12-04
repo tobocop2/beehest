@@ -24,4 +24,6 @@ The command installs the pinned gh 2.101.0, bd 1.3.2 and claude 2.1.285. Set `GH
 
 Run `make test-real-slurm` to prove the Slurm adapter against a real Slurm. The command needs Docker. It starts the container `giovtorres/slurm-docker`, pinned by digest, runs the adapter over ssh against it, and removes the container on every exit, also after a signal. `REAL_SLURM_RUN` sets the `-run` pattern. `make check` does not run it.
 
+Run `make test-real-sky` to prove the SkyPilot adapter against the real `sky` command. The command needs SkyPilot and access to a cloud, and it costs money: it launches one cluster with a 10 GB disk. The cluster deletes itself after 5 idle minutes, and the script runs `sky down` on every exit. `REAL_SKY_RUN` sets the `-run` pattern. Without `BEEHEST_REAL_SKY=1` the test skips and calls no sky command. `make check` does not run it.
+
 The gh contract in `internal/ghcontract` holds the fields and flags of gh 2.101.0. `make check` tests every call of beehest against it without a token. When you change the gh pin, run the real-tools suite: it fails when the table differs from the new gh. Then refresh the table and the checksum in `scripts/install-real-tools.sh`.

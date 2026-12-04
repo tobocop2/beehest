@@ -15,7 +15,7 @@ x-ai-rulez:
 - Use table-driven tests with named cases and `t.Run`. Name a case for the behavior (`rejects_unknown_key`), not a number.
 - Use `t.Parallel()` where the test shares nothing. Use `t.TempDir()`, `t.Setenv`, `t.Cleanup` and `t.Helper()`. Never write to a real path or the real home folder.
 - Fakes implement the consumer's small interface. Do not mock with a framework. Run with `-race`.
-- Tests must run without a live `gh`, `bd` or agent. Put a fake binary first on `PATH` for adapter tests. A test that starts a real agent CLI is forbidden. The one exception is `internal/realtools`: it runs only when `BEEHEST_REAL_TOOLS=1`, which `make test-real-tools` sets, or `BEEHEST_REAL_SLURM=1`, which `make test-real-slurm` sets for the Slurm adapter against a Slurm container. Both stay outside `make check`.
+- Tests must run without a live `gh`, `bd` or agent. Put a fake binary first on `PATH` for adapter tests. A test that starts a real agent CLI is forbidden. The one exception is `internal/realtools`: it runs only when `BEEHEST_REAL_TOOLS=1`, which `make test-real-tools` sets, or `BEEHEST_REAL_SLURM=1`, which `make test-real-slurm` sets for the Slurm adapter against a Slurm container, or `BEEHEST_REAL_SKY=1`, which `make test-real-sky` sets for the SkyPilot adapter against a real cloud cluster. All three stay outside `make check`.
 - A probe that turns on tracing or telemetry runs only in a container with no network.
 - Integration tests test a real multi-package flow, not a mocked unit repeated. Mark one with a build tag name `integration` and a stated reason.
 - Name tests for behavior: `TestExecute_PrintsVersion`, not `TestExecute3`.

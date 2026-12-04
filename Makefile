@@ -148,6 +148,9 @@ test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd and claud
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
 
+test-real-sky: gotestsum-install  ## Launch a real SkyPilot cluster, run the SkyPilot adapter against it, and delete the cluster on every exit. Needs sky and cloud access, and costs money. REAL_SKY_RUN sets the -run pattern. Not part of check
+	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-sky.sh
+
 ai-rulez-version:  ## Fail unless ai-rulez is the version the gate expects
 	@ai-rulez --version | grep -qx "ai-rulez version $(patsubst v%,%,$(AI_RULEZ_VERSION))" || { echo "ai-rulez $(AI_RULEZ_VERSION) is required, found: $$(ai-rulez --version). Run make ai-rulez-install. A new version can add rules: change AI_RULEZ_VERSION in its own pull request."; exit 1; }
 
