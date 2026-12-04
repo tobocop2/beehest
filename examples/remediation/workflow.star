@@ -1484,7 +1484,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number)
         prompt = "prompts/answer.md",
         model = _model(round_settings, "implement"),
         runner = _runner(round_settings, "implement"),
-        resume = implement.session,
+        resume = "",
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
         forbid_commands = FORBID,
