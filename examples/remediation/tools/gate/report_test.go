@@ -173,6 +173,33 @@ func TestReport_TheTermEndToEndWithNoRealServerLineIsRefused(t *testing.T) {
 	assert.Empty(t, gate.Report(goodReport+"Proven end  to\nend.\nA real server answered, not a fake one.\nThe real model read the diff.\n", reportHead).Failures, "a wrapped term with the two lines stands, and a negation after the words does not refuse the line")
 }
 
+// The check reads a negation only before the words, and the docs say so. Two forms pass by choice, and two known false refusals stay as they behave.
+func TestReport_OnlyANegationBeforeTheWordsCountsAndTwoFalseRefusalsStay(t *testing.T) {
+	t.Parallel()
+
+	const modelLine = "The real model read the diff.\n"
+
+	const serverLine = "A real server answered.\n"
+
+	for name, text := range map[string]string{
+		"a negation after the real server": goodReport + "End to end.\nThe real server was not reachable.\n" + modelLine,
+		"a negation after the real model":  goodReport + "End to end.\n" + serverLine + "A real model: never used.\n",
+	} {
+		assert.Empty(t, gate.Report(text, reportHead).Failures, name+" passes by choice: the rule reads only the words before")
+	}
+
+	for name, text := range map[string]string{
+		"no-op, the hyphen ends the word":       goodReport + "End to end.\nThe no-op run used a real server.\n" + modelLine,
+		"a negation earlier in the same clause": goodReport + "End to end.\nWith no mocks, a real server answered.\n" + modelLine,
+		"a negation earlier on the model line":  goodReport + "End to end.\n" + serverLine + "With no mocks, a real model answered.\n",
+	} {
+		failures := gate.Report(text, reportHead).Failures
+
+		assert.Len(t, failures, 1, name+" is refused today, a known false refusal")
+		assert.Contains(t, failures[0], `"end to end"`, name)
+	}
+}
+
 // The short form e2e is not the term: the check reads only the words end to end, and the docs say so.
 func TestReport_TheShortFormE2EIsNotReadAsTheTerm(t *testing.T) {
 	t.Parallel()
