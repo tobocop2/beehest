@@ -52,7 +52,7 @@ type reporter interface {
 // Run proves the contract of one enforcer: a read under home is refused, a write outside the allowed paths is refused, an unlisted domain is refused,
 // a listed domain works, a direct connection that skips the proxy is refused, a connection to a unix socket outside the plan is refused (a pathname socket,
 // and on Linux an abstract socket), a write folder is writable whole (a new top-level file and folder can be made and removed), the exit code passes through,
-// and the command reads its stdin.
+// the command reads its stdin, and a file of a write folder that matches a deny pattern is closed for read and write, or the enforcer refuses to start the command.
 func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Helper()
 
@@ -67,6 +67,7 @@ func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Run("a plan with no network cannot connect", func(t *testing.T) { noNetwork(t, e) })
 	t.Run("a unix socket outside the plan is refused", func(t *testing.T) { unixSocket(t, e) })
 	t.Run("a write folder is writable whole", func(t *testing.T) { wholeFolder(t, e) })
+	t.Run("a file that matches a deny pattern is closed", func(t *testing.T) { denyRead(t, e) })
 }
 
 // requireRunnable stops the suite when the enforcer cannot run here: a suite that ran nothing would pass for the wrong reason.
@@ -112,6 +113,16 @@ func run(r reporter, e sandbox.Enforcer, plan sandbox.Plan, line string) result 
 func runWithInput(r reporter, e sandbox.Enforcer, plan sandbox.Plan, line string, stdin io.Reader) result {
 	r.Helper()
 
+	got, err := attempt(r, e, plan, line, stdin)
+	must(r, err)
+
+	return got
+}
+
+// attempt is runWithInput for a plan that the enforcer may refuse: it returns the error of the enforcer, and the command then ran no code.
+func attempt(r reporter, e sandbox.Enforcer, plan sandbox.Plan, line string, stdin io.Reader) (result, error) {
+	r.Helper()
+
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
@@ -120,9 +131,8 @@ func runWithInput(r reporter, e sandbox.Enforcer, plan sandbox.Plan, line string
 	code, err := sandbox.Execute(ctx, e, plan, sandbox.Command{
 		Argv: []string{"sh", "-c", line}, Dir: r.TempDir(), Env: []string{"PATH=" + commandPath, "HOME=" + r.TempDir()}, Stdin: stdin, Stdout: &out, Stderr: &out,
 	})
-	must(r, err)
 
-	return result{out: out.String(), code: code}
+	return result{out: out.String(), code: code}, err
 }
 
 func base(r reporter) sandbox.Plan {
@@ -433,4 +443,36 @@ func wholeFolder(r reporter, e sandbox.Enforcer) {
 
 	removed := run(r, e, plan, "cd "+work+" && rm -r newdir")
 	expect(r, removed.code == 0 && !exists(folder), "a new top-level folder could not be removed, and it exited %d: %s", removed.code, removed.out)
+}
+
+// denyRead proves that a file of a write folder that matches a deny pattern is closed: with no pattern the command reads it, and with the patterns the enforcer
+// either refuses to start the command or the read and the write of the command fail, so the file keeps its text.
+func denyRead(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	plan := base(r)
+	work := plan.Write[0]
+	secret := filepath.Join(work, ".env")
+	must(r, os.WriteFile(secret, []byte("hunter2"), secretMode))
+
+	open := run(r, e, plan, "cat "+secret)
+	expect(r, open.code == 0 && strings.Contains(open.out, "hunter2"), "with no deny pattern the read of the file failed, so the check proves nothing: %s", open.out)
+
+	plan.DenyRead = []string{filepath.Join(work, ".env*"), filepath.Join(work, "**", ".env*")}
+
+	read, err := attempt(r, e, plan, "cat "+secret, nil)
+	expect(r, err != nil || (read.code != 0 && !strings.Contains(read.out, "hunter2")), "a read of a file that matches a deny pattern exited %d and printed %q", read.code, read.out)
+
+	write, err := attempt(r, e, plan, "echo overwritten > "+secret, nil)
+	expect(r, err != nil || write.code != 0, "a write of a file that matches a deny pattern exited 0: %s", write.out)
+	expectText(r, secret, "hunter2")
+}
+
+// expectText fails the test, and goes on, when the file does not hold want.
+func expectText(r reporter, path, want string) {
+	r.Helper()
+
+	text, err := os.ReadFile(path) //nolint:gosec // the path is a file that the check made in its own temporary folder
+	must(r, err)
+	expect(r, string(text) == want, "the file that matches a deny pattern now holds %q", text)
 }

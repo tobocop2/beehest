@@ -3,6 +3,7 @@ package seatbelt_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -130,4 +131,113 @@ func TestProfile_ADeveloperFolderAddsNoPreferenceReadAndNoPathToTheText(t *testi
 
 	assert.Equal(t, without, with, "the developer folder changes the read list of the plan and no rule of the profile")
 	assert.NotContains(t, with, "user-preference-read")
+}
+
+func TestProfile_AFileThatMatchesADenyPatternIsDeniedForReadAndWriteAfterTheAllowRules(t *testing.T) {
+	t.Parallel()
+
+	text, _ := seatbelt.Profile(sandbox.Plan{Read: []string{"/w"}, Write: []string{"/w"}, Network: true, DenyRead: []string{"/w/.env*", "/w/**/.env*"}}, 4321)
+
+	assert.Contains(t, text, `(deny file-read* file-write* (regex (param "D0")))`)
+	assert.Contains(t, text, `(deny file-read* file-write* (regex (param "D1")))`)
+	assert.Greater(t, strings.Index(text, `(deny file-read*`), strings.LastIndex(text, "(allow "), "the last matching rule decides, so every deny rule follows every allow rule")
+}
+
+func TestProfile_ANoPatternPlanHasNoDenyRule(t *testing.T) {
+	t.Parallel()
+
+	text, defines := seatbelt.Profile(sandbox.Plan{Read: []string{"/w"}}, 0)
+
+	assert.NotContains(t, text, "(deny file-read*")
+	assert.Empty(t, deniesOf(defines))
+}
+
+func TestProfile_TheDenyPatternsAreParametersAndLeaveNoPathInTheText(t *testing.T) {
+	t.Parallel()
+
+	hostile := "/tmp/x\")) (allow default) (allow file-write* (subpath \"/\n/**/.env*"
+	text, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{hostile}}, 0)
+
+	assert.NotContains(t, text, "allow default")
+	assert.NotContains(t, text, "/tmp/x")
+	require.Len(t, deniesOf(defines), 1)
+	assert.Contains(t, deniesOf(defines)[0], "allow default", "the pattern travels in the parameter, where it is data")
+}
+
+func TestProfile_AGlobBecomesARegexThatMatchesTheNamesAtEveryDepth(t *testing.T) {
+	t.Parallel()
+
+	_, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*", "/w/exact.txt"}}, 0)
+	require.Len(t, deniesOf(defines), 3)
+
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{"/w/.env", true},
+		{"/w/.env.local", true},
+		{"/w/.envrc", true},
+		{"/w/.environment", true},
+		{"/w/a/b/.env", true},
+		{"/w/a/.env.example", true},
+		{"/w/.ENV", true},
+		{"/w/a/.Env.Local", true},
+		{"/w/env", false},
+		{"/w/my.env", false},
+		{"/w/a/my.env", false},
+		{"/W/.env", false},
+		{"/w/.env/inner", false},
+		{"/other/.env", false},
+		{"/wx/.env", false},
+	}
+
+	top, deep := regexp.MustCompile(deniesOf(defines)[0]), regexp.MustCompile(deniesOf(defines)[1])
+
+	for _, c := range cases {
+		assert.Equal(t, c.want, deep.MatchString(c.path), "the pattern of every depth on %s", c.path)
+
+		if !strings.Contains(strings.TrimPrefix(c.path, "/w/"), "/") {
+			assert.Equal(t, c.want, top.MatchString(c.path), "the top level pattern on %s", c.path)
+		} else {
+			assert.False(t, top.MatchString(c.path), "the top level pattern reaches no folder below %s", c.path)
+		}
+	}
+
+	exact := regexp.MustCompile(deniesOf(defines)[2])
+	assert.True(t, exact.MatchString("/w/exact.txt"))
+	assert.True(t, exact.MatchString("/w/EXACT.TXT"), "the letters of the name match in either case")
+	assert.False(t, exact.MatchString("/w/exactXtxt"), "a dot of the pattern is a dot")
+}
+
+func TestProfile_AFolderOfAPatternThatIsALinkIsFollowedBecauseSeatbeltComparesTheRealPath(t *testing.T) {
+	t.Parallel()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	elsewhere, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	link := filepath.Join(elsewhere, "link")
+	require.NoError(t, os.Symlink(dir, link))
+
+	_, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{link + "/**/.env*"}}, 0)
+	require.Len(t, deniesOf(defines), 1)
+
+	denied := regexp.MustCompile(deniesOf(defines)[0])
+	assert.True(t, denied.MatchString(dir+"/a/.env"), "the real path of the folder is denied")
+	assert.False(t, denied.MatchString(link+"/a/.env"), "the path through the link is not a real path")
+}
+
+// deniesOf returns the regular expressions of the deny rules among the -D arguments of a profile.
+func deniesOf(defines []string) []string {
+	var denies []string
+
+	for _, define := range defines {
+		if name, value, _ := strings.Cut(define, "="); strings.HasPrefix(name, "D") {
+			denies = append(denies, value)
+		}
+	}
+
+	return denies
 }

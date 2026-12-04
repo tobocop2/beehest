@@ -186,11 +186,19 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	t.Parallel()
 
 	line := Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, Domains: []string{"d.example"}}.Describe("fake")
-	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"]}`, line)
+	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: []}`, line)
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")
 	assert.Contains(t, SystemWrite(), "/dev/null")
+}
+
+func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
+	t.Parallel()
+
+	line := Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*"}}.Describe("fake")
+
+	assert.Contains(t, line, `deny_read: ["/w/.env*" "/w/**/.env*"]`)
 }
 
 func TestAllowed_MatchesExactHostsAndWildcardSubdomainsOnly(t *testing.T) {

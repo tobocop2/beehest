@@ -4,8 +4,10 @@
 // connect to the port of the allow-list proxy on localhost. It grants no unix socket, so a command reaches no socket outside the plan, a pathname socket
 // or any other. Seatbelt lets a program stat any path (file-read-metadata), so a command can learn that a file exists but cannot read it.
 //
+// Each pattern of DenyRead then gets a deny rule for read and write, after the allow rules, so a file that matches is closed inside a folder that the plan opens.
+//
 // The text of the profile holds no path. Each path of the plan is passed to sandbox-exec as a -D parameter that the profile reads with (param "name"),
-// so a path with a quote, a parenthesis or a newline cannot add a rule.
+// so a path with a quote, a parenthesis or a newline cannot add a rule. A deny pattern is passed as the regular expression that it becomes.
 //
 // sandbox-exec is deprecated by Apple, and it is still part of every macOS. If the program is missing, or the system refuses the profile, Check says that the
 // enforcer cannot run, and a gate under the sandbox is refused. It is never run unconfined.
@@ -15,8 +17,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -67,7 +71,66 @@ func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 		defines = append(defines, "PORT="+strconv.Itoa(port))
 	}
 
+	defines = denials(&b, plan.DenyRead, defines)
+
 	return b.String(), defines
+}
+
+// denials writes one deny rule for each pattern, after the allow rules, and adds its -D argument. The last rule that matches a path decides, so a file that
+// matches a pattern is closed for read and write inside a folder that the plan opens, also when it does not exist yet.
+func denials(b *strings.Builder, patterns, defines []string) []string {
+	for i, pattern := range patterns {
+		name := "D" + strconv.Itoa(i)
+		fmt.Fprintf(b, "(deny file-read* file-write* (regex (param %q)))\n", name)
+
+		defines = append(defines, name+"="+patternRegex(resolvePattern(pattern)))
+	}
+
+	return defines
+}
+
+// resolvePattern follows the symbolic links of the folder that holds the pattern, as resolve does for a path of an allow rule: the part before the first
+// segment with a glob character.
+func resolvePattern(pattern string) string {
+	parts := strings.Split(pattern, "/")
+	fixed := 0
+
+	for fixed < len(parts) && !strings.Contains(parts[fixed], "*") {
+		fixed++
+	}
+
+	return strings.Join(append([]string{resolve(strings.Join(parts[:fixed], "/"))}, parts[fixed:]...), "/")
+}
+
+// patternRegex returns the regular expression for the whole path that a pattern names: "**/" is any number of folders, "*" is any run of characters inside
+// a name, and the letters of the last segment match in either case. Every other character stands for itself.
+func patternRegex(pattern string) string {
+	nameStart := strings.LastIndex(pattern, "/") + 1
+
+	return "^" + segmentRegex(pattern[:nameStart]) + foldCase(segmentRegex(pattern[nameStart:])) + "$"
+}
+
+// segmentRegex escapes the text of a pattern and turns its two glob forms into regular expressions.
+func segmentRegex(text string) string {
+	escaped := regexp.QuoteMeta(text)
+	escaped = strings.ReplaceAll(escaped, `\*\*/`, "(.*/)?")
+
+	return strings.ReplaceAll(escaped, `\*`, "[^/]*")
+}
+
+// foldCase makes each letter of the expression match in both cases. An escaped character and the glob forms hold no letter, so only literal text changes.
+func foldCase(expression string) string {
+	var b strings.Builder
+
+	for _, r := range expression {
+		if lower, upper := unicode.ToLower(r), unicode.ToUpper(r); lower != upper {
+			fmt.Fprintf(&b, "[%c%c]", lower, upper)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+
+	return b.String()
 }
 
 // rules writes one allow rule for each path and adds its -D argument. A folder is allowed with all that lies below it, a file by itself.

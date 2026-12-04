@@ -20,12 +20,16 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // A path outside Read and Write is closed. Network false closes every network connection; Network true opens only the allow-list proxy,
 // and the proxy lets through only Domains. A domain is a host name, or *.name for every subdomain of name.
 // Developer is the developer folder of Xcode or the Command Line Tools when Read holds it, or "" when no tool of Apple runs under the plan.
+// DenyRead lists absolute glob patterns ("*" inside a name, "**/" for any depth) of files that the command may not use, even inside a folder of Read or Write.
+// Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a granted folder,
+// so it refuses to start the command when a file matches. An enforcer that cannot apply the field refuses the plan.
 type Plan struct {
 	Read      []string `json:"read"`
 	Write     []string `json:"write"`
 	Network   bool     `json:"network"`
 	Domains   []string `json:"domains"`
 	Developer string   `json:"developer"`
+	DenyRead  []string `json:"deny_read"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -149,7 +153,7 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead)
 }
 
 // SystemRead lists the folders that a program needs to start: the system programs, libraries and settings. They hold no credential of a person.
