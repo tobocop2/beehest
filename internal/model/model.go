@@ -34,12 +34,9 @@ type Project struct {
 	BaseBranch string
 	Gate       string
 	// GateSteps is the ordered gate list: one named command for each step. A project sets Gate or GateSteps, never both.
-	GateSteps  []GateSpec
+	GateSteps []GateSpec
+	// TestReport is the report glob of a gate string. A gate list sets Report on each step instead.
 	TestReport string
-	// TestCommand is the command that runs the test suite alone. The new-tests check runs it on the base commit. Empty means the project sets none.
-	TestCommand string
-	// TestPaths are the globs of the test files. The revert run copies the added and changed ones of the head onto the base commit.
-	TestPaths []string
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens. Empty means no notice.
 	Notify []string
 	// NotifyTimeout is the limit on the notify command. The config fills it, from one second to ten minutes. Zero (a profile built outside the config) means the default of 30 seconds.

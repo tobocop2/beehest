@@ -140,7 +140,8 @@ const forgeVersion = 18
 // Version 6 retires the kind before_review, which version 5 recorded. The function before_review of the library judges a head with command steps.
 // Version 7 adds the step field to the result of gate: the name of the step that recorded it.
 // Version 8 records, for a gate with a program, the head and the tree of the worktree of the item that the program ran on, in place of the head keyword and an empty tree.
-const gateVersion = 8
+// Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
+const gateVersion = 9
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).

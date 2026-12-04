@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// loggedHost is a host whose job log holds the lines of a new-tests check.
+// loggedHost is a host whose job log holds the marker lines of a candidate job.
 type loggedHost struct {
 	fakeHost
 
@@ -54,56 +54,20 @@ func candidateChecks(t *testing.T, log string) flow.GateChecks {
 	return *got.Checks
 }
 
-func TestProjectGate_ACandidateGateGivesTheChecksOfItsLogToTheEngine(t *testing.T) {
+func TestProjectGate_ACandidateGateGivesTheSecretScanOfItsLogToTheEngine(t *testing.T) {
 	t.Parallel()
 
-	got := candidateChecks(t, "beehest-gate-step secret-scan rc=0\n"+
-		"beehest-new-test pkg TestA\n"+
-		"beehest-new-test-failed skipped pkg TestB\n"+
-		"beehest-new-tests-end new=2 failed=1\n")
+	got := candidateChecks(t, "beehest-gate-step command rc=0\nbeehest-gate-step secret-scan rc=1\n")
 
-	zero := 0
+	one := 1
 
-	// The log has no revert section, so the revert run proves nothing and the verdict is fail.
-	assert.Equal(t, flow.GateChecks{
-		NewTests: []string{"pkg TestA"}, Failed: []string{"skipped pkg TestB"}, New: 2, FailedCount: 1, Secrets: &zero, Complete: true, Revert: model.RevertFail,
-	}, got)
+	assert.Equal(t, flow.GateChecks{Secrets: &one}, got)
 }
 
-func TestProjectGate_ACandidateGateGivesTheRevertRunOfItsLogToTheEngine(t *testing.T) {
+func TestProjectGate_ACandidateGateWhoseLogHasNoScanLineGivesNoScanCode(t *testing.T) {
 	t.Parallel()
 
-	// The new tests pkg TestA and pkg TestC passed on the base code. the before_review function of the library names each test of RevertPassed in its refusal, so the
-	// engine must get every revert field of the log.
-	got := candidateChecks(t, "beehest-new-test pkg TestA\n"+
-		"beehest-new-test pkg TestC\n"+
-		"beehest-new-tests-end new=3 failed=0\n"+
-		"beehest-revert-passed pkg TestA\n"+
-		"beehest-revert-passed pkg TestC\n"+
-		"beehest-revert-end new=3 passed=3 cases=7\n"+
-		"beehest-gate-step secret-scan rc=0\n"+
-		"beehest-gate-step revert-run rc=1\n")
+	got := candidateChecks(t, "beehest-gate-step command rc=0\n")
 
-	zero, one := 0, 1
-
-	assert.Equal(t, flow.GateChecks{
-		NewTests: []string{"pkg TestA", "pkg TestC"}, New: 3, Secrets: &zero, Complete: true,
-		Revert: model.RevertFail, RevertPassed: []string{"pkg TestA", "pkg TestC"}, RevertPassedCount: 3, RevertCases: 7, RevertRC: &one,
-	}, got)
-}
-
-func TestProjectGate_ACandidateGateGivesTheReasonOfARevertErrorToTheEngine(t *testing.T) {
-	t.Parallel()
-
-	// The before_review function of the library shows the reason of the error line in its refusal, in place of the generic reason of a log with no end marker.
-	got := candidateChecks(t, "beehest-new-test pkg TestA\n"+
-		"beehest-new-tests-end new=1 failed=0\n"+
-		"beehest-revert-error the base code did not check out\n"+
-		"beehest-gate-step secret-scan rc=0\n")
-
-	zero := 0
-
-	assert.Equal(t, flow.GateChecks{
-		NewTests: []string{"pkg TestA"}, New: 1, Secrets: &zero, Complete: true, Revert: model.RevertFail, RevertProblem: "the base code did not check out",
-	}, got)
+	assert.Equal(t, flow.GateChecks{}, got)
 }

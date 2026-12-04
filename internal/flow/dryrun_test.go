@@ -288,7 +288,7 @@ func TestDryGate_AScriptedGateGivesRedThenGreen(t *testing.T) {
 	red, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)
 	assert.False(t, red.Passed)
-	assert.Equal(t, []GateStep{{Name: "command", Status: "fail"}}, red.Steps)
+	assert.Equal(t, []GateStep{{Name: "command", Status: "fail", RC: 1}}, red.Steps)
 
 	green, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)

@@ -31,8 +31,8 @@ func gatePolicy() gaterun.Policy {
 }
 
 // carryOf starts the carry of the test reports of a gate and returns the call that settles it.
-func carryOf(pattern, from, to string) (gaterun.Settle, error) {
-	carry, err := startCarry(pattern, from, to)
+func carryOf(patterns []string, from, to string) (gaterun.Settle, error) {
+	carry, err := startCarry(patterns, from, to)
 
 	return carry.settle, err
 }

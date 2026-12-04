@@ -2,7 +2,6 @@ package gate_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +18,24 @@ var (
 
 func step(name string, status gate.Status) gate.Step { return gate.Step{Name: name, Status: status} }
 
+// briefly is the result with brief steps.
+func briefly(result gate.Result) gate.Result {
+	result.Steps = brief(result.Steps)
+
+	return result
+}
+
+// brief is the steps with no exit code and no output, so a test that reads the status of each step does not read what a step printed.
+func brief(steps []gate.Step) []gate.Step {
+	out := make([]gate.Step, 0, len(steps))
+
+	for _, s := range steps {
+		out = append(out, step(s.Name, s.Status))
+	}
+
+	return out
+}
+
 func TestSteps_AGateWithNoTestReportGivesOneStepFromItsExitCode(t *testing.T) {
 	t.Parallel()
 
@@ -26,17 +43,17 @@ func TestSteps_AGateWithNoTestReportGivesOneStepFromItsExitCode(t *testing.T) {
 		result, err := runWithReports(t, code, "", nil)
 
 		require.NoError(t, err)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, want)}, result.Steps)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, want)}, brief(result.Steps))
 	}
 }
 
-func TestSteps_AReportWithTestsGivesAPassForTheCommandAndForTheTests(t *testing.T) {
+func TestSteps_AReportWithTestsPassesTheCommandStep(t *testing.T) {
 	t.Parallel()
 
 	result, err := runWithReports(t, 0, "r/*.xml", map[string]string{"r/a.xml": rootSuite})
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass)}, brief(result.Steps))
 	assert.True(t, result.Passed)
 }
 
@@ -51,12 +68,12 @@ func TestSteps_AGateThatExitsZeroWithNoResultLineIsUnknownAndNeverAPass(t *testi
 		result, err := runWithReports(t, 0, "r/*.xml", files)
 
 		require.NoError(t, err, name)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusUnknown)}, result.Steps, name)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps), name)
 		assert.False(t, result.Passed, name)
 	}
 }
 
-func TestSteps_AGateThatExitsZeroWithAFailedTestCaseFailsTheTestsStepAndNamesTheCount(t *testing.T) {
+func TestSteps_AGateThatExitsZeroWithAFailedTestCaseFailsTheStepAndNamesTheCount(t *testing.T) {
 	t.Parallel()
 
 	for name, content := range map[string]string{
@@ -70,13 +87,13 @@ func TestSteps_AGateThatExitsZeroWithAFailedTestCaseFailsTheTestsStepAndNamesThe
 		result, err := runWithReports(t, 0, "r/*.xml", map[string]string{"r/a.xml": content})
 
 		require.NoError(t, err, name)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusFail)}, result.Steps, name)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail)}, brief(result.Steps), name)
 		assert.False(t, result.Passed, name)
 		assert.Contains(t, result.Report, "1 failed", name)
 	}
 }
 
-func TestSteps_AReportThatCountsNoTestsButHoldsAFailureFailsTheTestsStep(t *testing.T) {
+func TestSteps_AReportThatCountsNoTestsButHoldsAFailureFailsTheStep(t *testing.T) {
 	t.Parallel()
 
 	for name, content := range map[string]string{
@@ -89,7 +106,7 @@ func TestSteps_AReportThatCountsNoTestsButHoldsAFailureFailsTheTestsStep(t *test
 		result, err := runWithReports(t, 0, "r/*.xml", map[string]string{"r/a.xml": content})
 
 		require.NoError(t, err, name)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusFail)}, result.Steps, name)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail)}, brief(result.Steps), name)
 		assert.False(t, result.Passed, name)
 	}
 }
@@ -107,26 +124,26 @@ func TestSteps_AReportWithFailuresAndAnotherWithNoneCountsTheFailuresOnce(t *tes
 	assert.Contains(t, result.Report, "2 failed")
 }
 
-func TestSteps_AFailedCommandLeavesTheTestsStepUnknownBecauseTheReportIsNotRead(t *testing.T) {
+func TestSteps_AFailedCommandFailsTheStepAndTheReportIsNotRead(t *testing.T) {
 	t.Parallel()
 
 	result, err := runWithReports(t, 1, "r/*.xml", map[string]string{"r/a.xml": rootSuite})
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail), step(gate.StepTests, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusFail)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 }
 
 func TestSteps_AHostJobGivesOneStepFromItsState(t *testing.T) {
 	t.Parallel()
 
-	for state, want := range map[model.JobState]gate.Status{model.JobSucceeded: gate.StatusPass, model.JobFailed: gate.StatusFail} {
+	for state, want := range map[model.JobState]gate.Status{model.JobSucceeded: gate.StatusPass, model.JobFailed: gate.StatusUnknown} {
 		g := build(&fakeShell{}, &fakeTree{states: []gate.State{clean(headA)}}, &fakeRemote{state: state})
 
 		result, err := g.Run(context.Background(), hostRequest(project("cluster")))
 
 		require.NoError(t, err)
-		assert.Equal(t, []gate.Step{step(gate.StepCommand, want)}, result.Steps)
+		assert.Equal(t, []gate.Step{step(gate.StepCommand, want)}, brief(result.Steps))
 	}
 }
 
@@ -136,12 +153,12 @@ func withReport(project model.Project) model.Project {
 	return project
 }
 
-func TestSteps_AHostGateWithATestReportGivesTheTestsStepFromTheJobState(t *testing.T) {
+func TestSteps_AHostGateWithATestReportGivesOneStepFromTheJobState(t *testing.T) {
 	t.Parallel()
 
 	want := map[model.JobState][]gate.Step{
-		model.JobSucceeded: {step(gate.StepCommand, gate.StatusPass), step(gate.StepTests, gate.StatusPass)},
-		model.JobFailed:    {step(gate.StepCommand, gate.StatusFail), step(gate.StepTests, gate.StatusUnknown)},
+		model.JobSucceeded: {step(gate.StepCommand, gate.StatusPass)},
+		model.JobFailed:    {step(gate.StepCommand, gate.StatusUnknown)},
 	}
 
 	for state, steps := range want {
@@ -150,7 +167,7 @@ func TestSteps_AHostGateWithATestReportGivesTheTestsStepFromTheJobState(t *testi
 		result, err := g.Run(context.Background(), hostRequest(withReport(project("cluster"))))
 
 		require.NoError(t, err)
-		assert.Equal(t, steps, result.Steps, state)
+		assert.Equal(t, steps, brief(result.Steps), state)
 		assert.Equal(t, state == model.JobSucceeded, result.Passed, state)
 	}
 }
@@ -165,7 +182,7 @@ func TestHostCommand_FailsTheJobWhenTheReportGlobMatchesNoTestCase(t *testing.T)
 
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
-	assert.True(t, strings.HasSuffix(remote.submitted[0].Command, ` && sh -c 'make check' && { [ "$(cat reports/*.xml 2>/dev/null | grep -c '<testcase')" -gt 0 ] || { echo beehest-gate-no-tests; false; }; }`), remote.submitted[0].Command)
+	assert.Contains(t, remote.submitted[0].Command, ` && sh -c 'make check' && { [ "$(cat reports/*.xml 2>/dev/null | grep -c '<testcase')" -gt 0 ] || { echo "the command passed, but no test case was found`)
 }
 
 func TestHostCommand_QuotesTheLiteralPartsOfTheReportGlobAndKeepsTheWildcards(t *testing.T) {
@@ -202,7 +219,7 @@ func TestSteps_AGateThatOurTimeoutKilledIsUnresolvedNotRed(t *testing.T) {
 			assert.Equal(t, gate.StatusUnknown, s.Status, s.Name)
 		}
 
-		assert.Len(t, result.Steps, map[string]int{"": 1, "r/*.xml": 2}[report])
+		assert.Len(t, result.Steps, 1)
 	}
 }
 
@@ -223,7 +240,7 @@ func TestSteps_AGateKilledByASignalGivesEveryStepUnknownAndNoError(t *testing.T)
 			assert.Equal(t, headA, result.Head)
 			assert.Contains(t, result.Report, "killed by a signal")
 			assert.Contains(t, result.Report, "partial output")
-			assert.Equal(t, allUnknown(report != ""), result.Steps)
+			assert.Equal(t, allUnknown(), brief(result.Steps))
 		}
 	}
 }
@@ -250,7 +267,7 @@ func TestSteps_AHostJobThatDiedWentStaleOrTimedOutGivesEveryStepUnknownAndNoErro
 			assert.False(t, result.Passed, string(state))
 			assert.Equal(t, headA, result.Head, string(state))
 			assert.Contains(t, result.Report, advice, string(state))
-			assert.Equal(t, allUnknown(report != ""), result.Steps, string(state))
+			assert.Equal(t, allUnknown(), brief(result.Steps), string(state))
 		}
 	}
 }
@@ -286,16 +303,11 @@ func TestSteps_AResumedHostJobThatDiedGivesEveryStepUnknownForTheHeadItWasSubmit
 		require.NoError(t, err, string(state))
 		assert.False(t, result.Passed, string(state))
 		assert.Equal(t, headB, result.Head, string(state))
-		assert.Equal(t, allUnknown(false), result.Steps, string(state))
+		assert.Equal(t, allUnknown(), brief(result.Steps), string(state))
 	}
 }
 
-// allUnknown is the steps of a gate that gave no result: the command, and the tests when the project sets test_report.
-func allUnknown(withTests bool) []gate.Step {
-	steps := []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}
-	if withTests {
-		steps = append(steps, step(gate.StepTests, gate.StatusUnknown))
-	}
-
-	return steps
+// allUnknown is the steps of a gate string that gave no result: the command.
+func allUnknown() []gate.Step {
+	return []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}
 }

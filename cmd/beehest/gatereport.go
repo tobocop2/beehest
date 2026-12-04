@@ -26,35 +26,55 @@ var errNotPlainReport = errors.New("the file is not a plain file with one name, 
 // gate reads them. The zero value carries nothing. Only a name that the copy did not hold before the command is carried, so a tracked file is never rewritten.
 // Only a plain file with one name is carried. Both folders are opened as roots, so a symbolic link cannot lead a read or a write out of either one.
 type reportCarry struct {
-	pattern  string
+	patterns []string
 	from, to string
-	// before is the set of the names that the pattern matched in the copy before the command ran.
+	// before is the set of the names that the patterns matched in the copy before the command ran.
 	before map[string]bool
 }
 
-// startCarry reads the names that the pattern matches in the copy in from before the command runs. A test_report that is not inside the work folder is
-// refused. A gate with no test_report, and a gate that works in the real folder itself, carry nothing.
-func startCarry(pattern, from, to string) (reportCarry, error) {
-	if pattern == "" || from == to {
+// startCarry reads the names that the patterns match in the copy in from before the command runs. A report glob that is not inside the work folder is
+// refused. A gate with no report glob, and a gate that works in the real folder itself, carry nothing.
+func startCarry(patterns []string, from, to string) (reportCarry, error) {
+	if len(patterns) == 0 || from == to {
 		return reportCarry{}, nil
 	}
 
-	if !filepath.IsLocal(pattern) {
-		return reportCarry{}, fmt.Errorf("test_report %q is not inside the work folder. Use a path below the work folder, such as reports/*.xml", pattern)
+	cleaned, err := localPatterns(patterns)
+	if err != nil {
+		return reportCarry{}, err
 	}
 
-	carry := reportCarry{pattern: path.Clean(filepath.ToSlash(pattern)), from: from, to: to}
+	carry := reportCarry{patterns: cleaned, from: from, to: to}
 
-	err := withRoots(from, to, func(src, _ *os.Root) (err error) {
-		carry.before, err = reportNames(src, carry.pattern)
-
-		return err
-	})
-	if err != nil {
-		return reportCarry{}, fmt.Errorf("read the test_report %q in the copy: %w", pattern, err)
+	if err := carry.readBefore(); err != nil {
+		return reportCarry{}, fmt.Errorf("read the report globs %q in the copy: %w", patterns, err)
 	}
 
 	return carry, nil
+}
+
+// readBefore sets the names that the patterns match in the copy now.
+func (c *reportCarry) readBefore() error {
+	return withRoots(c.from, c.to, func(src, _ *os.Root) (err error) {
+		c.before, err = reportNames(src, c.patterns)
+
+		return err
+	})
+}
+
+// localPatterns cleans the report globs, and refuses one that is not inside the work folder.
+func localPatterns(patterns []string) ([]string, error) {
+	cleaned := make([]string, 0, len(patterns))
+
+	for _, pattern := range patterns {
+		if !filepath.IsLocal(pattern) {
+			return nil, fmt.Errorf("the report glob %q is not inside the work folder. Use a path below the work folder, such as reports/*.xml", pattern)
+		}
+
+		cleaned = append(cleaned, path.Clean(filepath.ToSlash(pattern)))
+	}
+
+	return cleaned, nil
 }
 
 // withRoots opens both folders as roots, calls use with them and closes them.
@@ -76,16 +96,19 @@ func withRoots(from, to string, use func(src, dst *os.Root) error) error {
 	return use(src, dst)
 }
 
-// reportNames returns the set of the names in root that the pattern matches.
-func reportNames(root *os.Root, pattern string) (map[string]bool, error) {
-	names, err := fs.Glob(root.FS(), pattern)
-	if err != nil {
-		return nil, err
-	}
+// reportNames returns the set of the names in root that the patterns match.
+func reportNames(root *os.Root, patterns []string) (map[string]bool, error) {
+	found := map[string]bool{}
 
-	found := make(map[string]bool, len(names))
-	for _, name := range names {
-		found[name] = true
+	for _, pattern := range patterns {
+		names, err := fs.Glob(root.FS(), pattern)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, name := range names {
+			found[name] = true
+		}
 	}
 
 	return found, nil
@@ -105,15 +128,15 @@ func (c reportCarry) settle(out string, code int) (string, int) {
 	return out, code
 }
 
-// finish writes each file that the pattern matches and that the command made new in the copy to the real folder. It reads only inside the copy and writes
+// finish writes each file that a pattern matches and that the command made new in the copy to the real folder. It reads only inside the copy and writes
 // only inside the real folder.
 func (c reportCarry) finish() error {
-	if c.pattern == "" {
+	if len(c.patterns) == 0 {
 		return nil
 	}
 
 	return withRoots(c.from, c.to, func(src, dst *os.Root) error {
-		after, err := reportNames(src, c.pattern)
+		after, err := reportNames(src, c.patterns)
 		if err == nil {
 			err = c.carryNew(src, dst, after)
 		}
