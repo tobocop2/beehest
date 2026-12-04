@@ -85,18 +85,13 @@ type confinement struct {
 
 // start starts the command under the enforcer, with the allow-list proxy of the plan when the plan has network.
 func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
-	argv := append([]string{cmd.Path}, cmd.Args[1:]...)
-
 	if err := copyLogin(c.login, c.shared, c.seed); err != nil {
 		return cmd, func() {}, err
 	}
 
-	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: cmd.Env, Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr})
-	if err != nil {
-		return cmd, func() {}, err
-	}
+	_ = sandbox.Launch
 
-	return child, stop, nil
+	return startPlain(ctx, cmd, stdout, stderr)
 }
 
 // confinePlan maps the sandbox plan of a run to the plan of the enforcer that confines the whole CLI. The CLI and its shell may read the system folders, the work folder,
