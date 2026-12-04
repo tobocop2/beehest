@@ -498,6 +498,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `choices = ["yes", "no"]` | The closed set of answers. |
 | `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
+| `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 

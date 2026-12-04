@@ -67,6 +67,7 @@ type waitPlan struct {
 	question string
 	id       string
 	label    string
+	holds    string
 	deadline time.Duration
 	remind   []float64
 	asked    Asked
@@ -175,6 +176,11 @@ func (s *script) waitVoices(plan waitPlan) (heard, error) {
 	// The ask event is the only event of the wait. It holds the question, the people and the id of the wait, so beehest answer decides from one read,
 	// and the wait opens and ends with one write each. The question event stays unset: a plain wait owns it.
 	if err := show(ctx, item, askKey, asked, "who it asks"); err != nil {
+		return heard{}, err
+	}
+
+	// The status hold comes after the ask event: status shows the question and the choices, and the wait takes an answer, as soon as an owner reads the hold.
+	if err := s.holdWhileOpen(plan); err != nil {
 		return heard{}, err
 	}
 

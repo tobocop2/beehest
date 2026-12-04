@@ -35,8 +35,8 @@ def hold_item(name, id, raw, forbid_text = [], shown = ""):
     """Puts the item on hold with the note that an agent wrote, waits for the owner, and returns a struct with note (the text of the note) and answer (the option that the owner chose).
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
-    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note, then item_status sets the status hold.
-    The call then waits with the options as choices, and an answer that is no option is refused. After the answer it sets the status open, so the next guard read does not stop the run.
+    with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note.
+    The call then waits with the options as choices, and an answer that is no option is refused. The wait sets the status hold when it is open and takes an answer, so status shows the question and the choices as soon as the item reads hold. After the answer it sets the status open, so the next guard read does not stop the run.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
     shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
     """
@@ -51,7 +51,6 @@ def hold_item(name, id, raw, forbid_text = [], shown = ""):
     text = "\n".join(lines)
 
     item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
-    item_status(name = name + "-status", id = id, status = "hold")
-    ruling = wait(text, name = name + "-answer", choices = options)
+    ruling = wait(text, name = name + "-answer", choices = options, holds = id)
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer)

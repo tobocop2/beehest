@@ -112,6 +112,56 @@ func TestStatus_AHeldRunShowsItsQuestionAndItsOptions(t *testing.T) {
 	require.NoError(t, receive(t, done).err)
 }
 
+// The owner reads the status hold and answers at once. The writer calls back inside the write of the status, so the test reads the run at the first moment that the item shows hold.
+func TestHold_AnAnswerRightAfterTheStatusHoldIsTakenAndStatusShowsTheQuestion(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	h.writer = w
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	var (
+		question  string
+		choices   []string
+		replyErr  error
+		statusErr error
+	)
+
+	w.onStatus = func(status string) {
+		if status != "hold" {
+			return
+		}
+
+		rows, err := client.Status()
+		statusErr = err
+
+		if err == nil && len(rows) == 1 {
+			question = rows[0].Question
+			if rows[0].Asked != nil {
+				choices = rows[0].Asked.Choices
+			}
+		}
+
+		replyErr = client.Reply(testItem, Reply{Text: "Ask the lane to change it"})
+	}
+
+	done := startRun(t, engine, writeFlow(t, holdAnswerFlow))
+
+	_, err := answerHoldsWhileRunning(t, h, "Ask the lane to change it", func() (ItemResult, error) {
+		outcome := receive(t, done)
+
+		return outcome.result, outcome.err
+	})
+
+	require.NoError(t, err)
+	require.NoError(t, statusErr)
+	assert.Contains(t, question, "Accept the head as it is?", "status shows the question when the item first reads hold")
+	assert.Equal(t, []string{"Accept head 9fcf5695 as it is", "Ask the lane to change it"}, choices, "status shows the choices when the item first reads hold")
+	require.NoError(t, replyErr, "the wait takes an answer when the item first reads hold")
+}
+
 func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *testing.T) {
 	t.Parallel()
 

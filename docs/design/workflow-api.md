@@ -339,6 +339,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `struct` | `-` | unchanged | 21: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 19 more |
 | `wait` | `-` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
 | `wait` | `choices` | unchanged | 5: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 3 more |
+| `wait` | `holds` | #1369: new | 1: `internal/workflow/lib/hold.star` |
 | `wait` | `name` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
 | `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |

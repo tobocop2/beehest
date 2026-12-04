@@ -15,6 +15,7 @@ import (
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -571,7 +572,7 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 	var kw waitKeywords
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema,
+		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema, "holds": &plan.holds,
 	}); err != nil {
 		return waitPlan{}, err
 	}
@@ -580,7 +581,30 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 		return waitPlan{}, fmt.Errorf("wait: %w", err)
 	}
 
+	if plan.holds != "" && !plan.addressed() {
+		return waitPlan{}, errors.New("wait: holds needs `to`, `choices` or `schema`: the item goes on hold when the wait can take an answer, and a plain wait takes any text. Add choices = [...] to the call, or leave holds out")
+	}
+
 	return plan, nil
+}
+
+// holdWhileOpen puts the item that the wait holds on hold, once the wait is open and takes an answer. A wait that holds no item does nothing.
+// The write is a step, so a replay reads it back and sets the status once.
+func (s *script) holdWhileOpen(plan waitPlan) error {
+	if plan.holds == "" {
+		return nil
+	}
+
+	status, err := trackerstore.ParseStatus("hold")
+	if err != nil {
+		return err
+	}
+
+	_, err = s.write("item_status", plan.label+"-hold", func(ctx context.Context) (map[string]any, error) {
+		return statusOutputs(plan.holds, string(status)), s.writes().SetStatus(ctx, s.in.Project, plan.holds, status)
+	})
+
+	return err
 }
 
 // reminders reads the shares of the window at which a wait reminds its people. A wait that sets none sends none.
@@ -696,6 +720,10 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 	}
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)
+	if err == nil {
+		err = s.holdWhileOpen(plan)
+	}
+
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
 
 	if askErr == nil && !answer.timedOut {

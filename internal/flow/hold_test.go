@@ -122,8 +122,9 @@ func TestHold_ANoteWithOptionsAndARecommendationIsCommentedHoldsTheItemWaitsAndO
 	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
 	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, got.statuses, "the status hold, then open after the answer")
 	require.GreaterOrEqual(t, len(got.steps), 4, "the comment, the status, the wait and the status again: %v", got.steps)
-	assert.Equal(t, []string{"item_comment:h-note#1", "item_status:h-status#1"}, got.steps[:2], "the comment comes first, then the status")
-	assert.Contains(t, strings.Join(got.steps[2:len(got.steps)-1], " "), "h-answer", "the wait comes after the status hold")
+	assert.Equal(t, "item_comment:h-note#1", got.steps[0], "the comment comes first")
+	assert.Contains(t, strings.Join(got.steps[1:len(got.steps)-1], " "), "item_status:h-answer-hold#", "the wait sets the status hold once it is open")
+	assert.Contains(t, strings.Join(got.steps[1:len(got.steps)-1], " "), "h-answer", "the wait takes the answer")
 	assert.Contains(t, got.steps[len(got.steps)-1], "item_status:h-open#", "the status open comes after the answer")
 }
 
