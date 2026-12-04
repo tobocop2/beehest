@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/cli"
@@ -222,7 +223,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	box, commands := commandsOf(cfg, trees, folders, table)
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, trees, table, folders), Gate: gateWithState{projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])}, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
+		Agents: newAgents(cfg, opts, runtime.GOOS, trees, table, folders), Gate: gateWithState{projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])}, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)},

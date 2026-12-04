@@ -34,7 +34,7 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 		return startPlain
 	case p.Confine:
 		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir), login: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}.start
-	case p.Outer && spec.Enforcer != nil:
+	case p.OuterOS != "" && spec.Enforcer != nil:
 		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, cmd.Path, runDir)}.start
 	}
 

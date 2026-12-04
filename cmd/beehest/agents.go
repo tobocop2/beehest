@@ -26,6 +26,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
@@ -95,8 +96,9 @@ type agents struct {
 	disk localDisk
 	// enforcer returns the enforcer that the sandbox_enforcer value of a project asks for, which runs the whole CLI of a step whose agent has no sandbox of its own.
 	enforcer func(name string) (sandbox.Enforcer, error)
-	// outer is the enforcer of the outer layer around a CLI whose own sandbox needs one (Profile.Outer), or nil on a system where that sandbox needs none.
+	// outer is the enforcer of the outer layer around a CLI whose own sandbox needs one on the system goos (Profile.OuterOS).
 	outer sandbox.Enforcer
+	goos  string
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.
@@ -106,8 +108,8 @@ type moduleFill interface {
 	Fill(ctx context.Context, project, dir string) (string, string)
 }
 
-// newAgents runs the agent CLIs with the environment of the process.
-func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table adapters, folders *fstree.Folders) agents {
+// newAgents runs the agent CLIs with the environment of the process on the operating system goos.
+func newAgents(cfg config.Config, opts flow.Options, goos string, trees treeFinder, table adapters, folders *fstree.Folders) agents {
 	return agents{
 		runners:  cfg.Runners,
 		trees:    trees,
@@ -122,7 +124,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
-		enforcer: gitreads.ChooseEnforcer, outer: outerLayer(opts.Env["PATH"]),
+		enforcer: gitreads.ChooseEnforcer, outer: bubblewrap.New(opts.Env["PATH"]), goos: goos,
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),
@@ -459,7 +461,7 @@ func (a agents) enforcerOf(project string, adapter agent.Adapter, box *agent.San
 	switch profile := adapter.Profile(); {
 	case profile.Confine:
 		return a.confinerOf(project, profile)
-	case profile.Outer && a.outer != nil:
+	case profile.OuterOS != "" && profile.OuterOS == a.goos:
 		return a.outerOf(profile)
 	}
 
