@@ -33,7 +33,7 @@ func refuseRetiredKeys(at syntax.Position, kwargs []starlark.Tuple) error {
 	for _, pair := range kwargs {
 		switch key, _ := starlark.AsString(pair[0]); key {
 		case "test_command", "test_paths":
-			return refuseAt(at, "`%s` is no argument of project(). The gate runs the steps of `gate_steps` and reads no test command or test path. Set the value in the command line of the step that needs it, for example `gate_steps = {\"new-tests\": \"NEW_TESTS_COMMAND='make test' NEW_TESTS_REPORT='reports/*.xml' NEW_TESTS_PATHS='*_test.go' NEW_TESTS_CACHE=/var/cache/new-tests scripts/gate-new-tests.sh\"}`.", key)
+			return refuseAt(at, "`%s` is no argument of project(). The gate runs the steps of `gate_steps` and reads no test command or test path. Set the value in the command line of the step that needs it, for example `gate_steps = {\"new-tests\": \"NEW_TESTS_COMMAND='make test' NEW_TESTS_REPORT='reports/junit-*.xml' NEW_TESTS_JSON='reports/json-*.json' NEW_TESTS_PATHS='*_test.go' NEW_TESTS_CACHE=/var/cache/new-tests scripts/gate-new-tests.sh\"}`.", key)
 		}
 	}
 
