@@ -123,7 +123,7 @@ func TestReviewFixBeforeReview_ACleanHeadIsOk(t *testing.T) {
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
 
-	shown, err := reviewShown(t, tree,tree.base, `allow = ["src/**"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["src/**"], `)
 
 	require.NoError(t, err)
 	assert.Equal(t, "show True ", shown)

@@ -42,7 +42,7 @@ func TestLoadFolder_AGateStepTakesItsOwnTimeout(t *testing.T) {
 func TestLoadFolder_AGateListIsRefusedWithGateAndForABadStep(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]string{ //nolint:gosec // step names, not credentials
+	cases := map[string]string{
 		`, gate = "make", gate_steps = {"a": "make a"}`:              "both set",
 		`, gate_steps = {"a b": "make a"}`:                           "step name",
 		`, gate_steps = {"head-gate": "make a"}`:                     `"head-gate". The gate job of a candidate head takes that name. Rename the step.`,
