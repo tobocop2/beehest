@@ -722,11 +722,6 @@ def file_parked(parked, output = "parked", withheld = None, headings = []):
             if type(entry[field]) != "string" or entry[field].strip() == "":
                 fail("REFUSE: the finding %s has an empty %s" % (id, field))
 
-        lines = [line.strip() for line in entry["body"].split("\n")]
-        for heading in headings:
-            if heading.strip() not in lines:
-                fail("REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip()))
-
         problem = severity_problem(entry["severity"], entry["operator"] == True)
         if problem != "":
             fail("REFUSE: the finding %s: %s" % (id, problem))
@@ -738,6 +733,12 @@ def file_parked(parked, output = "parked", withheld = None, headings = []):
         return
 
     for entry in findings:
+        id = entry["id"]
+        lines = [line.strip() for line in entry["body"].split("\n")]
+        for heading in headings:
+            if heading.strip() not in lines:
+                fail("REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip()))
+
         item_create(
             name = "file-" + entry["id"],
             key = "finding-" + entry["id"],
