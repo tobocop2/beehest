@@ -196,13 +196,13 @@ func TestExampleFiling_TextWithNoPhaseNumberOrAFormTheBanDoesNotReadIsFiled(t *t
 	assert.Len(t, writer.created, len(texts))
 }
 
-// headedFindings returns two lists of findings and the setting. The first list starts with a finding that lacks the heading "## Solution", the second holds both headings in every finding.
+// headedFindings returns two lists of findings and the setting. In the first list a finding with both headings comes first and the finding retry-loop, which lacks "## Solution", comes second: code that checks and files one finding at a time files the first one. The second list holds both headings in every finding.
 func headedFindings() (lacking, whole string, round map[string]any) {
 	one := parkedOne[1 : len(parkedOne)-1]
 	second := strings.NewReplacer("retry-loop", "second", `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt hangs.\n## Solution\nStop."`).Replace(one)
 	both := strings.Replace(one, `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt spins.\n## Solution\nStop."`, 1)
 
-	return "[" + one + "," + second + "]", "[" + both + "," + second + "]", map[string]any{"issue_headings": []any{"## Problem", "## Solution"}}
+	return "[" + second + "," + one + "]", "[" + both + "," + second + "]", map[string]any{"issue_headings": []any{"## Problem", "## Solution"}}
 }
 
 func TestExampleFiling_EveryHeadingOfTheTemplateInTheBodiesFilesEveryFinding(t *testing.T) {
