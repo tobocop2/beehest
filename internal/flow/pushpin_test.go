@@ -31,8 +31,8 @@ func intentOf(call, item, head string) heldStep {
 	return heldStep{name: "merge:" + call + ".intent#" + item, out: intentRead{Intent: merge.Intent{Head: head}}}
 }
 
-// tipOf is the tip step that ends the merge call call.
-func tipOf(call string) heldStep { return heldStep{name: "merge:" + call + ".tip", out: struct{}{}} }
+// pinTipStep is the tip step that ends the merge call call.
+func pinTipStep(call string) heldStep { return heldStep{name: "merge:" + call + ".tip", out: struct{}{}} }
 
 // holdSteps starts an open item run that records the steps in order and then waits. It returns the engine and the id of the run.
 func holdSteps(t *testing.T, steps ...heldStep) (*Engine, string) {
@@ -80,9 +80,9 @@ func TestPushPin_APendingMergePinsTheBranchOfItsMembers(t *testing.T) {
 		{"a branch that differs only by case", []heldStep{intentOf("b", "Feat", pinHead)}, "feat", otherHead, "b"},
 		{"a branch that no call pins", []heldStep{intentOf("b", "Feat", pinHead)}, "Other", otherHead, ""},
 		{"a member that the call has not reached", []heldStep{intentOf("b", "1", pinHead)}, "3", otherHead, ""},
-		{"a call that has ended", []heldStep{intentOf("b", "Feat", pinHead), tipOf("b")}, "Feat", otherHead, ""},
-		{"a call that ended while another is pending", []heldStep{intentOf("b", "1", pinHead), intentOf("c", "2", pinHead), tipOf("b")}, "2", otherHead, "c"},
-		{"the branch of an ended call while another is pending", []heldStep{intentOf("b", "1", pinHead), intentOf("c", "2", pinHead), tipOf("b")}, "1", otherHead, ""},
+		{"a call that has ended", []heldStep{intentOf("b", "Feat", pinHead), pinTipStep("b")}, "Feat", otherHead, ""},
+		{"a call that ended while another is pending", []heldStep{intentOf("b", "1", pinHead), intentOf("c", "2", pinHead), pinTipStep("b")}, "2", otherHead, "c"},
+		{"the branch of an ended call while another is pending", []heldStep{intentOf("b", "1", pinHead), intentOf("c", "2", pinHead), pinTipStep("b")}, "1", otherHead, ""},
 		{"a member whose pull request was not open", []heldStep{{name: "merge:b.intent#Feat", out: intentRead{Refused: "not open"}}}, "Feat", otherHead, ""},
 		{"a poll step of a member", []heldStep{{name: "merge:b.poll#Feat", out: struct{}{}}}, "Feat", otherHead, ""},
 		{"a step that is no merge step", []heldStep{{name: "push:p", out: struct{}{}}}, "Feat", otherHead, ""},
