@@ -176,7 +176,7 @@ func (r hangingRunner) Run(ctx context.Context, args []string) model.CommandResu
 	case <-time.After(5 * time.Second):
 	}
 
-	return model.CommandResult{ExitCode: 130, Stderr: "cancelled"}
+	return model.CommandResult{ExitCode: 130, Stderr: "canceled"}
 }
 
 func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing.T) {
@@ -191,7 +191,7 @@ func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing
 	_, err = h.ReadLoad(t.Context())
 
 	require.ErrorIs(t, err, ssh.ErrNoAnswer)
-	assert.Contains(t, err.Error(), "no answer in 100ms")
+	assert.ErrorContains(t, err, "no answer in 100ms")
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
@@ -256,8 +256,15 @@ func holdLock(t *testing.T, lockFile string) {
 	require.NoError(t, cmd.Start())
 
 	t.Cleanup(func() {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // the group may be gone already
-		_ = cmd.Wait()                                      // the exit status of a killed process is no result
+		// A group that ended on its own gives ESRCH: nothing is left to stop.
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("kill the lock holder: %v", err)
+		}
+
+		var killed *exec.ExitError
+		if err := cmd.Wait(); err != nil && !errors.As(err, &killed) {
+			t.Errorf("wait for the lock holder: %v", err)
+		}
 	})
 }
 
