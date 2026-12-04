@@ -177,13 +177,19 @@ INSERT INTO round_items VALUES ('A', 2, 'run', 1, 'r', '', 0, '', 'running');`)
 
 	first := openLedger(t, dir)
 	ctx := t.Context()
-	after := text(ctx, t, first.DB(), roundRows+` || ' ' || (`+itemRows+`) || ' ' || (SELECT user_version FROM pragma_user_version)`)
+	after := fileState(ctx, t, first.DB())
 	require.Equal(t, "A/2:closed A/5:open A/2/run:"+canceled+" 3", after)
 	require.NoError(t, first.Close())
 
 	second := openLedger(t, dir)
-	assert.Equal(t, after, text(ctx, t, second.DB(), roundRows+` || ' ' || (`+itemRows+`) || ' ' || (SELECT user_version FROM pragma_user_version)`),
-		"a second open takes the version row and changes nothing")
+	assert.Equal(t, after, fileState(ctx, t, second.DB()), "a second open takes the version row and changes nothing")
+}
+
+// fileState returns the rounds, the items and the SQLite header version of the ledger as one text.
+func fileState(ctx context.Context, t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	return text(ctx, t, db, roundRows) + " " + text(ctx, t, db, itemRows) + " " + text(ctx, t, db, `SELECT user_version FROM pragma_user_version`)
 }
 
 func TestOpen_TheVersion2LedgerKeepsItsOpenRounds(t *testing.T) {
