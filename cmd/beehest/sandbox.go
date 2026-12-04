@@ -43,10 +43,18 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 		return agent.SandboxPlan{}, note
 	}
 
+	denyWrite, denyWritePatterns := writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
+
 	return agent.SandboxPlan{
-		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile),
-		Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: slices.Concat(writeDenies(dir, closed, request.DataFile, request.NoEdits, a.repos), nestedHooks(dir)), DenyWritePatterns: hookPatterns(dir), Network: request.Sandbox.Network, Identity: identity,
+		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile), Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: denyWrite, DenyWritePatterns: denyWritePatterns, Network: request.Sandbox.Network, Identity: identity,
 	}, ""
+}
+
+// writeLists returns the exact write deny paths and the write deny patterns of a plan, each less the entries that loop, which bubblewrap cannot bind.
+func writeLists(dir string, closed []string, dataFile string, noEdits bool, found gitexec.Repositories) ([]string, []string) {
+	paths := slices.Concat(withoutLoops(writeDenies(dir, closed, dataFile, noEdits, found)), nestedHooks(dir))
+
+	return paths, withoutLoopPatterns(hookPatterns(dir))
 }
 
 // skillFile is the file that every skill folder holds.
