@@ -89,7 +89,7 @@ func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
 	}
 
-	head := []string{"--user", "--scope", "--collect", "--quiet", "--unit=" + unit}
+	head := []string{userFlag, "--scope", "--collect", "--quiet", "--unit=" + unit}
 	if tree.MaxNewProcesses > 0 {
 		head = append(head, "-p", "TasksMax="+strconv.Itoa(tree.MaxNewProcesses+1))
 	}
@@ -118,7 +118,7 @@ func busEnv() []string {
 // probe starts a scope around a program that ends at once, with a cap of one task when the step has a cap. It fails with the fix when the scope cannot start.
 func (h platformHooks) probe(ctx context.Context, capped bool) error {
 	env := busEnv()
-	args := []string{"--user", "--scope", "--collect", "--quiet"}
+	args := []string{userFlag, "--scope", "--collect", "--quiet"}
 
 	if capped {
 		args = append(args, "-p", "TasksMax=1")
