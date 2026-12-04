@@ -163,6 +163,13 @@ func (r *agentRig) crashItemAfterThePhaseEnded(t *testing.T, item, file string) 
 func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file string, armBy func(arm func())) {
 	t.Helper()
 
+	r.crashAfterPhasesArmedBy(t, item, file, 1, armBy)
+}
+
+// crashAfterPhasesArmedBy is crashItemAfterThePhaseEndedArmedBy for a run whose phases that ended before the crash number phases: the earlier ones read their heads before the arming.
+func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phases int, armBy func(arm func())) {
+	t.Helper()
+
 	// The arming moves the pipe onto the HEAD file. It is not an include of the folder config: the engine refuses a config with an include and runs no git there.
 	gate, headFile := filepath.Join(t.TempDir(), "gate"), filepath.Join(r.dir, ".git", "HEAD")
 	head, err := os.ReadFile(headFile) //nolint:gosec // a file of the test
@@ -231,7 +238,7 @@ func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file s
 
 	pipe := receive(t, held)
 
-	require.Equal(t, 1, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
+	require.Equal(t, phases, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
 
 	require.NoError(t, crashed.Shutdown())
 
