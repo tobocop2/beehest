@@ -38,7 +38,7 @@ A package imports its own layer and lower layers. `depguard` in `.golangci.yml` 
 
 | File | What it covers |
 |---|---|
-| [Agent runs](design/agent-runs.md) | Agent runs, the command rules and their hook, the shell rules and the lane papers. |
+| [Agent runs](design/agent-runs.md) | Agent runs, the scope check of a step and the lane papers. |
 | [Sandbox](design/sandbox.md) | The sandbox of an agent step and of the gate. |
 | [Gate](design/gate.md) | The gate command, its steps and their three states. |
 | [Runtime checks](design/runtime-checks.md) | The ledger, the runner pool, `beehest doctor`, preflight and the review poll. |

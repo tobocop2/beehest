@@ -43,7 +43,6 @@ ANALYST_TIMEOUT = "6m"
 MITIGATE_TIMEOUT = "5m"
 POSTMORTEM_TIMEOUT = "10m"
 POLICY_APPROVER = "policy: no answer after the whole chain, safe row"
-AGENT_FORBIDDEN = ["git-write", "remote-delete", "local-delete", "opaque-command"]
 ANALYST_OUTPUTS = ["decision", "mitigation", "summary", "confidence", "procedure_note"]
 
 HALT = struct(done = True)
@@ -159,7 +158,6 @@ def ask_analyst(brief):
         prompt = "prompts/analyst.md",
         model = MODEL,
         edits = False,
-        forbid_commands = AGENT_FORBIDDEN,
         sandbox = sandbox(),
         inputs = {"incident": brief, "runbook": json.encode(sorted(RUNBOOK.keys()))},
         outputs = ANALYST_OUTPUTS,
@@ -352,7 +350,6 @@ def draft_postmortem(item, plan):
         prompt = "prompts/postmortem.md",
         model = MODEL,
         edits = False,
-        forbid_commands = AGENT_FORBIDDEN,
         sandbox = sandbox(),
         inputs = {"timeline": timeline.stdout, "incident": plan.brief, "summary": plan.summary},
         outputs = ["draft"],

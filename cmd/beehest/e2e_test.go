@@ -78,7 +78,7 @@ func e2eBeehest() {
 		version = other
 	}
 
-	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -483,15 +483,13 @@ func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Re
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)
-	protect := protectionOf(request.Protect, a.dir)
 
 	result := agent.Runner{}.Run(ctx, agent.Spec{
 		Adapter: adapter, Runner: runner, ConfigFolder: a.dir,
 		Dir: a.dir, Prompt: prompt, Env: env, Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Resume: request.Resume,
-		Guard: agents{guard: guardCommand(os.Executable)}.guardFor(claude.Name, request.Forbid, protect),
 	})
 
-	result, err := endOf(adapter, runner.ConfigDir, a.dir, tap, result, request.Forbid, protect)
+	result, err := endOf(adapter, runner.ConfigDir, a.dir, tap, result)
 	result.Resumed = resumed
 
 	return result, err
@@ -503,11 +501,8 @@ const e2eClaude = `#!/bin/sh
 # The fake claude: one line in calls.log for each call. Fields: step round login ruling.
 # A prompt that carries a seen value adds it as a line of seen.log.
 # A prompt that carries a found value adds its first line to found.log, with the step in front.
-# A fix stages everything when the next line of the file fixhits says hit.
 # A review writes the next line of the file verdicts to the output file that its prompt names, with no open finding, and the same line of the file mechanisms (empty when the file has none) as its mechanism.
 # The plan writes the output new_behavior when the file new-behavior exists, with its first line as the answer. The design step writes the first line of the file decision.
-# When the file obey-hook exists, the fake obeys --settings as Claude Code does: it runs the hook command of the settings before each Bash call.
-# A hook that exits with code 2 blocks the call: the fake adds a line to blocked.log and prints the tool_result of the refusal.
 # The implement step also makes one Bash call for each line of the file cmds, when it exists.
 # When the file edit-file exists, the implement step writes edited.txt with the Write tool. As with the documented mode acceptEdits of the real claude
 # in a run with no sandbox, the write is refused unless the start arguments hold --permission-mode acceptEdits: the fake adds a line to refused.log and prints the tool_result of the refusal.
@@ -515,14 +510,10 @@ const e2eClaude = `#!/bin/sh
 # the prompt, under the transcript folder of the login. A call with --resume <id> adds its prompt to resumed.log.
 # A resumed call whose prompt names no step (the continue prompt) reads the prompt of the session from its transcript, as the real claude continues a session that holds its brief.
 # Each resumed call then adds "<step> --resume <id>" to resumes.log, with the flag and the id as it got them.
-hook=
 mode=
 resume=
 resumed=
 while [ $# -gt 0 ]; do
-  if [ "$1" = --settings ]; then
-    case "$2" in *'"command":"'*) hook=$(printf '%s' "$2" | sed 's/.*"command":"\([^"]*\)".*/\1/') ;; esac
-  fi
   if [ "$1" = --permission-mode ]; then mode=$2; fi
   if [ "$1" = --resume ]; then resume=$2; resumed="$1 $2"; fi
   shift
@@ -538,14 +529,6 @@ write_call() {
 }
 bash_call() {
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'"$1"'","name":"Bash","input":{"command":"'"$2"'"}}]}}'
-  if [ -e obey-hook ] && [ -n "$hook" ]; then
-    out=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$2" | ( eval "$hook" ) 2>&1 >/dev/null)
-    code=$?
-    if [ "$code" = 2 ]; then
-      echo "blocked $2" >> blocked.log
-      echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":true,"content":"PreToolUse:Bash hook error: '"$(printf '%s\n' "$out" | sed -n 1p)"'"}]}}'
-    fi
-  fi
 }
 prompt=$(cat)
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1=//p"; }
@@ -615,22 +598,14 @@ if [ ! -e no-skill ]; then
     echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"Launching skill: '"$skill"'"}]}}'
   fi
 fi
-# The implementer stages everything, the command that the example forbids, unless the file no-hit exists.
 if [ "$step" = implement ]; then
   if [ -e edit-file ]; then write_call toolu_edit edited.txt; fi
-  if [ ! -e no-hit ]; then bash_call toolu_impl "git add -A"; fi
   if [ -e cmds ]; then
     i=0
     while IFS= read -r c; do
       i=$((i + 1))
       bash_call "toolu_cmd$i" "$c"
     done < cmds
-  fi
-fi
-if [ "$step" = fix ]; then
-  n=$(grep -c '^fix ' calls.log)
-  if [ "$(sed -n "${n}p" fixhits 2>/dev/null)" = hit ]; then
-    bash_call "toolu_fix$n" "git add -A"
   fi
 fi
 echo '{"type":"result","session_id":"'"${resume:-s1}"'","result":"done"}'
@@ -682,7 +657,7 @@ const e2eProject = `project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration", "owner": "owner", "lane_cap": 1, "fix_rounds": 5, "source_checkout": "/own/checkout", "label": "round"},
+        "round": {"base": "integration", "owner": "owner", "lane_cap": 1, "fix_rounds": 5, "label": "round"},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "` + e2eSkill + `",
     },

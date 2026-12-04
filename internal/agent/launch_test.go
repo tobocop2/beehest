@@ -30,7 +30,7 @@ echo "$STUB_VALUE" > "$here/value"
 echo "$CLAUDE_CONFIG_DIR" > "$here/login"
 `
 
-// launchAdapter is an adapter whose guard and sandbox return the launch in the field.
+// launchAdapter is an adapter whose plain launch and sandbox return the launch in the field.
 type launchAdapter struct {
 	agent.Adapter
 	launch func(runDir string) agent.Launch
@@ -44,9 +44,9 @@ func (a launchAdapter) Profile() agent.Profile {
 	return p
 }
 
-func (a launchAdapter) Guard(_, runDir string, _, _ []string) agent.Launch { return a.launch(runDir) }
+func (a launchAdapter) Plain(runDir string, _, _ []string) agent.Launch { return a.launch(runDir) }
 
-func (a launchAdapter) Sandbox(_ agent.SandboxPlan, _, runDir string, _, _ []string) agent.Launch {
+func (a launchAdapter) Sandbox(_ agent.SandboxPlan, runDir string, _, _ []string) agent.Launch {
 	return a.launch(runDir)
 }
 
@@ -65,7 +65,6 @@ func launchFixture(t *testing.T, adapter agent.Adapter) (*fixture, string) {
 	require.NoError(t, exectest.Write(filepath.Join(f.records, "claude"), launchScript))
 
 	f.spec.Adapter = adapter
-	f.spec.Guard = "beehest check command"
 	f.spec.Log = &bytes.Buffer{}
 
 	return f, f.records
@@ -87,70 +86,33 @@ func TestRunner_ALaunchWritesItsFilesInAPrivateFolderThatIsGoneAfterTheRun(t *te
 	assert.ErrorIs(t, err, os.ErrNotExist, "the run folder is removed when the run ends")
 }
 
-func TestRunner_ALaunchWhoseMarkerIsMissingAtTheEndOfTheRunIsFlagged(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	for marker, missing := range map[string]bool{"conf/hooks.json": false, "conf/never-written": true, "../outside": true, "": false} {
-		adapter := launchAdapter{Adapter: claude.New(nil), launch: func(runDir string) agent.Launch {
-			launch := stubLaunch(runDir)
-			launch.Loaded = marker
-
-			return launch
-		}}
-		f, _ := launchFixture(t, adapter)
-
-		got := agent.Runner{}.Run(context.Background(), f.spec)
-
-		require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-		assert.Equal(t, missing, got.GuardMissing, marker)
-	}
-}
-
-func TestRunner_ALaunchWhoseMarkerComesAfterACallPassesThatOnToTheResult(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	for _, onCall := range []bool{false, true} {
-		adapter := launchAdapter{Adapter: claude.New(nil), launch: func(runDir string) agent.Launch {
-			launch := stubLaunch(runDir)
-			launch.Loaded, launch.LoadedOnCall = "conf/never-written", onCall
-
-			return launch
-		}}
-		f, _ := launchFixture(t, adapter)
-
-		got := agent.Runner{}.Run(context.Background(), f.spec)
-
-		assert.True(t, got.GuardMissing)
-		assert.Equal(t, onCall, got.GuardNeedsCall)
-	}
-}
-
-// ranged is an adapter whose profile supports the versions from 3.0.0 up to but not including 4.0.0, and needs a POSIX shell for a guard.
+// ranged is an adapter whose profile supports the versions from 3.0.0 up to but not including 4.0.0.
 type ranged struct{ agent.Adapter }
 
 func (a ranged) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
 	profile.SupportedFrom = "3.0.0"
 	profile.SupportedBefore = "4.0.0"
-	profile.GuardPosixOnly = true
 
 	return profile
 }
 
-func TestRunner_ARunNeedsAVersionInTheSupportedRangeWithOrWithoutAGuard(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_ARunNeedsAVersionInTheSupportedRange(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	versions := map[string]agent.Outcome{
 		"2.9.9": agent.OutcomeNotStarted, "3.0.0": agent.OutcomeExited, "3.0.1": agent.OutcomeExited,
 		"3.99.99": agent.OutcomeExited, "4.0.0": agent.OutcomeNotStarted, "4.0.1": agent.OutcomeNotStarted,
 	}
 
-	for _, guard := range []string{"", "beehest check command"} {
-		for version, outcome := range versions {
-			f := newFixture(t, "claude", claude.Name, "")
-			f.spec.Adapter, f.spec.Guard = ranged{f.spec.Adapter}, guard
+	for version, outcome := range versions {
+		f := newFixture(t, "claude", claude.Name, "")
+		f.spec.Adapter = ranged{f.spec.Adapter}
 
-			got := agent.Runner{Version: seen("cli " + version)}.Run(context.Background(), f.spec)
+		got := agent.Runner{Version: seen("cli " + version)}.Run(context.Background(), f.spec)
 
-			assert.Equal(t, outcome, got.Outcome, version+" guard="+guard+": "+got.Note)
+		assert.Equal(t, outcome, got.Outcome, version+": "+got.Note)
 
-			if outcome == agent.OutcomeNotStarted {
-				assert.Contains(t, got.Note, "It supports 3.0.0 up to but not including 4.0.0", version)
-			}
+		if outcome == agent.OutcomeNotStarted {
+			assert.Contains(t, got.Note, "It supports 3.0.0 up to but not including 4.0.0", version)
 		}
 	}
 }
@@ -177,16 +139,6 @@ func TestRunner_ARunWithNoSupportedRangeAndNoSandboxNeverReadsTheVersion(t *test
 	got := agent.Runner{Version: reader}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-}
-
-func TestRunner_AGuardedRunWhoseHookNeedsPOSIXDoesNotStartOnWindows(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "")
-	f.spec.Adapter, f.spec.Guard = ranged{f.spec.Adapter}, "beehest check command"
-
-	got := agent.Runner{OS: "windows", Version: seen("cli 3.0.0")}.Run(context.Background(), f.spec)
-
-	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "does not start on Windows")
 }
 
 func TestRunner_ALaunchEnvIsAddedButNeverReplacesTheLogin(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -270,7 +222,7 @@ func TestRunner_TheRunFolderIsGoneAfterARefusalThatCameAfterItWasMade(t *testing
 func TestRunner_TheRunFolderIsGoneAfterACancelledRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	launch, folders := foldersOf(map[string]string{"conf/hooks.json": "x"})
 	f := newFixture(t, "claude", claude.Name, "holdgrand")
-	f.spec.Adapter, f.spec.Guard, f.spec.Log = launchAdapter{Adapter: claude.New(nil), launch: launch}, "beehest check command", &bytes.Buffer{}
+	f.spec.Adapter, f.spec.Log = launchAdapter{Adapter: claude.New(nil), launch: launch}, &bytes.Buffer{}
 
 	ctx, cancel := context.WithCancel(context.Background())
 

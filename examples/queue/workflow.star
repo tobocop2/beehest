@@ -40,7 +40,6 @@ def work(item):
         name = "implement",
         prompt = "prompts/task.md",
         model = "sonnet",
-        forbid_commands = ["bulk-staging"],
         # The shell edits and commits in the work folder only, so it reaches no host.
         sandbox = sandbox(),
         inputs = {"item": item, "base": env("BASE")},

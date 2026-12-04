@@ -103,8 +103,6 @@ type Spec struct {
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
-	// Guard, when set, is the shell command that the CLI runs before each shell command of the agent. An adapter with no such option ignores it.
-	Guard string
 	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets, with the OpenTelemetry export variables of Env (exportNames). No other trace or telemetry variable reaches the CLI.
 	Traceparent string
 	// NoEdits, when set, leaves out the arguments of the profile that let the CLI edit files (Profile.EditArgs) and adds the ones that turn editing off
@@ -117,7 +115,7 @@ type Spec struct {
 	// does not start; a run of a profile with Outer that has none runs under the sandbox of the CLI alone.
 	Enforcer sandbox.Enforcer
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
-	// Every launch opens them, with or without a guard or a sandbox. In a sandbox the shell may write them too.
+	// Every launch opens them, with or without a sandbox. In a sandbox the shell may write them too.
 	Write []string
 	// Skills lists the folder of each skill that the agent may load, and the name of the folder is the name of the skill. The adapter copies each one into the
 	// run folder, so a run with or without a sandbox loads these skills. A folder here holds no symbolic link: the engine refuses one.
@@ -129,7 +127,7 @@ type Spec struct {
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
 // Session, Transcript, Text, Skills and Violations describe the finished session: its id, the path of its transcript, its last message, the skills it called
-// and one line for each Bash call that broke a forbidden kind. The Runner leaves them empty. The caller that owns the Adapter fills them from the output lines.
+// and one line for each violation of the caller. The Runner leaves them empty. The caller that owns the Adapter fills them from the output lines.
 // Spend is the cost of the run, filled the same way: the cost that the CLI reported on its result line, or an estimate from the tokens, or the mark
 // that the cost is unknown.
 // Streamed is the sum of the dollars that single output lines reported (Seen.Spent), which the runner adds for a profile with StreamsCost, and 0 for any other.
@@ -152,12 +150,6 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
-	// GuardMissing is true when the launch named a marker file for its hook (Launch.Loaded) and the file was not there when the run ended: the hook did not load,
-	// so the CLI ran its shell commands with no check. The runner sets it; the caller turns it into a violation.
-	GuardMissing bool
-	// GuardNeedsCall is true when the marker of the launch exists only after a shell call (Launch.LoadedOnCall). A caller reads GuardMissing for such a run
-	// only when the output of the run holds a shell call, because a run with no call has nothing that the hook could have checked.
-	GuardNeedsCall bool
 }
 
 // AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
@@ -246,7 +238,7 @@ func prepare(spec Spec, goos string) (Profile, string) {
 		return p, problem
 	}
 
-	if problem := cmp.Or(sandboxProblem(spec, p, goos), guardProblem(spec, p, goos)); problem != "" {
+	if problem := sandboxProblem(spec, p, goos); problem != "" {
 		return p, problem
 	}
 
@@ -255,16 +247,7 @@ func prepare(spec Spec, goos string) (Profile, string) {
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
 	}
 
-	return p, preflightProblem(spec, p)
-}
-
-// preflightProblem says why the config folder or the work folder stops a step with a guard, or returns "" when the step has no guard or the profile has no Preflight.
-func preflightProblem(spec Spec, p Profile) string {
-	if spec.Guard == "" || p.Preflight == nil {
-		return ""
-	}
-
-	return p.Preflight(spec.ConfigFolder, spec.Dir)
+	return p, ""
 }
 
 // optionProblem says why the profile cannot set an option that the spec asks for, or returns "" when it can set each one.
@@ -384,7 +367,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle), runDir, launch).AddNote(note)
+	return runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle).AddNote(note)
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
@@ -468,26 +451,6 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 	return spec.BeforeStart(ctx)
 }
 
-// withGuardProof sets GuardMissing on the result when the launch named a marker file and the file is not in the run folder.
-// It also passes on whether the marker exists only after a shell call.
-func withGuardProof(result Result, runDir string, launch Launch) Result {
-	result.GuardMissing = launch.Loaded != "" && !loaded(runDir, launch.Loaded)
-	result.GuardNeedsCall = launch.LoadedOnCall
-
-	return result
-}
-
-// loaded is true when the hook of the launch created its marker file in the run folder. The caller has checked that the path is local.
-func loaded(runDir, name string) bool {
-	if !filepath.IsLocal(name) {
-		return false
-	}
-
-	_, err := os.Stat(filepath.Join(runDir, name))
-
-	return err == nil
-}
-
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
 func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
@@ -551,17 +514,17 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 	return args
 }
 
-// launchOf returns what the adapter adds to the start: the sandbox of the spec, or the command guard when the spec has no sandbox.
+// launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
 	if spec.Sandbox == nil {
-		return spec.Adapter.Guard(spec.Guard, runDir, spec.Write, spec.Skills)
+		return spec.Adapter.Plain(runDir, spec.Write, spec.Skills)
 	}
 
 	plan := *spec.Sandbox
 	plan.Edits = !spec.NoEdits
 
-	return spec.Adapter.Sandbox(plan, spec.Guard, runDir, spec.Write, spec.Skills)
+	return spec.Adapter.Sandbox(plan, runDir, spec.Write, spec.Skills)
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.

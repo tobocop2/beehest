@@ -16,6 +16,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
@@ -951,30 +952,9 @@ func TestAgentStep_AReplayDoesNotReadThePromptFileOrRunTheAgentAgain(t *testing.
 	assert.Equal(t, []string{"after yes sess-1"}, rig.h.commands.ran())
 }
 
-var forbidFlow = bodyFlow(`a = agent(model = "m", prompt = "prompts/a.md", forbid_commands = ["bulk-staging", "local-delete"], name = "a")
+var violationsFlow = bodyFlow(`a = agent(model = "m", prompt = "prompts/a.md", name = "a")
 command(run = ["show", a.violations])
 `)
-
-func TestAgentStep_TheKindsOfForbidCommandsGoToTheAgentRequest(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgentRig(t)
-	rig.reply("", exited)
-
-	_, err := rig.run(t, forbidFlow, "x")
-
-	require.NoError(t, err)
-	require.Len(t, rig.h.agents.seen(), 1)
-	assert.Equal(t, []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete}, rig.h.agents.seen()[0].Forbid)
-
-	rig = newAgentRig(t)
-	rig.reply("", exited)
-
-	_, err = rig.run(t, agentFlow(""), "x")
-
-	require.NoError(t, err)
-	assert.Empty(t, rig.h.agents.seen()[0].Forbid)
-}
 
 func TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits(t *testing.T) {
 	t.Parallel()
@@ -1023,7 +1003,7 @@ func TestAgentStep_AViolationIsAnOutputAndTheStepStillSucceeds(t *testing.T) {
 	hit.Violations = []string{"bulk-staging: git add -A"}
 	rig.reply("", hit)
 
-	_, err := rig.run(t, forbidFlow, "x")
+	_, err := rig.run(t, violationsFlow, "x")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"show bulk-staging: git add -A"}, rig.h.commands.ran())
@@ -1088,7 +1068,7 @@ func TestAgentStep_AReplayAfterTheAgentEndedKeepsTheViolationItRecorded(t *testi
 	hit.Violations = []string{"bulk-staging: git add -A"}
 	rig.reply("", hit)
 
-	file := writeFlow(t, forbidFlow)
+	file := writeFlow(t, violationsFlow)
 	require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(file), "prompts"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", "a.md"), []byte("Do the work\n"), 0o600))
 
@@ -1107,7 +1087,7 @@ func TestAgentStep_ACleanRunHasEmptyViolations(t *testing.T) {
 	rig := newAgentRig(t)
 	rig.reply("", exited)
 
-	_, err := rig.run(t, forbidFlow, "x")
+	_, err := rig.run(t, violationsFlow, "x")
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"show "}, rig.h.commands.ran())
@@ -1130,78 +1110,13 @@ func TestAgentStep_TheUntilOfALoopReadsTheViolationsOfAnAgent(t *testing.T) {
 	}
 
 	_, err := rig.run(t, bodyFlow(`for _ in range(3):
-    a = agent(model = "m", prompt = "prompts/a.md", forbid_commands = ["bulk-staging", "local-delete"], name = "a")
+    a = agent(model = "m", prompt = "prompts/a.md", name = "a")
     if a.violations == "":
         break
 `), "x")
 
 	require.NoError(t, err)
 	assert.Len(t, rig.h.agents.seen(), 2, "the loop ends in the round that has no violation")
-}
-
-func TestAgentStep_ProtectPathsGoToTheAgentRequestBesideTheProtectedPathKind(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgentRig(t)
-	rig.reply("", exited)
-
-	_, err := rig.run(t, agentFlow(`forbid_commands = ["protected-path"], protect_paths = ["/own/checkout", "rel/dir"], `), "x")
-
-	require.NoError(t, err)
-	require.Len(t, rig.h.agents.seen(), 1)
-	assert.Equal(t, []model.FindingKind{model.FindingProtected}, rig.h.agents.seen()[0].Forbid)
-	assert.Equal(t, []string{"/own/checkout", "rel/dir"}, rig.h.agents.seen()[0].Protect)
-}
-
-func TestAgentStep_AKindThatNeedsPathsWithNoPathsIsRefusedWhenTheStepRuns(t *testing.T) {
-	t.Parallel()
-
-	for _, extra := range []string{
-		// The check refuses a literal list before the run, so each case builds a list that the check does not read.
-		`forbid_commands = [] + ["protected-path"], `,
-		`forbid_commands = [] + ["protected-path"], protect_paths = [] + [], `,
-		`forbid_commands = [] + ["protected-path"], protect_paths = [] + [""], `,
-		`forbid_commands = [] + ["bulk-staging"], protect_paths = [] + ["/own/checkout"], `,
-		`protect_paths = [] + ["/own/checkout"], `,
-		`forbid_commands = [] + ["protected-path"], protect_paths = [] + [3], `,
-		`forbid_commands = [] + ["protected-path"], protect_paths = 3 + 0, `,
-	} {
-		t.Run(extra, func(t *testing.T) {
-			t.Parallel()
-
-			rig := newAgentRig(t)
-
-			_, err := rig.run(t, agentFlow(extra), "x")
-
-			require.ErrorContains(t, err, "protect_paths")
-			assert.Empty(t, rig.h.agents.seen())
-		})
-	}
-}
-
-func TestAgentStep_AForbidCommandsKindThatTheFileDoesNotKnowIsRefusedWhenTheStepRuns(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgentRig(t)
-
-	_, err := rig.run(t, agentFlow("forbid_commands = [] + [\"not-a-kind\"], "), "x")
-
-	require.ErrorContains(t, err, `forbid_commands has the unknown kind "not-a-kind". Use one of: `+strings.Join(model.FindingKindNames(), ", "))
-	assert.Empty(t, rig.h.agents.seen())
-
-	rig = newAgentRig(t)
-
-	_, err = rig.run(t, agentFlow("forbid_commands = [] + [3], "), "x")
-
-	require.ErrorContains(t, err, "forbid_commands has the unknown kind 3. Use one of: "+strings.Join(model.FindingKindNames(), ", "))
-	assert.Empty(t, rig.h.agents.seen())
-
-	rig = newAgentRig(t)
-
-	_, err = rig.run(t, agentFlow("forbid_commands = 3 + 0,"), "x")
-
-	require.ErrorContains(t, err, "list of strings")
-	assert.Empty(t, rig.h.agents.seen())
 }
 
 func TestAgentStep_TheStartMarkIsTheHeadOfTheFolderAndAMarkThatGitCannotWriteIsAnError(t *testing.T) {
@@ -1263,4 +1178,24 @@ func TestAgentStep_AFailingReadOfTheCommitMessageFailsTheReadStepAndNoNoteIsReco
 	_, err := readAgent(t.Context(), a, PhaseOutput{})
 
 	require.ErrorContains(t, err, "check the commit message for a trailer")
+}
+
+func TestAgentStep_AKeywordThatTheBlocklistRemovedIsRefusedWhenTheStepRuns(t *testing.T) {
+	t.Parallel()
+
+	for _, removed := range []string{"forbid_commands", "protect_paths"} {
+		t.Run(removed, func(t *testing.T) {
+			t.Parallel()
+
+			kwargs := []starlark.Tuple{
+				{starlark.String("prompt"), starlark.String("p")},
+				{starlark.String("model"), starlark.String("m")},
+				{starlark.String(removed), starlark.NewList([]starlark.Value{starlark.String("x")})},
+			}
+
+			_, _, err := agentCall(starlark.NewBuiltin("agent", nil), nil, kwargs)
+
+			require.ErrorContains(t, err, `unexpected keyword argument "`+removed+`"`)
+		})
+	}
 }

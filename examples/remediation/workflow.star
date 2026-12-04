@@ -55,15 +55,6 @@ MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
 MUTATION_DIGITS = "0123456789"
 MUTATION_MAX_DIGITS = 9
 
-# A hook refuses a command of these kinds before the call. A command that still ran is read from the output stream and recorded in the violations of the agent. The step does not fail.
-# The review loop reads the violations of the latest run of the implementer: a hit sends the run back to a fix round.
-FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "env-override", "config-read", "protected-path", "zsh-expansion", "laptop-copy"]
-
-# The agent works in the worktree of the item and must not write in the checkout of the owner. The required setting vars.round.source_checkout names that checkout.
-# The kind protected-path refuses a write there, and a git command there that is not a read. A command that reads the checkout passes.
-def protected(round_settings):
-    return [round_settings["source_checkout"]]
-
 def lane_scope(round_settings):
     """Returns the allow_paths setting of the lane, as a dict to pass with `**`.
     The setting vars.round.lane_kind names the kind of lane: impl (the default), papers or design. The settings function refuses any other kind, and a papers or design round with no allow_paths.
@@ -84,7 +75,6 @@ ROUND_KEYS = {
     "items": ("list", "the item ids of the round, in place of the label"),
     "next_base": ("string", "the branch of the next round, or an empty text for a round that does not cut"),
     "owner_email": ("string", "the email of the owner"),
-    "source_checkout": ("string", "the absolute path of the checkout of the owner, which the agents cannot write in"),
     "integration_pr": ("int", "the number of the integration pull request, or 0 to let the round find it"),
     "merge": ("bool", "true to land approved items, false to land none"),
     "hand_off": ("bool", "true when the owner merges the approved pull requests: the round marks them ready and waits, and lands none itself"),
@@ -106,7 +96,7 @@ ROUND_KEYS = {
 }
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
-ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds", "source_checkout"]
+ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
 ROUND_DEFAULTS = {
     "label": "",
     "items": [],
@@ -291,12 +281,9 @@ def settings(project):
 
     got = {key: _round_value(block, key) for key in ROUND_KEYS}
 
-    for key in ["base", "owner", "source_checkout"]:
+    for key in ["base", "owner"]:
         if got[key].strip() == "":
             _round_refuse(key, "is blank. Write %s." % ROUND_KEYS[key][1])
-
-    if not got["source_checkout"].startswith("/"):
-        _round_refuse("source_checkout", "is %r, which is not an absolute path. Write %s." % (got["source_checkout"], ROUND_KEYS["source_checkout"][1]))
 
     if not _valid_base(got["base"]):
         _round_refuse("base", "is %r. Write a branch name such as integration/r2: letters, digits, `.`, `_` and `-`, with `/` between parts." % got["base"])
@@ -1080,8 +1067,6 @@ def sync_land(item, project, round_settings, line, n, carried):
         pin = head,
         outputs = ["verdict"],
         output_tries = 2,
-        forbid_commands = FORBID + ["git-write"],
-        protect_paths = protected(round_settings),
         # The folder is at the head of the sync, so the review reads local commits and reaches no host.
         sandbox = sandbox(),
         inputs = {"pr": line["pr"], "branch": line["branch"], "head": head, "base": round_settings["base"], "facts": project},
@@ -1118,8 +1103,6 @@ def sync_trunk(item, project, round_settings, n, carried):
             prompt = "prompts/sync.md",
             model = _model(round_settings, "sync_resolve"),
             runner = _runner(round_settings, "sync_resolve"),
-            forbid_commands = FORBID,
-            protect_paths = protected(round_settings),
             sandbox = sandbox(),
             inputs = {"branch": line["branch"], "source": line["source"], "base": round_settings["base"], "facts": project},
         )
@@ -1560,8 +1543,6 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
-        forbid_commands = FORBID,
-        protect_paths = protected(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"]},
         data = dict(lane_data, pulls = history.pulls),
@@ -1589,8 +1570,6 @@ def _lane(item, project, round_settings):
         skill = project.vars["review_skill"],
         label = "implement-sweep",
         outputs = ["report"],
-        forbid_commands = FORBID,
-        protect_paths = protected(round_settings),
         sandbox = lane_box,
         **scope
     )
@@ -1638,7 +1617,7 @@ def _lane(item, project, round_settings):
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in [implement.violations, sweep_step.violations] if text]))
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", protect = protected(round_settings), design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)

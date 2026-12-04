@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -207,4 +208,35 @@ func TestRun_AWriterThatFailsIsAnErrorOfTheWait(t *testing.T) {
 
 	require.ErrorIs(t, err, refused)
 	assert.ErrorContains(t, err, "wait for bwrap")
+}
+
+// TestRun_AShellWriteOutsideThePlanFailsAtTheWrite runs a real sh under the real bubblewrap. On Linux it never skips: a host with no working bubblewrap fails the test.
+func TestRun_AShellWriteOutsideThePlanFailsAtTheWrite(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on Linux only")
+	}
+
+	enforcer := bubblewrap.New("/usr/bin")
+	require.NoError(t, enforcer.Check())
+
+	outside, err := os.MkdirTemp("/var/tmp", "outside-the-plan-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+
+	inside := t.TempDir()
+	plan := sandbox.Plan{Write: []string{inside}}
+
+	var out bytes.Buffer
+
+	script := "echo ok > " + filepath.Join(inside, "in") + " && echo no > " + filepath.Join(outside, "out")
+
+	code, err := enforcer.Run(t.Context(), plan, 0, sandbox.Command{Argv: []string{"/bin/sh", "-c", script}, Env: shell(), Stdout: &out, Stderr: &out})
+
+	require.NoError(t, err)
+	assert.NotZero(t, code)
+	assert.Contains(t, out.String(), "Read-only file system")
+	assert.FileExists(t, filepath.Join(inside, "in"))
+	assert.NoFileExists(t, filepath.Join(outside, "out"))
 }

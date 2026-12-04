@@ -71,7 +71,7 @@ func TestCalls_TheSkillOfThePluginOfTheEngineIsRecordedByItsPlainName(t *testing
 func TestSandbox_ARunWithSkillsPassesAPluginFolderThatHoldsOnlyThoseSkills(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Sandbox(plan(), "", "/run", nil, []string{"/home/o/login/skills/review", "/home/o/login/skills/oracle"})
+	launch := claude.New(nil).Sandbox(plan(), "/run", nil, []string{"/home/o/login/skills/review", "/home/o/login/skills/oracle"})
 	flags, settings := settingsOf(t, launch.Args)
 
 	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags,
@@ -104,7 +104,7 @@ func TestSandbox_ARunWithSkillsPassesAPluginFolderThatHoldsOnlyThoseSkills(t *te
 func TestSandbox_ARunWithNoSkillsPassesNoPluginFolder(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Sandbox(plan(), "", "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(plan(), "/run", nil, nil)
 
 	assert.NotContains(t, launch.Args, "--plugin-dir")
 	assert.Empty(t, launch.Copies)

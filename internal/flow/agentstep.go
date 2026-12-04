@@ -49,8 +49,6 @@ type agentArgs struct {
 	// maxContext is the max_context_percent of the step: the share of the context window, in percent, at which the step stops with the stop reason context. 0 means no limit.
 	maxContext int
 	pin        string
-	forbid     []model.FindingKind
-	protect    []string
 	scope      scope
 	start      startMark
 	// plain is true when the project has no repository: the item folder is a plain folder, and no step reads git there.
@@ -87,7 +85,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
-		"resume": &a.resume, "skill": &a.skill, "forbid_commands": &raw.kinds, "allow_paths": &raw.allow, "protect_paths": &raw.protect, "output_tries": &a.tries,
+		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
 		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data,
 	})
@@ -104,10 +102,10 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 // agentRaw are the arguments of an agent call that need a check before they are used. name is the name keyword, the suffix of the step name.
 type agentRaw struct {
-	name, timeout, idle             string
-	inputs, outputs, kinds          starlark.Value
-	allow, protect, sandbox, budget starlark.Value
-	data                            starlark.Value
+	name, timeout, idle    string
+	inputs, outputs        starlark.Value
+	allow, sandbox, budget starlark.Value
+	data                   starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -167,48 +165,9 @@ func (a *agentArgs) lists(raw agentRaw) (err error) {
 		return err
 	}
 
-	if a.forbid, a.protect, err = forbidden(raw.kinds, raw.protect); err != nil {
-		return err
-	}
-
 	a.scope, err = readScope(raw.allow)
 
 	return err
-}
-
-// findingKinds reads the forbid_commands argument: a list of the names of finding kinds.
-func findingKinds(v starlark.Value) ([]model.FindingKind, error) {
-	return workflow.ListOfEach(v, func(item starlark.Value) (model.FindingKind, error) {
-		name, ok := starlark.AsString(item)
-		if !ok || !slices.Contains(workflow.ForbidKinds(), name) {
-			return "", fmt.Errorf("forbid_commands has the unknown kind %s. Use one of: %s", item, strings.Join(workflow.ForbidKinds(), ", "))
-		}
-
-		return model.FindingKind(name), nil
-	}, errors.New("forbid_commands must be a list of strings"))
-}
-
-// forbidden reads the forbid_commands argument and the protect_paths argument that goes with it.
-func forbidden(kinds, protect starlark.Value) ([]model.FindingKind, []string, error) {
-	forbid, err := findingKinds(kinds)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	paths, err := protectPaths(protect, forbid)
-
-	return forbid, paths, err
-}
-
-// protectPaths reads the protect_paths argument: the directories the kind protected-path guards. A relative path starts at the folder of the step.
-// The list and the kind go together: a kind that needs paths with none would pass every command, and paths with no kind would guard nothing.
-func protectPaths(v starlark.Value, forbid []model.FindingKind) ([]string, error) {
-	paths, err := workflow.Words("protect_paths", v)
-	if err != nil {
-		return nil, err
-	}
-
-	return paths, workflow.Protection(forbid, paths)
 }
 
 // outputFile is the path where the agent of a step writes its declared outputs: the one file of a folder of its own in the outputs folder of the state
@@ -439,7 +398,7 @@ func (a agentArgs) refusePlain(project string) error {
 func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInput {
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
-		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, Forbid: a.forbid, Protect: a.protect, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
+		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
 		NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
