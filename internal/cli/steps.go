@@ -188,7 +188,7 @@ func spanOf(seconds *float64) string {
 
 	span := time.Duration(*seconds * float64(time.Second))
 	if span >= time.Second {
-		return span.Round(time.Second).String()
+		return span.String()
 	}
 
 	return span.Round(time.Millisecond).String()
