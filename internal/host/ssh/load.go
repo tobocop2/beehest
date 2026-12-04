@@ -261,9 +261,7 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 		return err
 	}
 
-	if pid, err := strconv.Atoi(fields[2]); err == nil && pid > 0 {
-		holder.PID = pid
-	}
+	holder.PID = holderPID(fields[2])
 
 	if len(fields) == heldFieldsWithUnit {
 		holder.Unit = unitOfCgroup(fields[heldUnitField])
@@ -272,6 +270,16 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 	load.Held = append(load.Held, holder)
 
 	return nil
+}
+
+// holderPID returns the pid that the text names, or 0 when the text is not a pid above 0.
+func holderPID(text string) int {
+	pid, err := strconv.Atoi(text)
+	if err != nil || pid < 1 {
+		return 0
+	}
+
+	return pid
 }
 
 // unitOfCgroup returns the job unit that the last part of a cgroup path names, or empty for a holder that no job unit runs.
