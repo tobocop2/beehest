@@ -1,9 +1,22 @@
 #!/bin/sh
 # Fake chown: log the call. The test user cannot give a folder to another user, so it changes no owner.
-# The one form of the script, chown -h -- beehest-jobs <folder>, writes the line "1001 <folder>" to owners: the fake stat then reports the job user.
+# The one form of the script, chown -h -- beehest-jobs <folder>, replaces the line of the folder in owners with "1001 <folder>": the fake stat then reports the job user.
 # It refuses a path outside the folder of the test.
+# FAKE_CHOWN_FAIL makes that form fail with a message that holds no path, after it changes the folder like a user that races the script:
+# fail changes nothing, fill writes a file into the folder, link swaps the folder for a link to FAKE_CHOWN_VICTIM, owner gives the folder to the user 4242,
+# gone removes the folder.
 printf 'chown %s\n' "$*" >>"$FAKE_LOG"
 if [ "$1 $2 $3" = '-h -- beehest-jobs' ] && [ $# -eq 4 ]; then
 	"$FAKE_BIN/fake-path-guard" chown "$4" || exit 1
-	printf '1001 %s\n' "$4" >>"$FAKE_STATE/owners"
+	case ${FAKE_CHOWN_FAIL:-} in
+	fill) : >"$4/planted" ;;
+	link) /bin/rmdir "$4" && ln -s "$FAKE_CHOWN_VICTIM" "$4" ;;
+	owner) "$FAKE_BIN/fake-owners" set 4242 "$4" ;;
+	gone) /bin/rmdir "$4" ;;
+	esac
+	if [ -n "${FAKE_CHOWN_FAIL:-}" ]; then
+		echo 'chown: operation not permitted (fake)' >&2
+		exit 1
+	fi
+	"$FAKE_BIN/fake-owners" set 1001 "$4"
 fi
