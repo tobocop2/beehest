@@ -9,6 +9,9 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
+// binary is the program that the profile runs.
+const binary = "opencode"
+
 // pinnedVersion is the OpenCode version that the recorded output in testdata comes from, and the oldest version that the adapter supports.
 const pinnedVersion = "1.19.5"
 
@@ -40,12 +43,13 @@ func New() Adapter { return Adapter{} }
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
-		Binary:      "opencode",
+		Binary:      binary,
 		Args:        []string{"run", "--format", "json"},
 		NoEditEnv:   map[string]string{"OPENCODE_PERMISSION": `{"edit":"deny"}`},
 		ConfigVars:  []string{"XDG_DATA_HOME"},
 		ModelFlag:   "--model",
 		Resume:      func(id string) []string { return []string{"--session", id} },
+		Holds:       HoldsBy(binary),
 		StreamsCost: true,
 		Sandbox:     true,
 		Confine:     true,
@@ -61,7 +65,7 @@ func (Adapter) Profile() agent.Profile {
 }
 
 // TranscriptPath returns <configDir>/opencode/session/<session>, a path that no file holds. OpenCode keeps every session in one database, so it has no file for
-// one session. The check before a resume finds no file, so a start after a lost run begins again with the note of the lost run and does not resume.
+// one session. The check before a resume is Holds, which asks OpenCode.
 func (Adapter) TranscriptPath(configDir, _, session string) string {
 	return filepath.Join(configDir, "opencode", "session", session)
 }

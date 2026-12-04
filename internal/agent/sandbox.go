@@ -151,20 +151,25 @@ func guardVersionProblem(spec Spec, p Profile, out string) string {
 
 // versionArgs returns the arguments of the entries of Profile.VersionArgs that the version in out reaches. It returns none when out holds no version.
 func versionArgs(p Profile, out string) []string {
-	found := versionNumber.FindStringSubmatch(out)
-	if found == nil {
-		return nil
-	}
-
 	var args []string
 
 	for _, entry := range p.VersionArgs {
-		if semver.Compare(semverOf(found), "v"+entry.From) >= 0 {
+		if reaches, _ := VersionReaches(out, entry.From); reaches {
 			args = append(args, entry.Args...)
 		}
 	}
 
 	return args
+}
+
+// VersionReaches says whether the version that out holds is at or above from, and whether out holds a version at all.
+func VersionReaches(out, from string) (reaches, readable bool) {
+	found := versionNumber.FindStringSubmatch(out)
+	if found == nil {
+		return false, false
+	}
+
+	return semver.Compare(semverOf(found), "v"+from) >= 0, true
 }
 
 // unreadable says why a run does not start when the version of the CLI cannot be read.
