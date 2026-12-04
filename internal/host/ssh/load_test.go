@@ -101,7 +101,6 @@ func TestReadLoad_RefusesAnAnswerItCannotReadWhole(t *testing.T) {
 		"held_with_five_words": loadHead + "beehest-held default 1 4242 beehest-a.service extra\n" + tail,
 		"held_bad_class":       loadHead + "beehest-held -x 1 4242\n" + tail,
 		"held_lock_zero":       loadHead + "beehest-held default 0 4242\n" + tail,
-		"held_pid_not_number":  loadHead + "beehest-held default 1 abc\n" + tail,
 	}
 
 	for name, text := range cases {
@@ -112,6 +111,24 @@ func TestReadLoad_RefusesAnAnswerItCannotReadWhole(t *testing.T) {
 
 			require.ErrorIs(t, err, ssh.ErrLoadText)
 			assert.Equal(t, model.HostLoad{}, got, "a reading that failed carries no figure")
+		})
+	}
+}
+
+func TestReadLoad_ASlotWhoseHolderPidTheKernelDoesNotNameIsHeldWithPidZero(t *testing.T) {
+	t.Parallel()
+
+	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := readAnswer(t, loadHead+"beehest-held default 1 "+pid+"\nbeehest-held default 2 4243\nbeehest-df\n"+hosttest.DF)
+
+			require.NoError(t, err)
+			assert.Equal(t, []model.SlotHolder{
+				{Class: "default", Lock: 1},
+				{Class: "default", Lock: 2, PID: 4243},
+			}, got.Held, "the slot with no named holder is held and the next slot reads as usual")
 		})
 	}
 }
@@ -194,6 +211,40 @@ func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing
 	require.ErrorIs(t, err, ssh.ErrNoAnswer)
 	require.ErrorContains(t, err, "no answer in 100ms")
 	assert.Less(t, time.Since(start), 3*time.Second)
+}
+
+func TestReadLoad_ACallerDeadlineShorterThanTheTimeoutIsTheWaitTheErrorNames(t *testing.T) {
+	t.Parallel()
+
+	runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
+
+	h, err := ssh.New("gates", config(), runner)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	_, err = h.ReadLoad(ctx)
+
+	require.ErrorIs(t, err, ssh.ErrNoAnswer)
+	require.ErrorContains(t, err, "no answer in 2s")
+}
+
+func TestReadLoad_ACallerDeadlineLongerThanTheTimeoutLeavesTheTimeoutAsTheWait(t *testing.T) {
+	t.Parallel()
+
+	runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
+
+	h, err := ssh.New("gates", config(), runner, ssh.WithReadTimeout(100*time.Millisecond))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+
+	_, err = h.ReadLoad(ctx)
+
+	require.ErrorIs(t, err, ssh.ErrNoAnswer)
+	require.ErrorContains(t, err, "no answer in 100ms")
 }
 
 func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
@@ -383,6 +434,38 @@ func TestReadLoad_ALockOnAnotherDeviceWithTheSameInodeIsNotTheSlot(t *testing.T)
 	require.Len(t, got.Held, 1, "only the lock with the device of the slot file is held")
 	assert.Equal(t, 2, got.Held[0].Lock)
 	assert.Equal(t, 4243, got.Held[0].PID)
+}
+
+func TestReadLoad_ALockListedWithPidZeroKeepsItsSlotHeldAndTheOtherSlotsRead(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc and uses GNU stat")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "1.lock"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
+
+	first, second := statOf(t, filepath.Join(class, "1.lock")), statOf(t, filepath.Join(class, "2.lock"))
+	// The kernel lists pid 0 for a holder in another pid namespace.
+	locks := fmt.Sprintf("1: FLOCK  ADVISORY  WRITE 0 %s 0 EOF\n2: FLOCK  ADVISORY  WRITE 4243 %s 0 EOF\n", lockKey(first), lockKey(second))
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks), 0o600))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile})
+	require.NoError(t, err)
+
+	got, err := h.ReadLoad(t.Context())
+
+	require.NoError(t, err)
+	require.Len(t, got.Held, 2)
+	assert.Equal(t, 1, got.Held[0].Lock)
+	assert.Zero(t, got.Held[0].PID, "no holder is named, and the slot is still held")
+	assert.Equal(t, 2, got.Held[1].Lock)
+	assert.Equal(t, 4243, got.Held[1].PID)
 }
 
 func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
