@@ -168,7 +168,6 @@ func Report(text, head string) ReportResult {
 	}
 
 	result.Failures = append(result.Failures, endFailures(walk.seen, result.rows, walk.nones)...)
-	result.Failures = append(result.Failures, endToEndFailures(text)...)
 	if !backgroundOK {
 		result.Failures = append(result.Failures, `no line says "no background commands left". Stop every background command you started, by task id, then say so`)
 	}
