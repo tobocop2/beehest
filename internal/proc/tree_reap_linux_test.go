@@ -228,5 +228,5 @@ func TestExecRunner_ACappedStepWithReapOffLeavesAChildInANewSessionAlive(t *test
 
 	require.NoError(t, done.SetupErr)
 	require.Equal(t, "up\n", done.Stdout)
-	assert.NotEmpty(t, markedPids(t.Context(), mark), "with Reap off the step keeps today's behaviour: the child lives")
+	assert.NotEmpty(t, markedPids(t.Context(), mark), "with Reap off the step keeps today's behavior: the child lives")
 }
