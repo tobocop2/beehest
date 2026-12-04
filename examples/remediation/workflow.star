@@ -33,8 +33,9 @@ IDLE_HOURS = "1"
 GRACE_HOURS = "1"
 
 # The attribution patterns, each case-insensitive. No line of a pull request body, a commit message, an issue, a comment or a pull request title may match them.
+# The last pattern is the ban on "Phase N" in text: a text names a change by its problem, fix and result, not by a phase of a plan.
 # The merge adds the pattern of the tracker id of each item (id_patterns); the posting steps use only this list, because their text names the item.
-ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude"]
+ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"]
 
 # The closing keywords of GitHub, as one pattern for a line of text: a keyword, an optional colon and an issue as #N, owner/repo#N or an issue URL. A pull request into a branch other than the trunk may not close an issue.
 CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\\s+(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https?://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/issues/[0-9]+)"]
@@ -93,6 +94,7 @@ ROUND_KEYS = {
     "ledger_dir": ("string", "the folder of the lane ledger, or an empty text for none. A folder turns on the admission check before the implement agent"),
     "base_reds": ("list", "the known base reds"),
     "base_reds_file": ("string", "the file of the known base reds"),
+    "issue_headings": ("list", "the headings that the body of each filed issue holds, for example [\"## Problem\", \"## Solution\"], or an empty list for no check"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
@@ -119,6 +121,7 @@ ROUND_DEFAULTS = {
     "ledger_dir": "",
     "base_reds": [],
     "base_reds_file": "",
+    "issue_headings": [],
     "lane_kind": "impl",
     "allow_paths": [],
     "requeue_minutes": 10,
@@ -186,7 +189,7 @@ def _round_value(block, key):
     return value
 
 def _round_lists(got):
-    for key in ["base_reds", "allow_paths"]:
+    for key in ["base_reds", "allow_paths", "issue_headings"]:
         for entry in got[key]:
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
@@ -688,12 +691,13 @@ def uncaused_text(implement, fixes):
 
     return json.encode(joined)
 
-def file_parked(parked, output = "parked", withheld = None):
+def file_parked(parked, output = "parked", withheld = None, headings = []):
     """Files one issue for each finding that the review loop leaves open. `parked` is the output of the settle step, or the joined outputs `uncaused` of the lanes: a JSON list. `output` names it in a refusal, and a text that is not JSON is refused with that name and the start of the text.
     Each finding has an id (words in lower case joined by hyphens, the same for the same finding), a title, a body in the template of the repository,
     `found` (how the finding was found, with the commit and the exact command), a severity of P0 to P3, and `operator` (true when an operator hits it in normal use).
     The issue has no assignee, so the queue can give it out. The key is the id of the finding: a resume that files again returns the issue that exists.
     Every finding is checked before the first issue is filed, so a bad entry files nothing.
+    `headings` is the setting vars.round.issue_headings: each heading must be a line of the body of each finding. An empty list turns the check off.
     `withheld` is a function for a foreign item: after the check it gets the count of the findings, files no issue, and writes the one comment of the item. A list with no finding calls nothing."""
     findings = decode_output(parked, "the output " + output, "[]")
     if type(findings) != "list":
@@ -717,6 +721,11 @@ def file_parked(parked, output = "parked", withheld = None):
         for field in ["title", "body", "found"]:
             if type(entry[field]) != "string" or entry[field].strip() == "":
                 fail("REFUSE: the finding %s has an empty %s" % (id, field))
+
+        lines = [line.strip() for line in entry["body"].split("\n")]
+        for heading in headings:
+            if heading.strip() not in lines:
+                fail("REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip()))
 
         problem = severity_problem(entry["severity"], entry["operator"] == True)
         if problem != "":
@@ -1654,7 +1663,7 @@ def _lane(item, project, round_settings):
 
         return comment
 
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"))
+    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"), round_settings["issue_headings"])
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
@@ -1719,7 +1728,7 @@ def _lane(item, project, round_settings):
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"))
+        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 

@@ -144,3 +144,46 @@ func TestReport_SummaryCutsAHeadByCharacters(t *testing.T) {
 
 	assert.Contains(t, gate.Report(goodReport, reportHead).Summary("héad"), "OK at héad (")
 }
+
+func TestReport_TheTermEndToEndWithNoRealServerLineIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"spaces":                    goodReport + "The fix is proven end to end.\n",
+		"hyphens":                   goodReport + "The fix is proven End-To-End.\n",
+		"two spaces":                goodReport + "The fix is proven end  to  end.\n",
+		"a line wrap":               goodReport + "The fix is proven end to\nend.\n",
+		"a real server only":        goodReport + "End to end: a real server answered.\n",
+		"a real model only":         goodReport + "End to end: a real model answered.\n",
+		"a negated real server":     goodReport + "End to end: no real server was used.\nThe real model read the diff.\n",
+		"a fake server, not a real": goodReport + "End to end: the fake server, not a real server.\nThe real model read the diff.\n",
+		"a negated real model":      goodReport + "End to end: a real server answered.\nWe did not use a real model.\n",
+		"a contraction":             goodReport + "End to end: a real server answered.\nThe run didn't reach a real model.\n",
+	} {
+		failures := gate.Report(text, reportHead).Failures
+
+		assert.Len(t, failures, 1, name)
+		assert.Contains(t, failures[0], `"end to end"`, name)
+	}
+
+	control := goodReport + "End to end: a real server answered.\nThe real model read the diff.\n"
+
+	assert.Empty(t, gate.Report(control, reportHead).Failures, "both lines let the term stand")
+	assert.Empty(t, gate.Report(goodReport+"End to end with a real server and a real model.\n", reportHead).Failures, "one line may hold both")
+	assert.Empty(t, gate.Report(goodReport+"Proven end  to\nend.\nA real server answered, not a fake one.\nThe real model read the diff.\n", reportHead).Failures, "a wrapped term with the two lines stands, and a negation after the words does not refuse the line")
+}
+
+// The short form e2e is not the term: the check reads only the words end to end, and the docs say so.
+func TestReport_TheShortFormE2EIsNotReadAsTheTerm(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, gate.Report(goodReport+"The fix is proven by the e2e tests.\n", reportHead).Failures)
+}
+
+func TestReport_ADifferentTermIsNotRefused(t *testing.T) {
+	t.Parallel()
+
+	text := goodReport + "The run used a real host against a fake server named fakeforge.\nThe fix is proven by an integration test.\nA trend line shows the extender.\n"
+
+	assert.Empty(t, gate.Report(text, reportHead).Failures)
+}
