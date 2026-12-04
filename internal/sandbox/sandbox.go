@@ -197,13 +197,34 @@ func (p Plan) Check() error {
 	return nil
 }
 
+// SplitPattern splits an absolute pattern into the leading folder names that hold no glob character, as quoted text, and the rest of the pattern. The folder
+// is "" for the root, and the rest is "" when no segment of the pattern is a glob.
+func SplitPattern(pattern string) (folder, rest string) {
+	parts := strings.Split(pattern, "/")
+	fixed := 0
+
+	for fixed < len(parts) && QuoteGlob(UnquoteGlob(parts[fixed])) == parts[fixed] {
+		fixed++
+	}
+
+	return strings.Join(parts[:fixed], "/"), strings.Join(parts[fixed:], "/")
+}
+
 // plainPattern reports whether a deny pattern is absolute, is valid for doublestar, quotes every character that only one enforcer would read as a glob
-// character, and uses ** as a whole folder name that is not the last.
+// character, uses ** as a whole folder name that is not the last, and holds no quoted backslash after its first glob segment. A search reads the names of the
+// plain folders as they are, and a quoted backslash in the rest would be read as two backslashes by one of the readers.
 func plainPattern(pattern string) bool {
-	if !strings.HasPrefix(pattern, "/") || !doublestar.ValidatePattern(pattern) {
+	if !strings.HasPrefix(pattern, "/") || !doublestar.ValidatePattern(pattern) || unquotedAny(pattern, "?[{") {
 		return false
 	}
 
+	_, rest := SplitPattern(pattern)
+
+	return wholeStars(pattern) && !strings.Contains(rest, `\\`)
+}
+
+// wholeStars reports whether ** appears in the pattern only as a whole folder name that is not the last segment.
+func wholeStars(pattern string) bool {
 	segments := strings.Split(pattern, "/")
 
 	for i, segment := range segments {
@@ -212,7 +233,7 @@ func plainPattern(pattern string) bool {
 		}
 	}
 
-	return !unquotedAny(pattern, "?[{")
+	return true
 }
 
 // unquotedAny reports whether pattern holds one of the characters in set that no backslash quotes.

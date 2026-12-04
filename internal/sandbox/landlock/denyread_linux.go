@@ -1,13 +1,18 @@
 package landlock
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // namedLimit is the number of files that the note of a refused start lists before it counts the rest.
@@ -57,10 +62,22 @@ func hitsOf(patterns []string) ([]hit, error) {
 // the folder itself, as the work folder of a step may be a link. A name matches in any case, because the product refuses a .env file in any case. A file
 // that is a link counts as a file, so a link named .env is refused.
 func matching(pattern string) ([]string, error) {
+	folder, rest := sandbox.SplitPattern(pattern)
+	root := cmp.Or(sandbox.UnquoteGlob(folder), "/")
+
+	info, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil || rest == "" {
+		return literal(root, info, err)
+	}
+
 	var found []string
 
-	err := doublestar.GlobWalk(os.DirFS("/"), strings.TrimPrefix(pattern, "/"), func(path string, _ fs.DirEntry) error {
-		found = append(found, "/"+path)
+	err = doublestar.GlobWalk(os.DirFS(root), rest, func(path string, _ fs.DirEntry) error {
+		found = append(found, filepath.Join(root, path))
 
 		return nil
 	}, doublestar.WithFilesOnly(), doublestar.WithNoFollow(), doublestar.WithFailOnIOErrors(), doublestar.WithCaseInsensitive())
@@ -68,6 +85,15 @@ func matching(pattern string) ([]string, error) {
 	slices.Sort(found)
 
 	return found, err
+}
+
+// literal returns the path of a pattern that has no glob segment: the path itself when it is a file or a link, and nothing when it is a folder.
+func literal(path string, info fs.FileInfo, err error) ([]string, error) {
+	if err != nil || info.IsDir() {
+		return nil, err
+	}
+
+	return []string{path}, nil
 }
 
 // foundNote is the note for files that match: it names at most namedLimit files with the pattern of each, then counts the rest.

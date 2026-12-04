@@ -93,16 +93,14 @@ func denials(b *strings.Builder, patterns, defines []string) []string {
 // resolvePattern follows the symbolic links of the folder that holds the pattern, as resolve does for a path of an allow rule: the part before the first
 // segment with a glob character. The folder is read as the path that its quoted text names, so a folder with a bracket in its name is that folder.
 func resolvePattern(pattern string) string {
-	parts := strings.Split(pattern, "/")
-	fixed := 0
+	folder, rest := sandbox.SplitPattern(pattern)
+	resolved := sandbox.QuoteGlob(resolve(sandbox.UnquoteGlob(folder)))
 
-	for fixed < len(parts) && sandbox.QuoteGlob(sandbox.UnquoteGlob(parts[fixed])) == parts[fixed] {
-		fixed++
+	if rest == "" {
+		return resolved
 	}
 
-	folder := sandbox.QuoteGlob(resolve(sandbox.UnquoteGlob(strings.Join(parts[:fixed], "/"))))
-
-	return strings.Join(append([]string{folder}, parts[fixed:]...), "/")
+	return resolved + "/" + rest
 }
 
 // patternRegex returns the regular expression for the whole path that a pattern names: "**/" is any number of folders, "*" is any run of characters inside

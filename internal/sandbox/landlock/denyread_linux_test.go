@@ -189,6 +189,28 @@ func TestLandlock_ALinkBelowTheWorkFolderIsNotFollowedAndALinkNamedLikeAFileIsOn
 	require.ErrorContains(t, err, "The work folder holds one file that a deny pattern names: "+work+"/.env", "a link named .env is a file that is closed")
 }
 
+func TestLandlock_APatternWithNoGlobNamesOneFileAndAFolderOrAMissingPathIsNotAFile(t *testing.T) {
+	t.Parallel()
+
+	work := t.TempDir()
+	touch(t, work, "secrets/key.pem", "back/a\\b")
+	require.NoError(t, os.Mkdir(filepath.Join(work, "folder"), scriptMode))
+
+	program, marker := recordingHelper(t)
+	e := asHelper(New(), program)
+	quoted := sandbox.QuoteGlob(work)
+
+	for _, pattern := range []string{quoted + "/folder", quoted + "/missing", quoted + "/missing/inner", sandbox.QuoteGlob(filepath.Join(work, "gone")) + "/**/.env*"} {
+		child, err := e.Start(t.Context(), sandbox.Plan{DenyRead: []string{pattern}}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+		require.NoError(t, err, pattern)
+		require.NoError(t, child.Wait())
+		require.NoError(t, os.Remove(marker))
+	}
+
+	_, err := e.Start(t.Context(), sandbox.Plan{DenyRead: []string{quoted + `/back/a\\b`}}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+	require.ErrorContains(t, err, "The work folder holds one file that a deny pattern names: "+work+`/back/a\b`, "a file with a backslash in its name is found by its literal pattern")
+}
+
 func TestLandlock_AFileThatTheStepMakesAfterTheStartIsNotRefused(t *testing.T) {
 	t.Parallel()
 
@@ -226,6 +248,9 @@ func TestLandlock_AFolderThatCannotBeListedRefusesTheStart(t *testing.T) {
 
 	require.ErrorContains(t, err, "The step did not start. Beehest cannot look for the files of the deny pattern "+denyPatterns(work)[1]+", because ")
 	require.ErrorContains(t, err, "permission denied")
+
+	_, err = New().Start(t.Context(), sandbox.Plan{DenyRead: []string{sandbox.QuoteGlob(work) + "/locked/secret"}}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+	require.ErrorContains(t, err, "permission denied", "a file below a folder that cannot be read is not reported as missing")
 }
 
 func TestLandlock_AStartWithNoPatternStartsTheHelper(t *testing.T) {
