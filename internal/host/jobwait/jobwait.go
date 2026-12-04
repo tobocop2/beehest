@@ -319,7 +319,7 @@ func (e *Engine) reapedBank(ctx context.Context, job Job) error {
 	}
 
 	if reapErr != nil {
-		e.log.Warn("the job ended and its work is banked, but a process of the job may still run. Look for it on the host", "job", job.ID, "error", reapErr)
+		e.log.WarnContext(ctx, "the job ended and its work is banked, but a process of the job may still run. Look for it on the host", "job", job.ID, "error", reapErr)
 	}
 
 	return nil
