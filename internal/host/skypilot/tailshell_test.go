@@ -36,7 +36,7 @@ func TestTailShell_PrintsTheLastBytesOfTheLogFileOfAPathInARealShell(t *testing.
 			t.Parallel()
 
 			command := exec.CommandContext(t.Context(), "sh", "-c", tailShell, "sh", tc.path, "16384") //nolint:gosec // fixed script, arguments from the test
-			command.Env = append(os.Environ(), "HOME="+login)
+			command.Env = []string{"HOME=" + login, "PATH=/usr/bin:/bin"}
 
 			out, err := command.Output()
 
