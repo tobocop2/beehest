@@ -12,8 +12,9 @@ import (
 )
 
 func TestTailShell_PrintsTheLastBytesOfTheLogFileOfAPathInARealShell(t *testing.T) {
+	t.Parallel()
+
 	login := t.TempDir()
-	t.Setenv("HOME", login)
 
 	folder := filepath.Join(login, "job folder")
 	require.NoError(t, os.MkdirAll(folder, 0o750))
@@ -32,7 +33,12 @@ func TestTailShell_PrintsTheLastBytesOfTheLogFileOfAPathInARealShell(t *testing.
 		{"an empty path fails", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", tailShell, "sh", tc.path, "16384").Output() //nolint:gosec // fixed script, arguments from the test
+			t.Parallel()
+
+			command := exec.CommandContext(t.Context(), "sh", "-c", tailShell, "sh", tc.path, "16384") //nolint:gosec // fixed script, arguments from the test
+			command.Env = append(os.Environ(), "HOME="+login)
+
+			out, err := command.Output()
 
 			if tc.want == "" {
 				require.Error(t, err)
