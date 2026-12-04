@@ -191,7 +191,7 @@ func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing
 	_, err = h.ReadLoad(t.Context())
 
 	require.ErrorIs(t, err, ssh.ErrNoAnswer)
-	assert.ErrorContains(t, err, "no answer in 100ms")
+	require.ErrorContains(t, err, "no answer in 100ms")
 	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
