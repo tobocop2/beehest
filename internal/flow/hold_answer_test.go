@@ -1,0 +1,123 @@
+package flow
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The rule of these tests: a run that put an item on hold does not end. It waits for the owner, the answer reaches the run, the status goes back to open, and the run goes on.
+
+const (
+	holdAnswerNote = `{"question":"Accept the head as it is?","options":["Accept head 9fcf5695 as it is","Ask the lane to change it"],"recommendation":"Accept head 9fcf5695 as it is: the gate is green."}`
+	holdAnswerFlow = "load(\"@beehest//hold.star\", \"hold_item\")\n" + "def main(item):\n" +
+		"    hold_item(name = \"h\", id = \"1\", raw = " + "'" + holdAnswerNote + "'" + ")\n" +
+		"    command(name = \"after\", run = [\"after\"])\n"
+)
+
+// holdStatuses reads the statuses that the writer got, under its lock.
+func holdStatuses(w *fakeWriter) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return append([]string(nil), w.statuses...)
+}
+
+// holdAnswerRig starts the run of the flow and returns the client, the writer, the channel of the end of the run and the harness.
+func holdAnswerRig(t *testing.T) (*Client, *fakeWriter, <-chan runOutcome, *harness) {
+	t.Helper()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	h.writer = w
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	return client, w, startRun(t, engine, writeFlow(t, holdAnswerFlow)), h
+}
+
+// holdWaits waits until the run has set the status hold.
+func holdWaits(t *testing.T, client *Client, w *fakeWriter) {
+	t.Helper()
+
+	waitOn(t, waiting[struct{}]{what: "the run to record the status hold", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, len(holdStatuses(w)) == 1, nil
+	}})
+}
+
+func TestHold_TheHeldRunTakesTheAnswerOfAnOptionAndGoesOn(t *testing.T) {
+	t.Parallel()
+
+	client, _, done, h := holdAnswerRig(t)
+
+	waitOn(t, waiting[struct{}]{what: "the held run to take the answer of option 1", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, client.Reply(testItem, Reply{Text: "Accept head 9fcf5695 as it is"}) == nil, nil
+	}})
+	require.NoError(t, receive(t, done).err)
+	assert.Equal(t, []string{"after"}, h.commands.ranBy(testItem), "the steps after the hold run once the owner answered")
+}
+
+func TestHold_TheRunIsOpenWhileItWaitsAndTheAnswerLiftsTheHold(t *testing.T) {
+	t.Parallel()
+
+	client, w, done, _ := holdAnswerRig(t)
+
+	holdWaits(t, client, w)
+
+	rows, err := client.Status()
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NotEqual(t, runDone, rows[0].State, "a held run is open, so no command refuses its answer as the answer to an ended run")
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "Ask the lane to change it"}))
+	require.NoError(t, receive(t, done).err)
+	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, holdStatuses(w), "hold while the run waits, open after the answer")
+}
+
+func TestHold_AnAnswerThatIsNoOptionIsRefusedAndTheRunKeepsWaiting(t *testing.T) {
+	t.Parallel()
+
+	client, w, done, _ := holdAnswerRig(t)
+
+	holdWaits(t, client, w)
+	require.Error(t, client.Reply(testItem, Reply{Text: "do something else"}), "the wait offers the options as its choices")
+	require.NoError(t, client.Reply(testItem, Reply{Text: "Accept head 9fcf5695 as it is"}))
+	require.NoError(t, receive(t, done).err)
+}
+
+func TestStatus_AHeldRunShowsItsQuestionAndItsOptions(t *testing.T) {
+	t.Parallel()
+
+	client, w, done, _ := holdAnswerRig(t)
+
+	holdWaits(t, client, w)
+
+	rows, err := client.Status()
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Contains(t, rows[0].Question, "Accept the head as it is?", "status shows the question of the note")
+	require.NotNil(t, rows[0].Asked, "the wait of the hold sets choices, so status shows them")
+	assert.Equal(t, []string{"Accept head 9fcf5695 as it is", "Ask the lane to change it"}, rows[0].Asked.Choices)
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "Ask the lane to change it"}))
+	require.NoError(t, receive(t, done).err)
+}
+
+func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *testing.T) {
+	t.Parallel()
+
+	client, w, done, _ := holdAnswerRig(t)
+
+	holdWaits(t, client, w)
+	require.NoError(t, client.Cancel(testItem))
+	require.Error(t, receive(t, done).err, "a cancel during the wait ends the run")
+
+	assert.Equal(t, []string{testProject + "|1|hold"}, holdStatuses(w), "the item stays on hold: no status open was written")
+
+	rows, err := client.Status()
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, runCancelled, rows[0].State)
+	require.NoError(t, client.Resume(testItem), "resume reopens the cancelled run at the wait")
+}

@@ -80,14 +80,14 @@ func foreignWriteCases() []foreignWriteCase {
 		{"a hold note of the implement lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
-			rig, writer, file := holdingRig(t, "implement", foreignHoldNote, "changes", 1)
+			rig, writer, file := holdingRigAnswered(t, "implement", foreignHoldNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
 		{"a hold note of a fix lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
-			rig, writer, file := holdingRig(t, "fix", foreignHoldNote, "changes", 1)
+			rig, writer, file := holdingRigAnswered(t, "fix", foreignHoldNote, changesThrough(1), designReviewLimit, "[]", false)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
@@ -145,7 +145,14 @@ func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignW
 	require.NoError(t, err)
 
 	in.Entry = "pipeline"
-	_, err = engine.run(in)
+
+	// A hold waits for the owner, so the scenarios of a hold note answer it with the first option of the note. No other scenario waits.
+	if strings.Contains(test.name, "hold note") {
+		_, err = answerHoldsWhileRunning(t, run.rig.h, foreignAgentMarker+" one", func() (ItemResult, error) { return engine.run(in) })
+	} else {
+		_, err = engine.run(in)
+	}
+
 	require.NoError(t, err, "the run must end: a run that fails is a broken instrument, not a result")
 
 	return run
@@ -254,9 +261,9 @@ func auditedWriteSites() []auditedWrite {
 		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
 		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count, and no entry calls it"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
-		{"_lane.hold_item(hold-implement)", "scenario: a hold note of the implement lane"},
+		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
-		{"_lane.hold_item(hold-fix)", "scenario: a hold note of a fix lane"},
+		{"_lane.hold_item(hold-fix-%d)", "scenario: a hold note of a fix lane"},
 		{"_lane.item_comment(parked-)", "scenario: an uncaused red"},
 		{"_lane.item_comment(rejected)", "scenario: a rejected review"},
 		{"_lane.item_comment(regression-rise)", "no agent text: counts of the regression rise"},

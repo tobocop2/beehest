@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,11 +46,32 @@ func runHoldItemWith(t *testing.T, raw, keywords string) noteOutcome {
 	w := newFakeWriter()
 	h.writer = w
 	engine := h.engine(t)
+	client := h.client(t, testVersion)
 	text := "load(\"@beehest//hold.star\", \"hold_item\")\n" + bodyFlow(fmt.Sprintf("hold_item(name = \"h\", id = \"1\", raw = %q, %s)\n", raw, keywords))
 
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, text), modeOff())
+	done := startRun(t, engine, writeFlow(t, text))
 
-	return noteOutcome{err: err, notes: w.notes, statuses: w.statuses, steps: stepNames(t, engine)}
+	// A refused note ends the run before the wait. A good note waits, and the first option of holdNote answers it.
+	deadline := time.Now().Add(eventTimeout)
+	var outcome runOutcome
+
+	for answered := false; !answered; {
+		select {
+		case outcome = <-done:
+			answered = true
+		default:
+			if client.Reply(testItem, Reply{Text: "Drop after a day"}) == nil {
+				outcome = receive(t, done)
+				answered = true
+			} else if time.Now().After(deadline) {
+				t.Fatal("the run neither ended nor took the answer")
+			} else {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}
+
+	return noteOutcome{err: outcome.err, notes: w.notes, statuses: w.statuses, steps: stepNames(t, engine)}
 }
 
 func TestHold_AHoldWithNoRecommendationIsRefused(t *testing.T) {
@@ -88,15 +110,27 @@ func TestHold_AHoldWithNoRecommendationIsRefused(t *testing.T) {
 	}
 }
 
-func TestHold_ANoteWithOptionsAndARecommendationIsCommentedAndHoldsTheItem(t *testing.T) {
+func TestHold_ANoteWithOptionsAndARecommendationIsCommentedHoldsTheItemWaitsAndOpensItAgain(t *testing.T) {
 	t.Parallel()
 
 	got := runHoldItem(t, holdNote)
 
 	require.NoError(t, got.err)
 	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
-	assert.Equal(t, []string{testProject + "|1|hold"}, got.statuses, "one status, hold")
-	assert.Equal(t, []string{"item_comment:h-note#1", "item_status:h-status#1"}, got.steps, "the comment comes first, then the status")
+	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, got.statuses, "the status hold, then open after the answer")
+	require.GreaterOrEqual(t, len(got.steps), 4, "the comment, the status, the wait and the status again: %v", got.steps)
+	assert.Equal(t, []string{"item_comment:h-note#1", "item_status:h-status#1"}, got.steps[:2], "the comment comes first, then the status")
+	assert.Contains(t, strings.Join(got.steps[2:len(got.steps)-1], " "), "h-answer", "the wait comes after the status hold")
+	assert.Equal(t, "item_status:h-open#1", got.steps[len(got.steps)-1], "the status open comes after the answer")
+}
+
+func TestHold_AShownTextStillReplacesTheNoteAndTheWaitStillOffersTheOptions(t *testing.T) {
+	t.Parallel()
+
+	got := runHoldItemWith(t, holdNote, `shown = "A fixed sentence."`)
+
+	require.NoError(t, got.err, "the answer is the first option of the note, so the wait offered the real options")
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence."}, got.notes, "the comment holds the fixed sentence and no part of the note")
 }
 
 func TestHold_AShownTextReplacesTheNoteInTheCommentAndTheItemStillGoesOnHold(t *testing.T) {
@@ -106,7 +140,7 @@ func TestHold_AShownTextReplacesTheNoteInTheCommentAndTheItemStillGoesOnHold(t *
 
 	require.NoError(t, got.err)
 	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence."}, got.notes, "the comment holds the shown text and no part of the note")
-	assert.Equal(t, []string{testProject + "|1|hold"}, got.statuses, "the status is hold")
+	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, got.statuses, "the status is hold, then open")
 }
 
 func TestHold_ANoteThatIsNotWholeIsRefusedEvenWhenAShownTextIsGiven(t *testing.T) {
@@ -144,5 +178,5 @@ func TestHold_ANoteWithALineThatMatchesAForbiddenPatternWritesNoCommentAndNoStat
 	clean := runHoldItemForbidding(t, holdNote, `["(?i)uthored-By: Claude"]`)
 
 	require.NoError(t, clean.err, "the same pattern lets a clean note through")
-	assert.Equal(t, []string{testProject + "|1|hold"}, clean.statuses)
+	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, clean.statuses)
 }

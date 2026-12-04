@@ -527,14 +527,16 @@ An empty `own` checks no assignee and no author.
 
 #### `hold_item`
 
-`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown)` puts an item on hold with a note for the owner, and returns the text of the note.
+`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown)` puts an item on hold with a note for the owner, waits for the answer, and returns a struct with the fields `note` (the text of the note) and `answer` (the option that the owner chose).
 
 - `raw` is the JSON text of one object with the keys `question`, `options` and `recommendation`. `options` is a list of at least two different texts.
 - The call refuses a note with a blank question, a blank recommendation, fewer than two options, a blank option or an option that repeats an earlier one. It refuses text that is not a JSON object, and shows the first 200 characters. Each refusal starts with `REFUSE:` and names the field. A refused note writes no comment and no status.
-- A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `item_status` with the status `hold`. The steps are `<name>-note` and `<name>-status`.
+- A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `item_status` with the status `hold`. Then one `wait` with the options as choices, and one `item_status` with the status `open` after the answer. The steps are `<name>-note`, `<name>-status`, `<name>-answer` and `<name>-open`. An answer that is none of the options is refused, and the run keeps waiting.
 - `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
-- The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
-- The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
+- A held run does not end. It waits for the owner, so a run in the state `done` never holds a question, and `beehest answer` takes the answer as for any wait. A held run keeps its lane until the owner answers. A cancel during the wait leaves the status `hold`, and `beehest resume` reopens the run at the wait.
+- `HOLD_ASKS` of the library (3) is the most times that one lane may hold an item and be answered. After that, the run refuses with `REFUSE:`.
+- The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. After the answer, the example resumes the session of the lane with the answer (`prompts/answer.md`) before the sweep, the push and the draft. A fix agent is resumed through `lane_answers` of `review_fix`. The loop then reads the resumed fix, not the fix that asked.
+- A run that ended `done` with a hold note before this behavior stays unanswerable. Start it again with `beehest run <n>`.
 
 #### Other orchestrators
 

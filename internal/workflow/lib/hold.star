@@ -1,5 +1,9 @@
 # The hold of an item that needs the owner: a question, the options and a recommendation, on the item and with the status hold.
-# The helper does not call wait. A wait blocks the run, and the method keeps the queue going while the item waits.
+# The helper waits for the owner. A run that holds an item does not end: it waits with the options of the note as choices, and the answer lifts the hold.
+# A held run keeps its lane until the owner answers.
+
+# The most times that one lane may hold an item and be answered, before the run refuses.
+HOLD_ASKS = 3
 
 def _text(value, what):
     """The trimmed text of a field of the note. A field that is not text, or that is blank, is refused with the name of the field."""
@@ -28,10 +32,11 @@ def _options(note):
     return texts
 
 def hold_item(name, id, raw, forbid_text = [], shown = ""):
-    """Puts the item on hold with the note that an agent wrote, and returns the text of the note.
+    """Puts the item on hold with the note that an agent wrote, waits for the owner, and returns a struct with note (the text of the note) and answer (the option that the owner chose).
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
     with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note, then item_status sets the status hold.
+    The call then waits with the options as choices, and an answer that is no option is refused. After the answer it sets the status open, so the next guard read does not stop the run.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
     shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
     """
@@ -47,4 +52,6 @@ def hold_item(name, id, raw, forbid_text = [], shown = ""):
 
     item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
     item_status(name = name + "-status", id = id, status = "hold")
-    return text
+    ruling = wait(text, name = name + "-answer", choices = options)
+    item_status(name = name + "-open", id = id, status = "open")
+    return struct(note = text, answer = ruling.answer)
