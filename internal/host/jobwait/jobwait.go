@@ -310,7 +310,7 @@ func (e *Engine) reapedBank(ctx context.Context, job Job) error {
 		return errors.Join(err, reapErr)
 	}
 
-	return nil
+	return reapErr
 }
 
 // banked kills the processes of the job, banks the work of the host, releases the slot of the job, and returns the final state. The state comes back with every error.
