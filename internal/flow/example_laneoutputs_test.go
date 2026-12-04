@@ -315,39 +315,42 @@ func TestExample_ALaneWithNoUncausedRedFilesNoItem(t *testing.T) {
 func TestExample_AnUncausedEntryWhoseBodyLacksAHeadingOfTheTemplateFilesNothingAndRefusesTheApproval(t *testing.T) {
 	t.Parallel()
 
+	for _, lane := range []string{"implement", "fix"} {
+		t.Run(lane, func(t *testing.T) {
+			t.Parallel()
+
+			base, file := exampleRig(t, approveAfter(1))
+			base.setRound("issue_headings", []any{"## Problem", "## Solution"})
+			rig, writer := uncausedRig(t, base, map[string]string{lane: "[" + uncausedEntry("retry-loop") + "]"})
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.ErrorContains(t, err, `the body of the finding retry-loop has no line "## Solution"`)
+			assert.Empty(t, writer.created, "a body with no heading files nothing")
+			assert.Empty(t, approvals(rig.h.forge), "the refused filing leaves the item with no approval")
+		})
+	}
+}
+
+func TestExample_AnUncausedEntryWhoseBodyHoldsTheHeadingsOfTheTemplateIsFiledAndTheItemIsApproved(t *testing.T) {
+	t.Parallel()
+
 	withHeading := strings.Replace(uncausedEntry("retry-loop"), `## Problem\nIt is red.`, `## Problem\nIt is red.\n## Solution\nFix it.`, 1)
 
-	for name, tc := range map[string]struct {
-		entry   string
-		headed  bool
-		refusal string
-	}{
-		"the body lacks the heading":  {uncausedEntry("retry-loop"), false, `the body of the finding retry-loop has no line "## Solution"`},
-		"the body holds the headings": {withHeading, true, ""},
-	} {
-		for _, lane := range []string{"implement", "fix"} {
-			t.Run(name+" ("+lane+")", func(t *testing.T) {
-				t.Parallel()
+	for _, lane := range []string{"implement", "fix"} {
+		t.Run(lane, func(t *testing.T) {
+			t.Parallel()
 
-				base, file := exampleRig(t, approveAfter(1))
-				base.setRound("issue_headings", []any{"## Problem", "## Solution"})
-				rig, writer := uncausedRig(t, base, map[string]string{lane: "[" + tc.entry + "]"})
+			base, file := exampleRig(t, approveAfter(1))
+			base.setRound("issue_headings", []any{"## Problem", "## Solution"})
+			rig, writer := uncausedRig(t, base, map[string]string{lane: "[" + withHeading + "]"})
 
-				_, err := runPipeline(rig.h.engine(t), file)
+			_, err := runPipeline(rig.h.engine(t), file)
 
-				if tc.headed {
-					require.NoError(t, err)
-					assert.Len(t, writer.created, 1, "the control files the item")
-					assert.Len(t, approvals(rig.h.forge), 1)
-
-					return
-				}
-
-				require.ErrorContains(t, err, tc.refusal)
-				assert.Empty(t, writer.created, "a body with no heading files nothing")
-				assert.Empty(t, approvals(rig.h.forge), "the refused filing leaves the item with no approval")
-			})
-		}
+			require.NoError(t, err)
+			assert.Len(t, writer.created, 1, "the control files the item")
+			assert.Len(t, approvals(rig.h.forge), 1)
+		})
 	}
 }
 

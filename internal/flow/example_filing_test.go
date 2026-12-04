@@ -145,85 +145,96 @@ func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAl
 }
 
 // The ban on "Phase N" is a pattern of the attribution list, so the step that files an issue refuses it before the post and names the pattern, never the text.
-func TestExampleFiling_APhaseNumberInAPostedTextRefusesTheStepBeforeThePost(t *testing.T) {
+// Each field of the posted text has its own test with one run of the example. The forms that the pattern refuses or lets pass are in
+// TestAttribution_ThePhasePatternReadsOneSpaceAndDigitsAndNoOtherForm, which runs no example.
+func TestExampleFiling_APhaseNumberInTheBodyRefusesTheStepBeforeThePost(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct{ from, to string }{
-		"in the body":       {"It spins.", "It spins until Phase 2 of the plan."},
-		"in the found":      {"it hangs.", "it hangs, as in phase 12."},
-		"in the title":      {"The retry loop never stops", "Phase 3 retry loop"},
-		"a version dot":     {"It spins.", "It spins until Phase 2.1 of the plan."},
-		"a slash":           {"It spins.", "It spins at phase 2/5."},
-		"a quoted log line": {"it hangs.", "it hangs with the log line Phase 2: build."},
-		"after a word":      {"It spins.", "It spins since v1 phase 3."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			_, writer, outcome := parkedRig(t, strings.Replace(parkedOne, tc.from, tc.to, 1))
-
-			require.ErrorContains(t, outcome.err, `matches the forbidden pattern "(?i)\\bphase [0-9]+\\b"`)
-			assert.NotContains(t, outcome.err.Error(), "Phase", "the refusal names the pattern and never quotes the text")
-			assert.Empty(t, writer.created, "the issue is not filed")
-		})
-	}
-
-	for name, clean := range map[string]string{
-		"a word that holds phase":    strings.Replace(parkedOne, "It spins.", "It spins in the phase of the moon.", 1),
-		"a number with no phase":     strings.Replace(parkedOne, "It spins.", "It spins 2 times.", 1),
-		"a phase with a letter only": strings.Replace(parkedOne, "It spins.", "It spins in Phase B.", 1),
-	} {
-		t.Run("control: "+name, func(t *testing.T) {
-			t.Parallel()
-
-			_, writer, outcome := parkedRig(t, clean)
-
-			require.NoError(t, outcome.err)
-			assert.Len(t, writer.created, 1)
-		})
-	}
-
-	// The pattern is one space and digits. These forms pass by choice, and the row S1-F-08 says that the ban reads no other form.
-	for name, passes := range map[string]string{
-		"two spaces":           strings.Replace(parkedOne, "It spins.", "It spins in Phase  2.", 1),
-		"a hyphen":             strings.Replace(parkedOne, "It spins.", "It spins in Phase-2.", 1),
-		"a hash":               strings.Replace(parkedOne, "It spins.", "It spins in Phase #2.", 1),
-		"a roman number":       strings.Replace(parkedOne, "It spins.", "It spins in Phase II.", 1),
-		"inside a longer word": strings.Replace(parkedOne, "It spins.", "It spins in Biphase 2.", 1),
-		"a number as a word":   strings.Replace(parkedOne, "It spins.", "It spins in phase two.", 1),
-	} {
-		t.Run("passes by choice: "+name, func(t *testing.T) {
-			t.Parallel()
-
-			_, writer, outcome := parkedRig(t, passes)
-
-			require.NoError(t, outcome.err)
-			assert.Len(t, writer.created, 1)
-		})
-	}
+	refusesPhase(t, strings.Replace(parkedOne, "It spins.", "It spins until Phase 2 of the plan.", 1))
 }
 
-func TestExampleFiling_AFindingWhoseBodyLacksAHeadingOfTheTemplateFilesNothing(t *testing.T) {
+func TestExampleFiling_APhaseNumberInTheFoundRefusesTheStepBeforeThePost(t *testing.T) {
 	t.Parallel()
 
-	headings := map[string]any{"issue_headings": []any{"## Problem", "## Solution"}}
+	refusesPhase(t, strings.Replace(parkedOne, "it hangs.", "it hangs, as in phase 12.", 1))
+}
+
+func TestExampleFiling_APhaseNumberInTheTitleRefusesTheStepBeforeThePost(t *testing.T) {
+	t.Parallel()
+
+	refusesPhase(t, strings.Replace(parkedOne, "The retry loop never stops", "Phase 3 retry loop", 1))
+}
+
+func refusesPhase(t *testing.T, parked string) {
+	t.Helper()
+
+	_, writer, outcome := parkedRig(t, parked)
+
+	require.ErrorContains(t, outcome.err, `matches the forbidden pattern "(?i)\\bphase [0-9]+\\b"`)
+	assert.NotContains(t, outcome.err.Error(), "Phase", "the refusal names the pattern and never quotes the text")
+	assert.Empty(t, writer.created, "the issue is not filed")
+}
+
+// One run files every finding: a text with no phase number, and the forms that the pattern does not read (the row S1-F-08 says that the ban reads no other form).
+func TestExampleFiling_TextWithNoPhaseNumberOrAFormTheBanDoesNotReadIsFiled(t *testing.T) {
+	t.Parallel()
+
+	one := parkedOne[1 : len(parkedOne)-1]
+	texts := []string{
+		"It spins in the phase of the moon.", "It spins 2 times.", "It spins in Phase B.",
+		"It spins in Phase  2.", "It spins in Phase-2.", "It spins in Phase #2.", "It spins in Phase II.", "It spins in Biphase 2.", "It spins in phase two.",
+	}
+	entries := make([]string, 0, len(texts))
+
+	for i, text := range texts {
+		entries = append(entries, strings.NewReplacer("retry-loop", "finding-"+string(rune('a'+i)), "It spins.", text).Replace(one))
+	}
+
+	_, writer, outcome := parkedRig(t, "["+strings.Join(entries, ",")+"]")
+
+	require.NoError(t, outcome.err)
+	assert.Len(t, writer.created, len(texts))
+}
+
+// headedFindings returns two lists of findings and the setting. The first list starts with a finding that lacks the heading "## Solution", the second holds both headings in every finding.
+func headedFindings() (lacking, whole string, round map[string]any) {
 	one := parkedOne[1 : len(parkedOne)-1]
 	second := strings.NewReplacer("retry-loop", "second", `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt hangs.\n## Solution\nStop."`).Replace(one)
 	both := strings.Replace(one, `"body":"## Problem\nIt spins."`, `"body":"## Problem\nIt spins.\n## Solution\nStop."`, 1)
 
-	_, writer, outcome := parkedRigSet(t, "["+both+","+second+"]", nil, headings)
+	return "[" + one + "," + second + "]", "[" + both + "," + second + "]", map[string]any{"issue_headings": []any{"## Problem", "## Solution"}}
+}
 
-	require.NoError(t, outcome.err, "control: every heading is present, so both findings are filed")
+func TestExampleFiling_EveryHeadingOfTheTemplateInTheBodiesFilesEveryFinding(t *testing.T) {
+	t.Parallel()
+
+	_, whole, round := headedFindings()
+
+	_, writer, outcome := parkedRigSet(t, whole, nil, round)
+
+	require.NoError(t, outcome.err, "every heading is present, so both findings are filed")
 	assert.Len(t, writer.created, 2)
+}
 
-	// The first finding lacks the heading "## Solution", the second holds both: neither is filed, because every finding is checked before the first issue.
-	_, writer, outcome = parkedRigSet(t, "["+second+","+one+"]", nil, headings)
+// The finding retry-loop lacks the heading "## Solution" and the other holds both: neither is filed, because every finding is checked before the first issue.
+func TestExampleFiling_AFindingWhoseBodyLacksAHeadingOfTheTemplateFilesNothing(t *testing.T) {
+	t.Parallel()
+
+	lacking, _, round := headedFindings()
+
+	_, writer, outcome := parkedRigSet(t, lacking, nil, round)
 
 	require.ErrorContains(t, outcome.err, `the body of the finding retry-loop has no line "## Solution"`)
 	assert.Empty(t, writer.created, "a bad entry files nothing, not even the entry that holds every heading")
+}
 
-	// The setting is off while the list is empty: the same findings are filed.
-	_, writer, outcome = parkedRigSet(t, "["+second+","+one+"]", nil, nil)
+// The setting is off while the list is empty: the same findings are filed.
+func TestExampleFiling_WithNoIssueHeadingsAFindingWithoutThemIsFiled(t *testing.T) {
+	t.Parallel()
+
+	lacking, _, _ := headedFindings()
+
+	_, writer, outcome := parkedRigSet(t, lacking, nil, nil)
 
 	require.NoError(t, outcome.err)
 	assert.Len(t, writer.created, 2, "with no issue_headings the step files as before")
