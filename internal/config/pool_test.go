@@ -1,14 +1,36 @@
 package config_test
 
 import (
+	"context"
+	"errors"
 	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
 )
+
+// postgresServer is the Postgres server that the gate names in BEEHEST_TEST_POSTGRES. The test is skipped when no server is set.
+func postgresServer(t *testing.T) config.Database {
+	t.Helper()
+
+	address := config.ProcessEnv()["BEEHEST_TEST_POSTGRES"]
+	if address == "" {
+		t.Skip("BEEHEST_TEST_POSTGRES is not set, so the Postgres run of " + t.Name() + " is skipped")
+	}
+
+	database, err := config.ParseDatabase(address)
+	require.NoError(t, err)
+
+	return database
+}
 
 func postgresAt(t *testing.T, name, query string) config.Database {
 	t.Helper()
@@ -104,6 +126,118 @@ func TestDatabase_AnAddressTheDriverRefusesGivesNoPoolAndTheErrorIsCleanedByReda
 	require.Error(t, err)
 	assert.Nil(t, pool)
 	assert.NotContains(t, database.Redact(err.Error()), "hunter2")
+}
+
+// requireClosedErrorAtOnce calls Pool until Close has set its flag, and fails when one call takes over half a second. Before the flag is set a call gives the pool.
+func requireClosedErrorAtOnce(t *testing.T, database config.Database) {
+	t.Helper()
+
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		answer := make(chan error, 1)
+
+		go func() {
+			_, err := database.Pool(context.WithoutCancel(t.Context()))
+			answer <- err
+		}()
+
+		select {
+		case err := <-answer:
+			if err != nil {
+				require.ErrorContains(t, err, "closed")
+
+				return
+			}
+		case <-time.After(500 * time.Millisecond):
+			require.FailNow(t, "a call for the pool waits on the lock that Close holds while the query runs")
+		}
+	}
+
+	require.FailNow(t, "Close never set the closed flag")
+}
+
+func TestDatabase_ACallForThePoolDuringACloseThatWaitsForAQueryGetsTheClosedErrorAtOnce(t *testing.T) {
+	t.Parallel()
+
+	database := postgresServer(t)
+
+	pool, err := database.Pool(t.Context())
+	require.NoError(t, err)
+
+	tx, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		if rollbackErr := tx.Rollback(context.WithoutCancel(t.Context())); !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			assert.NoError(t, rollbackErr)
+		}
+	})
+
+	closed := make(chan struct{})
+
+	go func() {
+		database.Close()
+		close(closed)
+	}()
+
+	requireClosedErrorAtOnce(t, database)
+
+	require.Never(t, func() bool {
+		select {
+		case <-closed:
+			return true
+		default:
+			return false
+		}
+	}, 500*time.Millisecond, 10*time.Millisecond, "Close returned while a transaction still held a connection")
+
+	require.NoError(t, tx.Rollback(t.Context()))
+
+	select {
+	case <-closed:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "Close did not return after the transaction ended")
+	}
+}
+
+func TestDatabase_ManyCallsForThePoolAndManyClosesAtOnceGiveAPoolOrTheClosedErrorAndNoRace(t *testing.T) {
+	t.Parallel()
+
+	const callers, rounds = 64, 20
+
+	for round := range rounds {
+		database := postgresAt(t, "racing", "")
+		start := make(chan struct{})
+
+		var wg sync.WaitGroup
+
+		var bad atomic.Int32
+
+		for caller := range callers {
+			wg.Go(func() {
+				<-start
+
+				if caller%4 == 0 {
+					database.Close()
+
+					return
+				}
+
+				pool, err := database.Pool(context.WithoutCancel(t.Context()))
+				if (err == nil) == (pool == nil) || (err != nil && !strings.Contains(err.Error(), "closed")) {
+					bad.Add(1)
+				}
+			})
+		}
+
+		close(start)
+		wg.Wait()
+
+		assert.Zero(t, bad.Load(), "round %d: a call for the pool gave neither a pool nor the closed error", round)
+
+		pool, err := database.Pool(t.Context())
+		require.ErrorContains(t, err, "closed", "round %d: a call for the pool after every Close returned", round)
+		assert.Nil(t, pool)
+	}
 }
 
 func TestDatabase_APoolThatWasOpenedThenClosedIsRefusedByEveryCopy(t *testing.T) {
