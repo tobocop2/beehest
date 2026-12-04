@@ -1,12 +1,11 @@
 package merge_test
 
 import (
-	"fmt"
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -35,31 +34,176 @@ func stackCalls(w *world) int {
 	return count
 }
 
-func TestStack_AnOpenChildBlocks(t *testing.T) {
+func TestStack_AnOpenChildMakesTheMergeCallDeleteTheBranch(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", 7)
+	w.retargets = true
+	result := w.run(request())
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes, "the only write is the merge call that deletes the branch")
+	assert.Equal(t, []string{"--state", "open", "--base", "feat", "--json", "number,baseRefName"}, w.listed)
+}
+
+// A batch posts the Refusal of a stopped member as its reason, so the stop for a child that the forge left must name the child, the branch and the fix.
+func TestStack_AChildThatTheForgeLeavesOnTheBranchStopsTheRunAfterTheMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = append(kids(t, "feat", 7), kids(t, "main", 8)...)
 	result := w.run(request())
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: #5 is the base of #7. A squash merge orphans them.", result.Lines[1])
-	assert.Equal(t, []string{"--state", "open", "--base", "feat", "--json", "number,baseRefName"}, w.listed)
-	assert.Empty(t, w.writes)
+	assert.Equal(t, merge.TreeProof, result.Reason, "the merge happened, so a caller must not defer it and merge again")
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes, "the engine moves nothing itself")
+	assert.Contains(t, all(result), "MERGED #5 at "+sha, "the lines of the merge stay in front of the stop")
+	assert.Equal(t, []string{
+		"STOP: #7 still on feat after the merge of #5. The forge did not move them onto main.",
+		"        Retarget each one onto main.",
+	}, result.Refusal)
+	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):], "the lines end with the stop")
 }
 
-// A batch posts the Refusal of a refused member as its reason, so the refusal of an open child must hold the lines that say why and how to fix it.
-func TestStack_TheRefusalOfAnOpenChildHoldsTheLinesThatSayWhyAndTheFix(t *testing.T) {
+func TestStack_EveryChildThatTheForgeLeavesIsNamedInOneStop(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7, 8)
+	result := w.run(request())
+
+	assert.Equal(t, "STOP: #7 #8 still on feat after the merge of #5. The forge did not move them onto main.", result.Refusal[0])
+}
+
+// lateList is a forge whose list of pull requests fails from the second read on: the read after the merge.
+type lateList struct {
+	*world
+	reads int
+}
+
+func (l *lateList) PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error) {
+	l.reads++
+	if l.reads > 1 {
+		return nil, errDown
+	}
+
+	return l.world.PRList(ctx, limit, args...)
+}
+
+func TestStack_AListThatCannotBeReadAfterTheMergeStopsTheRun(t *testing.T) {
+	t.Parallel()
+
+	l := &lateList{world: newWorld(t)}
+	l.children = kids(t, "feat", 7)
+	result := merge.Run(context.Background(), l, request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", result.Refusal[0])
+	assert.Contains(t, all(result), "down", "the error of the forge is in the lines")
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, l.writes)
+}
+
+func TestStack_ARunWithNoChildReadsNoListAfterTheMerge(t *testing.T) {
+	t.Parallel()
+
+	l := &lateList{world: newWorld(t)}
+	result := merge.Run(context.Background(), l, request())
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, 1, l.reads, "the list of the guard is the only read")
+}
+
+func TestStack_AChildOutsideTheStackOfAQueuedMergeRefusesBeforeTheQueueCall(t *testing.T) {
+	t.Parallel()
+
+	q := queued(t, "OPEN")
+	q.children = kids(t, "feat", 7, 8)
+	q.stacks[8] = "S1"
+	result := q.run(queuing())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.NotEqual(t, merge.Queued, result.Reason)
+	assert.Equal(t, "REFUSE: #5 is in a native stack and is the base of #7, which is not in the stack. A queued merge does not move them. Put each child into the stack, or rebase it onto main, then run the merge again.", last(result))
+	assert.Empty(t, q.writes, "no queued merge and no merge call")
+}
+
+func TestStack_ADeleteMergeThatFailsAfterTheMergeLandedGoesOnToTheChildCheck(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", 7)
+	w.retargets, w.landsAfterError = true, true
+	w.fails["MergeAndDeleteBranch"] = true
 	result := w.run(request())
 
-	require.Len(t, result.Refusal, 5)
-	assert.Equal(t, "REFUSE: #5 is the base of #7. A squash merge orphans them.", result.Refusal[0])
-	assert.Contains(t, result.Refusal[4], "--allow-orphans")
-	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):], "the lines end with the refusal")
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Contains(t, result.Lines, "WARN: the merge call for #5 returned an error after the merge landed; the children are read again")
+	assert.Equal(t, "main", model.Deref(w.children[0].BaseRefName))
+}
+
+func TestStack_ADeleteMergeThatFailsAfterTheMergeLandedStopsOnAChildThatIsLeft(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7)
+	w.landsAfterError = true
+	w.fails["MergeAndDeleteBranch"] = true
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.Contains(t, result.Refusal[0], "#7 still on feat")
+}
+
+func TestStack_ADeleteMergeThatFailsWithThePullRequestOpenIsATransientRefusal(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7)
+	w.fails["MergeAndDeleteBranch"] = true
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.Transient, result.Reason)
+	assert.Equal(t, []string{"REFUSE: the merge call for #5 failed"}, result.Refusal)
+	assert.Contains(t, all(result), "down")
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
+}
+
+// unreadAfterMerge is a forge whose typed read fails once the merge call ran.
+type unreadAfterMerge struct {
+	*world
+	written bool
+}
+
+func (u *unreadAfterMerge) MergeAndDeleteBranch(ctx context.Context, number int, pin string) error {
+	u.written = true
+
+	return u.world.MergeAndDeleteBranch(ctx, number, pin)
+}
+
+func (u *unreadAfterMerge) PullRead(ctx context.Context, number int) (model.PullFacts, error) {
+	if u.written {
+		return model.PullFacts{}, errDown
+	}
+
+	return u.world.PullRead(ctx, number)
+}
+
+func TestStack_ADeleteMergeThatFailsWithTheStateUnreadableIsATransientRefusal(t *testing.T) {
+	t.Parallel()
+
+	u := &unreadAfterMerge{world: newWorld(t)}
+	u.children = kids(t, "feat", 7)
+	u.landsAfterError = true
+	u.fails["MergeAndDeleteBranch"] = true
+	result := merge.Run(context.Background(), u, request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.Transient, result.Reason, "a state that cannot be read is not MERGED")
+	assert.Equal(t, []string{"REFUSE: the merge call for #5 failed"}, result.Refusal)
 }
 
 func TestStack_NoChildMeansNoChildStackRead(t *testing.T) {
@@ -93,33 +237,42 @@ func TestStack_AChildInTheSameStackIsNotedAndDoesNotBlock(t *testing.T) {
 	assert.Contains(t, last(result), "REFUSE: #5 is in stack S", "the native stack guard speaks, not the child guard")
 }
 
-func TestStack_AChildInAnotherStackStillBlocks(t *testing.T) {
+func TestStack_AChildInAnotherStackIsLeftToTheDeleteOfAParentInNoStack(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", 7)
-	w.stacks[5], w.stacks[7] = "S", "T"
+	w.stacks[7] = "T"
+	w.retargets = true
+	result := w.run(request())
 
-	assert.Contains(t, w.run(request()).Lines, "REFUSE: #5 is the base of #7. A squash merge orphans them.")
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
 }
 
-func TestStack_AChildInNoStackBlocksAParentInAStack(t *testing.T) {
+func TestStack_AChildInNoStackDoesNotLetAParentInAStackMergeWithNoQueue(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", 7)
 	w.stacks[5] = "S"
+	result := w.run(request())
 
-	assert.Contains(t, w.run(request()).Lines, "REFUSE: #5 is the base of #7. A squash merge orphans them.")
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, last(result), "REFUSE: #5 is in stack S", "the native stack guard speaks")
+	assert.Empty(t, w.writes)
 }
 
-func TestStack_AParentInNoStackBlocksEveryChild(t *testing.T) {
+func TestStack_AParentInNoStackMergesOnceForEveryChild(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", 7, 8)
+	w.retargets = true
+	result := w.run(request())
 
-	assert.Contains(t, w.run(request()).Lines, "REFUSE: #5 is the base of #7 #8. A squash merge orphans them.")
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
 	assert.Equal(t, 1, stackCalls(w), "a parent in no stack reads no child stack")
 }
 
@@ -186,8 +339,9 @@ func TestStack_NineHundredNinetyNineRowsAreNotCutOff(t *testing.T) {
 
 	w := newWorld(t)
 	w.children = kids(t, "feat", numbers...)
+	w.retargets = true
 	result := w.run(request())
 
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines[1], fmt.Sprintf("#%d", 10+998))
+	assert.Equal(t, merge.Done, result.Stop, "the list is one short of the limit, so it is whole")
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
 }

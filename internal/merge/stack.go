@@ -10,39 +10,17 @@ import (
 // listLimit is the most pull requests one list asks for. The forge refuses a list that fills it, as it may be cut off.
 const listLimit = 1000
 
-// orphans refuses a merge that would leave open pull requests with no base. A child is an open pull request on the branch of this one.
-// A child in the same native stack is a note, not a block: the forge retargets it when its parent merges.
+// orphans reads the open children of the pull request before the merge and keeps the ones outside its native stack. The merge call then deletes the head branch,
+// and the forge moves each kept child onto the base. A child in the same native stack is a note: the forge retargets it when its parent merges.
 func (a *attempt) orphans() *refusal {
 	if a.replayed() {
 		return nil
 	}
 
 	kids, stop := a.children()
-	if stop != nil || len(kids) == 0 {
-		return stop
-	}
+	a.kids = kids
 
-	return a.block(hashed(kids))
-}
-
-// block says why the children stop the merge. It refuses unless --allow-orphans is set, and the lines are then the lines of the refusal.
-func (a *attempt) block(blocking []string) *refusal {
-	why := []string{
-		fmt.Sprintf("REFUSE: #%d is the base of %s. A squash merge orphans them.", a.req.PR, strings.Join(blocking, " ")),
-		fmt.Sprintf("        Link them into the stack of #%d, or rebase each child onto %s,", a.req.PR, a.req.Base),
-		"        or merge the children before the parent, or use a merge commit so their base survives.",
-		"        Then run the merge again.",
-		"        To merge anyway, pass --allow-orphans, and say in the verdict what happens to each child.",
-	}
-
-	if !a.req.AllowOrphans {
-		return refuse(why...)
-	}
-
-	a.say(why...)
-	a.say(fmt.Sprintf("        --allow-orphans is set; merging and orphaning %s is now a stated decision.", strings.Join(blocking, " ")))
-
-	return nil
+	return stop
 }
 
 // hashed writes each pull request number as #N.
@@ -56,23 +34,57 @@ func hashed(numbers []int) []string {
 	return names
 }
 
-// children returns the children that a merge would orphan. A read that fails refuses: an unreadable guard is not a passing one.
+// children returns the children that the merge call must move. A read that fails refuses: an unreadable guard is not a passing one.
 func (a *attempt) children() ([]int, *refusal) {
 	branch := model.Deref(a.view.HeadRefName)
 	if branch == "" {
 		return nil, refuse(fmt.Sprintf("REFUSE: cannot read #%d's own branch name, so its children cannot be found", a.req.PR))
 	}
 
-	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName")
+	kids, err := a.openOn(branch)
 	if err != nil {
 		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").detailed(err.Error())
 	}
 
-	if kids := onBranch(rows, branch); len(kids) > 0 {
+	if len(kids) > 0 {
 		return a.unstacked(kids)
 	}
 
 	return nil, nil
+}
+
+// openOn returns the numbers of the open pull requests whose base is the branch.
+func (a *attempt) openOn(branch string) ([]int, error) {
+	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName")
+	if err != nil {
+		return nil, err
+	}
+
+	return onBranch(rows, branch), nil
+}
+
+// leftover stops when a child is still on the branch that the merge deleted. The merge already happened, so the stop leaves the lines of the merge in front of it.
+// A run that found no child before the merge reads nothing.
+func (a *attempt) leftover() *refusal {
+	if len(a.kids) == 0 {
+		return nil
+	}
+
+	branch := model.Deref(a.view.HeadRefName)
+
+	left, err := a.openOn(branch)
+	if err != nil {
+		return stopped(fmt.Sprintf("cannot read the open pull requests after the merge of #%d, so the move of its children onto %s is not proven", a.req.PR, a.req.Base)).detailed(err.Error())
+	}
+
+	if len(left) == 0 {
+		return nil
+	}
+
+	return stopped(
+		fmt.Sprintf("%s still on %s after the merge of #%d. The forge did not move them onto %s.", strings.Join(hashed(left), " "), branch, a.req.PR, a.req.Base),
+		indent+"Retarget each one onto "+a.req.Base+".",
+	)
 }
 
 // onBranch returns the numbers of the rows whose base is the branch.
@@ -95,7 +107,7 @@ func (a *attempt) unstacked(kids []int) ([]int, *refusal) {
 		return nil, refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", a.req.PR))
 	}
 
-	var blocking []int
+	var loose []int
 
 	for _, kid := range kids {
 		same, stop := a.sameStack(mine, kid)
@@ -104,11 +116,11 @@ func (a *attempt) unstacked(kids []int) ([]int, *refusal) {
 		}
 
 		if !same {
-			blocking = append(blocking, kid)
+			loose = append(loose, kid)
 		}
 	}
 
-	return blocking, nil
+	return loose, nil
 }
 
 // sameStack tells whether a child is in the stack of the parent, and notes it when it is. A parent in no stack has no layer, so it asks nothing.

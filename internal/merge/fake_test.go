@@ -70,6 +70,10 @@ type world struct {
 	failAt int
 	// closingRefs is what the forge lists as closing references. Nil means the forge cannot read them, and the read fails.
 	closingRefs *model.ClosingRefs
+	// retargets makes the merge call that deletes the branch move each child onto main. landsAfterError makes a failed call of that kind land the merge.
+	retargets, landsAfterError bool
+	// landed is true when a failed merge call landed the merge: the typed read then answers MERGED.
+	landed bool
 }
 
 func (w *world) ClosingRefs(context.Context, int) (model.ClosingRefs, error) {
@@ -235,6 +239,10 @@ func (w *world) PullRead(_ context.Context, number int) (model.PullFacts, error)
 
 	facts.Number = number
 
+	if w.landed {
+		facts.State = "MERGED"
+	}
+
 	if w.strict {
 		return w.first.Read(number)
 	}
@@ -351,6 +359,25 @@ func (w *world) MergePR(_ context.Context, number int, pin string) error {
 	w.writes = append(w.writes, fmt.Sprintf("MergePR %d %s", number, pin))
 
 	return w.fail("MergePR")
+}
+
+// MergeAndDeleteBranch records the call. A world with retargets set moves each child onto main, as the forge does when it deletes the branch.
+// A call that fails lands the merge when landsAfterError is set, as gh does when it merges and then cannot delete the branch.
+func (w *world) MergeAndDeleteBranch(_ context.Context, number int, pin string) error {
+	w.writes = append(w.writes, fmt.Sprintf("MergeAndDeleteBranch %d %s", number, pin))
+
+	if w.retargets {
+		base := "main"
+
+		for i := range w.children {
+			w.children[i].BaseRefName = &base
+		}
+	}
+
+	err := w.fail("MergeAndDeleteBranch")
+	w.landed = err != nil && w.landsAfterError
+
+	return err
 }
 
 // attributionPatterns is the forbidden text of the default request: four attribution marks, which the engine does not hold.

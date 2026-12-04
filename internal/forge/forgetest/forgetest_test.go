@@ -369,6 +369,8 @@ func (m memForge) SetDraft(context.Context, int, bool) error { return m.fail() }
 
 func (m memForge) MergePR(context.Context, int, string) error { return m.fail() }
 
+func (m memForge) MergeAndDeleteBranch(context.Context, int, string) error { return m.fail() }
+
 func (m memForge) CreateBranch(context.Context, string, string) error { return m.fail() }
 
 func (m memForge) SetBase(context.Context, int, string) error { return m.fail() }

@@ -100,9 +100,11 @@ type Approvals interface {
 }
 
 // Writes is what the merge changes on the forge. MergePR merges only if the head is still the pin.
+// MergeAndDeleteBranch merges the same way and deletes the head branch, so the forge moves each open child onto the base. The guards run first, and the call is the only write.
 type Writes interface {
 	SetDraft(ctx context.Context, pr int, draft bool) error
 	MergePR(ctx context.Context, pr int, sha string) error
+	MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error
 }
 
 // Pins is what the merge reads to check that the pull request is still the one that was gated: the state, the head and the base, from the typed read.
@@ -127,7 +129,7 @@ type Forge interface {
 // GatedTree is the tree id of the gated head. When it is set, the run reads the tree of the base tip after the merge and stops if it differs; empty asks for no proof.
 // Intent is the record of a caller that wrote it before the merge. With an intent, a pull request in state MERGED counts as done
 // when the intent ties the merge to this run (see Intent) and the guards that still apply to a merged pull request pass. Without one, MERGED refuses.
-// The three Allow fields lift a guard on request of the owner. No field lifts the own-work rule.
+// The two Allow fields lift a guard on request of the owner. No field lifts the own-work rule.
 type Request struct {
 	Intent     *Intent
 	PR         int
@@ -145,7 +147,6 @@ type Request struct {
 	Queue         bool
 	Runners       []string
 	Dir           string
-	AllowOrphans  bool
 	AllowNoChecks bool
 	AllowReady    bool
 	// OwnDraft is the number of the draft that the caller opened. The draft guard accepts that pull request, and the ready step marks it ready after the guards.
@@ -195,7 +196,7 @@ const (
 	Plain Reason = iota
 	// Unsettled is a pull request whose mergeable state the forge has not computed yet. A later read can settle it.
 	Unsettled
-	// TreeProof is a merge whose tree proof failed: the tree of the base tip is not the gated tree, or it could not be compared.
+	// TreeProof is a stop after the merge landed: the tree of the base tip is not the gated tree, it could not be compared, or a child is left on the merged branch.
 	TreeProof
 	// Transient is a refusal with a cause that can pass by itself: a failed read of the forge, checks that still run, a head or a base that moved
 	// while the run prepared, or an error of the merge call. The pull request itself is not at fault, so a caller defers it and does not reject it.
@@ -245,6 +246,8 @@ type attempt struct {
 	history Ancestry
 	// queue is set by the native stack guard when the merge goes through the queued merge of the forge.
 	queue Queuer
+	// kids are the open children outside the native stack, read before the merge. The merge call that deletes the branch moves them.
+	kids []int
 	lines []string
 }
 

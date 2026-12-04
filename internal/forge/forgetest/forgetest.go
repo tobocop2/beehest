@@ -764,6 +764,7 @@ func newCalls(target forge.Forge) []call {
 func mergeCalls(target forge.Forge) []call {
 	return []call{
 		{"MergePR", func(ctx context.Context) error { return target.MergePR(ctx, Seven, SevenTip) }},
+		{"MergeAndDeleteBranch", func(ctx context.Context) error { return target.MergeAndDeleteBranch(ctx, Seven, SevenTip) }},
 		{"CreateBranch", func(ctx context.Context) error { return target.CreateBranch(ctx, NewBranch, SevenTip) }},
 		{"SetBase", func(ctx context.Context) error { return target.SetBase(ctx, Seven, NewBranch) }},
 		{"SetBody", func(ctx context.Context) error { return target.SetBody(ctx, Seven, "new body") }},

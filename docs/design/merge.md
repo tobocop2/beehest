@@ -66,7 +66,7 @@ The stop is `OwnWork`, unless the request has `Approved`, when one of these has 
 
 Case does not count. A third party's pull request with one commit of ours is refused too, because the rule is about the work and not the opener. The text names the login and says that the owner merges it in the forge.
 
-Only `Approved` lifts this rule, and it lifts only this rule. `AllowOrphans`, `AllowNoChecks` and `AllowReady` do not reach it. `auto_merge` covers only the pull request of a contributor.
+Only `Approved` lifts this rule, and it lifts only this rule. `AllowNoChecks` and `AllowReady` do not reach it. `auto_merge` covers only the pull request of a contributor.
 
 The `merge` builtin of `flow` sets `Approved` for each member from the `approved` field of that member, and a member that leaves it out is not approved. The call has no `approved`, so one approved member never approves another.
 
@@ -135,9 +135,14 @@ The audit does not report a close of an issue in another repository. The scope c
 
 #### Children
 
-A child is an open pull request whose base is the branch of the pull request. A merge orphans it, unless it is in the same native stack, which GitHub retargets. That child is a note.
+A child is an open pull request whose base is the branch of the pull request. After the merge, each child targets the base of the merged pull request. The forge moves the child, and the engine writes no base change.
 
-- `AllowOrphans` lets the merge go on and says that this is a stated decision.
+- A child in the same native stack is a note: the forge retargets it when its parent merges.
+- A pull request with a child outside a native stack merges with `MergeAndDeleteBranch`. The call merges pinned to the gated head and deletes the head branch, and the forge then moves each child onto the base. GitHub moves a child when the branch of a merged pull request is deleted. Forgejo moves a child inside the merge call, when `delete_branch_after_merge` is set, the child is in the same repository, and the instance setting `RETARGET_CHILDREN_ON_MERGE` is on.
+- A pull request with no such child merges with `MergePR`, which deletes nothing.
+- A merge call that deletes the branch can return an error after the merge landed. The run reads the state again. A merged pull request goes on to the proofs, and any other state is a transient refusal.
+- After the proofs, the run reads the children again. A child that is still on the merged branch ends the run with a `STOP:` refusal, which names the child and the branch. The refusal is not transient, because the merge cannot be undone.
+- A pull request in a native stack that has a child outside the stack is refused before the queued merge, because a queued merge cannot delete the branch.
 - A list of 1000 pull requests is refused as cut off.
 
 #### Checks
@@ -172,7 +177,7 @@ A forge that cannot compare commits (it lacks the optional ancestry read) is ref
 
 The merge call pins the head on the forge side. A merge call that fails is a refusal with code 2. The refusal says that the call failed, and the text of the forge goes to the detail of the refusal (see "The refusal and the forbidden text").
 
-After the merge call, the run asks the forge whether the merged head is in the history of the base. If that read fails, the item fails after the merge. Only this read can fail late.
+After the merge call, the run asks the forge whether the merged head is in the history of the base. If that read fails, the item fails after the merge. The read of the children after the merge can fail late too.
 
 ### Replay of a merged pull request
 
@@ -197,9 +202,9 @@ The run accepts a `MERGED` read only when all of these hold:
 
 | Kept | Skipped |
 |---|---|
-| own work, hold, checks, file list, workflow scope, review, forbidden text, author | the `OPEN` and mergeable checks, the draft rule, the orphans guard, the steps before the merge call |
+| own work, hold, checks, file list, workflow scope, review, forbidden text, author | the `OPEN` and mergeable checks, the draft rule, the children guard, the steps before the merge call |
 
-The orphans guard does not run on a replay, because a merged pull request cannot be un-orphaned. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
+The children guard does not run on a replay, because the merge call that moves the children is already done. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
 
 #### Meaning of a refused replay
 
