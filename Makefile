@@ -68,7 +68,7 @@ GO_INSTALL_DIR = $(or $(shell go env GOBIN),$(firstword $(subst :, ,$(shell go e
 # GO_TOOL_AT succeeds when the binary that go install writes for $(1) was built from module $(2) at version $(3). make setup reinstalls a tool
 # when it fails. It reads the file in GO_INSTALL_DIR, not the first copy on PATH, so an older copy earlier on PATH does not force a reinstall.
 GO_TOOL_AT = go version -m "$(GO_INSTALL_DIR)/$(1)" 2>/dev/null | grep -Eq '^[[:space:]]+mod[[:space:]]+$(subst .,\.,$(2))[[:space:]]+$(subst .,\.,$(3))[[:space:]]'
-# Each run of "test" goes through gotestsum, which writes one JUnit file (the glob reports/junit-*.xml matches them all) and one go test -json file (reports/json-*.json) in REPORT_DIR.
+# Each run of "test" goes through gotestsum, which writes one JUnit file (the glob reports/junit-*.xml matches them all) and one go test -json file (reports/json-*.json) in REPORT_DIR. "test" lists the json file of each run that it starts in reports/json-runs.txt, from the same variables that name the runs, before the first run starts; the new-tests step of the gate reads that list.
 REPORT_DIR := reports
 GOTESTSUM = gotestsum --format standard-quiet --junitfile $(REPORT_DIR)
 AI_RULEZ_VERSION := v5.9.2
@@ -181,7 +181,8 @@ vuln:  ## Fail on a known vulnerability the code can reach
 	GOTELEMETRY=off govulncheck ./...
 
 test:  ## Run the Go tests with the race detector and write coverage.out, the flow profiles and the JUnit reports in reports/
-	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json coverage.out coverage-flow-*.out test-*.log
+	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json $(REPORT_DIR)/json-runs.txt coverage.out coverage-flow-*.out test-*.log
+	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
 	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_MARGIN_PERCENT) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))

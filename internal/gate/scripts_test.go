@@ -53,13 +53,17 @@ const suiteScript = `mkdir -p reports
   echo '</testsuite></testsuites>'
 } > reports/j.xml
 printf '%s\n' '{"Action":"output","Package":"p/a","Output":"PASS\n"}' '{"Action":"pass","Package":"p/a"}' '{"Action":"output","Package":"p/b","Output":"PASS\n"}' '{"Action":"pass","Package":"p/b"}' '{"Action":"skip","Package":"p/c"}' > reports/j.json
+printf '%s\n' reports/j.json > reports/json-runs.txt
 `
 
-// ranToItsEnd is a command that writes the json of a suite that ran to its end, in the two packages p/a and p/b that have test files.
-const ranToItsEnd = `mkdir -p reports; printf '%s\n' '{"Action":"output","Package":"p/a","Output":"PASS\n"}' '{"Action":"output","Package":"p/b","Output":"FAIL\n"}' > reports/j.json`
+// runsList is the list of the runs of a suite, relative to the clone. The commands of the tests write it as make test does.
+const runsList = "reports/json-runs.txt"
 
-// cutOff is a command that writes the json of a suite that stopped inside the package p/b: p/a ran to its end and p/b has no final line.
-const cutOff = `mkdir -p reports; printf '%s\n' '{"Action":"output","Package":"p/a","Output":"PASS\n"}' '{"Action":"run","Package":"p/b","Test":"TestCut"}' > reports/j.json`
+// ranToItsEnd is a command that writes the json of a suite that ran to its end, in the two packages p/a and p/b that have test files, and the list of its one run.
+const ranToItsEnd = `mkdir -p reports; printf '%s\n' '{"Action":"output","Package":"p/a","Output":"PASS\n"}' '{"Action":"output","Package":"p/b","Output":"FAIL\n"}' > reports/j.json; printf '%s\n' reports/j.json > ` + runsList
+
+// cutOff is a command that writes the json of a suite that stopped inside the package p/b (p/a ran to its end and p/b has no final line), and the list of its one run.
+const cutOff = `mkdir -p reports; printf '%s\n' '{"Action":"output","Package":"p/a","Output":"PASS\n"}' '{"Action":"run","Package":"p/b","Test":"TestCut"}' > reports/j.json; printf '%s\n' reports/j.json > ` + runsList
 
 // scriptRepo makes a repository with the suite and a code file on main, then a branch whose head adds the given test files and the given code. It returns the
 // repository, which has the head checked out, and the tip of main.
@@ -139,7 +143,7 @@ func writeHeadReport(t *testing.T, repo string) {
 
 // stepVars are the variables of the step script, in the order that its header lists them.
 func stepVars(baseSHA, command, report, paths, cache string) []string {
-	return []string{"BEEHEST_BASE_SHA=" + baseSHA, "NEW_TESTS_COMMAND=" + command, "NEW_TESTS_REPORT=" + report, "NEW_TESTS_JSON=reports/*.json", "NEW_TESTS_PATHS=" + paths, "NEW_TESTS_CACHE=" + cache}
+	return []string{"BEEHEST_BASE_SHA=" + baseSHA, "NEW_TESTS_COMMAND=" + command, "NEW_TESTS_REPORT=" + report, "NEW_TESTS_RUNS=" + runsList, "NEW_TESTS_PATHS=" + paths, "NEW_TESTS_CACHE=" + cache}
 }
 
 // runStepScript runs the step script in the clone with the given variables. It returns the output and the exit code.
@@ -231,7 +235,7 @@ func TestNewTestsStep_ASecondRunForTheSameMergeBaseReadsTheCachedBaseReport(t *t
 	runs := func() int {
 		step := exec.CommandContext(t.Context(), "sh", projectScript(t, "gate-new-tests.sh")) //nolint:gosec // the script under test
 		step.Dir = repo
-		step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+tip, "NEW_TESTS_COMMAND="+counting, "NEW_TESTS_REPORT=reports/*.xml", "NEW_TESTS_JSON=reports/*.json", "NEW_TESTS_PATHS=tests/*", "NEW_TESTS_CACHE="+cache)
+		step.Env = scriptEnv(t, stepVars(tip, counting, "reports/*.xml", "tests/*", cache)...)
 
 		stepOut, stepErr := step.CombinedOutput()
 		require.NoError(t, stepErr, string(stepOut))
@@ -315,7 +319,7 @@ func TestNewTestsStep_ATestFileThatTheHeadChangedIsCopiedOntoTheMergeBaseForTheR
 func TestNewTestsStep_AVariableThatIsNotSetStopsTheStepWithAnErrorThatNamesIt(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"NEW_TESTS_COMMAND", "NEW_TESTS_REPORT", "NEW_TESTS_PATHS", "NEW_TESTS_CACHE"} {
+	for _, name := range []string{"NEW_TESTS_COMMAND", "NEW_TESTS_REPORT", "NEW_TESTS_RUNS", "NEW_TESTS_PATHS", "NEW_TESTS_CACHE"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -503,7 +507,7 @@ func TestNewTestsStep_ABaseSuiteThatCrashedLeavesNoCacheEntry(t *testing.T) {
 			out, code := runStepScript(t, repo, vars...)
 
 			require.Equal(t, 1, code, out)
-			require.Contains(t, out, "error the base suite of "+tip+" did not run to its end (no PASS or FAIL line for p/b), so its report is not kept", "the error names the merge base and the package")
+			require.Contains(t, out, "error the base suite of "+tip+" did not run to its end (reports/j.json: no PASS or FAIL line for p/b), so its report is not kept", "the error names the merge base and the package")
 
 			kept, err := os.ReadDir(cache)
 			require.NoError(t, err)
@@ -575,7 +579,7 @@ func TestNewTestsStep_ARevertRunThatCrashedIsAnError(t *testing.T) {
 			out, code := runStepScript(t, repo, stepVars(tip, command, "reports/*.xml", "tests/*", cache)...)
 
 			require.Equal(t, 1, code, out)
-			require.Contains(t, out, "error the revert run on "+tip+" did not run to its end (no PASS or FAIL line for p/b)")
+			require.Contains(t, out, "error the revert run on "+tip+" did not run to its end (reports/j.json: no PASS or FAIL line for p/b)")
 			require.NotContains(t, out, "end new=", "a crashed revert run gives no verdict")
 
 			kept, err := os.ReadDir(cache)
@@ -588,10 +592,11 @@ func TestNewTestsStep_ARevertRunThatCrashedIsAnError(t *testing.T) {
 func TestNewTestsStep_ABaseSuiteWithNoJSONIsAnError(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct{ name, command, glob, why string }{
-		{name: "no_file_matches_the_glob", command: "sh suite.sh", glob: "nothing/*.json", why: "no json file nothing/*.json"},
-		{name: "the_file_is_empty", command: "sh suite.sh; : > reports/j.json", glob: "reports/*.json", why: "no package in the json"},
-		{name: "the_only_package_has_no_test_files", command: `sh suite.sh; printf '%s\n' '{"Action":"skip","Package":"p/c"}' > reports/j.json`, glob: "reports/*.json", why: "no package ran to its end"},
+	cases := []struct{ name, command, why string }{
+		{name: "the_list_names_a_file_that_was_never_written", command: "sh suite.sh; printf '%s\\n' reports/never.json > " + runsList, why: "reports/never.json: no json file"},
+		{name: "the_list_is_empty", command: "sh suite.sh; : > " + runsList, why: "no list of runs in " + runsList},
+		{name: "the_file_is_empty", command: "sh suite.sh; : > reports/j.json", why: "reports/j.json: no package in the json"},
+		{name: "the_only_package_has_no_test_files", command: `sh suite.sh; printf '%s\n' '{"Action":"skip","Package":"p/c"}' > reports/j.json`, why: "reports/j.json: no package ran to its end"},
 	}
 
 	for _, c := range cases {
@@ -602,9 +607,8 @@ func TestNewTestsStep_ABaseSuiteWithNoJSONIsAnError(t *testing.T) {
 			writeHeadReport(t, repo)
 
 			cache := t.TempDir()
-			vars := append(stepVars(tip, c.command, "reports/*.xml", "tests/*", cache), "NEW_TESTS_JSON="+c.glob)
 
-			out, code := runStepScript(t, repo, vars...)
+			out, code := runStepScript(t, repo, stepVars(tip, c.command, "reports/*.xml", "tests/*", cache)...)
 
 			require.Equal(t, 1, code, out)
 			require.Contains(t, out, "error the base suite of "+tip+" did not run to its end ("+c.why+"), so its report is not kept")
@@ -616,16 +620,45 @@ func TestNewTestsStep_ABaseSuiteWithNoJSONIsAnError(t *testing.T) {
 	}
 }
 
-func TestNewTestsStep_NoJSONGlobIsAnError(t *testing.T) {
+func TestNewTestsStep_AMergeBaseThatWroteNoListIsAnErrorThatSaysToRebase(t *testing.T) {
 	t.Parallel()
 
 	repo, tip := scriptRepo(t, "fixed", map[string]string{"TestNew": "check"})
-	vars := append(stepVars(tip, "sh suite.sh", "reports/*.xml", "tests/*", t.TempDir()), "NEW_TESTS_JSON=")
+	writeHeadReport(t, repo)
 
-	out, code := runStepScript(t, repo, vars...)
+	// The merge base is older than the check: its suite writes the json and the JUnit report, and no list. The head writes the list.
+	command := "sh suite.sh; case $PWD in */base) mv " + runsList + " reports/old-name.txt ;; esac"
+	cache := t.TempDir()
+
+	out, code := runStepScript(t, repo, stepVars(tip, command, "reports/*.xml", "tests/*", cache)...)
 
 	require.Equal(t, 1, code, out)
-	require.True(t, strings.HasPrefix(out, "error NEW_TESTS_JSON is not set"), out)
+	require.Equal(t, "error the suite of the merge base "+tip+" wrote no list of its runs in "+runsList+". The merge base is older than the check. Rebase the branch onto "+tip+"\n", out)
+
+	kept, err := os.ReadDir(cache)
+	require.NoError(t, err)
+	require.Empty(t, kept, "a merge base with no list leaves no cache entry, and no fallback reads its json or its exit code")
+}
+
+func TestNewTestsStep_AChangeOfTheRunsListIsNotServedFromTheCache(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scriptRepo(t, "fixed", map[string]string{"TestNew": "check"})
+	writeHeadReport(t, repo)
+
+	count, cache := filepath.Join(t.TempDir(), "runs"), t.TempDir()
+	counting := "echo run >> " + count + "; sh suite.sh; cp " + runsList + " reports/other-runs.txt"
+
+	out, code := runStepScript(t, repo, stepVars(tip, counting, "reports/*.xml", "tests/*", cache)...)
+	require.Zero(t, code, out)
+
+	vars := append(stepVars(tip, counting, "reports/*.xml", "tests/*", cache), "NEW_TESTS_RUNS=reports/other-runs.txt")
+	out, code = runStepScript(t, repo, vars...)
+	require.Zero(t, code, out)
+
+	text, err := os.ReadFile(count) //nolint:gosec // a file of the test
+	require.NoError(t, err)
+	require.Equal(t, 4, strings.Count(string(text), "run"), "another list is another base result: each run makes its own base report and its revert run")
 }
 
 func TestJUnitNames_ATestCaseThatTwoReportFilesHoldIsOneLine(t *testing.T) {
