@@ -130,7 +130,7 @@ A `sandbox_read` path is refused, when the project loads and when the step start
 
 ### Write denies for hooks and git
 
-The sandbox denies writes to these folders. The path deny names them at the top of the work folder only:
+The sandbox denies writes to these folders. The path deny names these folders at the top of the work folder. The patterns below and, on Linux, the launch walk cover the same names at depth:
 
 - `<work>/.husky`, `<work>/.githooks`;
 - the `core.hooksPath` folder;
@@ -138,7 +138,7 @@ The sandbox denies writes to these folders. The path deny names them at the top 
 
 A `.git` that does not exist when the step starts stays in the list, so a `git init` at the top fails.
 
-Write-deny patterns name these places at the top of the work folder and at every depth, each with its contents, so that a folder that a step makes later is covered:
+Write-deny patterns name these places at the top of the work folder and at every depth, each with its contents. Where the backend applies the patterns, a folder that a step makes later is covered. On Linux it is covered from the next launch of a step (see below):
 
 - `.git/hooks`
 - `.husky`
