@@ -2,17 +2,17 @@ package host
 
 import "github.com/tobocop2/beehest/internal/model"
 
-// Verdict is the word that beehest status prints for a build host.
-type Verdict string
+// VerdictWord is the word that beehest status prints for a build host.
+type VerdictWord string
 
-// The verdicts of a build host. HostVerdict returns the first one that matches, in this order.
+// The verdicts of a build host. Verdict returns the first one that matches, in this order.
 const (
-	VerdictUnreadable Verdict = "unreadable"
-	VerdictDraining   Verdict = "draining"
-	VerdictOverloaded Verdict = "overloaded"
-	VerdictUnderused  Verdict = "underused"
-	VerdictBusy       Verdict = "busy"
-	VerdictIdle       Verdict = "idle"
+	VerdictUnreadable VerdictWord = "unreadable"
+	VerdictDraining   VerdictWord = "draining"
+	VerdictOverloaded VerdictWord = "overloaded"
+	VerdictUnderused  VerdictWord = "underused"
+	VerdictBusy       VerdictWord = "busy"
+	VerdictIdle       VerdictWord = "idle"
 )
 
 const (
@@ -34,8 +34,8 @@ type VerdictInput struct {
 	Limits Admission
 }
 
-// HostVerdict returns the verdict word of a host. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
-func HostVerdict(in VerdictInput) Verdict {
+// Verdict returns the verdict word of a host. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
+func Verdict(in VerdictInput) VerdictWord {
 	switch {
 	case in.Unreadable || in.Load.Cores < 1:
 		return VerdictUnreadable

@@ -30,13 +30,13 @@ func readingWithPressure(one, pressure float64) model.HostLoad {
 	return load
 }
 
-func TestHostVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
+func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name string
 		in   host.VerdictInput
-		want host.Verdict
+		want host.VerdictWord
 	}{
 		{"unreadable_when_the_read_failed", host.VerdictInput{Unreadable: true, State: model.HostDraining, Load: reading(9, 2, model.DefaultClass)}, host.VerdictUnreadable},
 		{"unreadable_when_the_reading_has_no_cores", host.VerdictInput{Load: model.HostLoad{One: 1}}, host.VerdictUnreadable},
@@ -62,15 +62,15 @@ func TestHostVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, host.HostVerdict(tc.in))
+			assert.Equal(t, tc.want, host.Verdict(tc.in))
 		})
 	}
 }
 
-func TestHostVerdict_NamesEachVerdictWithTheWordOfTheStatusLine(t *testing.T) {
+func TestVerdict_NamesEachVerdictWithTheWordOfTheStatusLine(t *testing.T) {
 	t.Parallel()
 
-	words := map[host.Verdict]string{
+	words := map[host.VerdictWord]string{
 		host.VerdictUnreadable: "unreadable",
 		host.VerdictDraining:   "draining",
 		host.VerdictOverloaded: "overloaded",
