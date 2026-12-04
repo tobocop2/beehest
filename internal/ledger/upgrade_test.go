@@ -199,7 +199,7 @@ INSERT INTO round_items VALUES ('A', 7, 'run', 1, 'r', '', 0, '', 'done');`)
 	held := openLedger(t, dir)
 
 	assert.Equal(t, "A/3:open A/7:closed A/9:closed", text(t.Context(), t, held.DB(), roundRows), "the only open round of the base stays open although closed rounds are higher")
-	assert.Equal(t, "A/3/run:running A/7/run:done", text(t.Context(), t, held.DB(), itemRows), "its running item is not cancelled")
+	assert.Equal(t, "A/3/run:running A/7/run:done", text(t.Context(), t, held.DB(), itemRows), "its running item does not take the state ItemCancelled")
 }
 
 // failedUpgradeFile is a version 1 ledger with two open rounds and a running item in the lower one.
