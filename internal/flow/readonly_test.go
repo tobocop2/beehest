@@ -89,11 +89,11 @@ func TestAgentStep_AReadOnlyCallInAFolderWhoseIndexIsBrokenIsAnError(t *testing.
 
 	a := agentArgs{dir: dir, git: engineGit(dir), startHead: head}
 
-	changed, err := a.changedReadOnly(t.Context(), head)
+	changed, err := a.changedReadOnly(t.Context(), head, nil)
 	require.ErrorContains(t, err, "read the tracked changes of the item folder")
 	assert.False(t, changed)
 
-	_, _, _, err = a.endState(t.Context(), nil)
+	_, _, _, err = a.endState(t.Context(), nil, nil)
 	require.ErrorContains(t, err, "read the tracked changes of the item folder")
 }
 
