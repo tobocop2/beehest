@@ -52,6 +52,6 @@ def hold_item(name, id, raw, forbid_text = [], shown = ""):
 
     item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
     item_status(name = name + "-status", id = id, status = "hold")
-    ruling = wait(text, name = name + "-answer", choices = options)
+    ruling = wait(text, name = name + "-answer")
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer)
