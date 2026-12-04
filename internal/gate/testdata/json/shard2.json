@@ -1,0 +1,12 @@
+{"Time":"2026-12-04T16:49:01.919525394Z","Action":"start","Package":"fxcap/shard"}
+{"Time":"2026-12-04T16:49:01.922152144Z","Action":"run","Package":"fxcap/shard","Test":"TestS3"}
+{"Time":"2026-12-04T16:49:01.922245354Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"=== RUN   TestS3\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.922280534Z","Action":"output","Package":"fxcap/shard","Test":"TestS3","Output":"--- PASS: TestS3 (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.922287864Z","Action":"pass","Package":"fxcap/shard","Test":"TestS3","Elapsed":0}
+{"Time":"2026-12-04T16:49:01.922295854Z","Action":"run","Package":"fxcap/shard","Test":"TestS4"}
+{"Time":"2026-12-04T16:49:01.922299424Z","Action":"output","Package":"fxcap/shard","Test":"TestS4","Output":"=== RUN   TestS4\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.922304814Z","Action":"output","Package":"fxcap/shard","Test":"TestS4","Output":"--- PASS: TestS4 (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.922308464Z","Action":"pass","Package":"fxcap/shard","Test":"TestS4","Elapsed":0}
+{"Time":"2026-12-04T16:49:01.922311684Z","Action":"output","Package":"fxcap/shard","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.922731594Z","Action":"output","Package":"fxcap/shard","Output":"ok  \tfxcap/shard\t0.003s\n"}
+{"Time":"2026-12-04T16:49:01.922764854Z","Action":"pass","Package":"fxcap/shard","Elapsed":0.003}

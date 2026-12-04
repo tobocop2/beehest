@@ -1,13 +1,18 @@
 #!/bin/sh
 # usage: gate-new-tests.sh
 # A step of the gate for a candidate head. It runs in the clone of the head, after the step that ran the suite and wrote its JUnit report.
-# It runs the suite on the merge base of the head and the base commit, once for each merge base, suite command and report glob (the parsed report is cached under them; the exit code of the suite there is not read, and only a report that cannot be used is an error),
+# It runs the suite on the merge base of the head and the base commit, once for each merge base, suite command and report glob (the parsed report is cached under them; a suite that fails there still gives its report, and a suite that did not run to its end or a report that cannot be used is an error),
 # lists the tests that the head report holds and the base report lacks, and runs those tests on the merge base with the test files of the head copied onto it.
+# A suite ran to its end when json-complete.sh finds, in each go test -json file that the command lists, the final PASS or FAIL line of each package. The step does not read the exit code of the suite.
+# A merge base that wrote no list of its runs is older than this check: the step gives an error that says to rebase the branch onto the base commit, and keeps nothing. It has no fallback,
+# because every fallback (the exit code, the JUnit report, a glob of the json files) reads a crashed run as finished.
+# Limit: a TestMain that prints a line that is exactly PASS or FAIL itself and then exits is read as finished (see json-complete.sh).
 #
 # Environment:
 #   BEEHEST_BASE_SHA   the base commit. Empty for a sync head or a landing gate: the step then runs no suite and exits 0.
-#   NEW_TESTS_COMMAND  the command that runs the suite and writes the JUnit report.
+#   NEW_TESTS_COMMAND  the command that runs the suite, writes the JUnit report and a go test -json file for each run (gotestsum --jsonfile), and lists those json files in NEW_TESTS_RUNS before its first run starts.
 #   NEW_TESTS_REPORT   the glob of the JUnit report files, relative to the clone.
+#   NEW_TESTS_RUNS     the file, relative to the clone, in which the command lists the go test -json file of each run that it starts, one path on each line.
 #   NEW_TESTS_PATHS    the globs of the test files that the revert run copies from the head onto the merge base, split by spaces.
 #   NEW_TESTS_CACHE    the folder that keeps one parsed base report for each merge base. It lies outside the clone.
 #
@@ -30,10 +35,12 @@ fail() {
 
 [ -n "$NEW_TESTS_COMMAND" ] || fail "NEW_TESTS_COMMAND is not set"
 [ -n "$NEW_TESTS_REPORT" ] || fail "NEW_TESTS_REPORT is not set"
+[ -n "$NEW_TESTS_RUNS" ] || fail "NEW_TESTS_RUNS is not set"
 [ -n "$NEW_TESTS_PATHS" ] || fail "NEW_TESTS_PATHS is not set, so the new tests cannot be copied onto the merge base"
 [ -n "$NEW_TESTS_CACHE" ] || fail "NEW_TESTS_CACHE is not set"
 
 reader=$(cd "$(dirname "$0")" && pwd)/junit-names.sh
+checker=$(cd "$(dirname "$0")" && pwd)/json-complete.sh
 clone=$(pwd)
 
 mb=$(git merge-base HEAD "$BEEHEST_BASE_SHA" 2> /dev/null)
@@ -56,6 +63,16 @@ names() {
 	( cd "$1" && "$reader" $NEW_TESTS_REPORT )
 }
 
+# ended <folder>: prints why the suite did not run to its end in the folder, and fails; it prints nothing when the suite did. The folder holds the list that NEW_TESTS_RUNS names.
+ended() {
+	( cd "$1" && "$checker" "$NEW_TESTS_RUNS" )
+}
+
+# listed <folder>: fails when the suite in the folder wrote no list of its runs. Only a merge base from before this check does that.
+listed() {
+	[ -e "$1/$NEW_TESTS_RUNS" ] || fail "the suite of the merge base $mb wrote no list of its runs in $NEW_TESTS_RUNS. The merge base is older than the check. Rebase the branch onto $BEEHEST_BASE_SHA"
+}
+
 head_names="$work/head.names"
 names "$clone" > "$head_names" || fail "the head report: $(cat "$head_names")"
 
@@ -65,14 +82,16 @@ digest() {
 }
 
 # The base report: the cache holds it under the merge base and a digest of every other input of the base result (the suite command, the report glob
-# and this reader), else the suite runs on the merge base once. A suite that fails on the merge base still gives its report; a report that cannot be used
-# leaves nothing in the cache.
-sum=$({ printf '%s\n%s\n' "$NEW_TESTS_COMMAND" "$NEW_TESTS_REPORT"; cat "$reader"; } | digest) || fail "cannot make the cache key"
+# and the two scripts that read the result), else the suite runs on the merge base once. A suite that fails on the merge base still gives its report. A suite that
+# did not run to its end (a panic, a kill, a timeout, a package that does not build) and a report that cannot be used leave nothing in the cache.
+sum=$({ printf '%s\n%s\n%s\n' "$NEW_TESTS_COMMAND" "$NEW_TESTS_REPORT" "$NEW_TESTS_RUNS"; cat "$reader" "$checker"; } | digest) || fail "cannot make the cache key"
 base_names="$NEW_TESTS_CACHE/$mb.${sum%% *}"
 if [ ! -s "$base_names" ]; then
 	mkdir -p "$NEW_TESTS_CACHE" || fail "cannot make the cache folder $NEW_TESTS_CACHE"
 	git -C "$clone" worktree add --detach "$work/base" "$mb" > /dev/null 2>&1 || fail "the merge base $mb cannot be checked out"
 	( cd "$work/base" && sh -c "$NEW_TESTS_COMMAND" )
+	listed "$work/base"
+	why=$(ended "$work/base") || fail "the base suite of $mb did not run to its end ($why), so its report is not kept"
 	tmp="$NEW_TESTS_CACHE/.tmp.$mb.$$"
 	names "$work/base" > "$tmp" || fail "the base report: $(cat "$tmp")"
 	[ -s "$tmp" ] || fail "the base report of $mb holds no test case"
@@ -116,6 +135,7 @@ if [ "$new" -gt 0 ]; then
 		git -C "$work/revert" --literal-pathspecs checkout "$(git -C "$clone" rev-parse HEAD)" --pathspec-from-file="$work/paths" --pathspec-file-nul || fail "the test files of the head cannot be copied onto the merge base"
 	fi
 	( cd "$work/revert" && sh -c "$NEW_TESTS_COMMAND" )
+	why=$(ended "$work/revert") || fail "the revert run on $mb did not run to its end ($why), so a test that it cut off is not a pass on the merge base"
 	revert_names="$work/revert.names"
 	names "$work/revert" > "$revert_names" || fail "the revert report: $(cat "$revert_names")"
 	basepass=$(LC_ALL=C awk -F '\t' -v cap="$cap" -v newfile="$work/new.tsv" -v out="$work/out.basepass" '
