@@ -173,6 +173,17 @@ func closeDatabase(database config.Database) {
 	closeWithin(databaseCloseWait, database.Close)
 }
 
+// ownedOptions is options for a command that owns the pool of the database. The release function closes the pool, and the command calls it when it ends.
+// A failed call returns no release: the options hold no open pool.
+func (f flowCommands) ownedOptions(stderr io.Writer, flag string) (config.Config, flow.Options, func(), error) {
+	cfg, opts, err := f.options(stderr, flag)
+	if err != nil {
+		return cfg, opts, nil, err
+	}
+
+	return cfg, opts, func() { closeDatabase(opts.Database) }, nil
+}
+
 // closeWithin runs closing and returns when it returns or after the wait, whichever comes first.
 func closeWithin(wait time.Duration, closing func()) {
 	done := make(chan struct{})
@@ -1189,12 +1200,12 @@ func stoppedNote(stopped *flow.Stopped) string {
 
 // withClient opens the client over the validated config, runs fn and closes the client.
 func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steering) error) error {
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return err
 	}
 
-	defer closeDatabase(opts.Database)
+	defer release()
 
 	opts.Progress = cmd.ErrOrStderr()
 

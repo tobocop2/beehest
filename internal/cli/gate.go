@@ -108,12 +108,12 @@ func (f flowCommands) gate(cmd *cobra.Command, own bool, flag string, number int
 
 // judgeNamed reads the config, picks the project and runs the command for it.
 func (f flowCommands) judgeNamed(cmd *cobra.Command, flag string, named []string, number int, in io.Reader) (ownprogram.Outcome, error) {
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return ownprogram.Outcome{}, err
 	}
 
-	defer closeDatabase(opts.Database)
+	defer release()
 
 	project, err := chooseProject(cfg, named)
 	if err != nil {

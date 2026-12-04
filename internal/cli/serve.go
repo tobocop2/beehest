@@ -49,17 +49,12 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	defer signal.Stop(signals)
 
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	engine, release, err := f.launchServing(cmd, flag)
 	if err != nil {
 		return err
 	}
 
-	defer closeDatabase(opts.Database)
-
-	engine, err := f.launchServing(cmd, cfg, opts)
-	if err != nil {
-		return err
-	}
+	defer release()
 
 	// A failed write to stderr has no recovery.
 	_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "beehest serve: the engine runs; stop it with SIGTERM or Ctrl-C")
@@ -70,11 +65,24 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
-func (f flowCommands) launchServing(cmd *cobra.Command, cfg config.Config, opts flow.Options) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
+// The release function closes the pool of the database, and the command calls it when it ends. A failed launch has released it already.
+func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, func(), error) { //nolint:ireturn // the engine factory returns the Runner interface
+	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	opts.Mode = flow.ModeServe
 	opts.Progress = cmd.ErrOrStderr()
 
-	return f.startEngine(cfg, opts)
+	engine, err := f.startEngine(cfg, opts)
+	if err != nil {
+		release()
+
+		return nil, nil, err
+	}
+
+	return engine, release, nil
 }
 
 // startEngine opens the engine and launches it. A lock held by another engine gets the text for serve.
