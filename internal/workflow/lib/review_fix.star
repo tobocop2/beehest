@@ -516,7 +516,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         asks += 1
         loop.calls["answer"] += 1
         resume = dict(loop.scope, model = chosen["model"], runner = chosen["runner"], forbid_commands = FORBID + loop.extra, protect_paths = loop.protect, outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
-        fix = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
+        _ = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
         capped(fix, "fix", loop.item)
         kept_history(fix, "fix", loop.item)
         loop.lanes[-1] = fix
