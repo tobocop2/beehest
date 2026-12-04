@@ -3,7 +3,6 @@ package flow
 import (
 	"net/url"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -144,8 +143,9 @@ func TestNewEngine_ADatabaseWhoseLibraryTablesCannotBeMadeIsRefusedAndTheLockIsR
 	require.NoError(t, err, "the failed engine gave up its lock")
 	require.NoError(t, release())
 
-	_, err = h.opts.Database.Pool(t.Context())
-	require.Error(t, err, "the refused engine closed the pool of the database")
+	pool, err := h.opts.Database.Pool(t.Context())
+	require.NoError(t, err, "the refused engine left the pool to the command")
+	require.NoError(t, pool.Ping(t.Context()))
 
 	opts := h.opts
 	opts.Database = sameDatabase(t, h.opts.Database)
@@ -153,33 +153,33 @@ func TestNewEngine_ADatabaseWhoseLibraryTablesCannotBeMadeIsRefusedAndTheLockIsR
 	_, err = OpenClient(t.Context(), opts, ReleaseDeps{})
 	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
 
-	_, err = opts.Database.Pool(t.Context())
-	require.Error(t, err, "the refused client closed the pool of the database")
+	clientPool, err := opts.Database.Pool(t.Context())
+	require.NoError(t, err, "the refused client left the pool to the command")
+	require.NoError(t, clientPool.Ping(t.Context()))
 }
 
-func TestShutdown_APostgresEngineAndAPostgresClientCloseThePoolOfTheDatabase(t *testing.T) {
+// The command that parsed the options owns the pool, so one command opens a client, closes it, and opens an engine and a second client on the same options.
+func TestClose_AClientThatClosesLeavesThePoolOfTheDatabaseToAnEngineAndASecondClientOnTheSameOptions(t *testing.T) {
 	t.Parallel()
 
 	h := postgresHarness(t)
-	engine := engineOn(t, h, h.deps())
 
-	enginePool, err := h.opts.Database.Pool(t.Context())
+	first, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 	require.NoError(t, err)
-	require.NoError(t, enginePool.Ping(t.Context()))
+	require.NoError(t, first.Close())
+
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err, "an engine opens on the options after a client closed")
+	require.NoError(t, engine.Launch())
 	require.NoError(t, engine.Shutdown())
-	require.Error(t, enginePool.Ping(t.Context()), "the engine closed the pool when it stopped")
 
-	opts := h.opts
-	opts.Database = sameDatabase(t, h.opts.Database)
+	second, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
+	require.NoError(t, err, "a client opens on the options after a client and an engine closed")
+	require.NoError(t, second.Close())
 
-	client, err := OpenClient(t.Context(), opts, ReleaseDeps{})
+	pool, err := h.opts.Database.Pool(t.Context())
 	require.NoError(t, err)
-
-	clientPool, err := opts.Database.Pool(t.Context())
-	require.NoError(t, err)
-	require.NoError(t, clientPool.Ping(t.Context()))
-	require.NoError(t, client.Close())
-	require.Error(t, clientPool.Ping(t.Context()), "the client closed the pool when it closed")
+	require.NoError(t, pool.Ping(t.Context()), "the pool serves until the command closes the database")
 }
 
 func TestHoldDatabase_SQLiteHasNoLockToTake(t *testing.T) {
@@ -265,8 +265,9 @@ func TestNewEngine_APostgresEngineRunsTheLibraryOnThePoolOfTheDatabase(t *testin
 	h := postgresHarness(t)
 	engineOn(t, h, h.deps())
 
-	text, err := os.ReadFile(filepath.Join(h.opts.StateDir, logFileName))
+	pool, err := h.opts.Database.Pool(t.Context())
 	require.NoError(t, err)
 
-	assert.Contains(t, string(text), "Using custom database connection pool", "the library says that it runs on the pool that it was given, and not on one of its own")
+	// The library keeps one connection of the pool for its listener while the engine runs. A library on a pool of its own would leave this pool idle.
+	assert.Eventually(t, func() bool { return pool.Stat().AcquiredConns() >= 1 }, 5*time.Second, 20*time.Millisecond, "the library holds a connection of the pool that it was given")
 }

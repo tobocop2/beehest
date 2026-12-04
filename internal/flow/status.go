@@ -130,8 +130,6 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
-		opts.Database.Close()
-
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
 	}
 
@@ -153,12 +151,9 @@ func (c *Client) connect(ctx context.Context, state store) error {
 	return err
 }
 
-// Close closes the store and the log.
+// Close closes the store and the log. The pool of a Postgres database belongs to the command that parsed the options, and Close leaves it open for the next client or engine of that command.
 func (c *Client) Close() error {
-	err := errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.log.Close())
-	c.database.Close()
-
-	return err
+	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.log.Close())
 }
 
 // Status lists every run of every item, oldest first.

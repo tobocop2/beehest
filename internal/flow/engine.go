@@ -58,7 +58,7 @@ var errEngineShutDown = errors.New("the engine has shut down")
 // Version is the build version that pins each run.
 // MaxConcurrent is agents.max_concurrent, the cap of the implement queue. MaxReviewConcurrent is agents.max_review_concurrent, the cap of the review queue.
 // Database is where the state lives: the zero value is the SQLite files of the state folder. A Postgres database holds the runs, the ledger and the marks of the places,
-// and one engine at a time holds it.
+// and one engine at a time holds it. The command that parsed the Database owns its pool and closes it once, when the command ends: an engine or a client never closes it.
 type Options struct {
 	StateDir            string
 	Database            config.Database
@@ -184,9 +184,6 @@ func openStore(opts Options) (store, error) {
 		return store{}, err
 	}
 
-	// On Postgres the address of the workflow tables is the address of the database, and the state folder holds no database file.
-	state.url = cmp.Or(opts.Database.URL(), state.url)
-
 	return state, nil
 }
 
@@ -303,8 +300,6 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 	engine := newEngine(opts, deps, state, held, registry)
 
 	if err := engine.open(ctx, opts, state); err != nil {
-		opts.Database.Close()
-
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
@@ -1078,16 +1073,7 @@ func (e *Engine) shutdown() error {
 	e.callers.Wait()
 	e.holds.clear()
 
-	return errors.Join(killed, waited, e.ledger.Close(), e.giveUpDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
-}
-
-// giveUpDatabase releases the lock on the database and closes the pool of the database. The engine owns the pool from the start of NewEngine: the workflow library does not close a pool that it was given.
-// The pool closes after the ledger and the library stopped, so no query holds a connection.
-func (e *Engine) giveUpDatabase() error {
-	err := e.releaseDatabase()
-	e.database.Close()
-
-	return err
+	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
 // refuseStarts waits for each start in flight to hand its run to the library, and makes every later start fail.

@@ -49,7 +49,14 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	defer signal.Stop(signals)
 
-	engine, err := f.launchServing(cmd, flag)
+	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	if err != nil {
+		return err
+	}
+
+	defer closeDatabase(opts.Database)
+
+	engine, err := f.launchServing(cmd, cfg, opts)
 	if err != nil {
 		return err
 	}
@@ -63,12 +70,7 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
-func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
-	if err != nil {
-		return nil, err
-	}
-
+func (f flowCommands) launchServing(cmd *cobra.Command, cfg config.Config, opts flow.Options) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
 	opts.Mode = flow.ModeServe
 	opts.Progress = cmd.ErrOrStderr()
 

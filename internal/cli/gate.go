@@ -113,6 +113,8 @@ func (f flowCommands) judgeNamed(cmd *cobra.Command, flag string, named []string
 		return ownprogram.Outcome{}, err
 	}
 
+	defer closeDatabase(opts.Database)
+
 	project, err := chooseProject(cfg, named)
 	if err != nil {
 		return ownprogram.Outcome{}, err

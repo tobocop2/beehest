@@ -163,6 +163,31 @@ func (f flowCommands) add(root *cobra.Command) {
 	}
 }
 
+// databaseCloseWait is the longest that a command waits for the pool of the database to close at its end.
+// A connection that a stuck shutdown of the library keeps would hold the close for ever. The process ends right after, and the server drops the connection then.
+const databaseCloseWait = 10 * time.Second
+
+// closeDatabase closes the pool of the database when the command that parsed the options ends. The command owns the pool: a client or an engine never closes it,
+// so one command can open a client, close it and open an engine on the same options.
+func closeDatabase(database config.Database) {
+	closeWithin(databaseCloseWait, database.Close)
+}
+
+// closeWithin runs closing and returns when it returns or after the wait, whichever comes first.
+func closeWithin(wait time.Duration, closing func()) {
+	done := make(chan struct{})
+
+	go func() {
+		closing()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
+}
+
 // options loads and validates the config folder, then builds the options of the engine and the client.
 // Every command passes here, so each refuses the same unusable settings.
 func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flow.Options, error) {
@@ -333,6 +358,8 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	if err != nil {
 		return err
 	}
+
+	defer closeDatabase(opts.Database)
 
 	project, err := f.target(cfg, args)
 	if err != nil {
@@ -1166,6 +1193,8 @@ func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steeri
 	if err != nil {
 		return err
 	}
+
+	defer closeDatabase(opts.Database)
 
 	opts.Progress = cmd.ErrOrStderr()
 
