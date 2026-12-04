@@ -28,6 +28,8 @@ x-ai-rulez:
 
 - GoReleaser builds darwin and linux for amd64 and arm64 with `CGO_ENABLED=0`. `make release-snapshot` runs it without publishing. It builds `beehest` only. The release never holds `remedy`, the tool of the remediation example.
 - A pushed tag runs `.github/workflows/release.yaml`. It publishes the GitHub release and the cask in `tobocop2/homebrew-tap` over SSH with the deploy key in the secret `HOMEBREW_TAP_SSH_KEY`. The goreleaser version is pinned in the Makefile only. `make goreleaser-install` installs it, and `make setup`, the CI snapshot job and the release workflow run that target.
+- The release also pushes `ghcr.io/tobocop2/beehest` (linux amd64 and arm64) with goreleaser `dockers_v2`. The `Dockerfile` copies the goreleaser binary; it never builds Go. The job in `.github/workflows/docker-image.yaml` builds a snapshot image on pull requests and runs it with `scripts/docker-smoke.sh`, without a push.
+- `workflow_dispatch` on the release workflow takes a `tag` and a `channel` (all, github, docker, homebrew). `scripts/release-channel.sh` maps the channel to `goreleaser --skip` and to `BEEHEST_SKIP_RELEASE`, which turns off the GitHub release stanza. Add a new channel to that script, its test and the input options together.
 - A new gate must be proven to fail. Run it against input it should reject before you trust it.
 - `beehest --version` passing is not verification of a binary. The smoke step runs a real command on the built artifact.
 - Never put `continue-on-error` on a smoke or correctness step. Skip a step that cannot run in an environment with an explicit `if:` and a stated reason.
