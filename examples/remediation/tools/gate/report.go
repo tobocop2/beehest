@@ -42,7 +42,7 @@ var (
 	trailingPipe   = regexp.MustCompile(`\|[ \t]*$`)
 	backtickSpan   = regexp.MustCompile("`[^`]*`")
 	quotedSpan     = regexp.MustCompile(`"[^"]*"`)
-	endToEndTerm   = regexp.MustCompile(`(?i)\bend[\s-]+to[\s-]+end\b`)
+	endToEndTerm   = regexp.MustCompile(`(?i)\bend[- ]to[- ]end\b`)
 	realServer     = regexp.MustCompile(`(?i)\breal server\b`)
 	realModel      = regexp.MustCompile(`(?i)\breal model\b`)
 	negatedReal    = regexp.MustCompile(`(?i)(\b(no|not|never|without|neither|nor)\b|n't)[^.;]*\breal (server|model)\b`)
