@@ -18,6 +18,16 @@ Two more tests read this page. One checks that the Use column of each row gives 
 
 A call uses a keyword when it names the keyword, when it passes the value at the position of the keyword, or when it splats a dict that the same file builds with that key.
 
+## The editor stubs
+
+`beehest workflow stubs --out <folder>` writes Python stubs of the builtins, so a Starlark language server can complete names and keywords and show docs. The server is an external program, such as `starlark-lsp start --builtin-paths <folder>`. beehest does not embed it, because the server needs cgo and the release builds with `CGO_ENABLED=0`.
+
+The command reads the same list of step modules as `beehest check workflow`. It writes `beehest.py` and `json/__init__.py`. `beehest.py` has one `def` for each builtin and one parameter for each keyword, in the form `def name(keyword: type = None) -> dict:`. The keywords keep the order of the call. A required keyword that follows an optional one is keyword-only, behind a bare `*`. A docstring lists each keyword with its doc under `Args:`. A keyword with a default shows that default, and any other optional keyword shows `None`. `json/__init__.py` holds the functions of the `json` module of Starlark.
+
+The text comes from the registry: the field `Doc` of a builtin and the fields `Doc` and `Default` of a keyword. A builtin or keyword with no `Doc` gets no docstring line. The module `flow` documents the builtins that need no repository and no tracker so far: `agent`, `command`, `write`, `wait`, `sleep`, `now`, `env`, `facts`, `struct`, `sandbox`, `patched`, `earlier_calls`, `earlier_reads`, `host_up`, `host_teardown`, `paths_outside`, `closing_references` and `keep_issues`. A test fails for an empty `Doc` in these builtins, and a test fails when a `Default` differs from the value that the call takes when it leaves the keyword out. The other builtins get their docs in a later change.
+
+A golden copy of the stubs is in `internal/stubgen/testdata`. A test in `internal/cli` runs the command and fails when the output differs from the copy. To update the copy, run `beehest workflow stubs --out internal/stubgen/testdata`. A new builtin or keyword changes the stubs, so it changes the golden copy in the same change.
+
 ## The fields of `facts()`
 
 `facts()` returns the ten fields below. Every other setting of a project lives under `vars`.
@@ -53,25 +63,25 @@ The Change column says how the pair differs from the contract that the five piec
 <!-- contract:target -->
 | Builtin | Keyword | Change | Use |
 |---|---|---|---|
-| `agent` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `-` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `agent` | `edits` | #497: also picks the review queue | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
+| `agent` | `edits` | #497: also picks the review queue | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
 | `agent` | `forbid_commands` | unchanged | 11: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 9 more |
 | `agent` | `idle_timeout` | unchanged | 2: `examples/swarm/workflow.star`, `examples/ticket-pipeline/partition.star` |
-| `agent` | `inputs` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `inputs` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `max_budget_usd` | unchanged | 1: `examples/swarm/workflow.star` |
 | `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 1: `examples/swarm/workflow.star` |
-| `agent` | `model` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
-| `agent` | `name` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `model` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
+| `agent` | `name` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
-| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
-| `agent` | `pin` | unchanged | 3: `examples/local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
-| `agent` | `prompt` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
+| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
+| `agent` | `pin` | unchanged | 4: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
+| `agent` | `prompt` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `protect_paths` | unchanged | 3: `examples/maintenance/bump.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `resume` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `agent` | `runner` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
+| `agent` | `runner` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `sandbox` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
 | `agent` | `timeout` | unchanged | 6: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 4 more |
@@ -105,20 +115,20 @@ The Change column says how the pair differs from the contract that the five piec
 | `earlier_reads` | `kind` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `name` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `own_run` | #500: new | 1: `internal/workflow/lib/scope.star` |
-| `env` | `-` | unchanged | 20: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 18 more |
-| `env` | `default` | unchanged | 13: `examples/approvals/policy.star`, `examples/desk/eval.star` and 11 more |
-| `env` | `name` | unchanged | 20: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 18 more |
-| `facts` | `-` | unchanged | 5: `examples/local/workflow.star`, `examples/remediation/workflow.star` and 3 more |
+| `env` | `-` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
+| `env` | `default` | unchanged | 14: `examples/approvals/policy.star`, `examples/desk/eval.star` and 12 more |
+| `env` | `name` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
+| `facts` | `-` | unchanged | 6: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 4 more |
 | `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `name` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
-| `gate` | `-` | unchanged | 6: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 4 more |
+| `gate` | `-` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `gate` | `head` | unchanged | 1: `examples/remediation/workflow.star` |
 | `gate` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gate` | `name` | unchanged | 6: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 4 more |
+| `gate` | `name` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -231,13 +241,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_list` | `-` | #498: new, reads the open pull requests of the project, on one base | 1: `internal/workflow/lib/queue.star` |
 | `pr_list` | `base` | #498: new | 1: `internal/workflow/lib/queue.star` |
 | `pr_list` | `name` | #498: new | 1: `internal/workflow/lib/queue.star` |
-| `pr_open` | `-` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
-| `pr_open` | `base` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
-| `pr_open` | `body` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `pr_open` | `-` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `pr_open` | `base` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `pr_open` | `body` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `forbid_text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_open` | `name` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `pr_open` | `name` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `parent` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_open` | `title` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `pr_open` | `title` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
@@ -273,11 +283,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `publish` | `key` | #589: new | 1: `examples/planner/workflow.star` |
 | `publish` | `name` | #589: new | 1: `examples/planner/workflow.star` |
 | `publish` | `value` | #589: new | 1: `examples/planner/workflow.star` |
-| `push` | `-` | #697: new, the engine pushes the head of a step to a branch with a lease | 4: `examples/local/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `push` | `branch` | #697: new | 4: `examples/local/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `push` | `expect` | #697: new | 4: `examples/local/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `push` | `head` | #697: new | 4: `examples/local/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `push` | `name` | #697: new | 4: `examples/local/workflow.star`, `examples/queue/workflow.star` and 2 more |
+| `push` | `-` | #697: new, the engine pushes the head of a step to a branch with a lease | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push` | `branch` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push` | `expect` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push` | `head` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push` | `name` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `recv` | `-` | #588: new, waits for the next message of a topic on the inbox of the run | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `name` | #588: new | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `timeout` | #588: new, required | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |

@@ -104,6 +104,7 @@ type Client struct {
 	perLogin      int
 	maxConcurrent int
 	dir           string
+	configDigest  string
 	give          ReleaseDeps
 	logger        *slog.Logger
 	log           io.Closer
@@ -126,7 +127,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 		return nil, err
 	}
 
-	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %w", err), state.log.Close())
 	}

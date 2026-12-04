@@ -49,9 +49,11 @@ func TestGuard_DoesNotLetOpenCodePureSwitchOffThePlugin(t *testing.T) {
 	assert.NotContains(t, opencode.New().Guard("g", "/run", nil, nil).Env, "OPENCODE_PURE")
 }
 
-// confinedEnv is closedEnv with the folders that OpenCode writes to inside the temporary folder of the plan.
+// confinedEnv is closedEnv with the folders that OpenCode writes to inside the temporary folder of the plan. OpenCode reads its global config from the login
+// folder of the run, where the runner seeds the config of the operator, not from an empty folder.
 func confinedEnv(runDir, temp string) map[string]string {
 	env := closedEnv(runDir)
+	env["XDG_CONFIG_HOME"] = filepath.Join(temp, "login")
 	env["TMPDIR"] = temp
 	env["XDG_CACHE_HOME"] = filepath.Join(temp, "cache")
 	env["XDG_STATE_HOME"] = filepath.Join(temp, "state")

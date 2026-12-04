@@ -33,7 +33,10 @@ type Filler struct {
 }
 
 // Fill runs go mod download all on a copy of the module files of the item worktree dir and returns the module cache of the project, or "" for a folder with no go.mod and no go.work,
-// or with a vendor folder. The note says why the cache may be incomplete; the step starts with the cache as it is.
+// or with a vendor folder. It writes the go.sum lines of that download into dir only when the build needs a line that the committed go.sum lacks;
+// a go line before 1.17 and a workspace always get them, and a module with a local replace gets them too in the measured case, so a tidy module of
+// that kind still gains the lines that only go mod download all adds.
+// The note says why the cache may be incomplete; the step starts with the cache as it is.
 func (f Filler) Fill(ctx context.Context, project, dir string) (string, string) {
 	cache := f.Cache(project, dir)
 	if cache == "" {
@@ -58,7 +61,7 @@ func (f Filler) Cache(project, dir string) string {
 }
 
 // download copies the module files of the worktree into a folder of an empty home that it removes after, runs the download there, and writes the
-// go.sum lines it added back into the worktree. go never runs in the files the agent wrote. It returns the note of a failure.
+// go.sum lines it added back into the worktree when the build needs them. go never runs in the files the agent wrote. It returns the note of a failure.
 func (f Filler) download(ctx context.Context, cache, dir string) string {
 	home, remove, err := emptyHome(f.Root)
 	defer remove()
@@ -100,7 +103,7 @@ func emptyHome(root string) (string, func(), error) {
 // env is the whole environment of the go command: no variable of the owner reaches it.
 func (f Filler) env(cache, home, work string) []string {
 	return []string{
-		"PATH=" + f.Path, "HOME=" + home, "GOENV=off", "GOFLAGS=-mod=readonly", "GOPROXY=" + proxy, "GOTOOLCHAIN=local",
+		"PATH=" + f.Path, "HOME=" + home, "GOENV=off", "GOFLAGS=" + readOnly, "GOPROXY=" + proxy, "GOTOOLCHAIN=local",
 		"GOMODCACHE=" + cache, "GOCACHE=" + filepath.Join(home, "build"), "GOWORK=" + work, "XDG_CONFIG_HOME=" + filepath.Join(home, gotelemetry.ConfigFolder),
 	}
 }

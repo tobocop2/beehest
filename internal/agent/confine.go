@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,13 +44,18 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 // loginFolder returns the config folder that the CLI of a run gets: the folder of the runner, or for a confined run the folder of the run in its temporary folder. A confined run cannot
 // read or write the shared folder of the runner, so a shell of the run cannot read the session stores of earlier steps, change the login or plant a plugin that later steps load.
 func loginFolder(spec Spec) string {
-	return filepath.Join(spec.Sandbox.Temp, "login")
+	return spec.Sandbox.LoginFolder()
 }
 
-// copyLogin copies each file of names from the shared login folder into the login folder of the run, and makes the folders on the way. A file that cannot be read ends the start of the run.
+// copyLogin copies each file of names that the shared login folder holds into the login folder of the run, and makes the folders on the way. A file that does not exist is skipped.
+// A file that exists and cannot be read ends the start of the run.
 func copyLogin(login, shared string, names []string) error {
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(shared, name)) //nolint:gosec // a file of the login folder of the runner, named by the profile
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
 		if err != nil {
 			return fmt.Errorf("copy %s of the login folder of the runner: %w", name, err)
 		}

@@ -496,6 +496,8 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - A read that fails ends the step with an error. A build with no preflight reader fails the call.
 - The verdict is a recorded step, so a resumed run replays the first verdict and does not read the forge again.
 - When a branch has many closed pull requests, the call reads the newest one.
+- When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
+- The lookup of an open or closed pull request has no base filter.
 
 #### Mentions in other pull requests
 
