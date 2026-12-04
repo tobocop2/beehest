@@ -51,9 +51,10 @@ CREATE TABLE IF NOT EXISTS spend (
 PRAGMA user_version = 1;
 `
 
+const canceled = string(ItemCancelled)
+
 const (
-	canceled  = string(ItemCancelled)
-	roundRows =`SELECT group_concat(base || '/' || round || ':' || status, ' ') FROM (SELECT * FROM rounds ORDER BY base, round)`
+	roundRows = `SELECT group_concat(base || '/' || round || ':' || status, ' ') FROM (SELECT * FROM rounds ORDER BY base, round)`
 	itemRows  = `SELECT COALESCE(group_concat(base || '/' || round || '/' || item || ':' || state, ' '), '') FROM (SELECT * FROM round_items ORDER BY base, round, item)`
 	spendRows = `SELECT COALESCE(group_concat(call || ':' || COALESCE(cost, 'unknown'), ' '), '') FROM (SELECT * FROM spend ORDER BY call)`
 )

@@ -34,8 +34,10 @@ func TestOpenSQLite_TakesAHeaderFromTheUpgradeFieldUpToTheVersionBefore(t *testi
 			dir := t.TempDir()
 			rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); INSERT INTO t (x) VALUES (5); PRAGMA user_version = `+tc.header)
 
-			spec := store.SQLiteFile{Name: testFile, Store: "test", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER);`, Version: 3, UpgradeFrom: tc.from,
-				Upgrade: `ALTER TABLE t ADD COLUMN y INTEGER NOT NULL DEFAULT 7;`, Owned: []string{"t"}, BusyMs: 1000}
+			spec := testSpec()
+			spec.Version = 3
+			spec.UpgradeFrom = tc.from
+			spec.Upgrade = `ALTER TABLE t ADD COLUMN y INTEGER NOT NULL DEFAULT 7;`
 
 			db, err := store.OpenSQLite(t.Context(), dir, spec)
 			if tc.want != "" {
