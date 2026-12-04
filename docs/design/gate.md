@@ -95,7 +95,7 @@ The batch library gates each union with this `gate` call, so it has the same two
 
 ### Gate steps
 
-A project sets either `gate` (one command line) or `gate_steps` (a dict of step names to command lines). The config refuses both together. A name is letters, digits, dot, underscore and hyphen, and holds at most 64 characters. A list holds at most 96 steps. The names `head-gate`, `secret-scan` and `gate-program` are the marker names that the job of a candidate head writes for itself, and the list refuses them. No other name belongs to the engine.
+A project sets either `gate` (one command line) or `gate_steps` (a dict of step names to command lines). The config refuses both together. A name is letters, digits, dot, underscore and hyphen, and holds at most 64 characters. A list holds at most 96 steps. The names `head-gate` and `gate-program` are the marker names that the engine writes for itself, and the list refuses them. No other name belongs to the engine.
 
 A rule that a command can decide is a step of the project, a script in the project. It becomes engine code only if a workflow that is not code remediation needs it, and no existing tool owns it. A step that writes to the forge is a builtin, because a command step gets no forge token. Only judgment goes in a prompt.
 
@@ -171,9 +171,9 @@ beehest reads no clock. So a file with a future timestamp, a coarse timestamp or
 
 ### The candidate gate
 
-A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the steps of the project only, with no secret scan and no base commit. A candidate gate never reuses a status.
+A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the steps of the project only, with no base commit. A candidate gate never reuses a status.
 
-The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes two more marker lines for itself: `head-gate` (the verdict of the steps) and `secret-scan` (`gitleaks git --log-opts=<merge base>..HEAD`, which reads the diff of the candidate only). The job exits with a failure when a step failed, or when the final check of the gate program failed.
+The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes one more marker line for itself: `head-gate` (the verdict of the steps). The engine runs no secret scan: a project that wants one lists a step for it (see the secret scan below). The job exits with a failure when a step failed, or when the final check of the gate program failed.
 
 The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code and the last bytes of the output in two of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
 
@@ -210,7 +210,15 @@ A `TestMain` that prints a line that is exactly `PASS` or `FAIL` itself, and the
 
 A new test must fail without the change. The step checks this on the merge base: it checks the merge base out in its own folder, copies onto it the test files that the head added or changed (the globs of `NEW_TESTS_PATHS`, for a Go project `**/*_test.go **/testdata/**`), and runs `NEW_TESTS_COMMAND` there. It reads the reports of its own folder only, never the reports of the head. A new test that the base report does not name failed. The revert run must run to its end (see above); else the step gives `error`. The revert run runs again for each gate; only the base suite is cached. The `before_review` function of `review_fix.star` (see `workflow-files.md`) gives, for each step that did not pass, one finding with its name and exit code, and the lines of its output, such as each `base-pass` line.
 
-The secret scan needs gitleaks 8.30.1, which `make setup` and the CI `test` job install. A test with a planted key proves that the step fails. The test builds the key from parts at run time, and it fails when `CI` is set and gitleaks is missing.
+### The secret scan
+
+The engine has no secret scan and names no scanner. A project that wants one lists a step, for example `"secret-scan": {"command": "sh scripts/secret-scan.sh", "timeout": "5m"}`. A project that lists none runs no scan.
+
+`scripts/secret-scan.sh` is the step of beehest. It reads `BEEHEST_BASE_SHA`. With an empty value (a sync head, a landing gate or a local gate) it exits 0 and runs no scanner. With a base commit that shares no history with the head it exits 1. Else it runs `gitleaks git --no-banner --log-opts=<merge base>..HEAD .`, which reads the diff of the candidate only, and it exits with the code of gitleaks. A failed scan fails the step, so it fails the gate.
+
+The project lists `scripts/` in `gate_program`, so a head cannot change the script. The project also lists `.gitleaks.json`, `.gitleaks.toml` and `.gitleaksignore`, the files that gitleaks reads. gitleaks reads `.gitleaksignore` from the path that it scans. When `.gitleaks.toml` is there, gitleaks reads the first `.gitleaks.<ext>` in the extension order of viper v1.19.0, and `json` is the only extension before `toml`.
+
+The version of gitleaks is `GITLEAKS_VERSION` in the `Makefile`. `make setup` and the CI `test` job install it. A test with a planted key proves that the script fails. The test builds the key from parts at run time, and it fails when `CI` is set and gitleaks is missing.
 
 ### Non-zero exits and kills
 
@@ -235,13 +243,12 @@ The gate program is the set of repository paths that hold the program of the gat
 
 The config computes the list once, when it loads the project. When the owner key `gate_program` is not empty, the list is that key joined with a default list, sorted, with each name once. The owner list only adds. An empty or unset `gate_program` gives an empty list, and the gate runs as before.
 
-The default is the same for every gate. A non-empty `gate_program` gets all 18 names of the table, whatever `gate` and `gate_steps` say. The config does not read the commands, because a launcher that it does not know (`mise exec`, `nix develop -c`, `uv run`, `docker run`, a gate script that calls `make`) would hide a program from it. Each program reads these files at the root when no option names a file:
+The default is the same for every gate. A non-empty `gate_program` gets all 15 names of the table, whatever `gate` and `gate_steps` say. The config does not read the commands, because a launcher that it does not know (`mise exec`, `nix develop -c`, `uv run`, `docker run`, a gate script that calls `make`) would hide a program from it. Each program reads these files at the root when no option names a file:
 
 | Program | Files | Source |
 |---|---|---|
 | `make`, `gmake` | `GNUmakefile`, `makefile`, `Makefile` | the GNU make manual, "What Name to Give Your Makefile" |
 | `golangci-lint` | `.golangci.` with each of `json`, `toml`, `yaml`, `yml`, `properties`, `props`, `prop`, `hcl`, `tfvars`, `dotenv`, `env`, `ini` | golangci-lint v2.15.0 searches for the name `.golangci`, and viper v1.12.0 tries each extension of its supported list |
-| the secret scan of the engine | `.gitleaks.json`, `.gitleaks.toml`, `.gitleaksignore` | gitleaks 8.30.1 reads `.gitleaksignore` from the path that it scans. When `.gitleaks.toml` is there, gitleaks reads the first `.gitleaks.<ext>` in the extension order of viper v1.19.0, and `json` is the only extension before `toml` |
 
 The default lists a file even when the gate does not use its tool. A head that adds such a file for a tool that the gate does not run is refused too, and the owner lands it with `beehest gate --own-program`. The owner list only adds, so no entry removes a default name.
 

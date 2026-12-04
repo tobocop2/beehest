@@ -167,7 +167,6 @@ func exampleRigLimited(t *testing.T, verdicts, findings, mechanisms func(review 
 	rig.h.reader = &fakeReader{}
 	rig.h.preflight = &fakePreflight{}
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head, Tree: exampleTree}}
-	rig.h.gate.checks = cleanChecks()
 	rig.baseAt(t, "integration")
 	rig.h.forge.state = review.Standing{Number: testPull, Head: rig.head}
 

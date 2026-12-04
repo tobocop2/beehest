@@ -21,7 +21,7 @@ func refusedProgram(t *testing.T, line string) string {
 func TestLoadFolder_AValidGateProgramIsLoadedAndAnUnsetOrEmptyOneIsEmpty(t *testing.T) {
 	t.Parallel()
 
-	want := append(slices.Concat(secretScanNames(), makeNames(), golangciNames()), "scripts/", "tools/gate.cfg")
+	want := append(slices.Concat(makeNames(), golangciNames()), "scripts/", "tools/gate.cfg")
 	slices.Sort(want)
 
 	project, problems := loadProjectText(t, call(goodProject+`, gate_program = ["Makefile", "GNUmakefile", "scripts/", "tools/gate.cfg"]`))

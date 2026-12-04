@@ -573,7 +573,7 @@ func dryOutput(name string) string {
 }
 
 // dryGate runs on the commit of the dry-run folder and passes. The fixture, when there is one, scripts a gate call by its key: a result with passed false is red, with one failed step.
-// A gate with a base gets a clean check record: one new test and a clean secret scan. With void set, its first void runs give no verdict: the step is unknown.
+// With void set, its first void runs give no verdict: the step is unknown.
 type dryGate struct {
 	dir, head string
 	script    *fixtureRun
@@ -618,10 +618,6 @@ func (g dryGate) Run(ctx context.Context, _, _, _ string, job GateJob) (GateResu
 
 	result := GateResult{Head: g.head, Tree: g.tree(ctx)}
 	result.Passed, result.Steps = dryVerdict(passed, run <= g.void)
-
-	if job.Plan.Base != "" {
-		result.Checks = &GateChecks{Secrets: new(int)}
-	}
 
 	return result, nil
 }

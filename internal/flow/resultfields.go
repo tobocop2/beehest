@@ -43,21 +43,15 @@ func writeOutputs(run CommandOutput, attempts int, key string, skipped bool) map
 
 // gateOutputs records the fields of a GateResult. A gate with no step records an empty list, never a null.
 // required holds the names that the gate list of the project had when the gate ran. A merge reads them from this record, never from the config of the day.
-// checks is the secret scan that the log of a candidate job gave, and a gate with no checks records a zero record.
 // host_loss is an empty dict and host_losses is 0 here. Only a gate whose host job was lost and proved unable to run fills them: host_losses then counts
 // the host losses of the item tree, this one included (recordLoss). step is empty here: the gate call that records the result fills it with its own step name (recordGate).
 // gateKeyField is the field of a recorded gate that holds the digest of its gate key. The result that a workflow reads leaves it out.
 const gateKeyField = "gate_key"
 
-func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string, checks *GateChecks) map[string]any {
-	recorded := GateChecks{}
-	if checks != nil {
-		recorded = *checks
-	}
-
+func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
 	return map[string]any{
 		"passed": passed, "head": head, treeName: tree, "report": report, "steps": append([]GateStep{}, steps...), "required": append([]string{}, required...),
-		"checks": recorded, hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
+		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
 	}
 }
 
