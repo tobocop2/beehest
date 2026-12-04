@@ -164,6 +164,26 @@ type HostStatus struct {
 	Disk  DiskReading
 }
 
+// SlotHolder is one slot of a class that a job holds on a build host. Unit is empty when the holder has no job unit, for example when its process ended after the read of the lock.
+type SlotHolder struct {
+	Class string
+	Lock  int
+	PID   int
+	Unit  string
+}
+
+// HostLoad is one reading of how busy a build host is. Pressure is the memory pressure in percent and holds a figure only when PressureKnown is true.
+type HostLoad struct {
+	One, Five, Fifteen float64
+	Cores              int
+	Pressure           float64
+	PressureKnown      bool
+	Disk               DiskReading
+	// Waiting is the number of jobs that wait for a slot or for admission.
+	Waiting int
+	Held    []SlotHolder
+}
+
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any
 // handle of the same host, also after a restart, so an adapter keeps in the id all it needs to find the job again.
 type JobID string
