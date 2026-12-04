@@ -107,10 +107,11 @@ func TestStatus_AHeldRunShowsItsQuestionAndItsOptions(t *testing.T) {
 func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *testing.T) {
 	t.Parallel()
 
-	client, w, done, _ := holdAnswerRig(t)
+	client, w, done, h := holdAnswerRig(t)
 
 	holdWaits(t, client, w)
 	require.NoError(t, client.Cancel(testItem))
+	h.tick(t) // the tick reads the cancel mark and stops the local run; without it the run ends only when a later tick comes
 	require.Error(t, receive(t, done).err, "a cancel during the wait ends the run")
 
 	assert.Equal(t, []string{testProject + "|1|hold"}, holdStatuses(w), "the item stays on hold: no status open was written")
@@ -120,4 +121,11 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 	require.Len(t, rows, 1)
 	assert.Equal(t, runCancelled, rows[0].State)
 	require.NoError(t, client.Resume(testItem), "resume reopens the canceled run at the wait")
+
+	waitOn(t, waiting[struct{}]{what: "the resumed run to take the answer at the wait", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, client.Reply(testItem, Reply{Text: "Accept head 9fcf5695 as it is"}) == nil, nil
+	}})
+
+	soon(t, func() bool { return len(holdStatuses(w)) == 2 }, "the answer of the resumed run sets the status open")
+	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, holdStatuses(w), "the resumed run does not hold the item a second time")
 }
