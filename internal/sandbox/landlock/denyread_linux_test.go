@@ -219,8 +219,8 @@ func TestLandlock_AFolderThatCannotBeListedRefusesTheStart(t *testing.T) {
 	work := t.TempDir()
 	locked := filepath.Join(work, "locked")
 	require.NoError(t, os.Mkdir(locked, scriptMode))
-	require.NoError(t, os.Chmod(locked, 0))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(locked, scriptMode)) })
+	require.NoError(t, exectest.ChmodFolder(locked, 0))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(locked, scriptMode)) })
 
 	_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
 

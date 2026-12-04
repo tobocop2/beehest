@@ -118,28 +118,31 @@ func globRegex(text string, fold bool) string {
 	var b strings.Builder
 
 	for rest := text; rest != ""; {
-		switch {
-		case strings.HasPrefix(rest, "**/"):
-			b.WriteString("(.*/)?")
+		expression, used := token(rest, fold)
+		b.WriteString(expression)
 
-			rest = rest[len("**/"):]
-		case rest[0] == '*':
-			b.WriteString("[^/]*")
-
-			rest = rest[1:]
-		default:
-			if rest[0] == '\\' && len(rest) > 1 {
-				rest = rest[1:]
-			}
-
-			r, size := utf8.DecodeRuneInString(rest)
-			b.WriteString(literal(r, fold))
-
-			rest = rest[size:]
-		}
+		rest = rest[used:]
 	}
 
 	return b.String()
+}
+
+// token returns the regular expression for the first item of a pattern text, and the number of bytes that the item takes.
+func token(rest string, fold bool) (expression string, used int) {
+	switch {
+	case strings.HasPrefix(rest, "**/"):
+		return "(.*/)?", len("**/")
+	case rest[0] == '*':
+		return "[^/]*", 1
+	case rest[0] == '\\' && len(rest) > 1:
+		r, size := utf8.DecodeRuneInString(rest[1:])
+
+		return literal(r, fold), 1 + size
+	}
+
+	r, size := utf8.DecodeRuneInString(rest)
+
+	return literal(r, fold), size
 }
 
 // literal is the regular expression for one character: itself, or with fold the pair of its two cases.

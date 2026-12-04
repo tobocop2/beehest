@@ -166,11 +166,8 @@ var ErrDenyPattern = errors.New("a deny pattern must start with /, must write ea
 // QuoteGlob returns path with a backslash before each of its glob characters, so a deny pattern that holds it names that path and nothing else. A caller
 // that joins a folder to a deny pattern quotes the folder first.
 func QuoteGlob(path string) string {
-	return globEscaper.Replace(path)
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`).Replace(path)
 }
-
-// globEscaper writes a backslash before each character that is a glob character for an enforcer, and before the backslash itself.
-var globEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`)
 
 // UnquoteGlob is the reverse of QuoteGlob: it removes each backslash that quotes the character after it.
 func UnquoteGlob(pattern string) string {
