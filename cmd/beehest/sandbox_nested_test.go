@@ -364,7 +364,7 @@ func linkAt(t *testing.T, folder, site, target string) string {
 	return path
 }
 
-func TestNestedHooks_ALinkThatLoopsIsNotListed(t *testing.T) {
+func TestNestedHooks_ALinkThatLoopsIsListed(t *testing.T) {
 	t.Parallel()
 
 	for _, site := range hookSites() {
@@ -372,9 +372,9 @@ func TestNestedHooks_ALinkThatLoopsIsNotListed(t *testing.T) {
 			t.Parallel()
 
 			root := nestedTree(t, "sub/")
-			linkAt(t, filepath.Join(root, "sub"), site, filepath.Base(site))
+			path := linkAt(t, filepath.Join(root, "sub"), site, filepath.Base(site))
 
-			assert.Empty(t, nestedHooks(root), "a link to itself fails every bind of bubblewrap, so it is not listed")
+			assert.Equal(t, []string{path}, nestedHooks(root), "a link to itself is listed, so the launch check finds it")
 		})
 
 		t.Run("pair "+site, func(t *testing.T) {
@@ -384,18 +384,27 @@ func TestNestedHooks_ALinkThatLoopsIsNotListed(t *testing.T) {
 			path := linkAt(t, filepath.Join(root, "sub"), site, ".b")
 			require.NoError(t, os.Symlink(filepath.Base(path), filepath.Join(filepath.Dir(path), ".b")))
 
-			assert.Empty(t, nestedHooks(root), "two links that point at each other are not listed")
+			assert.Equal(t, []string{path}, nestedHooks(root), "two links that point at each other are listed")
 		})
 	}
 }
 
-func TestNestedHooks_ALoopInADependencyHooksFolderIsNotListed(t *testing.T) {
+func TestNestedHooks_AClaudeFolderThatLoopsListsItsHooksPath(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "sub/")
+	require.NoError(t, os.Symlink(".claude", filepath.Join(root, "sub/.claude")))
+
+	assert.Equal(t, rooted(root, "sub/.claude/hooks"), nestedHooks(root), "a path below a link that loops is listed, so the launch check finds the link")
+}
+
+func TestNestedHooks_ALoopInADependencyHooksFolderIsListed(t *testing.T) {
 	t.Parallel()
 
 	root := nestedTree(t, "node_modules/pkg/.git/", "node_modules/good/.git/hooks/")
 	require.NoError(t, os.Symlink("hooks", filepath.Join(root, "node_modules/pkg/.git/hooks")))
 
-	assert.Equal(t, rooted(root, "node_modules/good/.git/hooks"), nestedHooks(root), "the loop of one package is left off and the hooks folder of the other package is listed")
+	assert.Equal(t, rooted(root, "node_modules/good/.git/hooks", "node_modules/pkg/.git/hooks"), nestedHooks(root), "the loop of one package and the hooks folder of the other package are listed")
 }
 
 func TestNestedHooks_ALinkThatDoesNotLoopStaysListedAtEverySite(t *testing.T) {
@@ -426,7 +435,7 @@ func TestNestedHooks_ALinkThatDoesNotLoopStaysListedAtEverySite(t *testing.T) {
 
 				path := linkAt(t, sub, site, filepath.Join(sub, target))
 
-				assert.Equal(t, []string{path}, nestedHooks(root), "only a link that loops is left off the list")
+				assert.Equal(t, []string{path}, nestedHooks(root), "a link of any kind is listed")
 			})
 		}
 	}
