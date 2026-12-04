@@ -75,8 +75,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 2: `examples/swarm/workflow.star`, `internal/workflow/lib/handoff.star` |
 | `agent` | `model` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `name` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
-| `agent` | `output_tries` | unchanged | 4: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 2 more |
-| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
+| `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
+| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
 | `agent` | `pin` | unchanged | 4: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
 | `agent` | `prompt` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `protect_paths` | unchanged | 3: `examples/maintenance/bump.star`, `examples/remediation/workflow.star` and 1 more |
