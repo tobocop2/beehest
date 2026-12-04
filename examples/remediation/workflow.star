@@ -1490,7 +1490,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number)
         forbid_commands = FORBID,
         protect_paths = protected(round_settings),
         sandbox = lane_box,
-        inputs = {"note": held.note, "answer": held.answer},
+        inputs = {"note": held.note, "answer": held.note},
         **scope
     )
 
