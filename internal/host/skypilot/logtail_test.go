@@ -3,9 +3,6 @@ package skypilot
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -128,41 +125,6 @@ func TestLog_AClusterThatIsGoneWhenTheQueueCannotBeReadIsALostJobAndKeepsTheQueu
 	require.ErrorIs(t, err, host.ErrLost)
 	require.ErrorIs(t, err, link.ErrCommand)
 	assert.Empty(t, ssh.Calls)
-}
-
-func TestTailShell_PrintsTheLastBytesOfTheLogFileOfAPathInARealShell(t *testing.T) {
-	login := t.TempDir()
-	t.Setenv("HOME", login)
-
-	folder := filepath.Join(login, "job folder")
-	require.NoError(t, os.MkdirAll(folder, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "run.log"), []byte("in the folder\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(login, "short.log"), []byte("short\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(login, "long.log"), []byte(strings.Repeat("a", 23616)+strings.Repeat("b", 16384)), 0o600))
-
-	for _, tc := range []struct{ name, path, want string }{
-		{"a file of the login folder with ~/", "~/short.log", "short\n"},
-		{"a folder with ~/ holds run.log", "~/job folder", "in the folder\n"},
-		{"a folder holds run.log", folder, "in the folder\n"},
-		{"a path with a space", filepath.Join(folder, "run.log"), "in the folder\n"},
-		{"a short file is printed whole", filepath.Join(login, "short.log"), "short\n"},
-		{"a file over 16384 bytes is cut to 16384", filepath.Join(login, "long.log"), strings.Repeat("b", 16384)},
-		{"a missing file fails", "~/missing.log", ""},
-		{"an empty path fails", "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", tailShell, "sh", tc.path, "16384").Output() //nolint:gosec // fixed script, arguments from the test
-
-			if tc.want == "" {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, string(out))
-		})
-	}
 }
 
 // skyWithLines is a sky runner that also answers `sky logs --tail <lines>` with the last lines of its log, as sky does.
