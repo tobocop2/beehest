@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -536,23 +537,25 @@ func TestReadLoad_TheRealScriptReadsTheUnitOfEachHolderFromItsCgroup(t *testing.
 		2: "0::/user.slice/user-1000.slice/session-3.scope\n",
 	}
 	procs := t.TempDir()
-	locks := ""
+
+	var locks strings.Builder
 
 	for lock := 1; lock <= 3; lock++ {
 		file := filepath.Join(class, fmt.Sprintf("%d.lock", lock))
 		require.NoError(t, os.WriteFile(file, nil, 0o600))
 
 		pid := 4240 + lock
-		locks += fmt.Sprintf("%d: FLOCK  ADVISORY  WRITE %d %s 0 EOF\n", lock, pid, lockKey(statOf(t, file)))
+		fmt.Fprintf(&locks, "%d: FLOCK  ADVISORY  WRITE %d %s 0 EOF\n", lock, pid, lockKey(statOf(t, file)))
 
 		if text, ok := cgroups[lock]; ok {
-			require.NoError(t, os.MkdirAll(filepath.Join(procs, fmt.Sprint(pid)), 0o750))
-			require.NoError(t, os.WriteFile(filepath.Join(procs, fmt.Sprint(pid), "cgroup"), []byte(text), 0o600))
+			pidDir := filepath.Join(procs, strconv.Itoa(pid))
+			require.NoError(t, os.MkdirAll(pidDir, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(pidDir, "cgroup"), []byte(text), 0o600))
 		}
 	}
 
 	locksFile := filepath.Join(t.TempDir(), "locks")
-	require.NoError(t, os.WriteFile(locksFile, []byte(locks), 0o600))
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks.String()), 0o600))
 
 	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile, procs: procs})
 	require.NoError(t, err)
