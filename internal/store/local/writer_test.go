@@ -41,7 +41,7 @@ func (p probe) Status(id string) store.Status {
 }
 
 func (p probe) Comments(id string) int {
-	return p.count(`SELECT count(*) FROM comments WHERE item = ?`, id)
+	return p.count(`SELECT count(*) FROM item_comments WHERE item = ?`, id)
 }
 
 func newWriter(t *testing.T) (*local.Store, probe) {

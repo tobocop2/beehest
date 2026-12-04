@@ -112,6 +112,46 @@ func TestSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAd
 	assert.Equal(t, Sum{Unknown: true}, got, "the call that this process runs adds 0, and the one that no process runs is unknown")
 }
 
+func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+
+	for _, id := range []string{"r1", "r2", "r3"} {
+		require.NoError(t, held.StartCall(t.Context(), aCall(id, "u", "13", "agent:fix#1", epoch)))
+	}
+
+	got, err := held.SpendSince(t.Context(), epoch)
+	require.NoError(t, err)
+	assert.Equal(t, Sum{}, got, "three calls that run in this process add 0 and none is unknown")
+
+	require.NoError(t, held.EndCall(t.Context(), "r2", "s", sql.NullFloat64{}))
+
+	got, err = held.SpendSince(t.Context(), epoch)
+	require.NoError(t, err)
+	assert.Equal(t, Sum{Unknown: true}, got, "a call that ended with no cost is unknown, beside two that still run")
+}
+
+func TestCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase(t *testing.T) {
+	t.Parallel()
+
+	held := openLedger(t, t.TempDir())
+	ctx := t.Context()
+
+	for _, call := range []Call{
+		aCall("c1", "t", "12", "agent:fix#1", epoch),
+		aCall("c2", "t", "12", "AGENT:FIX#1", epoch),
+		aCall("c3", "t", "12", "agent:fix#1/RERUN", epoch),
+		aCall("c4", "t", "12", "agent:fix#1"+RerunMark+"-2", epoch),
+	} {
+		require.NoError(t, held.StartCall(ctx, call))
+	}
+
+	count, err := held.CountCalls(ctx, "12", "agent:fix#", []string{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, count, "c1 and c3 count: the prefix and the mark match with case, and a name that holds the mark anywhere is a rerun")
+}
+
 func TestSpendSince_CountsTheCallsThatStartedAtTheStartOfTheWindowOrLater(t *testing.T) {
 	t.Parallel()
 

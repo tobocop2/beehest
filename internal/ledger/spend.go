@@ -3,9 +3,10 @@ package ledger
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 // RerunMark ends the name of an execution that runs a call again, such as a new try or the rerun after a provider limit. A call counts as one lane whatever its reruns.
@@ -63,22 +64,25 @@ func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullF
 // TreeSpend sums the cost of every execution of one item tree. The tree is the id of its root run.
 // An execution that runs in this process adds 0 until it ends. A row of another process with no cost is unknown.
 func (l *Ledger) TreeSpend(ctx context.Context, tree string) (Sum, error) {
-	return l.sum(ctx, `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(cost IS NULL AND call NOT IN (SELECT value FROM json_each(?))), 0) FROM spend WHERE tree = ?`, tree)
+	return l.sum(ctx, `tree = ?`, tree)
 }
 
 // SpendSince sums the cost of every execution that started at since or later. An execution that runs in this process adds 0 until it ends.
 func (l *Ledger) SpendSince(ctx context.Context, since time.Time) (Sum, error) {
-	return l.sum(ctx, `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(cost IS NULL AND call NOT IN (SELECT value FROM json_each(?))), 0) FROM spend WHERE at >= ?`, since.UnixMilli())
+	return l.sum(ctx, `at >= ?`, since.UnixMilli())
 }
 
-// sum runs a query whose first parameter is the JSON list of the running executions and whose second is arg.
-func (l *Ledger) sum(ctx context.Context, query string, arg any) (Sum, error) {
+// sum sums the cost of the spend rows that match where, whose one parameter is arg. A row with no cost is unknown unless this process runs its execution.
+func (l *Ledger) sum(ctx context.Context, where string, arg any) (Sum, error) {
 	var (
 		sum     Sum
 		unknown int
 	)
 
-	if err := l.db.QueryRowContext(ctx, query, l.runningList(), arg).Scan(&sum.Dollars, &unknown); err != nil {
+	running, args := notIn(l.runningIDs())
+	query := `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN cost IS NULL` + running + ` THEN 1 ELSE 0 END), 0) FROM spend WHERE ` + where
+
+	if err := l.db.QueryRowContext(ctx, query, append(args, arg)...).Scan(&sum.Dollars, &unknown); err != nil {
 		return Sum{}, fmt.Errorf("sum the spend in the ledger: %w", err)
 	}
 
@@ -87,31 +91,38 @@ func (l *Ledger) sum(ctx context.Context, query string, arg any) (Sum, error) {
 	return sum, nil
 }
 
-// runningList is the JSON list of the ids of the executions that this process runs. An empty list encodes as [].
-func (l *Ledger) runningList() string {
+// runningIDs returns the ids of the executions that this process runs.
+func (l *Ledger) runningIDs() []string {
 	l.mu.Lock()
-	running := make([]string, 0, len(l.running))
+	defer l.mu.Unlock()
 
+	running := make([]string, 0, len(l.running))
 	for id := range l.running {
 		running = append(running, id)
 	}
-	l.mu.Unlock()
 
-	raw, _ := json.Marshal(running) //nolint:errcheck,errchkjson // a list of strings always encodes
-
-	return string(raw)
+	return running
 }
 
-// CountCalls counts the lanes of an item: the executions whose call name starts with prefix and does not end a rerun. It leaves out the executions whose id is in skip.
-func (l *Ledger) CountCalls(ctx context.Context, item, prefix string, skip []string) (int, error) {
-	// The copy is never nil, so the list encodes as [] and not as null, which json_each reads as one NULL row that excludes every call.
-	raw, _ := json.Marshal(append([]string{}, skip...)) //nolint:errcheck,errchkjson // a list of strings always encodes
+// notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters. No id gives no condition.
+func notIn(ids []string) (string, []any) {
+	if len(ids) == 0 {
+		return "", nil
+	}
 
+	list, args := store.InList(ids)
+
+	return ` AND call NOT IN ` + list, args
+}
+
+// CountCalls counts the lanes of an item: the executions whose call name starts with prefix and does not hold the rerun mark. It leaves out the executions whose id is in skip.
+func (l *Ledger) CountCalls(ctx context.Context, item, prefix string, skip []string) (int, error) {
 	var count int
 
-	err := l.db.QueryRowContext(ctx,
-		`SELECT count(*) FROM spend WHERE item = ? AND instr(call_name, ?) = 1 AND instr(call_name, ?) = 0 AND call NOT IN (SELECT value FROM json_each(?))`,
-		item, prefix, RerunMark, string(raw)).Scan(&count)
+	skipped, args := notIn(skip)
+	query := `SELECT count(*) FROM spend WHERE item = ? AND substr(call_name, 1, length(?)) = ? AND replace(call_name, ?, '') = call_name` + skipped
+
+	err := l.db.QueryRowContext(ctx, query, append([]any{item, prefix, prefix, RerunMark}, args...)...).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count the agent calls of item %s in the ledger: %w", item, err)
 	}

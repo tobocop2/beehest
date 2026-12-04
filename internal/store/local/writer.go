@@ -11,9 +11,8 @@ import (
 
 var _ store.Writer = (*Store)(nil)
 
-// writerSchema adds the tables of the writer to a file. Each statement may run again on a file that has them, and a file of an older build gets the tables on its next open.
-// The tables are additive: an older build ignores them, so the schema version stays 1.
-// item_keys maps a key to the item that Create filed for it, so a repeated Create finds that item. comments holds one row for each item and key.
+// writerSchema adds the tables of the writer to a file. Each statement may run again on a file that has them.
+// item_keys maps a key to the item that Create filed for it, so a repeated Create finds that item. item_comments holds one row for each item and key, and seq is the order of the rows.
 const writerSchema = `
 CREATE TABLE IF NOT EXISTS item_keys (
 	project TEXT NOT NULL,
@@ -27,14 +26,20 @@ CREATE TABLE IF NOT EXISTS item_links (
 	parent  TEXT NOT NULL,
 	PRIMARY KEY (project, id)
 );
-CREATE TABLE IF NOT EXISTS comments (
+CREATE TABLE IF NOT EXISTS item_comments (
 	project TEXT NOT NULL,
 	item    TEXT NOT NULL,
 	key     TEXT NOT NULL,
 	text    TEXT NOT NULL,
+	seq     BIGINT NOT NULL,
 	PRIMARY KEY (project, item, key)
 );
 `
+
+// insertComment adds a comment after the last one, once for each key. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
+const insertComment = `INSERT INTO item_comments (project, item, key, text, seq)
+	SELECT ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1 FROM item_comments WHERE true
+	ON CONFLICT DO NOTHING`
 
 // Create files an open item for the key and returns its id. The ids are the project name, a hyphen and a number that no item of the project uses.
 // A key that has an item returns that item and created = false. The lookup and the insert run in one BEGIN IMMEDIATE transaction, so two writers on the file file one item.
@@ -177,7 +182,7 @@ func (s *Store) Comment(ctx context.Context, id, key, text string) error {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO comments (project, item, key, text) VALUES (?, ?, ?, ?)`, s.project, id, key, text)
+		_, err = tx.ExecContext(ctx, insertComment, s.project, id, key, text)
 
 		return err
 	})

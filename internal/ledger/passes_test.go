@@ -92,7 +92,7 @@ func TestEndPasses_EndsTheRunningPassesOfTheOpenRoundOnly(t *testing.T) {
 	}
 }
 
-func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
+func TestRunningItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 	t.Parallel()
 
 	held := openLedger(t, t.TempDir())
@@ -107,14 +107,14 @@ func TestOpenItems_ListsTheRunningItemsOfOneRoundByItem(t *testing.T) {
 		require.NoError(t, held.SetRoundItem(ctx, item))
 	}
 
-	got, err := held.OpenItems(ctx, testBase, 1)
+	got, err := held.RunningItems(ctx, testBase, 1)
 	require.NoError(t, err)
 	assert.Equal(t, []RoundItem{
 		{Base: testBase, Round: 1, Item: "21", Attempt: 1, Run: "item-21-r1", State: ItemRunning},
 		{Base: testBase, Round: 1, Item: "22", Attempt: 2, Run: "item-22-r2", State: ItemRunning},
 	}, got)
 
-	none, err := held.OpenItems(ctx, testBase, 3)
+	none, err := held.RunningItems(ctx, testBase, 3)
 	require.NoError(t, err)
 	assert.Empty(t, none)
 }
@@ -151,9 +151,6 @@ func TestPasses_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing
 
 	_, err = held.LastPass(ctx, testBase, 1)
 	require.ErrorContains(t, err, "read the last pass of round 1 of base "+testBase+" in the ledger")
-
-	_, err = held.OpenItems(ctx, testBase, 1)
-	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
 
 	require.ErrorContains(t, held.EndPasses(ctx, testBase, "running", "ended"), "read the open round of base "+testBase)
 }

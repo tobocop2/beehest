@@ -31,7 +31,7 @@ stdout 'item req-1 finished'
 
 exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
 stdout '^hold$'
-exec sqlite3 state/local.db 'SELECT text FROM comments WHERE item = "req-1"'
+exec sqlite3 state/local.db 'SELECT text FROM item_comments WHERE item = "req-1"'
 stdout '^The rounds ran out before the request ended\. Run beehest run req-1 to wait again\.$'
 ! stdout 'beehest resume'
 

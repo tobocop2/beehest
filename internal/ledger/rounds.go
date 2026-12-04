@@ -61,7 +61,7 @@ func (l *Ledger) BeginRound(ctx context.Context, base, build, steps string) (int
 	_, err := l.db.ExecContext(ctx,
 		`INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions)
 		 SELECT ?, COALESCE(MAX(round), 0) + 1, ?, 0, 0, ?, ? FROM rounds WHERE base = ?
-		 HAVING COALESCE(SUM(status = ?), 0) = 0`,
+		 HAVING COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) = 0`,
 		base, RoundOpen, build, steps, base, RoundOpen)
 	if err != nil {
 		return 0, fmt.Errorf("open a round of base %s in the ledger: %w", base, err)

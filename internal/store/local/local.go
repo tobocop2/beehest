@@ -23,13 +23,15 @@ const (
 
 const (
 	databaseFile  = "local.db"
+	storeName     = "local"
 	dirMode       = 0o700
-	schemaVersion = 1
+	schemaVersion = 2
 	busyTimeoutMs = 5000
 	stateOpen     = "open"
 )
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
+// seq is the order in which the items were added: each new item takes the highest seq plus one.
 const schema = `
 CREATE TABLE IF NOT EXISTS items (
 	project TEXT NOT NULL,
@@ -37,20 +39,43 @@ CREATE TABLE IF NOT EXISTS items (
 	title   TEXT NOT NULL,
 	body    TEXT NOT NULL,
 	state   TEXT NOT NULL,
+	seq     BIGINT NOT NULL,
 	PRIMARY KEY (project, id)
 );
 CREATE TABLE IF NOT EXISTS claims (
 	project    TEXT NOT NULL,
 	item       TEXT NOT NULL,
 	holder     TEXT NOT NULL,
-	lease_ends INTEGER NOT NULL,
+	lease_ends BIGINT NOT NULL,
 	PRIMARY KEY (project, item)
 );
-PRAGMA user_version = 1;
 `
 
-// insertItem adds an open item and returns a row only when it did. An id that exists is left as it is.
-const insertItem = `INSERT INTO items (project, id, title, body, state) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING 1`
+// upgrade moves a file of version 1 to version 2. It makes every table from the statements of a new file and copies the rows of version 1 into them.
+// The items and the comments take seq in the order that SQLite stored them. An older build that still has the file open then fails on each insert of an item
+// or a comment: items has no default for seq, and the table comments is gone.
+const upgrade = `
+ALTER TABLE items RENAME TO items_v1;
+ALTER TABLE claims RENAME TO claims_v1;
+ALTER TABLE item_keys RENAME TO item_keys_v1;
+ALTER TABLE item_links RENAME TO item_links_v1;
+` + schema + writerSchema + `
+INSERT INTO items (project, id, title, body, state, seq) SELECT project, id, title, body, state, rowid FROM items_v1 ORDER BY rowid;
+INSERT INTO claims (project, item, holder, lease_ends) SELECT project, item, holder, lease_ends FROM claims_v1;
+INSERT INTO item_keys (project, key, id) SELECT project, key, id FROM item_keys_v1;
+INSERT INTO item_links (project, id, parent) SELECT project, id, parent FROM item_links_v1;
+INSERT INTO item_comments (project, item, key, text, seq) SELECT project, item, key, text, rowid FROM comments ORDER BY rowid;
+DROP TABLE items_v1;
+DROP TABLE claims_v1;
+DROP TABLE item_keys_v1;
+DROP TABLE item_links_v1;
+DROP TABLE comments;
+`
+
+// insertItem adds an open item and returns a row only when it did. An id that exists is left as it is. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
+const insertItem = `INSERT INTO items (project, id, title, body, state, seq)
+	SELECT ?, ?, ?, ?, ?, COALESCE(MAX(seq), 0) + 1 FROM items WHERE true
+	ON CONFLICT DO NOTHING RETURNING 1`
 
 // Store is the items and the claim rows of one project.
 type Store struct {
@@ -68,9 +93,11 @@ func Open(ctx context.Context, stateDir, project string, now func() time.Time) (
 
 	db, err := store.OpenSQLite(ctx, stateDir, store.SQLiteFile{
 		Name:    databaseFile,
+		Store:   storeName,
 		Schema:  schema + writerSchema,
+		Upgrade: upgrade,
 		Version: schemaVersion,
-		Owned:   []string{"items", "claims", "item_keys", "item_links", "comments"},
+		Owned:   []string{"items", "claims", "item_keys", "item_links", "item_comments"},
 		BusyMs:  busyTimeoutMs,
 	})
 	if err != nil {
@@ -161,7 +188,7 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 
 		return item, err
 	}, `SELECT i.id, i.title, i.state, COALESCE(l.parent, '') FROM items i LEFT JOIN item_links l ON l.project = i.project AND l.id = i.id
-		WHERE i.project = ? AND i.state IN (?, ?) ORDER BY i.rowid`, s.project, stateOpen, string(store.StatusHold))
+		WHERE i.project = ? AND i.state IN (?, ?) ORDER BY i.seq`, s.project, stateOpen, string(store.StatusHold))
 }
 
 // HeldRows returns the claim rows that have a holder, with the end of each lease.
@@ -212,7 +239,7 @@ func (s *Store) TryHold(ctx context.Context, row model.ClaimRow) error {
 	ends := s.now().Add(model.ClaimLease).UnixMilli()
 
 	return inTx(ctx, s.db, "take "+row.Item, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO claims (project, item, holder, lease_ends) VALUES (?, ?, '', 0)`, s.project, row.Item); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO claims (project, item, holder, lease_ends) VALUES (?, ?, '', 0) ON CONFLICT DO NOTHING`, s.project, row.Item); err != nil {
 			return err
 		}
 

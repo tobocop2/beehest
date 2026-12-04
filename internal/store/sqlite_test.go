@@ -52,3 +52,18 @@ func TestSQLiteDSN_ARelativePathIsNotReadAsAHostName(t *testing.T) {
 		assert.Equal(t, want, store.SQLiteDSN(path, 5, nil), path)
 	}
 }
+
+func TestInList_GivesOnePlaceholderForEachValueAndTheValuesInOrder(t *testing.T) {
+	t.Parallel()
+
+	for _, values := range [][]string{{"a"}, {"a", "b", "c"}} {
+		list, args := store.InList(values)
+
+		assert.Equal(t, map[int]string{1: "(?)", 3: "(?, ?, ?)"}[len(values)], list)
+		assert.Len(t, args, len(values))
+
+		for i, value := range values {
+			assert.Equal(t, value, args[i])
+		}
+	}
+}
