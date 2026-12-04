@@ -170,7 +170,8 @@ func requireOpenCode(t *testing.T) {
 // TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen starts the pinned OpenCode as a step of the engine starts it, under the enforcer
 // of the machine, against a scripted model. The model asks for a read of the readme of the work folder, of a keychain file, of a .env file in the work folder and
 // of a path that the plan denies, each in the shell, and then for a read of the keychain file with the read tool. The permission rules of OpenCode are all open, so the
-// OpenCode of the step would let each read through. The readme is read, and the other reads end with the error of the kernel and show no text of the file.
+// OpenCode of the step would let each read through. The readme is read, and the reads of the keychain file and of the denied path end with the error of the kernel and show
+// no text of the file. The .env file in the work folder is read today, because the enforcer cannot deny a file inside a folder that it opens (#1408): its assertions are in a skipped subtest.
 func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen(t *testing.T) {
 	t.Parallel()
 	requireOpenCode(t)
