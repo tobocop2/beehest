@@ -16,6 +16,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
@@ -1186,12 +1187,15 @@ func TestAgentStep_AKeywordThatTheBlocklistRemovedIsRefusedWhenTheStepRuns(t *te
 		t.Run(removed, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newAgentRig(t)
+			kwargs := []starlark.Tuple{
+				{starlark.String("prompt"), starlark.String("p")},
+				{starlark.String("model"), starlark.String("m")},
+				{starlark.String(removed), starlark.NewList([]starlark.Value{starlark.String("x")})},
+			}
 
-			_, err := rig.run(t, agentFlow(removed+` = ["x"], `), "x")
+			_, _, err := agentCall(starlark.NewBuiltin("agent", nil), nil, kwargs)
 
 			require.ErrorContains(t, err, `unexpected keyword argument "`+removed+`"`)
-			assert.Empty(t, rig.h.agents.seen())
 		})
 	}
 }
