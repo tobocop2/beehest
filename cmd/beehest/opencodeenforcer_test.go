@@ -1,4 +1,4 @@
-package realtools_test
+package main
 
 import (
 	"bytes"
@@ -15,9 +15,10 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
-	sandboxkit "github.com/tobocop2/beehest/internal/sandbox"
-	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
+	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // Each file that a credential row reads holds a text that no other file holds, so a text in the answer of a tool names the file that was read.
@@ -80,12 +81,12 @@ func providerConfig(t *testing.T, url string, rules map[string]string) []byte {
 	options := map[string]string{"baseURL": url + "/v1", "apiKey": "x"}
 	fake := map[string]any{"npm": "@ai-sdk/openai-compatible", "name": "fake", "options": options, "models": models}
 
-	config := map[string]any{"autoupdate": false, "share": "disabled", "model": "fake/fake-model", "small_model": "fake/fake-model", "provider": map[string]any{"fake": fake}}
+	settings := map[string]any{"autoupdate": false, "share": "disabled", "model": "fake/fake-model", "small_model": "fake/fake-model", "provider": map[string]any{"fake": fake}}
 	if rules != nil {
-		config["permission"] = rules
+		settings["permission"] = rules
 	}
 
-	raw, err := json.Marshal(config)
+	raw, err := json.Marshal(settings)
 	require.NoError(t, err)
 
 	return raw
@@ -106,17 +107,17 @@ func (r opencodeRun) describe() string {
 
 // runOpenCode runs the pinned OpenCode against a scripted model that reads the credential files. With enforcer set, the step has a sandbox plan and the enforcer
 // confines the whole CLI, as the engine starts a step. With enforcer nil, the step has no sandbox and the CLI runs as it is. The rules are the permission rules of OpenCode.
-func runOpenCode(t *testing.T, enforcer sandboxkit.Enforcer, rules map[string]string) opencodeRun {
+func runOpenCode(t *testing.T, enforcer sandbox.Enforcer, rules map[string]string) opencodeRun {
 	t.Helper()
 
 	files := newCredentialFiles(t)
 	scripted := newScriptedModel(t, files.script())
-	config := providerConfig(t, scripted.url(), rules)
+	settings := providerConfig(t, scripted.url(), rules)
 
 	runner := t.TempDir()
 	for _, path := range []string{filepath.Join(runner, "opencode", "opencode.json"), filepath.Join(files.home, ".config", "opencode", "opencode.json")} {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		require.NoError(t, os.WriteFile(path, config, 0o600))
+		require.NoError(t, os.WriteFile(path, settings, 0o600))
 	}
 
 	program, err := exec.LookPath("opencode")
@@ -141,25 +142,29 @@ func runOpenCode(t *testing.T, enforcer sandboxkit.Enforcer, rules map[string]st
 }
 
 // enforcerHere returns the enforcer that the engine picks on this machine: Landlock on Linux, Seatbelt on macOS.
-func enforcerHere(t *testing.T) sandboxkit.Enforcer {
+func enforcerHere(t *testing.T) sandbox.Enforcer {
 	t.Helper()
 
-	table := enforcers.Table()
-	name, err := sandboxkit.Choose(table, enforcers.Order(), "auto")
+	enforcer, err := gitreads.ChooseEnforcer("")
 	require.NoError(t, err, "no sandbox enforcer can run here, so the step would not start")
 
-	return table[name]
+	return enforcer
 }
 
-// requireOpenCode fails the test unless the opencode on PATH is the pinned one.
+// pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.
+const pinnedOpenCode = "1.19.5"
+
+// requireOpenCode skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it), and fails it unless the opencode on PATH is the pinned one.
 func requireOpenCode(t *testing.T) {
 	t.Helper()
-	requireSwitch(t)
 
-	problems := pinProblems(t.Context(), []pinnedTool{{name: "opencode", binary: "opencode", version: pinnedOpenCode}})
-	if len(problems) > 0 {
-		t.Fatal("\n" + strings.Join(problems, "\n"))
+	if config.ProcessEnv()["BEEHEST_REAL_TOOLS"] != "1" {
+		t.Skip("BEEHEST_REAL_TOOLS is not 1: run make test-real-tools")
 	}
+
+	printed, err := exec.CommandContext(t.Context(), "opencode", "--version").Output()
+	require.NoError(t, err, "opencode is missing from PATH or fails: run make test-real-tools to install the pinned %s", pinnedOpenCode)
+	require.Equal(t, pinnedOpenCode, strings.TrimSpace(string(printed)), "opencode is not the pinned version")
 }
 
 // TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen starts the pinned OpenCode as a step of the engine starts it, under the enforcer

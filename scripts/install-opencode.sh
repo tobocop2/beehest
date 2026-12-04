@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the pinned OpenCode into a folder: version 1.19.5, the linux x64 build, checked against the sha256 of its binary.
-# scripts/install-real-tools.sh calls it, and the real-tools row that runs OpenCode under the sandbox enforcer reads the pin from internal/realtools.
-# A new version needs a new sha256: take it from `sha256sum opencode` of the unpacked release, and move pinnedOpenCode in internal/realtools/helpers_test.go with it.
+# scripts/install-real-tools.sh calls it, and the real-tools row that runs OpenCode under the sandbox enforcer reads the pin from cmd/beehest/opencodeenforcer_test.go.
+# A new version needs a new sha256: take it from `sha256sum opencode` of the unpacked release, and move pinnedOpenCode in that file with it.
 #
 # Usage: install-opencode.sh <folder>
 set -eu

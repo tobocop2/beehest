@@ -4,21 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"os"
 	"testing"
 
 	forgegh "github.com/tobocop2/beehest/internal/forge/github"
-	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
-// TestMain lets the test binary act as the Landlock helper, as beehest does in main: the OpenCode row starts a step under the enforcer, and the enforcer starts this binary
-// as the helper that applies the plan. Then it closes the pull requests that a crashed run left with the label of the suite, before any test opens one. The tests run in parallel, so no test sweeps for itself:
+// TestMain closes the pull requests that a crashed run left with the label of the suite, before any test opens one. The tests run in parallel, so no test sweeps for itself:
 // a sweep inside a test would close the pull request of a test that runs at the same time.
 func TestMain(m *testing.M) {
-	if code, helper := landlock.RunHelper(os.Args, os.Stderr); helper {
-		os.Exit(code)
-	}
-
 	if env("BEEHEST_REAL_TOOLS") == "1" && env("GH_TOKEN") != "" {
 		if err := sweepLeftovers(context.Background()); err != nil {
 			log.Printf("the sweep of the sandbox failed, and the suite runs anyway: %v", err)

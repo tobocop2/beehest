@@ -1,4 +1,4 @@
-package realtools_test
+package main
 
 import (
 	"bytes"
@@ -142,7 +142,11 @@ func (m *scriptedModel) stream(step modelStep, number int) string {
 	}
 
 	arguments, err := json.Marshal(step.args)
-	assert.NoError(m.t, err)
+	if err != nil {
+		m.t.Errorf("encode the arguments of the call: %v", err)
+
+		return ""
+	}
 
 	call := map[string]any{"index": 0, "id": "call_" + strconv.Itoa(number), "type": "function", "function": map[string]any{"name": step.tool, "arguments": string(arguments)}}
 	out += m.chunk(map[string]any{"tool_calls": []any{call}}, nil)
@@ -161,7 +165,11 @@ func (m *scriptedModel) chunk(delta map[string]any, finish any) string {
 	}
 
 	raw, err := json.Marshal(body)
-	assert.NoError(m.t, err)
+	if err != nil {
+		m.t.Errorf("encode the event: %v", err)
+
+		return ""
+	}
 
 	return "data: " + string(raw) + "\n\n"
 }

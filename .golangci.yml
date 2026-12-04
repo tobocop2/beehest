@@ -589,7 +589,7 @@ linters:
         linters:
           - forbidigo
         text: fmt\.|os\.Exit|os\.Std|panic
-      - path: (internal/sandbox/(landlock/contract|contract/run)_linux_test\.go|internal/realtools/main_test\.go)
+      - path: internal/sandbox/(landlock/contract|contract/run)_linux_test\.go
         linters:
           - forbidigo
         text: os\.Exit|os\.Std
