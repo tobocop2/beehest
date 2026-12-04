@@ -56,8 +56,8 @@ The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the wind
 | Key | Meaning |
 | --- | --- |
 | `name` | Required. The label of the runner. |
-| `agent` | Required. The agent CLI: `claude`, `codex` or `opencode`. |
-| `config_dir` | Optional. The config folder of the login. beehest sets `CLAUDE_CONFIG_DIR` to it for a Claude run. `~/` is the home folder. An empty `config_dir` means the default folder of the CLI under the home folder (`~/.claude` for Claude, `~/.codex` for Codex). beehest sets `CODEX_HOME` to it for a Codex run. OpenCode has no default folder: set `config_dir` to its data folder, which beehest passes as `XDG_DATA_HOME` (usually `~/.local/share`). The transcript of a session and the skills of a step come from that folder. A runner with no `config_dir` and no default folder, or whose folder does not exist, does not start. |
+| `agent` | Required. The agent CLI: `claude`, `codex`, `gemini` or `opencode`. |
+| `config_dir` | Optional. The config folder of the login. beehest sets `CLAUDE_CONFIG_DIR` to it for a Claude run. `~/` is the home folder. An empty `config_dir` means the default folder of the CLI under the home folder (`~/.claude` for Claude, `~/.codex` for Codex). beehest sets `CODEX_HOME` to it for a Codex run. For Gemini, `config_dir` is the folder that holds `.gemini` (the home folder when it is empty), and beehest sets `GEMINI_CLI_HOME` to it. OpenCode has no default folder: set `config_dir` to its data folder, which beehest passes as `XDG_DATA_HOME` (usually `~/.local/share`). The transcript of a session and the skills of a step come from that folder. A runner with no `config_dir` and no default folder, or whose folder does not exist, does not start. |
 | `keychain` | Optional. The name of the macOS Keychain entry that holds the login token, for a machine with no logged-in profile. |
 
 ### `project(...)`

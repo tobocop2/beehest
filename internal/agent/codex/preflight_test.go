@@ -63,6 +63,17 @@ func TestPreflight_RefusesAConfigFolderWhoseHooksFileHoldsAHookOrCannotBeRead(t 
 	}
 }
 
+func TestPreflight_IgnoresAHooksFileInTheWorkFolder(t *testing.T) {
+	t.Parallel()
+
+	const handler = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}`
+
+	work := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(work, "hooks.json"), []byte(handler), 0o600))
+
+	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir(), work), "Codex reads its hooks from the config folder only")
+}
+
 func TestPreflight_StartsWhenTheConfigFolderHasNoHooksFile(t *testing.T) {
 	t.Parallel()
 
