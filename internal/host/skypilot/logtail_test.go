@@ -3,6 +3,9 @@ package skypilot
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
@@ -94,6 +98,71 @@ func TestLog_ReadsTheQueueBeforeTheLaunchHashAndFailsOnAQueueThatItCannotRead(t 
 	_, err = h.Log(t.Context(), lostJobID)
 
 	require.ErrorIs(t, err, link.ErrCommand)
+}
+
+func TestLog_ReadsTheLogOfTheJobThatTheIdNamesWhenTheQueueListsOtherJobsFirst(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newJobHost(t)
+	sky.Plan(`{"lane-host": [`+
+		`{"job_id": 6, "job_name": "gate-n0", "status": "SUCCEEDED", "log_path": "~/sky_logs/job6"},`+
+		`{"job_id": 7, "job_name": "gate-n1", "status": "SUCCEEDED", "log_path": "~/sky_logs/job7"}]}`, "queue")
+	ssh.Plan("the end of the log", "sh", "-c")
+
+	_, err := h.Log(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	assert.True(t, ssh.Called(model.ShellQuote("~/sky_logs/job7"), model.ShellQuote("16384")), "the tail call carries the log path of job 7")
+	assert.False(t, ssh.CalledContaining("job6"), "the log path of job 6 is not read")
+}
+
+func TestLog_AClusterThatIsGoneWhenTheQueueCannotBeReadIsALostJobAndKeepsTheQueueError(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newJobHost(t)
+	sky.PlanFail("boom", "queue")
+	sky.Plan(`[{"name": "other", "status": "UP", "cluster_hash": "h9"}]`, "status")
+
+	_, err := h.Log(t.Context(), lostJobID)
+
+	require.ErrorIs(t, err, host.ErrLost)
+	require.ErrorIs(t, err, link.ErrCommand)
+	assert.Empty(t, ssh.Calls)
+}
+
+func TestTailShell_PrintsTheLastBytesOfTheLogFileOfAPathInARealShell(t *testing.T) {
+	login := t.TempDir()
+	t.Setenv("HOME", login)
+
+	folder := filepath.Join(login, "job folder")
+	require.NoError(t, os.MkdirAll(folder, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "run.log"), []byte("in the folder\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(login, "short.log"), []byte("short\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(login, "long.log"), []byte(strings.Repeat("a", 23616)+strings.Repeat("b", 16384)), 0o600))
+
+	for _, tc := range []struct{ name, path, want string }{
+		{"a file of the login folder with ~/", "~/short.log", "short\n"},
+		{"a folder with ~/ holds run.log", "~/job folder", "in the folder\n"},
+		{"a folder holds run.log", folder, "in the folder\n"},
+		{"a path with a space", filepath.Join(folder, "run.log"), "in the folder\n"},
+		{"a short file is printed whole", filepath.Join(login, "short.log"), "short\n"},
+		{"a file over 16384 bytes is cut to 16384", filepath.Join(login, "long.log"), strings.Repeat("b", 16384)},
+		{"a missing file fails", "~/missing.log", ""},
+		{"an empty path fails", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", tailShell, "sh", tc.path, "16384").Output() //nolint:gosec // fixed script, arguments from the test
+
+			if tc.want == "" {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(out))
+		})
+	}
 }
 
 // skyWithLines is a sky runner that also answers `sky logs --tail <lines>` with the last lines of its log, as sky does.
