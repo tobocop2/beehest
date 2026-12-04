@@ -66,7 +66,7 @@ type Host struct {
 
 	readTimeout time.Duration
 
-	mu  sync.Mutex
+	mu   sync.Mutex
 	root string // the work root, once read
 }
 
