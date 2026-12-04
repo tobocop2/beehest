@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
@@ -122,6 +121,9 @@ func (h *headWithTail) Run(_ context.Context, args []string) model.CommandResult
 	return ok(h.log[max(0, len(h.log)-atoi(args[len(args)-1])):])
 }
 
+// stepOutput is the bytes of output that each step of the test gate keeps: 96 steps of it and their marker lines fit in the 16 KiB tail.
+const stepOutput = 60
+
 // gateLog returns the log of a gate of count steps with names of the longest length, and the marker line of each step.
 func gateLog(count int) (string, []string) {
 	var log strings.Builder
@@ -134,7 +136,7 @@ func gateLog(count int) (string, []string) {
 		marker := fmt.Sprintf("beehest-gate-step %s%02d rc=0", strings.Repeat("n", model.MaxStepName-2), n)
 		markers = append(markers, marker)
 
-		log.WriteString("\n" + strings.Repeat("x", gate.OutputLimit(count)) + "\n" + marker + "\n")
+		log.WriteString("\n" + strings.Repeat("x", stepOutput) + "\n" + marker + "\n")
 	}
 
 	return log.String(), markers

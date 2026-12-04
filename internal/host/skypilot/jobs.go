@@ -540,6 +540,16 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", err
 	}
 
+	path, err := h.logPath(ctx, job)
+	if err != nil {
+		return "", err
+	}
+
+	return h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", path, strconv.Itoa(logTailBytes))
+}
+
+// logPath returns the path of the log of a job on the head node, from the sky queue. The queue is read before the launch hash is checked.
+func (h *Host) logPath(ctx context.Context, job jobwait.Job) (string, error) {
 	hash, number := launchAndNumber(job)
 
 	record, err := h.record(ctx, number)
@@ -555,7 +565,7 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", fmt.Errorf("%w: job %s of cluster %s", errNoLogPath, number, h.cluster)
 	}
 
-	return h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", record.LogPath, strconv.Itoa(logTailBytes))
+	return record.LogPath, nil
 }
 
 // Drain makes the host refuse new jobs: it writes a marker file in the login folder of the head node. Running jobs finish. SkyPilot has no node drain.

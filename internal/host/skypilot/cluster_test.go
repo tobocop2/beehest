@@ -275,21 +275,7 @@ func (c *fakeCluster) runHead(words []string) model.CommandResult {
 	case "pwd":
 		return ok(loginFolder + "\n")
 	case "sh":
-		if strings.Contains(words[2], "touch") {
-			c.draining = true
-
-			return ok("")
-		}
-
-		if strings.Contains(words[2], "tail -c") {
-			if c.mode == hosttest.UnreadableLog {
-				return failed("tail: cannot open the log")
-			}
-
-			return ok("the log of " + words[4] + "\n")
-		}
-
-		return ok("-1\n")
+		return c.runShell(words)
 	case "rm":
 		c.draining = false
 
@@ -297,6 +283,25 @@ func (c *fakeCluster) runHead(words []string) model.CommandResult {
 	}
 
 	return ok("")
+}
+
+// runShell is the head node running a shell script: the drain marker, the log tail, or any other script.
+func (c *fakeCluster) runShell(words []string) model.CommandResult {
+	if strings.Contains(words[2], "touch") {
+		c.draining = true
+
+		return ok("")
+	}
+
+	if !strings.Contains(words[2], "tail -c") {
+		return ok("-1\n")
+	}
+
+	if c.mode == hosttest.UnreadableLog {
+		return failed("tail: cannot open the log")
+	}
+
+	return ok("the log of " + words[4] + "\n")
 }
 
 // newFakeHost returns a host over a fake cluster that is not up. The wait polls every millisecond.
