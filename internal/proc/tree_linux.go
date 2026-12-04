@@ -51,13 +51,13 @@ type Tree struct {
 	Env             []string
 }
 
-// scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope with TasksMax set to the cap of tree plus one.
+// scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope, and the name of that unit. A cap of tree above zero sets TasksMax to the cap plus one.
 // The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context stops the scope, which kills every process in it,
 // also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
-// Only the runner uses it, and only for a step that sets a cap. A gate command in the sandbox, an agent run and a host job take no cap.
-func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree) (*exec.Cmd, error) {
-	if err := h.probe(ctx); err != nil {
-		return nil, err
+// Only the runner uses it, and only for a step that sets a cap or asks to reap. A gate command in the sandbox, an agent run and a host job take no scope.
+func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree) (*exec.Cmd, string, error) {
+	if err := h.probe(ctx, tree.MaxNewProcesses > 0); err != nil {
+		return nil, "", err
 	}
 
 	unit := newUnit(h.prefix())
@@ -69,7 +69,7 @@ func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []
 
 	cmd.Cancel = h.cancelScope(ctx, cmd, unit)
 
-	return cmd, nil
+	return cmd, unit, nil
 }
 
 // cancelScope returns the cancel of a command in a scope: it kills the scope, then the process group.
@@ -81,7 +81,7 @@ func (h platformHooks) cancelScope(ctx context.Context, cmd *exec.Cmd, unit stri
 	}
 }
 
-// scopeArgs returns the arguments of systemd-run: the scope with its cap, then the command. A command with its own environment starts through env, so that no variable
+// scopeArgs returns the arguments of systemd-run: the scope with its cap when the tree has one, then the command. A command with its own environment starts through env, so that no variable
 // of this process reaches it, also none that systemd-run itself needs.
 func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 	inner := append([]string{binary}, args...)
@@ -89,9 +89,12 @@ func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
 	}
 
-	head := []string{"--user", "--scope", "--collect", "--quiet", "--unit=" + unit, "-p", "TasksMax=" + strconv.Itoa(tree.MaxNewProcesses+1), "--"}
+	head := []string{"--user", "--scope", "--collect", "--quiet", "--unit=" + unit}
+	if tree.MaxNewProcesses > 0 {
+		head = append(head, "-p", "TasksMax="+strconv.Itoa(tree.MaxNewProcesses+1))
+	}
 
-	return append(head, inner...)
+	return append(append(head, "--"), inner...)
 }
 
 // newUnit returns a unit name that no other call has: the scope of a name that exists fails to start.
@@ -112,11 +115,16 @@ func busEnv() []string {
 	return env
 }
 
-// probe starts a scope with a cap of one task around a program that ends at once. It fails with the fix when the scope cannot start.
-func (h platformHooks) probe(ctx context.Context) error {
+// probe starts a scope around a program that ends at once, with a cap of one task when the step has a cap. It fails with the fix when the scope cannot start.
+func (h platformHooks) probe(ctx context.Context, capped bool) error {
 	env := busEnv()
+	args := []string{"--user", "--scope", "--collect", "--quiet"}
 
-	cmd := exec.CommandContext(ctx, h.run(), "--user", "--scope", "--collect", "--quiet", "-p", "TasksMax=1", "--", "true") //nolint:gosec // fixed arguments; the program name comes from the test hooks only
+	if capped {
+		args = append(args, "-p", "TasksMax=1")
+	}
+
+	cmd := exec.CommandContext(ctx, h.run(), append(args, "--", "true")...) //nolint:gosec // fixed arguments; the program name comes from the test hooks only
 	cmd.Env = env
 
 	out, err := cmd.CombinedOutput()
@@ -124,25 +132,35 @@ func (h platformHooks) probe(ctx context.Context) error {
 		return nil
 	}
 
+	return probeFailure(ctx, err, out, env, capped)
+}
+
+// probeFailure turns a failed probe into the error of the step: the call that ended, or the cause with the fix for a step with a cap or without one.
+func probeFailure(ctx context.Context, err error, out []byte, env []string, capped bool) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return fmt.Errorf("the check of the systemd user scope for max_new_processes ended before it finished: %w", ctxErr)
+		return fmt.Errorf("the check of the systemd user scope ended before it finished: %w", ctxErr)
 	}
 
-	return fmt.Errorf("max_new_processes needs a systemd user manager with the pids controller, and a test scope did not start (%w: %s). %s",
-		err, strings.TrimSpace(string(out)), probeAdvice(env))
+	if capped {
+		return fmt.Errorf("max_new_processes needs a systemd user manager with the pids controller, and a test scope did not start (%w: %s). %s",
+			err, strings.TrimSpace(string(out)), probeAdvice(env, "remove max_new_processes from the step"))
+	}
+
+	return fmt.Errorf("the step needs a systemd user scope to stop the processes that it leaves behind, and a test scope did not start (%w: %s). %s",
+		err, strings.TrimSpace(string(out)), probeAdvice(env, "set agents.reap_leftovers = False"))
 }
 
 // probeAdvice names the cause that the environment shows and the fix for it. Without XDG_RUNTIME_DIR, systemd-run cannot find the user bus: this is the case under cron,
-// under a system service with User=, and after sudo -u. With it, the user manager itself is not running for this user.
-func probeAdvice(env []string) string {
+// under a system service with User=, and after sudo -u. With it, the user manager itself is not running for this user. The way out names the step change that avoids the scope.
+func probeAdvice(env []string, wayOut string) string {
 	for _, pair := range env {
 		if value, found := strings.CutPrefix(pair, "XDG_RUNTIME_DIR="); found && value != "" {
-			return "XDG_RUNTIME_DIR is set to " + value + ", so the user manager is not running or has no pids controller. " +
-				"Run `loginctl enable-linger` for this user and log in again, or remove max_new_processes from the step"
+			return "XDG_RUNTIME_DIR is set to " + value + ", so the user manager is not running or cannot make a scope. " +
+				"Run `loginctl enable-linger` for this user and log in again, or " + wayOut
 		}
 	}
 
-	return fmt.Sprintf("XDG_RUNTIME_DIR is not set, so systemd-run cannot find the user bus. Set XDG_RUNTIME_DIR=/run/user/%d for beehest, or remove max_new_processes from the step", os.Getuid())
+	return fmt.Sprintf("XDG_RUNTIME_DIR is not set, so systemd-run cannot find the user bus. Set XDG_RUNTIME_DIR=/run/user/%d for beehest, or %s", os.Getuid(), wayOut)
 }
 
 // stopScope kills every process of the scope. The call is best effort: a scope that does not exist yet has nothing to kill, and the kill of the process group follows.
