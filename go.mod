@@ -17,7 +17,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	github.com/xberg-io/liter-llm/packages/go/v2 v2.8.0
+	github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.42.0

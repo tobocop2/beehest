@@ -82,8 +82,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261128213601-c182ba275ae4 h1:HRMn7WTUZtM/rEHOTb1QCrVgrD9Ad+ctIs4aAbP3oN4=
 github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261128213601-c182ba275ae4/go.mod h1:Khazi13ysVF4Y7zfsERKk1u99Pu0RIawAoRC5OusAP8=
-github.com/xberg-io/liter-llm/packages/go/v2 v2.8.0 h1:Q0VazqDS4iRXJRGy/hsHq6OiBZ506Jw0HNUvwVD2bbo=
-github.com/xberg-io/liter-llm/packages/go/v2 v2.8.0/go.mod h1:BgNtxilxCkgbMoX0HvBqsYKbtf3Uc2oSxWeDU2ofYaQ=
+github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1 h1:Iuzif2iSZUa4f/KMbt5WBERxNjlsDclVqX0qEBZMsPU=
+github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1/go.mod h1:BgNtxilxCkgbMoX0HvBqsYKbtf3Uc2oSxWeDU2ofYaQ=
 go.starlark.net v0.0.0-20261021141710-4f4267fb140d h1:wmJ4xTYwnBup3nwA+3OtmpaCwd90YXVyyCHZQoiD0+0=
 go.starlark.net v0.0.0-20261021141710-4f4267fb140d/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
