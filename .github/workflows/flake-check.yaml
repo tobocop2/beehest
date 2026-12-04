@@ -29,8 +29,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: DeterminateSystems/nix-installer-action@v23
+
+      # The flake names its version from a tag string. That string must be the latest tag of this checkout.
+      - name: flake tag is the latest tag
+        run: |
+          latest=$(git describe --tags --abbrev=0)
+          echo "latest tag: ${latest}"
+          grep -F "tag = \"${latest#v}\";" flake.nix
 
       # Builds beehest from this source. A go.mod or go.sum change without a new vendorHash fails here with a hash mismatch.
       - name: nix build

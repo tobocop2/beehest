@@ -14,8 +14,9 @@
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
-      # No file in the repository holds a version. The flake names the build by its own commit.
-      version = "0.0.0-${self.shortRev or self.dirtyShortRev or "dirty"}";
+      # The latest release tag without its "v". The flake-check job fails when this string is not the latest tag.
+      tag = "0.1.0-alpha.5";
+      version = "${tag}-${self.shortRev or self.dirtyShortRev or "dirty"}";
 
       mkBeehest =
         pkgs:
