@@ -39,7 +39,7 @@ const (
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
 // Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
 // Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds a version from UpgradeFrom up to Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
-// UpgradeFrom is the lowest header version that Upgrade takes. Zero means Version-1. An Upgrade that takes more than one version must run again on a file that has its changes.
+// UpgradeFrom is the lowest header version that Upgrade takes: zero means Version-1, and any other value is 1 or more and below Version. An Upgrade that takes more than one version must run again on a file that has its changes.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
 type SQLiteFile struct {
@@ -59,6 +59,10 @@ type SQLiteFile struct {
 // A new file is in WAL mode and holds its tables when it first appears. A file at the version of the build with every owned table opens with no write lock.
 // Otherwise the version is read and the schema runs in one transaction, so two openers never run the schema between them.
 func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, error) {
+	if file.UpgradeFrom != 0 && (file.UpgradeFrom < 1 || file.UpgradeFrom >= file.Version) {
+		return nil, fmt.Errorf("cannot open %s: the first upgrade version must be 1 or more and below version %d, and it is %d", file.Name, file.Version, file.UpgradeFrom)
+	}
+
 	if err := secureFiles(ctx, dir, file); err != nil {
 		return nil, err
 	}
@@ -294,7 +298,12 @@ func checkRow(file SQLiteFile, version int64) error {
 
 // refuseHeader refuses a file with no version row whose SQLite header holds neither 0 nor the version before the build.
 // A lower version is a file of an older build. A build that writes a higher version also writes the version row, so that file is of another store or damaged.
+// When the build sets UpgradeFrom, a header below it is older than the build can upgrade, and the text names the build that reads it.
 func refuseHeader(file SQLiteFile, header int64) error {
+	if file.UpgradeFrom != 0 && header < int64(file.UpgradeFrom) {
+		return fmt.Errorf("the file has schema version %d, and this build upgrades from version %d. Use a build that knows version %d to read it, or move %s away", header, file.UpgradeFrom, header, file.Name)
+	}
+
 	if header < int64(file.Version) {
 		return refuseVersion(file, header)
 	}
@@ -304,12 +313,7 @@ func refuseHeader(file SQLiteFile, header int64) error {
 }
 
 // refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
-// A newer file needs a newer build. An older file is below the lowest version that the build upgrades, so the build that knows its version is the oldest that reads it.
 func refuseVersion(file SQLiteFile, version int64) error {
-	if version < int64(file.Version) {
-		return fmt.Errorf("the file has schema version %d, and this build upgrades from version %d. Use a build that knows version %d to read it, or move %s away", version, lowestUpgrade(file), version, file.Name)
-	}
-
 	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.Name)
 }
 

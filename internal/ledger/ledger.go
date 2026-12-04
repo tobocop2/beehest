@@ -45,8 +45,7 @@ CREATE TABLE IF NOT EXISTS round_items (
 );
 `
 
-// upgrade makes a file of version 1 or 2 fit the index rounds_one_open: for each base, an open round with a higher open round is closed, and its running items take the state ItemCancelled first. The highest open round stays, and no row is deleted.
-// It makes the round tables first, so a file that holds no table of the ledger fails no statement. It runs again on a file that it upgraded, and changes nothing on a file with one open round for each base.
+// upgrade makes the round tables, then cancels the running items of each open round that has a higher open round on its base, then closes that round; no row is deleted.
 const upgrade = roundTables + `
 UPDATE round_items SET state = '` + string(ItemCancelled) + `' WHERE state = '` + string(ItemRunning) + `' AND EXISTS (
 	SELECT 1 FROM rounds AS lower WHERE lower.base = round_items.base AND lower.round = round_items.round AND lower.status = '` + string(RoundOpen) + `'
