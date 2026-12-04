@@ -18,7 +18,8 @@
 # The root stage takes an optional --work-root. It makes a missing work root for the job user with mkdir -m 0755 and chown -h, only when no user
 # other than root and the admin can change a folder above it, and it leaves an existing work root as it is. The parent may be a sticky folder
 # that root or the admin owns, such as /home/jobs: mkdir fails on a name that exists, chown -h follows no link, and no other user can rename the
-# new folder in a sticky parent. A sticky folder above the parent counts as a folder that another user can change. A work root in a folder of the job
+# new folder in a sticky parent. If the chown fails, the stage removes the empty folder of root that it made and stops, so a rerun makes it again;
+# it keeps a folder that holds a file, a link, or a folder that another user owns, and says so. A sticky folder above the parent counts as a folder that another user can change. A work root in a folder of the job
 # user is left to the job stage. Every refusal that needs no job user runs before the first change. The owner of an existing work root, and a
 # parent that another user owns, wait until the job user exists.
 #
@@ -426,6 +427,10 @@ check_unit_path() {
 # It runs the check right before the call, and it makes only a work root that does not exist, in a folder that the job user does not own.
 # mkdir -m 0755 with no -p fails on a name that exists, a link included, so a link planted after the check takes nothing over. Then chown -h
 # gives the new folder to the job user and follows no link. The stage never changes the owner or the mode of a folder that exists.
+# If the chown fails, the stage removes the folder that this run made, so the next run does not refuse a work root of root. It removes
+# the folder only if root still owns it and rmdir succeeds. rmdir takes an empty folder only and never follows a link, so a folder
+# with content, or a link that replaced the folder, stays. The stage stops with an error in both cases. It sets no trap: a failure
+# of a later step must leave the folder of the job user.
 make_job_work_root() {
 	[ -n "$work_root" ] || return 0
 	job_uid=$(id -u "$job_user")
@@ -434,7 +439,12 @@ make_job_work_root() {
 	[ "$(stat -c %u -- "$(dirname -- "$work_root")")" != "$job_uid" ] || return 0
 	say "making the work root $work_root for $job_user"
 	sudo mkdir -m 0755 -- "$work_root"
-	sudo chown -h -- "$job_user" "$work_root"
+	if ! sudo chown -h -- "$job_user" "$work_root"; then
+		if [ "$(stat -c %u -- "$work_root")" = 0 ] && sudo rmdir -- "$work_root"; then
+			fail "the chown of the work root $work_root to $job_user failed, so the stage removed the empty folder that it made. Fix the cause of the chown error, then run the stage again"
+		fi
+		fail "the chown of the work root $work_root to $job_user failed, and the stage did not remove it, because it is not an empty folder of root. Check it with ls -la '$work_root', remove it or give it to $job_user by hand, then run the stage again"
+	fi
 }
 
 # make_work_root makes a missing work root as the login user. It reads the folder again first, and it leaves an existing one as it is.
