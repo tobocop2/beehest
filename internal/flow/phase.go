@@ -87,6 +87,10 @@ type PhaseInput struct {
 
 	// Base is the base branch of the round that spawned the run. A worktree that someone removed is cut there again. It is left out for any other run.
 	Base string `json:"base,omitempty"`
+
+	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
+	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
+	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -116,6 +120,9 @@ type PhaseOutput struct {
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
+	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
+	// It is left out of a recorded phase that read none.
+	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 }
 
 // phase waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
@@ -164,9 +171,18 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 	named, said, finish := e.watch(ctx, in)
 	defer finish()
 
-	result, err := e.deps.Agents.Run(agentCtx, e.agentRequest(ctx, holder, in, data, lost, named, said))
+	return e.runRequest(ctx, agentCtx, in, execution, lost, e.agentRequest(ctx, holder, in, data, lost, named, said))
+}
 
-	return e.finishAgent(ctx, in, execution, lost, result, err)
+// runRequest runs the agent for a request and judges the end of the phase. A call with edits = False also gets the start of the tracked files in its output.
+func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execution string, lost *LostRun, request AgentRequest) (PhaseOutput, error) {
+	start := e.trackStart(ctx, in, &request)
+	result, err := e.deps.Agents.Run(agentCtx, request)
+
+	out, err := e.finishAgent(ctx, in, execution, lost, result, err)
+	out.StartTracked = start()
+
+	return out, err
 }
 
 // prepareAgent writes the files of the call and the spend row of the execution that follows. It returns the data file and the id of the execution.
