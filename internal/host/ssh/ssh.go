@@ -63,7 +63,9 @@ type Host struct {
 	bank   func(ctx context.Context) error
 	engine *jobwait.Engine
 
-	mu   sync.Mutex
+	readTimeout time.Duration
+
+	mu  sync.Mutex
 	root string // the work root, once read
 }
 
@@ -72,9 +74,13 @@ type settings struct {
 	clock jobwait.Clock
 	bank  func(ctx context.Context) error
 	nonce func() string
+	// readTimeout bounds one ReadLoad call.
+	readTimeout time.Duration
 }
 
 type Option func(*settings)
+
+func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.readTimeout = d } }
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
@@ -98,7 +104,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 	h := &Host{config: config, values: values, link: l.WithCredentials(config.Credentials)}
 	set := h.settingsOf(opts)
 
-	h.nonce, h.bank = set.nonce, set.bank
+	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
 	h.engine = jobwait.New(scheduler{h}, h.release, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
 
 	return h, nil
@@ -106,7 +112,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 
 // settingsOf returns the defaults of the host with the options applied.
 func (h *Host) settingsOf(opts []Option) settings {
-	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text}
+	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text, readTimeout: defaultReadTimeout}
 
 	for _, opt := range opts {
 		opt(&set)

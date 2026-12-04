@@ -1,0 +1,257 @@
+package ssh
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+var (
+	// ErrNoAnswer is returned by ReadLoad for a host that did not answer within the read timeout.
+	ErrNoAnswer = errors.New("no answer")
+	// ErrLoadText is returned by ReadLoad for an answer that beehest does not read. A reading is never half read.
+	ErrLoadText = errors.New("the host gave a load reading that beehest does not read")
+)
+
+const (
+	defaultReadTimeout = 10 * time.Second
+	// hostReadSeconds is the limit that the host puts on the read script, below the timeout of the caller.
+	hostReadSeconds = "8"
+	serviceSuffix   = ".service"
+	pressurePrefix  = "avg10="
+)
+
+// The tags of the lines that the read script prints. The df text follows the last tag line.
+const (
+	loadTag     = "beehest-load"
+	coresTag    = "beehest-cores"
+	pressureTag = "beehest-pressure"
+	waitingTag  = "beehest-waiting-count"
+	heldTag     = "beehest-held"
+	diskTag     = "beehest-df"
+)
+
+// loadScript reads the load of the host and changes nothing. The arguments are the state folder and the work root.
+// A held slot is a lock file of /proc/locks that carries the inode of a lock file of the class, and its unit is the last part of the cgroup of the holder.
+const loadScript = `d=$1
+awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
+echo "` + coresTag + ` $(nproc --all)"
+awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
+n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
+for dir in "$d"/slots/*/; do
+test -d "$dir" || continue
+class=$(basename "$dir")
+for f in "$dir"*.lock; do
+test -e "$f" || continue
+ino=$(stat -c %i "$f") || continue
+lock=$(basename "$f" .lock)
+awk -v c="$class" -v l="$lock" -v i="$ino" '$2 == "FLOCK" { n = split($6, a, ":"); if (a[n] == i) print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
+unit=$(sed -n '1s#.*/##p' "/proc/$p/cgroup" 2>/dev/null)
+echo "$tag $c $l $p $unit"
+done
+done
+done
+echo ` + diskTag + `
+df -P -k "$2"
+`
+
+// ReadLoad reads the load average, the core count, the memory pressure, the free disk space, the waiting jobs and the held slots of the machine in one read-only call.
+// The call ends within the read timeout. A host that does not answer in time gives ErrNoAnswer, and an answer that does not parse gives ErrLoadText.
+func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
+	readCtx, cancel := context.WithTimeout(ctx, h.readTimeout)
+	defer cancel()
+
+	out, err := h.readLoadText(readCtx)
+	if err != nil {
+		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
+			return model.HostLoad{}, fmt.Errorf("%w in %s", ErrNoAnswer, h.readTimeout)
+		}
+
+		return model.HostLoad{}, err
+	}
+
+	return parseLoad(out)
+}
+
+func (h *Host) readLoadText(ctx context.Context) (string, error) {
+	root, err := h.WorkRoot(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	return h.run(ctx, "load read", "timeout", hostReadSeconds, "sh", "-c", loadScript, "sh", path.Join(root, stateFolder), root)
+}
+
+// parseLoad reads the text of loadScript. The load, cores, waiting and df parts must be there once, and every line must parse.
+func parseLoad(out string) (model.HostLoad, error) {
+	head, df, found := strings.Cut(out, diskTag+"\n")
+	if !found {
+		return model.HostLoad{}, fmt.Errorf("%w: no disk part", ErrLoadText)
+	}
+
+	free, err := host.ParseFreeBytes(df)
+	if err != nil {
+		return model.HostLoad{}, fmt.Errorf("%w: %w", ErrLoadText, err)
+	}
+
+	load := model.HostLoad{Disk: model.DiskReading{FreeBytes: free, Readable: true}}
+
+	if err = parseLines(&load, head); err != nil {
+		return model.HostLoad{}, err
+	}
+
+	return load, nil
+}
+
+// parseLines reads the tag lines of the text into load and checks that the lines that every host prints are there once.
+func parseLines(load *model.HostLoad, text string) error {
+	seen := map[string]bool{}
+
+	for _, line := range model.NonEmptyLines(text) {
+		tag, rest, _ := strings.Cut(line, " ")
+		if seen[tag] && tag != heldTag {
+			return fmt.Errorf("%w: %q twice", ErrLoadText, tag)
+		}
+
+		seen[tag] = true
+
+		if err := parseLine(load, tag, strings.Fields(rest)); err != nil {
+			return fmt.Errorf("%w: %q", err, line)
+		}
+	}
+
+	return requireTags(seen)
+}
+
+// requireTags refuses a reading that lacks a line that every host prints.
+func requireTags(seen map[string]bool) error {
+	for _, tag := range []string{loadTag, coresTag, waitingTag} {
+		if !seen[tag] {
+			return fmt.Errorf("%w: no %q line", ErrLoadText, tag)
+		}
+	}
+
+	return nil
+}
+
+func parseLine(load *model.HostLoad, tag string, fields []string) error {
+	switch tag {
+	case loadTag:
+		return parseAverages(load, fields)
+	case coresTag:
+		return parseCount(&load.Cores, 1, fields)
+	case pressureTag:
+		return parsePressure(load, fields)
+	case waitingTag:
+		return parseCount(&load.Waiting, 0, fields)
+	case heldTag:
+		return parseHeld(load, fields)
+	}
+
+	return ErrLoadText
+}
+
+func parseAverages(load *model.HostLoad, fields []string) error {
+	if len(fields) != 3 {
+		return ErrLoadText
+	}
+
+	for i, target := range []*float64{&load.One, &load.Five, &load.Fifteen} {
+		value, err := parseFigure(fields[i])
+		if err != nil {
+			return err
+		}
+
+		*target = value
+	}
+
+	return nil
+}
+
+// parseFigure reads a number that is not negative, not infinite and not NaN.
+func parseFigure(text string) (float64, error) {
+	value, err := strconv.ParseFloat(text, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return 0, ErrLoadText
+	}
+
+	return value, nil
+}
+
+// parseCount reads one whole number of at least least into target.
+func parseCount(target *int, least int, fields []string) error {
+	if len(fields) != 1 {
+		return ErrLoadText
+	}
+
+	value, err := strconv.Atoi(fields[0])
+	if err != nil || value < least {
+		return ErrLoadText
+	}
+
+	*target = value
+
+	return nil
+}
+
+// parsePressure reads the avg10 figure of the some line of the memory pressure file.
+func parsePressure(load *model.HostLoad, fields []string) error {
+	if len(fields) != 1 {
+		return ErrLoadText
+	}
+
+	text, found := strings.CutPrefix(fields[0], pressurePrefix)
+	if !found {
+		return ErrLoadText
+	}
+
+	value, err := parseFigure(text)
+	if err != nil {
+		return err
+	}
+
+	load.Pressure, load.PressureKnown = value, true
+
+	return nil
+}
+
+// parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
+func parseHeld(load *model.HostLoad, fields []string) error {
+	if len(fields) < 3 || len(fields) > 4 || !model.SlotClassPattern.MatchString(fields[0]) {
+		return ErrLoadText
+	}
+
+	holder := model.SlotHolder{Class: fields[0]}
+
+	for i, target := range []*int{&holder.Lock, &holder.PID} {
+		if err := parseCount(target, 1, fields[i+1:i+2]); err != nil {
+			return err
+		}
+	}
+
+	if len(fields) == 4 {
+		holder.Unit = unitOfCgroup(fields[3])
+	}
+
+	load.Held = append(load.Held, holder)
+
+	return nil
+}
+
+// unitOfCgroup returns the job unit that the last part of a cgroup path names, or empty for a holder that no job unit runs.
+func unitOfCgroup(last string) string {
+	unit := strings.TrimSuffix(last, serviceSuffix)
+	if !unitPattern.MatchString(unit) {
+		return ""
+	}
+
+	return unit
+}
