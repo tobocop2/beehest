@@ -92,6 +92,24 @@ func TestJSONComplete_AShardThatCrashedIsNotHiddenByAFinishedShard(t *testing.T)
 	require.Equal(t, "shard2-cut.json: no package ran to its end\n", out, "the line names the cut file and not the finished one")
 }
 
+func TestJSONComplete_ALastPathWithNoNewlineIsStillJudged(t *testing.T) {
+	t.Parallel()
+
+	list := filepath.Join(t.TempDir(), "runs.txt")
+
+	require.NoError(t, os.WriteFile(list, []byte("shard1.json\nshard2.json\n"), 0o600))
+
+	out, code := runCheckerOn(t, list)
+	require.Zero(t, code, "the control: both paths end with a newline and both shards finished: "+out)
+
+	require.NoError(t, os.WriteFile(list, []byte("shard1.json\nshard2-cut.json"), 0o600))
+
+	out, code = runCheckerOn(t, list)
+
+	require.Equal(t, 1, code, "the last path has no newline and its shard is cut: "+out)
+	require.Equal(t, "shard2-cut.json: no package ran to its end\n", out)
+}
+
 func TestJSONComplete_EveryBadFileOfTheListIsNamed(t *testing.T) {
 	t.Parallel()
 

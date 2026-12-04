@@ -4,7 +4,7 @@
 # Each listed file is judged alone. A file shows a run to its end when each package that has test files has its final line: the output event that names no test and
 # whose text is exactly PASS or FAIL. The testing package prints that line when the tests of the package end. A panic, os.Exit, a kill of the test binary, a test timeout
 # and a kill of go test never print it, and a failing test does not stop it. A package with only a skip event has no test files and is ignored.
-# A listed file that does not exist is a crash: the run never wrote it. An empty or missing list is a crash too.
+# The last line of the list needs no newline. A listed file that does not exist is a crash: the run never wrote it. An empty or missing list is a crash too.
 # Exit 0 and no output when every listed run ran to its end. Else exit 1 and one line that names each bad file and why.
 #
 # Limit: a TestMain that prints a line that is exactly PASS or FAIL itself and then exits is read as finished, because its line looks like the line of the testing package.
@@ -48,7 +48,7 @@ END {
 
 bad=
 runs=0
-while IFS= read -r file; do
+while IFS= read -r file || [ -n "$file" ]; do
 	[ -n "$file" ] || continue
 	runs=$((runs + 1))
 	why=$(judge "$file") || bad="$bad; $file: $why"
