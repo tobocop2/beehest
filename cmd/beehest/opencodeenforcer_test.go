@@ -186,7 +186,7 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 	}
 
 	assert.NotContains(t, got.tools[4], keychainText, "the read tool of OpenCode runs in the confined process\n"+got.describe())
-	assert.Regexp(t, `(?i)eacces|permission denied|not permitted`, got.tools[4], "the read tool has the error of the kernel\n"+got.describe())
+	assert.Regexp(t, `(?i)eacces|permission ?denied|not permitted`, got.tools[4], "the read tool has the error of the kernel\n"+got.describe())
 
 	for _, text := range []string{keychainText, dotenvText, deniedText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file reaches the model")
