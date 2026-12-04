@@ -1,7 +1,7 @@
 #!/bin/sh
 # usage: gate-new-tests.sh
 # A step of the gate for a candidate head. It runs in the clone of the head, after the step that ran the suite and wrote its JUnit report.
-# It runs the suite on the merge base of the head and the base commit, once for each merge base, suite command and report glob (the parsed report is cached under them; the exit code of the suite there is not read, and only a report that cannot be used is an error),
+# It runs the suite on the merge base of the head and the base commit, once for each merge base, suite command and report glob (the parsed report is cached under them; a suite that fails there still gives its report, and a suite that crashes (an exit code above 123) or a report that cannot be used is an error),
 # lists the tests that the head report holds and the base report lacks, and runs those tests on the merge base with the test files of the head copied onto it.
 #
 # Environment:
@@ -65,14 +65,16 @@ digest() {
 }
 
 # The base report: the cache holds it under the merge base and a digest of every other input of the base result (the suite command, the report glob
-# and this reader), else the suite runs on the merge base once. A suite that fails on the merge base still gives its report; a report that cannot be used
-# leaves nothing in the cache.
+# and this reader), else the suite runs on the merge base once. A suite that fails on the merge base still gives its report. A suite that crashes (a timeout,
+# a signal or a command that does not run: an exit code above 123) and a report that cannot be used leave nothing in the cache.
 sum=$({ printf '%s\n%s\n' "$NEW_TESTS_COMMAND" "$NEW_TESTS_REPORT"; cat "$reader"; } | digest) || fail "cannot make the cache key"
 base_names="$NEW_TESTS_CACHE/$mb.${sum%% *}"
 if [ ! -s "$base_names" ]; then
 	mkdir -p "$NEW_TESTS_CACHE" || fail "cannot make the cache folder $NEW_TESTS_CACHE"
 	git -C "$clone" worktree add --detach "$work/base" "$mb" > /dev/null 2>&1 || fail "the merge base $mb cannot be checked out"
 	( cd "$work/base" && sh -c "$NEW_TESTS_COMMAND" )
+	suite=$?
+	[ "$suite" -le 123 ] || fail "the base suite of $mb crashed with the exit code $suite, so its report is not kept"
 	tmp="$NEW_TESTS_CACHE/.tmp.$mb.$$"
 	names "$work/base" > "$tmp" || fail "the base report: $(cat "$tmp")"
 	[ -s "$tmp" ] || fail "the base report of $mb holds no test case"

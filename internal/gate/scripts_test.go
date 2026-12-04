@@ -418,6 +418,66 @@ func TestNewTestsStep_ASuiteThatFailsOnTheMergeBaseStillGivesItsReportToTheCompa
 	require.Len(t, kept, 1, "the report of a red base suite is cached")
 }
 
+func TestNewTestsStep_ASuiteThatExitsWith123IsFinishedAndItsReportIsCached(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scriptRepo(t, "fixed", map[string]string{"TestNew": "check"})
+	writeHeadReport(t, repo)
+
+	cache := t.TempDir()
+	out, code := runStepScript(t, repo, stepVars(tip, "sh suite.sh; exit 123", "reports/*.xml", "tests/*", cache)...)
+
+	require.Zero(t, code, out)
+
+	kept, err := os.ReadDir(cache)
+	require.NoError(t, err)
+	require.Len(t, kept, 1, "the report of a suite with the exit code 123 is cached")
+}
+
+func TestNewTestsStep_ABaseSuiteThatCrashesAfterAPartialReportLeavesNothingInTheCacheAndTheNextGateRunsItAgain(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"a_signal":  "kill -KILL $$",
+		"a_timeout": "exit 124",
+	}
+
+	for name, crash := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, tip := scriptRepo(t, "fixed", map[string]string{"TestNew": "check"})
+			writeHeadReport(t, repo)
+
+			// The first run writes a report with the old test only and crashes. A later run finishes.
+			flag := filepath.Join(t.TempDir(), "crashed")
+			partial := "mkdir -p reports; echo '<testsuite><testcase classname=\"a\" name=\"TestOld\"></testcase>' > reports/j.xml"
+			command := "if [ -e " + flag + " ]; then sh suite.sh; else touch " + flag + "; " + partial + "; " + crash + "; fi"
+
+			cache := t.TempDir()
+			vars := stepVars(tip, command, "reports/*.xml", "tests/*", cache)
+
+			out, code := runStepScript(t, repo, vars...)
+
+			require.Equal(t, 1, code, out)
+			require.True(t, strings.HasPrefix(out, "error the base suite"), out)
+
+			kept, err := os.ReadDir(cache)
+			require.NoError(t, err)
+			require.Empty(t, kept, "a crashed base suite leaves no cache entry")
+
+			out, code = runStepScript(t, repo, vars...)
+
+			require.Zero(t, code, out)
+			require.Contains(t, out, "end new=1 failed=0 base_pass=0\n")
+
+			kept, err = os.ReadDir(cache)
+			require.NoError(t, err)
+			require.Len(t, kept, 1, "the next gate runs the base suite again and caches its finished report")
+		})
+	}
+}
+
 func TestNewTestsStep_ABaseReportThatCannotBeUsedIsAnErrorAndLeavesNothingInTheCache(t *testing.T) {
 	t.Parallel()
 
