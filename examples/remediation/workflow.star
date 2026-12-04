@@ -1728,7 +1728,7 @@ def _lane(item, project, round_settings):
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
+        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"))
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
