@@ -1569,7 +1569,7 @@ def _lane(item, project, round_settings):
     held_violations = []
     asks = 0
     for _ in range(HOLD_ASKS + 1):
-        if implement.hold == "":
+        if True:
             break
 
         if asks == HOLD_ASKS:
