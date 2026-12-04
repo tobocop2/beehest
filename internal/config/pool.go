@@ -63,18 +63,18 @@ func openPool(ctx context.Context, address string) (*pgxpool.Pool, error) {
 }
 
 // Close closes the pool when a call to Pool opened it. A later call to Pool on any copy gives an error.
-// A connection that a query still holds closes when the query ends.
+// Close returns after every connection that a query holds is released. A call to Pool during that wait gives the error at once.
 func (d Database) Close() {
 	if d.shared == nil {
 		return
 	}
 
 	d.shared.mu.Lock()
-	defer d.shared.mu.Unlock()
-
 	d.shared.closed = true
+	pool := d.shared.pool
+	d.shared.mu.Unlock()
 
-	if d.shared.pool != nil {
-		d.shared.pool.Close()
+	if pool != nil {
+		pool.Close()
 	}
 }
