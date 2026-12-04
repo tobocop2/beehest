@@ -23,6 +23,8 @@ var (
 
 const (
 	defaultReadTimeout = 10 * time.Second
+	// waitGrain is the step to which the error rounds a caller deadline, which the clock reads a little after the caller set it.
+	waitGrain = 50 * time.Millisecond
 	// hostReadSeconds is the limit that the host puts on the read script, below the timeout of the caller.
 	hostReadSeconds = "8"
 	serviceSuffix   = ".service"
@@ -73,19 +75,35 @@ df -P -k "$2"
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
 func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
+	wait := h.readWait(ctx)
+
 	readCtx, cancel := context.WithTimeout(ctx, h.readTimeout)
 	defer cancel()
 
 	out, err := h.readLoadText(readCtx)
 	if err != nil {
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
-			return model.HostLoad{}, fmt.Errorf("%w in %s", ErrNoAnswer, h.readTimeout)
+			return model.HostLoad{}, fmt.Errorf("%w in %s", ErrNoAnswer, wait)
 		}
 
 		return model.HostLoad{}, err
 	}
 
 	return parseLoad(out)
+}
+
+// readWait returns the wait that ends the read: the deadline of the caller when it is shorter than the read timeout, else the read timeout.
+func (h *Host) readWait(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return h.readTimeout
+	}
+
+	if left := time.Until(deadline); left < h.readTimeout {
+		return max(left, 0).Round(waitGrain)
+	}
+
+	return h.readTimeout
 }
 
 func (h *Host) readLoadText(ctx context.Context) (string, error) {
@@ -231,6 +249,7 @@ func parsePressure(load *model.HostLoad, fields []string) error {
 }
 
 // parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
+// A pid that is 0, negative or not a number means the kernel names no holder: the slot is held and the holder pid stays 0.
 func parseHeld(load *model.HostLoad, fields []string) error {
 	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsWithUnit || !model.SlotClassPattern.MatchString(fields[0]) {
 		return ErrLoadText
@@ -238,10 +257,12 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 
 	holder := model.SlotHolder{Class: fields[0]}
 
-	for i, target := range []*int{&holder.Lock, &holder.PID} {
-		if err := parseCount(target, 1, fields[i+1:i+2]); err != nil {
-			return err
-		}
+	if err := parseCount(&holder.Lock, 1, fields[1:2]); err != nil {
+		return err
+	}
+
+	if pid, err := strconv.Atoi(fields[2]); err == nil && pid > 0 {
+		holder.PID = pid
 	}
 
 	if len(fields) == heldFieldsWithUnit {

@@ -164,7 +164,7 @@ type HostStatus struct {
 	Disk  DiskReading
 }
 
-// SlotHolder is one slot of a class that a job holds on a build host. Unit is empty when the holder has no job unit, for example when its process ended after the read of the lock.
+// SlotHolder is one slot of a class that a job holds on a build host. Unit is empty when the holder has no job unit, for example when its process ended after the read of the lock. PID is 0 when the kernel names no holder.
 type SlotHolder struct {
 	Class string
 	Lock  int
