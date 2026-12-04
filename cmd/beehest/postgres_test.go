@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -149,4 +150,45 @@ func TestNewAdapters_TheTrackerAndTheClaimsOfOneTableShareOnePoolAndHoldOneConne
 	require.NoError(t, meter.QueryRowContext(t.Context(),
 		`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid()`).Scan(&held))
 	assert.Equal(t, 1, held, "one parse of the address gives one pool, so two opens leave one connection")
+}
+
+// The environment names a database that does not exist, so a table built from it opens a pool of its own on that address and the read fails.
+func TestOwnProgramFor_TheOwnerCommandReadsTheItemsOfTheDatabaseOfItsOptionsAndOpensNoPoolOnTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	state := t.TempDir() + "/state"
+	require.NoError(t, os.Mkdir(state, 0o700))
+
+	database := storetest.NewPostgres(t)
+	items, err := local.Open(t.Context(), database, state, "p", time.Now)
+	require.NoError(t, err)
+	require.NoError(t, items.Add(t.Context(), "12", "an item", "its body"))
+	require.NoError(t, items.Close())
+
+	address, err := url.Parse(database.URL())
+	require.NoError(t, err)
+
+	address.Path = "/beehest_no_such_database"
+
+	project := localProjectNamed("p")
+	project.Forge = "github"
+	project.Repo = "o/n"
+	project.BaseBranch = "main"
+
+	cfg := config.Config{Projects: map[string]config.Project{"p": {Project: project}}}
+	opts := flow.Options{
+		StateDir: state, Version: "v1", MaxConcurrent: 1, MaxReviewConcurrent: 1, Database: database,
+		Env: map[string]string{"BEEHEST_DATABASE_URL": address.String()},
+	}
+
+	deps, err := ownProgramFor(t.Context(), cfg, opts, "p")
+	require.NoError(t, err)
+
+	listed, err := deps.OpenItems(t.Context())
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "12", listed[0].ID)
+
+	_, err = os.Stat(filepath.Join(state, "local.db"))
+	require.ErrorIs(t, err, os.ErrNotExist, "the items of the owner command are in Postgres")
 }

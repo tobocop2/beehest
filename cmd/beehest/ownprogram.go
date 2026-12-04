@@ -13,7 +13,6 @@ import (
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/ownprogram"
-	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -22,7 +21,7 @@ const ownTreeLength = 12
 
 // ownProgramFor wires the owner command of one project over the real adapters.
 func ownProgramFor(ctx context.Context, cfg config.Config, opts flow.Options, project string) (ownprogram.Deps, error) {
-	table := newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env)
+	table := engineAdapters(opts)
 	if err := table.writers.start(ctx, cfg, opts); err != nil {
 		return ownprogram.Deps{}, err
 	}
