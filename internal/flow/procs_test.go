@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -211,7 +212,7 @@ const procRun = "run-proc"
 func newProcEngine(t *testing.T, agents agents) *Engine {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), t.TempDir())
+	held, err := ledger.Open(t.Context(), config.Database{}, t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, held.Close()) })
 

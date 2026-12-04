@@ -9,9 +9,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/store"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
-const insertSpend = `INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES (?, 't', 'item-1-r1', 3, 's', '1', 7, 'fix', ?, 1000)`
+const insertSpend = `INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, 't', 'item-1-r1', 3, 's', '1', 7, 'fix', $2, 1000)`
 
 func tableNames(t *testing.T, db *sql.DB) []string {
 	t.Helper()
@@ -36,10 +40,11 @@ func tableNames(t *testing.T, db *sql.DB) []string {
 	return names
 }
 
-func openLedger(t *testing.T, dir string) *Ledger {
+// openLedgerOn opens the ledger on the database and closes it when the test ends.
+func openLedgerOn(t *testing.T, database config.Database, dir string) *Ledger {
 	t.Helper()
 
-	got, err := Open(t.Context(), dir)
+	got, err := Open(t.Context(), database, dir)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = got.Close() })
@@ -51,7 +56,7 @@ func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheFourTablesAndTheVersionTa
 	t.Parallel()
 
 	dir := t.TempDir()
-	got := openLedger(t, dir)
+	got := openLedgerOn(t, config.Database{}, dir)
 
 	info, err := os.Stat(filepath.Join(dir, "ledger.db"))
 	require.NoError(t, err)
@@ -63,7 +68,7 @@ func TestOpen_SetsModeZeroSixHundredOnALedgerThatExistsWithAWiderMode(t *testing
 	t.Parallel()
 
 	dir := t.TempDir()
-	first := openLedger(t, dir)
+	first := openLedgerOn(t, config.Database{}, dir)
 
 	_, err := first.DB().ExecContext(t.Context(), insertSpend, "c1", 0.25)
 	require.NoError(t, err)
@@ -72,7 +77,7 @@ func TestOpen_SetsModeZeroSixHundredOnALedgerThatExistsWithAWiderMode(t *testing
 		require.NoError(t, os.Chmod(filepath.Join(dir, name), 0o644), name) //nolint:gosec // G302: the test makes a file wider than the product allows
 	}
 
-	openLedger(t, dir)
+	openLedgerOn(t, config.Database{}, dir)
 
 	for _, name := range []string{"ledger.db", "ledger.db-wal", "ledger.db-shm"} {
 		info, statErr := os.Stat(filepath.Join(dir, name))
@@ -89,7 +94,7 @@ func TestOpen_RefusesASymbolicLinkAtTheLedgerPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(target, nil, 0o600))
 	require.NoError(t, os.Symlink(target, filepath.Join(dir, "ledger.db")))
 
-	_, err := Open(t.Context(), dir)
+	_, err := Open(t.Context(), config.Database{}, dir)
 	require.ErrorContains(t, err, "ledger.db is a symbolic link")
 
 	info, statErr := os.Stat(target)
@@ -100,9 +105,15 @@ func TestOpen_RefusesASymbolicLinkAtTheLedgerPath(t *testing.T) {
 func TestOpen_AReopenReadsTheRowsThatTheFirstOpenWrote(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runOpen_AReopenReadsTheRowsThatTheFirstOpenWrote)
+}
+
+func runOpen_AReopenReadsTheRowsThatTheFirstOpenWrote(t *testing.T, database config.Database) {
+	t.Helper()
+
 	dir := t.TempDir()
 
-	first, err := Open(t.Context(), dir)
+	first, err := Open(t.Context(), database, dir)
 	require.NoError(t, err)
 
 	_, err = first.DB().ExecContext(t.Context(), insertSpend, "c1", 0.25)
@@ -112,7 +123,7 @@ func TestOpen_AReopenReadsTheRowsThatTheFirstOpenWrote(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, first.Close())
 
-	second := openLedger(t, dir)
+	second := openLedgerOn(t, database, dir)
 
 	var (
 		count int
@@ -128,7 +139,13 @@ func TestOpen_AReopenReadsTheRowsThatTheFirstOpenWrote(t *testing.T) {
 func TestOpen_ASecondRowOfOneRunAndStepIsKeptAndASecondRowOfOneExecutionIsRefused(t *testing.T) {
 	t.Parallel()
 
-	got := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runOpen_ASecondRowOfOneRunAndStepIsKeptAndASecondRowOfOneExecutionIsRefused)
+}
+
+func runOpen_ASecondRowOfOneRunAndStepIsKeptAndASecondRowOfOneExecutionIsRefused(t *testing.T, database config.Database) {
+	t.Helper()
+
+	got := openLedgerOn(t, database, t.TempDir())
 
 	_, err := got.DB().ExecContext(t.Context(), insertSpend, "c1", 1)
 	require.NoError(t, err)
@@ -137,7 +154,8 @@ func TestOpen_ASecondRowOfOneRunAndStepIsKeptAndASecondRowOfOneExecutionIsRefuse
 	require.NoError(t, err, "a run id and a step number repeat, and each call is still a row")
 
 	_, err = got.DB().ExecContext(t.Context(), insertSpend, "c1", 1)
-	require.ErrorContains(t, err, "UNIQUE")
+	require.Error(t, err)
+	assert.True(t, store.IsUniqueViolation(err), "a second row of one execution breaks the key")
 }
 
 func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
@@ -152,7 +170,7 @@ func TestOpen_RefusesALedgerOfASchemaVersionItDoesNotKnow(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, other.Close())
 
-	_, err = Open(t.Context(), dir)
+	_, err = Open(t.Context(), config.Database{}, dir)
 	require.EqualError(t, err, "the ledger: cannot open ledger.db: the file has no schema version for the store ledger, and its SQLite header holds version 99. "+
 		"It is a file of another store, or a damaged file. Move ledger.db away, and beehest makes a new file")
 }
@@ -171,7 +189,7 @@ func TestOpen_RefusesALedgerOfVersion1WithoutTheIndexOfOneOpenRound(t *testing.T
 
 	writeOldLedger(t, dir, version1)
 
-	_, err := Open(t.Context(), dir)
+	_, err := Open(t.Context(), config.Database{}, dir)
 	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move ledger.db away")
 }
 
@@ -245,7 +263,7 @@ INSERT INTO rounds VALUES ('integration/r2', 4, 'open', 2, 0, 'v1', 'core1');
 INSERT INTO spend VALUES ('c1', 't', 'item-1-r1', 3, 's', '1', 7, 'agent:fix#1', 1.5, 1000);
 INSERT INTO round_items VALUES ('integration/r2', 4, '12', 1, 'item-12-r1', '', 0, '', 'running');`)
 
-	held := openLedger(t, dir)
+	held := openLedgerOn(t, config.Database{}, dir)
 	ctx := t.Context()
 
 	number, err := held.BeginRound(ctx, "integration/r2", "v2", "core2")
@@ -273,7 +291,7 @@ func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsVersion2(t *testing.T) {
 	dir := t.TempDir()
 	writeOldLedger(t, dir, `CREATE TABLE items (x INTEGER); PRAGMA user_version = 2`)
 
-	_, err := Open(t.Context(), dir)
+	_, err := Open(t.Context(), config.Database{}, dir)
 	require.ErrorContains(t, err, `the file holds "items", which beehest does not own. Move ledger.db away, and beehest makes a new file`,
 		"a local.db of version 2 named ledger.db takes the upgrade of the ledger, and the check after it finds the table of the other store")
 
@@ -299,7 +317,7 @@ func TestOpen_RefusesANewFileThatHoldsATableOfAnotherOwner(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, other.Close())
 
-	_, err = Open(t.Context(), dir)
+	_, err = Open(t.Context(), config.Database{}, dir)
 	require.ErrorContains(t, err, `holds "notes"`)
 	require.ErrorContains(t, err, "ledger.db")
 }
@@ -307,7 +325,7 @@ func TestOpen_RefusesANewFileThatHoldsATableOfAnotherOwner(t *testing.T) {
 func TestOpen_RefusesAStateFolderThatDoesNotExist(t *testing.T) {
 	t.Parallel()
 
-	_, err := Open(t.Context(), filepath.Join(t.TempDir(), "missing"))
+	_, err := Open(t.Context(), config.Database{}, filepath.Join(t.TempDir(), "missing"))
 	require.ErrorContains(t, err, "cannot create ledger.db")
 }
 
@@ -316,14 +334,14 @@ func TestOpen_ALedgerOfAnEarlierBuildWithNoPassesTableGainsItAndKeepsItsRows(t *
 
 	dir := t.TempDir()
 
-	first := openLedger(t, dir)
+	first := openLedgerOn(t, config.Database{}, dir)
 	_, err := first.DB().ExecContext(t.Context(), insertSpend, "c1", 0.25)
 	require.NoError(t, err)
 	_, err = first.DB().ExecContext(t.Context(), `DROP TABLE passes`)
 	require.NoError(t, err, "the file of a build that knew no passes")
 	require.NoError(t, first.Close())
 
-	second := openLedger(t, dir)
+	second := openLedgerOn(t, config.Database{}, dir)
 	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend"}, tableNames(t, second.DB()))
 
 	var count int

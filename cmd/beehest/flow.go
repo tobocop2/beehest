@@ -147,11 +147,24 @@ func flowFactoryFrom(build func(context.Context, config.Config, flow.Options) (*
 // openClient opens the client of the commands. It reads the token of the owner for the https hosts of the projects first, because the client reaches the
 // remotes of projects that have no writer.
 func openClient(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Client, error) {
-	table := newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), nil)
-	table.writers.env = opts.Env
+	return openClientWith(ctx, cfg, opts, flow.OpenClient)
+}
+
+// openClientWith is openClient with the function that opens the client given. A test passes one that keeps the deps, to read the claims that the client frees.
+func openClientWith(ctx context.Context, cfg config.Config, opts flow.Options, open func(context.Context, flow.Options, flow.ReleaseDeps) (*flow.Client, error)) (*flow.Client, error) {
+	table := clientAdapters(opts)
 	table.writers.readOwnerTokens(ctx, cfg)
 
-	return flow.OpenClient(ctx, withModules(opts), releaseDeps(cfg, opts, table))
+	return open(ctx, withModules(opts), releaseDeps(cfg, opts, table))
+}
+
+// clientAdapters returns the table of the client. The local claim store opens the database of the options, so it shares the pool of the client.
+// The Trello loader and the usage read of the client get no environment.
+func clientAdapters(opts flow.Options) adapters {
+	table := newAdaptersFor(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), nil, databaseHeld(opts.Database))
+	table.writers.env = opts.Env
+
+	return table
 }
 
 // stateFolder returns the state folder of the options as the answer of a function, which is how the table of adapters asks for it.
@@ -161,7 +174,7 @@ func stateFolder(dir string) func() (string, error) {
 
 // newEngine builds the engine of the run command.
 func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {
-	table := newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env)
+	table := engineAdapters(opts)
 	if err := table.writers.start(ctx, cfg, opts); err != nil {
 		return nil, err
 	}
@@ -188,7 +201,12 @@ func newDeps(cfg config.Config, opts flow.Options, table adapters) flow.Deps {
 
 // newEngineReading builds the engine with the reader of the usage that the pool pick uses.
 func newEngineReading(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader) (*flow.Engine, error) {
-	return newEngineOn(ctx, cfg, opts, read, newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env))
+	return newEngineOn(ctx, cfg, opts, read, engineAdapters(opts))
+}
+
+// engineAdapters returns the table of the engine. Its local stores open the database of the options, so they share the pool of the ledger.
+func engineAdapters(opts flow.Options) adapters {
+	return newAdaptersFor(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env, databaseHeld(opts.Database))
 }
 
 // newEngineOn builds the engine over a table of adapters. A test passes a table with one adapter replaced.

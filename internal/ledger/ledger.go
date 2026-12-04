@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -80,10 +81,11 @@ type Ledger struct {
 	running map[string]struct{}
 }
 
-// Open opens ledger.db in the state folder and creates the file and the tables when they are missing. The folder must exist.
+// Open opens the ledger on the database and creates the tables when they are missing. On SQLite the ledger is ledger.db in the state folder, which must exist.
 // The file and its -wal and -shm files have mode 0600. A symbolic link at the path, a file of another schema version and a new file of another owner are refused.
-func Open(ctx context.Context, stateDir string) (*Ledger, error) {
-	db, err := store.OpenSQLite(ctx, stateDir, store.SQLiteFile{
+// On Postgres the tables are in the schema beehest and the state folder is not read.
+func Open(ctx context.Context, database config.Database, stateDir string) (*Ledger, error) {
+	db, err := store.Open(ctx, database, stateDir, store.SQLiteFile{
 		Name:    FileName,
 		Store:   storeName,
 		Schema:  schema,

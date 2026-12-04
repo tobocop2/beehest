@@ -31,9 +31,9 @@ const (
 	// versionTable makes the table of the schema versions.
 	versionTable = `CREATE TABLE IF NOT EXISTS beehest_schema (store TEXT NOT NULL PRIMARY KEY, version BIGINT NOT NULL)`
 	// versionRead reads the schema version of a store.
-	versionRead = `SELECT version FROM beehest_schema WHERE store = ?`
+	versionRead = `SELECT version FROM beehest_schema WHERE store = $1`
 	// versionWrite records the schema version of a store.
-	versionWrite = `INSERT INTO beehest_schema (store, version) VALUES (?, ?) ON CONFLICT (store) DO UPDATE SET version = excluded.version`
+	versionWrite = `INSERT INTO beehest_schema (store, version) VALUES ($1, $2) ON CONFLICT (store) DO UPDATE SET version = excluded.version`
 )
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
@@ -41,14 +41,16 @@ const (
 // Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
+// Postgres is a list of statements that run after Schema in Postgres only, and each may run again. A store that takes its order from a counter uses them to give the counter to the database, which is the one place that hands out a number to two writers at once.
 type SQLiteFile struct {
-	Name    string
-	Store   string
-	Schema  string
-	Upgrade string
-	Version int
-	Owned   []string
-	BusyMs  int
+	Name     string
+	Store    string
+	Schema   string
+	Postgres string
+	Upgrade  string
+	Version  int
+	Owned    []string
+	BusyMs   int
 }
 
 // OpenSQLite opens a SQLite file in dir and makes its tables when they are missing. The folder must exist.
@@ -302,7 +304,7 @@ func upToDate(ctx context.Context, db *sql.DB, file SQLiteFile) (bool, error) {
 	var tables, version int
 
 	owned := ownedNames(file)
-	list, args := InList(owned)
+	list, args := InList(1, owned)
 	query := `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ` + list
 
 	err := db.QueryRowContext(ctx, query, args...).Scan(&tables)
@@ -320,22 +322,27 @@ func ownedNames(file SQLiteFile) []string {
 	return slices.Concat(file.Owned, []string{versionTableName})
 }
 
-// InList returns a parenthesized list of one placeholder for each value, and the values as arguments. Values must not be empty.
-func InList(values []string) (string, []any) {
+// InList returns a parenthesized list of one numbered placeholder for each value, from $first on, and the values as arguments. Values must not be empty.
+// SQLite and Postgres both read $N, so one query text serves both.
+func InList(first int, values []string) (string, []any) {
 	args := make([]any, len(values))
+	places := make([]string, len(values))
+
 	for i, value := range values {
 		args[i] = value
+		places[i] = "$" + strconv.Itoa(first+i)
 	}
 
-	return `(?` + strings.Repeat(`, ?`, len(values)-1) + `)`, args
+	return "(" + strings.Join(places, ", ") + ")", args
 }
 
 // foreignQuery returns the query for the first object that is not in owned and is not an index of an owned table, and its arguments. Owned must not be empty.
+// The two lists name the same placeholders, so the owned names are arguments once.
 func foreignQuery(owned []string) (string, []any) {
-	list, args := InList(owned)
+	list, args := InList(1, owned)
 
 	return `SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ` + list +
-		` AND NOT (type = 'index' AND tbl_name IN ` + list + `) ORDER BY name LIMIT 1`, append(args, args...)
+		` AND NOT (type = 'index' AND tbl_name IN ` + list + `) ORDER BY name LIMIT 1`, args
 }
 
 // refuseForeign refuses a file that holds an object that the schema does not name.

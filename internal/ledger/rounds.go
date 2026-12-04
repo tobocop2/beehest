@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 // RoundStatus is the status of a round in the rounds table.
@@ -44,7 +45,7 @@ type RoundItem struct {
 func (l *Ledger) OpenRound(ctx context.Context, base string) (int, error) {
 	var number int
 
-	err := l.db.QueryRowContext(ctx, `SELECT round FROM rounds WHERE base = ? AND status = ?`, base, RoundOpen).Scan(&number)
+	err := l.db.QueryRowContext(ctx, `SELECT round FROM rounds WHERE base = $1 AND status = $2`, base, RoundOpen).Scan(&number)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("%w %s", ErrNoRound, base)
 	}
@@ -58,11 +59,12 @@ func (l *Ledger) OpenRound(ctx context.Context, base string) (int, error) {
 
 // BeginRound returns the number of the open round of the base. When the base has none, it opens the round after the last one, with the build version and the version of each step module.
 func (l *Ledger) BeginRound(ctx context.Context, base, build, steps string) (int, error) {
-	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions)
-		 SELECT ?, COALESCE(MAX(round), 0) + 1, ?, 0, 0, ?, ? FROM rounds WHERE base = ?
-		 HAVING COALESCE(SUM(CASE WHEN status = ? THEN 1 ELSE 0 END), 0) = 0`,
-		base, RoundOpen, build, steps, base, RoundOpen)
+	err := l.insertRound(ctx, base, build, steps)
+	// Postgres has no write lock for the file: a second opener can take the round number between the read and the insert and breaks the key. Its round is open now, so the second insert adds none.
+	if store.IsUniqueViolation(err) {
+		err = l.insertRound(ctx, base, build, steps)
+	}
+
 	if err != nil {
 		return 0, fmt.Errorf("open a round of base %s in the ledger: %w", base, err)
 	}
@@ -70,11 +72,22 @@ func (l *Ledger) BeginRound(ctx context.Context, base, build, steps string) (int
 	return l.OpenRound(ctx, base)
 }
 
+// insertRound adds the round after the last one when the base has no open round.
+func (l *Ledger) insertRound(ctx context.Context, base, build, steps string) error {
+	_, err := l.db.ExecContext(ctx,
+		`INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions)
+		 SELECT CAST($1 AS TEXT), COALESCE(MAX(round), 0) + 1, CAST($2 AS TEXT), 0, 0, CAST($3 AS TEXT), CAST($4 AS TEXT) FROM rounds WHERE base = $1
+		 HAVING COALESCE(SUM(CASE WHEN status = $2 THEN 1 ELSE 0 END), 0) = 0`,
+		base, RoundOpen, build, steps)
+
+	return err
+}
+
 // IntegrationPR returns the number of the integration pull request of a round: 0 when the round has none yet.
 func (l *Ledger) IntegrationPR(ctx context.Context, base string, round int) (int, error) {
 	var pr int
 
-	err := l.db.QueryRowContext(ctx, `SELECT integration_pr FROM rounds WHERE base = ? AND round = ?`, base, round).Scan(&pr)
+	err := l.db.QueryRowContext(ctx, `SELECT integration_pr FROM rounds WHERE base = $1 AND round = $2`, base, round).Scan(&pr)
 	if err != nil {
 		return 0, fmt.Errorf("read the integration pull request of round %d of base %s in the ledger: %w", round, base, err)
 	}
@@ -84,7 +97,7 @@ func (l *Ledger) IntegrationPR(ctx context.Context, base string, round int) (int
 
 // SetIntegrationPR records the number of the integration pull request of a round.
 func (l *Ledger) SetIntegrationPR(ctx context.Context, base string, round, pr int) error {
-	if _, err := l.db.ExecContext(ctx, `UPDATE rounds SET integration_pr = ? WHERE base = ? AND round = ?`, pr, base, round); err != nil {
+	if _, err := l.db.ExecContext(ctx, `UPDATE rounds SET integration_pr = $1 WHERE base = $2 AND round = $3`, pr, base, round); err != nil {
 		return fmt.Errorf("record the integration pull request of round %d of base %s in the ledger: %w", round, base, err)
 	}
 
@@ -94,7 +107,7 @@ func (l *Ledger) SetIntegrationPR(ctx context.Context, base string, round, pr in
 // SetRoundItem writes the row of an item of a round. A second write of the same item replaces the row.
 func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
 	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO round_items (base, round, item, attempt, run_id, branch, pull_request, head, state) VALUES (?, ?, ?, ?, ?, '', 0, '', ?)
+		`INSERT INTO round_items (base, round, item, attempt, run_id, branch, pull_request, head, state) VALUES ($1, $2, $3, $4, $5, '', 0, '', $6)
 		 ON CONFLICT (base, round, item) DO UPDATE SET attempt = excluded.attempt, run_id = excluded.run_id, state = excluded.state`,
 		item.Base, item.Round, item.Item, item.Attempt, item.Run, item.State)
 	if err != nil {
@@ -106,7 +119,7 @@ func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
 
 // RunningItems returns the items of the round of the base that are still in the state ItemRunning.
 func (l *Ledger) RunningItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
-	rows, err := l.db.QueryContext(ctx, `SELECT item, attempt, run_id FROM round_items WHERE base = ? AND round = ? AND state = ? ORDER BY item`, base, round, ItemRunning)
+	rows, err := l.db.QueryContext(ctx, `SELECT item, attempt, run_id FROM round_items WHERE base = $1 AND round = $2 AND state = $3 ORDER BY item`, base, round, ItemRunning)
 	if err != nil {
 		return nil, fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err)
 	}
@@ -133,12 +146,12 @@ func (l *Ledger) CloseRound(ctx context.Context, base string) (int, error) {
 		return 0, err
 	}
 
-	_, err = l.db.ExecContext(ctx, `UPDATE round_items SET state = ? WHERE base = ? AND round = ? AND state = ?`, ItemCancelled, base, number, ItemRunning)
+	_, err = l.db.ExecContext(ctx, `UPDATE round_items SET state = $1 WHERE base = $2 AND round = $3 AND state = $4`, ItemCancelled, base, number, ItemRunning)
 	if err != nil {
 		return 0, fmt.Errorf("cancel the running items of round %d of base %s in the ledger: %w", number, base, err)
 	}
 
-	_, err = l.db.ExecContext(ctx, `UPDATE rounds SET status = ? WHERE base = ? AND round = ?`, RoundClosed, base, number)
+	_, err = l.db.ExecContext(ctx, `UPDATE rounds SET status = $1 WHERE base = $2 AND round = $3`, RoundClosed, base, number)
 	if err != nil {
 		return 0, fmt.Errorf("close round %d of base %s in the ledger: %w", number, base, err)
 	}
