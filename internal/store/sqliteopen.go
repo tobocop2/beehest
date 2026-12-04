@@ -59,11 +59,12 @@ type SQLiteFile struct {
 // A new file is in WAL mode and holds its tables when it first appears. A file at the version of the build with every owned table opens with no write lock.
 // Otherwise the version is read and the schema runs in one transaction, so two openers never run the schema between them.
 func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, error) {
-	if file.UpgradeFrom != 0 && (file.UpgradeFrom < 1 || file.UpgradeFrom >= file.Version) {
-		return nil, fmt.Errorf("cannot open %s: the first upgrade version must be 1 or more and below version %d, and it is %d", file.Name, file.Version, file.UpgradeFrom)
+	err := checkUpgradeFrom(file)
+	if err == nil {
+		err = secureFiles(ctx, dir, file)
 	}
 
-	if err := secureFiles(ctx, dir, file); err != nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -80,6 +81,15 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 	}
 
 	return db, nil
+}
+
+// checkUpgradeFrom refuses an UpgradeFrom that is not zero and is not 1 or more and below Version.
+func checkUpgradeFrom(file SQLiteFile) error {
+	if file.UpgradeFrom != 0 && (file.UpgradeFrom < 1 || file.UpgradeFrom >= file.Version) {
+		return fmt.Errorf("cannot open %s: the first upgrade version must be 1 or more and below version %d, and it is %d", file.Name, file.Version, file.UpgradeFrom)
+	}
+
+	return nil
 }
 
 // adviseDamaged adds the advice to move the file away when SQLite reports a damaged file or a file that is not a database. Every other error keeps its own cause.
