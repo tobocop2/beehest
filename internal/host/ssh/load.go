@@ -27,6 +27,14 @@ const (
 	hostReadSeconds = "8"
 	serviceSuffix   = ".service"
 	pressurePrefix  = "avg10="
+	// loadAverageFields is the count of figures on the load line: the averages of one, five and fifteen minutes.
+	loadAverageFields = 3
+	// heldFieldsNoUnit is the count of words of a held slot whose holder has no unit: the class, the lock number and the pid.
+	heldFieldsNoUnit = 3
+	// heldFieldsWithUnit is the count of words of a held slot with the last part of the cgroup of the holder after the pid.
+	heldFieldsWithUnit = 4
+	// heldUnitField is the index of the cgroup word of a held slot.
+	heldUnitField = 3
 )
 
 // The tags of the lines that the read script prints. The df text follows the last tag line.
@@ -160,7 +168,7 @@ func parseLine(load *model.HostLoad, tag string, fields []string) error {
 }
 
 func parseAverages(load *model.HostLoad, fields []string) error {
-	if len(fields) != 3 {
+	if len(fields) != loadAverageFields {
 		return ErrLoadText
 	}
 
@@ -225,7 +233,7 @@ func parsePressure(load *model.HostLoad, fields []string) error {
 
 // parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
 func parseHeld(load *model.HostLoad, fields []string) error {
-	if len(fields) < 3 || len(fields) > 4 || !model.SlotClassPattern.MatchString(fields[0]) {
+	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsWithUnit || !model.SlotClassPattern.MatchString(fields[0]) {
 		return ErrLoadText
 	}
 
@@ -237,8 +245,8 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 		}
 	}
 
-	if len(fields) == 4 {
-		holder.Unit = unitOfCgroup(fields[3])
+	if len(fields) == heldFieldsWithUnit {
+		holder.Unit = unitOfCgroup(fields[heldUnitField])
 	}
 
 	load.Held = append(load.Held, holder)
