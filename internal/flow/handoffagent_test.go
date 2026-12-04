@@ -63,15 +63,16 @@ type handoffScript struct {
 func (r *agentRig) script(s handoffScript) {
 	r.h.agents.result = func(request AgentRequest) agent.Result {
 		done := exited
-		done.Session, done.Text = "sess-"+request.Call, s.text
+		call := callName(request.Call)
+		done.Session, done.Text = "sess-"+call, s.text
 
-		if outcome, capped := s.ends[request.Call]; capped {
+		if outcome, capped := s.ends[call]; capped {
 			done.Outcome = outcome
 
 			return done
 		}
 
-		if strings.Contains(request.Call, "-note-") {
+		if strings.Contains(call, "-note-") {
 			r.put(request.OutputFile, fmt.Sprintf(`{"handoff": %q}`, s.note))
 		}
 
@@ -107,10 +108,17 @@ func (r *agentRig) runHandoff(t *testing.T, flow string) (ItemResult, error) {
 func (r *agentRig) calls() []string {
 	names := []string{}
 	for _, request := range r.h.agents.seen() {
-		names = append(names, request.Call)
+		names = append(names, callName(request.Call))
 	}
 
 	return names
+}
+
+// callName is the name of an agent call without the number of the step in the run: agent:a-1#3 is agent:a-1.
+func callName(call string) string {
+	name, _, _ := strings.Cut(call, "#")
+
+	return name
 }
 
 // holdingHandoffRig is a rig whose forge writer records the comment and the status of a hold.
@@ -128,12 +136,12 @@ func TestHandoff_AContextStopStartsAReplacementStepWithTheNoteAndTheItemFinishes
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}, note: "PLAN-FILE, the commit and what is owed"})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "PLAN-FILE, the commit and what is owed"})
 
 	_, err := rig.runHandoff(t, finishFlow(""))
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"agent:a#1", "agent:a-note-1#1", "agent:a-1#1"}, rig.calls(), "the capped run, the note step, then the replacement")
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls(), "the capped run, the note step, then the replacement")
 
 	seen := rig.h.agents.seen()
 	require.Len(t, seen, 3)
@@ -149,7 +157,7 @@ func TestHandoff_TheNoteStepResumesTheCappedSessionAndTheReplacementStartsFresh(
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}, note: "the note"})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "the note"})
 
 	_, err := rig.runHandoff(t, finishFlow(`, resume = "caller-session", max_context_percent = 70`))
 
@@ -158,7 +166,7 @@ func TestHandoff_TheNoteStepResumesTheCappedSessionAndTheReplacementStartsFresh(
 	seen := rig.h.agents.seen()
 	require.Len(t, seen, 3)
 	assert.Equal(t, "caller-session", seen[0].Resume, "the first run keeps the resume of the caller")
-	assert.Equal(t, "sess-agent:a#1", seen[1].Resume, "the note step resumes the session of the capped step")
+	assert.Equal(t, "sess-agent:a", seen[1].Resume, "the note step resumes the session of the capped step")
 	assert.True(t, seen[1].NoEdits, "the note step edits no file")
 	assert.Zero(t, seen[1].MaxContextPercent, "the note step has no cap")
 	assert.Empty(t, seen[2].Resume, "the replacement starts a fresh session")
@@ -179,7 +187,7 @@ func TestHandoff_TheNoteIsCutAtTheSizeBound(t *testing.T) {
 		{"a note at the bound", 2400, 2400, false},
 	} {
 		rig := newAgentRig(t)
-		rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}, note: strings.Repeat("Z", tc.size)})
+		rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: strings.Repeat("Z", tc.size)})
 
 		_, err := rig.runHandoff(t, finishFlow(""))
 
@@ -196,12 +204,12 @@ func TestHandoff_AStopThatIsNotContextIsNotReplaced(t *testing.T) {
 
 	for outcome, stop := range map[agent.Outcome]string{agent.OutcomeTurnCap: "turns", agent.OutcomeBudgetCap: "budget"} {
 		rig, writer := holdingHandoffRig(t)
-		rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": outcome}})
+		rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": outcome}})
 
 		_, err := rig.runHandoff(t, finishFlow(""))
 
 		require.NoError(t, err, stop)
-		assert.Equal(t, []string{"agent:a#1"}, rig.calls(), "a %s stop starts no note step and no replacement", stop)
+		assert.Equal(t, []string{"agent:a"}, rig.calls(), "a %s stop starts no note step and no replacement", stop)
 		assert.Equal(t, []string{"show stop=" + stop}, rig.h.commands.ran(), "the step is returned as it is, so the caller handles the stop")
 		assert.Empty(t, writer.statuses, "a %s stop holds nothing", stop)
 	}
@@ -212,14 +220,14 @@ func TestHandoff_ANoteStepThatStopsAtACapGetsTheFallbackNote(t *testing.T) {
 
 	rig := newAgentRig(t)
 	rig.script(handoffScript{
-		ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap, "agent:a-note-1#1": agent.OutcomeTurnCap},
+		ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap, "agent:a-note-1": agent.OutcomeTurnCap},
 		text: strings.Repeat("§", 2000) + strings.Repeat("¶", 1500),
 	})
 
 	_, err := rig.runHandoff(t, finishFlow(""))
 
 	require.NoError(t, err, "a note step that a cap stopped is a fallback and not a failure")
-	assert.Equal(t, []string{"agent:a#1", "agent:a-note-1#1", "agent:a-1#1"}, rig.calls())
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls())
 
 	prompt := rig.h.agents.seen()[2].Prompt
 	assert.Contains(t, prompt, "The note step wrote no hand-off")
@@ -233,7 +241,7 @@ func TestHandoff_ABlankNoteGetsTheFallbackNote(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}, note: "  \n ", text: "the last words"})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "  \n ", text: "the last words"})
 
 	_, err := rig.runHandoff(t, finishFlow(""))
 
@@ -246,12 +254,12 @@ func TestHandoff_TheStepHoldsTheItemAfterTheStepLimitOfReplacements(t *testing.T
 	t.Parallel()
 
 	rig, writer := holdingHandoffRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap, "agent:a-1#1": agent.OutcomeContextCap, "agent:a-2#1": agent.OutcomeContextCap}})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap, "agent:a-1": agent.OutcomeContextCap, "agent:a-2": agent.OutcomeContextCap}})
 
 	_, err := rig.runHandoff(t, holdFlow("a"))
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"agent:a#1", "agent:a-note-1#1", "agent:a-1#1", "agent:a-note-2#1", "agent:a-2#1"}, rig.calls(), "a step runs three times and no more")
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1", "agent:a-note-2", "agent:a-2"}, rig.calls(), "a step runs three times and no more")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses, "the item goes on hold")
 	require.Len(t, writer.notes, 1)
 	assert.Contains(t, writer.notes[0], "The a step stopped at the context cap and each of its 2 hand-offs did the same.")
@@ -264,16 +272,16 @@ func TestHandoff_TheItemHoldsAfterTheItemLimitAcrossSteps(t *testing.T) {
 
 	rig, writer := holdingHandoffRig(t)
 	rig.script(handoffScript{ends: map[string]agent.Outcome{
-		"agent:a#1": agent.OutcomeContextCap, "agent:a-1#1": agent.OutcomeContextCap,
-		"agent:b#1": agent.OutcomeContextCap, "agent:b-1#1": agent.OutcomeContextCap, "agent:b-2#1": agent.OutcomeContextCap,
+		"agent:a": agent.OutcomeContextCap, "agent:a-1": agent.OutcomeContextCap,
+		"agent:b": agent.OutcomeContextCap, "agent:b-1": agent.OutcomeContextCap, "agent:b-2": agent.OutcomeContextCap,
 	}})
 
 	_, err := rig.runHandoff(t, holdFlow("a", "b"))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"agent:a#1", "agent:a-note-1#1", "agent:a-1#1", "agent:a-note-2#1", "agent:a-2#1",
-		"agent:b#1", "agent:b-note-1#1", "agent:b-1#1",
+		"agent:a", "agent:a-note-1", "agent:a-1", "agent:a-note-2", "agent:a-2",
+		"agent:b", "agent:b-note-1", "agent:b-1",
 	}, rig.calls(), "step a used two of the three replacements of the item, so step b gets one and not two")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses)
 	require.Len(t, writer.notes, 1)
@@ -285,13 +293,13 @@ func TestHandoff_ALimitOfZeroRunsTheStepOnceAndHoldsNothing(t *testing.T) {
 	t.Parallel()
 
 	rig, writer := holdingHandoffRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
 
 	call := strings.Replace(handoffCall("a", ""), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)
 	_, err := rig.runHandoff(t, handoffFlow(call+"command(run = [\"show\", \"stop=\" + a.stop])\n"))
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"agent:a#1"}, rig.calls(), "a step with no replacement starts no note step")
+	assert.Equal(t, []string{"agent:a"}, rig.calls(), "a step with no replacement starts no note step")
 	assert.Equal(t, []string{"show stop=context"}, rig.h.commands.ran(), "the caller gets the stop and ends the item with its own refusal")
 	assert.Empty(t, writer.statuses)
 }
@@ -324,7 +332,7 @@ func TestHandoff_AReplayStartsNoSecondReplacement(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgentRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a#1": agent.OutcomeContextCap}, note: "the note"})
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "the note"})
 
 	file := handoffFile(t, finishFlow(""))
 
@@ -333,7 +341,7 @@ func TestHandoff_AReplayStartsNoSecondReplacement(t *testing.T) {
 	scripted := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		done := scripted(request)
-		if request.Call == "agent:a-1#1" {
+		if callName(request.Call) == "agent:a-1" {
 			arm()
 		}
 
@@ -346,6 +354,6 @@ func TestHandoff_AReplayStartsNoSecondReplacement(t *testing.T) {
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"agent:a#1", "agent:a-note-1#1", "agent:a-1#1"}, rig.calls(), "the run that starts again reads the recorded steps and starts no agent")
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls(), "the run that starts again reads the recorded steps and starts no agent")
 	assert.Equal(t, []string{"show stop="}, rig.h.commands.ran(), "the item ends once")
 }
