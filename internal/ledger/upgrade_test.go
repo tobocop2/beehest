@@ -166,7 +166,7 @@ func TestOpen_AVersion1FileWithNoTablesUpgradesToAnEmptyLedger(t *testing.T) {
 	assert.Equal(t, "3", text(t.Context(), t, held.DB(), `SELECT user_version FROM pragma_user_version`))
 }
 
-func TestOpen_UpgradesAVersion1LedgerOnlyOnce(t *testing.T) {
+func TestOpen_AnUpgradedVersion1LedgerOpensAgainWithTheSameFileState(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -182,7 +182,74 @@ INSERT INTO round_items VALUES ('A', 2, 'run', 1, 'r', '', 0, '', 'running');`)
 	require.NoError(t, first.Close())
 
 	second := openLedger(t, dir)
-	assert.Equal(t, after, fileState(ctx, t, second.DB()), "a second open takes the version row and changes nothing")
+	assert.Equal(t, after, fileState(ctx, t, second.DB()), "a second open succeeds, which needs the version row, and the rows and the header stay")
+}
+
+func TestOpen_KeepsAnOpenRoundBelowAClosedRoundOpenWithItsRunningItems(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeOldLedger(t, dir, version1Schema+`
+INSERT INTO rounds VALUES ('A', 3, 'open', 0, 0, 'v1', 'core1');
+INSERT INTO rounds VALUES ('A', 7, 'closed', 0, 0, 'v1', 'core1');
+INSERT INTO rounds VALUES ('A', 9, 'closed', 0, 0, 'v1', 'core1');
+INSERT INTO round_items VALUES ('A', 3, 'run', 1, 'r', '', 0, '', 'running');
+INSERT INTO round_items VALUES ('A', 7, 'run', 1, 'r', '', 0, '', 'done');`)
+
+	held := openLedger(t, dir)
+
+	assert.Equal(t, "A/3:open A/7:closed A/9:closed", text(t.Context(), t, held.DB(), roundRows), "the only open round of the base stays open although closed rounds are higher")
+	assert.Equal(t, "A/3/run:running A/7/run:done", text(t.Context(), t, held.DB(), itemRows), "its running item is not cancelled")
+}
+
+// failedUpgradeFile is a version 1 ledger with two open rounds and a running item in the lower one.
+const failedUpgradeFile = version1Schema + `
+INSERT INTO rounds VALUES ('A', 2, 'open', 0, 0, 'v1', 'core1');
+INSERT INTO rounds VALUES ('A', 5, 'open', 0, 0, 'v1', 'core1');
+INSERT INTO round_items VALUES ('A', 2, 'run', 1, 'r', '', 0, '', 'running');`
+
+func TestOpen_AnErrorBetweenTheTwoUpgradeStatementsLeavesAVersion1LedgerAsItWas(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	// The control is the same file with no trigger: it upgrades, and the item statement changes a row. So the failing open stopped part way.
+	control := t.TempDir()
+	writeOldLedger(t, control, failedUpgradeFile)
+	upgraded := openLedger(t, control)
+	require.Equal(t, "A/2/run:"+canceled, text(ctx, t, upgraded.DB(), itemRows))
+	require.Equal(t, "3", text(ctx, t, upgraded.DB(), `SELECT user_version FROM pragma_user_version`))
+
+	dir := t.TempDir()
+	writeOldLedger(t, dir, failedUpgradeFile+`
+CREATE TRIGGER stop_close BEFORE UPDATE ON rounds BEGIN SELECT RAISE(ABORT, 'stopped between the statements'); END;`)
+
+	_, err := Open(ctx, dir)
+	require.ErrorContains(t, err, "stopped between the statements")
+
+	raw := rawDB(t, dir)
+
+	assert.Equal(t, "A/2:open A/5:open", text(ctx, t, raw, roundRows))
+	assert.Equal(t, "A/2/run:running", text(ctx, t, raw, itemRows), "the item statement ran, and the rollback undid it")
+	assert.Equal(t, "1", text(ctx, t, raw, `SELECT user_version FROM pragma_user_version`))
+}
+
+func TestOpen_AnErrorAfterTheHeaderWriteLeavesAVersion1LedgerAsItWas(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	writeOldLedger(t, dir, failedUpgradeFile+`
+CREATE TABLE beehest_schema (store TEXT NOT NULL PRIMARY KEY, version BIGINT NOT NULL CHECK (version < 3));`)
+
+	_, err := Open(ctx, dir)
+	require.ErrorContains(t, err, "CHECK constraint failed", "the version row is the last write, after the upgrade and the header")
+
+	raw := rawDB(t, dir)
+
+	assert.Equal(t, "A/2:open A/5:open", text(ctx, t, raw, roundRows))
+	assert.Equal(t, "A/2/run:running", text(ctx, t, raw, itemRows))
+	assert.Equal(t, "1", text(ctx, t, raw, `SELECT user_version FROM pragma_user_version`), "the header write is rolled back")
 }
 
 // fileState returns the rounds, the items and the SQLite header version of the ledger as one text.
