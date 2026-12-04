@@ -10,7 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
-- `agent/claude`, `agent/codex` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
+- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
 - `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
 
@@ -64,9 +64,29 @@ A step author must know these limits:
 - **The pool never picks Codex.** The adapter reads no usage window. A step runs on Codex only when it names the runner with `runner =`. A run with no `timeout` ends after one hour.
 - **Not proven with a hosted model.** The recorded output comes from the real binary against a scripted endpoint. A run with a hosted model is owed until a login exists.
 
+### The Gemini adapter and its limits
+
+The adapter starts `gemini --output-format stream-json` and reads its event stream. The prompt goes on stdin. A resumed step runs `gemini --resume <id>`. The adapter supports the Gemini CLI from 0.72.0 up to but not including 0.73.0. The runner reads `gemini --version` before every run, and a version outside the range does not start.
+
+A step author must know these limits:
+
+- **The `config_dir` of a runner is the folder that holds `.gemini`.** beehest sets `GEMINI_CLI_HOME` to it. A runner with no `config_dir` uses the home folder, so the login is in `~/.gemini`. A runner with `config_dir = "~/gemini-work"` has its login in `~/gemini-work/.gemini`.
+- **No native sandbox.** A step that edits runs with `--approval-mode yolo`, and a step with `edits = False` runs with `--approval-mode plan`. The sandbox plan of beehest has no form in the Gemini sandbox, and the container sandbox of Gemini would drop the settings file of the guard. The launch sets `GEMINI_SANDBOX=false`, so a setting of the owner cannot turn the container sandbox on. A step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **`forbid_commands` uses a settings file and a wrapper.** The launch writes a settings file with one `BeforeTool` hook on `run_shell_command` into the run folder, and `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names it. The launch also sets `GEMINI_CLI_TRUST_WORKSPACE=true`, because Gemini loads no hook in a folder it does not trust, and `--extensions none`, which closes the hooks of extensions. The hook has a timeout of 300000 ms.
+- **The wrapper closes every failure of the guard.** Gemini lets a call run when a hook exits with a code other than 2, or exits with no text. The hook command runs the guard and exits 2 with a line that starts `beehest guard:` for each end of the guard other than exit 0 and exit 2 with a refusal. The text of a refusal goes to the model unchanged.
+- **The guard stays open when Gemini itself drops the hook.** If Gemini times out the hook, kills it, or fails inside its hook system, the call runs. No version of Gemini has a fail-closed option for a hook, and the wrapper cannot stop this. The timeout of 300000 ms keeps a slow machine from hitting it, because the guard ends in milliseconds. A run that made a shell call and has no marker file gets a violation line, so a hook that never loaded shows after the run.
+- **A foreign hook refuses the step.** Gemini runs the hooks of `~/.gemini/settings.json` (in the config folder of the runner) and of `<work folder>/.gemini/settings.json` next to the hook of the guard, and no flag turns that off. A hook of either file could change a command after the guard allowed it. A step with `forbid_commands` does not start when either file holds a hook or a list of disabled hooks, or cannot be read.
+- **A refused call is in the record.** The output stream shows the call and then a result with the error type `policy_violation`. The call counts as a shell call and is in the field `refused`.
+- **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
+- **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
+- **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
+- **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note. A step with the `resume` keyword still resumes the session that the keyword names.
+- **The pool never picks Gemini.** The adapter reads no usage window. A step runs on Gemini only when it names the runner with `runner =`.
+- **Not proven with a hosted model, and not recorded on a real install.** The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
+
 ### The process of the CLI
 
-The launch of an adapter says how the prompt reaches the CLI. The default is stdin, so the prompt never shows in a process list. Both adapters use it.
+The launch of an adapter says how the prompt reaches the CLI. The default is stdin, so the prompt never shows in a process list. Each adapter uses it.
 
 - `argument` puts the prompt in one argument, the last one, after every other argument. It shows in the process list of the machine. The argument limit of the operating system bounds it: a prompt over the limit fails to start, so use `file` for a long prompt. A flag that names the prompt goes last in the arguments of the launch.
 - `file` writes the prompt to `beehest-prompt.txt` in the run folder and puts the path in the last argument. The file has mode 0600, the folder has mode 0700, and the runner removes the folder when the run ends.
@@ -201,7 +221,7 @@ Setup rules:
 - `beehest check workflow` refuses the same two cases, and an empty path, when both settings are list literals of text literals. A setting that is not a literal is left to the run.
 - A relative path starts at the folder of the step.
 - The hook gets the directories as `--protect` (absolute, comma-separated or repeated). `--protect` is required when `--forbid` lists the kind. The default `--forbid` list leaves the kind out, as it leaves out `git-write`.
-- The hook gets the directory of the command from the event: the `cwd` of Claude Code, the `cwd` of Codex, or the `directory` that the OpenCode plugin forwards.
+- The hook gets the directory of the command from the event: the `cwd` of Claude Code, the `cwd` of Codex and of Gemini, or the `directory` that the OpenCode plugin forwards.
 - The step passes `protect_paths` in its recorded phase only when the list is not empty, so a replay of a step without it reads the same record as before.
 
 Path compare:
@@ -249,7 +269,7 @@ The hook runs `beehest check command --agent <agent> --forbid <kinds>`. It reads
 
 An agent session that keeps running across an upgrade of beehest carries the old hook, which has no `--agent`. The command refuses every call of that session until the session restarts. Each new run builds the hook again, so only a session that started before the upgrade is affected.
 
-The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, `agent/codex` reads the `PreToolUse` event of Codex, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
+The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, `agent/codex` reads the `PreToolUse` event of Codex, `agent/gemini` reads the `BeforeTool` event of Gemini, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
 
 The hook also sets `"onFailure": "block"`. With it, a hook that cannot start (for example, the program of beehest moved during the run), exits with another code or times out blocks the call too. Without the key, those failures let the call go ahead. The hooks page says of the key: "Requires Claude Code v2.1.295 or later." An older Claude Code ignores the key and fails open on those failures.
 
