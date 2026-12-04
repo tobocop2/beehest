@@ -624,15 +624,28 @@ func countPrefixed(names []string, prefix string) int {
 	return count
 }
 
+// holdNotesOf is the writes of the run that are the comment of a hold. The run goes on after the answer, so it also writes the comments of its later steps.
+func holdNotesOf(writes []string) []string {
+	notes := []string{}
+
+	for _, write := range writes {
+		if strings.Contains(write, ":hold-note|") {
+			notes = append(notes, write)
+		}
+	}
+
+	return notes
+}
+
 func TestExampleForeign_AForeignRunThatEndsWithNoPullRequestGetsASentenceWithItsIdAndNoLink(t *testing.T) {
 	t.Parallel()
 
 	implement := foreignWrites(runForeignWrite(t, foreignWriteCases()[3], true))
 	fix := foreignWrites(runForeignWrite(t, foreignWriteCases()[4], true))
 
-	assert.Positive(t, foreignHits(implement, "not here. Item "+testItem+"."), "the hold of the implement lane names the item and ends there: %q", implement)
-	assert.Zero(t, foreignHits(implement, "pull request"), "no pull request exists when the implement lane holds, so the sentence has no link to one: %q", implement)
-	assert.Positive(t, foreignHits(fix, "pull request o/r#"), "the hold of a fix lane names the pull request: %q", fix)
+	assert.Positive(t, foreignHits(implement, "not here. Item "+testItem+"."), "the hold of the implement lane names the item: %q", implement)
+	assert.Zero(t, foreignHits(holdNotesOf(implement), "pull request"), "no pull request exists when the implement lane holds, so the sentence of the hold has no link to one: %q", implement)
+	assert.Positive(t, foreignHits(holdNotesOf(fix), "pull request o/r#"), "the hold of a fix lane names the pull request: %q", fix)
 }
 
 func TestExampleForeign_AForeignItemWithNoFindingLeftOpenGetsNoCountComment(t *testing.T) {

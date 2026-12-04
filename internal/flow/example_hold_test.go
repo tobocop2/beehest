@@ -46,29 +46,42 @@ func holdingRigAnswered(t *testing.T, kind, note string, verdicts func(int) stri
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		done := inner(request)
 
-		isFix := strings.Contains(request.Prompt, fixMarker)
-		isImplement := strings.Contains(request.Prompt, implementMarker) && !isFix
-		answeredFix := holdsAgain && strings.Contains(request.Call, "fix-answer")
-		answeredImplement := holdsAgain && strings.Contains(request.Call, "implement-answer")
-
-		if (kind == "fix" && (isFix || answeredFix)) || (kind == "implement" && (isImplement || answeredImplement)) {
-			clean := map[string]string{"report": cleanLaneReport(kind), "uncaused": "[]", "resolved": resolved, "wontfix": "[]", "hold": note}
-			answer := map[string]string{}
-
-			for _, name := range request.Outputs {
-				// Only the outputs that the table knows: the engine takes the commit subject and body of the lane from its commit, and an empty value here would refuse them.
-				if value, known := clean[name]; known {
-					answer[name] = value
-				}
-			}
-
-			rig.putOutputs(request.OutputFile, answer)
+		if holdsInRequest(kind, request, holdsAgain) {
+			rig.putOutputs(request.OutputFile, holdOutputs(kind, note, resolved, request.Outputs))
 		}
 
 		return done
 	}
 
 	return rig, writer, file
+}
+
+// holdsInRequest says whether the lane of the kind writes its note in this request: its own request, and the request that resumes it when holdsAgain is true.
+func holdsInRequest(kind string, request AgentRequest, holdsAgain bool) bool {
+	isFix := strings.Contains(request.Prompt, fixMarker)
+	isImplement := strings.Contains(request.Prompt, implementMarker) && !isFix
+	answeredFix := holdsAgain && strings.Contains(request.Call, "fix-answer")
+	answeredImplement := holdsAgain && strings.Contains(request.Call, "implement-answer")
+
+	if kind == "fix" {
+		return isFix || answeredFix
+	}
+
+	return kind == "implement" && (isImplement || answeredImplement)
+}
+
+// holdOutputs is the answer of a lane that writes a note: only the outputs that the table knows. The engine takes the commit subject and body of the lane from its commit, and an empty value here would refuse them.
+func holdOutputs(kind, note, resolved string, declared []string) map[string]string {
+	clean := map[string]string{"report": cleanLaneReport(kind), "uncaused": "[]", "resolved": resolved, "wontfix": "[]", "hold": note}
+	answer := map[string]string{}
+
+	for _, name := range declared {
+		if value, known := clean[name]; known {
+			answer[name] = value
+		}
+	}
+
+	return answer
 }
 
 // answerHoldsWhileRunning runs the item and answers each hold of it with text, until the run ends. A reply that no wait takes is refused and tried again.
@@ -92,10 +105,8 @@ func answerHoldsWhileRunning(t *testing.T, h *harness, text string, run func() (
 		default:
 		}
 
-		_ = client.Reply(testItem, Reply{Text: text})
-
-		if time.Now().After(deadline) {
-			t.Fatal("the run neither ended nor took the answers")
+		if err := client.Reply(testItem, Reply{Text: text}); err != nil && time.Now().After(deadline) {
+			t.Fatalf("the run neither ended nor took the answers: %v", err)
 		}
 
 		time.Sleep(20 * time.Millisecond)

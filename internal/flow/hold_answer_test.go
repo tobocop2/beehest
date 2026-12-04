@@ -119,5 +119,5 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, runCancelled, rows[0].State)
-	require.NoError(t, client.Resume(testItem), "resume reopens the cancelled run at the wait")
+	require.NoError(t, client.Resume(testItem), "resume reopens the canceled run at the wait")
 }

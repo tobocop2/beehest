@@ -1477,6 +1477,23 @@ def pipeline(item):
 
     return value
 
+def answered_implement(round_settings, lane_box, scope, implement, held, number):
+    """The implement session, resumed with the answer of the owner to its hold note. It has the model, the runner, the sandbox and the limits of the implement step."""
+    return agent(
+        name = "implement-answer-%d" % number,
+        prompt = "prompts/answer.md",
+        model = _model(round_settings, "implement"),
+        runner = _runner(round_settings, "implement"),
+        resume = implement.session,
+        label = "implement",
+        outputs = ["report", "uncaused", "hold"],
+        forbid_commands = FORBID,
+        protect_paths = protected(round_settings),
+        sandbox = lane_box,
+        inputs = {"note": held.note, "answer": held.answer},
+        **scope
+    )
+
 def _lane(item, project, round_settings):
     """The steps of one lane, from the intake to the verdict of the review. It returns item_value."""
     base = round_settings["base"]
@@ -1578,20 +1595,7 @@ def _lane(item, project, round_settings):
         asks += 1
         held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
         held_violations.append(implement.violations)
-        implement = agent(
-            name = "implement-answer-%d" % asks,
-            prompt = "prompts/answer.md",
-            model = _model(round_settings, "implement"),
-            runner = _runner(round_settings, "implement"),
-            resume = implement.session,
-            label = "implement",
-            outputs = ["report", "uncaused", "hold"],
-            forbid_commands = FORBID,
-            protect_paths = protected(round_settings),
-            sandbox = lane_box,
-            inputs = {"note": held.note, "answer": held.answer},
-            **scope
-        )
+        implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
         capped(implement, "implement", item)
         kept_history(implement, "implement", item)
 
