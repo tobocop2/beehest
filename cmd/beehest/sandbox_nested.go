@@ -159,13 +159,12 @@ func existing(path string) []string {
 	return []string{path}
 }
 
-// firstLink returns the first path of the lists that is a link of any kind, or "" when none is. A pattern is read as the path that it names, less a trailing /**.
+// firstLink returns the first path of the lists that is a link of any kind, or "" when none is.
 // A path below a link that loops counts as a link. A pattern with a glob character names no path and is not one.
 func firstLink(lists ...[]string) string {
 	for _, place := range slices.Concat(lists...) {
-		path := strings.TrimSuffix(place, "/**")
-		if isLink(path) {
-			return path
+		if isLink(place) {
+			return place
 		}
 	}
 

@@ -388,7 +388,7 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 	})
 }
 
-func TestFirstLink_ReadsAPatternAsThePathItNamesLessItsTrailingGlob(t *testing.T) {
+func TestFirstLink_FindsTheLinkThatTheHookPatternsListAsAnExactPath(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -398,6 +398,5 @@ func TestFirstLink_ReadsAPatternAsThePathItNamesLessItsTrailingGlob(t *testing.T
 
 	require.NoError(t, os.Symlink("missing-target", husky))
 
-	assert.Equal(t, husky, firstLink(hookPatterns(dir)), "the pattern of the contents names the link itself")
-	assert.Equal(t, husky, firstLink([]string{husky + "/**"}))
+	assert.Equal(t, husky, firstLink(hookPatterns(dir)), "the exact pattern names the link itself")
 }
