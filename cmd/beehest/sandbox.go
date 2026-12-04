@@ -290,6 +290,23 @@ func workNote(dir string, noEdits bool) string {
 	return globNote("The work folder "+dir, dir, "Move the work folder")
 }
 
+// boundLoopNote says why a sandboxed step cannot start when a place that the CLI of the adapter binds is a link that loops, or returns "" when none is.
+func boundLoopNote(adapter agent.Adapter, dir string) string {
+	if adapter == nil {
+		return ""
+	}
+
+	for _, place := range adapter.Profile().Binds {
+		path := filepath.Join(dir, place)
+		if len(denyable(path)) == 0 {
+			return fmt.Sprintf("The step did not start. %s is a link that loops, and the sandbox of the agent CLI binds that path itself, so every command of the step would fail. "+
+				"Replace the link with a folder or remove it.", path)
+		}
+	}
+
+	return ""
+}
+
 // markClosed marks each refused edit of a run whose target a deny rule of the sandbox plan covers. A run with no plan has no deny rule.
 func markClosed(denials []agent.Denial, box *agent.SandboxPlan) []agent.Denial {
 	if box == nil {

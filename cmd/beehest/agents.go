@@ -476,6 +476,10 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 		return nil, ""
 	}
 
+	if note := boundLoopNote(adapter, dir); note != "" {
+		return nil, note
+	}
+
 	plan, note := a.sandboxPlan(ctx, request, folder, dir)
 	if note != "" {
 		return nil, note
