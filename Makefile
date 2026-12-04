@@ -123,9 +123,6 @@ LITER_LLM_PKG := internal/agent/literllm
 liter-llm-native:  ## Download the liter-llm native library (sha256 checked) and write the machine-local link file into $(LITER_LLM_PKG)
 	scripts/liter-llm-native.sh
 	go run github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup -link static -dir $(LITER_LLM_PKG)
-	@# TEMPORARY WORKAROUND for an upstream bug: lib/native-static-libs.txt in the v2.8.0 release archive ends with the color reset ESC[0m. Setup copies it into the link file and cgo refuses it. Tracking issue: #1322. Delete the next line when a liter-llm release captures the native-static-libs output without color.
-	@perl -pi -e 's/\e\[0m//g' $(LITER_LLM_PKG)/liter-llm_cgo_link.go
-
 goreleaser-install:  ## Install goreleaser $(GORELEASER_VERSION) into the Go bin folder
 	goreleaser --version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v?$(subst .,\.,$(patsubst v%,%,$(GORELEASER_VERSION)))[[:space:]]*$$' || go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 
