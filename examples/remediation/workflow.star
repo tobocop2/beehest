@@ -1658,7 +1658,7 @@ def _lane(item, project, round_settings):
         return check_mutation(mutation, base)
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
-    starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
+    starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in [implement.violations, sweep_step.violations] if text]))
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
     def lane_answered(fix, note, number, resume):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
