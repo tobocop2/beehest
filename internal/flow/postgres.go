@@ -28,13 +28,7 @@ func holdDatabase(ctx context.Context, database config.Database) (func() error, 
 		return func() error { return nil }, nil
 	}
 
-	var free bool
-
-	conn, err := pgx.Connect(ctx, database.URL())
-	if err == nil {
-		err = conn.QueryRow(ctx, tryEngineLock, engineLockKey).Scan(&free)
-	}
-
+	conn, free, err := tryLock(ctx, database)
 	release := func() error { return closeConn(ctx, conn) }
 
 	switch {
@@ -45,6 +39,18 @@ func holdDatabase(ctx context.Context, database config.Database) (func() error, 
 	}
 
 	return release, nil
+}
+
+// tryLock connects to the server and asks for the lock. The connection is nil when the connect failed. It stays open when the lock is not free, and the caller closes it.
+func tryLock(ctx context.Context, database config.Database) (*pgx.Conn, bool, error) {
+	var free bool
+
+	conn, err := pgx.Connect(ctx, database.URL())
+	if err == nil {
+		err = conn.QueryRow(ctx, tryEngineLock, engineLockKey).Scan(&free)
+	}
+
+	return conn, free, err
 }
 
 // closeConn closes a connection that the connect may not have made. Closing the connection frees the session lock.

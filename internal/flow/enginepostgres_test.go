@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -13,8 +14,15 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
+// deadWord is the password of deadAddress. No message may hold it.
+const deadWord = "topsecret"
+
 // deadAddress is a Postgres address that no server answers, with a password that no message may hold.
-const deadAddress = "postgres://beehest:topsecret@127.0.0.1:1/none"
+func deadAddress() string {
+	address := url.URL{Scheme: "postgres", User: url.UserPassword("beehest", deadWord), Host: "127.0.0.1:1", Path: "/none"}
+
+	return address.String()
+}
 
 // postgresHarness is a harness whose state lives in a new Postgres database, with a state folder that holds no database file of the library.
 func postgresHarness(t *testing.T) *harness {
@@ -94,7 +102,7 @@ func TestNewEngine_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPassword
 
 	h := newHarness(t)
 
-	database, err := config.ParseDatabase(deadAddress)
+	database, err := config.ParseDatabase(deadAddress())
 	require.NoError(t, err)
 
 	h.opts.Database = database
@@ -102,7 +110,7 @@ func TestNewEngine_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPassword
 	_, err = NewEngine(t.Context(), h.opts, h.deps())
 
 	require.ErrorContains(t, err, "cannot reach the database at 127.0.0.1")
-	assert.NotContains(t, err.Error(), "topsecret")
+	assert.NotContains(t, err.Error(), deadWord)
 }
 
 func TestOpenClient_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPassword(t *testing.T) {
@@ -110,7 +118,7 @@ func TestOpenClient_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPasswor
 
 	h := newHarness(t)
 
-	database, err := config.ParseDatabase(deadAddress)
+	database, err := config.ParseDatabase(deadAddress())
 	require.NoError(t, err)
 
 	h.opts.Database = database
@@ -118,7 +126,7 @@ func TestOpenClient_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPasswor
 	_, err = OpenClient(t.Context(), h.opts, ReleaseDeps{})
 
 	require.ErrorContains(t, err, "cannot reach the database at 127.0.0.1")
-	assert.NotContains(t, err.Error(), "topsecret")
+	assert.NotContains(t, err.Error(), deadWord)
 }
 
 func TestNewEngine_ADatabaseWhoseLibraryTablesCannotBeMadeIsRefusedAndTheLockIsReleased(t *testing.T) {
@@ -150,35 +158,37 @@ func TestHoldDatabase_SQLiteHasNoLockToTake(t *testing.T) {
 func TestPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRulesOnEachBackend(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		h := newHarness(t)
-		h.opts.Database = database
+	storetest.OnEachBackend(t, runPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRules)
+}
 
-		if database.Postgres() {
-			h.fresh(t)
-		}
+func runPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRules(t *testing.T, database config.Database) {
+	h := newHarness(t)
+	h.opts.Database = database
 
-		_, _, engine, _ := blockedProjectOn(t, h)
+	if database.Postgres() {
+		h.fresh(t)
+	}
 
-		marked := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12"}, priorityNormal)
-		free := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "13"}, priorityNormal)
+	_, _, engine, _ := blockedProjectOn(t, h)
 
-		moved, err := writePlaces(engine.database, engine.dir, true, map[string]placeWrite{marked: {place: priorityP0}})
-		require.NoError(t, err)
-		assert.True(t, moved)
+	marked := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12"}, priorityNormal)
+	free := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "13"}, priorityNormal)
 
-		_, err = writePlaces(engine.database, engine.dir, false, map[string]placeWrite{marked: {place: priorityPersonWaits}, free: {place: priorityPersonWaits}})
-		require.NoError(t, err)
+	moved, err := writePlaces(engine.database, engine.dir, true, map[string]placeWrite{marked: {place: priorityP0}})
+	require.NoError(t, err)
+	assert.True(t, moved)
 
-		assert.Equal(t, int(priorityP0), placeOfRun(t, engine, marked), "the place that a person set stays")
-		assert.Equal(t, int(priorityPersonWaits), placeOfRun(t, engine, free), "a run that nobody marked takes the place of the rules")
-	})
+	_, err = writePlaces(engine.database, engine.dir, false, map[string]placeWrite{marked: {place: priorityPersonWaits}, free: {place: priorityPersonWaits}})
+	require.NoError(t, err)
+
+	assert.Equal(t, int(priorityP0), placeOfRun(t, engine, marked), "the place that a person set stays")
+	assert.Equal(t, int(priorityPersonWaits), placeOfRun(t, engine, free), "a run that nobody marked takes the place of the rules")
 }
 
 func TestWritePlaces_ADatabaseWhosePoolIsClosedRefusesTheWrite(t *testing.T) {
 	t.Parallel()
 
-	database, err := config.ParseDatabase(deadAddress)
+	database, err := config.ParseDatabase(deadAddress())
 	require.NoError(t, err)
 
 	database.Close()
@@ -187,7 +197,7 @@ func TestWritePlaces_ADatabaseWhosePoolIsClosedRefusesTheWrite(t *testing.T) {
 
 	require.ErrorContains(t, err, "write the place of a queued run")
 	require.ErrorContains(t, err, "cannot reach the database at 127.0.0.1")
-	assert.NotContains(t, err.Error(), "topsecret")
+	assert.NotContains(t, err.Error(), deadWord)
 }
 
 func TestOpenClient_APostgresClientListsTheRunsAndSetsThePlaceOfAGateThroughThePool(t *testing.T) {

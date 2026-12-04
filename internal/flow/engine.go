@@ -415,17 +415,27 @@ func (e *Engine) registered(err error) (*Engine, error) {
 	return nil, errors.Join(err, e.Shutdown())
 }
 
-// open opens the ledger and the workflow store. The engine does not take the cancel of ctx.
-// A failure leaves nothing open.
-func (e *Engine) open(ctx context.Context, opts Options, state store) error {
+// openStores takes the lock of the database and opens the ledger. It returns the ledger and the call that releases the lock. A failure leaves nothing open.
+func openStores(ctx context.Context, opts Options, state store) (*ledger.Ledger, func() error, error) {
 	release, err := holdDatabase(ctx, opts.Database)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		return errors.Join(err, release())
+		return nil, nil, errors.Join(err, release())
+	}
+
+	return held, release, nil
+}
+
+// open opens the ledger and the workflow store. The engine does not take the cancel of ctx.
+// A failure leaves nothing open.
+func (e *Engine) open(ctx context.Context, opts Options, state store) error {
+	held, release, err := openStores(ctx, opts, state)
+	if err != nil {
+		return err
 	}
 
 	setup, err := engineConfig(ctx, opts, state, e.logger)
