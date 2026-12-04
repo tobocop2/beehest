@@ -198,9 +198,9 @@ func TestSandboxPlan_ANestedClaudeFolderThatLoopsStopsTheStepAtItsHooksPath(t *t
 	}
 }
 
-func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsTheStep(t *testing.T) {
+func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsTheStep(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
 	for form, plant := range linkForms() {
-		t.Run(form, func(t *testing.T) {
+		t.Run(form, func(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
 			r := hooksPathRig(t)
 			hooks := placeAt(t, r.work, "ci/hooks")
 			plant(t, hooks)
@@ -210,7 +210,7 @@ func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsThe
 	}
 
 	for form, plant := range topForms() {
-		t.Run("below a "+form+" loop", func(t *testing.T) {
+		t.Run("below a "+form+" loop", func(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
 			r := hooksPathRig(t)
 			plant(t, placeAt(t, r.work, "ci"))
 
@@ -219,7 +219,7 @@ func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsThe
 	}
 }
 
-func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsARealFolderIsDenied(t *testing.T) {
+func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsARealFolderIsDenied(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
 	r := hooksPathRig(t)
 	hooks := placeAt(t, r.work, "ci/hooks")
 	require.NoError(t, os.Mkdir(hooks, 0o700))
