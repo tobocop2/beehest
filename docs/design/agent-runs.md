@@ -347,6 +347,8 @@ Not seen:
 - an untracked file inside a submodule;
 - a write outside the tree through a symbolic link inside the globs; git cannot see that write.
 
+The scope check reads git listings, so it sees changes inside the repository only. The step sandbox blocks the writes outside the repository that it does not see. The sandbox is on by default: a sandboxed step writes only in its work folder, its own temporary folder and the shared git directory, so a write outside the repository fails with a permission error. With `sandbox = "off"`, no layer blocks such a write.
+
 ### The setting data
 
 The setting `data` of an `agent` step is a dict of values that the agent reads from a file, not from the prompt. A large record, such as a list of reds or of pull requests, then costs no prompt text.
