@@ -126,8 +126,8 @@ liter-llm-native:  ## Download the liter-llm native library (sha256 checked) and
 goreleaser-install:  ## Install goreleaser $(GORELEASER_VERSION) into the Go bin folder
 	goreleaser --version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v?$(subst .,\.,$(patsubst v%,%,$(GORELEASER_VERSION)))[[:space:]]*$$' || go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 
-release-snapshot:  ## Build release archives without publishing
-	goreleaser release --snapshot --clean --skip=publish
+release-snapshot:  ## Build release archives without publishing or building the image
+	goreleaser release --snapshot --clean --skip=publish,docker
 
 lint-version:  ## Fail unless golangci-lint is the version CI runs
 	@golangci-lint version | grep -q "version $(patsubst v%,%,$(GOLANGCI_LINT_VERSION)) " || { echo "golangci-lint $(GOLANGCI_LINT_VERSION) is required: run make setup"; exit 1; }
