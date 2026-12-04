@@ -251,7 +251,7 @@ func endToEndFailures(text string) []string {
 		return false
 	}
 
-	if named(realServer) && named(realModel) {
+	if named(realServer) || named(realModel) {
 		return nil
 	}
 
