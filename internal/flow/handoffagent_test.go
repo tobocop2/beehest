@@ -63,7 +63,7 @@ type handoffScript struct {
 func (r *agentRig) script(s handoffScript) {
 	r.h.agents.result = func(request AgentRequest) agent.Result {
 		done := exited
-		call := callName(request.Call)
+		call := withoutStepNumber(request.Call)
 		done.Session, done.Text = "sess-"+call, s.text
 
 		if outcome, capped := s.ends[call]; capped {
@@ -108,14 +108,14 @@ func (r *agentRig) runHandoff(t *testing.T, flow string) (ItemResult, error) {
 func (r *agentRig) calls() []string {
 	names := []string{}
 	for _, request := range r.h.agents.seen() {
-		names = append(names, callName(request.Call))
+		names = append(names, withoutStepNumber(request.Call))
 	}
 
 	return names
 }
 
-// callName is the name of an agent call without the number of the step in the run: agent:a-1#3 is agent:a-1.
-func callName(call string) string {
+// withoutStepNumber is the name of an agent call without the number of the step in the run: agent:a-1#3 is agent:a-1.
+func withoutStepNumber(call string) string {
 	name, _, _ := strings.Cut(call, "#")
 
 	return name
@@ -341,7 +341,7 @@ func TestHandoff_AReplayStartsNoSecondReplacement(t *testing.T) {
 	scripted := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		done := scripted(request)
-		if callName(request.Call) == "agent:a-1" {
+		if withoutStepNumber(request.Call) == "agent:a-1" {
 			arm()
 		}
 
