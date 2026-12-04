@@ -42,9 +42,10 @@ var (
 	trailingPipe   = regexp.MustCompile(`\|[ \t]*$`)
 	backtickSpan   = regexp.MustCompile("`[^`]*`")
 	quotedSpan     = regexp.MustCompile(`"[^"]*"`)
-	endToEndTerm   = regexp.MustCompile(`(?i)\bend[- ]to[- ]end\b`)
+	endToEndTerm   = regexp.MustCompile(`(?i)\bend[\s-]+to[\s-]+end\b`)
 	realServer     = regexp.MustCompile(`(?i)\breal server\b`)
 	realModel      = regexp.MustCompile(`(?i)\breal model\b`)
+	negatedReal    = regexp.MustCompile(`(?i)(\b(no|not|never|without|neither|nor)\b|n't)[^.;]*\breal (server|model)\b`)
 )
 
 func reportSections() []section {
@@ -231,14 +232,30 @@ func rowFailures(name section, line, head string, number int, nones map[section]
 	return cellFailures(name, cells, head, where)
 }
 
-// endToEndFailures returns the failure of a report that uses the term "end to end" with no line that says "real server" and no line that says "real model".
-// The term means a run with a real server, a real model and a real tool call. A report that has only a fake server names the fake and does not use the term.
+// endToEndFailures returns the failure of a report that uses the term "end to end" with no line that names the real server and no line that names the real model.
+// The term may be split by spaces, hyphens or a line break. A line names the real server or the real model when it holds the words and no negation before them:
+// "no real server was used" does not name one. The term means a run with a real server, a real model and a real tool call.
+// A report that has only a fake server names the fake and does not use the term. The short form "e2e" is not read.
 func endToEndFailures(text string) []string {
-	if !endToEndTerm.MatchString(text) || (realServer.MatchString(text) && realModel.MatchString(text)) {
+	if !endToEndTerm.MatchString(text) {
 		return nil
 	}
 
-	return []string{`the report says "end to end" but has no line for each of "real server" and "real model". Add the lines that say what ran, or name what was fake and drop the term`}
+	named := func(words *regexp.Regexp) bool {
+		for _, line := range strings.Split(text, newline) {
+			if words.MatchString(line) && !negatedReal.MatchString(line) {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	if named(realServer) && named(realModel) {
+		return nil
+	}
+
+	return []string{`the report says "end to end" but has no line that names the real server and no line that names the real model, or the line has a negation. Add the lines that say what ran, or name what was fake and drop the term`}
 }
 
 func endFailures(seen map[section]bool, rows, nones map[section]int) []string {

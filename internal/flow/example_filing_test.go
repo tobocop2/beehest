@@ -149,9 +149,13 @@ func TestExampleFiling_APhaseNumberInAPostedTextRefusesTheStepBeforeThePost(t *t
 	t.Parallel()
 
 	for name, tc := range map[string]struct{ from, to string }{
-		"in the body":  {"It spins.", "It spins until Phase 2 of the plan."},
-		"in the found": {"it hangs.", "it hangs, as in phase 12."},
-		"in the title": {"The retry loop never stops", "Phase 3 retry loop"},
+		"in the body":       {"It spins.", "It spins until Phase 2 of the plan."},
+		"in the found":      {"it hangs.", "it hangs, as in phase 12."},
+		"in the title":      {"The retry loop never stops", "Phase 3 retry loop"},
+		"a version dot":     {"It spins.", "It spins until Phase 2.1 of the plan."},
+		"a slash":           {"It spins.", "It spins at phase 2/5."},
+		"a quoted log line": {"it hangs.", "it hangs with the log line Phase 2: build."},
+		"after a word":      {"It spins.", "It spins since v1 phase 3."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -173,6 +177,25 @@ func TestExampleFiling_APhaseNumberInAPostedTextRefusesTheStepBeforeThePost(t *t
 			t.Parallel()
 
 			_, writer, outcome := parkedRig(t, clean)
+
+			require.NoError(t, outcome.err)
+			assert.Len(t, writer.created, 1)
+		})
+	}
+
+	// The pattern is one space and digits. These forms pass by choice, and the row S1-F-08 says that the ban reads no other form.
+	for name, passes := range map[string]string{
+		"two spaces":           strings.Replace(parkedOne, "It spins.", "It spins in Phase  2.", 1),
+		"a hyphen":             strings.Replace(parkedOne, "It spins.", "It spins in Phase-2.", 1),
+		"a hash":               strings.Replace(parkedOne, "It spins.", "It spins in Phase #2.", 1),
+		"a roman number":       strings.Replace(parkedOne, "It spins.", "It spins in Phase II.", 1),
+		"inside a longer word": strings.Replace(parkedOne, "It spins.", "It spins in Biphase 2.", 1),
+		"a number as a word":   strings.Replace(parkedOne, "It spins.", "It spins in phase two.", 1),
+	} {
+		t.Run("passes by choice: "+name, func(t *testing.T) {
+			t.Parallel()
+
+			_, writer, outcome := parkedRig(t, passes)
 
 			require.NoError(t, outcome.err)
 			assert.Len(t, writer.created, 1)
