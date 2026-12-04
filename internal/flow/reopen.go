@@ -338,12 +338,12 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
 	switch {
 	case row.Name == phaseName:
-		queue, partition, err := phaseRewindTarget(row)
+		queue, _, err := phaseRewindTarget(row)
 		if err != nil {
 			return nil, err
 		}
 
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, nil
 	case row.Name == exclusiveName || row.Name == hostJobName:
 		queue, partition, err := gateRewindTarget(row)
 		if err != nil {
