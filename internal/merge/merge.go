@@ -247,7 +247,7 @@ type attempt struct {
 	// queue is set by the native stack guard when the merge goes through the queued merge of the forge.
 	queue Queuer
 	// kids are the open children outside the native stack, read before the merge. The merge call that deletes the branch moves them.
-	kids []int
+	kids  []int
 	lines []string
 }
 
