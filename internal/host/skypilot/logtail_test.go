@@ -28,7 +28,7 @@ func TestLog_ReadsTheLastSixteenKilobytesOfTheLogFileOnTheHeadNodeAndNeverAsksSk
 	assert.Equal(t, "the end of the log", got)
 	assert.False(t, sky.Called("logs"), "sky logs reads lines, so it is not asked for the log")
 	assert.True(t, ssh.CalledContaining(`tail -c "$2" "$p"`))
-	assert.True(t, ssh.Called("~/sky_logs/job", "16384"), "the head node gets the log path of the queue and the byte count")
+	assert.True(t, ssh.Called(model.ShellQuote("~/sky_logs/job"), model.ShellQuote("16384")), "the head node gets the log path of the queue and the byte count")
 }
 
 func TestLog_ANinetySixStepGateWithNamesOfTheLongestLengthKeepsTheCodeOfEveryStep(t *testing.T) {
@@ -122,7 +122,10 @@ func (h *headWithTail) Run(_ context.Context, args []string) model.CommandResult
 }
 
 // stepOutput is the bytes of output that each step of the test gate keeps: 96 steps of it and their marker lines fit in the 16 KiB tail.
-const stepOutput = 60
+const (
+	stepOutput = 60
+	stepLines  = 3
+)
 
 // gateLog returns the log of a gate of count steps with names of the longest length, and the marker line of each step.
 func gateLog(count int) (string, []string) {
@@ -136,7 +139,7 @@ func gateLog(count int) (string, []string) {
 		marker := fmt.Sprintf("beehest-gate-step %s%02d rc=0", strings.Repeat("n", model.MaxStepName-2), n)
 		markers = append(markers, marker)
 
-		log.WriteString("\n" + strings.Repeat("x", stepOutput) + "\n" + marker + "\n")
+		log.WriteString(strings.Repeat(strings.Repeat("x", stepOutput/stepLines-1)+"\n", stepLines) + marker + "\n")
 	}
 
 	return log.String(), markers
