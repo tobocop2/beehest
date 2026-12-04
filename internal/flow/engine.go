@@ -58,7 +58,7 @@ var errEngineShutDown = errors.New("the engine has shut down")
 // Version is the build version that pins each run.
 // MaxConcurrent is agents.max_concurrent, the cap of the implement queue. MaxReviewConcurrent is agents.max_review_concurrent, the cap of the review queue.
 // Database is where the state lives: the zero value is the SQLite files of the state folder. A Postgres database holds the runs, the ledger and the marks of the places,
-// and one engine at a time holds it. The workflow library closes the pool of the database when the engine or the client stops, so a Database serves one engine or one client.
+// and one engine at a time holds it.
 type Options struct {
 	StateDir            string
 	Database            config.Database

@@ -3,6 +3,7 @@ package flow
 import (
 	"net/url"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -162,6 +163,8 @@ func TestPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRulesOnEachBackend(t *t
 }
 
 func runPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRules(t *testing.T, database config.Database) {
+	t.Helper()
+
 	h := newHarness(t)
 	h.opts.Database = database
 
@@ -226,13 +229,10 @@ func TestNewEngine_APostgresEngineRunsTheLibraryOnThePoolOfTheDatabase(t *testin
 	t.Parallel()
 
 	h := postgresHarness(t)
-	engine := engineOn(t, h, h.deps())
+	engineOn(t, h, h.deps())
 
-	pool, err := h.opts.Database.Pool(t.Context())
+	text, err := os.ReadFile(filepath.Join(h.opts.StateDir, logFileName))
 	require.NoError(t, err)
-	require.NoError(t, pool.Ping(t.Context()))
 
-	require.NoError(t, engine.Shutdown())
-
-	assert.Error(t, pool.Ping(t.Context()), "the library closes the pool it was given, so the pool of the database is the pool that the library used")
+	assert.Contains(t, string(text), "Using custom database connection pool", "the library says that it runs on the pool that it was given, and not on one of its own")
 }
