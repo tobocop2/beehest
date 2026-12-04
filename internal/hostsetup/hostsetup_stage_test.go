@@ -670,10 +670,8 @@ func (h *fakeHost) rootSetupAt(workRoot string, extra ...string) (string, error)
 		"--stage", "root", "--watchdog", watchdogUnit, "--job-key", h.jobKey, "--work-root", workRoot)
 }
 
-// workRootInstall returns the sudo install call that makes the work root as a folder of the job user, or an empty string.
-func workRootInstall(log, workRoot string) string {
-	want := "sudo install -d -m 0755 -o " + jobUser + " -- " + workRoot
-
+// logLine returns the line of the log that equals want, or an empty string.
+func logLine(log, want string) string {
 	for line := range strings.SplitSeq(log, "\n") {
 		if line == want {
 			return line
@@ -681,6 +679,16 @@ func workRootInstall(log, workRoot string) string {
 	}
 
 	return ""
+}
+
+// workRootMkdir returns the sudo mkdir call that makes the work root, or an empty string.
+func workRootMkdir(log, workRoot string) string {
+	return logLine(log, "sudo mkdir -m 0755 -- "+workRoot)
+}
+
+// workRootChown returns the sudo chown call that gives the work root to the job user, or an empty string.
+func workRootChown(log, workRoot string) string {
+	return logLine(log, "sudo chown -h -- "+jobUser+" "+workRoot)
 }
 
 // assertRefusedBeforeAnyChange checks a root stage refusal that comes before the first change.
@@ -701,7 +709,8 @@ func assertMadeNoWorkRoot(t *testing.T, h *fakeHost, out string, err error, mess
 	require.Error(t, err, out)
 	assert.Contains(t, out, message)
 	assert.NotContains(t, out, rootDone)
-	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the refusal makes no folder")
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot), "the refusal makes no folder")
+	assert.Empty(t, workRootChown(h.read(h.log), workRoot), "the refusal gives no folder away")
 }
 
 func TestHostSetupRoot_MakesNoWorkRootWithoutTheArgument(t *testing.T) {
@@ -725,7 +734,9 @@ func TestHostSetupRoot_MakesAMissingWorkRootForTheJobUser(t *testing.T) {
 	out, err := h.rootSetupAt(workRoot)
 	require.NoError(t, err, out)
 	assert.Equal(t, rootDone, lastLine(out))
-	assert.NotEmpty(t, workRootInstall(h.read(h.log), workRoot), h.read(h.log))
+	assert.NotEmpty(t, workRootMkdir(h.read(h.log), workRoot), h.read(h.log))
+	assert.NotEmpty(t, workRootChown(h.read(h.log), workRoot), h.read(h.log))
+	assert.NotContains(t, h.read(h.log), "install -d -m 0755 -o", "install -d accepts a folder that a user plants at the name and gives it to the job user")
 
 	info, err := h.root.Stat(h.rel(workRoot))
 	require.NoError(t, err)
@@ -744,10 +755,13 @@ func TestHostSetupRoot_MakesTheWorkRootAfterTheJobUser(t *testing.T) {
 	require.NoError(t, err, out)
 
 	log := h.read(h.log)
-	line := workRootInstall(log, workRoot)
+	line := workRootMkdir(log, workRoot)
 	require.NotEmpty(t, line, log)
+	chown := workRootChown(log, workRoot)
+	require.NotEmpty(t, chown, log)
 	assert.Positive(t, strings.Index(log, "\nuseradd "))
 	assert.Greater(t, strings.Index(log, "\n"+line), strings.Index(log, "\nuseradd "), "the owner must exist before the folder is made")
+	assert.Greater(t, strings.Index(log, "\n"+chown), strings.Index(log, "\n"+line), "the folder is made before it is given away")
 }
 
 func TestHostSetupRoot_ASecondRunMakesNoWorkRoot(t *testing.T) {
@@ -764,7 +778,8 @@ func TestHostSetupRoot_ASecondRunMakesNoWorkRoot(t *testing.T) {
 	out, err = h.rootSetupAt(workRoot)
 	require.NoError(t, err, out)
 	assert.Equal(t, rootDone, lastLine(out))
-	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "a work root that the job user owns is left as it is")
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot), "a work root that the job user owns is left as it is")
+	assert.Empty(t, workRootChown(h.read(h.log), workRoot), "a work root that the job user owns is left as it is")
 }
 
 func TestHostSetupRoot_LeavesAnExistingWorkRootAsItIs(t *testing.T) {
@@ -787,7 +802,7 @@ func TestHostSetupRoot_LeavesAnExistingWorkRootAsItIs(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 	assert.NotContains(t, h.read(h.log), "chown ")
 	assert.NotContains(t, h.read(h.log), "chmod ")
-	assert.NotContains(t, h.read(h.log), "install -d")
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot))
 }
 
 func TestHostSetupRoot_RefusesAWorkRootThatIsNotTheJobUsers(t *testing.T) {
@@ -891,19 +906,6 @@ func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
 		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
 	})
 
-	t.Run("a_sticky_parent_that_every_user_can_write", func(t *testing.T) {
-		t.Parallel()
-
-		h := newFakeHost(t)
-		parent, workRoot := h.jobsFolder()
-		require.NoError(t, exectest.ChmodFolder(parent, 0o777|os.ModeSticky))
-
-		out, err := h.rootSetupAt(workRoot)
-		assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
-		assertRefusedBeforeAnyChange(t, h, out, err, unsafeClone)
-		assert.NotContains(t, h.read(h.log), "mkdir ", "the refusal makes no folder")
-	})
-
 	t.Run("a_sticky_folder_above_the_parent", func(t *testing.T) {
 		t.Parallel()
 
@@ -951,6 +953,132 @@ func TestHostSetupRoot_RefusesAParentThatOtherUsersCanWrite(t *testing.T) {
 	})
 }
 
+// stickyJobsFolder makes the parent of the work root a sticky folder with the mode and the owner.
+func (h *fakeHost) stickyJobsFolder(owner string, mode os.FileMode) (parent, workRoot string) {
+	h.t.Helper()
+
+	parent, workRoot = h.jobsFolder()
+	h.owns(owner, parent)
+	require.NoError(h.t, exectest.ChmodFolder(parent, mode|os.ModeSticky))
+
+	return parent, workRoot
+}
+
+func TestHostSetupRoot_MakesAMissingWorkRootUnderAStickyParent(t *testing.T) {
+	t.Parallel()
+
+	for name, mode := range map[string]os.FileMode{"every_user_can_write": 0o777, "one_group_can_write": 0o775} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			_, workRoot := h.stickyJobsFolder("0", mode)
+
+			out, err := h.rootSetupAt(workRoot)
+			require.NoError(t, err, out)
+			assert.Equal(t, rootDone, lastLine(out))
+
+			log := h.read(h.log)
+			mkdir := workRootMkdir(log, workRoot)
+			chown := workRootChown(log, workRoot)
+			require.NotEmpty(t, mkdir, log)
+			require.NotEmpty(t, chown, log)
+			assert.Greater(t, strings.Index(log, "\n"+mkdir), strings.Index(log, "\nuseradd "), "the owner must exist before the folder is made")
+			assert.Greater(t, strings.Index(log, "\n"+chown), strings.Index(log, "\n"+mkdir), "the folder is made before it is given away")
+			assert.NotContains(t, log, "install -d -m 0755 -o", "install -d accepts a folder that a user plants at the name and gives it to the job user")
+			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the job user owns the folder")
+		})
+	}
+}
+
+func TestHostSetupRoot_MakesTheStickyParentWorkRootOnceAndMakesNothingOnASecondRun(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	require.NoError(t, exectest.ChmodFolder(workRoot, 0o700))
+
+	h.write(h.log, "")
+	out, err = h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.Equal(t, rootDone, lastLine(out))
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot), "a work root that the job user owns is left as it is")
+	assert.NotContains(t, h.read(h.log), "chown ")
+	assert.NotContains(t, h.read(h.log), "chmod ")
+
+	info, err := h.root.Stat(h.rel(workRoot))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+}
+
+func TestHostSetupRoot_FailsWhenALinkAppearsAtTheNameBeforeTheMake(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+	victim := filepath.Join(h.sysroot, "srv/victim")
+	require.NoError(t, h.root.MkdirAll(h.rel(victim), 0o700))
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_MKDIR_PLANT="+victim)
+	require.Error(t, err, out)
+	assert.NotContains(t, out, rootDone)
+	assert.NotEmpty(t, workRootMkdir(h.read(h.log), workRoot), "the stage reaches the name, so the plant is a real race")
+	assert.Empty(t, workRootChown(h.read(h.log), workRoot), "no chown follows the planted link")
+	assert.NotContains(t, h.read(filepath.Join(h.state, "owners")), victim)
+
+	target, err := h.root.Readlink(h.rel(workRoot))
+	require.NoError(t, err)
+	assert.Equal(t, victim, target, "the planted link stays")
+
+	info, err := h.root.Stat(h.rel(victim))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the target of the link is untouched")
+}
+
+func TestHostSetupRoot_MakesAWorkRootDirectlyBelowTheTop(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	workRoot := filepath.Join(h.sysroot, "dogfood")
+
+	out, err := h.rootSetupAt(workRoot)
+	require.NoError(t, err, out)
+	assert.NotEmpty(t, workRootMkdir(h.read(h.log), workRoot), "the walk stops at the top, so no folder above it is judged")
+	assert.NotEmpty(t, workRootChown(h.read(h.log), workRoot))
+}
+
+func TestHostSetupRoot_RefusesAStickyParentThatAnotherUserOwns(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("4242", 0o777)
+
+	out, err := h.rootSetupAt(workRoot)
+	assertMadeNoWorkRoot(t, h, out, err, unsafeClone, workRoot)
+}
+
+func TestHostSetupRoot_RefusesALinkAtTheNameUnderAStickyParent(t *testing.T) {
+	t.Parallel()
+
+	for name, target := range map[string]string{"a_link": "srv/elsewhere", "a_dangling_link": "srv/not-there"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			_, workRoot := h.stickyJobsFolder("0", 0o777)
+			require.NoError(t, h.root.MkdirAll(h.rel(filepath.Join(h.sysroot, "srv/elsewhere")), 0o755))
+			require.NoError(t, h.root.Symlink(filepath.Join(h.sysroot, target), h.rel(workRoot)))
+
+			out, err := h.rootSetupAt(workRoot)
+			assertRefusedBeforeAnyChange(t, h, out, err, "is not a canonical path")
+			assertMadeNoWorkRoot(t, h, out, err, "is not a canonical path", workRoot)
+		})
+	}
+}
+
 func TestHostSetupJob_KeepsItsRefusalOfAStickyParentOfAnotherUser(t *testing.T) {
 	t.Parallel()
 
@@ -978,7 +1106,7 @@ func TestHostSetupRoot_LeavesAWorkRootUnderTheJobHomeToTheJobStage(t *testing.T)
 	out, err := h.rootSetupAt(workRoot)
 	require.NoError(t, err, out)
 	assert.Equal(t, rootDone, lastLine(out))
-	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the job user owns the parent, so the job stage makes the folder")
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot), "the job user owns the parent, so the job stage makes the folder")
 
 	_, err = h.root.Stat(h.rel(workRoot))
 	assert.Error(t, err)
@@ -994,7 +1122,7 @@ func TestHostSetupRoot_LeavesAWorkRootUnderAJobHomeThatDoesNotExistYet(t *testin
 	require.NoError(t, err, out)
 	assert.Equal(t, rootDone, lastLine(out))
 	assert.Contains(t, h.read(h.log), jobUserLog, "useradd makes the home of the job user")
-	assert.Empty(t, workRootInstall(h.read(h.log), workRoot), "the job stage makes the folder in the home of the job user")
+	assert.Empty(t, workRootMkdir(h.read(h.log), workRoot), "the job stage makes the folder in the home of the job user")
 }
 
 func TestHostSetupRoot_RefusesAWorkRootTextTheAdapterRefuses(t *testing.T) {

@@ -1,3 +1,9 @@
 #!/bin/sh
-# Fake chown: log the call. The test user cannot give a folder to another user, so it changes nothing.
+# Fake chown: log the call. The test user cannot give a folder to another user, so it changes no owner.
+# The one form of the script, chown -h -- beehest-jobs <folder>, writes the line "1001 <folder>" to owners: the fake stat then reports the job user.
+# It refuses a path outside the folder of the test.
 printf 'chown %s\n' "$*" >>"$FAKE_LOG"
+if [ "$1 $2 $3" = '-h -- beehest-jobs' ] && [ $# -eq 4 ]; then
+	"$FAKE_BIN/fake-path-guard" chown "$4" || exit 1
+	printf '1001 %s\n' "$4" >>"$FAKE_STATE/owners"
+fi
