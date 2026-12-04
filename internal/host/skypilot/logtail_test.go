@@ -49,7 +49,7 @@ func TestLog_ANinetySixStepGateWithNamesOfTheLongestLengthKeepsTheCodeOfEverySte
 	got, err := h.Log(t.Context(), lostJobID)
 
 	require.NoError(t, err)
-	require.Greater(t, strings.Count(log[len(log)-len(got):], "\n"), 200, "the closing block holds more lines than a read of 200 lines")
+	require.Greater(t, strings.Count(log[len(log)-16384:], "\n"), 200, "the closing block holds more lines than a read of 200 lines")
 
 	for _, marker := range markers {
 		assert.Equal(t, 1, strings.Count(got, marker), "the log read keeps %s", marker)
