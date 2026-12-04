@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,9 +214,10 @@ func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
 }
 
 // localRunner runs the remote words of a call in a real shell on this machine, so the quoting and the script run as they do on the host.
-type localRunner struct{}
+// A locks file that is not empty replaces /proc/locks in the words, so a test can plan what the kernel lists.
+type localRunner struct{ locks string }
 
-func (localRunner) Run(ctx context.Context, args []string) model.CommandResult {
+func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	at := 0
 
 	for i, arg := range args {
@@ -228,7 +230,12 @@ func (localRunner) Run(ctx context.Context, args []string) model.CommandResult {
 
 	var stdout, stderr bytes.Buffer
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", strings.Join(args[at+2:], " ")) //nolint:gosec // the test runs the words that the adapter sent, under a real shell
+	command := strings.Join(args[at+2:], " ")
+	if r.locks != "" {
+		command = strings.ReplaceAll(command, "/proc/locks", r.locks)
+	}
+
+	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the test runs the words that the adapter sent, under a real shell
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	result := model.CommandResult{}
@@ -323,4 +330,108 @@ func TestReadLoad_TheRealScriptOfAHostWithNoSlotFolderHoldsNothing(t *testing.T)
 	require.NoError(t, err)
 	assert.Empty(t, got.Held)
 	assert.Zero(t, got.Waiting)
+}
+
+// statOf returns the Unix file record of the path.
+func statOf(t *testing.T, file string) *syscall.Stat_t {
+	t.Helper()
+
+	info, err := os.Stat(file)
+	require.NoError(t, err)
+
+	st, ok := info.Sys().(*syscall.Stat_t) // os.Stat of a file on a Unix machine carries a Stat_t
+	require.True(t, ok)
+
+	return st
+}
+
+// lockKey returns the MAJOR:MINOR:INODE text that /proc/locks prints for a file, with the Linux split of the device number.
+func lockKey(st *syscall.Stat_t) string {
+	dev := uint64(st.Dev)
+
+	major := (dev >> 8 & 0xfff) | (dev >> 32 &^ 0xfff)
+	minor := (dev & 0xff) | (dev >> 12 &^ 0xff)
+
+	return fmt.Sprintf("%02x:%02x:%d", major, minor, uint64(st.Ino))
+}
+
+func TestReadLoad_ALockOnAnotherDeviceWithTheSameInodeIsNotTheSlot(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc and uses GNU stat")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "1.lock"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
+
+	first, second := statOf(t, filepath.Join(class, "1.lock")), statOf(t, filepath.Join(class, "2.lock"))
+	// Lock 1 is listed on device ff:ff with the inode of the slot file, as a lock of another file system would be. Lock 2 is listed with its own device.
+	locks := fmt.Sprintf("1: FLOCK  ADVISORY  WRITE 4242 ff:ff:%d 0 EOF\n2: FLOCK  ADVISORY  WRITE 4243 %s 0 EOF\n", uint64(first.Ino), lockKey(second))
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks), 0o600))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile})
+	require.NoError(t, err)
+
+	got, err := h.ReadLoad(t.Context())
+
+	require.NoError(t, err)
+	require.Len(t, got.Held, 1, "only the lock with the device of the slot file is held")
+	assert.Equal(t, 2, got.Held[0].Lock)
+	assert.Equal(t, 4243, got.Held[0].PID)
+}
+
+func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
+
+	posix, err := os.Create(filepath.Join(class, "1.lock"))
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		if cerr := posix.Close(); cerr != nil {
+			t.Errorf("close the file of the POSIX lock: %v", cerr)
+		}
+	})
+	require.NoError(t, syscall.FcntlFlock(posix.Fd(), syscall.F_SETLK, &syscall.Flock_t{Type: syscall.F_WRLCK}))
+	holdLock(t, filepath.Join(class, "2.lock"))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{})
+	require.NoError(t, err)
+
+	var got model.HostLoad
+
+	eventually(t, "the kernel lists the lock of the second slot", func() bool {
+		got, err = h.ReadLoad(t.Context())
+
+		return err == nil && len(got.Held) > 0
+	})
+
+	locks, readErr := os.ReadFile("/proc/locks")
+	require.NoError(t, readErr)
+	posixListed := false
+
+	for _, line := range strings.Split(string(locks), "\n") {
+		if strings.Contains(line, "POSIX") && strings.Contains(line, lockKey(statOf(t, filepath.Join(class, "1.lock")))) {
+			posixListed = true
+		}
+	}
+
+	assert.True(t, posixListed, "the kernel lists the POSIX lock of the first slot file")
+	require.Len(t, got.Held, 1)
+	assert.Equal(t, 2, got.Held[0].Lock, "the POSIX lock on slot 1 is no held slot")
 }

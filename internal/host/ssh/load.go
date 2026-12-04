@@ -47,8 +47,7 @@ const (
 	diskTag     = "beehest-df"
 )
 
-// loadScript reads the load of the host and changes nothing. The arguments are the state folder and the work root.
-// A held slot is a lock file of /proc/locks that carries the inode of a lock file of the class, and its unit is the last part of the cgroup of the holder.
+// loadScript reads the load, the waiting jobs and the held slots of the host with the state folder and the work root as arguments, and changes nothing.
 const loadScript = `d=$1
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
@@ -59,9 +58,10 @@ test -d "$dir" || continue
 class=$(basename "$dir")
 for f in "$dir"*.lock; do
 test -e "$f" || continue
-ino=$(stat -c %i "$f") || continue
+st=$(stat -c '%Hd %Ld %i' "$f") || continue
+key=$(printf '%02x:%02x:%s' $st)
 lock=$(basename "$f" .lock)
-awk -v c="$class" -v l="$lock" -v i="$ino" '$2 == "FLOCK" { n = split($6, a, ":"); if (a[n] == i) print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
+awk -v c="$class" -v l="$lock" -v k="$key" '$2 == "FLOCK" && $6 == k { print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
 unit=$(sed -n '1s#.*/##p' "/proc/$p/cgroup" 2>/dev/null)
 echo "$tag $c $l $p $unit"
 done
@@ -71,8 +71,7 @@ echo ` + diskTag + `
 df -P -k "$2"
 `
 
-// ReadLoad reads the load average, the core count, the memory pressure, the free disk space, the waiting jobs and the held slots of the machine in one read-only call.
-// The call ends within the read timeout. A host that does not answer in time gives ErrNoAnswer, and an answer that does not parse gives ErrLoadText.
+// ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
 func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
 	readCtx, cancel := context.WithTimeout(ctx, h.readTimeout)
 	defer cancel()
