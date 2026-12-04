@@ -78,10 +78,10 @@ const readsNoFolder = "beehest/reads-no-folder"
 
 // checkOldNames is the hook that every command passes before it reads a config folder or a state folder, so one check says what the rename to beehest left behind.
 // A command with no --config flag chose no config folder.
-// A command that reads no folder passes without the check: the help command, and the hook command of an agent, which must end with exit code 2 on every refusal and never with exit code 1.
+// A command that reads no folder passes without the check: the help command, the shell completion commands, and the hook command of an agent, which must end with exit code 2 on every refusal and never with exit code 1.
 func checkOldNames(env map[string]string, stderr io.Writer) func(*cobra.Command, []string) error {
 	return func(command *cobra.Command, _ []string) error {
-		if command.Name() == "help" || command.Annotations[readsNoFolder] != "" {
+		if readsNoFolderCommand(command) {
 			return nil
 		}
 
@@ -92,6 +92,22 @@ func checkOldNames(env map[string]string, stderr io.Writer) func(*cobra.Command,
 
 		return config.CheckOldNames(env, chosen, stderr)
 	}
+}
+
+// readsNoFolderCommand reports whether the command, or the command that it belongs to, reads no folder: help, the completion commands that cobra adds, or a command with the annotation.
+func readsNoFolderCommand(command *cobra.Command) bool {
+	for current := command; current != nil; current = current.Parent() {
+		switch current.Name() {
+		case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+			return true
+		}
+
+		if current.Annotations[readsNoFolder] != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Execute runs the command line and returns the process exit code.

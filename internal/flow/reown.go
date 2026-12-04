@@ -14,9 +14,9 @@ const oldAppName = "beehave"
 var errOldRuns = errors.New("the state folder holds open runs of the old name beehave")
 
 // reownApplication gives the application beehest the rows that the application beehave owns: queues, versions, schedules, finished runs and their steps.
-// It refuses a store with an open item run of beehave: such a run waits on messages under the old names, which the rename does not move. dir is the state folder.
+// It refuses a store with any open run of beehave: such a run waits on messages under the old names, which the rename does not move. dir is the state folder.
 func reownApplication(ctx dbos.Client, dir string) error {
-	open, err := viewOf(ctx, dir).List(dbos.WithFilterApplicationName(oldAppName), dbos.WithFilterName(itemName),
+	open, err := viewOf(ctx, dir).List(dbos.WithFilterApplicationName(oldAppName),
 		dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended))
 	if err != nil {
 		return fmt.Errorf("list the open runs of the old name %s: %w", oldAppName, err)

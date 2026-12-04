@@ -159,3 +159,13 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 - The state folder must be absolute, owned by the user and mode 0700.
 - `cmd/beehest` sets `umask 077`.
 - `cli.Execute` refuses to start when a `DBOS__*` variable is set.
+
+### Names from before the rename
+
+beehest was called beehave. It reads the old names only to say so, and it moves, aliases and deletes nothing.
+
+- Before every command, `config.CheckOldNames` looks for the old default config folder, the old default state folder and the `BEEHAVE_*` variables. If only the old name exists, the command refuses with exit code 1. The message names the old value, the new value and the command to run. If both exist, the command warns once on stderr and uses the new value.
+- A folder that the user names (`--config`, `BEEHEST_CONFIG`, `BEEHEST_STATE_DIR`) is not checked for an old sibling.
+- The help command, the shell completion commands and `check command` read no folder, so they skip the check.
+- When the engine starts, it holds the state folder lock and gives the rows of the application name `beehave` to `beehest`, with the engine call `RenameApplication`. The call is safe to run again after a crash.
+- If the store holds any open run of `beehave`, in status PENDING, ENQUEUED, DELAYED or SUSPENDED, the engine refuses to start. Such a run waits on messages under the old names, which the rename does not move. The user finishes or cancels it with the old build.
