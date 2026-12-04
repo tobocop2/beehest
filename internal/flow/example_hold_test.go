@@ -136,6 +136,29 @@ func TestExample_AnImplementLaneThatHoldsIsResumedWithTheAnswer(t *testing.T) {
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses, "the item is on hold while the run waits and open after the answer")
 }
 
+func TestExample_AViolationOfTheImplementCallThatHeldTheItemStillSendsTheLoopToAFix(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingRigAnswered(t, "implement", holdNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := inner(request)
+		if strings.Contains(request.Prompt, implementMarker) && !strings.Contains(request.Prompt, fixMarker) {
+			result.Violations = []string{"bulk-staging: git add -A"}
+		}
+
+		return result
+	}
+
+	engine := rig.h.engine(t)
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(engine, file) })
+
+	require.NoError(t, err)
+	require.Len(t, requestsWith(rig.agentRig, answerMarker), 1, "the held lane was answered once, and the call that answered it broke no rule")
+	assert.NotEmpty(t, requestsWith(rig.agentRig, fixMarker), "the violation of the call that held the item reaches the first fix: the resumed call does not hide it")
+}
+
 func TestExampleHold_AnImplementLaneThatWritesNoHoldRunsOnToTheSweepAndTheDraft(t *testing.T) {
 	t.Parallel()
 
