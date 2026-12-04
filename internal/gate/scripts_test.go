@@ -460,7 +460,7 @@ func TestNewTestsStep_ABaseSuiteThatCrashesAfterAPartialReportLeavesNothingInThe
 			out, code := runStepScript(t, repo, vars...)
 
 			require.Equal(t, 1, code, out)
-			require.True(t, strings.HasPrefix(out, "error the base suite"), out)
+			require.Contains(t, out, "error the base suite", "the shell may print a line such as Killed before the error")
 
 			kept, err := os.ReadDir(cache)
 			require.NoError(t, err)
