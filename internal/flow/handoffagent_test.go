@@ -2,7 +2,6 @@ package flow
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,7 +59,7 @@ type handoffScript struct {
 	text string
 }
 
-// script makes the fake agent follow the script. A run that the script ends at a cap writes no output, as a run that a cap stopped does.
+// script makes the fake agent follow the script. No run writes an output file: the note step says its note as its last message.
 func (r *agentRig) script(s handoffScript) {
 	r.h.agents.result = func(request AgentRequest) agent.Result {
 		done := exited
@@ -74,7 +73,7 @@ func (r *agentRig) script(s handoffScript) {
 		}
 
 		if strings.Contains(call, "-note-") {
-			r.put(request.OutputFile, fmt.Sprintf(`{"handoff": %q}`, s.note))
+			done.Text = s.note
 		}
 
 		return done
@@ -174,6 +173,37 @@ func TestHandoff_TheNoteStepResumesTheCappedSessionAndTheReplacementStartsFresh(
 	assert.Empty(t, seen[2].Resume, "the replacement starts a fresh session")
 	assert.Equal(t, []int{70, 0, 70}, []int{seen[0].MaxContextPercent, seen[1].MaxContextPercent, seen[2].MaxContextPercent}, "the cap of the call stands for the work steps")
 	assert.Contains(t, seen[2].Prompt, "stopped at 70 percent of the window")
+}
+
+func TestHandoff_TheNoteStepKeepsTheForbidsOfTheCallAndAddsGitWrite(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "the note"})
+
+	_, err := rig.runHandoff(t, finishFlow(`, forbid_commands = ["bulk-staging", "local-delete"]`))
+
+	require.NoError(t, err)
+
+	seen := rig.h.agents.seen()
+	require.Len(t, seen, 3)
+	assert.ElementsMatch(t, []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete}, seen[0].Forbid, "the first run forbids what the call names")
+	assert.ElementsMatch(t, []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete, model.FindingGitWrite}, seen[1].Forbid, "the note step forbids the same and git writes")
+	assert.ElementsMatch(t, seen[0].Forbid, seen[2].Forbid, "the replacement forbids what the call names")
+}
+
+func TestHandoff_ANoteStepThatSaysNothingGetsTheFallbackNoteAndDeclaresNoOutput(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, text: "the last words"})
+
+	_, err := rig.runHandoff(t, finishFlow(""))
+
+	require.NoError(t, err, "a note step that writes no file is a fallback and not a failure")
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls())
+	assert.Empty(t, rig.h.agents.seen()[1].Outputs, "the note step declares no output, so a missing output file cannot fail it")
+	assert.Contains(t, rig.h.agents.seen()[2].Prompt, "The note step wrote no hand-off")
 }
 
 func TestHandoff_TheNoteIsCutAtTheSizeBound(t *testing.T) {

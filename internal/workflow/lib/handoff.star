@@ -14,10 +14,10 @@ HANDOFF_ITEM_LIMIT = 3
 HANDOFF_NOTE_SIZE = 2400
 HANDOFF_TAIL_SIZE = 1500
 
-# The prompt of the note step. The note step writes the output `handoff`.
+# The prompt of the note step. The note step says the note as its last message and declares no output, so a step that writes no file gets the fallback note.
 HANDOFF_PROMPT = "prompts/handoff.md"
 
-# The keywords of the call that the note step keeps. It resumes the session of the capped step, so it runs on the same model, runner and sandbox.
+# The keywords of the call that the note step keeps. Every other keyword of the call (skill, allow_paths, pin, env, max_turns and the rest) stays with the work step. It resumes the session of the capped step, so it runs on the same model, runner and sandbox.
 NOTE_KEYS = ["model", "runner", "sandbox", "timeout", "idle_timeout", "protect_paths", "forbid_commands"]
 
 def _cut(text, size):
@@ -56,12 +56,10 @@ def _note(step, name, count, limit, percent, call):
         prompt = HANDOFF_PROMPT,
         resume = step.session,
         edits = False,
-        outputs = ["handoff"],
-        output_tries = 2,
         inputs = {"count": count, "limit": limit},
         **kept
     )
-    text = _fallback(step) if note.stop != "" or note.handoff.strip() == "" else note.handoff.strip()
+    text = _fallback(step) if note.stop != "" or note.text.strip() == "" else note.text.strip()
     return "Hand-off %d of %d: the capped step stopped at %d percent of the window.\n\n%s" % (count, limit, percent, _cut(text, HANDOFF_NOTE_SIZE))
 
 def _held(item, left, name, why):
