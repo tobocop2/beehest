@@ -35,7 +35,7 @@ func TestItemID_EveryEntryPointRefusesTheSameBadIds(t *testing.T) {
 
 		_, engineErr := engine.Run(id, testProject)
 		require.ErrorIs(t, engineErr, ErrBadItem, id)
-		assert.ErrorContains(t, engineErr, sentence, id)
+		require.ErrorContains(t, engineErr, sentence, id)
 
 		_, claimErr := claim.ItemOf(id)
 		require.Error(t, claimErr, id)
@@ -50,6 +50,6 @@ func TestItemID_EveryEntryPointRefusesTheSameBadIds(t *testing.T) {
 		_, claimErr := claim.ItemOf(id)
 		require.NoError(t, claimErr, id)
 		require.NoError(t, sendTarget(starlark.String(workflow.ItemTarget+id)), id)
-		assert.NoError(t, checkItemID(id), id)
+		require.NoError(t, checkItemID(id), id)
 	}
 }
