@@ -104,8 +104,12 @@ func sendTargetRule(v starlark.Value) error {
 		return nil
 	}
 
-	if id, found := strings.CutPrefix(text, ItemTarget); found && model.ItemKind(id) != "" {
-		return nil
+	if id, found := strings.CutPrefix(text, ItemTarget); found {
+		if model.ValidItemID(id) {
+			return nil
+		}
+
+		return fmt.Errorf("to is %q: %s", text, model.BadItemSentence(id))
 	}
 
 	return fmt.Errorf("to is %q. %s", text, SendTargetHint)

@@ -278,8 +278,8 @@ func itemArgs(_ *cobra.Command, args []string) error {
 
 // itemID refuses an item id that the grammar of an item does not accept.
 func itemID(id string) error {
-	if model.ItemKind(id) == "" {
-		return fmt.Errorf("%w %q: use an item id such as 12 or fix-login", flow.ErrBadItem, id)
+	if !model.ValidItemID(id) {
+		return fmt.Errorf("%w %s", flow.ErrBadItem, model.BadItemSentence(id))
 	}
 
 	return nil
