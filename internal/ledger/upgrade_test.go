@@ -52,7 +52,8 @@ PRAGMA user_version = 1;
 `
 
 const (
-	roundRows = `SELECT group_concat(base || '/' || round || ':' || status, ' ') FROM (SELECT * FROM rounds ORDER BY base, round)`
+	canceled  = string(ItemCancelled)
+	roundRows =`SELECT group_concat(base || '/' || round || ':' || status, ' ') FROM (SELECT * FROM rounds ORDER BY base, round)`
 	itemRows  = `SELECT COALESCE(group_concat(base || '/' || round || '/' || item || ':' || state, ' '), '') FROM (SELECT * FROM round_items ORDER BY base, round, item)`
 	spendRows = `SELECT COALESCE(group_concat(call || ':' || COALESCE(cost, 'unknown'), ' '), '') FROM (SELECT * FROM spend ORDER BY call)`
 )
@@ -123,8 +124,8 @@ INSERT INTO round_items VALUES ('B', 1, 'run', 1, 'r', '', 0, '', 'running');`)
 	held := openLedger(t, dir)
 
 	assert.Equal(t, "A/2:closed A/5:closed A/9:open B/1:open", text(ctx, t, held.DB(), roundRows), "the highest open round of each base stays, and no row is deleted")
-	assert.Equal(t, "A/2/fin:done A/2/run:cancelled A/5/run:cancelled A/9/run:running B/1/run:running", text(ctx, t, held.DB(), itemRows),
-		"a running item of a closed round is cancelled, and a done item and the items of an open round are as before")
+	assert.Equal(t, "A/2/fin:done A/2/run:"+canceled+" A/5/run:"+canceled+" A/9/run:running B/1/run:running", text(ctx, t, held.DB(), itemRows),
+		"a running item of a closed round takes the state ItemCancelled, and a done item and the items of an open round are as before")
 
 	_, err := held.DB().ExecContext(ctx, `INSERT INTO rounds VALUES ('A', 10, 'open', 0, 0, 'v1', 'core1')`)
 	require.ErrorContains(t, err, "UNIQUE", "the index of one open round exists after the upgrade")
@@ -176,7 +177,7 @@ INSERT INTO round_items VALUES ('A', 2, 'run', 1, 'r', '', 0, '', 'running');`)
 	first := openLedger(t, dir)
 	ctx := t.Context()
 	after := text(ctx, t, first.DB(), roundRows+` || ' ' || (`+itemRows+`) || ' ' || (SELECT user_version FROM pragma_user_version)`)
-	require.Equal(t, "A/2:closed A/5:open A/2/run:cancelled 3", after)
+	require.Equal(t, "A/2:closed A/5:open A/2/run:"+canceled+" 3", after)
 	require.NoError(t, first.Close())
 
 	second := openLedger(t, dir)
@@ -227,6 +228,6 @@ INSERT INTO round_items VALUES ('A', 2, 'run', 1, 'r', '', 0, '', 'running');`)
 	}
 
 	assert.Equal(t, "A/2:closed A/5:open", text(t.Context(), t, opened[0].DB(), roundRows))
-	assert.Equal(t, "A/2/run:cancelled", text(t.Context(), t, opened[1].DB(), itemRows))
+	assert.Equal(t, "A/2/run:"+canceled, text(t.Context(), t, opened[1].DB(), itemRows))
 	assert.Equal(t, 1, strings.Count(text(t.Context(), t, opened[0].DB(), `SELECT group_concat(store) FROM beehest_schema`), "ledger"), "one version row")
 }
