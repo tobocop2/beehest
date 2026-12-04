@@ -1,6 +1,8 @@
 package ssh_test
 
 import (
+	"bytes"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -321,4 +323,23 @@ func TestWait_AKillThatFailsDoesNotFailTheWaitAndIsNamedWhenTheBankFails(t *test
 			require.ErrorContains(t, err, "could not be killed", name)
 		}
 	}
+}
+
+func TestWait_AKillThatFailsWhileTheBankWorksIsLoggedWithTheJob(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	m := machineWith(map[string]int{"systemctl --user kill": failed}, nil)
+	h, _, _ := newHost(t, m, config(), ssh.WithLogger(slog.New(slog.NewTextHandler(&out, nil))))
+
+	id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: hosttest.PassingCommand})
+	require.NoError(t, err)
+
+	state, err := h.Wait(t.Context(), id)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.JobSucceeded, state)
+	assert.Contains(t, out.String(), "level=WARN")
+	assert.Contains(t, out.String(), "the processes of job beehest-n1 could not be killed")
 }

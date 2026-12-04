@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"strconv"
 	"strings"
@@ -72,9 +73,13 @@ type settings struct {
 	clock jobwait.Clock
 	bank  func(ctx context.Context) error
 	nonce func() string
+	log   *slog.Logger
 }
 
 type Option func(*settings)
+
+// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works.
+func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
@@ -99,7 +104,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 	set := h.settingsOf(opts)
 
 	h.nonce, h.bank = set.nonce, set.bank
-	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
+	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
 }

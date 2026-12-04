@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -487,7 +489,7 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 
 // newSSHHost builds the host of a machine that the owner provides. It runs no ssh: the first call to the machine is Up.
 func newSSHHost(project model.Project) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := ssh.New(project.BuildHost, *project.Host, proc.NewExecRunner("ssh", ""))
+	h, err := ssh.New(project.BuildHost, *project.Host, proc.NewExecRunner("ssh", ""), ssh.WithLogger(slog.New(slog.NewTextHandler(os.Stderr, nil))))
 	if err != nil {
 		return nil, err
 	}
