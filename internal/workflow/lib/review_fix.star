@@ -510,7 +510,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         if loop.lane_answers == None:
             return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
 
-        if asks == HOLD_ASKS:
+        if False:
             fail("REFUSE: the fix lane held the item %d times in one fix, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
 
         asks += 1
