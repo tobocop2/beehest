@@ -507,7 +507,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         if asked == "":
             break
 
-        if loop.lane_answers == None:
+        if True:
             return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
 
         if asks == HOLD_ASKS:
