@@ -57,7 +57,8 @@ var errEngineShutDown = errors.New("the engine has shut down")
 // Options holds the settings the engine and the client share.
 // Version is the build version that pins each run.
 // MaxConcurrent is agents.max_concurrent, the cap of the implement queue. MaxReviewConcurrent is agents.max_review_concurrent, the cap of the review queue.
-// Database is where the ledger lives: the zero value is ledger.db in the state folder.
+// Database is where the state lives: the zero value is the SQLite files of the state folder. A Postgres database holds the runs, the ledger and the marks of the places,
+// and one engine at a time holds it. The workflow library closes the pool of the database when the engine or the client stops, so a Database serves one engine or one client.
 type Options struct {
 	StateDir            string
 	Database            config.Database
@@ -178,7 +179,15 @@ func openStore(opts Options) (store, error) {
 		return store{}, err
 	}
 
-	return openStoreAt(opts.StateDir, filepath.EvalSymlinks)
+	state, err := openStoreAt(opts.StateDir, filepath.EvalSymlinks)
+	if err != nil {
+		return store{}, err
+	}
+
+	// On Postgres the address of the workflow tables is the address of the database, and the state folder holds no database file.
+	state.url = cmp.Or(opts.Database.URL(), state.url)
+
+	return state, nil
 }
 
 // openStoreAt opens the log file of a state folder that exists. evalLinks resolves every link of the folder path.
@@ -206,6 +215,9 @@ type Engine struct {
 	checker workflow.Checker
 	// ledger is the open ledger.db of the state folder. The retention of the runs never touches it.
 	ledger *ledger.Ledger
+	// database is where the state lives, and releaseDatabase gives up the lock that this engine holds on a Postgres database. On SQLite the release does nothing.
+	database        config.Database
+	releaseDatabase func() error
 	// walksOneRun is true for the engine of a dry run: the end of a round run records the pass that next_pass asked for and starts no run of it.
 	walksOneRun bool
 	// queue is the agents queue: the steps of the kind implement.
@@ -368,7 +380,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	}
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir)}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
@@ -406,30 +418,29 @@ func (e *Engine) registered(err error) (*Engine, error) {
 // open opens the ledger and the workflow store. The engine does not take the cancel of ctx.
 // A failure leaves nothing open.
 func (e *Engine) open(ctx context.Context, opts Options, state store) error {
-	held, err := ledger.Open(ctx, opts.Database, state.dir)
+	release, err := holdDatabase(ctx, opts.Database)
 	if err != nil {
 		return err
 	}
 
-	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), engineConfig(opts, state, e.logger))
+	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		return errors.Join(fmt.Errorf("open the workflow store: %w", err), held.Close())
+		return errors.Join(err, release())
 	}
 
-	e.ctx, e.ledger = flowCtx, held
+	setup, err := engineConfig(ctx, opts, state, e.logger)
+	if err != nil {
+		return errors.Join(err, held.Close(), release())
+	}
+
+	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
+	if err != nil {
+		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), held.Close(), release())
+	}
+
+	e.ctx, e.ledger, e.releaseDatabase = flowCtx, held, release
 
 	return nil
-}
-
-// engineConfig is the setup of the workflow engine for one state folder.
-func engineConfig(opts Options, state store, logger *slog.Logger) dbos.Config {
-	return dbos.Config{
-		AppName:            appName,
-		DatabaseURL:        state.url,
-		Logger:             logger,
-		ApplicationVersion: applicationVersion(opts.Version),
-		ExecutorID:         executorName,
-	}
 }
 
 // applicationVersion is the version that DBOS stores with each run: the build version and one version for each step module (moduleVersions).
@@ -1055,7 +1066,7 @@ func (e *Engine) shutdown() error {
 	e.callers.Wait()
 	e.holds.clear()
 
-	return errors.Join(killed, waited, e.ledger.Close(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
 // refuseStarts waits for each start in flight to hand its run to the library, and makes every later start fail.

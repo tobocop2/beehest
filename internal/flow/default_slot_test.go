@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -169,7 +170,7 @@ func TestRestartPlace_AStoreThatCannotBeReadOrWrittenStopsTheLaunchWithAnError(t
 
 	require.ErrorContains(t, closed.refreshPlaces(), "list the runs that wait in a queue")
 
-	_, err = writePlaces(t.TempDir()+"/missing", false, map[string]placeWrite{"run": {place: priorityP0}})
+	_, err = writePlaces(config.Database{}, t.TempDir()+"/missing", false, map[string]placeWrite{"run": {place: priorityP0}})
 	require.ErrorContains(t, err, "write the place of a queued run")
 
 	idle := idleEngine(t, h)
