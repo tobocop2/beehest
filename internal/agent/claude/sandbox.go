@@ -58,7 +58,7 @@ func webTools() []string { return []string{"WebFetch", "WebSearch"} }
 // sandboxSettings is the settings of one sandboxed run: the sandbox and the permission rules.
 type sandboxSettings struct {
 	Attribution *attribution `json:"attribution,omitempty"`
-	Sandbox    sandboxBlock `json:"sandbox"`
+	Sandbox     sandboxBlock `json:"sandbox"`
 	Permissions permissions  `json:"permissions"`
 }
 

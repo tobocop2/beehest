@@ -85,7 +85,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
-		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow,"output_tries": &a.tries,
+		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
 		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data,
 	})

@@ -71,7 +71,7 @@ type Profile struct {
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.
-	SupportedFrom  string
+	SupportedFrom   string
 	SupportedBefore string
 	// Windows are the usage windows that ReadUsage reports, from the shortest to the longest, each with the default cap of a pool. A reading holds these windows only, in this order.
 	// A profile of a CLI that cannot report usage has none. Two agents that declare one name declare one default.

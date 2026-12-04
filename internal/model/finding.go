@@ -21,7 +21,8 @@ const (
 	FindingLaptopCopy   FindingKind = "laptop-copy"
 )
 
-// FindingKinds returns the fourteen kinds, sorted by name.func FindingKinds() []FindingKind {
+// FindingKinds returns the fourteen kinds, sorted by name.
+func FindingKinds() []FindingKind {
 	return []FindingKind{
 		FindingBulkStaging, FindingConfigRead, FindingDeleteText, FindingEnvOverride, FindingGitAuthor,
 		FindingGitBypass, FindingGitWrite, FindingLaptopCopy, FindingLocalDelete, FindingOpaque, FindingProtected, FindingRemoteDelete, FindingUnparsed, FindingZshExpansion,

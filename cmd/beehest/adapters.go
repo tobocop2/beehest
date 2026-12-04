@@ -123,7 +123,7 @@ func (a adapters) ciOf(name model.ForgeName) ciPolicy {
 // reportsUsage is true when the CLI reports the plan limits of a login, so the doctor checks them for a runner of the agent.
 type agentAdapter struct {
 	registration
-	build func() agent.Adapter
+	build        func() agent.Adapter
 	reportsUsage bool
 	configFix    func(string) string
 	tokenFix     func(string) string

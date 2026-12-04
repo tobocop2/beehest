@@ -19,7 +19,8 @@ import (
 
 // PhaseInput describes one agent phase of an item. Run is the id of the run that queued the phase.
 // Prompt is the rendered prompt, which is the whole brief. Resume is the session to continue.
-// Model, Timeout and IdleTimeout go to the agent as they are.type PhaseInput struct {
+// Model, Timeout and IdleTimeout go to the agent as they are.
+type PhaseInput struct {
 	Run string `json:"run"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
 	Tree string `json:"tree,omitempty"`
