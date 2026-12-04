@@ -443,7 +443,7 @@ func TestRun_ACommandWithTheSandboxKeywordOverAZeroSandboxStartsNothingAndSaysSo
 		got, err := tree.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"true"}, Sandbox: &model.Sandbox{}})
 
 		require.NoError(t, err)
-		assert.Equal(t, Output{Stdout: "beehest sandbox: this build has no sandbox for the command\n", RC: 1}, got)
+		assert.Equal(t, Output{Stdout: "beehest sandbox: this build has no sandbox for the command\n", RC: model.SandboxFailed}, got)
 	}
 
 	assert.Zero(t, started, "no program started")

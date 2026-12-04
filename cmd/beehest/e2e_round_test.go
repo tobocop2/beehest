@@ -32,7 +32,7 @@ func (g checkedGate) Run(ctx context.Context, project, item, host string, job fl
 		return result, err
 	}
 
-	result.Checks = &flow.GateChecks{NewTests: []string{"round TestE2E"}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+	result.Checks = &flow.GateChecks{Secrets: new(int)}
 
 	return result, nil
 }

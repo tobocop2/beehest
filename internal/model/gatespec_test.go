@@ -16,8 +16,12 @@ func TestGateSpec_TimeoutSecondsRoundsAPartOfASecondUp(t *testing.T) {
 	assert.EqualValues(t, 3, model.GateSpec{Timeout: 3 * time.Second}.TimeoutSeconds())
 }
 
-func TestReservedGateSteps_NamesTheStepsOfACandidateJobAndTheGateProgramStep(t *testing.T) {
+func TestProject_ReportGlobsAreTheReportsOfTheStepsOfAListOrTheTestReportOfAString(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"head-gate", "secret-scan", "base-suite", "revert-run", "gate-program"}, model.ReservedGateSteps())
+	list := model.Project{GateSteps: []model.GateSpec{{Name: "a", Report: "a/*.xml"}, {Name: "b"}, {Name: "c", Report: "c/*.xml"}}, TestReport: "ignored.xml"}
+
+	assert.Equal(t, []string{"a/*.xml", "c/*.xml"}, list.ReportGlobs())
+	assert.Equal(t, []string{"r.xml"}, model.Project{Gate: "make", TestReport: "r.xml"}.ReportGlobs())
+	assert.Empty(t, model.Project{Gate: "make"}.ReportGlobs())
 }

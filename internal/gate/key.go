@@ -104,25 +104,38 @@ func (g Gate) versions(ctx context.Context, dir string, pins []Pin) (string, boo
 	return digest(versions...), true
 }
 
-// digest hashes the parts with their lengths, so that two lists of parts never give the same text.
-// stepsKey is the text of the gate list in the key: each step as its quoted name and command, and its timeout only when it has one, so a list
-// with no timeouts keeps the text, and so the key, that it had before steps had timeouts.
+// stepsKey is the text of the gate list in the key: each step as its quoted name and command, then its timeout and its report glob only when it has one,
+// so a list with neither keeps the text, and so the key, that it had before steps had timeouts. A step with a report and no timeout holds the timeout 0s.
 func stepsKey(steps []model.GateSpec) string {
 	parts := make([]string, 0, len(steps))
 
 	for _, spec := range steps {
-		if spec.Timeout == 0 {
-			parts = append(parts, fmt.Sprintf("%q", struct{ Name, Command string }{spec.Name, spec.Command}))
-
-			continue
-		}
-
-		parts = append(parts, fmt.Sprintf("%q", struct{ Name, Command, Timeout string }{spec.Name, spec.Command, spec.Timeout.String()}))
+		parts = append(parts, stepKey(spec))
 	}
 
 	return "[" + strings.Join(parts, " ") + "]"
 }
 
+// stepKey is the text of one step in the key.
+func stepKey(spec model.GateSpec) string {
+	fields := []string{spec.Name, spec.Command}
+
+	if spec.Timeout != 0 || spec.Report != "" {
+		fields = append(fields, spec.Timeout.String())
+	}
+
+	if spec.Report != "" {
+		fields = append(fields, spec.Report)
+	}
+
+	for n, field := range fields {
+		fields[n] = fmt.Sprintf("%q", field)
+	}
+
+	return "{" + strings.Join(fields, " ") + "}"
+}
+
+// digest hashes the parts with their lengths, so that two lists of parts never give the same text.
 func digest(parts ...string) string {
 	sum := sha256.New()
 	for _, part := range parts {

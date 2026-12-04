@@ -130,7 +130,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read
 | --- | --- |
 | `repo`, `source`, `forge`, `tracker`, `base_branch`, `gate`, `gate_steps`, `build_host` | The project value of that name. |
 | `vars` | Dict. The `vars` of the project file, as written, and frozen. Every setting of a workflow is a key of it. |
-| `runners` | Dict. One entry for each runner of the config, by its name, with the field `loads_skills`: true when the agent CLI has a line that loads a skill before the first turn, false for Codex and OpenCode. The project file does not set it. A workflow reads it to refuse a step before any agent starts, for example a step with the `skill` keyword. |
+| `runners` | Dict. One entry for each runner of the config, by its name, with the field `loads_skills`: true when the agent CLI has a line that loads a skill before the first turn, false for Codex, Gemini and OpenCode. The project file does not set it. A workflow reads it to refuse a step before any agent starts, for example a step with the `skill` keyword. |
 
 - A fact that the project file leaves out is empty text, an empty list or an empty dict, never a missing field. A key that `vars` leaves out is missing: read it with `facts().vars.get("key", default)`.
 - The call is a recorded step named `facts#<n>`, so a replay returns the facts the run started with and never reads the config again.
@@ -544,7 +544,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 `before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
-`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.new_tests`, `check.checks` (the new tests and the secret scan) and `check.revert` from it. A gate without `base` holds no checks, so the function refuses it as a cut log. `base` is a git ref.
+`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) and `check.checks` (the secret scan) from it. A step that did not pass is a finding, with the lines of its output. A gate without `base` holds no exit code of the secret scan, so the function refuses it. `base` is a git ref.
 
 The function reads `facts()` first. If the project has no repository (no `source` and no `forge` in the project file), it stops the item before any step, with a message that names the keys to set. It is a refusal of the call, not a finding.
 
@@ -554,10 +554,7 @@ The function runs git in the item folder with three `command` steps: `<name>-anc
 
 A finding is a result, not an error. `ok` is true when `findings` is empty. The function gives a finding when:
 
-- the log of the gate job has no end line (a cut log),
-- the head adds no new test,
-- a new test failed or was skipped on the head,
-- a new test passed or was skipped on the base code, or the revert run proves nothing (see the revert run in `gate.md`),
+- a step of the gate did not pass: the finding names the step and its exit code, and the lines of its output follow (the step of the new-tests check gives the lines `failed` and `base-pass`, or says that the head adds no new test; see the new-tests check in `gate.md`),
 - the secret scan did not exit with 0, or left no single exit code,
 - the head is not a descendant of `base`, by `git merge-base --is-ancestor`,
 - the head changed a path that `allow` does not allow,

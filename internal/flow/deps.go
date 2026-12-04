@@ -54,6 +54,9 @@ type AgentRequest struct {
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
+	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
+	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
+	Prepared func(ctx context.Context)
 	// Named receives each new session id of the agent at the output line that holds it, before the run ends. The engine saves the id at once,
 	// so a replay of a lost step can resume the session.
 	Named func(session string)
@@ -97,31 +100,18 @@ type GateResult struct {
 	Checks *GateChecks `json:"checks,omitempty"`
 }
 
-// GateChecks is the new-tests check and the secret scan of a candidate gate, as the log of its host job gave them.
-// NewTests holds the names of the new tests, at most the cap of the job, and New is the full count. Failed holds one line for each new test that failed a check.
-// Secrets is the exit code of the secret scan, or nil when the log has no single line for it. Complete is false for a cut log. Problem says why a check could not run.
+// GateChecks is the secret scan of a candidate gate, as the log of its host job gave it. Secrets is the exit code of the scan, or nil when the log has no single line for it.
 type GateChecks struct {
-	NewTests    []string `json:"new_tests"`
-	Failed      []string `json:"failed"`
-	New         int      `json:"new"`
-	FailedCount int      `json:"failed_count"`
-	Secrets     *int     `json:"secrets_rc,omitempty"`
-	Complete    bool     `json:"complete"`
-	Problem     string   `json:"problem,omitempty"`
-	// Revert is the verdict of the revert run. RevertPassed names the new tests that passed or were skipped on the base code, capped, and RevertPassedCount counts them all.
-	// RevertCases is the number of test cases in the report of the run, RevertRC its exit code or nil, and RevertProblem says why the run proves nothing.
-	Revert            model.RevertVerdict `json:"revert"`
-	RevertPassed      []string            `json:"revert_passed"`
-	RevertPassedCount int                 `json:"revert_passed_count"`
-	RevertCases       int                 `json:"revert_cases"`
-	RevertRC          *int                `json:"revert_rc,omitempty"`
-	RevertProblem     string              `json:"revert_problem,omitempty"`
+	Secrets *int `json:"secrets_rc,omitempty"`
 }
 
-// GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown".
+// GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown". RC is the exit code of the step, or -1 when it gave none.
+// Output is the last bytes of what the step printed.
 type GateStep struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	RC     int    `json:"rc"`
+	Output string `json:"output"`
 }
 
 // agents runs one agent phase for a login. The context of Run ends when the run loses its claim, as well as when the phase is canceled or times out.
@@ -292,7 +282,12 @@ func (c clock) reading() time.Time {
 // age returns how long ago since began, a reading of now. It counts the larger of the monotonic and the wall time, because the monotonic clock stops
 // while the machine sleeps and the lease in the tracker does not. The larger count can only make the engine stop trusting the claim early.
 func (c clock) age(since time.Time) time.Duration {
-	return max(c.now().Sub(since), c.wall().Sub(since.Round(0)))
+	return c.ageWall(since, since.Round(0))
+}
+
+// ageWall is age for a start whose wall reading is known: the monotonic age of since, or the wall age of wall, whichever is larger.
+func (c clock) ageWall(since, wall time.Time) time.Duration {
+	return max(c.now().Sub(since), c.wall().Sub(wall))
 }
 
 // after starts f once d has passed and returns the function that stops the timer.

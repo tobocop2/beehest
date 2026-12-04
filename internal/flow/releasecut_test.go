@@ -94,7 +94,7 @@ func TestRelease_ATickDuringTheReplayOfAFreedClaimRenewsNothingAndLosesNothing(t
 	defer forget()
 
 	engine.holds.freed(a)
-	engine.trust(a, engine.deps.Clock.now())
+	engine.trust(a, engine.deps.Clock.now(), engine.deps.Clock.wall())
 
 	engine.beatClaims()
 

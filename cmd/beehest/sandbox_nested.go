@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // dependencyFolder is the name of a folder of installed packages.
@@ -57,7 +59,7 @@ func hooksOf(path string, entry fs.DirEntry) ([]string, bool) {
 	case dependencyFolder:
 		return packageHooks(path, true), entry.IsDir()
 	case ".husky", ".githooks":
-		return []string{path}, true
+		return denyable(path), true
 	case ".claude":
 		return append(settingsIn(path), existing(filepath.Join(path, "hooks"))...), false
 	}
@@ -141,7 +143,7 @@ func settingsIn(folder string) []string {
 
 	for _, entry := range entries {
 		if match, _ := filepath.Match("settings*.json", entry.Name()); match { //nolint:errcheck // the pattern is fixed and valid
-			out = append(out, filepath.Join(folder, entry.Name()))
+			out = append(out, denyable(filepath.Join(folder, entry.Name()))...)
 		}
 	}
 
@@ -154,5 +156,39 @@ func existing(path string) []string {
 		return nil
 	}
 
+	return denyable(path)
+}
+
+// denyable returns the path as a list of one, or none when the path is a link that loops: bubblewrap cannot bind such a path, and it fails every shell call of the
+// step. A link with no target, or one that leads through a file or a folder that cannot be read, stays on the list, because the sandbox starts and denies a write there.
+func denyable(path string) []string {
+	if _, err := os.Stat(path); errors.Is(err, syscall.ELOOP) {
+		return nil
+	}
+
 	return []string{path}
+}
+
+// withoutLoops returns the exact write deny paths less each link that loops.
+func withoutLoops(paths []string) []string {
+	out := make([]string, 0, len(paths))
+
+	for _, path := range paths {
+		out = append(out, denyable(path)...)
+	}
+
+	return out
+}
+
+// withoutLoopPatterns returns the write deny patterns less each one that names a path that loops, or a path below a link that loops.
+func withoutLoopPatterns(patterns []string) []string {
+	out := make([]string, 0, len(patterns))
+
+	for _, pattern := range patterns {
+		if len(denyable(strings.TrimSuffix(pattern, "/**"))) > 0 {
+			out = append(out, pattern)
+		}
+	}
+
+	return out
 }

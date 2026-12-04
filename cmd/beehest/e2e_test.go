@@ -330,7 +330,7 @@ func (g e2eGate) Run(ctx context.Context, _, _, _ string, job flow.GateJob) (flo
 	result := flow.GateResult{Passed: true, Head: head, Tree: tree}
 
 	if job.Plan.Base != "" {
-		result.Checks = &flow.GateChecks{NewTests: []string{"shop TestE2E"}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+		result.Checks = &flow.GateChecks{Secrets: new(int)}
 	}
 
 	return result, err
@@ -479,7 +479,7 @@ type e2eAgents struct{ dir, path string }
 func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Result, error) {
 	adapter := newAdapters(nil, nil, nil).agent(claude.Name)
 	runner := model.Runner{Name: request.Login, Agent: claude.Name, ConfigDir: a.dir}
-	request, resumed := replayOf(request, runner.ConfigDir, a.dir, adapter)
+	request, resumed := replayOf(ctx, map[string]string{"PATH": a.path}, request, runner.ConfigDir, a.dir, adapter)
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)

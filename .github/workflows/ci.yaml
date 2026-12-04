@@ -83,6 +83,21 @@ jobs:
       fail-fast: false
       matrix:
         slice: ["1/4", "2/4", "3/4", "4/4"]
+    # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: beehest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BEEHEST_TEST_POSTGRES: postgres://postgres:beehest@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
 

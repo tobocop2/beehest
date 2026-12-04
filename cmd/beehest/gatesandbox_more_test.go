@@ -14,12 +14,10 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
-	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
-	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // envEnforcer keeps the environment of the command it ran.
@@ -104,7 +102,7 @@ func TestGateSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCode(t *testi
 
 	out, code := sandboxFor(t, stuckEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
 
-	assert.Equal(t, gate.ExitTimedOut, code)
+	assert.Equal(t, model.ExitTimedOut, code)
 	assert.Contains(t, out, "sandbox stuck plan: {", "the plan is recorded even when the command times out")
 }
 
@@ -113,7 +111,7 @@ func TestGateSandbox_AnEnforcerThatCannotRunTheCommandGivesTheReasonAfterThePlan
 
 	out, code := sandboxFor(t, brokenEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "sandbox broken plan: {")
 	assert.Contains(t, out, "beehest sandbox: the helper did not start")
 }
@@ -125,7 +123,7 @@ func TestGateSandbox_APlanThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	noHome.Home = func() (string, error) { return "", errors.New("no home") }
 
 	out, code := noHome.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "cannot find the home folder")
 
 	box := sandboxFor(t, &envEnforcer{}, nil)
@@ -137,7 +135,7 @@ func TestGateSandbox_APlanThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	box.Projects["p"] = found
 
 	out, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Contains(t, out, "The gate did not run.")
 	assert.NotContains(t, out, "The step did not start.")
@@ -148,7 +146,7 @@ func TestGateSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T)
 
 	out, code := sandboxFor(t, &envEnforcer{}, nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "make the temporary folder")
 }
 

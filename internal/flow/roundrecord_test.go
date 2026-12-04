@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundintegration"
@@ -141,7 +142,7 @@ func openPassOne(t *testing.T, h *harness, file string) *Engine {
 func passStateIn(t *testing.T, h *harness, number int) ledger.PassState {
 	t.Helper()
 
-	held, err := ledger.Open(t.Context(), h.opts.StateDir)
+	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, held.Close()) }()
@@ -345,7 +346,7 @@ func TestRoundRestart_MarksTheCanceledPassAndAPassThatNoRunStartedCanceled(t *te
 	h := roundOfNoRepository(t)
 	require.NoError(t, openPassOne(t, h, writeFlow(t, updateFlow)).Shutdown(), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
 
-	held, err := ledger.Open(t.Context(), h.opts.StateDir)
+	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
 	require.NoError(t, held.SetPass(t.Context(), ledger.Pass{Base: testRoundBase, Round: 1, Number: 2, Run: passID(testRoundBase, 1, 2), State: ledger.PassState(runRunning)}), "next_pass recorded pass 2 and no run started it")
 	require.NoError(t, held.Close())

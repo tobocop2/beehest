@@ -17,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
@@ -682,13 +683,14 @@ type preflighted struct {
 	agent.Adapter
 
 	seen   *string
+	dir    *string
 	reason string
 }
 
 func (a preflighted) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
-	profile.Preflight = func(folder string) string {
-		*a.seen = folder
+	profile.Preflight = func(folder, dir string) string {
+		*a.seen, *a.dir = folder, dir
 
 		return a.reason
 	}
@@ -710,17 +712,43 @@ func TestRunner_AStepWithAGuardDoesNotStartWhenThePreflightOfTheProfileGivesARea
 	for name, c := range cases {
 		f := newFixture(t, "claude", claude.Name, "")
 
-		var folder string
+		var folder, dir string
 
-		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, reason: c.reason}, c.guard
+		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, dir: &dir, reason: c.reason}, c.guard
 
 		got := agent.Runner{}.Run(context.Background(), f.spec)
 
 		assert.Equal(t, c.outcome, got.Outcome, name+": "+got.Note)
 		assert.Equal(t, c.called, folder == f.config, name)
+		assert.Equal(t, c.called, dir == f.work, name+": the preflight gets the work folder of the spec")
 
 		if c.outcome == agent.OutcomeNotStarted {
 			assert.Equal(t, c.reason, got.Note, name)
 		}
+	}
+}
+
+func TestRunner_AGeminiStepWithAGuardDoesNotStartWhenASettingsFileHoldsAHook(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	const hook = `{"hooks":{"BeforeTool":[{"matcher":".*","hooks":[{"type":"command","command":"x"}]}]}}`
+
+	for name, place := range map[string]func(f *fixture) string{
+		"the_config_folder": func(f *fixture) string { return f.config },
+		"the_work_folder":   func(f *fixture) string { return f.work },
+	} {
+		f := newFixture(t, "gemini", gemini.Name, "")
+		f.spec.Adapter, f.spec.Guard = gemini.New(), "beehest check command"
+
+		folder := filepath.Join(place(f), ".gemini")
+		require.NoError(t, os.MkdirAll(folder, 0o750), name)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "settings.json"), []byte(hook), 0o600), name)
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome, name+": "+got.Note)
+		assert.Contains(t, got.Note, filepath.Join(folder, "settings.json"), name)
+		assert.Contains(t, got.Note, "holds a hook", name)
+
+		_, err := os.Stat(filepath.Join(f.records, "args"))
+		assert.ErrorIs(t, err, os.ErrNotExist, name+": the CLI never started")
 	}
 }

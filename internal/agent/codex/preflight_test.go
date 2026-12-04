@@ -49,7 +49,7 @@ func TestPreflight_RefusesAConfigFolderWhoseHooksFileHoldsAHookOrCannotBeRead(t 
 				require.NoError(t, os.WriteFile(path, []byte(c.content), 0o600))
 			}
 
-			got := codex.New().Profile().Preflight(dir)
+			got := codex.New().Profile().Preflight(dir, t.TempDir())
 
 			if c.refused == "" {
 				assert.Empty(t, got)
@@ -63,8 +63,19 @@ func TestPreflight_RefusesAConfigFolderWhoseHooksFileHoldsAHookOrCannotBeRead(t 
 	}
 }
 
+func TestPreflight_IgnoresAHooksFileInTheWorkFolder(t *testing.T) {
+	t.Parallel()
+
+	const handler = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"x"}]}]}}`
+
+	work := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(work, "hooks.json"), []byte(handler), 0o600))
+
+	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir(), work), "Codex reads its hooks from the config folder only")
+}
+
 func TestPreflight_StartsWhenTheConfigFolderHasNoHooksFile(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir()))
+	assert.Empty(t, codex.New().Profile().Preflight(t.TempDir(), t.TempDir()))
 }

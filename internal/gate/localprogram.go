@@ -46,10 +46,10 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 	switch {
 	case code > signalBase:
 		return signaled(ctx, project, head, out, code)
-	case code == ExitTimedOut:
+	case code == model.ExitTimedOut:
 		return timedOut(request, head, out), nil
 	case code == 0:
-		return Result{Passed: true, Head: head, Steps: hostSteps(project, StatusPass, StatusPass)}, nil
+		return Result{Passed: true, Head: head, Steps: hostSteps(project, StatusPass)}, nil
 	}
 
 	return failedJob(project, head, out), nil
@@ -64,10 +64,5 @@ func failedJob(project model.Project, head, out string) Result {
 		return marked
 	}
 
-	steps := failedSteps(project)
-	if len(project.GateSteps) > 0 {
-		steps = stepMarkerResults(out, project)
-	}
-
-	return Result{Report: tail(out), Head: head, Steps: steps}
+	return Result{Report: tail(out), Head: head, Steps: stepMarkerResults(out, project)}
 }

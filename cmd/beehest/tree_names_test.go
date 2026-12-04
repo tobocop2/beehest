@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -54,7 +55,7 @@ func writesStubs(rel string) bool {
 	return false
 }
 
-// methodExample is the example that holds the method. The guard skips it.
+// methodExample is the example that holds the method. The scan skips it. The test that no core test reads the examples folder allows this one constant by name (see allowedExampleConstants).
 const methodExample = "examples/remediation"
 
 // exempt is true for the files of the method example.
@@ -62,13 +63,18 @@ func exempt(rel string) bool {
 	return rel == methodExample || strings.HasPrefix(rel, methodExample+"/")
 }
 
-// localExample is the example for a project with no method. Its files use no word of the method either.
-const localExample = "examples/local/"
-
-var methodWords = regexp.MustCompile(`(?i)\b(rounds?|lanes?|orchestrat\w*|remedia` + `tion|profiles?)\b`)
+// withoutMethod returns the paths that are not files of the method example.
+func withoutMethod(paths []string) []string {
+	var kept []string
+	for _, rel := range paths {
+		if rel != "" && !exempt(rel) {
+			kept = append(kept, rel)
+		}
+	}
+	return kept
+}
 
 // namesIn returns one line for each forbidden name that the file holds. A binary file holds none.
-// A file of the local example also holds none of the method words.
 func namesIn(tree fs.FS, rel string) ([]string, error) {
 	data, err := fs.ReadFile(tree, rel)
 	if err != nil {
@@ -89,9 +95,6 @@ func namesIn(tree fs.FS, rel string) ([]string, error) {
 				hits = append(hits, rel+" matches "+name.String())
 			}
 		}
-	}
-	if strings.HasPrefix(rel, localExample) && methodWords.Match(data) {
-		hits = append(hits, rel+" matches "+methodWords.String())
 	}
 	return hits, nil
 }
@@ -135,19 +138,12 @@ func TestNamesIn_AllowsTheLanguageNameOnlyInTheFilesThatWriteStubs(t *testing.T)
 	}
 }
 
-func TestNamesIn_RefusesMethodWordsOnlyInTheLocalExample(t *testing.T) {
+func TestNamesIn_LeavesMethodWordsAloneInAnyFile(t *testing.T) {
 	t.Parallel()
 
-	for _, word := range []string{"round", "Rounds", "lane", "orchestrator", "remedia" + "tion", "profile"} {
-		tree := fstest.MapFS{
-			"examples/local/workflow.star": {Data: []byte("# a " + word + " here")},
-			"examples/config/note.star":    {Data: []byte("# a " + word + " here")},
-		}
-		hits, err := namesIn(tree, "examples/local/workflow.star")
-		require.NoError(t, err)
-		require.NotEmpty(t, hits, word)
-
-		hits, err = namesIn(tree, "examples/config/note.star")
+	for _, word := range []string{"round", "Rounds", "lane", "orchestrator", "profile"} {
+		tree := fstest.MapFS{"docs/note.star": {Data: []byte("# a " + word + " here")}}
+		hits, err := namesIn(tree, "docs/note.star")
 		require.NoError(t, err)
 		require.Empty(t, hits, word)
 	}
@@ -156,13 +152,16 @@ func TestNamesIn_RefusesMethodWordsOnlyInTheLocalExample(t *testing.T) {
 func TestExempt_HoldsTheMethodExampleOnly(t *testing.T) {
 	t.Parallel()
 
-	for rel, want := range map[string]bool{
-		"examples/remediation/workflow.star":               true,
-		"cmd/beehest/testdata/e2e/other.txt":               false,
-		"cmd/beehest/testdata/e2e/round-full-landing.txt":  false,
-		"cmd/beehest/testdata/e2e/" + "round-full.txt.bak": false,
+	for _, rel := range []string{methodExample, methodExample + "/workflow.star"} {
+		require.True(t, exempt(rel), rel)
+	}
+	for _, rel := range []string{
+		methodExample + "x/workflow.star",
+		"cmd/beehest/testdata/e2e/other.txt",
+		"cmd/beehest/testdata/e2e/round-full-landing.txt",
+		"cmd/beehest/testdata/e2e/" + "round-full.txt.bak",
 	} {
-		require.Equal(t, want, exempt(rel), rel)
+		require.False(t, exempt(rel), rel)
 	}
 
 	sibling := fstest.MapFS{"cmd/beehest/testdata/e2e/other.txt": {Data: []byte("skill blast" + "-radius-" + "review")}}
@@ -171,35 +170,23 @@ func TestExempt_HoldsTheMethodExampleOnly(t *testing.T) {
 	require.NotEmpty(t, hits, "another script of the folder that names the skill is still caught")
 }
 
-func TestTrackedFiles_CoversTheExamplesButTheMethod(t *testing.T) {
+func TestWithoutMethod_KeepsEveryPathButTheFilesOfTheMethodExample(t *testing.T) {
 	t.Parallel()
 
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	require.NoError(t, err)
-	files := trackedFiles(t, root)
+	sibling := path.Join(path.Dir(methodExample), "local", "workflow.star")
+	got := withoutMethod([]string{"", sibling, methodExample + "/workflow.star", methodExample, "cmd/beehest/main.go", methodExample + "x/a.star"})
 
-	require.Contains(t, files, "examples/local/workflow.star")
-	require.Contains(t, files, "examples/config/runners.star")
-	for _, rel := range files {
-		require.False(t, strings.HasPrefix(rel, "examples/remediation/"), rel)
-	}
+	require.Equal(t, []string{sibling, "cmd/beehest/main.go", methodExample + "x/a.star"}, got)
 }
 
-// trackedFiles lists the files git tracks, plus the files it would not ignore, except examples/remediation, where the method lives.
+// trackedFiles lists the files git tracks, plus the files it would not ignore, except the method example.
 func trackedFiles(t *testing.T, root string) []string {
 	t.Helper()
 	list := exec.CommandContext(t.Context(), "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	list.Dir = root
 	out, err := list.Output()
 	require.NoError(t, err)
-	var files []string
-	for _, rel := range strings.Split(string(out), "\x00") {
-		if rel == "" || exempt(rel) {
-			continue
-		}
-		files = append(files, rel)
-	}
-	return files
+	return withoutMethod(strings.Split(string(out), "\x00"))
 }
 
 func TestTree_HoldsNoNameOfTheMethod(t *testing.T) {

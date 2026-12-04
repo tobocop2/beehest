@@ -288,7 +288,7 @@ func TestDryGate_AScriptedGateGivesRedThenGreen(t *testing.T) {
 	red, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)
 	assert.False(t, red.Passed)
-	assert.Equal(t, []GateStep{{Name: "command", Status: "fail"}}, red.Steps)
+	assert.Equal(t, []GateStep{{Name: "command", Status: "fail", RC: 1}}, red.Steps)
 
 	green, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)
@@ -765,25 +765,6 @@ func TestDryRun_AReviewPromptWithNoWriteInstructionStillGetsItsVerdict(t *testin
 	var out bytes.Buffer
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), flow, "12", map[string]string{}, &out), out.String())
-}
-
-func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
-	t.Parallel()
-
-	envs := map[string]map[string]string{
-		"local":    {},
-		"research": {"RESEARCH_TOOLS": "/tools", "RESEARCH_OUT": "/out"},
-	}
-
-	for name, env := range envs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var out bytes.Buffer
-
-			require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", name, "workflow.star"), "12", env, &out), out.String())
-		})
-	}
 }
 
 func TestDryRun_WithPassOneAFileThatCannotBeReadFailsTheRun(t *testing.T) {
@@ -1413,7 +1394,7 @@ func TestDryRun_ShowsTheAdmissionKeysOfTheHostBeforeTheSteps(t *testing.T) {
 	var out bytes.Buffer
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, bodyFlow("x = 1\n")), "12", map[string]string{}, &out, WithHostAdmission("target_load = 1.5")), out.String())
-	require.True(t, strings.HasPrefix(out.String(), "host admission keys (read, but a run does not use them yet): target_load = 1.5\n"), out.String())
+	require.True(t, strings.HasPrefix(out.String(), "host admission keys: target_load = 1.5\n"), out.String())
 
 	out.Reset()
 

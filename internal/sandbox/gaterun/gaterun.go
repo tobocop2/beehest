@@ -19,9 +19,6 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
-// SandboxFailed is the exit code of a gate that the sandbox could not start. The gate command ran no code.
-const SandboxFailed = 1
-
 // Settle gives the output and the code of a gate command after its test reports are carried to the real folder.
 type Settle func(out string, code int) (string, int)
 
@@ -54,9 +51,7 @@ type Policy struct {
 	// GitIdentity returns the identity that git of the engine commits with.
 	GitIdentity func(ctx context.Context, git gitexec.Runner) agent.GitIdentity
 	// StartCarry reads the test reports of the copy before the command runs, and returns the call that carries them out after it.
-	StartCarry func(pattern, from, to string) (Settle, error)
-	// TimedOut is the code of a command that the limit killed.
-	TimedOut int
+	StartCarry func(patterns []string, from, to string) (Settle, error)
 }
 
 // Sandbox runs the gate commands of the projects that have their sandbox on and build here under the enforcer that the project asks for.
@@ -101,15 +96,15 @@ func (g Sandbox) Applies(project string, program bool) bool {
 }
 
 // Run runs argv in dir under the plan of the project and returns what it printed and its exit code. The first line of the output is the plan,
-// so the report of the gate step records it. The gate command ran no code when the code is SandboxFailed and the first words are "beehest sandbox".
+// so the report of the gate step records it. The gate command ran no code when the code is model.SandboxFailed and the first words are "beehest sandbox".
 func (g Sandbox) Run(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int) {
 	return g.runAt(ctx, project, folder{path: dir}, argv, env, limit)
 }
 
-// RunGate is Run for the command of the project gate: the files that the command writes below the test_report glob of the project in the copy of the work
+// RunGate is Run for the command of a step of the project gate: the files that the command writes below a report glob of the project in the copy of the work
 // folder are carried to the real folder, where the gate reads them.
 func (g Sandbox) RunGate(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int) {
-	return g.runAt(ctx, project, folder{path: dir, report: g.Projects[project].TestReport}, argv, env, limit)
+	return g.runAt(ctx, project, folder{path: dir, reports: g.Projects[project].ReportGlobs()}, argv, env, limit)
 }
 
 // RunJob is Run for the job of a gate_program in the empty folder root that beehest made. The job clones the head from the repository at from, so the plan
@@ -121,12 +116,12 @@ func (g Sandbox) RunJob(ctx context.Context, project, from, root string, argv []
 }
 
 // folder is the folder that a gate command works in. own is true for an empty folder that beehest made for the command: the command may write it. A folder
-// that is not own and has no .git is the real work folder of a project with no repository. report is the test_report glob to carry out of the copy, or empty.
+// that is not own and has no .git is the real work folder of a project with no repository. reports are the report globs to carry out of the copy, or none.
 // readFrom is a repository that the command may also read, or empty.
 type folder struct {
 	path     string
 	own      bool
-	report   string
+	reports  []string
 	readFrom string
 }
 
