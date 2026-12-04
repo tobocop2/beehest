@@ -120,7 +120,7 @@ func TestExample_AnImplementLaneThatHoldsIsResumedWithTheAnswer(t *testing.T) {
 	answered := requestsWith(rig.agentRig, answerMarker)
 	require.Len(t, answered, 1, "one agent call carries the answer")
 	assert.Equal(t, "sess-1", answered[0].Resume, "the call resumes the session of the implement lane")
-	assert.Contains(t, answered[0].Prompt, holdAnswer, "the answer reaches the lane as input")
+	assert.Contains(t, answered[0].Prompt, "## The answer of the owner\n\n"+holdAnswer, "the answer, and not the note, reaches the lane as input")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|" + testRun + ":hold-note|" + holdText}, writer.notes, "one comment with the question, each option and the recommendation")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses, "the item is on hold while the run waits and open after the answer")
 }
@@ -153,7 +153,7 @@ func TestExample_AFixLaneThatHoldsIsResumedWithTheAnswerAndTheLoopGoesOn(t *test
 	answered := requestsWith(rig.agentRig, answerMarker)
 	require.Len(t, answered, 1, "one agent call carries the answer")
 	assert.Equal(t, "sess-1", answered[0].Resume, "the call resumes the session of the fix lane")
-	assert.Contains(t, answered[0].Prompt, holdAnswer, "the answer reaches the lane as input")
+	assert.Contains(t, answered[0].Prompt, "## The answer of the owner\n\n"+holdAnswer, "the answer, and not the note, reaches the lane as input")
 	assert.Len(t, requestsWith(rig.agentRig, fixMarker), 1, "the wait starts no second fix: the loop counts one fix")
 	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses, "the item is on hold while the run waits and open after the answer")
 }
