@@ -484,8 +484,11 @@ func TestPusher_AStaleWorkerWithALeaseIsRefused(t *testing.T) {
 	r := newPushRig(t)
 	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
 
-	newOwner := out(t, r.remote, "rev-parse", "refs/heads/main")
-	git(t, r.remote, "update-ref", "refs/heads/fix-7", newOwner)
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "new owner")
+	newOwner := out(t, r.lane, "rev-parse", "HEAD")
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", newOwner, r.head))
+
+	// The stale head descends from the head of the new owner, so only the lease refuses it: with no lease it is a fast forward.
 	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "stale")
 
 	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)
