@@ -180,7 +180,7 @@ func (e *Engine) claimedMerge(ctx context.Context, in ExclusiveInput) (result me
 
 // claimedCommand runs the program of a command job under the claim of the run that queued it.
 func (e *Engine) claimedCommand(ctx context.Context, in ExclusiveInput) (out CommandOutput, err error) {
-	request := in.Request
+	request := in.placed()
 	request.SlotCount = in.SlotCount
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
@@ -223,7 +223,7 @@ func (e *Engine) gateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOut
 				}
 			}
 
-			return e.programGateOutputs(c, in.Request, in.gateSlot())
+			return e.programGateOutputs(c, in.placed(), in.gateSlot())
 		})
 	}
 
@@ -261,7 +261,7 @@ func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *Exclu
 // gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
 func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (gateStart, error) {
 	return runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
-		return e.startProjectGate(c, in.Request, in.gateSlot())
+		return e.startProjectGate(c, in.placed(), in.gateSlot())
 	})
 }
 
@@ -291,6 +291,14 @@ func (e *Engine) gateHost(in ExclusiveInput) string {
 	return host
 }
 
+// placed is the request of the call with the place of the call in the queue, which the host job carries.
+func (in ExclusiveInput) placed() CommandRequest {
+	request := in.Request
+	request.Place = in.Priority
+
+	return request
+}
+
 // gateSlot is the limit that the build job of a gate takes on its host: the class gate with the count that the gate recorded when it was queued.
 // A gate that runs on this machine recorded none, and has no limit.
 func (in ExclusiveInput) gateSlot() model.Slot {
@@ -317,6 +325,8 @@ func (in ExclusiveInput) recordedHost() (string, bool) {
 // of the exclusive queue, because a job queues nothing.
 func (e *Engine) hostJob(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, error) {
 	var out ExclusiveOutput
+
+	in.Priority = e.currentPlace(ctx, in.Priority)
 
 	run, stop := e.trackGate(ctx, in)
 	defer stop()

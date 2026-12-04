@@ -352,3 +352,96 @@ func TestDiskWatch_TwoWaitsThatEndInEitherOrderLeaveTheLastOneAsTheYoungest(t *t
 		assert.Equal(t, []model.JobID{tc.last}, d.cancels(), name)
 	}
 }
+
+// submitPlaced submits one job of the place through the guard and starts its wait.
+func submitPlaced(t *testing.T, d *diskHost, guard host.Host, place uint) (model.JobID, <-chan waited) {
+	t.Helper()
+
+	id, err := guard.Submit(t.Context(), model.JobSpec{Name: "job", Command: "true", Place: place})
+	require.NoError(t, err)
+
+	return id, startWait(t, d, guard, id)
+}
+
+func TestFleet_ShedsTheLowestPlaceFirstAndTheYoungestOnATie(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	oldLow, oldLowEnd := submitPlaced(t, d, guard, 5)
+	_, urgentEnd := submitPlaced(t, d, guard, 1)
+
+	d.setFree(10 * gb)
+
+	got := <-oldLowEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state, "the job with place 5 stops although the job with place 1 started later")
+	assert.Equal(t, []model.JobID{oldLow}, d.cancels(), "only the job with the lowest place stops")
+
+	d.finish("2")
+
+	got = <-urgentEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobSucceeded, got.state)
+}
+
+func TestFleet_ShedsTheYoungestWhenTheLowestPlaceIsShared(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	_, firstEnd := submitPlaced(t, d, guard, 5)
+	second, secondEnd := submitPlaced(t, d, guard, 5)
+
+	d.setFree(10 * gb)
+
+	got := <-secondEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{second}, d.cancels(), "two jobs with the same place: the one that started last stops")
+
+	d.finish("1")
+	<-firstEnd
+}
+
+func TestFleet_ShedsTheYoungestWhenNoPlaceIsKnown(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	_, firstEnd := submitPlaced(t, d, guard, 0)
+	second, secondEnd := submitPlaced(t, d, guard, 0)
+
+	d.setFree(10 * gb)
+
+	got := <-secondEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{second}, d.cancels(), "jobs with no place stop the youngest first")
+
+	d.finish("1")
+	<-firstEnd
+}
+
+func TestFleet_ShedsAJobWithNoPlaceBeforeAJobWithAPlace(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	unplaced, unplacedEnd := submitPlaced(t, d, guard, 0)
+	_, placedEnd := submitPlaced(t, d, guard, 6)
+
+	d.setFree(10 * gb)
+
+	got := <-unplacedEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{unplaced}, d.cancels(), "a job with no known place counts as the lowest place, even before place 6")
+
+	d.finish("2")
+	<-placedEnd
+}

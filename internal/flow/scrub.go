@@ -111,6 +111,13 @@ func withJobKey(ctx context.Context, key string) context.Context {
 	return dbos.From(step, host.WithJobKey(step, key))
 }
 
+// withPlace returns the context of a step with the place of its call in the queue. It stays a step context, as withJobKey does.
+func withPlace(ctx context.Context, place uint) context.Context {
+	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
+
+	return dbos.From(step, host.WithPlace(step, place))
+}
+
 // runStep runs fn as the step name, with its error redacted, and records the failure of a step whose record the store refused.
 func runStep[T any](e *Engine, ctx dbos.Context, name string, fn func(context.Context) (T, error), opts ...dbos.StepOption) (T, error) { //nolint:ireturn // the step returns the caller's own type
 	var (

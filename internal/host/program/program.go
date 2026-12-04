@@ -39,6 +39,8 @@ type Request struct {
 	// SlotClass names the slot class of a request with Host. SlotCount is the count of that class on the host.
 	SlotClass string
 	SlotCount int
+	// Place is the place of the request in the queue of the engine, which the host job carries. Zero means the place is not known.
+	Place uint
 	// Stdin is the text that the program reads. It is empty when the request sets none.
 	Stdin string
 	// Env is the whole environment of the program as NAME=value pairs. It is nil for a request that keeps the environment of the process.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -15,12 +16,25 @@ type Fleet struct {
 	mu      sync.Mutex
 	count   uint64
 	running map[model.JobID]uint64
+	places  map[model.JobID]uint
 	stopped map[model.JobID]bool
 }
 
 // NewFleet returns a Fleet with no job.
 func NewFleet() *Fleet {
-	return &Fleet{running: map[model.JobID]uint64{}, stopped: map[model.JobID]bool{}}
+	return &Fleet{running: map[model.JobID]uint64{}, places: map[model.JobID]uint{}, stopped: map[model.JobID]bool{}}
+}
+
+// place records the place in the queue of a submitted job, which the stop order of the fleet reads. A place of zero records nothing.
+func (f *Fleet) place(id model.JobID, place uint) {
+	if place == 0 {
+		return
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.places[id] = place
 }
 
 func (f *Fleet) add(id model.JobID) {
@@ -36,22 +50,30 @@ func (f *Fleet) remove(id model.JobID) {
 	defer f.mu.Unlock()
 
 	delete(f.running, id)
+	delete(f.places, id)
 	delete(f.stopped, id)
 }
 
-// youngest is the job that started last among the running jobs, and false when none runs.
-func (f *Fleet) youngest() (model.JobID, bool) {
+// lowest is the job that the guard stops first among the running jobs, and false when none runs. It is the job with the highest place number,
+// and the youngest of them on a tie. A job with no known place counts as the highest number.
+func (f *Fleet) lowest() (model.JobID, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	var (
 		best  model.JobID
+		rank  uint
 		order uint64
 	)
 
 	for id, n := range f.running {
-		if n > order {
-			best, order = id, n
+		r := f.places[id]
+		if r == 0 {
+			r = math.MaxUint
+		}
+
+		if r > rank || (r == rank && n > order) {
+			best, rank, order = id, r, n
 		}
 	}
 
@@ -72,7 +94,7 @@ func (f *Fleet) wasStopped(id model.JobID) bool {
 	return f.stopped[id]
 }
 
-// Wait is the Wait of the host. At each poll the wait of the youngest job of the fleet reads the free space with DiskFloor.
+// Wait is the Wait of the host. At each poll the wait of the job that the fleet stops first reads the free space with DiskFloor.
 // When the host is under its floor, that wait stops its job, and the state of the job is JobDiskFull: a problem of the host, not a result of the job.
 // A job joins the fleet when its wait starts and leaves it when the wait returns, so a job that is submitted and never waited, or a job that
 // a restarted beehest waits for again, counts like any other. A disk that cannot be read stops no job. A guard with no poll does not watch the disk.
@@ -112,9 +134,9 @@ func (f floored) afterStop(id model.JobID, state model.JobState, err, stopErr er
 	return state, err
 }
 
-// watch reads the disk at each poll for the job id while it is the youngest of the fleet, until tick ends. It stops the job when the host is under its floor.
+// watch reads the disk at each poll for the job id while it is the job that the fleet stops first, until tick ends. It stops the job when the host is under its floor.
 // The stop runs on ctx, not on tick, so the end of the wait does not cut the stop. A stop that fails is tried again at the next poll,
-// because a job that stays the youngest and runs on would stop every older job from being read. The result is the error of the last try.
+// because a job that stays first to stop and runs on would keep every other job from being read. The result is the error of the last try.
 func (f floored) watch(tick, ctx context.Context, id model.JobID) error {
 	var stopErr error
 
@@ -136,9 +158,9 @@ func (f floored) watch(tick, ctx context.Context, id model.JobID) error {
 	}
 }
 
-// stopIfLow stops the job when it is the youngest of the fleet and the host is under its floor. It says whether the stop took, and gives the error of a stop that failed.
+// stopIfLow stops the job when the fleet stops it first and the host is under its floor. It says whether the stop took, and gives the error of a stop that failed.
 func (f floored) stopIfLow(tick, ctx context.Context, id model.JobID) (bool, error) {
-	if youngest, ok := f.fleet.youngest(); !ok || youngest != id {
+	if lowest, ok := f.fleet.lowest(); !ok || lowest != id {
 		return false, nil
 	}
 

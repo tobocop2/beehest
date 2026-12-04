@@ -60,7 +60,7 @@ func (p Programs) Await(ctx context.Context, request Request, id model.JobID) (O
 }
 
 func submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, error) {
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}, Place: request.Place})
 	if err != nil {
 		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
 	}
