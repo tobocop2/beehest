@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // handoffWork is the prompt of the work step. It shows the note only when the call gave one.
@@ -168,6 +169,7 @@ func TestHandoff_TheNoteStepResumesTheCappedSessionAndTheReplacementStartsFresh(
 	assert.Equal(t, "caller-session", seen[0].Resume, "the first run keeps the resume of the caller")
 	assert.Equal(t, "sess-agent:a", seen[1].Resume, "the note step resumes the session of the capped step")
 	assert.True(t, seen[1].NoEdits, "the note step edits no file")
+	assert.Contains(t, seen[1].Forbid, model.FindingGitWrite, "the note step writes no git history")
 	assert.Zero(t, seen[1].MaxContextPercent, "the note step has no cap")
 	assert.Empty(t, seen[2].Resume, "the replacement starts a fresh session")
 	assert.Equal(t, []int{70, 0, 70}, []int{seen[0].MaxContextPercent, seen[1].MaxContextPercent, seen[2].MaxContextPercent}, "the cap of the call stands for the work steps")
