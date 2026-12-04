@@ -1178,3 +1178,20 @@ func TestAgentStep_AFailingReadOfTheCommitMessageFailsTheReadStepAndNoNoteIsReco
 
 	require.ErrorContains(t, err, "check the commit message for a trailer")
 }
+
+func TestAgentStep_AKeywordThatTheBlocklistRemovedIsRefusedWhenTheStepRuns(t *testing.T) {
+	t.Parallel()
+
+	for _, removed := range []string{"forbid_commands", "protect_paths"} {
+		t.Run(removed, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+
+			_, err := rig.run(t, agentFlow(removed+` = ["x"], `), "x")
+
+			require.ErrorContains(t, err, `unexpected keyword argument "`+removed+`"`)
+			assert.Empty(t, rig.h.agents.seen())
+		})
+	}
+}
