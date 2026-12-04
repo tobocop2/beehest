@@ -258,13 +258,13 @@ func prepare(spec Spec, goos string) (Profile, string) {
 	return p, preflightProblem(spec, p)
 }
 
-// preflightProblem says why the config folder stops a step with a guard, or returns "" when the step has no guard or the profile has no Preflight.
+// preflightProblem says why the config folder or the work folder stops a step with a guard, or returns "" when the step has no guard or the profile has no Preflight.
 func preflightProblem(spec Spec, p Profile) string {
 	if spec.Guard == "" || p.Preflight == nil {
 		return ""
 	}
 
-	return p.Preflight(spec.ConfigFolder)
+	return p.Preflight(spec.ConfigFolder, spec.Dir)
 }
 
 // optionProblem says why the profile cannot set an option that the spec asks for, or returns "" when it can set each one.
