@@ -52,11 +52,12 @@ func parseCluster(out, cluster string) (bool, error) {
 	return found, nil
 }
 
-// decodeClusters reads the list. Every record must have a name and a status.
+// decodeClusters reads the list after any text that SkyPilot prints before it, such as the line for a cluster that does not exist. Every record must have a name and a status.
 func decodeClusters(out string) ([]clusterRecord, error) {
 	var records []clusterRecord
 
-	if err := json.Unmarshal([]byte(out), &records); err != nil || records == nil {
+	body, found := valueOf(out, "[")
+	if !found || json.Unmarshal([]byte(body), &records) != nil || records == nil {
 		return nil, fmt.Errorf("%w: %q", errClusterList, model.FirstLine(out))
 	}
 
