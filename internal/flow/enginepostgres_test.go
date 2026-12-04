@@ -211,3 +211,18 @@ func TestOpenClient_APostgresClientListsTheRunsAndSetsThePlaceOfAGateThroughTheP
 	assert.Equal(t, int(priorityP0), placeOfRun(t, engine, gate))
 	require.NoError(t, client.Close())
 }
+
+func TestNewEngine_APostgresEngineRunsTheLibraryOnThePoolOfTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	engine := engineOn(t, h, h.deps())
+
+	pool, err := h.opts.Database.Pool(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, pool.Ping(t.Context()))
+
+	require.NoError(t, engine.Shutdown())
+
+	assert.Error(t, pool.Ping(t.Context()), "the library closes the pool it was given, so the pool of the database is the pool that the library used")
+}
