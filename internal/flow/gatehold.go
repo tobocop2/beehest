@@ -189,7 +189,7 @@ func (c *Client) setPriorities(place uint, ids ...string) (bool, error) {
 		places[id] = placeWrite{place: place}
 	}
 
-	return writePlaces(c.dir, true, places)
+	return writePlaces(c.database, c.dir, true, places)
 }
 
 // currentPlace is the place that the gate of ctx has in the store now. A person can change it while the gate waits, so the build job of the gate takes the current one.

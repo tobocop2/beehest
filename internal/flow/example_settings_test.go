@@ -130,7 +130,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	require.NoError(t, err)
 	for _, want := range []string{
 		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`, `"source_checkout": "/own/checkout"`,
-		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
+		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`, `"issue_headings": []`,
 	} {
 		assert.Contains(t, shown, want)
 	}
@@ -138,6 +138,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	all := with(roundSettings(), map[string]any{
 		"next_base": "integration/s2", "owner_email": "o@example.com", "source_checkout": "/src", "integration_pr": json.Number("7"), "merge": true, "acceptance": "a.sh",
 		"base_result": "b.md", "ledger_dir": "/ledger", "base_reds": []any{"TestX"}, "base_reds_file": "reds.md", "lane_kind": "papers", "allow_paths": []any{"docs"},
+		"issue_headings": []any{"## Problem", "## Solution"},
 	})
 
 	shown, err = settingsOf(t, roundVars(all))
@@ -145,7 +146,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	require.NoError(t, err)
 	for _, want := range []string{
 		`"next_base": "integration/s2"`, `"owner_email": "o@example.com"`, `"source_checkout": "/src"`, `"integration_pr": 7`, `"merge": True`, `"acceptance": "a.sh"`,
-		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`,
+		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`, `"issue_headings": ["## Problem", "## Solution"]`,
 	} {
 		assert.Contains(t, shown, want)
 	}
@@ -200,6 +201,8 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"a blank base_reds_file":  {map[string]any{"base_reds_file": " "}, "vars.round.base_reds_file is blank"},
 		"a blank base reds entry": {map[string]any{"base_reds": []any{" "}}, "vars.round.base_reds lists a blank string"},
 		"a blank allow_paths":     {map[string]any{"lane_kind": "papers", "allow_paths": []any{""}}, "vars.round.allow_paths lists a blank string"},
+		"a blank issue heading":   {map[string]any{"issue_headings": []any{"## Problem", " "}}, "vars.round.issue_headings lists a blank string"},
+		"a text issue_headings":   {map[string]any{"issue_headings": "## Problem"}, "vars.round.issue_headings is"},
 		"a text merge":            {map[string]any{"merge": "yes"}, "vars.round.merge is"},
 		"a number base":           {map[string]any{"base": json.Number("3")}, "vars.round.base is"},
 		"an unknown key":          {map[string]any{"color": "red"}, "vars.round.color is not a round setting"},

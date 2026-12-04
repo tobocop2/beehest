@@ -3,10 +3,12 @@ package config
 import (
 	"net/url"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // databaseVar is the one setting that puts the state of beehest on Postgres. It is an environment variable and never a config key, so the password is never in a file.
-const databaseVar = "BEEHEST_DATABASE_URL"
+const databaseVar = model.DatabaseVar
 
 // redacted replaces the password in a text that Redact cleans.
 const redacted = "***"
