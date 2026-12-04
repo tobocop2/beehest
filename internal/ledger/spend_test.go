@@ -7,6 +7,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 var epoch = time.UnixMilli(1_700_000_000_000)
@@ -18,7 +21,13 @@ func aCall(id, tree, item, name string, at time.Time) Call {
 func TestStartCall_WritesARowWithAnUnknownCostAndEndCallSetsTheCostAndTheSession(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runStartCall_WritesARowWithAnUnknownCostAndEndCallSetsTheCostAndTheSession)
+}
+
+func runStartCall_WritesARowWithAnUnknownCostAndEndCallSetsTheCostAndTheSession(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 
 	require.NoError(t, held.StartCall(t.Context(), aCall("c1", "t", "12", "agent:fix#1", epoch)))
 
@@ -55,7 +64,13 @@ func TestStartCall_WritesARowWithAnUnknownCostAndEndCallSetsTheCostAndTheSession
 func TestStartCall_ASecondRowOfOneExecutionIdIsRefusedAndTwoExecutionsOfOneRunAndStepAreKept(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runStartCall_ASecondRowOfOneExecutionIdIsRefusedAndTwoExecutionsOfOneRunAndStepAreKept)
+}
+
+func runStartCall_ASecondRowOfOneExecutionIdIsRefusedAndTwoExecutionsOfOneRunAndStepAreKept(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 
 	require.NoError(t, held.StartCall(t.Context(), aCall("c1", "t", "12", "agent:fix#1", epoch)))
 	require.NoError(t, held.StartCall(t.Context(), aCall("c2", "t", "12", "agent:fix#1", epoch)), "a rewind or a reused run id repeats the run and the step")
@@ -65,7 +80,13 @@ func TestStartCall_ASecondRowOfOneExecutionIdIsRefusedAndTwoExecutionsOfOneRunAn
 func TestTreeSpend_SumsTheCostOfOneTreeAndMarksAnUnknownCost(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runTreeSpend_SumsTheCostOfOneTreeAndMarksAnUnknownCost)
+}
+
+func runTreeSpend_SumsTheCostOfOneTreeAndMarksAnUnknownCost(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	empty, err := held.TreeSpend(ctx, "t")
@@ -100,11 +121,17 @@ func TestTreeSpend_SumsTheCostOfOneTreeAndMarksAnUnknownCost(t *testing.T) {
 func TestSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAddsZero(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAddsZero)
+}
+
+func runSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAddsZero(t *testing.T, database config.Database) {
+	t.Helper()
+
 	dir := t.TempDir()
-	earlier := openLedger(t, dir)
+	earlier := openLedgerOn(t, database, dir)
 	require.NoError(t, earlier.StartCall(t.Context(), aCall("crashed", "t", "12", "agent:fix#1", epoch)))
 
-	held := openLedger(t, dir)
+	held := openLedgerOn(t, database, dir)
 	require.NoError(t, held.StartCall(t.Context(), aCall("running", "u", "13", "agent:fix#1", epoch)))
 
 	got, err := held.SpendSince(t.Context(), epoch)
@@ -115,7 +142,13 @@ func TestSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAd
 func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSpendSince_EveryCallThatThisProcessRunsIsKnown)
+}
+
+func runSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 
 	for _, id := range []string{"r1", "r2", "r3"} {
 		require.NoError(t, held.StartCall(t.Context(), aCall(id, "u", "13", "agent:fix#1", epoch)))
@@ -135,7 +168,13 @@ func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {
 func TestCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase)
+}
+
+func runCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for _, call := range []Call{
@@ -155,7 +194,13 @@ func TestCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase(t *testing.T) {
 func TestSpendSince_CountsTheCallsThatStartedAtTheStartOfTheWindowOrLater(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSpendSince_CountsTheCallsThatStartedAtTheStartOfTheWindowOrLater)
+}
+
+func runSpendSince_CountsTheCallsThatStartedAtTheStartOfTheWindowOrLater(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for id, at := range map[string]time.Time{"old": epoch.Add(-time.Millisecond), "edge": epoch, "new": epoch.Add(time.Hour)} {
@@ -171,7 +216,13 @@ func TestSpendSince_CountsTheCallsThatStartedAtTheStartOfTheWindowOrLater(t *tes
 func TestCountCalls_CountsTheExecutionsOfOneItemByNamePrefixAndLeavesOutTheSkipped(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runCountCalls_CountsTheExecutionsOfOneItemByNamePrefixAndLeavesOutTheSkipped)
+}
+
+func runCountCalls_CountsTheExecutionsOfOneItemByNamePrefixAndLeavesOutTheSkipped(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	ctx := t.Context()
 
 	for _, call := range []Call{
@@ -201,7 +252,13 @@ func TestCountCalls_CountsTheExecutionsOfOneItemByNamePrefixAndLeavesOutTheSkipp
 func TestSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T) {
 	t.Parallel()
 
-	held := openLedger(t, t.TempDir())
+	storetest.OnEachBackend(t, runSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed)
+}
+
+func runSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
 	require.NoError(t, held.Close())
 
 	ctx := t.Context()

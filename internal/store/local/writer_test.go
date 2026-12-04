@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/local"
 	"github.com/tobocop2/beehest/internal/store/storetest"
@@ -35,35 +36,48 @@ func (p probe) Status(id string) store.Status {
 	p.t.Helper()
 
 	var state string
-	require.NoError(p.t, p.db.QueryRowContext(p.t.Context(), `SELECT state FROM items WHERE id = ?`, id).Scan(&state))
+	require.NoError(p.t, p.db.QueryRowContext(p.t.Context(), `SELECT state FROM items WHERE id = $1`, id).Scan(&state))
 
 	return store.Status(state)
 }
 
 func (p probe) Comments(id string) int {
-	return p.count(`SELECT count(*) FROM item_comments WHERE item = ?`, id)
+	return p.count(`SELECT count(*) FROM item_comments WHERE item = $1`, id)
 }
 
-func newWriter(t *testing.T) (*local.Store, probe) {
+// newWriter opens a store on the database in a new folder, with a probe on the same database.
+func newWriter(t *testing.T, database config.Database) (*local.Store, probe) {
 	t.Helper()
 
 	dir := t.TempDir()
-	s := open(t, dir, project, newClock())
+	s := openOn(t, database, dir, project, newClock())
 
-	return s, probe{t: t, db: raw(t, dir)}
+	return s, probe{t: t, db: rawOn(t, database, dir)}
 }
 
 func TestWriter_FollowsTheContract(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	storetest.OnEachBackend(t, runWriter_FollowsTheContract)
+}
+
+func runWriter_FollowsTheContract(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, p := newWriter(t, database)
 	storetest.CheckWriter(t, s, p)
 }
 
 func TestWriter_AFailedFileIsAnErrorEverywhere(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runWriter_AFailedFileIsAnErrorEverywhere)
+}
+
+func runWriter_AFailedFileIsAnErrorEverywhere(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	require.NoError(t, s.Close())
 	storetest.CheckWriterFails(t, s)
 }
@@ -71,7 +85,13 @@ func TestWriter_AFailedFileIsAnErrorEverywhere(t *testing.T) {
 func TestCreate_FilesAnOpenItemTheTrackerReads(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runCreate_FilesAnOpenItemTheTrackerReads)
+}
+
+func runCreate_FilesAnOpenItemTheTrackerReads(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 
 	id, created, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan", Body: "the body", Parent: "epic"})
 	require.NoError(t, err)
@@ -91,7 +111,13 @@ func TestCreate_FilesAnOpenItemTheTrackerReads(t *testing.T) {
 func TestSeverity_TheLocalStoreRefusesItPlainly(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	storetest.OnEachBackend(t, runSeverity_TheLocalStoreRefusesItPlainly)
+}
+
+func runSeverity_TheLocalStoreRefusesItPlainly(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, p := newWriter(t, database)
 
 	_, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan", Severity: "P1"})
 	require.Error(t, err)
@@ -102,7 +128,13 @@ func TestSeverity_TheLocalStoreRefusesItPlainly(t *testing.T) {
 func TestOperator_TheLocalStoreRefusesItPlainly(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	storetest.OnEachBackend(t, runOperator_TheLocalStoreRefusesItPlainly)
+}
+
+func runOperator_TheLocalStoreRefusesItPlainly(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, p := newWriter(t, database)
 
 	_, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan", Operator: true})
 	require.Error(t, err)
@@ -113,7 +145,13 @@ func TestOperator_TheLocalStoreRefusesItPlainly(t *testing.T) {
 func TestAssignee_TheLocalStoreRefusesItPlainly(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	storetest.OnEachBackend(t, runAssignee_TheLocalStoreRefusesItPlainly)
+}
+
+func runAssignee_TheLocalStoreRefusesItPlainly(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, p := newWriter(t, database)
 
 	_, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan", Assignee: "alice"})
 	require.Error(t, err)
@@ -124,7 +162,13 @@ func TestAssignee_TheLocalStoreRefusesItPlainly(t *testing.T) {
 func TestCreate_NumbersTheNewIdsPastTheIdsInUse(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runCreate_NumbersTheNewIdsPastTheIdsInUse)
+}
+
+func runCreate_NumbersTheNewIdsPastTheIdsInUse(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	require.NoError(t, s.Add(t.Context(), project+"-2", "taken", ""))
 
 	id, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan"})
@@ -135,7 +179,13 @@ func TestCreate_NumbersTheNewIdsPastTheIdsInUse(t *testing.T) {
 func TestCreate_RefusesAnEmptyTitleAndAnEmptyKey(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	storetest.OnEachBackend(t, runCreate_RefusesAnEmptyTitleAndAnEmptyKey)
+}
+
+func runCreate_RefusesAnEmptyTitleAndAnEmptyKey(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, p := newWriter(t, database)
 
 	_, _, err := s.Create(t.Context(), "run:a", store.NewItem{})
 	require.Error(t, err)
@@ -148,8 +198,14 @@ func TestCreate_RefusesAnEmptyTitleAndAnEmptyKey(t *testing.T) {
 func TestCreate_TwoWritersWithOneKeyFileOneItem(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runCreate_TwoWritersWithOneKeyFileOneItem)
+}
+
+func runCreate_TwoWritersWithOneKeyFileOneItem(t *testing.T, database config.Database) {
+	t.Helper()
+
 	dir := t.TempDir()
-	a, b := open(t, dir, project, newClock()), open(t, dir, project, newClock())
+	a, b := openOn(t, database, dir, project, newClock()), openOn(t, database, dir, project, newClock())
 	ids := make(chan string, 2)
 
 	for _, s := range []*local.Store{a, b} {
@@ -162,7 +218,7 @@ func TestCreate_TwoWritersWithOneKeyFileOneItem(t *testing.T) {
 
 	first, second := <-ids, <-ids
 	assert.Equal(t, first, second)
-	assert.Equal(t, 1, probe{t: t, db: raw(t, dir)}.Items())
+	assert.Equal(t, 1, probe{t: t, db: rawOn(t, database, dir)}.Items())
 }
 
 func TestCreate_AFileThatCannotTakeARowIsAnErrorAndFilesNothing(t *testing.T) {
@@ -175,14 +231,14 @@ func TestCreate_AFileThatCannotTakeARowIsAnErrorAndFilesNothing(t *testing.T) {
 		"parent insert is refused": {`CREATE TRIGGER no BEFORE INSERT ON item_links BEGIN SELECT RAISE(ABORT, 'no'); END`, "epic"},
 		"key table is gone":        {`DROP TABLE item_keys`, ""},
 	} {
-		s, p := newWriter(t)
+		s, p := newWriter(t, config.Database{})
 		execRaw(t, p.db, tc.damage)
 
 		_, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan", Parent: tc.parent})
 		require.Error(t, err, name)
 	}
 
-	s, p := newWriter(t)
+	s, p := newWriter(t, config.Database{})
 	execRaw(t, p.db, `DROP TABLE items`)
 	require.Error(t, s.Comment(t.Context(), "x", "k", "t"))
 }
@@ -190,7 +246,7 @@ func TestCreate_AFileThatCannotTakeARowIsAnErrorAndFilesNothing(t *testing.T) {
 func TestCreate_ARefusedInsertRollsTheItemBack(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	s, p := newWriter(t, config.Database{})
 	execRaw(t, p.db, `CREATE TRIGGER no BEFORE INSERT ON item_keys BEGIN SELECT RAISE(ABORT, 'no'); END`)
 
 	_, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan"})
@@ -201,7 +257,7 @@ func TestCreate_ARefusedInsertRollsTheItemBack(t *testing.T) {
 func TestSetStatus_AFileThatCannotBeWrittenIsAnError(t *testing.T) {
 	t.Parallel()
 
-	s, p := newWriter(t)
+	s, p := newWriter(t, config.Database{})
 	execRaw(t, p.db, `DROP TABLE items`)
 	require.Error(t, s.SetStatus(t.Context(), "x", store.StatusOpen))
 }
@@ -209,7 +265,13 @@ func TestSetStatus_AFileThatCannotBeWrittenIsAnError(t *testing.T) {
 func TestSetStatus_HoldShowsAsHeldInTheQueueAndClosedLeavesIt(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runSetStatus_HoldShowsAsHeldInTheQueueAndClosedLeavesIt)
+}
+
+func runSetStatus_HoldShowsAsHeldInTheQueueAndClosedLeavesIt(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	id, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan"})
 	require.NoError(t, err)
 
@@ -230,7 +292,13 @@ func TestSetStatus_HoldShowsAsHeldInTheQueueAndClosedLeavesIt(t *testing.T) {
 func TestSetStatus_AnItemTheProjectLacksIsARefusal(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runSetStatus_AnItemTheProjectLacksIsARefusal)
+}
+
+func runSetStatus_AnItemTheProjectLacksIsARefusal(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	err := s.SetStatus(t.Context(), "nope", store.StatusClosed)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no item nope")
@@ -239,7 +307,13 @@ func TestSetStatus_AnItemTheProjectLacksIsARefusal(t *testing.T) {
 func TestComment_AnItemTheProjectLacksIsARefusal(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runComment_AnItemTheProjectLacksIsARefusal)
+}
+
+func runComment_AnItemTheProjectLacksIsARefusal(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	err := s.Comment(t.Context(), "nope", "k", "text")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no item nope")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/store"
@@ -33,7 +34,7 @@ type Sum struct {
 // StartCall inserts the row of an agent execution that starts now. Its cost is unknown until EndCall sets it.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES (?, ?, ?, ?, '', ?, ?, ?, NULL, ?)`,
+		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, NULL, $8)`,
 		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.At.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
@@ -53,7 +54,7 @@ func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullF
 	delete(l.running, id)
 	l.mu.Unlock()
 
-	_, err := l.db.ExecContext(ctx, `UPDATE spend SET session = ?, cost = ? WHERE call = ?`, session, cost, id)
+	_, err := l.db.ExecContext(ctx, `UPDATE spend SET session = $1, cost = $2 WHERE call = $3`, session, cost, id)
 	if err != nil {
 		return fmt.Errorf("set the cost of the agent call %s in the ledger: %w", id, err)
 	}
@@ -64,23 +65,23 @@ func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullF
 // TreeSpend sums the cost of every execution of one item tree. The tree is the id of its root run.
 // An execution that runs in this process adds 0 until it ends. A row of another process with no cost is unknown.
 func (l *Ledger) TreeSpend(ctx context.Context, tree string) (Sum, error) {
-	return l.sum(ctx, `tree = ?`, tree)
+	return l.sum(ctx, `tree =`, tree)
 }
 
 // SpendSince sums the cost of every execution that started at since or later. An execution that runs in this process adds 0 until it ends.
 func (l *Ledger) SpendSince(ctx context.Context, since time.Time) (Sum, error) {
-	return l.sum(ctx, `at >= ?`, since.UnixMilli())
+	return l.sum(ctx, `at >=`, since.UnixMilli())
 }
 
-// sum sums the cost of the spend rows that match where, whose one parameter is arg. A row with no cost is unknown unless this process runs its execution.
-func (l *Ledger) sum(ctx context.Context, where string, arg any) (Sum, error) {
+// sum sums the cost of the spend rows whose column compares with arg as test says, for example `tree =`. A row with no cost is unknown unless this process runs its execution.
+func (l *Ledger) sum(ctx context.Context, test string, arg any) (Sum, error) {
 	var (
 		sum     Sum
 		unknown int
 	)
 
-	running, args := notIn(l.runningIDs())
-	query := `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN cost IS NULL` + running + ` THEN 1 ELSE 0 END), 0) FROM spend WHERE ` + where
+	running, args := notIn(1, l.runningIDs())
+	query := `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN cost IS NULL` + running + ` THEN 1 ELSE 0 END), 0) FROM spend WHERE ` + test + ` $` + strconv.Itoa(len(args)+1)
 
 	if err := l.db.QueryRowContext(ctx, query, append(args, arg)...).Scan(&sum.Dollars, &unknown); err != nil {
 		return Sum{}, fmt.Errorf("sum the spend in the ledger: %w", err)
@@ -104,13 +105,13 @@ func (l *Ledger) runningIDs() []string {
 	return running
 }
 
-// notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters. No id gives no condition.
-func notIn(ids []string) (string, []any) {
+// notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters, numbered from $first. No id gives no condition.
+func notIn(first int, ids []string) (string, []any) {
 	if len(ids) == 0 {
 		return "", nil
 	}
 
-	list, args := store.InList(ids)
+	list, args := store.InList(first, ids)
 
 	return ` AND call NOT IN ` + list, args
 }
@@ -119,10 +120,12 @@ func notIn(ids []string) (string, []any) {
 func (l *Ledger) CountCalls(ctx context.Context, item, prefix string, skip []string) (int, error) {
 	var count int
 
-	skipped, args := notIn(skip)
-	query := `SELECT count(*) FROM spend WHERE item = ? AND substr(call_name, 1, length(?)) = ? AND replace(call_name, ?, '') = call_name` + skipped
+	// $1 to $3 are the item, the prefix and the rerun mark, so the skipped ids are numbered from the next place.
+	lead := []any{item, prefix, RerunMark}
+	skipped, args := notIn(len(lead)+1, skip)
+	query := `SELECT count(*) FROM spend WHERE item = $1 AND substr(call_name, 1, length(CAST($2 AS TEXT))) = $2 AND replace(call_name, $3, '') = call_name` + skipped
 
-	err := l.db.QueryRowContext(ctx, query, append([]any{item, prefix, prefix, RerunMark}, args...)...).Scan(&count)
+	err := l.db.QueryRowContext(ctx, query, append(lead, args...)...).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count the agent calls of item %s in the ledger: %w", item, err)
 	}
