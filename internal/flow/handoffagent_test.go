@@ -42,12 +42,13 @@ func finishFlow(extra string) string {
 
 // holdFlow runs the steps and returns at once when the item is held, so that the command after them runs only for an item that is not held.
 func holdFlow(steps ...string) string {
-	body := ""
+	var body strings.Builder
+
 	for _, step := range steps {
-		body += handoffCall(step, "")
+		body.WriteString(handoffCall(step, ""))
 	}
 
-	return handoffFlow(body + "if \"held\" in left:\n    return\ncommand(run = [\"show\", \"done\"])\n")
+	return handoffFlow(body.String() + "if \"held\" in left:\n    return\ncommand(run = [\"show\", \"done\"])\n")
 }
 
 // handoffScript scripts the fake agent of handoff_agent. ends gives the outcome of the runs by call name, and a run that is not in it exits.
