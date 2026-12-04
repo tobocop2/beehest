@@ -218,7 +218,7 @@ func TestRun_AShellWriteOutsideThePlanFailsAtTheWrite(t *testing.T) {
 		t.Skip("bubblewrap runs on Linux only")
 	}
 
-	enforcer := bubblewrap.New(os.Getenv("PATH"))
+	enforcer := bubblewrap.New("/usr/bin")
 	require.NoError(t, enforcer.Check())
 
 	outside, err := os.MkdirTemp("/var/tmp", "outside-the-plan-")
