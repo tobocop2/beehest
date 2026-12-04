@@ -531,7 +531,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         kept_history(fix, "fix", loop.item)
         loop.lanes[-1] = fix
 
-    if asks > 0:
+    if False:
         fix = _with_held_violations(fix, held_violations)
         loop.lanes[-1] = fix
 
