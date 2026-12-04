@@ -292,7 +292,17 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
-	return engine.registered(engine.register(opts))
+	return engine.registered(engine.reownThenRegister(opts))
+}
+
+// reownThenRegister moves the rows of the old application name, then registers. The engine lock is held and nothing runs yet, so no engine of the old name races the rename.
+// A queue that the old name owns refuses the registration, so the rename comes first.
+func (e *Engine) reownThenRegister(opts Options) error {
+	if err := reownApplication(e.ctx, e.dir); err != nil {
+		return err
+	}
+
+	return e.register(opts)
 }
 
 // buildRegistry builds the registry of the step modules. It refuses an empty list, because an engine with no builtins fails every workflow.

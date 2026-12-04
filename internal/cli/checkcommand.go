@@ -45,18 +45,22 @@ func newCheckCommandCommand(hooks map[model.Agent]agent.HookDecoder) *cobra.Comm
 		Short: "Refuse a shell command of an agent that breaks a rule, as a hook of the agent CLI",
 		Long:  checkCommandLong,
 		Args:  noArgs,
+		// The hook reads no folder, and a refusal of the old-name check would end with exit code 1, which the agent CLI does not treat as a block.
+		Annotations: map[string]string{readsNoFolder: "yes"},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runHook(cmd, hooks, agentName, forbid, protect, visibility)
 		},
 	}
 	// A hook that fails must block the call, so a bad flag ends with exit code 2 as well.
-	command.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return refuse(cmd.ErrOrStderr(), err.Error())
-	})
+	command.SetFlagErrorFunc(blockOnBadFlag)
 	addAgentFlag(command, &agentName, hooks)
 	addCheckFlags(command, &forbid, &protect, &visibility)
 
 	return command
+}
+
+func blockOnBadFlag(cmd *cobra.Command, err error) error {
+	return refuse(cmd.ErrOrStderr(), err.Error())
 }
 
 const checkCommandLong = "Read one hook event of the agent CLI that --agent names, as it arrives on stdin, and check the shell command in it against the shell rules. " +

@@ -235,6 +235,34 @@ beehest is under construction, and the workflow API changes without notice.
 | Codex | yes | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
 | OpenCode | yes | yes: [`docs/opencode-commands.md`](docs/opencode-commands.md) |
 
+## Upgrade from beehave
+
+beehest was called beehave. beehest reads the old names only to tell you. It moves nothing and deletes nothing.
+
+**Folders.** If only the old folder exists, beehest refuses to start and prints the `mv` command to run. If both exist, beehest warns and uses the new one.
+
+| Old | New |
+| --- | --- |
+| `~/.config/beehave` | `~/.config/beehest` |
+| `~/.local/state/beehave` | `~/.local/state/beehest` |
+
+- The config folder holds your credentials. Move it, or an agent can read the old folder.
+- The state folder holds the run history. `$XDG_STATE_HOME/beehave` moves to `$XDG_STATE_HOME/beehest` the same way.
+- After you move the state folder, git cannot find the item worktrees. Run `git worktree repair` in each clone under `repos/`.
+- `--config`, `BEEHEST_CONFIG` and `BEEHEST_STATE_DIR` name a folder yourself, so beehest does not look at the old default for that folder.
+
+**Variables.** Every `BEEHAVE_*` variable is now `BEEHEST_*`, with the same suffix. If only the old variable is set, beehest refuses. This keeps a cost cap such as `BEEHAVE_AGENTS_MAX_RUN_BUDGET_USD` from vanishing without a sign.
+
+**Run history.** At the first start, the engine moves the rows of the old application name `beehave` in the state folder to `beehest`. Closed runs and the spend ledger stay.
+
+**Open runs.** An open run keeps old names in its messages, its manual-place table, its git refs and its `@beehave//` loads, and beehest does not move them. If the state folder holds an open run, beehest refuses to start. Finish or cancel each open run with the old build, then move the folders.
+
+**Names that beehest does not check.** Change these by hand:
+
+- On an SSH, Slurm or SkyPilot host, the state folder `.beehave` in the login folder is now `.beehest`, and the job marker `.beehave-job` is now `.beehest-job`. Old clones on the host stay on disk until you delete them. A running `beehave-<digest>` unit and a Slurm node that the old build drained are not recognised: drain your jobs first.
+- On the forge, the required status checks `beehave/gate` and `beehave/review` are now `beehest/gate` and `beehest/review`. Change the branch protection. The pull request label `made-by-beehave` is now `made-by-beehest`, and an open pull request keeps the old label.
+- Banked branches under `refs/heads/beehave-banked/` and files named `.beehave-banked-*` stay where they are. Delete them by hand.
+
 ## Learn more
 
 - [`docs/architecture.md`](docs/architecture.md): the packages, the durable loop, and the reasons for DBOS and Starlark.

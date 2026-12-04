@@ -63,6 +63,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
+	root.PersistentPreRunE = checkOldNames(env, stderr)
 
 	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.Registry, info.GateRefusal, info.GateList, info.Hooks), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env), newWorkflowCommand(info.Modules))
 	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console}
@@ -70,6 +71,27 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	commands.addItems(root)
 
 	return root
+}
+
+// readsNoFolder is the annotation of a command that reads no config folder and no state folder.
+const readsNoFolder = "beehest/reads-no-folder"
+
+// checkOldNames is the hook that every command passes before it reads a config folder or a state folder, so one check says what the rename to beehest left behind.
+// A command with no --config flag chose no config folder.
+// A command that reads no folder passes without the check: the help command, and the hook command of an agent, which must end with exit code 2 on every refusal and never with exit code 1.
+func checkOldNames(env map[string]string, stderr io.Writer) func(*cobra.Command, []string) error {
+	return func(command *cobra.Command, _ []string) error {
+		if command.Name() == "help" || command.Annotations[readsNoFolder] != "" {
+			return nil
+		}
+
+		chosen := ""
+		if flag := command.Flags().Lookup(configFlag); flag != nil {
+			chosen = flag.Value.String()
+		}
+
+		return config.CheckOldNames(env, chosen, stderr)
+	}
 }
 
 // Execute runs the command line and returns the process exit code.
