@@ -108,7 +108,7 @@ func TestSandboxPlan_TwoProjectsGetTwoCaches(t *testing.T) {
 	state, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "go"), "#!/bin/sh\n[ \"$2\" = edit ] && echo '{}'\nexit 0\n"))
 
-	fill := newAgents(config.Config{}, flow.Options{StateDir: state, Env: map[string]string{"PATH": bin}}, treeAt(""), newAdapters(nil, nil, nil), nil).modules.Fill
+	fill := newAgents(config.Config{}, flow.Options{StateDir: state, Env: map[string]string{"PATH": bin}}, outerSystem, treeAt(""), newAdapters(nil, nil, nil), nil).modules.Fill
 
 	caches := map[string]string{}
 

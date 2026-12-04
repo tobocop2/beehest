@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -109,8 +108,8 @@ type moduleFill interface {
 	Fill(ctx context.Context, project, dir string) (string, string)
 }
 
-// newAgents runs the agent CLIs with the environment of the process.
-func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table adapters, folders *fstree.Folders) agents {
+// newAgents runs the agent CLIs with the environment of the process on the operating system goos.
+func newAgents(cfg config.Config, opts flow.Options, goos string, trees treeFinder, table adapters, folders *fstree.Folders) agents {
 	return agents{
 		runners:  cfg.Runners,
 		trees:    trees,
@@ -125,7 +124,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
-		enforcer: gitreads.ChooseEnforcer, outer: bubblewrap.New(opts.Env["PATH"]), goos: runtime.GOOS,
+		enforcer: gitreads.ChooseEnforcer, outer: bubblewrap.New(opts.Env["PATH"]), goos: goos,
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),

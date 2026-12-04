@@ -17,11 +17,14 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
 
+// outerSystem is the system whose bubblewrap layer the profile of outerAdapter asks for.
+const outerSystem = "linux"
+
 // outerAdapter is a lineAdapter whose CLI has a sandbox of its own that needs the outer layer.
 type outerAdapter struct{ lineAdapter }
 
 func (outerAdapter) Profile() agent.Profile {
-	return agent.Profile{Binary: "fakecli", Sandbox: true, OuterOS: "linux", BudgetFlag: "--max-budget-usd"}
+	return agent.Profile{Binary: "fakecli", Sandbox: true, OuterOS: outerSystem, BudgetFlag: "--max-budget-usd"}
 }
 
 // checkedLayer is an outer layer that counts its checks and fails them with err. The run of the fixture never starts it.
@@ -44,17 +47,36 @@ func outerRig(t *testing.T, layer sandbox.Enforcer) *sandboxRig {
 
 	r := newSandboxRig(t)
 	r.f.agents.adapter = func(model.Agent) agent.Adapter { return outerAdapter{} }
-	r.f.agents.outer, r.f.agents.goos = layer, "linux"
+	r.f.agents.outer, r.f.agents.goos = layer, outerSystem
 
 	return r
 }
 
-func TestNewAgents_TakesBubblewrapFromThePathOfTheEngineAndTheSystemOfThisProcess(t *testing.T) {
+func TestNewAgents_TakesBubblewrapFromThePathOfTheEngine(t *testing.T) {
 	t.Parallel()
 
-	built := newAgents(config.Config{}, flow.Options{Env: map[string]string{"PATH": "/opt/tools:/usr/bin"}}, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
+	built := newAgents(config.Config{}, flow.Options{Env: map[string]string{"PATH": "/opt/tools:/usr/bin"}}, outerSystem, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
 
 	assert.Equal(t, bubblewrap.New("/opt/tools:/usr/bin"), built.outer)
+}
+
+func TestNewAgents_KeepsTheSystemThatTheCallerGives(t *testing.T) {
+	t.Parallel()
+
+	for _, goos := range []string{"linux", "darwin", "windows", "plan9"} {
+		built := newAgents(config.Config{}, flow.Options{}, goos, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
+
+		assert.Equal(t, goos, built.goos)
+	}
+}
+
+func TestDepsOn_GivesTheAgentsTheSystemOfThisProcess(t *testing.T) {
+	t.Parallel()
+
+	deps := depsOn(config.Config{}, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
+
+	built, ok := deps.Agents.(agents) // the flow holds the agents behind its own small interface
+	require.True(t, ok)
 	assert.Equal(t, runtime.GOOS, built.goos)
 }
 

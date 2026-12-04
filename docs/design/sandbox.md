@@ -172,7 +172,7 @@ On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubbl
 - The root is read only. A write outside the bound paths fails with "Read-only file system".
 - The bound paths are the write paths of the step plan: the work folder (not for a step with `edits = False`), the temporary folder of the step, the run folder, the shared git directory of a linked worktree, the folder of the output file and the config folder of the runner. A path that does not exist is skipped.
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
-- `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it. A read path inside a write path gets no bind of its own, so it is writable.
+- `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it. A read path inside a write path gets no bind of its own, so it is writable. The write path `/` is the one exception: it never contains another path, so a read path keeps its read only bind. No plan of the engine writes `/`.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
 
 The outer layer starts in the same place as the enforcer of a CLI with no sandbox of its own, with the same plan. It is not a value of `sandbox_enforcer`: it leaves reads and the network open, so it cannot run a gate or an OpenCode step.
