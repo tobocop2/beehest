@@ -1048,9 +1048,9 @@ func removedMessage(workRoot string) string {
 	return chownFailedMessage(workRoot) + "so the stage removed the empty folder that it made"
 }
 
-// keptMessage is the message when the stage left the folder where it is.
-func keptMessage(workRoot string) string {
-	return chownFailedMessage(workRoot) + "and the stage did not remove it, because it is not an empty folder of root"
+// keptMessage is the message when the stage left the folder where it is, with the reason that it saw.
+func keptMessage(workRoot, why string) string {
+	return chownFailedMessage(workRoot) + "and the stage did not remove it, because " + why + "."
 }
 
 // assertNoRemoveCall checks that the log holds no rm and no rmdir call.
@@ -1116,7 +1116,7 @@ func TestHostSetupRoot_KeepsAWorkRootThatHoldsAFileWhenTheChownFails(t *testing.
 
 	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=fill")
 	require.Error(t, err, out)
-	assert.Contains(t, out, keptMessage(workRoot))
+	assert.Contains(t, out, keptMessage(workRoot, "it is not an empty folder"))
 	assert.NotContains(t, out, "removed the empty folder")
 
 	_, err = h.root.Stat(h.rel(filepath.Join(workRoot, "planted")))
@@ -1136,7 +1136,8 @@ func TestHostSetupRoot_KeepsALinkThatReplacesTheWorkRootWhenTheChownFails(t *tes
 
 	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=link", "FAKE_CHOWN_VICTIM="+victim)
 	require.Error(t, err, out)
-	assert.Contains(t, out, keptMessage(workRoot))
+	assert.Contains(t, out, keptMessage(workRoot, "it is not an empty folder"))
+	assert.Contains(t, h.read(h.log), "\nsudo rmdir -- "+workRoot+"\n", "rmdir was tried and refused the link")
 
 	target, err := h.root.Readlink(h.rel(workRoot))
 	require.NoError(t, err, "the link stays")
@@ -1159,10 +1160,23 @@ func TestHostSetupRoot_KeepsAWorkRootThatAnotherUserOwnsWhenTheChownFails(t *tes
 
 	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=owner")
 	require.Error(t, err, out)
-	assert.Contains(t, out, keptMessage(workRoot))
+	assert.Contains(t, out, keptMessage(workRoot, "root does not own it"))
 
 	_, err = h.root.Stat(h.rel(workRoot))
 	require.NoError(t, err, "an empty folder of another user stays")
+	assertNoRemoveCall(t, h.read(h.log), true)
+}
+
+func TestHostSetupRoot_SaysThatTheWorkRootIsGoneWhenTheChownFailsAndTheFolderVanished(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=gone")
+	require.Error(t, err, out)
+	assert.Contains(t, out, keptMessage(workRoot, "the folder is gone"))
+	assert.NotContains(t, out, "removed the empty folder")
 	assertNoRemoveCall(t, h.read(h.log), true)
 }
 

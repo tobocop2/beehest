@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fake rmdir: log the call and run the real rmdir, which removes an empty folder only and refuses a link and a folder with content.
-# It refuses a path outside the folder of the test. A path that it removed leaves the owners file, like a path that does not exist.
+# It refuses a path outside the folder of the test.
 printf 'rmdir %s\n' "$*" >>"$FAKE_LOG"
 for arg; do
 	case $arg in
@@ -8,10 +8,4 @@ for arg; do
 	*) "$FAKE_BIN/fake-path-guard" rmdir "$arg" || exit 1 ;;
 	esac
 done
-/bin/rmdir "$@" || exit $?
-for arg; do
-	case $arg in
-	-*) ;;
-	*) "$FAKE_BIN/fake-owners" drop "$arg" ;;
-	esac
-done
+exec /bin/rmdir "$@"
