@@ -296,7 +296,7 @@ No pass waits for the owner. When no item can move, the pass sets `status = wait
 
 A fencing token works only when the resource checks it. Neither `bd` nor GitHub checks a token of ours. GitHub does check the expected old value of a ref, atomically. So the fence is the branch head.
 
-- `push` runs with `--force-with-lease=refs/heads/<branch>:<expect>`. `expect` is the head in `round_items`, or empty for a new branch, which the forge reads as "the branch must not exist".
+- `push` runs with `--force-with-lease=refs/heads/<branch>:<expect>`. `expect` is the head in `round_items`, or empty for a new branch. With an empty `expect`, git takes only a new branch or a fast forward, and refuses any other push.
 - `merge` pins with `--match-head-commit`.
 - A stale worker that lost its claim fails at its next push or merge, at the forge.
 - Inside one state folder, the DBOS workflow id `item-<n>-r<k>` dedupes a second start.
