@@ -303,6 +303,8 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 	engine := newEngine(opts, deps, state, held, registry)
 
 	if err := engine.open(ctx, opts, state); err != nil {
+		opts.Database.Close()
+
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
@@ -1076,7 +1078,16 @@ func (e *Engine) shutdown() error {
 	e.callers.Wait()
 	e.holds.clear()
 
-	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+	return errors.Join(killed, waited, e.ledger.Close(), e.giveUpDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+}
+
+// giveUpDatabase releases the lock on the database and closes the pool of the database. The engine owns the pool from the start of NewEngine: the workflow library does not close a pool that it was given.
+// The pool closes after the ledger and the library stopped, so no query holds a connection.
+func (e *Engine) giveUpDatabase() error {
+	err := e.releaseDatabase()
+	e.database.Close()
+
+	return err
 }
 
 // refuseStarts waits for each start in flight to hand its run to the library, and makes every later start fail.

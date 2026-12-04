@@ -144,8 +144,42 @@ func TestNewEngine_ADatabaseWhoseLibraryTablesCannotBeMadeIsRefusedAndTheLockIsR
 	require.NoError(t, err, "the failed engine gave up its lock")
 	require.NoError(t, release())
 
-	_, err = OpenClient(t.Context(), h.opts, ReleaseDeps{})
+	_, err = h.opts.Database.Pool(t.Context())
+	require.Error(t, err, "the refused engine closed the pool of the database")
+
+	opts := h.opts
+	opts.Database = sameDatabase(t, h.opts.Database)
+
+	_, err = OpenClient(t.Context(), opts, ReleaseDeps{})
 	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
+
+	_, err = opts.Database.Pool(t.Context())
+	require.Error(t, err, "the refused client closed the pool of the database")
+}
+
+func TestShutdown_APostgresEngineAndAPostgresClientCloseThePoolOfTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	h := postgresHarness(t)
+	engine := engineOn(t, h, h.deps())
+
+	enginePool, err := h.opts.Database.Pool(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, enginePool.Ping(t.Context()))
+	require.NoError(t, engine.Shutdown())
+	require.Error(t, enginePool.Ping(t.Context()), "the engine closed the pool when it stopped")
+
+	opts := h.opts
+	opts.Database = sameDatabase(t, h.opts.Database)
+
+	client, err := OpenClient(t.Context(), opts, ReleaseDeps{})
+	require.NoError(t, err)
+
+	clientPool, err := opts.Database.Pool(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, clientPool.Ping(t.Context()))
+	require.NoError(t, client.Close())
+	require.Error(t, clientPool.Ping(t.Context()), "the client closed the pool when it closed")
 }
 
 func TestHoldDatabase_SQLiteHasNoLockToTake(t *testing.T) {
