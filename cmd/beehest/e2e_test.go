@@ -479,7 +479,7 @@ type e2eAgents struct{ dir, path string }
 func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Result, error) {
 	adapter := newAdapters(nil, nil, nil).agent(claude.Name)
 	runner := model.Runner{Name: request.Login, Agent: claude.Name, ConfigDir: a.dir}
-	request, resumed := replayOf(request, runner.ConfigDir, a.dir, adapter)
+	request, resumed := replayOf(ctx, map[string]string{"PATH": a.path}, request, runner.ConfigDir, a.dir, adapter)
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)
