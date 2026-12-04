@@ -1038,6 +1038,206 @@ func TestHostSetupRoot_FailsWhenALinkAppearsAtTheNameBeforeTheMake(t *testing.T)
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the target of the link is untouched")
 }
 
+// chownFailedMessage is the start of both messages of a failed chown of the work root.
+func chownFailedMessage(workRoot string) string {
+	return "the chown of the work root " + workRoot + " to " + jobUser + " failed, "
+}
+
+// removedMessage is the message when the stage removed the empty folder that it made.
+func removedMessage(workRoot string) string {
+	return chownFailedMessage(workRoot) + "so the stage removed the empty folder that it made"
+}
+
+// keptMessage is the message when the stage left the folder where it is.
+func keptMessage(workRoot string) string {
+	return chownFailedMessage(workRoot) + "and the stage did not remove it, because it is not an empty folder of root"
+}
+
+// assertNoRemoveCall checks that the log holds no rm and no rmdir call.
+func assertNoRemoveCall(t *testing.T, log string, removeDir bool) {
+	t.Helper()
+
+	for line := range strings.SplitSeq(log, "\n") {
+		assert.False(t, strings.HasPrefix(line, "rm ") || strings.HasPrefix(line, "sudo rm "), "a recursive remove takes what a user planted: %q", line)
+
+		if removeDir {
+			assert.False(t, strings.HasPrefix(line, "rmdir ") || strings.HasPrefix(line, "sudo rmdir "), "no remove of a folder is wanted here: %q", line)
+		}
+	}
+}
+
+func TestHostSetupRoot_RemovesTheWorkRootItMadeWhenTheChownFails(t *testing.T) {
+	t.Parallel()
+
+	for name, sticky := range map[string]bool{"sticky_parent": true, "ordinary_parent": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+
+			var workRoot string
+
+			if sticky {
+				_, workRoot = h.stickyJobsFolder("0", 0o777)
+			} else {
+				var parent string
+				parent, workRoot = h.jobsFolder()
+				h.owns("0", parent)
+			}
+
+			out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=fail")
+			require.Error(t, err, out)
+			assert.Contains(t, out, removedMessage(workRoot))
+			assert.NotContains(t, out, rootDone)
+
+			_, err = h.root.Lstat(h.rel(workRoot))
+			require.ErrorIs(t, err, os.ErrNotExist, "the folder that the stage made is gone")
+
+			log := h.read(h.log)
+			chown := strings.Index(log, "\n"+workRootChown(log, workRoot))
+			rmdir := strings.Index(log, "\nsudo rmdir -- "+workRoot+"\n")
+			require.GreaterOrEqual(t, chown, 0, log)
+			assert.Greater(t, rmdir, chown, "the folder is removed after the chown fails")
+			assertNoRemoveCall(t, log, false)
+
+			out, err = h.rootSetupAt(workRoot)
+			require.NoError(t, err, out)
+			assert.Equal(t, rootDone, lastLine(out))
+			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the next run makes the folder for the job user")
+		})
+	}
+}
+
+func TestHostSetupRoot_KeepsAWorkRootThatHoldsAFileWhenTheChownFails(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=fill")
+	require.Error(t, err, out)
+	assert.Contains(t, out, keptMessage(workRoot))
+	assert.NotContains(t, out, "removed the empty folder")
+
+	_, err = h.root.Stat(h.rel(filepath.Join(workRoot, "planted")))
+	require.NoError(t, err, "the folder and the file stay")
+	assertNoRemoveCall(t, h.read(h.log), false)
+}
+
+func TestHostSetupRoot_KeepsALinkThatReplacesTheWorkRootWhenTheChownFails(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+	victim := filepath.Join(h.sysroot, "srv/victim")
+	require.NoError(t, h.root.MkdirAll(h.rel(victim), 0o700))
+	h.write(filepath.Join(victim, "keep"), "")
+	require.NoError(t, exectest.ChmodFolder(victim, 0o700))
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=link", "FAKE_CHOWN_VICTIM="+victim)
+	require.Error(t, err, out)
+	assert.Contains(t, out, keptMessage(workRoot))
+
+	target, err := h.root.Readlink(h.rel(workRoot))
+	require.NoError(t, err, "the link stays")
+	assert.Equal(t, victim, target)
+
+	info, err := h.root.Stat(h.rel(victim))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the target of the link is untouched")
+
+	_, err = h.root.Stat(h.rel(filepath.Join(victim, "keep")))
+	require.NoError(t, err, "the file in the target stays")
+	assertNoRemoveCall(t, h.read(h.log), false)
+}
+
+func TestHostSetupRoot_KeepsAWorkRootThatAnotherUserOwnsWhenTheChownFails(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=owner")
+	require.Error(t, err, out)
+	assert.Contains(t, out, keptMessage(workRoot))
+
+	_, err = h.root.Stat(h.rel(workRoot))
+	require.NoError(t, err, "an empty folder of another user stays")
+	assertNoRemoveCall(t, h.read(h.log), true)
+}
+
+func TestHostSetupRoot_NeverRemovesAWorkRootThatExistedBeforeTheRun(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name, owner, message string
+		ok                   bool
+	}{
+		{name: "owned_by_root", owner: "0", message: "is not owned by the job user " + jobUser},
+		{name: "owned_by_the_job_user", owner: "1001", ok: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newFakeHost(t)
+			parent, workRoot := h.jobsFolder()
+			require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
+			h.owns("0", parent)
+			h.owns(tc.owner, workRoot)
+
+			out, err := h.rootSetupAt(workRoot, "FAKE_CHOWN_FAIL=fail")
+			if tc.ok {
+				require.NoError(t, err, out)
+			} else {
+				require.Error(t, err, out)
+				assert.Contains(t, out, tc.message)
+			}
+
+			assert.Empty(t, workRootActions(h.read(h.log), workRoot), "no mkdir, chown or rmdir names a folder that existed before the run")
+			_, err = h.root.Stat(h.rel(workRoot))
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestHostSetupRoot_RemovesNothingWhenTheMkdirFails(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+	victim := filepath.Join(h.sysroot, "srv/victim")
+	require.NoError(t, h.root.MkdirAll(h.rel(victim), 0o700))
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_MKDIR_PLANT="+victim, "FAKE_CHOWN_FAIL=fail")
+	require.Error(t, err, out)
+	assert.NotEmpty(t, workRootMkdir(h.read(h.log), workRoot), "the stage reaches the name, so the plant is a real race")
+	assert.Empty(t, workRootChown(h.read(h.log), workRoot))
+	assertNoRemoveCall(t, h.read(h.log), true)
+
+	target, err := h.root.Readlink(h.rel(workRoot))
+	require.NoError(t, err, "the planted link stays")
+	assert.Equal(t, victim, target)
+}
+
+func TestHostSetupRoot_KeepsTheWorkRootWhenALaterStepFails(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	_, workRoot := h.stickyJobsFolder("0", 0o777)
+
+	out, err := h.rootSetupAt(workRoot, "FAKE_NFT_EMPTY=1")
+	require.Error(t, err, out)
+	assert.Contains(t, out, "the metadata guard rules are not loaded")
+	assert.NotContains(t, out, "removed the empty folder")
+
+	_, err = h.root.Stat(h.rel(workRoot))
+	require.NoError(t, err, "the folder of the job user stays when a later step fails")
+	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n")
+	assertNoRemoveCall(t, h.read(h.log), true)
+}
+
 func TestHostSetupRoot_MakesAWorkRootDirectlyBelowTheTop(t *testing.T) {
 	t.Parallel()
 
