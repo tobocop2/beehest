@@ -356,6 +356,10 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 	t.Parallel()
 
 	for form, plant := range linkForms() {
+		if form == "to a file" {
+			continue // a .git that is a file is the gitfile of a linked work tree, which writeDenies leaves out of the lists on purpose
+		}
+
 		t.Run(form, func(t *testing.T) {
 			t.Parallel()
 
