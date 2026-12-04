@@ -399,7 +399,16 @@ func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
 	require.NoError(t, os.MkdirAll(class, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
 
-	posix, err := os.Create(filepath.Join(class, "1.lock"))
+	slots, err := os.OpenRoot(class)
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		if cerr := slots.Close(); cerr != nil {
+			t.Errorf("close the slot folder: %v", cerr)
+		}
+	})
+
+	posix, err := slots.Create("1.lock")
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
