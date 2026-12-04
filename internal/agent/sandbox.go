@@ -78,15 +78,6 @@ func sandboxProblem(spec Spec, p Profile, goos string) string {
 	return ""
 }
 
-// guardProblem says why a run with a guard cannot start on this system, or returns "" when it can.
-func guardProblem(spec Spec, p Profile, goos string) string {
-	if spec.Guard != "" && p.GuardPosixOnly && goos == "windows" {
-		return p.Binary + " checks commands with a POSIX shell, so a step with forbid_commands does not start on Windows. Remove forbid_commands from the step, or run it on Linux or macOS."
-	}
-
-	return ""
-}
-
 // versionNeed is one reason to read the version of the CLI: the oldest version that the reason needs, what stops when the version is not enough, and how
 // the step author turns the reason off.
 type versionNeed struct{ least, subject, stop, off string }
@@ -108,7 +99,7 @@ func rangeText(p Profile) string {
 }
 
 // versionProblem runs the CLI with --version and says why the run cannot start, or returns "" when the version is in the supported range of the profile and
-// new enough for the sandbox. A CLI that ignores a sandbox setting or a hook it does not know runs with no sandbox or no guard and exits with code 0, and a
+// new enough for the sandbox. A CLI that ignores a sandbox setting it does not know runs with no sandbox and exits with code 0, and a
 // CLI of a line that the adapter has no recording of can print a shape that the adapter reads wrong, so an old, new or unreadable version stops the run.
 // It also returns what the CLI printed, which is "" when the version was not read.
 func versionProblem(ctx context.Context, spec Spec, p Profile, command, env []string, version versionOf) (string, string) {
@@ -124,29 +115,13 @@ func versionProblem(ctx context.Context, spec Spec, p Profile, command, env []st
 		return unreadable(p, err, needs, ranged), ""
 	}
 
-	problems := []string{rangeProblem(p, out), guardVersionProblem(spec, p, out)}
+	problems := []string{rangeProblem(p, out)}
 
 	for _, need := range needs {
 		problems = append(problems, versionText(p, out, need))
 	}
 
 	return cmp.Or(problems...), out
-}
-
-// guardVersionProblem says why a step with a guard does not start on the version that the CLI printed, or returns "" when the step has no guard, the profile
-// names no version from which the guard fails, or the version is below it.
-func guardVersionProblem(spec Spec, p Profile, out string) string {
-	found := versionNumber.FindStringSubmatch(out)
-	if spec.Guard == "" || p.GuardBefore == "" || found == nil {
-		return ""
-	}
-
-	if semver.Compare(semverOf(found), "v"+p.GuardBefore) < 0 {
-		return ""
-	}
-
-	return fmt.Sprintf("%s is at version %s.%s.%s, and the guard of forbid_commands does not work from version %s on, so a step with forbid_commands is not started. Remove forbid_commands from the step, or install a version below %s.",
-		p.Binary, found[1], found[2], found[3], p.GuardBefore, p.GuardBefore)
 }
 
 // versionArgs returns the arguments of the entries of Profile.VersionArgs that the version in out reaches. It returns none when out holds no version.

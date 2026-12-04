@@ -21,7 +21,6 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"agent missing model", `agent(prompt = "p")`, "agent needs the `model` keyword"},
 		{"agent text for a list", `agent(prompt = "p", model = "m", outputs = "verdict")`, "outputs must be a list, not a text."},
 		{"agent text for the allowed paths", `agent(prompt = "p", model = "m", allow_paths = "papers/**")`, "allow_paths must be a list, not a text."},
-		{"agent text for the protected paths", `agent(prompt = "p", model = "m", protect_paths = "/own/checkout")`, "protect_paths must be a list, not a text."},
 		{"agent text for the edits switch", `agent(prompt = "p", model = "m", edits = "no")`, "edits must be a bool, not a text."},
 		{"agent text for a number", `agent(prompt = "p", model = "m", output_tries = "2")`, "output_tries must be an int, not a text."},
 		{"agent skill that is a path", `agent(prompt = "p", model = "m", skill = "a/b")`, `"a/b" is not the name of a skill`},
@@ -124,7 +123,6 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 
 	calls := []string{
 		`agent("p", "m", label = "fix 1/3", outputs = ["verdict"], output_tries = 2, inputs = {"a": 1}, allow_paths = ["papers/**"])`,
-		`agent("p", "m", forbid_commands = ["protected-path"], protect_paths = ["/own/checkout"])`,
 		`agent("p", "m", skill = "lint-pass")`,
 		`agent("p", "m", skill = "")`,
 		`merge(item.id, "b", "r", name = "n", hold = "hold")`,
@@ -173,33 +171,6 @@ func TestCheck_LeavesACallOfAShadowingFunctionAlone(t *testing.T) {
 	t.Parallel()
 
 	got := checkText(t, "def merge(a, b, c):\n    pass\n\ndef main(item):\n    merge(1, 2, 3)\n    merge(a = 1)\n")
-
-	assert.Empty(t, got)
-}
-
-func TestCheck_ChecksEachLiteralKindOfForbidCommands(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", forbid_commands = [\"git-write\", \"nope\", 3])\n")
-
-	require.Len(t, got, 2)
-	assert.Contains(t, got[0], `forbid_commands has the unknown kind "nope". Use one of: bulk-staging,`)
-	assert.Contains(t, got[1], "forbid_commands has the unknown kind 3. Use one of: bulk-staging,")
-}
-
-func TestCheck_ChecksAParenthesisedForbidCommands(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", forbid_commands = (\"git-write\", \"nope\"))\n")
-
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0], `forbid_commands has the unknown kind "nope". Use one of: bulk-staging,`)
-}
-
-func TestCheck_LeavesANonLiteralForbidCommandsToTheRun(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "KINDS = [\"nope\"]\n\ndef main(item):\n    agent(\"p\", \"m\", forbid_commands = KINDS)\n    agent(\"p\", \"m\", forbid_commands = [\"git-write\"] + KINDS)\n    agent(\"p\", \"m\", forbid_commands = [KINDS[0], \"git-write\"])\n")
 
 	assert.Empty(t, got)
 }

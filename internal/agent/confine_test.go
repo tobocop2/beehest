@@ -43,8 +43,8 @@ func (openCodeLike) Profile() agent.Profile {
 	return profile
 }
 
-func (openCodeLike) Sandbox(plan agent.SandboxPlan, guard, runDir string, write, skills []string) agent.Launch {
-	return opencode.New().Sandbox(plan, guard, runDir, write, skills)
+func (openCodeLike) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
+	return opencode.New().Sandbox(plan, runDir, write, skills)
 }
 
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.

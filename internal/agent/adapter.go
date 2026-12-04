@@ -71,8 +71,7 @@ type Profile struct {
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.
-	// A CLI older than SupportedFrom can fail to load the hook of Guard, and then it runs every shell command with no check and exits with code 0.
-	SupportedFrom   string
+	SupportedFrom  string
 	SupportedBefore string
 	// Windows are the usage windows that ReadUsage reports, from the shortest to the longest, each with the default cap of a pool. A reading holds these windows only, in this order.
 	// A profile of a CLI that cannot report usage has none. Two agents that declare one name declare one default.
@@ -80,11 +79,6 @@ type Profile struct {
 	// VersionArgs are arguments that only a CLI of the version From or later takes. The runner adds each entry whose From is at or below the version that the
 	// CLI prints, after Args and before the model. A profile with VersionArgs sets the supported range, so the version is always read.
 	VersionArgs []VersionArgs
-	// GuardBefore is the first version of the CLI whose hook of Guard is known not to refuse a command. A step with a guard does not start on that version or a
-	// later one. It needs the supported versions, so the runner reads the version. Empty means no such version is known.
-	GuardBefore string
-	// GuardPosixOnly is true when the hook of Guard needs a POSIX shell, so a run with a guard does not start on Windows.
-	GuardPosixOnly bool
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
@@ -92,10 +86,6 @@ type Profile struct {
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
-	// Preflight returns why a step with a guard cannot start with the given config folder and work folder, or "" when it can. A CLI sets it when its config folder
-	// or its work folder can hold a hook that the launch cannot close and that the guard would trust. The runner calls it before the CLI starts, for a spec with a guard only.
-	// A nil Preflight refuses nothing.
-	Preflight func(configFolder, dir string) string
 }
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.
@@ -168,22 +158,13 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
-// Loaded is a local path in the run folder that the hook of the launch creates when it loads. The runner looks for it when the run ends, before it removes
-// the folder, and sets Result.GuardMissing when it is not there. Empty means the launch has no proof of the load.
 type Launch struct {
 	Args   []string
 	Env    map[string]string
 	Files  map[string]string
 	Copies map[string]string
-	Loaded string
 	Prompt PromptMode
 	Prefix []string
-	// Hooked is true when the launch holds the hook that refuses a command before it runs. An adapter sets it only when it adds that hook for a guard command.
-	// A launch can hold other settings with no hook, so the arguments do not tell.
-	Hooked bool
-	// LoadedOnCall is true when the hook creates the Loaded marker only when it runs for a shell call, so the marker proves the load only for a run that made a call.
-	// The runner passes it on as Result.GuardNeedsCall.
-	LoadedOnCall bool
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
@@ -277,8 +258,8 @@ type Said struct {
 	Text string
 }
 
-// Adapter is one agent CLI. The runner calls Profile and, when the spec sets a guard, Guard before it starts a run.
-// Call order for one run: Profile, then Guard or Sandbox, before the CLI starts, then Line and Calls for each output line while it runs, then TranscriptPath after it ends.
+// Adapter is one agent CLI. The runner calls Profile and then Plain or Sandbox before it starts a run.
+// Call order for one run: Profile, then Plain or Sandbox, before the CLI starts, then Line and Calls for each output line while it runs, then TranscriptPath after it ends.
 // Line and Calls never see a line of an earlier run, and TranscriptPath needs the session id that Line returned. A start that follows a lost run also
 // calls TranscriptPath before the CLI starts, with the session that Line returned in the lost run.
 // ReadUsage runs outside a run, when the pool or the doctor asks for the usage of one runner of this agent.
@@ -287,17 +268,15 @@ type Adapter interface {
 	Profile() Profile
 	// ReadUsage returns the usage of one runner of this agent, or a reading that says the agent cannot report it.
 	ReadUsage(ctx context.Context, runner model.Runner) model.Reading
-	// Guard returns the launch of a run with no sandbox. A non-empty command makes the CLI run command before each shell command and refuse the shell command
-	// when command exits with code 2; the launch is empty of a hook when the CLI has no such option. An empty command adds no hook.
-	// write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, whatever the command.
+	// Plain returns the launch of a run with no sandbox.
+	// write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one.
 	// skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it as a plugin, if the CLI has such a plugin.
-	// The launch adds nothing for command, write and skills when they are empty. It can still carry the settings that keep the commits of the run free of an attribution trailer.
+	// The launch adds nothing for write and skills when they are empty. It can still carry the settings that keep the commits of the run free of an attribution trailer.
 	// runDir is the folder of the run: a path in Files is relative to it, and Args or Env can name a file in it.
-	Guard(command, runDir string, write, skills []string) Launch
+	Plain(runDir string, write, skills []string) Launch
 	// Sandbox returns the launch that confines the shell of one run to the plan, and nothing else the CLI reads can widen it: no settings file and no MCP server.
-	// A non-empty guard is the hook of Guard, and the launch carries it in the same settings as the sandbox. Only a profile with Sandbox true is asked.
-	// write and skills are the same lists as for Guard, and the shell may write the files of write too.
-	Sandbox(plan SandboxPlan, guard, runDir string, write, skills []string) Launch
+	// Only a profile with Sandbox true is asked. write and skills are the same lists as for Plain, and the shell may write the files of write too.
+	Sandbox(plan SandboxPlan, runDir string, write, skills []string) Launch
 	// Line reads one line of the output of the CLI. It returns the session id and the message text that the line holds, or empty strings.
 	Line(line string) (session, text string)
 	// Calls reads one line of the output of the CLI and returns what it holds. More than one reader asks for the same line (the runner for the turn cap and

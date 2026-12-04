@@ -19,8 +19,7 @@ import (
 
 // PhaseInput describes one agent phase of an item. Run is the id of the run that queued the phase.
 // Prompt is the rendered prompt, which is the whole brief. Resume is the session to continue.
-// Model, Timeout and IdleTimeout go to the agent as they are. Forbid lists the kinds of command that the step forbids.
-type PhaseInput struct {
+// Model, Timeout and IdleTimeout go to the agent as they are.type PhaseInput struct {
 	Run string `json:"run"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
 	Tree string `json:"tree,omitempty"`
@@ -39,10 +38,6 @@ type PhaseInput struct {
 	Model       string        `json:"model,omitempty"`
 	Timeout     time.Duration `json:"timeout,omitempty"`
 	IdleTimeout time.Duration `json:"idle_timeout,omitempty"`
-
-	Forbid []model.FindingKind `json:"forbid,omitempty"`
-	// Protect lists the directories of the kind protected-path. It is empty, and so left out of a recorded phase, for a step that does not use the kind.
-	Protect []string `json:"protect,omitempty"`
 
 	// MaxBudget is the max_budget_usd of the step. It is left out of a recorded phase for a step that sets none.
 	MaxBudget float64 `json:"max_budget_usd,omitempty"`
@@ -231,7 +226,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	return AgentRequest{
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Named: named, Said: said, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
-		Forbid: in.Forbid, Protect: in.Protect, MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
+		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
 	}
 }

@@ -167,7 +167,7 @@ func TestRun_AResumeOn2_2_5RunsWithAPrivateServerAndNamesTheSession(t *testing.T
 	t.Parallel()
 
 	script := "#!/bin/sh\n" + answersVersion("2.2.5") + "echo \"args=$*\" >&2\ncat > /dev/null\ncat '" + absolute(t, "testdata/ok-2x.jsonl") + "'\n"
-	result := guardedRun(t, script, func(s *agent.Spec) { s.Guard = ""; s.Resume = "ses_1"; s.Model = "p/m" })
+	result := scriptedRun(t, script, func(s *agent.Spec) { s.Resume = "ses_1"; s.Model = "p/m" })
 
 	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 	assert.Contains(t, result.Stderr, "args=run --format json --standalone --model p/m --session ses_1\n")
@@ -184,7 +184,7 @@ func TestRun_ARunOnVersionsFrom2_0_0OnUsesAPrivateServerAndOlderRunsDoNot(t *tes
 			t.Parallel()
 
 			script := "#!/bin/sh\n" + answersVersion(tc.version) + "echo \"args=$*\" >&2\ncat > /dev/null\ncat '" + absolute(t, "testdata/ok-2x.jsonl") + "'\n"
-			result := guardedRun(t, script, func(s *agent.Spec) { s.Guard = "" })
+			result := scriptedRun(t, script, func(*agent.Spec) {})
 
 			assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 			assert.Equal(t, tc.private, strings.Contains(result.Stderr, "args=run --format json --standalone"), result.Stderr)
@@ -197,7 +197,7 @@ func TestRun_TheRunnerSumsTheDollarsOfThe2xRecording(t *testing.T) {
 	t.Parallel()
 
 	script := "#!/bin/sh\n" + answersVersion("2.2.5") + "cat > /dev/null\ncat '" + absolute(t, "testdata/ok-2x.jsonl") + "'\n"
-	result := guardedRun(t, script, func(s *agent.Spec) { s.Guard = ""; s.MaxBudget = 1 })
+	result := scriptedRun(t, script, func(s *agent.Spec) { s.MaxBudget = 1 })
 
 	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 	assert.InDelta(t, 0.0020401, result.Streamed, 1e-12)
@@ -221,17 +221,12 @@ func TestRun_AStreamedCostAboveTheCapEndsTheRunAsABudgetCap(t *testing.T) {
 	assert.Equal(t, agent.OutcomeBudgetCap, result.Outcome, result.Note)
 }
 
-// guarded writes a fake opencode that answers --version, replays a fixture, and writes the marker of the guard plugin when load is true.
-func guarded(fixture, version string, load bool) string {
-	script := "#!/bin/sh\n" + answersVersion(version) + "cat > /dev/null\n"
-	if load {
-		script += "echo loaded > \"$OPENCODE_CONFIG_DIR/beehest-guard-loaded\"\n"
-	}
-
-	return script + "cat '" + fixture + "'\n"
+// replaying writes a fake opencode that answers --version and replays a fixture.
+func replaying(fixture, version string) string {
+	return "#!/bin/sh\n" + answersVersion(version) + "cat > /dev/null\ncat '" + fixture + "'\n"
 }
 
-func guardedRun(t *testing.T, script string, change func(*agent.Spec)) agent.Result {
+func scriptedRun(t *testing.T, script string, change func(*agent.Spec)) agent.Result {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -239,7 +234,7 @@ func guardedRun(t *testing.T, script string, change func(*agent.Spec)) agent.Res
 
 	spec := agent.Spec{
 		Adapter: opencode.New(), Runner: model.Runner{Name: "r", Agent: opencode.Name, ConfigDir: dir}, ConfigFolder: dir,
-		Dir: dir, Prompt: "go", Env: map[string]string{"PATH": dir + ":/bin:/usr/bin"}, Guard: "beehest check command",
+		Dir: dir, Prompt: "go", Env: map[string]string{"PATH": dir + ":/bin:/usr/bin"},
 	}
 	change(&spec)
 
@@ -255,35 +250,6 @@ func absolute(t *testing.T, name string) string {
 	return path
 }
 
-func TestRun_AGuardedRunWhoseCommandRanWithNoPluginIsFlagged(t *testing.T) {
-	t.Parallel()
-
-	// The recording of a run with the guard in force but no plugin loaded: the forbidden command ran, and the run exited with code 0.
-	result := guardedRun(t, guarded(absolute(t, "testdata/noguard.jsonl"), "1.19.5", false), func(*agent.Spec) {})
-
-	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-	assert.Equal(t, 0, result.ExitCode)
-	assert.True(t, result.GuardMissing, "a guard that did not load is never a silent pass")
-}
-
-func TestRun_AGuardedRunWhosePluginLoadedIsNotFlagged(t *testing.T) {
-	t.Parallel()
-
-	result := guardedRun(t, guarded(absolute(t, "testdata/refused.jsonl"), "1.19.5", true), func(*agent.Spec) {})
-
-	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-	assert.False(t, result.GuardMissing)
-}
-
-func TestRun_ARunWithNoGuardIsNeverFlagged(t *testing.T) {
-	t.Parallel()
-
-	result := guardedRun(t, guarded(absolute(t, "testdata/ok.jsonl"), "1.19.5", false), func(s *agent.Spec) { s.Guard = "" })
-
-	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-	assert.False(t, result.GuardMissing)
-}
-
 func TestRun_ARunNeedsAnOpenCodeVersionFrom1_19_5UpToBut3_0_0OnEveryPath(t *testing.T) {
 	t.Parallel()
 
@@ -294,58 +260,32 @@ func TestRun_ARunNeedsAnOpenCodeVersionFrom1_19_5UpToBut3_0_0OnEveryPath(t *test
 		{"1.19.4", false}, {"1.19.5", true}, {"1.19.6", true}, {"1.99.99", true}, {"2.0.0", true}, {"2.2.5", true}, {"2.99.99", true}, {"3.0.0", false}, {"3.0.1", false},
 	}
 
-	for _, guard := range []string{"", "beehest check command"} {
-		for _, tc := range versions {
-			t.Run(tc.version+" guard="+guard, func(t *testing.T) {
-				t.Parallel()
+	for _, tc := range versions {
+		t.Run(tc.version, func(t *testing.T) {
+			t.Parallel()
 
-				result := guardedRun(t, guarded(absolute(t, "testdata/ok.jsonl"), tc.version, true), func(s *agent.Spec) { s.Guard = guard })
+			result := scriptedRun(t, replaying(absolute(t, "testdata/ok.jsonl"), tc.version), func(*agent.Spec) {})
 
-				if tc.starts {
-					assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
+			if tc.starts {
+				assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 
-					return
-				}
+				return
+			}
 
-				assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-				assert.Contains(t, result.Note, "opencode is at version "+tc.version)
-				assert.Contains(t, result.Note, "It supports 1.19.5 up to but not including 3.0.0")
-			})
-		}
+			assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+			assert.Contains(t, result.Note, "opencode is at version "+tc.version)
+			assert.Contains(t, result.Note, "It supports 1.19.5 up to but not including 3.0.0")
+		})
 	}
-}
-
-func TestRun_AGuardedRunWhoseVersionCannotBeReadNamesTheRange(t *testing.T) {
-	t.Parallel()
-
-	result := guardedRun(t, guarded(absolute(t, "testdata/ok.jsonl"), "next", true), func(s *agent.Spec) {})
-
-	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-	assert.Contains(t, result.Note, "1.19.5 up to but not including 3.0.0")
-	assert.NotContains(t, result.Note, "forbid_commands")
 }
 
 func TestRun_ARunWhoseVersionCannotBeReadDoesNotStart(t *testing.T) {
 	t.Parallel()
 
-	result := guardedRun(t, guarded(absolute(t, "testdata/ok.jsonl"), "next", true), func(s *agent.Spec) { s.Guard = "" })
+	result := scriptedRun(t, replaying(absolute(t, "testdata/ok.jsonl"), "next"), func(*agent.Spec) {})
 
 	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
 	assert.Contains(t, result.Note, "1.19.5 up to but not including 3.0.0")
-}
-
-func TestRun_AGuardedRunOnWindowsDoesNotStart(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	result := agent.Runner{OS: "windows"}.Run(context.Background(), agent.Spec{
-		Adapter: opencode.New(), Runner: model.Runner{Name: "r", Agent: opencode.Name, ConfigDir: dir}, ConfigFolder: dir,
-		Dir: dir, Prompt: "p", Env: map[string]string{"PATH": dir}, Guard: "g",
-	})
-
-	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-	assert.Contains(t, result.Note, "does not start on Windows")
 }
 
 func TestRun_ARunThatSetsNoTimeoutEndsAtTheProfileLimitAndNamesTheLikelyCause(t *testing.T) {
@@ -377,8 +317,6 @@ func TestProfile_PinsTheRecordedVersionAndRefusesWhatItCannotProve(t *testing.T)
 
 	assert.Equal(t, "1.19.5", p.SupportedFrom)
 	assert.Equal(t, "3.0.0", p.SupportedBefore)
-	assert.Empty(t, p.GuardBefore, "the guard plugin refuses a forbidden command on 1.x and on 2.x, so no version is closed to a guarded step")
-	assert.True(t, p.GuardPosixOnly)
 	assert.Equal(t, time.Hour, p.DefaultTimeout)
 }
 

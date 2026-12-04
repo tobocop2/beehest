@@ -60,5 +60,5 @@ The example works around these. Each one is a reason to change the engine or to 
 - A step cannot read the last run or the comments of its item. The scripts keep the state in `state/<repo>.env`.
 - Finished runs are deleted after seven days. The report reads its own log, `runs.tsv`.
 - A full usage cap blocks a run that needs no agent. The tick logs the exit code 3 as `deferred`.
-- beehest has no cost cap for a week, and no forbid kind that refuses a push but allows a commit.
+- beehest has no cost cap for a week.
 - The scripts are outside the pinned workflow. A script change in the middle of a run reaches a replay of that run.

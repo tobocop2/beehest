@@ -51,7 +51,6 @@ func boxed(t *testing.T) *fixture {
 
 func TestRunner_ASandboxedRunGetsTheSandboxArgumentsInOneSettingsObject(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := boxed(t)
-	f.spec.Guard = "beehest check command"
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
@@ -60,7 +59,6 @@ func TestRunner_ASandboxedRunGetsTheSandboxArgumentsInOneSettingsObject(t *testi
 	args := record(t, f.records, "args")
 	assert.Contains(t, args, "--setting-sources  --strict-mcp-config --disallowedTools WebFetch WebSearch --settings {")
 	assert.Contains(t, args, `"allowedDomains":["api.example.org"]`)
-	assert.Contains(t, args, `"command":"beehest check command"`)
 	assert.Equal(t, 1, countWord(args, "--settings"))
 }
 

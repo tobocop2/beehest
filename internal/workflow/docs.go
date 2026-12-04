@@ -12,9 +12,7 @@ inputs: a dict of values that the prompt template reads.
 outputs: the names, or the JSON Schemas, of the fields that the agent writes to its output file.
 pin: a commit id. The step starts only when the head of the work tree equals it.
 resume: the session of an earlier agent step, such as impl.session.
-forbid_commands: the kinds of command that the step may not run.
 allow_paths: the globs of the paths that the step may change.
-protect_paths: the folders that the step may not change.
 output_tries = 1: the number of tries to get a valid output file. It is 1 or more.
 edits = True: true when the step may change files. False makes the step read-only.
 label: free text that shows in the status line and the ledger. It never changes what the step does.

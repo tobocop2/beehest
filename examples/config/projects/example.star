@@ -51,7 +51,6 @@ project(
     #     "owner": "your-login",            # the login of the owner; required
     #     "lane_cap": 4,                    # the lanes that run at once, 1 or more; required
     #     "fix_rounds": 5,                  # the fix rounds for one item, 1 or more; required
-    #     "source_checkout": "/home/you/code/project",  # the absolute path of the checkout of the owner; the agents cannot write in it; required
     #     "label": "beehest-round",         # the tracker label that selects the items; set this or "items", not both; required
     #     # "items": ["12", "15"],          # the explicit list of item ids, in place of "label"
     #     "next_base": "integration/r3",    # the branch of the next round; empty means the round does not cut

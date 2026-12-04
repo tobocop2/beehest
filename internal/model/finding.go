@@ -21,16 +21,12 @@ const (
 	FindingLaptopCopy   FindingKind = "laptop-copy"
 )
 
-// FindingKinds returns the fourteen kinds, sorted by name. A workflow lists them in `forbid_commands`.
-func FindingKinds() []FindingKind {
+// FindingKinds returns the fourteen kinds, sorted by name.func FindingKinds() []FindingKind {
 	return []FindingKind{
 		FindingBulkStaging, FindingConfigRead, FindingDeleteText, FindingEnvOverride, FindingGitAuthor,
 		FindingGitBypass, FindingGitWrite, FindingLaptopCopy, FindingLocalDelete, FindingOpaque, FindingProtected, FindingRemoteDelete, FindingUnparsed, FindingZshExpansion,
 	}
 }
-
-// NeedsPaths reports whether a kind judges commands against a list of paths that the step must give in `protect_paths`.
-func (k FindingKind) NeedsPaths() bool { return k == FindingProtected }
 
 // FindingKindNames returns the names of the kinds, in the order of FindingKinds.
 func FindingKindNames() []string {

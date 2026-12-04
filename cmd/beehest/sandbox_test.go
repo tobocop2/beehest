@@ -630,7 +630,7 @@ func TestSandboxPlan_TheFolderOfTheOutputFileOfTheCallIsAReadDirectoryAndNoSibli
 	assert.NotContains(t, plan.ReadDirs, filepath.Dir(file), "the plan of the sandbox no longer carries the output folder")
 	assert.NotContains(t, plan.DenyWrite, filepath.Dir(file), "the folder of the output file is not read only")
 
-	args := claude.New(nil).Sandbox(*plan, "", t.TempDir(), r.f.spec.Write, nil).Args
+	args := claude.New(nil).Sandbox(*plan, t.TempDir(), r.f.spec.Write, nil).Args
 	assert.Contains(t, args, filepath.Dir(file), "the folder of the one output file is a working directory of the call")
 	assert.NotContains(t, args, sibling, "the folder of another call stays closed")
 	assert.NotContains(t, args, outputs, "never the outputs folder")
