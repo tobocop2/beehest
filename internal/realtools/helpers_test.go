@@ -20,10 +20,11 @@ func env(name string) string { return config.ProcessEnv()[name] }
 // pinnedGh is the version of gh that the table of the contract is read from.
 const pinnedGh = "2.101.0"
 
-// pinnedBd and pinnedClaude are the versions of bd and claude that scripts/install-real-tools.sh installs.
+// pinnedBd, pinnedClaude and pinnedOpenCode are the versions of bd, claude and opencode that scripts/install-real-tools.sh installs.
 const (
-	pinnedBd     = "1.3.2"
-	pinnedClaude = "2.1.285"
+	pinnedBd       = "1.3.2"
+	pinnedClaude   = "2.1.285"
+	pinnedOpenCode = "1.19.5"
 )
 
 // sandboxRepo is the repository that the token rows read and write, unless BEEHEST_REAL_TOOLS_REPO names another one.
