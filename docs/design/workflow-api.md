@@ -336,11 +336,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `stream` | `name` | #853: new | 1: `examples/supervisor/workflow.star` |
 | `stream` | `run` | #853: new, a run that `spawn` returned | 1: `examples/supervisor/workflow.star` |
 | `stream` | `timeout` | #853: new, required | 1: `examples/supervisor/workflow.star` |
-| `struct` | `-` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
-| `wait` | `-` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 11 more |
-| `wait` | `choices` | unchanged | 4: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 2 more |
+| `struct` | `-` | unchanged | 21: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 19 more |
+| `wait` | `-` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
+| `wait` | `choices` | unchanged | 5: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 3 more |
 | `wait` | `name` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
-| `wait` | `question` | unchanged | 8: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 6 more |
+| `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
