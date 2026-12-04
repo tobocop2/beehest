@@ -72,7 +72,7 @@ GO_TOOL_AT = go version -m "$(GO_INSTALL_DIR)/$(1)" 2>/dev/null | grep -Eq '^[[:
 REPORT_DIR := reports
 GOTESTSUM = gotestsum --format standard-quiet --junitfile $(REPORT_DIR)
 AI_RULEZ_VERSION := v5.9.2
-# The secret scan of the candidate gate job runs gitleaks. The "git" subcommand exists from 8.19 on.
+# scripts/secret-scan.sh, a step of the gate of this project, runs gitleaks. The "git" subcommand exists from 8.19 on.
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
 GREMLINS_VERSION := v0.6.0

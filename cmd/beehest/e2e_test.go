@@ -298,8 +298,7 @@ func e2eRevParse(ctx context.Context, dir, revision string) (string, error) {
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-// e2eGate passes every item. A gate with a base, the gate of a candidate, also gives a clean check record: one new test, a clean secret scan,
-// and a revert run in which the new test fails on the base code.
+// e2eGate passes every item.
 type e2eGate struct{ dir string }
 
 // e2eGated reads the commit and the tree of the git folder that e2eSetup makes: the code that the gate ran on.
@@ -325,15 +324,9 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 	return flow.GateJob{Plan: gate.Plan{Base: base}}, nil
 }
 
-func (g e2eGate) Run(ctx context.Context, _, _, _ string, job flow.GateJob) (flow.GateResult, error) {
+func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
 	head, tree, err := e2eGated(ctx, g.dir)
-	result := flow.GateResult{Passed: true, Head: head, Tree: tree}
-
-	if job.Plan.Base != "" {
-		result.Checks = &flow.GateChecks{Secrets: new(int)}
-	}
-
-	return result, err
+	return flow.GateResult{Passed: true, Head: head, Tree: tree}, err
 }
 
 func (g e2eGate) Key(context.Context, string, string, string, string, string) (flow.GateKey, error) {

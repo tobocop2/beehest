@@ -1,0 +1,325 @@
+package gate
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// gitleaksFolder is the folder of the real gitleaks. A machine that has none fails the test when CI is set, and skips it anywhere else.
+func gitleaksFolder(t *testing.T) string {
+	t.Helper()
+
+	found, err := exec.LookPath("gitleaks")
+	if err != nil {
+		if config.ProcessEnv()["CI"] != "" {
+			t.Fatal("gitleaks is not installed and CI is set. The planted-key test never skips in CI. Run make setup")
+		}
+
+		t.Skip("gitleaks is not installed. Run make setup")
+	}
+
+	return filepath.Dir(found)
+}
+
+// plantedKey is a key shape that gitleaks reads as a cloud access key. The parts join at run time, so no file of the repository holds the whole key.
+func plantedKey() string {
+	return "AKI" + "A" + "XQJZ5MNP" + "W3LK7RTV"
+}
+
+// runGit runs git in the repository and returns its trimmed output.
+func runGit(t *testing.T, repo string, args ...string) string {
+	t.Helper()
+
+	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput() //nolint:gosec // test helper
+	require.NoError(t, err, string(out))
+
+	return strings.TrimSpace(string(out))
+}
+
+// commitFile commits a file with the text on the branch that is checked out, and returns the new head.
+func commitFile(t *testing.T, repo, name, text string) string {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600))
+	runGit(t, repo, "add", name)
+	runGit(t, repo, "commit", "-q", "-m", "add "+name)
+
+	return runGit(t, repo, "rev-parse", "HEAD")
+}
+
+// scanRepo makes a repository whose main holds a file and the files of onMain, and checks out a new branch. It returns the repository and the tip of main.
+func scanRepo(t *testing.T, onMain map[string]string) (repo, tip string) {
+	t.Helper()
+
+	repo = t.TempDir()
+	runGit(t, repo, "init", "-q", "-b", "main")
+	commitFile(t, repo, "a.txt", "one\n")
+
+	for name, text := range onMain {
+		commitFile(t, repo, name, text)
+	}
+
+	tip = runGit(t, repo, "rev-parse", "HEAD")
+	runGit(t, repo, "checkout", "-q", "-b", "feature")
+
+	return repo, tip
+}
+
+// scannerStub is a gitleaks that records each call and its arguments, and exits with a code of its own.
+type scannerStub struct {
+	bin, calls, args string
+}
+
+// newScannerStub writes a gitleaks into a folder of its own. It appends a line to the calls file, and each argument as a line to the args file, then exits with rc.
+func newScannerStub(t *testing.T, rc int) scannerStub {
+	t.Helper()
+
+	root := t.TempDir()
+	stub := scannerStub{bin: filepath.Join(root, "bin"), calls: filepath.Join(root, "calls"), args: filepath.Join(root, "args")}
+
+	require.NoError(t, os.MkdirAll(stub.bin, 0o750))
+
+	text := "#!/bin/sh\necho x >> " + model.ShellQuote(stub.calls) + "\nfor a in \"$@\"; do echo \"$a\"; done >> " + model.ShellQuote(stub.args) + "\nexit " + strconv.Itoa(rc) + "\n"
+	require.NoError(t, exectest.Write(filepath.Join(stub.bin, "gitleaks"), text))
+
+	return stub
+}
+
+// count is how many times the stub ran.
+func (s scannerStub) count(t *testing.T) int {
+	t.Helper()
+
+	return strings.Count(readOrEmpty(t, s.calls), "x")
+}
+
+// argv is the arguments of every call, one on each line.
+func (s scannerStub) argv(t *testing.T) []string {
+	t.Helper()
+
+	return strings.Fields(readOrEmpty(t, s.args))
+}
+
+// readOrEmpty reads a file of the test. A file that does not exist is an empty text.
+func readOrEmpty(t *testing.T, path string) string {
+	t.Helper()
+
+	text, err := os.ReadFile(path) //nolint:gosec // a file of the test
+	if err != nil {
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+
+	return string(text)
+}
+
+// probeJob runs the job text of a gate in a real shell, with the stub first on the PATH. It returns the log and the exit code of the job.
+func probeJob(t *testing.T, stub scannerStub, project model.Project, repo, head, base, baseSHA string) (log string, code int) {
+	t.Helper()
+
+	root := t.TempDir()
+	command := hostCommand(project, nil, repo, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
+	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
+	job.Env = []string{"PATH=" + stub.bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
+
+	out, err := job.CombinedOutput()
+	if err != nil {
+		var exit *exec.ExitError
+
+		require.ErrorAs(t, err, &exit, string(out))
+
+		return string(out), exit.ExitCode()
+	}
+
+	return string(out), 0
+}
+
+// scanScript runs scripts/secret-scan.sh in the repository, with the base commit and the PATH. It returns the output and the exit code.
+func scanScript(t *testing.T, repo, baseSHA, path string) (string, int) {
+	t.Helper()
+
+	step := exec.CommandContext(t.Context(), "sh", projectScript(t, "secret-scan.sh")) //nolint:gosec // the script under test
+	step.Dir = repo
+	step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+baseSHA, "PATH="+path)
+
+	out, err := step.CombinedOutput()
+	if err == nil {
+		return string(out), 0
+	}
+
+	var exit *exec.ExitError
+
+	require.ErrorAs(t, err, &exit, string(out))
+
+	return string(out), exit.ExitCode()
+}
+
+func TestGate_AProjectWithNoScanStepRunsNoScan(t *testing.T) {
+	t.Parallel()
+
+	repo, head, tip := stepsRepo(t)
+	project := stepList(model.GateSpec{Name: "alpha", Command: "true"})
+
+	for label, c := range map[string]struct{ base, sha string }{"a candidate head": {"main", tip}, "a landing gate": {"", ""}} {
+		stub := newScannerStub(t, 1)
+		log, code := probeJob(t, stub, project, repo, head, c.base, c.sha)
+
+		require.Zero(t, stub.count(t), "%s: the engine never calls the scanner", label)
+		require.Zero(t, code, "%s: a scanner that would fail does not fail the job. Log: %s", label, log)
+		require.NotContains(t, log, stepMarker+" secret-scan", label)
+	}
+}
+
+func TestGate_AStepThatCallsTheScannerReachesTheStubOfTheProbe(t *testing.T) {
+	t.Parallel()
+
+	repo, head, tip := stepsRepo(t)
+	stub := newScannerStub(t, 1)
+	project := stepList(model.GateSpec{Name: "alpha", Command: "gitleaks version"})
+
+	_, code := probeJob(t, stub, project, repo, head, "main", tip)
+
+	require.Equal(t, 1, stub.count(t), "the control: a call of the project reaches the stub, so a zero count above is a real zero")
+	require.Equal(t, 1, code, "the control: the step takes the code of the scanner")
+}
+
+func TestGate_AProjectThatListsAScanStepRunsItWithTheBaseCommitAndAFailedScanFailsTheGate(t *testing.T) {
+	t.Parallel()
+
+	repo, head, tip := stepsRepo(t)
+	stub := newScannerStub(t, 0)
+
+	for _, c := range []struct {
+		name string
+		rc   int
+		want Status
+		exit int
+	}{{"a clean scan", 0, StatusPass, 0}, {"a failed scan", 3, StatusFail, 1}} {
+		project := stepList(
+			model.GateSpec{Name: "alpha", Command: "true"},
+			model.GateSpec{Name: "secret-scan", Command: `echo "scan base=[$BEEHEST_BASE_SHA]"; exit ` + strconv.Itoa(c.rc)},
+		)
+
+		log, code := probeJob(t, stub, project, repo, head, "main", tip)
+		steps := stepMarkerResults(log[max(0, len(log)-logTailSize):], project)
+
+		require.Len(t, steps, 2, c.name)
+		require.Equal(t, c.want, steps[1].Status, "%s: %s", c.name, log)
+		require.Equal(t, c.rc, steps[1].RC, c.name)
+		require.Contains(t, steps[1].Output, "scan base=["+tip+"]", "%s: the step gets the base commit", c.name)
+		require.Equal(t, c.exit, code, "%s: a failed step fails the job", c.name)
+		require.Zero(t, stub.count(t), "%s: the engine adds no scanner call of its own", c.name)
+	}
+}
+
+func TestSecretScanScript_FailsAPlantedKeyInTheCandidateDiffAndPassesACleanOne(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	key := "aws_access_key_id = " + plantedKey() + "\n"
+
+	cleanRepo, cleanTip := scanRepo(t, nil)
+	commitFile(t, cleanRepo, "notes.env", "greeting = hello\n")
+
+	plantedRepo, plantedTip := scanRepo(t, nil)
+	commitFile(t, plantedRepo, "settings.env", key)
+
+	baseKeyRepo, baseKeyTip := scanRepo(t, map[string]string{"old.env": key})
+	commitFile(t, baseKeyRepo, "notes.env", "greeting = hello\n")
+
+	removedRepo, removedTip := scanRepo(t, nil)
+	commitFile(t, removedRepo, "settings.env", key)
+	runGit(t, removedRepo, "rm", "-q", "settings.env")
+	runGit(t, removedRepo, "commit", "-q", "-m", "remove the key")
+
+	_, code := scanScript(t, cleanRepo, cleanTip, path)
+	require.Zero(t, code, "the control: a diff with no key passes")
+
+	_, code = scanScript(t, baseKeyRepo, baseKeyTip, path)
+	require.Zero(t, code, "a key that only the base history holds is not in the diff of the candidate")
+
+	out, code := scanScript(t, plantedRepo, plantedTip, path)
+	require.Equal(t, 1, code, "the planted key in the diff fails the scan: %s", out)
+
+	out, code = scanScript(t, removedRepo, removedTip, path)
+	require.Equal(t, 1, code, "a key that a later commit of the branch removes is still in the history of the candidate: %s", out)
+}
+
+func TestSecretScanScript_AnEmptyBaseRunsNoScannerAndExitsZero(t *testing.T) {
+	t.Parallel()
+
+	repo, _ := scanRepo(t, nil)
+	commitFile(t, repo, "settings.env", "aws_access_key_id = "+plantedKey()+"\n")
+
+	stub := newScannerStub(t, 1)
+	out, code := scanScript(t, repo, "", stub.bin+":/usr/bin:/bin")
+
+	require.Zero(t, code, out)
+	require.Zero(t, stub.count(t), "a sync head, a landing gate and a local gate have no base, so no scan")
+}
+
+func TestSecretScanScript_ABaseWithNoSharedHistoryFailsAndRunsNoScanner(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "--orphan", "unrelated")
+	runGit(t, repo, "rm", "-q", "-rf", ".")
+	commitFile(t, repo, "other.txt", "unrelated history\n")
+
+	stub := newScannerStub(t, 0)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "shares no history")
+	require.Zero(t, stub.count(t), "the scan never runs when no commit range names what the head adds")
+}
+
+func TestSecretScanScript_RunsTheScannerOverTheCommitsAfterTheMergeBase(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scanRepo(t, nil)
+	commitFile(t, repo, "notes.env", "greeting = hello\n")
+
+	stub := newScannerStub(t, 0)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Zero(t, code, out)
+	require.Equal(t, 1, stub.count(t))
+	require.Equal(t, []string{"git", "--no-banner", "--log-opts=" + tip + "..HEAD", "."}, stub.argv(t))
+}
+
+func TestSecretScanScript_ExitsWithTheCodeOfTheScanner(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scanRepo(t, nil)
+	commitFile(t, repo, "notes.env", "greeting = hello\n")
+
+	for _, rc := range []int{0, 1, 2} {
+		out, code := scanScript(t, repo, tip, newScannerStub(t, rc).bin+":/usr/bin:/bin")
+
+		require.Equal(t, rc, code, out)
+	}
+}
+
+func TestSecretScanScript_FailsWhenTheScannerIsNotInstalled(t *testing.T) {
+	t.Parallel()
+
+	for _, folder := range []string{"/usr/bin", "/bin"} {
+		require.NoFileExists(t, filepath.Join(folder, "gitleaks"), "the control: the path of this test holds no scanner")
+	}
+
+	repo, tip := scanRepo(t, nil)
+	commitFile(t, repo, "notes.env", "greeting = hello\n")
+
+	out, code := scanScript(t, repo, tip, "/usr/bin:/bin")
+
+	require.Equal(t, 127, code, out)
+}
