@@ -16,7 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/sandbox"
+	sandboxkit "github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/enforcers"
 )
 
@@ -106,7 +106,7 @@ func (r opencodeRun) describe() string {
 
 // runOpenCode runs the pinned OpenCode against a scripted model that reads the credential files. With enforcer set, the step has a sandbox plan and the enforcer
 // confines the whole CLI, as the engine starts a step. With enforcer nil, the step has no sandbox and the CLI runs as it is. The rules are the permission rules of OpenCode.
-func runOpenCode(t *testing.T, enforcer sandbox.Enforcer, rules map[string]string) opencodeRun {
+func runOpenCode(t *testing.T, enforcer sandboxkit.Enforcer, rules map[string]string) opencodeRun {
 	t.Helper()
 
 	files := newCredentialFiles(t)
@@ -141,11 +141,11 @@ func runOpenCode(t *testing.T, enforcer sandbox.Enforcer, rules map[string]strin
 }
 
 // enforcerHere returns the enforcer that the engine picks on this machine: Landlock on Linux, Seatbelt on macOS.
-func enforcerHere(t *testing.T) sandbox.Enforcer {
+func enforcerHere(t *testing.T) sandboxkit.Enforcer {
 	t.Helper()
 
 	table := enforcers.Table()
-	name, err := sandbox.Choose(table, enforcers.Order(), "auto")
+	name, err := sandboxkit.Choose(table, enforcers.Order(), "auto")
 	require.NoError(t, err, "no sandbox enforcer can run here, so the step would not start")
 
 	return table[name]
