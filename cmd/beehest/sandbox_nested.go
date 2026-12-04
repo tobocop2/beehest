@@ -168,3 +168,27 @@ func denyable(path string) []string {
 
 	return []string{path}
 }
+
+// withoutLoops returns the exact write deny paths less each link that loops.
+func withoutLoops(paths []string) []string {
+	out := make([]string, 0, len(paths))
+
+	for _, path := range paths {
+		out = append(out, denyable(path)...)
+	}
+
+	return out
+}
+
+// withoutLoopPatterns returns the write deny patterns less each one that names a path that loops, or a path below a link that loops.
+func withoutLoopPatterns(patterns []string) []string {
+	out := make([]string, 0, len(patterns))
+
+	for _, pattern := range patterns {
+		if len(denyable(strings.TrimSuffix(pattern, "/**"))) > 0 {
+			out = append(out, pattern)
+		}
+	}
+
+	return out
+}
