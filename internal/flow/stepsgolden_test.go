@@ -58,7 +58,7 @@ var goldenShapes = map[string][]string{
 		"earlier_reads: reads",
 		"facts: base_branch,build_host,forge,gate,gate_steps,repo,runners,source,tracker,vars",
 		"first_of: kind,message,outcome,run,runs",
-		"gate: checks,head,host_loss,host_losses,passed,report,required,step,steps,tree",
+		"gate: head,host_loss,host_losses,passed,report,required,step,steps,tree",
 		"gather: results",
 		"hand_off: deferred,findings,gates,host_loss,host_losses,merged,moved,note,rejected,tip,tree,unproven",
 		"host_teardown: down,reason",
