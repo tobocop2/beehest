@@ -243,7 +243,7 @@ func endToEndFailures(text string) []string {
 
 	named := func(words *regexp.Regexp) bool {
 		for _, line := range strings.Split(text, newline) {
-			if words.MatchString(line) && !negatedReal.MatchString(line) {
+			if words.MatchString(line) {
 				return true
 			}
 		}
