@@ -37,7 +37,7 @@ type Unit struct {
 	Vanished bool     // the user manager holds no record of the unit
 	Stopped  bool
 	Killed   bool // systemctl kill reached the unit
-	Lingers  int // the number of reads after a stop that still answer a running unit
+	Lingers  int  // the number of reads after a stop that still answer a running unit
 	Polls    int
 	Stats    int
 	LogSizes []int    // the size of the log at each read; the last size repeats
