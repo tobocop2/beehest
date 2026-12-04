@@ -200,7 +200,7 @@ func TestSandboxPlan_ANestedClaudeFolderThatLoopsStopsTheStepAtItsHooksPath(t *t
 
 func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsTheStep(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
 	for form, plant := range linkForms() {
-		t.Run(form, func(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
+		t.Run(form, func(t *testing.T) {
 			r := hooksPathRig(t)
 			hooks := placeAt(t, r.work, "ci/hooks")
 			plant(t, hooks)
@@ -209,8 +209,8 @@ func TestSandboxPlan_TheHooksFolderOfTheGlobalConfigThatIsALinkOfAnyKindStopsThe
 		})
 	}
 
-	for form, plant := range topForms() {
-		t.Run("below a "+form+" loop", func(t *testing.T) { //nolint:paralleltest // t.Setenv sets the global git config for the process
+	for form, plant := range topForms() { //nolint:paralleltest // t.Setenv sets the global git config for the process
+		t.Run("below a "+form+" loop", func(t *testing.T) {
 			r := hooksPathRig(t)
 			plant(t, placeAt(t, r.work, "ci"))
 
