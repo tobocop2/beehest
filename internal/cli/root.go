@@ -98,7 +98,7 @@ func checkOldNames(env map[string]string, stderr io.Writer) func(*cobra.Command,
 func readsNoFolderCommand(command *cobra.Command) bool {
 	for current := command; current != nil; current = current.Parent() {
 		switch current.Name() {
-		case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+		case "help", "completion", cobra.ShellCompRequestCmd:
 			return true
 		}
 
