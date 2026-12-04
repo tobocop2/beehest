@@ -2,6 +2,7 @@ package skypilot
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -124,7 +125,9 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"not_json":                            "Cluster(s) not found",
+		"text_without_a_list":                 "Cluster(s) not found",
+		"text_then_a_broken_list":             "Cluster(s) not found: lane-host.\n[",
+		"text_then_json_null":                 "Cluster(s) not found: lane-host.\nnull",
 		"json_null":                           "null",
 		"json_object":                         `{"name": "lane-host", "status": "UP"}`,
 		"record_without_key":                  `[{"name": "lane-host"}]`,
@@ -176,6 +179,32 @@ func TestStatus_AnEmptyListOrAnotherClusterMeansAbsent(t *testing.T) {
 		assert.Equal(t, model.HostAbsent, got.State)
 		assert.Empty(t, ssh.Calls, "no command runs on a cluster that is not listed")
 	}
+}
+
+func TestStatus_ReadsTheRealAnswerOfSkyPilotForAnAbsentClusterAsAbsent(t *testing.T) {
+	t.Parallel()
+
+	// The file is the stdout of `sky status -r -o json <name>` from SkyPilot 0.12.3.post1 for a cluster that does not exist.
+	answer, err := os.ReadFile("testdata/status_absent_cluster.txt")
+	require.NoError(t, err)
+
+	h, sky, ssh := newHost(t, hostConfig(nil))
+	sky.Plan(string(answer), "status")
+
+	got, err := h.Status(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, model.HostAbsent, got.State)
+	assert.Empty(t, ssh.Calls, "no command runs on a cluster that is not listed")
+}
+
+func TestStatus_ReadsAListThatFollowsTheTextOfSkyPilot(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newHost(t, hostConfig(nil))
+	sky.Plan("A notice from SkyPilot.\n"+`[{"name": "lane-host", "status": "INIT"}]`, "status")
+
+	_, err := h.Status(context.Background())
+	require.ErrorIs(t, err, errClusterUp, "the list after the text names the cluster, so the cluster is read and is not up")
 }
 
 func TestStatus_AcceptsThePrefixedStatusAndReadsTheDiskAndTheDrainOfTheHeadNode(t *testing.T) {
