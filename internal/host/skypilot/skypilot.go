@@ -113,7 +113,7 @@ func checked(cluster string, config model.HostConfig, values block) (sizeTable, 
 
 // newEngine returns the wait of the host over its sky job queue. A sky job holds no slot, so the engine has no release.
 func (h *Host) newEngine() *jobwait.Engine {
-	return jobwait.New(scheduler{h}, nil, h.clock, jobwait.ScopedBank(h.bankWork, h.bankFolder), time.Duration(h.config.StaleMinutes)*time.Minute,
+	return jobwait.New(scheduler{h}, nil, nil, h.clock, jobwait.ScopedBank(h.bankWork, h.bankFolder), time.Duration(h.config.StaleMinutes)*time.Minute,
 		jobwait.Limits{LostAfter: h.config.LostAfter, StopLimit: h.config.StopLimit})
 }
 

@@ -128,6 +128,7 @@ type Clock struct {
 type Engine struct {
 	sched   Scheduler
 	release func(ctx context.Context, job Job) error
+	reap    func(ctx context.Context, job Job) error
 	clock   Clock
 	bank    func(ctx context.Context, folder string) error
 	stale   time.Duration
@@ -143,8 +144,9 @@ type Limits struct {
 }
 
 // New returns the engine of a scheduler. bank banks the work of a job: the folder of the job, or the whole work root when the folder is empty. release ends the slot of a job after the bank; nil means the job has no slot.
+// reap kills every process that the job left behind, before the bank; nil means the scheduler owns that kill.
 // stale is the time a running job may keep its log still; zero means the default.
-func New(sched Scheduler, release func(ctx context.Context, job Job) error, clock Clock, bank func(ctx context.Context, folder string) error, stale time.Duration, limits Limits) *Engine {
+func New(sched Scheduler, release, reap func(ctx context.Context, job Job) error, clock Clock, bank func(ctx context.Context, folder string) error, stale time.Duration, limits Limits) *Engine {
 	if stale <= 0 {
 		stale = defaultStale
 	}
@@ -152,7 +154,7 @@ func New(sched Scheduler, release func(ctx context.Context, job Job) error, cloc
 	limits.LostAfter = cmp.Or(limits.LostAfter, config.DefaultLostAfter)
 	limits.StopLimit = cmp.Or(limits.StopLimit, config.DefaultStopLimit)
 
-	return &Engine{sched: sched, release: release, clock: clock, bank: bank, stale: stale, limits: limits}
+	return &Engine{sched: sched, release: release, reap: reap, clock: clock, bank: bank, stale: stale, limits: limits}
 }
 
 // Wait polls the scheduler until the job has a final state. A state that beehest does not know is an error, never a guess.
@@ -294,11 +296,28 @@ func (e *Engine) stopStale(ctx context.Context, job Job) (model.JobState, error)
 	return model.JobStale, nil
 }
 
-// banked banks the work of the host, releases the slot of the job, and returns the final state. The state comes back with every error.
+// reapedBank kills the processes of the job, then banks the work of the host. A kill that fails does not fail the wait: its error joins the bank error.
+func (e *Engine) reapedBank(ctx context.Context, job Job) error {
+	var reapErr error
+
+	if e.reap != nil {
+		if err := e.reap(ctx, job); err != nil {
+			reapErr = fmt.Errorf("the processes of job %s could not be killed: %w", job.ID, err)
+		}
+	}
+
+	if err := e.bank(ctx, job.Folder); err != nil && !errors.Is(err, host.ErrNoRepos) {
+		return errors.Join(err, reapErr)
+	}
+
+	return nil
+}
+
+// banked kills the processes of the job, banks the work of the host, releases the slot of the job, and returns the final state. The state comes back with every error.
 func (e *Engine) banked(ctx context.Context, job Job, state model.JobState) (model.JobState, error) {
 	id := job.ID
 
-	if err := e.bank(ctx, job.Folder); err != nil && !errors.Is(err, host.ErrNoRepos) {
+	if err := e.reapedBank(ctx, job); err != nil {
 		return state, fmt.Errorf("job %s is %s but the host holds work that is not banked: %w", id, state, err)
 	}
 

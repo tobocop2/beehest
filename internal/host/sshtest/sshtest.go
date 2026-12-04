@@ -36,6 +36,7 @@ type Unit struct {
 	Live     int      // the number of reads that answer a running unit; zero means one
 	Vanished bool     // the user manager holds no record of the unit
 	Stopped  bool
+	Killed   bool // systemctl kill reached the unit
 	Lingers  int // the number of reads after a stop that still answer a running unit
 	Polls    int
 	Stats    int
@@ -347,6 +348,8 @@ func (m *Machine) systemctl(words []string) model.CommandResult {
 		return ok("running\n")
 	case "stop":
 		return m.stop(words[3])
+	case "kill":
+		return m.kill(words[len(words)-1])
 	case "reset-failed":
 		if u := m.Units[words[3]]; u != nil {
 			u.Reset = true
@@ -380,6 +383,18 @@ func (m *Machine) stop(name string) model.CommandResult {
 	}
 
 	u.Stopped = true
+
+	return ok("")
+}
+
+// kill answers `systemctl --user kill`: it marks the unit as killed, and a unit that is not loaded answers with status 5.
+func (m *Machine) kill(name string) model.CommandResult {
+	u := m.Units[name]
+	if u == nil || u.Vanished || u.Reset {
+		return failure(notLoaded, "Unit "+name+" not loaded.")
+	}
+
+	u.Killed = true
 
 	return ok("")
 }

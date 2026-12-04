@@ -98,7 +98,7 @@ func New(l *link.Link, config model.HostConfig, slot Slot, opts ...Option) *Queu
 	}
 
 	q.nonce, q.limit, q.asks, q.bank = s.nonce, s.limit, s.asks, s.bank
-	q.engine = jobwait.New(scheduler{l}, slot.Release, s.clock, jobwait.ScopedBank(s.bank, q.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
+	q.engine = jobwait.New(scheduler{l}, slot.Release, nil, s.clock, jobwait.ScopedBank(s.bank, q.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
 
 	return q
 }

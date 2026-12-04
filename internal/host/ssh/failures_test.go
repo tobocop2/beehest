@@ -292,3 +292,33 @@ func TestWait_APollWithAValueTheTableDoesNotListIsAnError(t *testing.T) {
 		require.Error(t, err, raw)
 	}
 }
+
+func TestWait_AKillThatFailsDoesNotFailTheWaitAndIsNamedWhenTheBankFails(t *testing.T) {
+	t.Parallel()
+
+	for name, status := range map[string]int{"fails": failed, "drops": dropped, "finds no unit": 5} {
+		m := machineWith(map[string]int{"systemctl --user kill": status}, nil)
+		h, bank, _ := newHost(t, m, config())
+
+		id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: hosttest.PassingCommand})
+		require.NoError(t, err)
+
+		state, err := h.Wait(t.Context(), id)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, model.JobSucceeded, state, name)
+		assert.Equal(t, 1, calledWith(m, "systemctl --user stop"), name)
+
+		bank.err = assert.AnError
+		id, err = h.Submit(t.Context(), model.JobSpec{Name: "y", Command: hosttest.PassingCommand})
+		require.NoError(t, err)
+
+		_, err = h.Wait(t.Context(), id)
+
+		require.ErrorIs(t, err, assert.AnError, name)
+
+		if status != 5 {
+			require.ErrorContains(t, err, "could not be killed", name)
+		}
+	}
+}
