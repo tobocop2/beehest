@@ -11,7 +11,7 @@ import (
 func TestItemID_TheCommandLineRefusesABadIdWithTheSentenceOfEveryEntryPoint(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []string{"a b", "../x", "", "-x", "x/y"} {
+	for _, id := range []string{"a b", "../x", "", "a-", "x/y"} {
 		rig := newRig(t)
 
 		code, _, stderr := rig.execute(t.Context(), "run", id)
