@@ -86,14 +86,11 @@ func (s Sandbox) applies(project string, program bool) bool {
 	return s.Applies != nil && s.Applies(project, program)
 }
 
-// sandboxFailed is the exit code of a command that the sandbox could not start. The command ran no code.
-const sandboxFailed = 1
-
 // asked returns the box for a command step whose keyword is box. A build that wires no sandbox gets a box that starts nothing and says so.
 func (s Sandbox) asked(project string, box *model.Sandbox) Box {
 	if s.Asked == nil {
 		refuse := func(context.Context, string, string, []string, []string, time.Duration) (string, int) {
-			return "beehest sandbox: this build has no sandbox for the command\n", sandboxFailed
+			return "beehest sandbox: this build has no sandbox for the command\n", model.SandboxFailed
 		}
 
 		return Box{Run: refuse, RunOwn: refuse}
@@ -141,9 +138,9 @@ func (p Programs) Git(ctx context.Context, project, dir string, timeout time.Dur
 	return strings.TrimSpace(out.Stdout), nil
 }
 
-// Shell runs a command with sh in dir on this machine and returns its output and exit code. The limit ends it, and the code is then timedOut.
+// Shell runs a command with sh in dir on this machine and returns its output and exit code. The limit ends it, and the code is then model.ExitTimedOut.
 // It starts nothing when the disk is under the floor of the project.
-func (p Programs) Shell(ctx context.Context, project, dir, command string, limit time.Duration, timedOut int) (string, int) {
+func (p Programs) Shell(ctx context.Context, project, dir, command string, limit time.Duration) (string, int) {
 	if err := p.CheckDisk(ctx, project); err != nil {
 		return err.Error() + "\n", 1
 	}
@@ -151,7 +148,7 @@ func (p Programs) Shell(ctx context.Context, project, dir, command string, limit
 	result := p.Local(project, "sh", dir, limit).Run(ctx, []string{"-c", command})
 
 	if result.TimedOut {
-		return result.Stdout + result.Stderr, timedOut
+		return result.Stdout + result.Stderr, model.ExitTimedOut
 	}
 
 	return result.Stdout + result.Stderr, result.ExitCode

@@ -488,3 +488,153 @@ func TestTeardown_AHostThatCannotBeReadAfterDownIsNotConfirmedDeleted(t *testing
 type downFails struct{ *stubHost }
 
 func (downFails) Down(context.Context) error { return errDown }
+
+// givenStub is a stub host whose machine the owner provides.
+type givenStub struct{ *stubHost }
+
+func (givenStub) MachineGiven() bool { return true }
+
+// machineGiven asks a host whether the owner provides its machine, as the caller of the contract does.
+func machineGiven(h host.Host) bool {
+	given, ok := h.(interface{ MachineGiven() bool })
+
+	return ok && given.MachineGiven()
+}
+
+func TestMachineGiven_AWrappedHostKeepsTheAnswerOfItsProvider(t *testing.T) {
+	t.Parallel()
+
+	fleet := host.NewFleet()
+
+	assert.True(t, machineGiven(host.WithDiskFloor(givenStub{&stubHost{}}, 50)), "a provider that gives its machine")
+	assert.True(t, machineGiven(host.WithDiskWait(givenStub{&stubHost{}}, 50, time.Hour, time.Hour, fleet)), "with a wait")
+	assert.False(t, machineGiven(host.WithDiskFloor(&stubHost{}, 50)), "a provider that says nothing starts its machine")
+	assert.False(t, machineGiven(host.WithDiskWait(&tearing{stubHost: &stubHost{}}, 50, time.Hour, time.Hour, fleet)), "a provider with a teardown that says nothing")
+}
+
+// sizedProvider is a stub host with a size table. It records the queue length of each sized start.
+type sizedProvider struct {
+	*stubHost
+
+	queued []int
+}
+
+func (*sizedProvider) HasSizeTable() bool { return true }
+
+func (p *sizedProvider) UpQueued(_ context.Context, queued int) error {
+	p.queued = append(p.queued, queued)
+
+	return nil
+}
+
+// upCounter is a stub host that counts its plain starts.
+type upCounter struct {
+	*stubHost
+
+	ups int
+}
+
+func (u *upCounter) Up(context.Context) error {
+	u.ups++
+
+	return nil
+}
+
+// hasSizeTable asks a host whether it has a size table, as the caller of the contract does.
+func hasSizeTable(h host.Host) bool {
+	sized, ok := h.(interface{ HasSizeTable() bool })
+
+	return ok && sized.HasSizeTable()
+}
+
+func TestHasSizeTable_AWrappedHostKeepsTheAnswerOfItsProvider(t *testing.T) {
+	t.Parallel()
+
+	fleet := host.NewFleet()
+
+	assert.True(t, hasSizeTable(host.WithDiskFloor(&sizedProvider{stubHost: &stubHost{}}, 50)), "a provider with a size table")
+	assert.True(t, hasSizeTable(host.WithDiskWait(&sizedProvider{stubHost: &stubHost{}}, 50, time.Hour, time.Hour, fleet)), "with a wait")
+	assert.False(t, hasSizeTable(host.WithDiskFloor(&stubHost{}, 50)), "a provider that says nothing has no size table")
+	assert.False(t, hasSizeTable(host.WithDiskWait(&tearing{stubHost: &stubHost{}}, 50, time.Hour, time.Hour, fleet)), "a provider with a teardown that says nothing")
+}
+
+func TestUpQueued_AWrappedHostStartsItsProviderAtTheSizeOfTheQueue(t *testing.T) {
+	t.Parallel()
+
+	provider := &sizedProvider{stubHost: &stubHost{}}
+	wrapped := host.WithDiskWait(provider, 50, time.Hour, time.Hour, host.NewFleet())
+
+	sized, ok := wrapped.(interface {
+		UpQueued(ctx context.Context, queued int) error
+	})
+	require.True(t, ok, "the wrapped host offers the sized start")
+	require.NoError(t, sized.UpQueued(t.Context(), 7))
+
+	assert.Equal(t, []int{7}, provider.queued)
+}
+
+func TestUpQueued_AWrappedHostWithNoSizeTableStartsAsUpDoes(t *testing.T) {
+	t.Parallel()
+
+	provider := &upCounter{stubHost: &stubHost{}}
+	wrapped := host.WithDiskFloor(provider, 50)
+
+	sized, ok := wrapped.(interface {
+		UpQueued(ctx context.Context, queued int) error
+	})
+	require.True(t, ok, "the wrapped host offers the sized start")
+	require.NoError(t, sized.UpQueued(t.Context(), 7))
+
+	assert.Equal(t, 1, provider.ups)
+}
+
+// tableOnly is a stub host that has a size table and no sized start.
+type tableOnly struct{ *stubHost }
+
+func (tableOnly) HasSizeTable() bool { return true }
+
+// queueOnly is a stub host that has a sized start and no size table answer. It records the queue length.
+type queueOnly struct {
+	*stubHost
+
+	queued []int
+}
+
+func (q *queueOnly) UpQueued(_ context.Context, queued int) error {
+	q.queued = append(q.queued, queued)
+
+	return nil
+}
+
+func TestHasSizeTable_AProviderWithOnlyTheAnswerIsKeptWithoutASizedStart(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, hasSizeTable(host.WithDiskFloor(tableOnly{&stubHost{}}, 50)))
+}
+
+func TestUpQueued_AProviderWithOnlyTheSizedStartIsKeptWithoutASizeTableAnswer(t *testing.T) {
+	t.Parallel()
+
+	provider := &queueOnly{stubHost: &stubHost{}}
+	wrapped := host.WithDiskFloor(provider, 50)
+
+	sized, ok := wrapped.(interface {
+		UpQueued(ctx context.Context, queued int) error
+	})
+	require.True(t, ok)
+	require.NoError(t, sized.UpQueued(t.Context(), 4))
+
+	assert.False(t, hasSizeTable(wrapped), "no answer from the provider gives false")
+	assert.Equal(t, []int{4}, provider.queued)
+}
+
+// tablelessSized is a stub host with a sized start whose size table answer is false.
+type tablelessSized struct{ *sizedProvider }
+
+func (tablelessSized) HasSizeTable() bool { return false }
+
+func TestHasSizeTable_AWrappedHostKeepsAFalseAnswerOfAProviderWithASizedStart(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, hasSizeTable(host.WithDiskFloor(tablelessSized{&sizedProvider{stubHost: &stubHost{}}}, 50)))
+}

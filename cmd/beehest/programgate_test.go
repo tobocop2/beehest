@@ -11,7 +11,6 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 func TestProjectGate_TheGateCommandOfAPlainFolderRunsWithTheFolderReadOnly(t *testing.T) {
@@ -55,7 +54,7 @@ func TestGateSandbox_AGateInAPlainFolderRefusesAWritePathThatHoldsTheFolder(t *t
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Nil(t, fake.argv, "the gate ran no code")
 }

@@ -23,6 +23,9 @@ standard library for one that already does the job. Name what you found, or writ
 **Build-versus-buy rows.** Read the diff and list each component that it adds. For each one, name the existing feature that already
 does the job and cite its documentation. Reject a component that copies the logic of another tool unless the diff shows
 that the tool cannot do the job. The review step receives no plan and no report, so judge from the diff alone.
+**An oracle built to test a copy is a finding.** If the diff adds an oracle that tests a copy of the logic of another tool, report the oracle as a finding: the copy probably should not exist.
+**"End to end" has one meaning.** Accept "end to end" only for a run with the real server, a real model and a real tool call. A real host against a fake server is not end to end: it must carry its own name in the report.
+**Read the whole diff before the verdict.** The reports of the lanes are claims. Read the diff of the pull request itself before you write the verdict, so that the pull request is not marked ready on the reports alone.
 **A SOURCE-CONTRACT TEST IS NOT PROVEN UNTIL A WRONG IMPLEMENTATION FAILS IT.** A test that reads a file and
 matches substrings asserts that two tokens appear, not that they are on an executing path. Write the
 adversary before you accept the test (comment the guard out; invert one condition), and require

@@ -75,7 +75,7 @@ func (e *Engine) itemFields(ctx context.Context, project, item string) (map[stri
 
 // playScript runs main, then the finish of the workflow file, and returns what the item came to.
 func (e *Engine) playScript(s *script, sources *workflow.Sources, fields map[string]string) (ItemResult, error) {
-	err := s.end(s.main(e.thread(s.in.Item), sources, fields))
+	err := s.endMain(e.thread(s.in.Item), sources, fields)
 
 	// A replay that meets a step the file no longer makes ends the run at once. Its recorded writes stay, and no later step, undo or finish runs on a history that does not fit the file.
 	if replayMismatch(err) {
@@ -92,11 +92,27 @@ func (e *Engine) playScript(s *script, sources *workflow.Sources, fields map[str
 		err = errors.Join(err, undoErr)
 	}
 
-	if finishErr := s.finish(e.thread(s.in.Item), sources, fields); finishErr != nil {
-		err = errors.Join(err, finishErr)
+	err = errors.Join(err, s.endFinish(e.thread(s.in.Item), sources, fields))
+
+	return ItemResult{Item: s.in.Item, Stopped: s.stopped, Value: s.value, NextPass: s.nextRun, Host: s.hostRun()}, err
+}
+
+// endFinish runs finish and returns its error. A finish that fails ends the chain: the engine starts no next pass, so a host_teardown that refused because the chain went on is made again here, as the last pass would make it.
+func (s *script) endFinish(thread *starlark.Thread, sources *workflow.Sources, fields map[string]string) error {
+	err := s.finish(thread, sources, fields)
+	if err == nil {
+		return nil
 	}
 
-	return ItemResult{Item: s.in.Item, Stopped: s.stopped, Value: s.value, NextPass: s.nextRun}, err
+	return errors.Join(err, s.stopRefusedHost())
+}
+
+// endMain runs main and returns the error of the run. It keeps that error on the script, so finish and host_teardown know whether the run ended in error.
+func (s *script) endMain(thread *starlark.Thread, sources *workflow.Sources, fields map[string]string) error {
+	err := s.end(s.main(thread, sources, fields))
+	s.mainErr = err
+
+	return err
 }
 
 // thread makes the thread of a run. It logs print at the debug level and stops after model.StarlarkMaxSteps instructions.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -174,6 +175,8 @@ type fakeSteering struct {
 	joinedOnOpens []string
 	// joinedDebounces lists the debounce window that each JoinRun call recorded.
 	joinedDebounces []time.Duration
+	// joinRefusal is what JoinRun returns when the engine refuses the start: before the call says that it joined.
+	joinRefusal error
 	// joinErrs are the errors of the first calls of JoinRun, one for each call, before joinErr applies.
 	joinErrs []error
 	// joinBlock holds JoinRun until the context ends.
@@ -208,6 +211,14 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 	s.joinedOnOpens = append(s.joinedOnOpens, string(in.OnOpen))
 	s.joinedDebounces = append(s.joinedDebounces, in.Debounce)
 	s.joined = append(s.joined, item+"@"+project+" "+file)
+
+	if s.joinRefusal != nil {
+		return flow.ItemResult{}, s.joinRefusal
+	}
+
+	if in.OnJoined != nil {
+		in.OnJoined()
+	}
 
 	if s.joinBlock {
 		<-ctx.Done()
@@ -950,6 +961,64 @@ func TestOptions_TheCapsOfTheRunTheTreeAndTheWeekReachTheEngine(t *testing.T) {
 	assert.InDelta(t, 20.0, rig.options.MaxRunBudget, 0)
 	assert.InDelta(t, 60.0, rig.options.MaxTreeBudget, 0)
 	assert.InDelta(t, 250.0, rig.options.MaxWeekBudget, 0)
+}
+
+func TestOptions_TheDatabaseAddressReachesTheEngineAndNoAddressLeavesSQLite(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.False(t, rig.options.Database.Postgres(), "no address keeps the SQLite files")
+
+	address := url.URL{Scheme: "postgres", User: url.UserPassword("user", "secret"), Host: "db.example:5432", Path: "/beehest"}
+	rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+	code, _, stderr = rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.True(t, rig.options.Database.Postgres())
+	assert.Equal(t, "db.example", rig.options.Database.Host())
+}
+
+func TestCommands_RefuseADatabaseAddressOfAnotherSchemeBeforeTheEngineStartsAndNeverPrintItsPassword(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range [][]string{{"run", "12"}, {"status"}, {"resume", "12"}, {"cancel", "12"}, {"answer", "12", "yes"}} {
+		t.Run(command[0], func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			address := url.URL{Scheme: "mysql", User: url.UserPassword("user", "secret"), Host: "db.example", Path: "/beehest"}
+			rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+			code, stdout, stderr := rig.execute(t.Context(), command...)
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, "BEEHEST_DATABASE_URL")
+			assert.NotContains(t, stdout+stderr, "secret")
+			assert.Zero(t, rig.engines, "the engine never starts")
+		})
+	}
+}
+
+func TestOptions_ThePostgresAddressOfTheEnvironmentReachesTheOptionsOfTheEngineAndNoAddressKeepsSQLite(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.False(t, rig.options.Database.Postgres(), "an unset variable keeps SQLite")
+
+	rig = newRig(t)
+	address := url.URL{Scheme: "postgres", User: url.UserPassword("user", "secret"), Host: "db.example:5432", Path: "/beehest"}
+	rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+	code, _, stderr = rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.True(t, rig.options.Database.Postgres())
+	assert.Equal(t, "db.example", rig.options.Database.Host())
 }
 
 func TestOptions_PerLoginIsTheOneOfTheConfigByDefaultAndTheWrittenValueOtherwise(t *testing.T) {

@@ -95,7 +95,9 @@ The batch library gates each union with this `gate` call, so it has the same two
 
 ### Gate steps
 
-A project sets either `gate` (one command line) or `gate_steps` (a dict of step names to command lines). The config refuses both together. A name is letters, digits, dot, underscore and hyphen. The name `tests` is reserved for the report step.
+A project sets either `gate` (one command line) or `gate_steps` (a dict of step names to command lines). The config refuses both together. A name is letters, digits, dot, underscore and hyphen, and holds at most 64 characters. A list holds at most 96 steps. The names `head-gate`, `secret-scan` and `gate-program` are the marker names that the job of a candidate head writes for itself, and the list refuses them. No other name belongs to the engine.
+
+A rule that a command can decide is a step of the project, a script in the project. It becomes engine code only if a workflow that is not code remediation needs it, and no existing tool owns it. A step that writes to the forge is a builtin, because a command step gets no forge token. Only judgment goes in a prompt.
 
 With `gate_steps`, the gate runs each command in the dict order and gives one result for each name. So a recipe that exits 0 without its work cannot hide behind another step.
 
@@ -120,9 +122,9 @@ The facts of a project with `gate_steps` show the list in `gate`, as `name: comm
 
 ### The recorded plan
 
-The gate fixes its plan once, in the step that submits the host job (`gate:job`). The plan is the gate string, the list and `test_report` as they are then. That step records the plan with the job. The wait and the finish judge the job by the recorded plan, never by the config of the day. So a restart after a config edit cannot report a step that the job never ran.
+The gate fixes its plan once, in the step that submits the host job (`gate:job`). The plan is the gate string, the list and the report glob of the gate string as they are then. That step records the plan with the job. The wait and the finish judge the job by the recorded plan, never by the config of the day. So a restart after a config edit cannot report a step that the job never ran.
 
-A gate call records the names of that plan in the result field `required`: the names of `gate_steps`, then `tests` when the project sets `test_report`.
+A gate call records the names of that plan in the result field `required`: the names of `gate_steps`. A project with a gate string has no list, and the field is empty.
 
 A merge call refuses a `steps` value that has no result for any name in the `required` field of the gate call that gave it. The merge reads the record, never the config of the day. So a config edit or a restart between the gate and the merge changes neither the check nor a replay.
 
@@ -130,19 +132,22 @@ A program gate (`gate(run = ...)`) gives only the step `command`. So it cannot m
 
 ### Test reports
 
-A gate that exits 0 has not proved that tests ran. The project key `test_report` is a glob, relative to the work tree, for JUnit XML files.
+A gate that exits 0 has not proved that tests ran. A report is a glob, relative to the work tree, for JUnit XML files. A project with a gate string sets it in the key `test_report`. A project with `gate_steps` sets it in the step key `report` of the step that runs the tests, and the config refuses `test_report` next to `gate_steps`.
 
-Every project that has a gate must set `test_report`, with or without a repository and on any build host. The config refuses a gate without it, because the gate would have no test count.
+Every project that has a gate must set a report, with or without a repository and on any build host. The config refuses a gate string without `test_report`, and a list in which no step sets `report`, because the gate would have no test count.
 
-The beehest repository itself writes its JUnit files with `make test`, through gotestsum, into the folder `reports/` (git ignores it). A project config for beehest sets `test_report` to `reports/*.xml`.
+The beehest repository itself writes its JUnit files with `make test`, through gotestsum, into the folder `reports/` (git ignores it), and next to each JUnit file a `go test -json` file `reports/json-*.json`, and the list of those json files in `reports/json-runs.txt`. A project config for beehest sets the `report` of its test step to `reports/*.xml`.
+
+A step with a `report` gets the report check before and after its command, and the check is part of its exit code. A gate string is the one step `command`, with `test_report` as its `report`.
 
 #### On a build host
 
 A gate on a build host cannot read the report files here. So its job command first refuses a report file that the repository tracks. It ends with a check that the glob matches at least one `testcase` element. The job writes a marker line before it fails, and the gate reads the end of the job log:
 
-- A job that passed its command and found no test case gives `command` pass and `tests` fail.
-- A tracked report file gives `tests` fail and names the file.
-- Any other failed job gives `command` fail and `tests` `unknown`.
+- A step that passed its command and found no test case fails, and its output says so.
+- A tracked report file fails the step, and its output names the file.
+- A step that exits non-zero fails with its own exit code.
+- A step with no marker line is `unknown`.
 
 #### On a local gate
 
@@ -155,8 +160,8 @@ The gate also counts failed tests:
 
 | Report | Result |
 |---|---|
-| One failed test (even with 0 tests) | The step `tests` and the gate fail |
-| No matching file, a file that does not parse, or a sum of 0 and no failed test | No result line: `tests` is `unknown`, and the report names the cause (`ErrNoTests`) |
+| One failed test (even with 0 tests) | The step with the `report` and the gate fail |
+| No matching file, a file that does not parse, or a sum of 0 and no failed test | The step is `unknown`, and its output names the cause (`ErrNoTests`) |
 
 #### Stale reports
 
@@ -166,43 +171,50 @@ beehest reads no clock. So a file with a future timestamp, a coarse timestamp or
 
 ### The candidate gate
 
-A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the gate command only, with no secret scan and no new-tests check. A candidate gate never reuses a status, because a status holds no checks.
+A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the steps of the project only, with no secret scan and no base commit. A candidate gate never reuses a status.
 
-The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. The step names `head-gate`, `secret-scan`, `base-suite`, `revert-run` and `gate-program` are reserved, and `gate_steps` refuses them. The job exits with the exit code of `head-gate`, and with a failure when the final check of the gate program failed.
+The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes two more marker lines for itself: `head-gate` (the verdict of the steps) and `secret-scan` (`gitleaks git --log-opts=<merge base>..HEAD`, which reads the diff of the candidate only). The job exits with a failure when a step failed, or when the final check of the gate program failed.
 
-| Step | What it does |
-|---|---|
-| `head-gate` | Runs the gate command and the report checks. Its exit code is the verdict of the gate. |
-| `secret-scan` | Runs `gitleaks git --log-opts=<merge base>..HEAD`, so it reads the diff of the candidate only. |
-| `base-suite` | Runs `test_command` on the merge base when the host has no cached report for that commit. |
-| `revert-run` | Runs the new tests on the base code, when the head has new tests. See "The revert run". |
+The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code and the last bytes of the output in two of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
 
-The merge base is the merge base of the head and the base commit that the engine read for the gate. The host keeps one parsed base report for each merge base commit, in a folder outside the clone. The job writes each file under a temporary name and renames it, so no reader sees a partial file.
+A step keeps the last `(16384 - 256) / <step count> - 92` bytes of its output. The 256 bytes hold the lines of the job that belong to no step. The 92 bytes of each step hold its marker line with a name of 64 characters, a code of three digits and two line ends. A name holds at most 64 characters, and a list holds at most 96 steps, so every step keeps its code and its output inside the last 16384 bytes of the log that a host adapter reads. At 96 steps a step keeps 76 bytes; a single step keeps 16036. The result of `gate` holds the step name, `rc` and `output` for each step.
 
-After the steps, the job compares the head report with the base report per test, by `classname` and `name`. A subtest is its own test. The reader is `awk` only. The job prints:
+### The new-tests check
 
-- one line `beehest-new-test <class> <name>` for each new test,
-- one line `beehest-new-test-failed <kind> <class> <name>` for each new test that failed or was skipped on the head,
-- the end line `beehest-new-tests-end new=<n> failed=<n>`.
+The engine has no step for new tests. A project that wants the check adds two steps that call the scripts of the project:
 
-Each kind of line stops at 50 lines or 4096 bytes, whichever comes first. The end line carries the full counts. The host reads the last 16384 bytes of the log, so with the revert lines below, the end lines and the step lines stay in that tail whatever the length of a test name.
+- `scripts/junit-names.sh <dir or file>...` prints `class TAB name TAB state` for each test case of the `.xml` files under its arguments, sorted, one line for each class and name. The state is `pass`, `fail` or `skipped`. A test case that the files hold with two states takes the worst: `fail`, then `skipped`.
+- `scripts/json-complete.sh <list>` reads a list of `go test -json` files, one path on each line, and judges each file alone. It exits 0 when, in each file, each package that has test files has its final `PASS` or `FAIL` line. Else it exits 1 and prints each bad file and why. A listed file that does not exist is a bad file.
+- `scripts/gate-new-tests.sh` runs in the clone after the step that runs the suite. Its inputs are `BEEHEST_BASE_SHA` and the variables `NEW_TESTS_COMMAND`, `NEW_TESTS_REPORT`, `NEW_TESTS_RUNS`, `NEW_TESTS_PATHS` and `NEW_TESTS_CACHE`, which the command line of the step sets. `NEW_TESTS_RUNS` is a file, relative to the clone, such as `reports/json-runs.txt`. The command must write the JUnit files, and a `go test -json` file for each run that it starts (for example with `gotestsum --junitfile ... --jsonfile ...`). It must list those json files in `NEW_TESTS_RUNS`, one path on each line, before its first run starts. `make test` does this from the variables that name its runs, so a slice of `make test` (`GO_TEST_SLICE`) lists only its own runs.
 
-The engine reads the log of a passing candidate job and records `checks` and `new_tests` in the result of the gate call. A log with no end line is a cut log: `checks.complete` is false. The step line of `beehest status <run id> --json` shows `new_tests`.
+The project lists `scripts/` in `gate_program`, so a head cannot change the scripts that judge it.
+
+The script finds the merge base of the head and the base commit. It runs the suite on the merge base once for each merge base, suite command, report glob and reader, and keeps the parsed base report under those four, in the folder `NEW_TESTS_CACHE` outside the clone. A suite that fails on the merge base still gives its report, and a test that is red on the base is not new. The script does not read the exit code of the suite, because `make` gives 2 and `go test` gives 1 for a panic, for `os.Exit` and for a kill. It reads the `go test -json` files that the list `NEW_TESTS_RUNS` names (`gotestsum --jsonfile` writes them), and judges each file alone. A suite ran to its end when, in each listed file, each package that has test files has its final line: the output event that names no test and whose text is exactly `PASS` or `FAIL`. The `testing` package prints that line when the tests of the package end. A failing test does not stop it. A panic, `os.Exit`, a kill of the test binary, a test timeout and a kill of `go test` or `make` do not print it. A package that does not build has no such line. A package that has no test files is ignored. If the list is empty, a listed file does not exist, or a package has no final line, the suite did not run to its end. A crash in the last test counts as a crash. Each file is judged alone because `make test` runs one package in several shards, each with its own json file: one finished shard must not hide a crashed shard, and a shard that never wrote its file is a crash. For the base run the script gives the line `error` with the merge base, each bad file and why, and keeps nothing, so the next gate runs the base suite again. `scripts/json-complete.sh` applies the rule, and its text and the path of the list are part of the cache key. The revert run follows the same rule: a crash there gives the line `error` and the step exits 1, because the test that the crash cut off is not in the revert report and looks like a pass. A report that cannot be used (no file, no test case, a tab in a name) gives the line `error`, and nothing is kept. It writes each file under a temporary name and renames it, so no reader sees a partial file. It compares the head report with the base report per test, by `classname` and `name`. A subtest is its own test. The script prints:
+
+- `new <class> <name>` for each new test,
+- `failed <state> <class> <name>` for each new test that failed or was skipped on the head,
+- `base-pass <class> <name>` for each new test that passed or was skipped on the merge base,
+- the end line `end new=<n> failed=<n> base_pass=<n>`, or one line `error <reason>`, or the line `skip <reason>` when there is no base commit.
+
+Each kind of line stops at 50 lines. The end line carries the full counts. The step exits 0 only when the head has at least one new test, none failed on the head, and none passed on the merge base. With no base commit the step exits 0 and runs no suite. A failed step fails the gate.
+
+### A merge base older than the check
+
+The step runs the suite of the merge base with the command of the merge base. A merge base from before this check writes no list of its runs. The step then gives `error the suite of the merge base <sha> wrote no list of its runs in <NEW_TESTS_RUNS>. The merge base is older than the check. Rebase the branch onto <base commit>`, and keeps nothing. The step has no fallback. The exit code, the JUnit report and a glob of the json files each read a crashed run as finished, and a skipped check gives no sound. A branch rebases once after the check lands.
+
+### A limit of the check
+
+A `TestMain` that prints a line that is exactly `PASS` or `FAIL` itself, and then exits, is read as finished. Its line looks like the line of the `testing` package. A test pins this limit by name, so a later change is deliberate. For such a package the terminal event is `fail` while the line says `PASS`, so a comparison of the two would close the gap. It is not adopted, because a race detector exit (status 66 after a `PASS` line) and real suites are not measured.
 
 ### The revert run
 
-A new test must fail without the change. The revert run checks this on the host. It checks out the merge base in its own folder, copies onto it the test files that the head added or changed, and runs `test_command` there. The project key `test_paths` names the test files as globs (for a Go project, `["**/*_test.go", "**/testdata/**"]`). The run reads the reports of its own folder only, never the reports of the head. The job prints its lines after the new-tests lines:
-
-- one line `beehest-revert-passed <class> <name>` for each new test that passed or was skipped on the base code, at most 50 lines or 4096 bytes,
-- the end line `beehest-revert-end new=<n> passed=<n> cases=<n>`.
-
-A new test that the base report does not name failed: a package that does not build on the base gives a report with no new test name. The exit code of `revert-run` is recorded in `checks.revert_rc` and never decides a verdict. A head with no new test, or a project with no `test_command` or no `test_paths`, gets the line `beehest-revert-error <reason>` instead of a run. The engine reads the last of the end and error lines. It sets `revert` to `pass` when that line is the end line, `cases` is above 0 and `passed` is 0, and to `fail` otherwise. So an end line that a test prints in the gate output cannot pass a run that did not run. The result of `gate` and the step line show `revert`. The `before_review` function of `review_fix.star` (see `workflow-files.md`) refuses a head with new tests whose `revert` is `fail`, and names each test that passed on the base.
+A new test must fail without the change. The step checks this on the merge base: it checks the merge base out in its own folder, copies onto it the test files that the head added or changed (the globs of `NEW_TESTS_PATHS`, for a Go project `**/*_test.go **/testdata/**`), and runs `NEW_TESTS_COMMAND` there. It reads the reports of its own folder only, never the reports of the head. A new test that the base report does not name failed. The revert run must run to its end (see above); else the step gives `error`. The revert run runs again for each gate; only the base suite is cached. The `before_review` function of `review_fix.star` (see `workflow-files.md`) gives, for each step that did not pass, one finding with its name and exit code, and the lines of its output, such as each `base-pass` line.
 
 The secret scan needs gitleaks 8.30.1, which `make setup` and the CI `test` job install. A test with a planted key proves that the step fails. The test builds the key from parts at run time, and it fails when `CI` is set and gitleaks is missing.
 
 ### Non-zero exits and kills
 
-- A gate that exits non-zero fails, and the report is not read. The step `command` is `fail`, and every later step (`tests`) is `unknown`, in the step results and in the `steps=` field of `beehest status`.
+- A gate that exits non-zero fails, and the report is not read. The step is `fail` with its exit code, and its report is not read. The later steps still run.
 - A local gate that the gate time limit (one hour) kills, or that a signal kills, has no result. Every step is `unknown`, and the report says what killed the command. The review loop reads it as a void gate.
 - A gate command that exits 124 on its own is a failure.
 
@@ -223,15 +235,13 @@ The gate program is the set of repository paths that hold the program of the gat
 
 The config computes the list once, when it loads the project. When the owner key `gate_program` is not empty, the list is that key joined with a default list, sorted, with each name once. The owner list only adds. An empty or unset `gate_program` gives an empty list, and the gate runs as before.
 
-The default is the same for every gate. A non-empty `gate_program` gets all 18 names of the table, whatever `gate`, `gate_steps` and `test_command` say. The config does not read the commands, because a launcher that it does not know (`mise exec`, `nix develop -c`, `uv run`, `docker run`, a gate script that calls `make`) would hide a program from it. Each program reads these files at the root when no option names a file:
+The default is the same for every gate. A non-empty `gate_program` gets all 18 names of the table, whatever `gate` and `gate_steps` say. The config does not read the commands, because a launcher that it does not know (`mise exec`, `nix develop -c`, `uv run`, `docker run`, a gate script that calls `make`) would hide a program from it. Each program reads these files at the root when no option names a file:
 
 | Program | Files | Source |
 |---|---|---|
 | `make`, `gmake` | `GNUmakefile`, `makefile`, `Makefile` | the GNU make manual, "What Name to Give Your Makefile" |
 | `golangci-lint` | `.golangci.` with each of `json`, `toml`, `yaml`, `yml`, `properties`, `props`, `prop`, `hcl`, `tfvars`, `dotenv`, `env`, `ini` | golangci-lint v2.15.0 searches for the name `.golangci`, and viper v1.12.0 tries each extension of its supported list |
 | the secret scan of the engine | `.gitleaks.json`, `.gitleaks.toml`, `.gitleaksignore` | gitleaks 8.30.1 reads `.gitleaksignore` from the path that it scans. When `.gitleaks.toml` is there, gitleaks reads the first `.gitleaks.<ext>` in the extension order of viper v1.19.0, and `json` is the only extension before `toml` |
-
-The config refuses a name of the default that a `test_paths` glob matches, as it refuses an owner entry.
 
 The default lists a file even when the gate does not use its tool. A head that adds such a file for a tool that the gate does not run is refused too, and the owner lands it with `beehest gate --own-program`. The owner list only adds, so no entry removes a default name.
 

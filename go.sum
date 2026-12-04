@@ -80,8 +80,12 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261128213601-c182ba275ae4 h1:HRMn7WTUZtM/rEHOTb1QCrVgrD9Ad+ctIs4aAbP3oN4=
-github.com/tobocop2/dbos-transact-golang v1.7.1-0.20261128213601-c182ba275ae4/go.mod h1:Khazi13ysVF4Y7zfsERKk1u99Pu0RIawAoRC5OusAP8=
+github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833 h1:m7a30wJ45djC/ls5amVj1TymLhb/pO+n3fG+Cjm05nY=
+github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833/go.mod h1:8/zr1Tv0+cKpVtGCEB/7YfRXr2TszsMxMXLaT8YuBgU=
+github.com/tobocop2/dbos-transact-golang v1.10.1-0.20261204033334-25c084011fb9 h1:4d550h3YkuBjo2rfzYpguKBxMsvLVWHemiARm5e02Lo=
+github.com/tobocop2/dbos-transact-golang v1.10.1-0.20261204033334-25c084011fb9/go.mod h1:Khazi13ysVF4Y7zfsERKk1u99Pu0RIawAoRC5OusAP8=
+github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1 h1:Iuzif2iSZUa4f/KMbt5WBERxNjlsDclVqX0qEBZMsPU=
+github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1/go.mod h1:BgNtxilxCkgbMoX0HvBqsYKbtf3Uc2oSxWeDU2ofYaQ=
 go.starlark.net v0.0.0-20261021141710-4f4267fb140d h1:wmJ4xTYwnBup3nwA+3OtmpaCwd90YXVyyCHZQoiD0+0=
 go.starlark.net v0.0.0-20261021141710-4f4267fb140d/go.mod h1:Iue6g6iirlfLoVi/DYCi5/x0h/bAOuWF3dULTKpt2Vo=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=

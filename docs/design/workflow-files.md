@@ -130,7 +130,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read
 | --- | --- |
 | `repo`, `source`, `forge`, `tracker`, `base_branch`, `gate`, `gate_steps`, `build_host` | The project value of that name. |
 | `vars` | Dict. The `vars` of the project file, as written, and frozen. Every setting of a workflow is a key of it. |
-| `runners` | Dict. One entry for each runner of the config, by its name, with the field `loads_skills`: true when the agent CLI has a line that loads a skill before the first turn, false for OpenCode. The project file does not set it. A workflow reads it to refuse a step before any agent starts, for example a step with the `skill` keyword. |
+| `runners` | Dict. One entry for each runner of the config, by its name, with the field `loads_skills`: true when the agent CLI has a line that loads a skill before the first turn, false for Codex, Gemini and OpenCode. The project file does not set it. A workflow reads it to refuse a step before any agent starts, for example a step with the `skill` keyword. |
 
 - A fact that the project file leaves out is empty text, an empty list or an empty dict, never a missing field. A key that `vars` leaves out is missing: read it with `facts().vars.get("key", default)`.
 - The call is a recorded step named `facts#<n>`, so a replay returns the facts the run started with and never reads the config again.
@@ -450,6 +450,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 - A gate, its key and a `command` call with a `host` run on that recorded cluster. A run that did not call `host_up` uses the first declared host.
 - A project with no host, and a build with no host keeper, start nothing and give `started` false.
 - The start is a recorded step, so a replay of a recorded start does not launch again. A crash after the launch and before the record is not covered today: the repeat finds the host up and gives `started` false, so `host_teardown` does not stop it. A crash during the launch fails the repeat, because the host is in a launching state. A later change fixes both cases.
+- A pass of a round that asks `host_up` after an earlier pass of the same chain asked it gets the answer of the engine, with `started` false, and the call starts nothing. The row of the pass holds that answer, and the engine writes it when a pass asks for the next pass. A call that names another cluster than the row starts that cluster.
 - The example calls `host_up` first in the round, with the `build_host` of the project file.
 
 `host_up` reads the host first:
@@ -465,7 +466,9 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 `host_teardown(name)` stops the build host of the project after it banks the work on it, and returns `down` and `reason`.
 
 - The call stops the cluster that `host_up` recorded, unless its own optional `host` names another.
-- It stops only a host that a `host_up` of the same run launched. Otherwise it gives `down` false and a reason, and stops nothing.
+- It stops only a host that the chain launched: a `host_up` or a gate of the same run, or of an earlier pass of the same chain of passes. Otherwise it gives `down` false and a reason, and stops nothing. A host that another run launched is never stopped.
+- A run that asked for a next pass and ended with no error stops nothing: `down` is false, and the reason says that the round goes on. The pass that ends the chain stops the host. The chain ends with the last pass, a wait, the pass bound, a stop on a code, or an error.
+- A canceled pass runs no `finish`, so it leaves the host to the idle watchdog.
 - A host that cannot bank its work stays up: `down` is false and `reason` says why, so the workflow can report it.
 - A project with no host block, or a provider with no teardown, also gives `down` false with the reason.
 - A build with no host stopper fails the call.
@@ -493,6 +496,8 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - A read that fails ends the step with an error. A build with no preflight reader fails the call.
 - The verdict is a recorded step, so a resumed run replays the first verdict and does not read the forge again.
 - When a branch has many closed pull requests, the call reads the newest one.
+- When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
+- The lookup of an open or closed pull request has no base filter.
 
 #### Mentions in other pull requests
 
@@ -539,7 +544,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 `before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
-`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.new_tests`, `check.checks` (the new tests and the secret scan) and `check.revert` from it. A gate without `base` holds no checks, so the function refuses it as a cut log. `base` is a git ref.
+`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) and `check.checks` (the secret scan) from it. A step that did not pass is a finding, with the lines of its output. A gate without `base` holds no exit code of the secret scan, so the function refuses it. `base` is a git ref.
 
 The function reads `facts()` first. If the project has no repository (no `source` and no `forge` in the project file), it stops the item before any step, with a message that names the keys to set. It is a refusal of the call, not a finding.
 
@@ -549,10 +554,7 @@ The function runs git in the item folder with three `command` steps: `<name>-anc
 
 A finding is a result, not an error. `ok` is true when `findings` is empty. The function gives a finding when:
 
-- the log of the gate job has no end line (a cut log),
-- the head adds no new test,
-- a new test failed or was skipped on the head,
-- a new test passed or was skipped on the base code, or the revert run proves nothing (see the revert run in `gate.md`),
+- a step of the gate did not pass: the finding names the step and its exit code, and the lines of its output follow (the step of the new-tests check gives the lines `failed` and `base-pass`, or says that the head adds no new test; see the new-tests check in `gate.md`),
 - the secret scan did not exit with 0, or left no single exit code,
 - the head is not a descendant of `base`, by `git merge-base --is-ancestor`,
 - the head changed a path that `allow` does not allow,
@@ -1071,7 +1073,7 @@ No undo runs:
 
 - An `agent` call must name a `model`. A call without it fails at its line.
 - `resume` of an `agent` call is the session of an earlier agent, such as `impl.session`.
-- `skill` of an `agent` call is the name of a skill folder, such as `"lint-pass"`. The agent CLI loads the skill before the first turn of the model, so the step does not rest on a choice of the model. The adapter puts its own skill-load line first in the prompt: for Claude Code the line is `/beehest-skills:<name>`. The step gets the skill like a skill that its prompt declares. An empty text is no skill. `beehest check workflow` refuses a name that is no folder name. A step with `skill` on a runner whose agent has no skill-load line (OpenCode) does not start: the message names the runner. The dry run gives every runner a line.
+- `skill` of an `agent` call is the name of a skill folder, such as `"lint-pass"`. The agent CLI loads the skill before the first turn of the model, so the step does not rest on a choice of the model. The adapter puts its own skill-load line first in the prompt: for Claude Code the line is `/beehest-skills:<name>`. The step gets the skill like a skill that its prompt declares. An empty text is no skill. `beehest check workflow` refuses a name that is no folder name. A step with `skill` on a runner whose agent has no skill-load line (Codex and OpenCode) does not start: the message names the runner. The dry run gives every runner a line.
 - The call takes a `pin`, a commit id such as `check.head`, and starts only when the head of the worktree equals it.
 - The call takes one free `label`, a text that shows in `beehest status`. A label never changes what the step does. `edits = False` makes the step read-only and puts it on the review queue.
 - A step with `edits = True` in a project with a repository may write `commit_subject` and `commit_body` in its output file. After the read step, the engine commits in the step `<name>/commit`: it stages by name each path that the step changed and commits as `beehest <beehest@localhost>`, the identity of the engine, never the `user.name` and `user.email` of the clone. The step makes no commit when it wrote no subject or changed no path. `commit_subject` is one line of text that is not empty. The engine refuses a message from which `git interpret-trailers --parse` reads a trailer, such as `Co-Authored-By`, as a bad output file, so `output_tries` runs the step again. Git reads no trailer in a last paragraph that mixes a trailer with prose. The engine takes the start mark for each such step, so an untracked file that was there at the start is not staged, and a tracked file that was already changed at the start is staged only when the step changed it further (its content, its executable bit or its link target). If the step crashed after the commit and before its record, the replay finds the commit by its parent, the head that the agent left, and returns that commit as `head_sha` with `committed` true. A commit that the agent makes itself stays in the history.
@@ -1118,6 +1120,8 @@ It checks that:
 #### The dry run and the fixture
 
 `beehest check workflow --dry-run` runs the file for one item over fakes. Every agent call ends as done, every review approves, and every gate passes.
+
+A dry run walks one run. For a round item (`--item round/<base>`) it walks pass 0, which ends at `next_pass` and starts no pass after it. `--dry-run-pass <n>` walks pass `n` of a new round instead, over a pass row that carries no state. It needs `--dry-run`, and the item must be a round item for `n` above 0. A negative `n`, an `n` above 0 for an item that is no round item, and the flag without `--dry-run` each exit 2 with a message that names the fix.
 
 A dry run takes no real time at a `sleep`, a `wait` or a `recv`. A call with no entry in the fixture times out at once, with `timed_out` true. A `wait` with no `timeout` and no entry hangs for ever in a real run, so a dry run refuses it and says that it has no deadline.
 

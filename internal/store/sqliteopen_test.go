@@ -23,7 +23,7 @@ import (
 const testFile = "test.db"
 
 func testSpec() store.SQLiteFile {
-	return store.SQLiteFile{Name: testFile, Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER); PRAGMA user_version = 1;`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
+	return store.SQLiteFile{Name: testFile, Store: "test", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER);`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
 }
 
 func openTest(t *testing.T, dir string) *sql.DB {
@@ -168,22 +168,39 @@ func TestOpenSQLite_RefusesASymbolicLinkAtTheWalPath(t *testing.T) {
 	require.ErrorContains(t, err, testFile+"-wal is a symbolic link")
 }
 
-func TestOpenSQLite_RefusesAFileOfAnotherSchemaVersionAndNamesTheFix(t *testing.T) {
+func TestOpenSQLite_RefusesAFileOfAnOlderSchemaVersionAndNamesTheFix(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	rawExec(t, filepath.Join(dir, testFile), `PRAGMA user_version = 99`)
+	rawExec(t, filepath.Join(dir, testFile), `PRAGMA user_version = 1`)
 
-	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
-	require.ErrorContains(t, err, "schema version 99, and this build knows version 1")
-	require.ErrorContains(t, err, "move test.db away")
+	spec := testSpec()
+	spec.Version = 3
+
+	_, err := store.OpenSQLite(t.Context(), dir, spec)
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move test.db away")
+}
+
+func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 1`)
+
+	upgraded, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.NoError(t, err)
+	require.NoError(t, upgraded.Close())
+
+	_, err = store.OpenSQLite(t.Context(), dir, testSpec())
+	require.EqualError(t, err, "cannot open test.db: the file has schema version 2, and this build knows version 1. Use a build that knows version 2, or move test.db away")
 }
 
 func TestOpenSQLite_RefusesAFileOfANewerVersionThatHoldsEveryOwnedTable(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 99`)
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); CREATE TABLE beehest_schema (store TEXT NOT NULL PRIMARY KEY, version BIGINT NOT NULL);
+		INSERT INTO beehest_schema (store, version) VALUES ('test', 99)`)
 
 	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
 	require.ErrorContains(t, err, "schema version 99, and this build knows version 1")
@@ -208,10 +225,132 @@ func TestOpenSQLite_TakesAFileOfVersionZeroThatHoldsOnlyItsOwnTables(t *testing.
 
 	db := openTest(t, dir)
 
-	var version int
+	assert.Equal(t, "1 1", versionsOf(t, db), "the version row of the store, and the same version in the SQLite header for an older build")
+}
 
-	require.NoError(t, db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
-	assert.Equal(t, 1, version)
+// versionsOf returns the version row of the test store and the version in the SQLite header, as one text.
+func versionsOf(t *testing.T, db *sql.DB) string {
+	t.Helper()
+
+	var read string
+
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT (SELECT version FROM beehest_schema WHERE store = 'test') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&read))
+
+	return read
+}
+
+// upgradeSpec is testSpec at version 2, whose upgrade adds the column y to t.
+func upgradeSpec() store.SQLiteFile {
+	spec := testSpec()
+	spec.Version = 2
+	spec.Upgrade = `ALTER TABLE t ADD COLUMN y INTEGER NOT NULL DEFAULT 7;`
+
+	return spec
+}
+
+func TestOpenSQLite_UpgradesAFileWhoseHeaderHoldsThePreviousVersionAndKeepsItsRows(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); INSERT INTO t (x) VALUES (5); PRAGMA user_version = 1`)
+
+	db, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	var x, y int
+
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT x, y FROM t`).Scan(&x, &y))
+	assert.Equal(t, [2]int{5, 7}, [2]int{x, y}, "the row of the old file, with the column of the upgrade")
+	assert.Equal(t, "2 2", versionsOf(t, db), "the version row of record, and the header for an older build, which reads only the header")
+}
+
+func TestOpenSQLite_RefusesAnUpgradeThatLeavesATableOfAnotherOwnerAndKeepsTheFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); CREATE TABLE other (x INTEGER); CREATE INDEX t_x ON t (x); PRAGMA user_version = 1`)
+
+	_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.EqualError(t, err, `cannot open test.db: the file holds "other", which beehest does not own. Move test.db away, and beehest makes a new file`,
+		"the index of the owned table t is not foreign, and the table other is")
+
+	db, err := sql.Open("sqlite", filepath.Join(dir, testFile))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	var read string
+
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT (SELECT count(*) FROM pragma_table_info('t')) || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&read))
+	assert.Equal(t, "1 1", read, "the upgrade is rolled back: t has no new column, and the header keeps version 1")
+}
+
+func TestOpenSQLite_RefusesAFileWithNoVersionRowWhoseHeaderHoldsTheVersionOfTheBuildOrAHigherOne(t *testing.T) {
+	t.Parallel()
+
+	for _, header := range []string{"2", "99"} {
+		dir := t.TempDir()
+		rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = `+header)
+
+		_, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+		require.EqualError(t, err, "cannot open test.db: the file has no schema version for the store test, and its SQLite header holds version "+header+
+			". It is a file of another store, or a damaged file. Move test.db away, and beehest makes a new file")
+	}
+}
+
+func TestOpenSQLite_RefusesAFileWhoseVersionRowIsNotANumber(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE beehest_schema (store TEXT NOT NULL PRIMARY KEY, version BIGINT NOT NULL);
+		INSERT INTO beehest_schema (store, version) VALUES ('test', 'two')`)
+
+	_, err := store.OpenSQLite(t.Context(), dir, testSpec())
+	require.ErrorContains(t, err, "cannot open test.db")
+	require.ErrorContains(t, err, "two")
+}
+
+func TestOpenSQLite_AnUpgradedFileOpensAgainWithNoSecondUpgrade(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 1`)
+
+	first, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.NoError(t, err)
+	require.NoError(t, first.Close())
+
+	again, err := store.OpenSQLite(t.Context(), dir, upgradeSpec())
+	require.NoError(t, err, "the version row says 2, so the upgrade does not add the column twice")
+	require.NoError(t, again.Close())
+}
+
+func TestOpenSQLite_AFailedUpgradeLeavesTheFileAsItWas(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	rawExec(t, filepath.Join(dir, testFile), `CREATE TABLE t (x INTEGER); PRAGMA user_version = 1`)
+
+	spec := upgradeSpec()
+	spec.Upgrade = `ALTER TABLE missing ADD COLUMN y INTEGER;`
+
+	_, err := store.OpenSQLite(t.Context(), dir, spec)
+	require.ErrorContains(t, err, "no such table: missing")
+
+	db, err := sql.Open("sqlite", filepath.Join(dir, testFile))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	var read string
+
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT (SELECT count(*) FROM sqlite_master WHERE name = 'beehest_schema') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&read))
+	assert.Equal(t, "0 1", read, "no version table, and the header keeps version 1")
 }
 
 func TestOpenSQLite_RunsTheSchemaInOneTransactionSoAFailureLeavesNoTable(t *testing.T) {
@@ -219,7 +358,7 @@ func TestOpenSQLite_RunsTheSchemaInOneTransactionSoAFailureLeavesNoTable(t *test
 
 	dir := t.TempDir()
 	spec := testSpec()
-	spec.Schema = `CREATE TABLE t (x INTEGER); SELECT y FROM missing; PRAGMA user_version = 1;`
+	spec.Schema = `CREATE TABLE t (x INTEGER); SELECT y FROM missing;`
 
 	_, err := store.OpenSQLite(t.Context(), dir, spec)
 	require.ErrorContains(t, err, "no such table")
@@ -267,7 +406,7 @@ func TestOpenSQLite_AFolderThatCannotBeWrittenNamesItsOwnCauseAndNeverTellsTheOw
 // widerSpec is testSpec with a second table, as a later build that adds a table at the same version.
 func widerSpec() store.SQLiteFile {
 	spec := testSpec()
-	spec.Schema = `CREATE TABLE IF NOT EXISTS t (x INTEGER); CREATE TABLE IF NOT EXISTS u (y INTEGER); PRAGMA user_version = 1;`
+	spec.Schema = `CREATE TABLE IF NOT EXISTS t (x INTEGER); CREATE TABLE IF NOT EXISTS u (y INTEGER);`
 	spec.Owned = []string{"t", "u"}
 
 	return spec
@@ -379,7 +518,7 @@ func TestOpenSQLite_ANewFileIsUpToDateWhenItAppears(t *testing.T) {
 
 	const (
 		files = 20
-		query = `SELECT (SELECT user_version FROM pragma_user_version) || ' ' || (SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 't')`
+		query = `SELECT (SELECT version FROM beehest_schema WHERE store = 'test') || ' ' || (SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 't')`
 	)
 
 	for range files {
@@ -503,7 +642,7 @@ func TestOpenSQLite_ASchemaThatFailsOnANewFileLeavesNoFileAndNamesTheCause(t *te
 
 	dir := t.TempDir()
 	spec := testSpec()
-	spec.Schema = `CREATE TABLE t (x INTEGER); SELECT y FROM missing; PRAGMA user_version = 1;`
+	spec.Schema = `CREATE TABLE t (x INTEGER); SELECT y FROM missing;`
 
 	_, err := store.OpenSQLite(t.Context(), dir, spec)
 	require.ErrorContains(t, err, "cannot create test.db")
@@ -524,4 +663,14 @@ func namesIn(t *testing.T, dir string) []string {
 	}
 
 	return names
+}
+
+func TestOpenSQLite_OpensAFileInARelativeFolderFromTheCurrentDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "state"), 0o700))
+	t.Chdir(root)
+
+	openTest(t, "state")
+
+	assert.FileExists(t, filepath.Join(root, "state", testFile))
 }

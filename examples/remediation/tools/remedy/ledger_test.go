@@ -296,3 +296,20 @@ func TestLedger_HelpListsTheLedgerCommand(t *testing.T) {
 	assert.Contains(t, out, "ledger add <key> <lane> <kind>")
 	assert.NotContains(t, out, "scope <pr>")
 }
+
+func TestLedger_ARelativeStateFolderIsTakenFromTheCurrentDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "state"), 0o700))
+	t.Chdir(root)
+
+	deps := ledgerDeps(&bodyWorld{})
+
+	code, _, errOut := run(t, deps, "ledger", "add", "8", "design", "design", "--state", "state")
+
+	assert.Equal(t, remedy.ExitPass, code, errOut)
+
+	_, out, _ := run(t, deps, "ledger", "count", "8", "design", "--state", "state")
+
+	assert.Equal(t, "1\n", out)
+	assert.FileExists(t, filepath.Join(root, "state", ledger.FileName))
+}

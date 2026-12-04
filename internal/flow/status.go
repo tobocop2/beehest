@@ -104,6 +104,8 @@ type Client struct {
 	perLogin      int
 	maxConcurrent int
 	dir           string
+	database      config.Database
+	configDigest  string
 	give          ReleaseDeps
 	logger        *slog.Logger
 	log           io.Closer
@@ -126,7 +128,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 		return nil, err
 	}
 
-	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %w", err), state.log.Close())
 	}
@@ -854,8 +856,12 @@ func (c *Client) latest(item string) (run, error) {
 	return latestOf(c.store(), c.version, item)
 }
 
-// newest returns the newest run of an item, whatever build started it.
+// newest returns the newest run of an item, whatever build started it. For a round item it is the newest of the run of the round and its passes, so a move or a join reaches the open pass.
 func (c *Client) newest(item string) (run, error) {
+	if base, isRound := model.RoundBase(item); isRound {
+		return roundRunOf(c.store(), base)
+	}
+
 	return newestOf(c.store(), item)
 }
 

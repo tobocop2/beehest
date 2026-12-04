@@ -1,0 +1,66 @@
+# The admission check and the design row of the example run the built remedy tool over a ledger folder that outlives each run.
+# The implementer leaves no forbidden command (no-hit), so a run has no forced fix and each review reads its own line of verdicts.
+# The round sets ledger_dir, so the plan writes new_behavior and the command step admit-implement runs remedy before the implement agent.
+replace config/projects/shop.star '"label": "round"' '"label": "round", "ledger_dir": "@WORK@/ledger", "acceptance": "accept.sh", "base_result": "base.out"'
+subst config/projects/shop.star
+mkdir ledger
+
+# The plan says the item adds new behavior and the ledger holds no design row for it: the tool holds the lane back with exit code 1.
+# The item stops at the step before any implement agent starts, and the folder holds no design row for it.
+cp yes new-behavior
+exitcode 1 beehest run 7 --workflow flow/workflow.star
+stdout 'item 7 stopped at step command:admit-implement#1 with exit code 1'
+grep -count=1 '^plan ' calls.log
+! grep '^implement ' calls.log
+exec remedy ledger count 7 design --state $WORK/ledger
+stdout '^0$'
+
+# A design row that the tool wrote to the folder for item 8 admits item 8 in a later process, and item 7 is still held back by its own key.
+exec remedy ledger add 8 design design --state $WORK/ledger
+exec remedy ledger count 8 design --state $WORK/ledger
+stdout '^1$'
+exec beehest run 8 --workflow flow/workflow.star
+stdout 'item 8 finished'
+grep -count=1 '^implement ' calls.log
+exec remedy ledger count 7 design --state $WORK/ledger
+stdout '^0$'
+
+# A replace decision of the design step ends the loop and the step ledger-design writes the design row of item 9 into the folder.
+# The plan says item 9 adds no new behavior, so the check admits it with an empty ledger.
+cp no new-behavior
+exec remedy ledger count 9 design --state $WORK/ledger
+stdout '^0$'
+exec beehest run 9 --workflow flow/workflow.star
+stdout 'item 9 finished'
+grep -count=1 '^design ' calls.log
+exec remedy ledger count 9 design --state $WORK/ledger
+stdout '^1$'
+grep '^status-hold 9$' events.log
+
+# A round with no acceptance script: the tool refuses the lane with exit code 2 and no implement agent of item 10 starts.
+replace config/projects/shop.star '"acceptance": "accept.sh"' '"acceptance": ""'
+exitcode 1 beehest run 10 --workflow flow/workflow.star
+stdout 'item 10 stopped at step command:admit-implement#1 with exit code 2'
+grep -count=2 '^implement ' calls.log
+
+-- no-hit --
+-- yes --
+yes
+-- no --
+no
+-- decision --
+replace
+-- verdicts --
+approve
+approve
+changes
+changes
+changes
+changes
+-- mechanisms --
+
+
+internal/x/loop.go:retry
+internal/x/loop.go:retry
+internal/x/loop.go:retry
+internal/x/loop.go:retry

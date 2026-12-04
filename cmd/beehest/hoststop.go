@@ -10,8 +10,6 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-var errHostState = errors.New("the host is not absent or up")
-
 var errNoTeardown = errors.New("the host of the project cannot bank its work and stop. Use a host provider that has a teardown")
 
 // bankingHost is a host that banks its work and then stops. A provider that has no way to run git and find on its machine does not have it.
@@ -56,6 +54,46 @@ func (s hostStop) Up(ctx context.Context, project, cluster string, waiting func(
 	started, err = launchWhenAbsent(ctx, h, project, func() (int, error) { return waiting(chosen) })
 
 	return started, chosen, err
+}
+
+// givenMachine is a host whose machine the owner provides, so beehest cannot start it. Such a host that does not answer is unreachable, not absent.
+type givenMachine interface {
+	MachineGiven() bool
+}
+
+// Absent says whether the host of the cluster is absent. It reads the state and starts nothing. A project with no host block, and a host in any other state, give false.
+// A read that fails, and a read of a host with a given machine that does not answer, end in host.ErrDiskRead, the known error that the refusal of a job at its submit gives.
+func (s hostStop) Absent(ctx context.Context, project, cluster string) (bool, error) {
+	chosen, err := s.programs.Resolve(project, cluster)
+	if err != nil {
+		return false, err
+	}
+
+	h, err := s.programs.Hosts(project, chosen)
+	if errors.Is(err, errNoHost) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	return readAbsent(ctx, h, project)
+}
+
+// readAbsent reads the state of the host and says whether it is absent. A host with a given machine that reads absent does not answer, so the read fails.
+func readAbsent(ctx context.Context, h host.Host, project string) (bool, error) {
+	status, err := h.Status(ctx)
+	if err != nil {
+		return false, fmt.Errorf("project %s: read the host before the start: %w: %w", project, err, host.ErrDiskRead)
+	}
+
+	// Only a provider that gives its machine has the method, so the assertion tells the two kinds of host apart.
+	if given, ok := h.(givenMachine); ok && given.MachineGiven() && status.State == model.HostAbsent {
+		return false, fmt.Errorf("project %s: read the host before the start: the machine does not answer: %w", project, host.ErrDiskRead)
+	}
+
+	return status.State == model.HostAbsent, nil
 }
 
 // Sized says whether the project gives the cluster a size table (`instance_sizes`). It builds the host and calls nothing on it. A project with no host block gives false.
@@ -154,7 +192,7 @@ func launchIfAbsent(ctx context.Context, h host.Host, project string, state mode
 	case state == model.HostUp:
 		return false, nil
 	case state != model.HostAbsent:
-		return false, fmt.Errorf("project %s: %w: the host is %q. Stop it or wait until it is up, then run again", project, errHostState, string(state))
+		return false, fmt.Errorf("project %s: %w: the host is %q. Stop it or wait until it is up, then run again", project, model.ErrHostState, string(state))
 	}
 
 	if err := start(ctx, h, waiting); err != nil {

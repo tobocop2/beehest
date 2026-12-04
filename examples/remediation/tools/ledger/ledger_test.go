@@ -725,3 +725,18 @@ func TestAdd_ARequestWithNoTimeIsRefused(t *testing.T) {
 	assert.Contains(t, err.Error(), "name the time of the lane")
 	assert.NoFileExists(t, h.file())
 }
+
+func TestAdd_ARelativeStateFolderIsTakenFromTheCurrentDirectory(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, "state"), 0o700))
+	t.Chdir(root)
+
+	l := ledger.Open("state")
+	_, err := l.Add(ledger.Request{Key: "8", Lane: "design", Kind: ledger.KindDesign, At: at})
+	require.NoError(t, err)
+
+	n, err := l.Count("8", "design")
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.FileExists(t, filepath.Join(root, "state", ledger.FileName))
+}

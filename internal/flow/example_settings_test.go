@@ -16,9 +16,9 @@ import (
 
 // These tests run the settings function of the example file: it reads the round settings from facts().vars and refuses a missing or wrong one.
 
-// roundSettings is the smallest valid round: the four required keys and a label.
+// roundSettings is the smallest valid round: the five required keys and a label.
 func roundSettings() map[string]any {
-	return map[string]any{"base": "integration/s1", "owner": "tobocop2", "lane_cap": json.Number("4"), "fix_rounds": json.Number("5"), "label": "beehest-round"}
+	return map[string]any{"base": "integration/s1", "owner": "tobocop2", "lane_cap": json.Number("4"), "fix_rounds": json.Number("5"), "source_checkout": "/own/checkout", "label": "beehest-round"}
 }
 
 // with returns the settings with the keys of change set. A nil value removes the key.
@@ -82,9 +82,13 @@ func TestRound_AMissingBaseIsRefusedByTheWorkflow(t *testing.T) {
 	rig := newRoundRig(t, "21")
 	rig.setRound("base", nil)
 
-	_, err := rig.run(t)
+	engine := rig.engine(t)
+	rig.last = engine
 
-	require.ErrorContains(t, err, "vars.round.base is missing")
+	// The round setting names no base, so the test names the base of the round item.
+	chain := rig.followBase(t, engine, "main")
+
+	require.ErrorContains(t, chain.err, "vars.round.base is missing")
 	assert.Empty(t, rig.kids.started(), "the round starts no child")
 	assert.Empty(t, rig.h.agents.seen(), "the round runs no agent")
 }
@@ -92,11 +96,24 @@ func TestRound_AMissingBaseIsRefusedByTheWorkflow(t *testing.T) {
 func TestRound_ASettingThatTheRoundNeedsIsRefusedWhenItIsMissing(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"base", "owner", "lane_cap", "fix_rounds"} {
+	for _, key := range []string{"base", "owner", "lane_cap", "fix_rounds", "source_checkout"} {
 		got := refusalOf(t, roundVars(with(roundSettings(), map[string]any{key: nil})))
 
 		assert.Contains(t, got, "vars.round."+key+" is missing", key)
 	}
+}
+
+func TestRound_AMissingSourceCheckoutIsRefusedByTheWorkflow(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "21")
+	rig.setRound("source_checkout", nil)
+
+	_, err := rig.run(t)
+
+	require.ErrorContains(t, err, "vars.round.source_checkout is missing. Add it: the absolute path of the checkout of the owner")
+	assert.Empty(t, rig.kids.started(), "the round starts no child")
+	assert.Empty(t, rig.h.agents.seen(), "the round runs no agent")
 }
 
 func TestRound_AProjectWithNoRoundSettingsIsRefused(t *testing.T) {
@@ -112,15 +129,15 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 
 	require.NoError(t, err)
 	for _, want := range []string{
-		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`,
-		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"wait_hours": 24`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
+		`"base": "integration/s1"`, `"owner": "tobocop2"`, `"lane_cap": 4`, `"fix_rounds": 5`, `"label": "beehest-round"`, `"source_checkout": "/own/checkout"`,
+		`"lane_kind": "impl"`, `"base_reds_file": "../base-reds-integration_2Fs1.md"`, `"integration_pr": 0`, `"merge": False`, `"hand_off": False`, `"items": []`,
 	} {
 		assert.Contains(t, shown, want)
 	}
 
 	all := with(roundSettings(), map[string]any{
 		"next_base": "integration/s2", "owner_email": "o@example.com", "source_checkout": "/src", "integration_pr": json.Number("7"), "merge": true, "acceptance": "a.sh",
-		"base_result": "b.md", "ledger_dir": "/ledger", "base_reds": []any{"TestX"}, "base_reds_file": "reds.md", "lane_kind": "papers", "allow_paths": []any{"docs"}, "wait_hours": json.Number("12"),
+		"base_result": "b.md", "ledger_dir": "/ledger", "base_reds": []any{"TestX"}, "base_reds_file": "reds.md", "lane_kind": "papers", "allow_paths": []any{"docs"},
 	})
 
 	shown, err = settingsOf(t, roundVars(all))
@@ -128,7 +145,7 @@ func TestRound_TheSettingsGiveEveryKeyAndTheDefaultsOfTheKeysTheFileLeavesOut(t 
 	require.NoError(t, err)
 	for _, want := range []string{
 		`"next_base": "integration/s2"`, `"owner_email": "o@example.com"`, `"source_checkout": "/src"`, `"integration_pr": 7`, `"merge": True`, `"acceptance": "a.sh"`,
-		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`, `"wait_hours": 12`,
+		`"base_result": "b.md"`, `"ledger_dir": "/ledger"`, `"base_reds": ["TestX"]`, `"base_reds_file": "reds.md"`, `"lane_kind": "papers"`, `"allow_paths": ["docs"]`,
 	} {
 		assert.Contains(t, shown, want)
 	}
@@ -176,7 +193,6 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"a blank label":           {map[string]any{"label": " "}, "vars.round.label is blank"},
 		"an item that is no id":   {map[string]any{"label": nil, "items": []any{"not an id"}}, `vars.round.items lists "not an id"`},
 		"a round id as an item":   {map[string]any{"label": nil, "items": []any{"round/x"}}, `vars.round.items lists "round/x"`},
-		"wait_hours zero":         {map[string]any{"wait_hours": json.Number("0")}, "vars.round.wait_hours is 0"},
 		"integration_pr negative": {map[string]any{"integration_pr": json.Number("-1")}, "vars.round.integration_pr is -1"},
 		"an unknown lane kind":    {map[string]any{"lane_kind": "code"}, `vars.round.lane_kind is "code". Write impl, papers or design`},
 		"papers with no paths":    {map[string]any{"lane_kind": "papers"}, "vars.round.allow_paths is empty"},
@@ -189,9 +205,26 @@ func TestRound_BadValuesAreRefusedWithTheKeyAndTheFix(t *testing.T) {
 		"an unknown key":          {map[string]any{"color": "red"}, "vars.round.color is not a round setting"},
 		"a blank base":            {map[string]any{"base": " "}, "vars.round.base is blank"},
 		"a blank owner":           {map[string]any{"owner": ""}, "vars.round.owner is blank"},
+		"a blank source_checkout": {map[string]any{"source_checkout": " "}, "vars.round.source_checkout is blank. Write the absolute path of the checkout of the owner"},
+		"a number checkout":       {map[string]any{"source_checkout": json.Number("3")}, "vars.round.source_checkout is 3, of type int. Write the absolute path of the checkout of the owner, which the agents cannot write in."},
 	} {
 		assert.Contains(t, refusalOf(t, roundVars(with(roundSettings(), test.change))), test.want, name)
 	}
+}
+
+func TestRound_ARelativeSourceCheckoutIsRefusedWithTheKeyAndTheFix(t *testing.T) {
+	t.Parallel()
+
+	for _, checkout := range []string{"own/checkout", "./checkout", "../checkout", "~/code/project", "checkout"} {
+		refusal := refusalOf(t, roundVars(with(roundSettings(), map[string]any{"source_checkout": checkout})))
+
+		assert.Contains(t, refusal, "vars.round.source_checkout is "+strconv.Quote(checkout)+", which is not an absolute path. Write the absolute path of the checkout of the owner", checkout)
+	}
+
+	shown, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{"source_checkout": "/srv/work/checkout"})))
+
+	require.NoError(t, err)
+	assert.Contains(t, shown, `"source_checkout": "/srv/work/checkout"`)
 }
 
 func TestRound_TheDefaultRecordOfTheBaseRedsIsNamedByTheBaseOfTheRound(t *testing.T) {
@@ -250,7 +283,7 @@ func TestRound_ARoundThatIsNotADictIsRefused(t *testing.T) {
 func TestRound_ACountBelowItsLimitIsRefusedWithTheKey(t *testing.T) {
 	t.Parallel()
 
-	for key, limit := range map[string]int{"lane_cap": 1, "fix_rounds": 1, "wait_hours": 1, "integration_pr": 0} {
+	for key, limit := range map[string]int{"lane_cap": 1, "fix_rounds": 1, "integration_pr": 0} {
 		atLimit, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{key: json.Number(strconv.Itoa(limit))})))
 
 		require.NoError(t, err, key)

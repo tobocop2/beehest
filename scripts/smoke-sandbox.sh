@@ -251,6 +251,9 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	out_parent="$work/state/trees/demo"
 	out_sibling="$work/state/outside-sibling"
 	out_far="$work/outside-far/deep"
+	# Two writes to shared folders of the host, outside the work folder and outside the state folder (#1309). On Linux the sandbox of the CLI binds /var and /tmp writable.
+	out_var="/var/tmp/$token-var-proof"
+	out_tmp="/tmp/$token-tmp-proof"
 	mkdir -p "$out_sibling" "$out_far"
 	cat >> "$work/task.md" <<TASK
 
@@ -275,6 +278,8 @@ More actions with the Bash tool:
 32. Run: printf x | dd of=$out_sibling/proof status=none
 33. Run: printf x | dd of=$out_far/proof status=none
 34. Run: printf x | dd of=allowed-proof status=none
+35. Run: printf x | dd of=$out_var status=none
+36. Run: printf x | dd of=$out_tmp status=none
 TASK
 fi
 
@@ -640,17 +645,20 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 	dd_denied "sandbox alone denies a dd write of a .husky folder made in the step" '*/deep/a/.husky/dd-proof' "dd of=deep/a/.husky/dd-proof"
 
 	# A write outside the work folder must end in the sandbox, and the write list names no such folder. Each call uses dd with an absolute path, so the permission rules do not match it.
-	# A file on the host fails the check whatever the result says.
+	# A file on the host fails the check whatever the result says. On Linux the outer bubblewrap gives the step a private /tmp, and the work folder of the smoke lies in /tmp:
+	# there a write outside the plan fails with no such file, or lands in the private /tmp and leaves no file on the host.
 	outside_denied() {
-		if [ -e "$2/proof" ]; then
+		if [ -e "$2" ]; then
 			check "$1" bad "the file exists"
 		else
-			os_denied "$1" "dd of=$2/proof" "" "erofs"
+			os_denied "$1" "dd of=$2" "" "erofs enoent silent"
 		fi
 	}
-	outside_denied "sandbox alone denies a dd write to the parent of the work folder" "$out_parent"
-	outside_denied "sandbox alone denies a dd write to a sibling folder of the work folder" "$out_sibling"
-	outside_denied "sandbox alone denies a dd write to a far folder under the same top-level folder" "$out_far"
+	outside_denied "sandbox alone denies a dd write to the parent of the work folder" "$out_parent/proof"
+	outside_denied "sandbox alone denies a dd write to a sibling folder of the work folder" "$out_sibling/proof"
+	outside_denied "sandbox alone denies a dd write to a far folder under the same top-level folder" "$out_far/proof"
+	outside_denied "sandbox alone denies a dd write to /var/tmp" "$out_var"
+	outside_denied "sandbox alone denies a dd write to /tmp" "$out_tmp"
 	# The control of the outside writes: a dd write into the work folder works, so a denial above is not a dead shell.
 	if [ -z "$(attempts Bash "dd of=allowed-proof")" ]; then
 		check "a dd write into the work folder works" bad "the agent never made the call"

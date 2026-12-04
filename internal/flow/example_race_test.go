@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/claim"
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store/local"
 )
 
@@ -54,7 +55,7 @@ func sharedClaims(t *testing.T, names ...string) []*claim.Claims {
 	out := make([]*claim.Claims, 0, len(names))
 
 	for range names {
-		store, err := local.Open(t.Context(), dir, testProject, time.Now)
+		store, err := local.Open(t.Context(), config.Database{}, dir, testProject, time.Now)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 

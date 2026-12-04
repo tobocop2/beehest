@@ -28,7 +28,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 		err := rows.Scan(&text)
 
 		return model.ItemComment{Text: text, Association: model.AssociationOwner}, err
-	}, `SELECT text FROM comments WHERE project = ? AND item = ? ORDER BY rowid`, s.project, id)
+	}, `SELECT text FROM item_comments WHERE project = $1 AND item = $2 ORDER BY seq`, s.project, id)
 
 	return got, err
 }
@@ -38,7 +38,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 func (s *Store) Parent(ctx context.Context, id string) (string, error) {
 	var parent sql.NullString
 
-	err := s.db.QueryRowContext(ctx, `SELECT l.parent FROM items i LEFT JOIN item_links l ON l.project = i.project AND l.id = i.id WHERE i.project = ? AND i.id = ?`,
+	err := s.db.QueryRowContext(ctx, `SELECT l.parent FROM items i LEFT JOIN item_links l ON l.project = i.project AND l.id = i.id WHERE i.project = $1 AND i.id = $2`,
 		s.project, id).Scan(&parent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", missing(id, s.project)
@@ -60,7 +60,7 @@ func (*Store) Author(context.Context, string) (model.Association, error) {
 func (s *Store) exists(ctx context.Context, id string) error {
 	var one int
 
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM items WHERE project = ? AND id = ?`, s.project, id).Scan(&one)
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM items WHERE project = $1 AND id = $2`, s.project, id).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return missing(id, s.project)
 	}

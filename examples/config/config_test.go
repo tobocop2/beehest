@@ -90,7 +90,7 @@ func TestLoadFolder_TheLilbeeGateRunsEachMakeCheckStepAndOpensWhatTheSandboxNeed
 		{Name: "license-check", Command: "make license-check"},
 		{Name: "format-check", Command: "make format-check"},
 		{Name: "typecheck", Command: "make typecheck"},
-		{Name: "test", Command: "make test"},
+		{Name: "test", Command: "make test", Report: "reports/*.xml"},
 		{Name: "test-presets", Command: "make test-presets"},
 		{Name: "test-shell", Command: "make test-shell"},
 	}, lilbee.GateSteps)

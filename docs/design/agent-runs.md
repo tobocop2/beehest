@@ -10,7 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
-- `agent/claude` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
+- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project. Its guard is a plugin file that beehest writes into the run folder and that OpenCode loads. beehest runs no JavaScript.
 - `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
 
@@ -20,7 +20,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 
 - `timeout` limits the whole run. The Go module download before a sandboxed step does not count against it (see [sandbox.md](sandbox.md#the-go-module-cache)).
 - `idle_timeout` limits the time with no output. Each write of the CLI to its standard output or its standard error starts the time again.
-- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. OpenCode is the one exception: with no `timeout`, its total limit is one hour.
+- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. Codex and OpenCode are the exceptions: with no `timeout`, their total limit is one hour.
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
 
 ### The OpenCode adapter and its limits
@@ -35,7 +35,8 @@ A step author must know these limits:
 - **`forbid_commands` works on OpenCode 1.x and 2.x.** The two lines load a plugin through different functions and name the shell tool differently, so the guard plugin has one function for each line. A run of 2.2.5 refuses a forbidden command, and the call ends with the refusal text.
 - **No sandbox.** A step with a sandbox does not start. Set `sandbox = "off"` in the project to run it with no sandbox.
 - **No skill proof.** OpenCode reports no skill calls, so the result field `skills` of its steps is an empty list. The fact `runners.<name>.loads_skills` of `facts()` is false for such a runner, because OpenCode has no skill-load line. A step with the `skill` keyword does not start on it.
-- **A lost run starts again.** OpenCode keeps all sessions in one database and has no file for one session. The transcript path in the step output names a path that no file holds. The check before a resume finds no file, so a lost OpenCode step starts again from its note and never resumes.
+- **A confined step reads one config file of the runner.** The run copies `opencode/opencode.json` from the `config_dir` of the runner, when the file exists, into its own login folder, and OpenCode reads it as its global config. A provider block in it, such as a local model server, works inside the sandbox. The run reads no other file of `~/.config`, and the config of the project stays closed. `opencode/auth.json` is copied the same way, and a runner with no login (a local model) starts without it.
+- **A lost run resumes when OpenCode holds its session.** OpenCode keeps all sessions in one database and has no file for one session. The transcript path in the step output names a path that no file holds. Before a resume, the engine asks OpenCode with its export command (`opencode export <id>` before 2.0.0, `opencode session export <id> --standalone` from 2.0.0) in the `config_dir` of the runner and the work folder of the step. The question runs with the same environment as a run of the step, so it reads the store that the run wrote. Exit code 0 resumes the session. Any other answer, a missing store, a failed query or a call that takes longer than 10 seconds starts the step again from its note. OpenCode 2.x creates an empty session for an unknown id, so a lost run never resumes without this answer. The `resume` keyword of a step is not a lost run, and it passes `--session` as before. The question is two calls of OpenCode, the version and the export, and it costs about one second. A step with a sandbox keeps its store in the folder of the run, which the engine removes, so a lost sandboxed step starts again from its note.
 - **Subagent sessions are not counted.** The calls and the cost of a subagent session of OpenCode do not reach the output stream of the parent run, so the turn cap and the cost cap do not count them. This is from a read of the source of OpenCode 1.19.5.
 - **The turn cap is one call late.** OpenCode shows a tool call on its output when the call ends, so the runner counts a shell call after it ran.
 - **The cost cap is checked on finished steps.** A run can pass the cap by the cost of one step.
@@ -44,9 +45,48 @@ A step author must know these limits:
 - **The pool never picks OpenCode.** OpenCode has no usage report, so the pool reads an unknown usage for it and skips it, and the doctor makes no login check for it. A step runs on OpenCode only when it names the runner with `runner = "<name>"`.
 - **The record names the runner and the model.** The render record of an agent step holds `label` (the free label of the call, left out when empty), `login` (the named runner, or the login that the pool picked) and `model` (the model that the step sets). The engine writes it before the agent starts, so `beehest status <run id>` and `beehest status <run id> --json` show all three on the step line while the step runs and after it fails, and `beehest status --item <item>` lists a running or failed lane with them. The dry run prints them in the render record. The engine reads both fields for display only, so a record without them replays as before.
 
+### The Codex adapter and its limits
+
+The adapter starts `codex exec --json` and reads its event stream. The prompt goes on stdin. A resumed step runs `codex exec ... resume <id>`.
+
+A step author must know these limits:
+
+- **Supported versions.** The adapter supports Codex from 0.173.0 up to but not including 0.174.0. Version 0.173.0 is the first with `onFailure = "block"` for a hook. The runner reads `codex --version` before every run, and a version outside the range does not start.
+- **The native sandbox always applies.** A step that edits runs with `--sandbox workspace-write`, and a step with `edits = False` runs with `--sandbox read-only`. The sandbox plan of beehest has no form in the Codex sandbox, so a step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **The sandbox needs bubblewrap on Linux.** Codex needs an unprivileged user and network namespace. On a host with `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu 24.04 and later), every shell command of the step exits with code 1 and the message `bwrap: loopback: Failed RTM_NEWADDR`. Set that kernel setting to 0, or add an AppArmor profile for bubblewrap.
+- **`forbid_commands` uses one inline hook.** The launch adds a `PreToolUse` hook on the shell tool with `onFailure = "block"`, so a crash, a timeout or a bad answer of the guard blocks the call. The launch also sets `--dangerously-bypass-hook-trust`, `--ignore-user-config` and `--ignore-rules`. The hook runs for a shell call and creates a marker file before it runs the guard. A run that made a shell call and has no marker gets a violation line. A run with no shell call has nothing that the hook could check, so it gets none.
+- **A foreign hook refuses the step.** Codex reads `hooks.json` in its config folder whatever the launch sets, and the bypass flag trusts it. A step with `forbid_commands` does not start when that file holds any hook group, or cannot be read. A hook that an administrator sets in the managed requirements of the system is not read and runs with no trust.
+- **Two tools have no guard.** The hook does not see `apply_patch` and `write_stdin`. The native sandbox bounds their writes.
+- **A call that the hook or the sandbox denies has no record.** The output stream holds an item for a call only when the call starts. The turn cap counts started calls, and the field `refused` of the record stays empty. The model gets the reason of the refusal.
+- **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. A step that starts a new thread counts only that thread. A step that resumes a thread counts the tokens of that run only. When the run starts, beehest reads the last `token_count` total of the rollout file of the thread, and the run counts its total less that one. This holds for a step with the `resume` keyword and for a step that resumes after a lost run, also after an engine restart. A rollout file that is missing, or that holds no total, gives a start of 0, so the run counts what Codex reports. A provider limit never stops a Codex run, because the adapter reports none. A cost cap refuses the run.
+- **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Codex.
+- **A lost run resumes when the session file exists.** The transcript path of a session is its rollout file, which Codex writes in a folder by date under `sessions` in the login folder. Beehest finds the file by the session id. If no file has that id (a cleaned login folder, another login), the run starts again with the note. A step with the `resume` keyword still resumes the session that the keyword names.
+- **The pool never picks Codex.** The adapter reads no usage window. A step runs on Codex only when it names the runner with `runner =`. A run with no `timeout` ends after one hour.
+- **Not proven with a hosted model.** The recorded output comes from the real binary against a scripted endpoint. A run with a hosted model is owed until a login exists.
+
+### The Gemini adapter and its limits
+
+The adapter starts `gemini --output-format stream-json` and reads its event stream. The prompt goes on stdin. A resumed step runs `gemini --resume <id>`. The adapter supports the Gemini CLI from 0.72.0 up to but not including 0.73.0. The runner reads `gemini --version` before every run, and a version outside the range does not start.
+
+A step author must know these limits:
+
+- **The `config_dir` of a runner is the folder that holds `.gemini`.** beehest sets `GEMINI_CLI_HOME` to it. A runner with no `config_dir` uses the home folder, so the login is in `~/.gemini`. A runner with `config_dir = "~/gemini-work"` has its login in `~/gemini-work/.gemini`.
+- **No native sandbox.** A step that edits runs with `--approval-mode yolo`, and a step with `edits = False` runs with `--approval-mode plan`. The sandbox plan of beehest has no form in the Gemini sandbox, and the container sandbox of Gemini would drop the settings file of the guard. The launch sets `GEMINI_SANDBOX=false`, so a setting of the owner cannot turn the container sandbox on. A step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **`forbid_commands` uses a settings file and a wrapper.** The launch writes a settings file with one `BeforeTool` hook on `run_shell_command` into the run folder, and `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names it. The launch also sets `GEMINI_CLI_TRUST_WORKSPACE=true`, because Gemini loads no hook in a folder it does not trust, and `--extensions none`, which closes the hooks of extensions. The hook has a timeout of 300000 ms.
+- **The wrapper closes every failure of the guard.** Gemini lets a call run when a hook exits with a code other than 2, or exits with no text. The hook command runs the guard and exits 2 with a line that starts `beehest guard:` for each end of the guard other than exit 0 and exit 2 with a refusal. The text of a refusal goes to the model unchanged.
+- **The guard stays open when Gemini itself drops the hook.** If Gemini times out the hook, kills it, or fails inside its hook system, the call runs. No version of Gemini has a fail-closed option for a hook, and the wrapper cannot stop this. The timeout of 300000 ms keeps a slow machine from hitting it, because the guard ends in milliseconds. A run that made a shell call and has no marker file gets a violation line, so a hook that never loaded shows after the run.
+- **A foreign hook refuses the step.** Gemini runs the hooks of `~/.gemini/settings.json` (in the config folder of the runner) and of `<work folder>/.gemini/settings.json` next to the hook of the guard, and no flag turns that off. A hook of either file could change a command after the guard allowed it. A step with `forbid_commands` does not start when either file holds a hook or a list of disabled hooks, or cannot be read.
+- **A refused call is in the record.** The output stream shows the call and then a result with the error type `policy_violation`. The call counts as a shell call and is in the field `refused`.
+- **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
+- **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
+- **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
+- **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note. A step with the `resume` keyword still resumes the session that the keyword names.
+- **The pool never picks Gemini.** The adapter reads no usage window. A step runs on Gemini only when it names the runner with `runner =`.
+- **Not proven with a hosted model, and not recorded on a real install.** The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
+
 ### The process of the CLI
 
-The launch of an adapter says how the prompt reaches the CLI. The default is stdin, so the prompt never shows in a process list. Both adapters use it.
+The launch of an adapter says how the prompt reaches the CLI. The default is stdin, so the prompt never shows in a process list. Each adapter uses it.
 
 - `argument` puts the prompt in one argument, the last one, after every other argument. It shows in the process list of the machine. The argument limit of the operating system bounds it: a prompt over the limit fails to start, so use `file` for a long prompt. A flag that names the prompt goes last in the arguments of the launch.
 - `file` writes the prompt to `beehest-prompt.txt` in the run folder and puts the path in the last argument. The file has mode 0600, the folder has mode 0700, and the runner removes the folder when the run ends.
@@ -95,7 +135,7 @@ Not verified here: that a real Claude Code still runs the hook for a call that `
 
 ### How the adapter reads the calls
 
-The adapter reads the calls from the stream-json lines on stdout, which the runner already reads. It does not read the session file on disk. The session path stays in the result as a reference. The only check on the file is whether it exists, before a lost step resumes its session (see "The saved session" in durable-loop.md).
+The adapter reads the calls from the stream-json lines on stdout, which the runner already reads. It does not read the session file on disk. The session path stays in the result as a reference: for Codex it is the rollout file of the session, or a path that no file holds when the file does not exist. The only check on the file is whether it exists, before a lost step resumes its session (see "The saved session" in durable-loop.md).
 
 The tap gives each new session id to the request at the line that holds it, so the engine saves the id while the run goes on.
 
@@ -181,7 +221,7 @@ Setup rules:
 - `beehest check workflow` refuses the same two cases, and an empty path, when both settings are list literals of text literals. A setting that is not a literal is left to the run.
 - A relative path starts at the folder of the step.
 - The hook gets the directories as `--protect` (absolute, comma-separated or repeated). `--protect` is required when `--forbid` lists the kind. The default `--forbid` list leaves the kind out, as it leaves out `git-write`.
-- The hook gets the directory of the command from the event: the `cwd` of Claude Code, or the `directory` that the OpenCode plugin forwards.
+- The hook gets the directory of the command from the event: the `cwd` of Claude Code, the `cwd` of Codex and of Gemini, or the `directory` that the OpenCode plugin forwards.
 - The step passes `protect_paths` in its recorded phase only when the list is not empty, so a replay of a step without it reads the same record as before.
 
 Path compare:
@@ -229,7 +269,7 @@ The hook runs `beehest check command --agent <agent> --forbid <kinds>`. It reads
 
 An agent session that keeps running across an upgrade of beehest carries the old hook, which has no `--agent`. The command refuses every call of that session until the session restarts. Each new run builds the hook again, so only a session that started before the upgrade is affected.
 
-The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
+The shell rules are the same for each agent. Each adapter supplies only the reader of its hook format: `agent/claude` reads the `PreToolUse` event of Claude Code, `agent/codex` reads the `PreToolUse` event of Codex, `agent/gemini` reads the `BeforeTool` event of Gemini, and `agent/opencode` reads the call that its plugin forwards (`directory`, `tool` and `args`). A new agent CLI needs a reader and a name in the table of `--agent`, and no copy of the rules.
 
 The hook also sets `"onFailure": "block"`. With it, a hook that cannot start (for example, the program of beehest moved during the run), exits with another code or times out blocks the call too. Without the key, those failures let the call go ahead. The hooks page says of the key: "Requires Claude Code v2.1.295 or later." An older Claude Code ignores the key and fails open on those failures.
 
@@ -326,6 +366,8 @@ Not seen:
 - a write outside the repository, such as a sibling checkout; the sandbox is the layer for that (see the sandbox design);
 - an untracked file inside a submodule;
 - a write outside the tree through a symbolic link inside the globs; git cannot see that write.
+
+The scope check reads git listings, so it sees changes inside the repository only. The step sandbox blocks the writes outside the repository that it does not see. The sandbox is on by default: a sandboxed step writes only in its work folder, its own temporary folder and the shared git directory, so a write outside the repository fails with a permission error. With `sandbox = "off"`, no layer blocks such a write.
 
 ### The setting data
 
@@ -425,7 +467,7 @@ The author check compares the address of a commit with the address of the accoun
 
 The gate list is a Markdown file. Its `## Gate steps` section holds one row for each step.
 
-`beehest check gate-list [--steps <name>]... [--map <json>] <ci-file>...` derives the steps from the CI workflow files: one step for each run step of each job, named `<job>:<step name>`, in file order. The round runs it from the project var `gate_files` before its first pass, with each name of `gate_steps` as `--steps` and the project var `gate_map` as `--map`.
+`beehest check gate-list [--steps <name>]... [--map <json>] <ci-file>...` derives the steps from the CI workflow files: one step for each run step of each job, named `<job>:<step name>`, in file order. The round runs it from the project var `gate_files` before its first pass, with each name of `gate_steps` as `--steps` and the project var `gate_map` as `--map`. A `--steps` name of more than 64 characters is exit code 2, as the config refuses it in `gate_steps`.
 
 #### The guard is the gate, not the label
 

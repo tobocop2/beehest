@@ -15,7 +15,7 @@ func effectiveGateProgram(raw rawProject) []string {
 	return slices.Compact(names)
 }
 
-// defaultNamesAgainst refuses a name that the gate tools add when an owner entry names it as a folder or a test_paths glob can match it.
+// defaultNamesAgainst refuses a name that the gate tools add when an owner entry names it as a folder.
 func defaultNamesAgainst(raw rawProject, program []string) error {
 	for _, name := range program {
 		if slices.Contains(raw.GateProgram, name) {
@@ -30,17 +30,11 @@ func defaultNamesAgainst(raw rawProject, program []string) error {
 	return nil
 }
 
-// defaultNameAgainst refuses one added name that an owner entry repeats as a folder or that a test_paths glob matches.
+// defaultNameAgainst refuses one added name that an owner entry repeats as a folder.
 func defaultNameAgainst(raw rawProject, name string) error {
 	for _, entry := range raw.GateProgram {
 		if gateProgramPair(raw.At, entry, name) != nil {
 			return refuseAt(raw.At, "The gate tools read the file %q, so it joins `gate_program`, and `gate_program` entry %q names it as a directory or a path inside it. Remove the entry or fix its path.", name, entry)
-		}
-	}
-
-	for _, glob := range raw.TestPaths {
-		if gateProgramOverlaps(name, glob) {
-			return refuseAt(raw.At, "The gate tools read %q, so it joins `gate_program`, and `test_paths` entry %q matches it. A new test file would count as a change of the gate program. Narrow the glob.", name, glob)
 		}
 	}
 

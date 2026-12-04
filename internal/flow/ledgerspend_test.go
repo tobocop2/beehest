@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
@@ -109,7 +110,7 @@ func TestTreeCap_ACapCheckWhoseLedgerReadFailsReturnsTheErrorAndNoStop(t *testin
 	t.Parallel()
 
 	engine := newAgentRig(t).h.opened(t)
-	closed, err := ledger.Open(t.Context(), t.TempDir())
+	closed, err := ledger.Open(t.Context(), config.Database{}, t.TempDir())
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 
@@ -274,7 +275,7 @@ func TestStartSpend_ALedgerThatRefusesTheRowStopsThePhaseBeforeTheAgentStarts(t 
 	t.Parallel()
 
 	engine := newAgentRig(t).h.opened(t)
-	closed, err := ledger.Open(t.Context(), t.TempDir())
+	closed, err := ledger.Open(t.Context(), config.Database{}, t.TempDir())
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 

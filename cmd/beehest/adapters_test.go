@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,8 +18,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/host"
@@ -32,6 +36,7 @@ import (
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
 	"github.com/tobocop2/beehest/internal/store/jira"
 	"github.com/tobocop2/beehest/internal/store/local"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 	"github.com/tobocop2/beehest/internal/store/trello"
 )
 
@@ -60,8 +65,13 @@ func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *
 
 	assert.Equal(t, claude.New(nil), table.agent(claude.Name))
 	assert.Equal(t, opencode.New(), table.agent(opencode.Name))
+	assert.Equal(t, codex.New(), table.agent(codex.Name))
+	assert.Equal(t, gemini.New(), table.agent(gemini.Name))
+	assert.Equal(t, gemini.New(), table.agent(model.Agent("gemini")), "a step names the agent by the word gemini")
+	first, second := table.agent(gemini.Name), table.agent(gemini.Name)
+	assert.NotSame(t, first, second, "each call builds its own adapter, so one run owns its message text")
 	assert.Nil(t, table.agent(model.Agent("gpt")))
-	assert.Len(t, table.agents, 2)
+	assert.Len(t, table.agents, 4)
 }
 
 func TestAdapters_BuildTheAdapterTheProjectNames(t *testing.T) {
@@ -244,6 +254,63 @@ func TestAdapters_ItemOpenerOpensTheItemListOfALocalProjectAndReportsAStateFolde
 	opened, err = newAdapters(nil, func() (string, error) { return "", errFake }, nil).itemOpener()[local.Tracker](t.Context(), localProjectNamed("p"))
 	require.ErrorIs(t, err, errFake)
 	assert.Nil(t, opened)
+}
+
+func TestAdapters_ADatabaseAddressSendsTheLocalItemsAndClaimsToPostgresAndMakesNoLocalDb(t *testing.T) {
+	t.Parallel()
+
+	state := t.TempDir()
+	env := map[string]string{"BEEHEST_DATABASE_URL": storetest.NewPostgres(t).URL()}
+
+	opened, err := newAdapters(nil, stateAt(state), env).itemOpener()[local.Tracker](t.Context(), localProjectNamed("p"))
+	require.NoError(t, err)
+	require.NoError(t, opened.Add(t.Context(), "fix-login", "Fix login", "body"))
+	require.NoError(t, opened.Close())
+
+	// A second table over the same address reads the item that the first one filed.
+	table := newAdapters(nil, stateAt(state), env)
+
+	tracker, err := table.tracker(t.Context(), localProjectNamed("p"))
+	require.NoError(t, err)
+
+	fields, err := tracker.Item(t.Context(), "fix-login")
+	require.NoError(t, err)
+	assert.Equal(t, "Fix login", fields["title"])
+
+	closer, ok := tracker.(io.Closer)
+	require.True(t, ok)
+	require.NoError(t, closer.Close())
+
+	rows, err := table.leases(t.Context(), localProjectNamed("p"))
+	require.NoError(t, err)
+	require.NoError(t, rows.TryHold(t.Context(), model.ClaimRow{Item: "fix-login", Holder: "ownerone"}))
+	require.NoError(t, rows.Close())
+
+	entries, err := os.ReadDir(state)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "Postgres makes no local.db")
+}
+
+func TestAdapters_ADatabaseAddressOfAnotherSchemeIsRefusedAndMakesNoLocalDb(t *testing.T) {
+	t.Parallel()
+
+	state := t.TempDir()
+	address := url.URL{Scheme: "mysql", User: url.UserPassword("user", "secret"), Host: "db.example", Path: "/beehest"}
+	table := newAdapters(nil, stateAt(state), map[string]string{"BEEHEST_DATABASE_URL": address.String()})
+
+	_, err := table.tracker(t.Context(), localProjectNamed("p"))
+	require.ErrorContains(t, err, "BEEHEST_DATABASE_URL")
+	assert.NotContains(t, err.Error(), "secret")
+
+	_, err = table.leases(t.Context(), localProjectNamed("p"))
+	require.ErrorContains(t, err, "BEEHEST_DATABASE_URL")
+
+	_, err = table.itemOpener()[local.Tracker](t.Context(), localProjectNamed("p"))
+	require.ErrorContains(t, err, "BEEHEST_DATABASE_URL")
+
+	entries, readErr := os.ReadDir(state)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries, "a refused address makes no file")
 }
 
 func TestAdapters_ALocalStoreThatCannotOpenIsAnError(t *testing.T) {
@@ -735,5 +802,76 @@ func TestAdapters_EveryNameKeepsTheValueThatTheConfigWrites(t *testing.T) {
 
 			assert.Equal(t, tc.want, tc.got)
 		})
+	}
+}
+
+func TestOpenClient_AFreedClaimOnAPostgresAddressIsFreedInPostgres(t *testing.T) {
+	t.Parallel()
+
+	state := t.TempDir()
+	database := storetest.NewPostgres(t)
+	env := map[string]string{"BEEHEST_DATABASE_URL": database.URL()}
+	project := localProjectNamed("p")
+
+	// The engine side files the item and holds its claim in Postgres.
+	engine := newAdapters(nil, stateAt(state), env)
+	opened, err := engine.itemOpener()[local.Tracker](t.Context(), project)
+	require.NoError(t, err)
+	require.NoError(t, opened.Add(t.Context(), "fix-login", "Fix login", "body"))
+	require.NoError(t, opened.Close())
+
+	rows, err := engine.leases(t.Context(), project)
+	require.NoError(t, err)
+	require.NoError(t, rows.TryHold(t.Context(), model.ClaimRow{Item: "fix-login", Holder: "session-ownerone"}))
+	require.NoError(t, rows.Close())
+
+	// The client of a command frees it through the deps that openClient builds.
+	var give flow.ReleaseDeps
+
+	keep := func(_ context.Context, _ flow.Options, deps flow.ReleaseDeps) (*flow.Client, error) {
+		give = deps
+
+		return nil, nil //nolint:nilnil // the test reads the deps and opens no client
+	}
+
+	cfg := config.Config{Projects: map[string]config.Project{"p": {Project: project}}}
+	_, err = openClientWith(t.Context(), cfg, flow.Options{StateDir: state, Env: env, Database: database}, keep)
+	require.NoError(t, err)
+	require.NoError(t, give.Lifecycle.Release(t.Context(), "p", "fix-login", "ownerone"))
+
+	check, err := newAdapters(nil, stateAt(state), env).leases(t.Context(), project)
+	require.NoError(t, err)
+
+	held, err := check.HeldRows(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, held, "the claim is gone from Postgres")
+	require.NoError(t, check.Close())
+
+	entries, err := os.ReadDir(state)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the client made no local.db")
+}
+
+func TestAdapters_TheTablesOfTheClientAndTheEngineOpenThePoolOfTheDatabaseOfTheOptions(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	pool, err := database.Pool(t.Context())
+	require.NoError(t, err)
+
+	// The environment names the address too, so a table that parsed it again would use another pool.
+	opts := flow.Options{StateDir: t.TempDir(), Env: map[string]string{"BEEHEST_DATABASE_URL": database.URL()}, Database: database}
+
+	for name, build := range map[string]func(flow.Options) adapters{"client": clientAdapters, "engine": engineAdapters} {
+		before := pool.Stat().AcquireCount()
+
+		rows, openErr := build(opts).leases(t.Context(), localProjectNamed("p"))
+		require.NoError(t, openErr, name)
+
+		_, openErr = rows.HeldRows(t.Context())
+		require.NoError(t, openErr, name)
+		require.NoError(t, rows.Close(), name)
+
+		assert.Greater(t, pool.Stat().AcquireCount(), before, "the %s table reads through the pool of the options", name)
 	}
 }

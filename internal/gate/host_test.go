@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,9 @@ const (
 	hostCommand = sweep + ` && trap 'echo beehest-gate-done; rm -rf ` + clone + `' EXIT && trap 'exit 143' HUP INT TERM && rm -rf ` + clone + ` && mkdir ` + clone +
 		` && exec 8<` + clone + ` && flock -n 8 && : > ` + clone + `/.beehest-job && cd ` + clone +
 		` && git clone -- https://github.com/owner/name.git tree && cd tree && ` +
-		`git checkout --detach a1b2c3 && [ "$(git rev-parse HEAD)" = a1b2c3 ] && sh -c 'make check'`
+		`git checkout --detach a1b2c3 && [ "$(git rev-parse HEAD)" = a1b2c3 ] && ` +
+		`{ { sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?; cat ../step.1.out; bhout1=$(tail -c 16036 ../step.1.out); [ "$bhrc1" = 0 ] || stepfail=1; } && ` +
+		`{ chk=0; echo; echo beehest-gate-outputs; echo; printf '%s\n' "$bhout1"; echo "beehest-gate-step command rc=$bhrc1"; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
 )
 
 func hostProject() model.Project {
@@ -68,7 +71,7 @@ func TestRun_TheGateCommandOnAHostRunsUnderTheRunLimitOfTheHost(t *testing.T) {
 	_, err := g.Run(context.Background(), hostRequest(project))
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
-	assert.Contains(t, remote.submitted[0].Command, `[ "$(git rev-parse HEAD)" = a1b2c3 ] && timeout 5400 sh -c 'make check'`)
+	assert.Contains(t, remote.submitted[0].Command, `[ "$(git rev-parse HEAD)" = a1b2c3 ] && { { timeout 5400 sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?;`)
 }
 
 func TestRun_AHostRunLimitWithAPartOfASecondIsRoundedUpInTheWrap(t *testing.T) {
@@ -82,7 +85,7 @@ func TestRun_AHostRunLimitWithAPartOfASecondIsRoundedUpInTheWrap(t *testing.T) {
 	_, err := g.Run(context.Background(), hostRequest(project))
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
-	assert.Contains(t, remote.submitted[0].Command, "&& timeout 2 sh -c 'make check'")
+	assert.Contains(t, remote.submitted[0].Command, "{ { timeout 2 sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?;")
 }
 
 func TestRun_AProjectWithNoHostBlockGetsAGateCommandWithNoTimeout(t *testing.T) {
@@ -249,12 +252,13 @@ func runHostCommand(t *testing.T, env ...string) (bool, bool) {
 	return code == 0, ran
 }
 
-func TestHostCommand_TheCloneFolderIsRemovedWhenTheShellExitsAndAFailingGateKeepsItsStatus(t *testing.T) {
+func TestHostCommand_TheCloneFolderIsRemovedWhenTheShellExitsAndAFailingGateFailsTheJobAndKeepsItsCodeInTheMarker(t *testing.T) {
 	t.Parallel()
 
 	for gateCommand, want := range map[string]int{"exit 0": 0, "exit 3": 3} {
-		code, home, _ := runGateCommand(t, gateCommand, "SHIM_HEAD="+headA)
-		assert.Equal(t, want, code, gateCommand)
+		code, home, _, out := runGateCommandWithOutput(t, gateCommand, "SHIM_HEAD="+headA)
+		assert.Equal(t, min(want, 1), code, gateCommand)
+		assert.Contains(t, out, "beehest-gate-step command rc="+strconv.Itoa(want)+"\n", gateCommand)
 
 		left, err := filepath.Glob(filepath.Join(home, "beehest-gate-*"))
 		require.NoError(t, err)
@@ -274,12 +278,13 @@ func TestHostCommand_TheMarkerLineIsWrittenBeforeTheCloneIsDeletedWhateverTheGat
 		assert.Empty(t, left, gateCommand)
 
 		if gateCommand == "exit 3" {
-			assert.Equal(t, 3, code)
+			assert.Equal(t, 1, code)
+			assert.Contains(t, out, "beehest-gate-step command rc=3\n")
 		}
 	}
 }
 
-func TestHostCommand_AHungGateEndsWithExitStatus124UnderTheRunLimitAndTheCloneIsStillDeleted(t *testing.T) {
+func TestHostCommand_AHungGateEndsWithStepCode124UnderTheRunLimitAndTheCloneIsStillDeleted(t *testing.T) {
 	t.Parallel()
 
 	if _, err := exec.LookPath("timeout"); err != nil {
@@ -293,7 +298,8 @@ func TestHostCommand_AHungGateEndsWithExitStatus124UnderTheRunLimitAndTheCloneIs
 	start := time.Now()
 	code, home, _, out := runProjectCommand(t, project, "SHIM_HEAD="+headA)
 
-	assert.Equal(t, 124, code, "timeout ends a hung gate with status 124 and the trap keeps it")
+	assert.Equal(t, 1, code, "a failed step fails the job")
+	assert.Contains(t, out, "beehest-gate-step command rc=124\n", "timeout ends a hung gate with status 124 and the marker keeps it")
 	assert.Less(t, time.Since(start), 20*time.Second, "the run limit ended the gate, not the sleep")
 	assert.Contains(t, out, "beehest-gate-done\n")
 
@@ -347,7 +353,7 @@ func TestHostCommand_ARealShellFailsAGateThatPassedWithNoTestCaseInItsReportAndP
 		code, _, _, out := runProjectCommand(t, project, "SHIM_HEAD="+headA)
 
 		assert.Equal(t, test.wantCode, code == 0, name)
-		assert.Equal(t, test.wantMark, strings.Contains(out, "beehest-gate-no-tests"), name)
+		assert.Equal(t, test.wantMark, strings.Contains(out, "no test case was found in the files that the report glob"), name)
 	}
 }
 

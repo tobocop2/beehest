@@ -99,10 +99,9 @@ func testPolicy() Policy {
 	policy.GitIdentity = func(context.Context, gitexec.Runner) agent.GitIdentity {
 		return agent.GitIdentity{Name: "E", Email: "e@example.org"}
 	}
-	policy.StartCarry = func(string, string, string) (Settle, error) {
+	policy.StartCarry = func([]string, string, string) (Settle, error) {
 		return func(out string, code int) (string, int) { return out + "settled\n", code }, nil
 	}
-	policy.TimedOut = -2
 
 	return policy
 }
@@ -218,8 +217,8 @@ func TestSandbox_RunGateAsksTheCarryForTheTestReportOfTheProjectAndRunAsksForNon
 	var patterns []string
 
 	box := boxOver(t, &recorder{})
-	box.Policy.StartCarry = func(pattern, _, _ string) (Settle, error) {
-		patterns = append(patterns, pattern)
+	box.Policy.StartCarry = func(asked []string, _, _ string) (Settle, error) {
+		patterns = append(patterns, strings.Join(asked, ","))
 
 		return func(out string, code int) (string, int) { return out, code }, nil
 	}
@@ -228,6 +227,31 @@ func TestSandbox_RunGateAsksTheCarryForTheTestReportOfTheProjectAndRunAsksForNon
 	_, _ = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
 	assert.Equal(t, []string{"reports/*.xml", ""}, patterns)
+}
+
+func TestSandbox_RunGateAsksTheCarryForTheReportOfEveryStepOfAGateList(t *testing.T) {
+	t.Parallel()
+
+	var asked []string
+
+	box := boxOver(t, &recorder{})
+	project := box.Projects["p"]
+	project.TestReport = ""
+	project.GateSteps = []model.GateSpec{
+		{Name: "unit", Command: "make unit", Report: "reports/unit/*.xml"},
+		{Name: "lint", Command: "make lint"},
+		{Name: "e2e", Command: "make e2e", Report: "reports/e2e/*.xml"},
+	}
+	box.Projects["p"] = project
+	box.Policy.StartCarry = func(patterns []string, _, _ string) (Settle, error) {
+		asked = slices.Clone(patterns)
+
+		return func(out string, code int) (string, int) { return out, code }, nil
+	}
+
+	_, _ = box.RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+
+	assert.Equal(t, []string{"reports/unit/*.xml", "reports/e2e/*.xml"}, asked)
 }
 
 func TestSandbox_RunJobLetsTheJobReadTheRepositoryItClonesAndTheLocalSourceAndGivesGitTheIdentityOfTheEngine(t *testing.T) {
@@ -304,7 +328,7 @@ func TestSandbox_AnEnforcerThatCannotBeChosenRunsNoCommand(t *testing.T) {
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Equal(t, "beehest sandbox: no enforcer here\n", out)
 }
 
@@ -315,7 +339,7 @@ func TestSandbox_ATemporaryFolderThatCannotBeMadeRunsNoCommand(t *testing.T) {
 
 	out, code := boxOver(t, rec).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: make the temporary folder")
 	assert.False(t, rec.ran)
 }
@@ -336,7 +360,7 @@ func TestSandbox_ACopyThatCannotBeMadeRunsNoCommandAndNamesTheReason(t *testing.
 
 	out, code := box.Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: the lock is busy")
 	assert.False(t, rec.ran)
 }
@@ -386,7 +410,7 @@ func TestSandbox_APlanThatCannotBeMadeRunsNoCommandAndSaysTheGateDidNotRun(t *te
 
 			out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-			assert.Equal(t, SandboxFailed, code)
+			assert.Equal(t, model.SandboxFailed, code)
 			assert.Contains(t, out, tc.want)
 			assert.NotContains(t, out, "The step did not start.")
 			assert.False(t, rec.ran, "no command runs under a plan that could not be made")
@@ -399,13 +423,13 @@ func TestSandbox_ATestReportThatCannotBeCarriedRunsNoCommand(t *testing.T) {
 
 	rec := &recorder{}
 	box := boxOver(t, rec)
-	box.Policy.StartCarry = func(string, string, string) (Settle, error) {
+	box.Policy.StartCarry = func([]string, string, string) (Settle, error) {
 		return nil, errors.New("test_report is not inside the work folder")
 	}
 
 	out, code := box.RunGate(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "test_report is not inside the work folder. The gate did not run.")
 	assert.False(t, rec.ran)
 }
@@ -415,7 +439,7 @@ func TestSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCodeAndTheRecorde
 
 	out, code := boxOver(t, &recorder{block: true}).Run(t.Context(), "p", t.TempDir(), []string{"sleep", "99"}, nil, 50*time.Millisecond)
 
-	assert.Equal(t, -2, code, "the code is the one that the policy names for a command that the limit killed")
+	assert.Equal(t, model.ExitTimedOut, code, "a command that the limit killed gives the timeout code, never the success code")
 	assert.Contains(t, out, "sandbox rec plan: {", "the plan is recorded even when the command times out")
 }
 
@@ -424,7 +448,7 @@ func TestSandbox_AnEnforcerThatCannotRunTheCommandGivesTheReasonAfterThePlan(t *
 
 	out, code := boxOver(t, &recorder{err: errors.New("the helper did not start")}).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "sandbox rec plan: {")
 	assert.Contains(t, out, "beehest sandbox: the helper did not start")
 }

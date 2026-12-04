@@ -145,7 +145,7 @@ type floored struct {
 }
 
 // WithDiskFloor returns h with a Submit that first runs DiskFloor. A job does not start on a host under its floor, or on a host that cannot report its free space.
-// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, so a wrapped host has no Drain or Resume.
+// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, MachineGiven, HasSizeTable and UpQueued, so a wrapped host has no Drain or Resume.
 // It does not watch the disk while a job runs.
 func WithDiskFloor(h Host, floorGB int) Host { //nolint:ireturn // the wrapper is a Host of any provider
 	return keepTeardown(floored{Host: h, floorGB: floorGB, fleet: NewFleet()}, h)
@@ -174,6 +174,42 @@ type flooredKeeper struct {
 }
 
 func (k flooredKeeper) Teardown(ctx context.Context) error { return k.inner.Teardown(ctx) }
+
+// MachineGiven says that the wrapped provider has a machine that the owner provides, so beehest cannot start it. A provider that does not say gives false.
+func (f floored) MachineGiven() bool {
+	// The method is outside the Host contract, so the assertion finds out whether the provider has it.
+	given, ok := f.Host.(interface{ MachineGiven() bool })
+
+	return ok && given.MachineGiven()
+}
+
+// sizeTabler is the answer that a provider adds to the contract: whether the project gives it a size table.
+type sizeTabler interface {
+	HasSizeTable() bool
+}
+
+// queuedStarter is the start that a provider adds to the contract: a start at the size for a queue length.
+type queuedStarter interface {
+	UpQueued(ctx context.Context, queued int) error
+}
+
+// HasSizeTable says that the wrapped provider has a size table for the start. A provider that does not say gives false.
+func (f floored) HasSizeTable() bool {
+	// The method is outside the Host contract, so the assertion finds out whether the provider has it.
+	sized, ok := f.Host.(sizeTabler)
+
+	return ok && sized.HasSizeTable()
+}
+
+// UpQueued starts the wrapped provider at the size for queued waiting jobs. A provider with no size table starts as Up does.
+func (f floored) UpQueued(ctx context.Context, queued int) error {
+	sized, ok := f.Host.(queuedStarter)
+	if !ok {
+		return f.Up(ctx)
+	}
+
+	return sized.UpQueued(ctx, queued)
+}
 
 // keepTeardown returns the wrapper w, with the Teardown of h when h has one.
 func keepTeardown(w floored, h Host) Host { //nolint:ireturn // the wrapper is a Host of any provider

@@ -61,6 +61,8 @@ func (Adapter) Profile() agent.Profile {
 		Windows:    usageWindows(),
 		Sandbox:    true,
 		MinVersion: minSandboxVersion,
+		Binds:      []string{".git", ".git/hooks", ".claude", ".claude/hooks", ".claude/settings.json", ".claude/settings.local.json"},
+		Outer:      true,
 	}
 }
 

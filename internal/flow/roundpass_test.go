@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
@@ -267,7 +268,7 @@ func TestRoundClose_ACancelledOpenPassIsMarkedCancelledBeforeTheArchive(t *testi
 			client := harness.client(t, testVersion)
 			beginRound(t, harness.opts.StateDir, testRoundBase)
 
-			held, err := ledger.Open(t.Context(), harness.opts.StateDir)
+			held, err := ledger.Open(t.Context(), config.Database{}, harness.opts.StateDir)
 			require.NoError(t, err)
 
 			t.Cleanup(func() { require.NoError(t, held.Close()) })

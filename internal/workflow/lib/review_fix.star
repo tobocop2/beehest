@@ -197,33 +197,19 @@ def _secret_findings(code):
         return ["the secret scan of the head exited with code %d. Remove the secret from every commit of the branch" % code]
     return []
 
-def _revert_findings(check):
-    """The findings of the revert run of the gate, for a head with new tests: a test that passed or was skipped on the base code, or a run that proves nothing."""
-    checks = check.checks
-    if not checks["complete"] or checks["new"] == 0 or check.revert == "pass":
-        return []
-
-    findings = ["the new test %s passes or is skipped on the base code. A test must fail without the change" % test for test in checks["revert_passed"]]
-    if checks["revert_passed_count"] > len(checks["revert_passed"]):
-        findings.append("%d new tests pass or are skipped on the base code in all, and the log names the first %d" % (checks["revert_passed_count"], len(checks["revert_passed"])))
-    if not findings:
-        findings.append("the revert run proves nothing: " + (checks.get("revert_problem") or "the log of the gate job has no end marker of the revert run"))
+def _step_findings(check):
+    """The findings of the steps of the gate that did not pass: one line that names the step and its exit code, then the lines of its output under its name."""
+    findings = []
+    for step in check.steps:
+        if step["status"] == "pass":
+            continue
+        findings.append("the step %s did not pass (exit code %d)" % (step["name"], step["rc"]))
+        findings += ["%s: %s" % (step["name"], line) for line in step["output"].split("\n") if line.strip()]
     return findings
 
 def _gate_findings(check):
-    """The findings that the checks of the gate job give: the new tests, the revert run and the secret scan. A cut log proves nothing."""
-    checks = check.checks
-    findings = []
-    if not checks["complete"]:
-        findings.append("the log of the gate job has no end marker, so the new-tests check is cut and proves nothing" + (": " + checks["problem"] if checks.get("problem") else ""))
-    elif checks["new"] == 0:
-        findings.append("the head adds no new test. Add a test that fails without the change")
-
-    findings += ["a new test failed a check: " + reason for reason in checks["failed"]]
-    if checks["failed_count"] > len(checks["failed"]):
-        findings.append("%d new tests failed a check in all, and the log names the first %d" % (checks["failed_count"], len(checks["failed"])))
-
-    return findings + _revert_findings(check) + _secret_findings(checks.get("secrets_rc"))
+    """The findings that the gate result gives: the failed steps, with the lines of their output, and the secret scan of the gate job."""
+    return _step_findings(check) + _secret_findings(check.checks.get("secrets_rc"))
 
 def _git_step(name, run, ok = [0]):
     """Runs git in the item folder in a command step. An exit code outside ok is an error of git and stops the item, never a finding."""
@@ -256,7 +242,7 @@ def _checked_allow(allow):
 def before_review(check, base, allow = None, name = "before-review"):
     """Judges the head of a gate result before review. Returns struct(ok, findings, unrepairable): ok is true when there is no finding.
     unrepairable lists the findings that no new commit repairs, which are the closing keywords: a fix adds commits and never rewrites the history that holds the keyword.
-    It reads the new tests, the revert run and the secret scan from check, the result of gate(base = ...). A gate with no base gives a cut log, which is a finding.
+    It reads the steps that did not pass, with their exit codes and output, and the secret scan from check, the result of gate(base = ...). A gate with no base gives no exit code of the scan, which is a finding.
     With git it checks that the head holds the base, that the changed paths are inside allow (None, every path), and that no commit closes an issue.
     allow is a list of globs in the dialect of the allow_paths of an agent. An empty list, an empty entry, an absolute path, a path with a .. part and a pattern that does not parse stop the item before any step.
     base is a git ref. The steps are named name-ancestor, name-paths and name-keywords."""

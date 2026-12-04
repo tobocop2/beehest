@@ -48,7 +48,7 @@ func TestExampleRound_ALandingThatLostALineLaterCommentsItOnTheIntegrationPullRe
 
 	notes := integrationComments(rig)
 	require.Len(t, notes, 1, "one comment for the one landing")
-	assert.Contains(t, notes[0], testProject+"|"+testItem+"#pr9|", "the comment goes to pull request 9, which the round integration step returned")
+	assert.Contains(t, notes[0], testProject+"|round/"+rig.roundBaseOf(t)+"#pr9|", "the comment goes to pull request 9, which the round integration step returned")
 	assert.Contains(t, notes[0], "After this landing, the tip of main lacks lines that merges of the round added")
 
 	assert.Contains(t, notes[0], "| "+sha[:12]+" | land-lost | p.txt | 2 lines gone |", "the row names the merge by its first 12 characters, with the subject, the file and the count")

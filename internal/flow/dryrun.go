@@ -40,7 +40,6 @@ const (
 	dryOwner    = "dry-run-owner"
 	dryPull     = 1
 	dryTree     = "dry-run-tree"
-	dryNewTest  = "dry TestDryRun"
 	dryOutLimit = 160
 	dryPoll     = 25 * time.Millisecond
 	dryWait     = time.Millisecond
@@ -81,7 +80,9 @@ type dryChoice struct {
 	vars             map[string]any
 	runnerSkillLoads map[string]bool
 	entry            string
-	skills           []string
+	// pass is the number of the pass of a round that the dry run walks. 0 walks the round item as it starts, which is pass 0.
+	pass   int
+	skills []string
 	// registry is the registry of the step modules of the run. It gives the dry answer of each slot class.
 	registry step.Registry
 	// spawnDepth is the max_spawn_depth of the project. 0 means config.DefaultMaxSpawnDepth.
@@ -126,6 +127,11 @@ func WithHostAdmission(text string) DryOption { return func(c *dryChoice) { c.ad
 // An entry run skips the finish function. The command beehest check has no flag for it: the option is for tests of the library.
 func WithEntry(name string) DryOption { return func(c *dryChoice) { c.entry = name } }
 
+// WithPass walks the pass of a round that has the given number. A dry run walks one run and starts no pass after it, so pass 0 ends at next_pass and shows nothing of the later passes.
+// Pass 1 and later start from a pass that carries no state. The item must be a round item, and the number must not be below 0; DryRun refuses any other call.
+// The command beehest check workflow has the flag --dry-run-pass for it.
+func WithPass(number int) DryOption { return func(c *dryChoice) { c.pass = number } }
+
 // chooseDry applies the options of a dry run in order.
 func chooseDry(options []DryOption) dryChoice {
 	chosen := dryChoice{sandbox: model.SandboxOff}
@@ -143,7 +149,10 @@ func chooseDry(options []DryOption) dryChoice {
 // The dry fakes return fixed values and never reach a real service. The fakes of the tests keep their own knobs and are a separate set.
 // Every gate passes, unless the fixture scripts it.
 func DryRun(ctx context.Context, modules []step.Module, file, item string, env map[string]string, out io.Writer, options ...DryOption) (err error) {
-	chosen := printDryAdmission(out, chooseDry(options))
+	chosen, err := startDry(out, item, options)
+	if err != nil {
+		return err
+	}
 
 	root, err := os.MkdirTemp("", "beehest-dry-run-")
 	if err != nil {
@@ -159,17 +168,32 @@ func DryRun(ctx context.Context, modules []step.Module, file, item string, env m
 		return err
 	}
 
-	runErr := dryWalk(ctx, opts, deps, item, file, chosen.entry, chosen.sandbox)
+	return dryReport(ctx, opts, deps, item, file, chosen, out)
+}
+
+// dryReport walks the item, prints the steps of the walk, and returns the error of the walk and of the print.
+func dryReport(ctx context.Context, opts Options, deps Deps, item, file string, chosen dryChoice, out io.Writer) error {
+	runErr := dryWalk(ctx, opts, deps, item, file, chosen)
 	last, printErr := printDrySteps(ctx, opts, out)
 
 	return errors.Join(printErr, dryFailure(out, last, runErr), dryLeftover(out, chosen.script, runErr))
 }
 
-// printDryAdmission prints the admission keys of the host of the project, when it has any, and says that a run does not use them yet. It returns the choice.
+// startDry applies the options of a dry run and refuses a pass that the item cannot have, before any output. It then prints the admission keys.
+func startDry(out io.Writer, item string, options []DryOption) (dryChoice, error) {
+	chosen := chooseDry(options)
+	if err := CheckDryPass(item, chosen.pass); err != nil {
+		return dryChoice{}, err
+	}
+
+	return printDryAdmission(out, chosen), nil
+}
+
+// printDryAdmission prints the admission keys of the host of the project, when it has any. It returns the choice.
 func printDryAdmission(out io.Writer, chosen dryChoice) dryChoice {
 	if chosen.admission != "" {
 		// A failed write has no recovery.
-		_, _ = fmt.Fprintf(out, "host admission keys (read, but a run does not use them yet): %s\n", chosen.admission)
+		_, _ = fmt.Fprintf(out, "host admission keys: %s\n", chosen.admission)
 	}
 
 	return chosen
@@ -226,7 +250,7 @@ func skillsOfFile(checker workflow.Checker, file string, chosen dryChoice) []str
 }
 
 // dryWalk opens an engine over the deps, takes the item through the file and stops the engine.
-func dryWalk(ctx context.Context, opts Options, deps Deps, item, file, entry string, sandbox model.SandboxMode) error {
+func dryWalk(ctx context.Context, opts Options, deps Deps, item, file string, chosen dryChoice) error {
 	engine, err := NewEngine(ctx, opts, deps)
 	if err != nil {
 		return err
@@ -236,10 +260,41 @@ func dryWalk(ctx context.Context, opts Options, deps Deps, item, file, entry str
 
 	err = engine.Launch() //nolint:contextcheck // the engine owns the context of its runs
 	if err == nil {
-		_, err = engine.runEntry(item, dryProject, file, entry, RunSandbox(sandbox)) //nolint:contextcheck // the engine owns the context of its runs
+		err = engine.dryRunOne(item, file, chosen) //nolint:contextcheck // the engine owns the context of its runs
 	}
 
 	return errors.Join(err, engine.Shutdown())
+}
+
+// dryRunOne runs the item once. With a pass number it runs the round item as that pass of the open round, over a pass row that carries no state, under the id that the chain gives the pass.
+func (e *Engine) dryRunOne(item, file string, chosen dryChoice) error {
+	if chosen.pass == 0 {
+		_, err := e.runEntry(item, dryProject, file, chosen.entry, RunSandbox(chosen.sandbox))
+
+		return err
+	}
+
+	in, err := pinnedInput(e.checker, item, dryProject, file, RunSandbox(chosen.sandbox))
+	if err != nil {
+		return err
+	}
+
+	in.Entry = chosen.entry
+
+	return e.runPass(in, chosen.pass)
+}
+
+// CheckDryPass refuses a pass number below 0, and a pass above 0 of an item that is no round item: only a round has passes. DryRun makes the same check.
+func CheckDryPass(item string, number int) error {
+	if number < 0 {
+		return fmt.Errorf("%w: the pass number is %d. Give 0 or more", errNoSuchPass, number)
+	}
+
+	if _, isRound := model.RoundBase(item); number > 0 && !isRound {
+		return fmt.Errorf("%w: item %s is no round item, so it has no pass %d. Give --item round/<base>, or pass 0", errNoSuchPass, item, number)
+	}
+
+	return nil
 }
 
 // ErrDryRunEndedEarly is returned by DryRun when the run ends at a step that the dry run does not fake. The steps after it are not checked.
@@ -370,7 +425,7 @@ func printDrySteps(ctx context.Context, opts Options, out io.Writer) (string, er
 
 // dryLines reads the steps of the runs in the store of the client, in order. last names the final step, or "the start" when none ran.
 func dryLines(client *Client) (lines []string, last string, err error) {
-	runs, err := client.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefix), dbos.WithFilterName(itemName))
+	runs, err := dryRuns(client.store())
 	last = "the start"
 
 	for _, run := range runs {
@@ -384,6 +439,21 @@ func dryLines(client *Client) (lines []string, last string, err error) {
 	}
 
 	return lines, last, err
+}
+
+// dryRuns lists the item runs of the store: the runs that a start made, then the passes of a round, which have their own id prefix.
+func dryRuns(store storeView) ([]dbos.WorkflowStatus, error) {
+	var (
+		runs []dbos.WorkflowStatus
+		err  error
+	)
+
+	for _, prefix := range []string{runPrefix, passPrefix} {
+		listed, listErr := store.List(dbos.WithFilterWorkflowIDPrefix(prefix), dbos.WithFilterName(itemName))
+		runs, err = append(runs, listed...), errors.Join(err, listErr)
+	}
+
+	return runs, err
 }
 
 // dryLine is one line for a step: its number, its name, then its fake result or its error.
@@ -550,7 +620,7 @@ func (g dryGate) Run(ctx context.Context, _, _, _ string, job GateJob) (GateResu
 	result.Passed, result.Steps = dryVerdict(passed, run <= g.void)
 
 	if job.Plan.Base != "" {
-		result.Checks = &GateChecks{NewTests: []string{dryNewTest}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+		result.Checks = &GateChecks{Secrets: new(int)}
 	}
 
 	return result, nil
@@ -569,16 +639,16 @@ func (g dryGate) tree(ctx context.Context) string {
 
 // dryVerdict is the verdict and the steps of one fake gate run. A void run gives no verdict, so its step is unknown. Any other run that does not pass fails its step.
 func dryVerdict(passed, void bool) (bool, []GateStep) {
-	status := passStatus
+	status, code := passStatus, 0
 
 	switch {
 	case void:
-		status = unknownStatus
+		status, code = unknownStatus, gatepkg.NoCode
 	case !passed:
-		status = failStatus
+		status, code = failStatus, 1
 	}
 
-	return status == passStatus, []GateStep{{Name: gatepkg.StepCommand, Status: status}}
+	return status == passStatus, []GateStep{{Name: gatepkg.StepCommand, Status: status, RC: code}}
 }
 
 // dryWaits ends every wait and recv at once. The fixture gives the answer of a call; a call with no entry times out, or is refused when it has no deadline to time out on.

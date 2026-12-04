@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
@@ -151,6 +152,28 @@ func TestLostJob_AProvedLossOfAGateWithNoListGivesTheOneStepOfItsCommandAsUnknow
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(lostGateBody)), modeOff())
 
 	require.ErrorContains(t, err, `GATE passed=False steps=["unknown"] proof=gone host=gpu-b job=job-1`, "a gate with no list is still void, not red")
+}
+
+func TestLostJob_EveryStepOfAVoidGateIsUnknownAndHasNoCode(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string][]string{"a_gate_list": {"lint", "test"}, "a_gate_string": nil}
+
+	for name, required := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// The outputs map holds the steps as the typed list that gateOutputs stores.
+			steps, ok := voidOutputs(LostJob{Required: required})["steps"].([]GateStep)
+			require.True(t, ok)
+			require.NotEmpty(t, steps)
+
+			for _, step := range steps {
+				assert.Equal(t, unknownStatus, step.Status, step.Name)
+				assert.Equal(t, gatepkg.NoCode, step.RC, step.Name)
+			}
+		})
+	}
 }
 
 func TestLostJob_TheLimitIsReadFromTheConfigAtTheTimeOfTheLook(t *testing.T) {

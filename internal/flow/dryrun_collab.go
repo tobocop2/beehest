@@ -28,12 +28,14 @@ func (dryQueue) IssueState(context.Context, string, int) (state string, found bo
 func (dryQueue) PullClosing(context.Context, string, int) ([]model.IssueRef, error) { return nil, nil }
 
 // dryHosts starts and stops no host. A start reports the host as started, so the stop of the same run walks, and a stop succeeds.
-// A lost job has no proof, as in a build with no host keeper. No host is sized, so the start of a sized gate host is not walked: a dry run has no size table to count the gates that wait.
+// A lost job has no proof, as in a build with no host keeper. No host is absent and no host is sized, so the start of a gate host is not walked: a dry run has no host to start and no size table to count the gates that wait.
 type dryHosts struct{}
 
 func (dryHosts) Up(_ context.Context, _, cluster string, _ func(string) (int, error)) (started bool, chosen string, err error) {
 	return true, cluster, nil
 }
+
+func (dryHosts) Absent(context.Context, string, string) (bool, error) { return false, nil }
 
 func (dryHosts) Sized(string, string) (bool, error) { return false, nil }
 

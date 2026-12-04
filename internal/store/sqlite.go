@@ -3,10 +3,10 @@ package store
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
 )
 
-// SQLiteDSN returns the address of a SQLite file for the modernc driver. Each connection waits busyMs milliseconds for a lock; params adds its own settings.
-// The driver runs the pragmas in order, so busy_timeout comes first: a later pragma that needs a lock then waits for it.
+// SQLiteDSN returns the address of a SQLite file for the modernc driver, with busy_timeout of busyMs set before the pragmas of params.
 func SQLiteDSN(path string, busyMs int, params url.Values) string {
 	query := url.Values{"_pragma": {fmt.Sprintf("busy_timeout(%d)", busyMs)}}
 
@@ -16,5 +16,11 @@ func SQLiteDSN(path string, busyMs int, params url.Values) string {
 		}
 	}
 
-	return (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
+	address := &url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}
+	// A relative path stays relative to the current directory and is opaque, because SQLite reads the first part of a path after "//" as a host name.
+	if !filepath.IsAbs(path) {
+		address = &url.URL{Scheme: "file", Opaque: address.EscapedPath(), RawQuery: address.RawQuery}
+	}
+
+	return address.String()
 }

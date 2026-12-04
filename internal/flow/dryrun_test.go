@@ -37,11 +37,21 @@ var dryRoundFile = filepath.Join("..", "..", "examples", "remediation", "workflo
 // dryPipeline starts a dry run at the entry pipeline of the example, so that it walks the gate, the review and the fix round of one item.
 var dryPipeline = WithEntry("pipeline")
 
-// dryRound gives the dry run the vars of the example project: the round settings, which every entry of the example reads, and the command of the mutation step.
-var dryRound = WithVars(with(roundVars(map[string]any{
-	"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
-	"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
-}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill}))
+// dryRoundVars are the vars of the example project: the round settings, which every entry of the example reads, with the changes of the test, and the command of the mutation step.
+func dryRoundVars(change map[string]any) map[string]any {
+	settings := with(map[string]any{
+		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
+		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
+	}, change)
+
+	return with(roundVars(settings), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill})
+}
+
+// dryRound gives the dry run the vars of the example project.
+var dryRound = WithVars(dryRoundVars(nil))
+
+// dryLedger gives the dry run the vars of the example project with a ledger folder and the two acceptance lines, which turn on the admission check of the implement agent.
+var dryLedger = WithVars(dryRoundVars(map[string]any{"ledger_dir": "/ledger", "acceptance": "accept.sh", "base_result": "base.out"}))
 
 func dryFile(t *testing.T, text string) string {
 	t.Helper()
@@ -278,7 +288,7 @@ func TestDryGate_AScriptedGateGivesRedThenGreen(t *testing.T) {
 	red, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)
 	assert.False(t, red.Passed)
-	assert.Equal(t, []GateStep{{Name: "command", Status: "fail"}}, red.Steps)
+	assert.Equal(t, []GateStep{{Name: "command", Status: "fail", RC: 1}}, red.Steps)
 
 	green, err := gate.Run(t.Context(), "p", "i", "", job)
 	require.NoError(t, err)
@@ -371,6 +381,25 @@ const remediationRedGate = `{
   "agent:plan": {}, "agent:implement": {}, "agent:implement-sweep": {}, "agent:scoped-review-implement": {},
   "agent:fix-scoped-1": {}, "agent:scoped-review-1": {}, "agent:candidate-review": {}
 }`
+
+// A round that sets ledger_dir adds the step admit-implement between the plan and the implement agent. The commands after it count one more.
+func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdmitStepBeforeTheImplementAgent(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
+		"command:admit-implement#1",
+		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
+		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
+		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#2", "command:candidate-before-review-keywords#3",
+		"command:candidate-lane-report#4", "host_job", "DBOS.getResult", "command:mutation#5", "preflight:before-review-1#3", "pr_read:before-review-1#3",
+		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1",
+		"worktree", "release",
+	}, remediationStepNames(t, dryLedger))
+}
 
 func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound(t *testing.T) {
 	t.Parallel()
@@ -738,21 +767,45 @@ func TestDryRun_AReviewPromptWithNoWriteInstructionStillGetsItsVerdict(t *testin
 	require.NoError(t, DryRun(t.Context(), flowModules(), flow, "12", map[string]string{}, &out), out.String())
 }
 
-func TestDryRun_EveryExampleThatNeedsNoServiceRunsToTheEnd(t *testing.T) {
+func TestDryRun_WithPassOneAFileThatCannotBeReadFailsTheRun(t *testing.T) {
 	t.Parallel()
 
-	envs := map[string]map[string]string{
-		"local":    {},
-		"research": {"RESEARCH_TOOLS": "/tools", "RESEARCH_OUT": "/out"},
-	}
+	var out bytes.Buffer
 
-	for name, env := range envs {
+	err := DryRun(t.Context(), flowModules(), filepath.Join(t.TempDir(), "missing.star"), "round/integration", nil, &out, dryRound, WithPass(1))
+
+	require.Error(t, err)
+	assert.NotContains(t, out.String(), "host_up")
+}
+
+func TestDryRun_WithPassOneARoundWalksTheSecondPassAndStartsTheHostAndReadsTheQueue(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound, WithPass(1)), out.String())
+
+	assert.Contains(t, out.String(), "host_up:round-host#1")
+	assert.Contains(t, out.String(), "item_list:")
+	assert.NotContains(t, out.String(), "FAILED")
+}
+
+func TestDryRun_APassBelowZeroOrAPassOfAnItemThatIsNoRoundIsRefusedBeforeAnyStep(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range map[string]struct {
+		item   string
+		number int
+	}{"below zero": {"round/integration", -1}, "no round item": {"12", 2}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			var out bytes.Buffer
 
-			require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", name, "workflow.star"), "12", env, &out), out.String())
+			err := DryRun(t.Context(), flowModules(), dryRoundFile, call.item, nil, &out, dryRound, WithPass(call.number))
+
+			require.ErrorIs(t, err, errNoSuchPass)
+			assert.Empty(t, out.String())
 		})
 	}
 }
@@ -765,9 +818,9 @@ func TestDryRun_ARoundRunsWithNoEnvironmentVariablesToTheEndOverTheEmptyDryQueue
 	// The round reads every setting from the project vars, so the run has no environment at all.
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryRoundFile, "round/integration", nil, &out, dryRound), out.String())
 
-	assert.Contains(t, out.String(), "host_up:round-host#1")
-	assert.Contains(t, out.String(), "agent:queue-audit-1#1")
-	assert.Contains(t, out.String(), "integration_pull:round-integration#1")
+	// A dry run runs the round item as pass 0 and starts no pass after it: the pass records the base reds and asks for the next one.
+	assert.Contains(t, out.String(), "round_pass:round-pass#1")
+	assert.Contains(t, out.String(), "next_pass:round-next-0#1")
 	assert.Contains(t, out.String(), "host_teardown:round-teardown#1")
 	assert.NotContains(t, out.String(), "not run in a dry run")
 	assert.NotContains(t, out.String(), "FAILED")
@@ -1139,7 +1192,7 @@ func TestDryRun_AProjectWithNoReviewSkillInItsVarsReportsNoSkillAndTheExampleRef
 	var out bytes.Buffer
 
 	vars := with(roundVars(map[string]any{
-		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
+		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "source_checkout": "/own/checkout", "label": "beehest-round",
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}})
 
 	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars))
@@ -1217,6 +1270,10 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 	require.NoError(t, err)
 	assert.True(t, started)
 	assert.Equal(t, "c", chosen)
+
+	absent, err := dryHosts{}.Absent(ctx, "p", "c")
+	require.NoError(t, err)
+	assert.False(t, absent, "a dry run has no host to start before a gate")
 
 	sized, err := dryHosts{}.Sized("p", "c")
 	require.NoError(t, err)
@@ -1337,7 +1394,7 @@ func TestDryRun_ShowsTheAdmissionKeysOfTheHostBeforeTheSteps(t *testing.T) {
 	var out bytes.Buffer
 
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, bodyFlow("x = 1\n")), "12", map[string]string{}, &out, WithHostAdmission("target_load = 1.5")), out.String())
-	require.True(t, strings.HasPrefix(out.String(), "host admission keys (read, but a run does not use them yet): target_load = 1.5\n"), out.String())
+	require.True(t, strings.HasPrefix(out.String(), "host admission keys: target_load = 1.5\n"), out.String())
 
 	out.Reset()
 

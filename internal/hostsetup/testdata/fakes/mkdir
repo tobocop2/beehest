@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fake mkdir: log the call and run the real mkdir, so a folder that the script makes exists and a folder that exists makes it fail.
-# It refuses a path outside the folder of the test.
+# It refuses a path outside the folder of the test. A folder that a call of root makes belongs to root: the fake writes "0 <folder>" to owners.
+# FAKE_MKDIR_PLANT names a target: the fake then puts a link to it at the path, right before the real mkdir, like a user that races the script.
 printf 'mkdir %s\n' "$*" >>"$FAKE_LOG"
 mode=
 for arg; do
@@ -11,7 +12,23 @@ for arg; do
 	case $arg in
 	-m) mode=1 ;;
 	-*) ;;
-	*) "$FAKE_BIN/fake-path-guard" mkdir "$arg" || exit 1 ;;
+	*)
+		"$FAKE_BIN/fake-path-guard" mkdir "$arg" || exit 1
+		[ -z "${FAKE_MKDIR_PLANT:-}" ] || ln -s "$FAKE_MKDIR_PLANT" "$arg"
+		;;
 	esac
 done
-exec /bin/mkdir "$@"
+/bin/mkdir "$@" || exit $?
+[ -n "${FAKE_AS_ROOT:-}" ] || exit 0
+mode=
+for arg; do
+	if [ -n "$mode" ]; then
+		mode=
+		continue
+	fi
+	case $arg in
+	-m) mode=1 ;;
+	-*) ;;
+	*) "$FAKE_BIN/fake-owners" set 0 "$arg" ;;
+	esac
+done

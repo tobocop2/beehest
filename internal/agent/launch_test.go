@@ -104,6 +104,23 @@ func TestRunner_ALaunchWhoseMarkerIsMissingAtTheEndOfTheRunIsFlagged(t *testing.
 	}
 }
 
+func TestRunner_ALaunchWhoseMarkerComesAfterACallPassesThatOnToTheResult(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, onCall := range []bool{false, true} {
+		adapter := launchAdapter{Adapter: claude.New(nil), launch: func(runDir string) agent.Launch {
+			launch := stubLaunch(runDir)
+			launch.Loaded, launch.LoadedOnCall = "conf/never-written", onCall
+
+			return launch
+		}}
+		f, _ := launchFixture(t, adapter)
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.True(t, got.GuardMissing)
+		assert.Equal(t, onCall, got.GuardNeedsCall)
+	}
+}
+
 // ranged is an adapter whose profile supports the versions from 3.0.0 up to but not including 4.0.0, and needs a POSIX shell for a guard.
 type ranged struct{ agent.Adapter }
 

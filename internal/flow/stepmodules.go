@@ -86,7 +86,9 @@ const coreVersion = 22
 // Version 15 adds the start mark step of an editing call, and the commit step after its read step, in a project with a repository.
 // Version 16 removes the event that carried the cost of a failed run to the queuing run: the cost is read from the record of the failed phase.
 // Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
-const agentVersion = 17
+// Version 18 adds the thread field to the limit record, the phase output and the recorded lost run: the token total of the session at the end of a run, from which a resumed run counts its own tokens.
+// Version 19 removes the thread field from the limit record, the phase output and the recorded lost run: a resumed run counts from the total that the rollout file of the session holds.
+const agentVersion = 19
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.
@@ -138,7 +140,8 @@ const forgeVersion = 18
 // Version 6 retires the kind before_review, which version 5 recorded. The function before_review of the library judges a head with command steps.
 // Version 7 adds the step field to the result of gate: the name of the step that recorded it.
 // Version 8 records, for a gate with a program, the head and the tree of the worktree of the item that the program ran on, in place of the head keyword and an empty tree.
-const gateVersion = 8
+// Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
+const gateVersion = 9
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).

@@ -8,7 +8,7 @@ From the source checkout, run `make remedy`. The command writes `bin/remedy` in 
 
 ## Set up the project file
 
-Edit the project file. Set `base_branch`, `tracker`, `test_command`, `test_report` and `gate`. In `vars`, set the `round` keys `base`, `next_base`, `label`, `merge`, `owner`, `lane_cap` and `fix_rounds`. Run `beehest check config` until it exits 0.
+Edit the project file. Set `base_branch`, `tracker`, `test_report` and `gate`. In `vars`, set the `round` keys `base`, `next_base`, `label`, `merge`, `owner`, `lane_cap`, `fix_rounds` and `source_checkout`. Run `beehest check config` until it exits 0.
 
 Add the host keys: `build_host`, and a `host(...)` block with `provider = "skypilot"`, `disk_floor_gb`, `setup_command` and `skypilot = skypilot(cloud, region, instance_type, disk_size_gb, spot)`.
 

@@ -41,6 +41,8 @@ type ItemInput struct {
 	OnOpen workflow.OnOpen `json:"-"`
 	// Debounce is the window that holds this start back. A later start of the item in the window takes the place of this one. It is an instruction of the start, so the store never holds it. Zero starts at once.
 	Debounce time.Duration `json:"-"`
+	// OnJoined is called once, when the engine accepts the start and the call begins to wait for the run. A refused start never calls it. It is an instruction of the start, so the store never holds it.
+	OnJoined func() `json:"-"`
 }
 
 // RunOption is a choice for a run that a caller makes when it starts the run.
@@ -51,6 +53,9 @@ func RunOnOpen(policy workflow.OnOpen) RunOption { return func(in *ItemInput) { 
 
 // RunDebounce holds the start back for the window, and lets a later start of the item in the window take its place. Zero starts at once.
 func RunDebounce(window time.Duration) RunOption { return func(in *ItemInput) { in.Debounce = window } }
+
+// RunOnJoined sets the call that JoinRun makes once the engine accepts the start, before it waits for the run.
+func RunOnJoined(joined func()) RunOption { return func(in *ItemInput) { in.OnJoined = joined } }
 
 // RunSandbox records the sandbox mode of the run in its input. The caller resolves the mode from its own config, never from the engine that serves the run.
 func RunSandbox(mode model.SandboxMode) RunOption { return func(in *ItemInput) { in.Sandbox = mode } }
@@ -70,6 +75,8 @@ type ItemResult struct {
 	Value json.RawMessage `json:"value,omitempty"`
 	// NextPass is the id of the pass of the round that next_pass asked for. The engine starts it after the release. It is empty for a run that asked for none.
 	NextPass string `json:"next_pass,omitempty"`
+	// Host is what the run did with the build host. The engine writes it into the row of the next pass, so the chain of passes starts and stops the host once. It is nil for a run that asked for no host.
+	Host *HostRun `json:"host,omitempty"`
 }
 
 // StoppedOutputLimit is the most characters of the output of a stopping step that a status line or a queue row shows.
@@ -100,7 +107,7 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 			return result, ended
 		}
 
-		return result, e.endPass(ctx, in, result.NextPass)
+		return result, e.endPass(ctx, in, result.NextPass, result.Host)
 	})
 }
 
@@ -193,7 +200,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 	}
 
 	e.holds.freed(a)
-	e.trust(a, e.deps.Clock.now())
+	e.trust(a, e.deps.Clock.now(), e.deps.Clock.wall())
 
 	return nil
 }
@@ -202,7 +209,7 @@ func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) er
 // needs one good renewal before the first agent starts.
 func (e *Engine) firstTrust(ctx context.Context, a *attempt, taken claimTake) error {
 	if !taken.took.IsZero() {
-		e.trust(a, taken.took)
+		e.trust(a, taken.took, taken.took.Round(0))
 
 		return nil
 	}
@@ -308,11 +315,11 @@ func (e *Engine) firstRenewal(ctx context.Context, a *attempt, owner string) err
 	first := e.deps.Clock.now()
 
 	for {
-		start := e.deps.Clock.now()
+		start, wall := e.deps.Clock.now(), e.deps.Clock.wall()
 
 		text, err := e.beatOne(ctx, claimHold{project: a.in.Project, owner: owner}, trustLimit-e.deps.Clock.age(first))
 		if err == nil || text != "" {
-			e.settle(a, start, text, err)
+			e.settle(a, start, wall, text, err)
 
 			return nil
 		}

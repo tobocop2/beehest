@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 )
@@ -23,13 +24,16 @@ const (
 
 const (
 	databaseFile  = "local.db"
+	storeName     = "local"
 	dirMode       = 0o700
-	schemaVersion = 1
+	schemaVersion = 2
 	busyTimeoutMs = 5000
 	stateOpen     = "open"
 )
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
+// seq is the order in which the items were added. SQLite writes one transaction at a time, so each new item takes the highest seq plus one.
+// Postgres runs writers at the same time, so postgresSequences gives seq to the database, which hands out each number once.
 const schema = `
 CREATE TABLE IF NOT EXISTS items (
 	project TEXT NOT NULL,
@@ -37,20 +41,65 @@ CREATE TABLE IF NOT EXISTS items (
 	title   TEXT NOT NULL,
 	body    TEXT NOT NULL,
 	state   TEXT NOT NULL,
+	seq     BIGINT NOT NULL,
 	PRIMARY KEY (project, id)
 );
 CREATE TABLE IF NOT EXISTS claims (
 	project    TEXT NOT NULL,
 	item       TEXT NOT NULL,
 	holder     TEXT NOT NULL,
-	lease_ends INTEGER NOT NULL,
+	lease_ends BIGINT NOT NULL,
 	PRIMARY KEY (project, item)
 );
-PRAGMA user_version = 1;
 `
 
-// insertItem adds an open item and returns a row only when it did. An id that exists is left as it is.
-const insertItem = `INSERT INTO items (project, id, title, body, state) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING 1`
+// postgresSequences makes the database give seq to each new item and comment from its own sequence, whatever value the insert computed.
+const postgresSequences = `
+CREATE SEQUENCE IF NOT EXISTS items_seq;
+CREATE SEQUENCE IF NOT EXISTS item_comments_seq;
+CREATE OR REPLACE FUNCTION take_items_seq() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	NEW.seq := nextval('items_seq');
+	RETURN NEW;
+END
+$$;
+CREATE OR REPLACE FUNCTION take_item_comments_seq() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	NEW.seq := nextval('item_comments_seq');
+	RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS items_seq ON items;
+CREATE TRIGGER items_seq BEFORE INSERT ON items FOR EACH ROW EXECUTE FUNCTION take_items_seq();
+DROP TRIGGER IF EXISTS item_comments_seq ON item_comments;
+CREATE TRIGGER item_comments_seq BEFORE INSERT ON item_comments FOR EACH ROW EXECUTE FUNCTION take_item_comments_seq();
+`
+
+// upgrade moves a file of version 1 to version 2. It makes every table from the statements of a new file and copies the rows of version 1 into them.
+// The items and the comments take seq in the order that SQLite stored them. An older build that still has the file open then fails on each insert of an item
+// or a comment: items has no default for seq, and the table comments is gone.
+const upgrade = `
+ALTER TABLE items RENAME TO items_v1;
+ALTER TABLE claims RENAME TO claims_v1;
+ALTER TABLE item_keys RENAME TO item_keys_v1;
+ALTER TABLE item_links RENAME TO item_links_v1;
+` + schema + writerSchema + `
+INSERT INTO items (project, id, title, body, state, seq) SELECT project, id, title, body, state, rowid FROM items_v1 ORDER BY rowid;
+INSERT INTO claims (project, item, holder, lease_ends) SELECT project, item, holder, lease_ends FROM claims_v1;
+INSERT INTO item_keys (project, key, id) SELECT project, key, id FROM item_keys_v1;
+INSERT INTO item_links (project, id, parent) SELECT project, id, parent FROM item_links_v1;
+INSERT INTO item_comments (project, item, key, text, seq) SELECT project, item, key, text, rowid FROM comments ORDER BY rowid;
+DROP TABLE items_v1;
+DROP TABLE claims_v1;
+DROP TABLE item_keys_v1;
+DROP TABLE item_links_v1;
+DROP TABLE comments;
+`
+
+// insertItem adds an open item and returns a row only when it did. An id that exists is left as it is. The WHERE clause lets SQLite read ON CONFLICT as the upsert.
+const insertItem = `INSERT INTO items (project, id, title, body, state, seq)
+	SELECT CAST($1 AS TEXT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), CAST($5 AS TEXT), COALESCE(MAX(seq), 0) + 1 FROM items WHERE true
+	ON CONFLICT DO NOTHING RETURNING 1`
 
 // Store is the items and the claim rows of one project.
 type Store struct {
@@ -59,20 +108,17 @@ type Store struct {
 	now     func() time.Time
 }
 
-// Open opens local.db in stateDir for a project and creates the folder, the file and the tables when they are missing.
-// The folder has mode 0700 and the file has mode 0600. SQLite gives its -wal and -shm files the mode of the file. now is the clock of the leases.
-func Open(ctx context.Context, stateDir, project string, now func() time.Time) (*Store, error) {
-	if err := os.MkdirAll(stateDir, dirMode); err != nil {
-		return nil, fmt.Errorf("local store: cannot create the state folder: %w", err)
+// Open opens the local store on the database for a project and creates the tables when they are missing. On SQLite it is local.db in stateDir, which Open makes when it is missing.
+// The folder has mode 0700 and the file has mode 0600. SQLite gives its -wal and -shm files the mode of the file. On Postgres the tables are in the schema beehest and Open makes no folder and no file.
+// now is the clock of the leases.
+func Open(ctx context.Context, database config.Database, stateDir, project string, now func() time.Time) (*Store, error) {
+	if !database.Postgres() {
+		if err := os.MkdirAll(stateDir, dirMode); err != nil {
+			return nil, fmt.Errorf("local store: cannot create the state folder: %w", err)
+		}
 	}
 
-	db, err := store.OpenSQLite(ctx, stateDir, store.SQLiteFile{
-		Name:    databaseFile,
-		Schema:  schema + writerSchema,
-		Version: schemaVersion,
-		Owned:   []string{"items", "claims", "item_keys", "item_links", "comments"},
-		BusyMs:  busyTimeoutMs,
-	})
+	db, err := store.Open(ctx, database, stateDir, storeFile())
 	if err != nil {
 		return nil, fmt.Errorf("local store: %w", err)
 	}
@@ -80,17 +126,27 @@ func Open(ctx context.Context, stateDir, project string, now func() time.Time) (
 	return &Store{db: db, project: project, now: now}, nil
 }
 
-// inTx runs fn in one BEGIN IMMEDIATE transaction, so no other writer runs between its statements. An error from fn rolls it back.
-func inTx(ctx context.Context, db *sql.DB, what string, fn func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("local store: %s: %w", what, err)
+// storeFile describes the SQLite file of the local store and the tables that it holds on either backend.
+func storeFile() store.SQLiteFile {
+	return store.SQLiteFile{
+		Name:     databaseFile,
+		Store:    storeName,
+		Schema:   schema + writerSchema,
+		Postgres: postgresSequences,
+		Upgrade:  upgrade,
+		Version:  schemaVersion,
+		Owned:    []string{"items", "claims", "item_keys", "item_links", "item_comments"},
+		BusyMs:   busyTimeoutMs,
 	}
+}
 
-	if err = fn(tx); err == nil {
-		err = tx.Commit()
-	} else {
-		err = errors.Join(err, tx.Rollback())
+// inTx runs fn in one transaction. An error from fn rolls it back.
+// On SQLite the transaction begins immediate, so no other writer runs between its statements. On Postgres another writer can run, and a row that it filed first breaks a key of fn.
+// That one fn runs again: it then finds the row.
+func inTx(ctx context.Context, db *sql.DB, what string, fn func(*sql.Tx) error) error {
+	err := once(ctx, db, fn)
+	if store.IsUniqueViolation(err) {
+		err = once(ctx, db, fn)
 	}
 
 	if err != nil {
@@ -98,6 +154,20 @@ func inTx(ctx context.Context, db *sql.DB, what string, fn func(*sql.Tx) error) 
 	}
 
 	return nil
+}
+
+// once runs fn in one transaction and commits it. An error from fn rolls it back.
+func once(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	if err = fn(tx); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+
+	return tx.Commit()
 }
 
 // Close closes the file.
@@ -133,7 +203,7 @@ func (s *Store) Add(ctx context.Context, id, title, body string) error {
 func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) {
 	var title, body string
 
-	err := s.db.QueryRowContext(ctx, `SELECT title, body FROM items WHERE project = ? AND id = ?`, s.project, id).Scan(&title, &body)
+	err := s.db.QueryRowContext(ctx, `SELECT title, body FROM items WHERE project = $1 AND id = $2`, s.project, id).Scan(&title, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.Refuse("no item %s in project %s. Add it: beehest item add", id, s.project)
 	}
@@ -161,7 +231,7 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 
 		return item, err
 	}, `SELECT i.id, i.title, i.state, COALESCE(l.parent, '') FROM items i LEFT JOIN item_links l ON l.project = i.project AND l.id = i.id
-		WHERE i.project = ? AND i.state IN (?, ?) ORDER BY i.rowid`, s.project, stateOpen, string(store.StatusHold))
+		WHERE i.project = $1 AND i.state IN ($2, $3) ORDER BY i.seq`, s.project, stateOpen, string(store.StatusHold))
 }
 
 // HeldRows returns the claim rows that have a holder, with the end of each lease.
@@ -176,7 +246,7 @@ func (s *Store) HeldRows(ctx context.Context) ([]model.ClaimRow, error) {
 		row.LeaseEnds = time.UnixMilli(ends).UTC()
 
 		return row, err
-	}, `SELECT item, holder, lease_ends FROM claims WHERE project = ? AND holder <> '' ORDER BY item`, s.project)
+	}, `SELECT item, holder, lease_ends FROM claims WHERE project = $1 AND holder <> '' ORDER BY item`, s.project)
 }
 
 // list runs a query and reads each row with read.
@@ -212,11 +282,11 @@ func (s *Store) TryHold(ctx context.Context, row model.ClaimRow) error {
 	ends := s.now().Add(model.ClaimLease).UnixMilli()
 
 	return inTx(ctx, s.db, "take "+row.Item, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO claims (project, item, holder, lease_ends) VALUES (?, ?, '', 0)`, s.project, row.Item); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO claims (project, item, holder, lease_ends) VALUES ($1, $2, '', 0) ON CONFLICT DO NOTHING`, s.project, row.Item); err != nil {
 			return err
 		}
 
-		_, err := tx.ExecContext(ctx, `UPDATE claims SET holder = ?, lease_ends = ? WHERE project = ? AND item = ? AND holder = ''`, row.Holder, ends, s.project, row.Item)
+		_, err := tx.ExecContext(ctx, `UPDATE claims SET holder = $1, lease_ends = $2 WHERE project = $3 AND item = $4 AND holder = ''`, row.Holder, ends, s.project, row.Item)
 
 		return err
 	})
@@ -226,7 +296,7 @@ func (s *Store) TryHold(ctx context.Context, row model.ClaimRow) error {
 func (s *Store) Beat(ctx context.Context, holder string) error {
 	var one int
 
-	err := s.db.QueryRowContext(ctx, `UPDATE claims SET lease_ends = ? WHERE project = ? AND holder = ? AND holder <> '' RETURNING 1`,
+	err := s.db.QueryRowContext(ctx, `UPDATE claims SET lease_ends = $1 WHERE project = $2 AND holder = $3 AND holder <> '' RETURNING 1`,
 		s.now().Add(model.ClaimLease).UnixMilli(), s.project, holder).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("local store: beat for %q: %w", holder, model.ErrNoClaim)
@@ -243,7 +313,7 @@ func (s *Store) Beat(ctx context.Context, holder string) error {
 func (s *Store) Reclaim(ctx context.Context, item string) (bool, error) {
 	var one int
 
-	err := s.db.QueryRowContext(ctx, `UPDATE claims SET holder = '', lease_ends = 0 WHERE project = ? AND item = ? AND holder <> '' AND lease_ends <= ? RETURNING 1`,
+	err := s.db.QueryRowContext(ctx, `UPDATE claims SET holder = '', lease_ends = 0 WHERE project = $1 AND item = $2 AND holder <> '' AND lease_ends <= $3 RETURNING 1`,
 		s.project, item, s.now().UnixMilli()).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -260,18 +330,32 @@ func (s *Store) Reclaim(ctx context.Context, item string) (bool, error) {
 // A row with no holder, or no row, is not an error.
 func (s *Store) Free(ctx context.Context, row model.ClaimRow) error {
 	return inTx(ctx, s.db, "free "+row.Item, func(tx *sql.Tx) error {
-		var others int
-
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM claims WHERE project = ? AND item = ? AND holder <> '' AND holder <> ?`, s.project, row.Item, row.Holder).Scan(&others); err != nil {
+		freed, err := tx.ExecContext(ctx, `UPDATE claims SET holder = '', lease_ends = 0 WHERE project = $1 AND item = $2 AND holder = $3`, s.project, row.Item, row.Holder)
+		if err != nil {
 			return err
 		}
 
-		if others > 0 {
-			return model.ErrRowMoved
+		count, err := freed.RowsAffected()
+		if err != nil || count > 0 {
+			return err
 		}
 
-		_, err := tx.ExecContext(ctx, `UPDATE claims SET holder = '', lease_ends = 0 WHERE project = ? AND item = ? AND holder = ?`, s.project, row.Item, row.Holder)
-
-		return err
+		return s.movedFrom(ctx, tx, row)
 	})
+}
+
+// movedFrom returns model.ErrRowMoved when another holder holds the row of the claim. The update of Free locks the row, so a writer that moved it first shows as another holder here.
+func (s *Store) movedFrom(ctx context.Context, tx *sql.Tx, row model.ClaimRow) error {
+	var others int
+
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM claims WHERE project = $1 AND item = $2 AND holder <> '' AND holder <> $3`, s.project, row.Item, row.Holder).Scan(&others)
+	if err != nil {
+		return err
+	}
+
+	if others > 0 {
+		return model.ErrRowMoved
+	}
+
+	return nil
 }

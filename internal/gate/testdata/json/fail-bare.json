@@ -1,0 +1,13 @@
+{"Time":"2026-12-04T16:49:01.500627948Z","Action":"start","Package":"fxcap/fails"}
+{"Time":"2026-12-04T16:49:01.502991668Z","Action":"run","Package":"fxcap/fails","Test":"TestA"}
+{"Time":"2026-12-04T16:49:01.503058378Z","Action":"output","Package":"fxcap/fails","Test":"TestA","Output":"=== RUN   TestA\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503081548Z","Action":"output","Package":"fxcap/fails","Test":"TestA","Output":"    fails_test.go:6: planned failure\n","OutputType":"error"}
+{"Time":"2026-12-04T16:49:01.503089628Z","Action":"output","Package":"fxcap/fails","Test":"TestA","Output":"--- FAIL: TestA (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503093068Z","Action":"fail","Package":"fxcap/fails","Test":"TestA","Elapsed":0}
+{"Time":"2026-12-04T16:49:01.503099628Z","Action":"run","Package":"fxcap/fails","Test":"TestB"}
+{"Time":"2026-12-04T16:49:01.503102338Z","Action":"output","Package":"fxcap/fails","Test":"TestB","Output":"=== RUN   TestB\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503106448Z","Action":"output","Package":"fxcap/fails","Test":"TestB","Output":"--- PASS: TestB (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503109498Z","Action":"pass","Package":"fxcap/fails","Test":"TestB","Elapsed":0}
+{"Time":"2026-12-04T16:49:01.503112288Z","Action":"output","Package":"fxcap/fails","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503564178Z","Action":"output","Package":"fxcap/fails","Output":"FAIL\tfxcap/fails\t0.003s\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:01.503606658Z","Action":"fail","Package":"fxcap/fails","Elapsed":0.003}

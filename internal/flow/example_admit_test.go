@@ -246,6 +246,40 @@ func TestExampleAdmit_TheDesignDecisionOfTheLoopAddsADesignRowToTheLedger(t *tes
 	assert.Equal(t, []string{"remedy ledger add " + testItem + " design design --state " + ledgerFolder}, rows)
 }
 
+func TestExampleAdmit_AKeepDecisionOfTheLoopWritesNoDesignRow(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, func(review int) string {
+		if review <= 5 {
+			return "changes"
+		}
+
+		return "approve"
+	}, noFindings, sameMechanism, `{"decision":"keep","reason":"the retry is the smallest part"}`)
+	rig.setRound("ledger_dir", ledgerFolder)
+	rig.setRound("acceptance", "/work/accept.sh")
+	rig.setRound("base_result", "/work/base.out")
+
+	tool := &admitTool{rig: rig, designed: true}
+	rig.h.commands.reply = tool.reply
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+
+	var designs int
+
+	for _, request := range rig.h.agents.requests {
+		if strings.Contains(request.Prompt, designMarker) {
+			designs++
+		}
+	}
+
+	assert.Equal(t, 1, designs, "the loop ran the design step, and it decided keep")
+	assert.Equal(t, 0, tool.ledgerCalls, "a keep decision writes no design row")
+	assert.Len(t, tool.calls, 1, "the admission check ran once, before the implement agent")
+}
+
 func TestExampleAdmit_ARoundWithNoLedgerFolderWritesNoDesignRow(t *testing.T) {
 	t.Parallel()
 

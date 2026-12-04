@@ -3,6 +3,7 @@ package local_test
 import (
 	"context"
 	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/local"
@@ -33,14 +36,48 @@ func newClock() *clock { return &clock{now: time.Date(2026, 10, 28, 12, 0, 0, 0,
 
 func (c *clock) Now() time.Time { return c.now }
 
-func open(t *testing.T, dir, name string, clk *clock) *local.Store {
+// openOn opens the store on the database and closes it when the test ends.
+func openOn(t *testing.T, database config.Database, dir, name string, clk *clock) *local.Store {
 	t.Helper()
 
-	s, err := local.Open(t.Context(), dir, name, clk.Now)
+	s, err := local.Open(t.Context(), database, dir, name, clk.Now)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 
 	return s
+}
+
+// emptyOn returns database on SQLite, where each store has a file of its own. On Postgres it returns a new empty database, so a store that a parallel subtest opens never meets the rows of another subtest.
+func emptyOn(t *testing.T, database config.Database) config.Database {
+	t.Helper()
+
+	if database.Postgres() {
+		return storetest.NewPostgres(t)
+	}
+
+	return database
+}
+
+// rawOn opens the database of a store behind the back of the store.
+func rawOn(t *testing.T, database config.Database, dir string) *sql.DB {
+	t.Helper()
+
+	if !database.Postgres() {
+		return raw(t, dir)
+	}
+
+	address, err := url.Parse(database.URL())
+	require.NoError(t, err)
+
+	query := address.Query()
+	query.Set("search_path", "beehest")
+	address.RawQuery = query.Encode()
+
+	db, err := sql.Open("pgx", address.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	return db
 }
 
 // raw opens the database file of dir behind the back of the store.
@@ -64,10 +101,16 @@ func execRaw(t *testing.T, db *sql.DB, statement string) {
 func TestStore_ConformsToTracker(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runStore_ConformsToTracker)
+}
+
+func runStore_ConformsToTracker(t *testing.T, database config.Database) {
+	t.Helper()
+
 	storetest.TestTracker(t, func(t *testing.T, broken bool) store.Tracker {
 		t.Helper()
 
-		s := open(t, t.TempDir(), project, newClock())
+		s := openOn(t, emptyOn(t, database), t.TempDir(), project, newClock())
 		if broken {
 			require.NoError(t, s.Close())
 
@@ -83,10 +126,16 @@ func TestStore_ConformsToTracker(t *testing.T) {
 func TestStore_ConformsToClaimRows(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runStore_ConformsToClaimRows)
+}
+
+func runStore_ConformsToClaimRows(t *testing.T, database config.Database) {
+	t.Helper()
+
 	storetest.TestClaimRows(t, func(t *testing.T, broken bool) store.ClaimRows {
 		t.Helper()
 
-		s := open(t, t.TempDir(), project, newClock())
+		s := openOn(t, database, t.TempDir(), project, newClock())
 		if broken {
 			require.NoError(t, s.Close())
 		}
@@ -99,7 +148,7 @@ func TestOpen_KeepsTheDatabaseAndItsSideFilesPrivate(t *testing.T) {
 	t.Parallel()
 
 	dir := filepath.Join(t.TempDir(), "state")
-	s := open(t, dir, project, newClock())
+	s := openOn(t, config.Database{}, dir, project, newClock())
 	require.NoError(t, s.Add(t.Context(), "1", "A title", "A body"))
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 
@@ -117,13 +166,19 @@ func TestOpen_KeepsTheDatabaseAndItsSideFilesPrivate(t *testing.T) {
 func TestOpen_KeepsTheDataAcrossOpens(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runOpen_KeepsTheDataAcrossOpens)
+}
+
+func runOpen_KeepsTheDataAcrossOpens(t *testing.T, database config.Database) {
+	t.Helper()
+
 	dir, clk := t.TempDir(), newClock()
-	first, err := local.Open(t.Context(), dir, project, clk.Now)
+	first, err := local.Open(t.Context(), database, dir, project, clk.Now)
 	require.NoError(t, err)
 	require.NoError(t, first.Add(t.Context(), "1", "A title", "A body"))
 	require.NoError(t, first.Close())
 
-	second := open(t, dir, project, clk)
+	second := openOn(t, database, dir, project, clk)
 	got, err := second.Item(t.Context(), "1")
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"id": "1", "title": "A title", "body": "A body", "severity": "P?"}, got)
@@ -138,7 +193,7 @@ func TestOpen_Refuses(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "file")
 		require.NoError(t, os.WriteFile(file, nil, fileMode))
 
-		_, err := local.Open(t.Context(), file, project, newClock().Now)
+		_, err := local.Open(t.Context(), config.Database{}, file, project, newClock().Now)
 		require.ErrorContains(t, err, "state folder")
 	})
 
@@ -148,7 +203,7 @@ func TestOpen_Refuses(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.Mkdir(filepath.Join(dir, database), dirMode))
 
-		_, err := local.Open(t.Context(), dir, project, newClock().Now)
+		_, err := local.Open(t.Context(), config.Database{}, dir, project, newClock().Now)
 		require.ErrorContains(t, err, "create")
 	})
 
@@ -158,7 +213,7 @@ func TestOpen_Refuses(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, database), []byte("this is not a database, this is text"), fileMode))
 
-		_, err := local.Open(t.Context(), dir, project, newClock().Now)
+		_, err := local.Open(t.Context(), config.Database{}, dir, project, newClock().Now)
 		require.ErrorContains(t, err, "local store")
 	})
 
@@ -166,10 +221,10 @@ func TestOpen_Refuses(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
-		open(t, dir, project, newClock())
-		execRaw(t, raw(t, dir), "PRAGMA user_version = 99")
+		openOn(t, config.Database{}, dir, project, newClock())
+		execRaw(t, raw(t, dir), "UPDATE beehest_schema SET version = 99 WHERE store = 'local'")
 
-		_, err := local.Open(t.Context(), dir, project, newClock().Now)
+		_, err := local.Open(t.Context(), config.Database{}, dir, project, newClock().Now)
 		require.ErrorContains(t, err, "schema version 99")
 	})
 
@@ -181,13 +236,19 @@ func TestOpen_Refuses(t *testing.T) {
 		execRaw(t, db, "CREATE TABLE other(x)")
 		execRaw(t, db, "CREATE INDEX items ON other(x)")
 
-		_, err := local.Open(t.Context(), dir, project, newClock().Now)
+		_, err := local.Open(t.Context(), config.Database{}, dir, project, newClock().Now)
 		require.ErrorContains(t, err, "local store")
 	})
 }
 
 func TestAdd_Refuses(t *testing.T) {
 	t.Parallel()
+
+	storetest.OnEachBackend(t, runAdd_Refuses)
+}
+
+func runAdd_Refuses(t *testing.T, database config.Database) {
+	t.Helper()
 
 	tests := map[string]struct{ id, title, want string }{
 		"an_empty_id":    {"", "A title", "needs an id"},
@@ -199,7 +260,7 @@ func TestAdd_Refuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			s := open(t, t.TempDir(), project, newClock())
+			s := openOn(t, emptyOn(t, database), t.TempDir(), project, newClock())
 			require.NoError(t, s.Add(t.Context(), "1", "A title", ""))
 
 			err := s.Add(t.Context(), tt.id, tt.title, "")
@@ -215,7 +276,13 @@ func TestAdd_Refuses(t *testing.T) {
 func TestAdd_KeepsTheOriginalOnADuplicate(t *testing.T) {
 	t.Parallel()
 
-	s := open(t, t.TempDir(), project, newClock())
+	storetest.OnEachBackend(t, runAdd_KeepsTheOriginalOnADuplicate)
+}
+
+func runAdd_KeepsTheOriginalOnADuplicate(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir(), project, newClock())
 	require.NoError(t, s.Add(t.Context(), "1", "First", "first body"))
 	require.Error(t, s.Add(t.Context(), "1", "Second", "second body"))
 
@@ -228,7 +295,13 @@ func TestAdd_KeepsTheOriginalOnADuplicate(t *testing.T) {
 func TestItem_NamesTheMissingItem(t *testing.T) {
 	t.Parallel()
 
-	s := open(t, t.TempDir(), project, newClock())
+	storetest.OnEachBackend(t, runItem_NamesTheMissingItem)
+}
+
+func runItem_NamesTheMissingItem(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir(), project, newClock())
 
 	_, err := s.Item(t.Context(), "9")
 	require.EqualError(t, err, "no item 9 in project alpha. Add it: beehest item add")
@@ -241,7 +314,7 @@ func TestItemList_ListsTheOpenItemsOfTheProject(t *testing.T) {
 	t.Parallel()
 
 	dir, clk := t.TempDir(), newClock()
-	alpha, beta := open(t, dir, "alpha", clk), open(t, dir, "beta", clk)
+	alpha, beta := openOn(t, config.Database{}, dir, "alpha", clk), openOn(t, config.Database{}, dir, "beta", clk)
 
 	got, err := alpha.ItemList(t.Context(), "")
 	require.NoError(t, err)
@@ -267,8 +340,14 @@ func TestItemList_ListsTheOpenItemsOfTheProject(t *testing.T) {
 func TestClaims_AreOfOneProject(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runClaims_AreOfOneProject)
+}
+
+func runClaims_AreOfOneProject(t *testing.T, database config.Database) {
+	t.Helper()
+
 	dir, clk := t.TempDir(), newClock()
-	alpha, beta := open(t, dir, "alpha", clk), open(t, dir, "beta", clk)
+	alpha, beta := openOn(t, database, dir, "alpha", clk), openOn(t, database, dir, "beta", clk)
 
 	require.NoError(t, alpha.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 	require.NoError(t, beta.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "b"}))
@@ -284,8 +363,14 @@ func TestClaims_AreOfOneProject(t *testing.T) {
 func TestTryHold_StampsTheLeaseAndRefusesBlankRows(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runTryHold_StampsTheLeaseAndRefusesBlankRows)
+}
+
+func runTryHold_StampsTheLeaseAndRefusesBlankRows(t *testing.T, database config.Database) {
+	t.Helper()
+
 	clk := newClock()
-	s := open(t, t.TempDir(), project, clk)
+	s := openOn(t, database, t.TempDir(), project, clk)
 
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 
@@ -302,9 +387,15 @@ func TestTryHold_StampsTheLeaseAndRefusesBlankRows(t *testing.T) {
 func TestBeat_MovesEveryLeaseOfTheHolder(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runBeat_MovesEveryLeaseOfTheHolder)
+}
+
+func runBeat_MovesEveryLeaseOfTheHolder(t *testing.T, database config.Database) {
+	t.Helper()
+
 	clk := newClock()
 	start := clk.now
-	s := open(t, t.TempDir(), project, clk)
+	s := openOn(t, database, t.TempDir(), project, clk)
 
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "2", Holder: "a"}))
@@ -325,7 +416,13 @@ func TestBeat_MovesEveryLeaseOfTheHolder(t *testing.T) {
 func TestBeat_OfAnEmptyHolderIsNoClaim(t *testing.T) {
 	t.Parallel()
 
-	s := open(t, t.TempDir(), project, newClock())
+	storetest.OnEachBackend(t, runBeat_OfAnEmptyHolderIsNoClaim)
+}
+
+func runBeat_OfAnEmptyHolderIsNoClaim(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir(), project, newClock())
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 	require.NoError(t, s.Free(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 
@@ -335,9 +432,15 @@ func TestBeat_OfAnEmptyHolderIsNoClaim(t *testing.T) {
 func TestReclaim_FreesARowOnlyWhenItsLeaseEnded(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runReclaim_FreesARowOnlyWhenItsLeaseEnded)
+}
+
+func runReclaim_FreesARowOnlyWhenItsLeaseEnded(t *testing.T, database config.Database) {
+	t.Helper()
+
 	clk := newClock()
 	start := clk.now
-	s := open(t, t.TempDir(), project, clk)
+	s := openOn(t, database, t.TempDir(), project, clk)
 
 	require.NoError(t, s.TryHold(t.Context(), model.ClaimRow{Item: "1", Holder: "a"}))
 
@@ -369,12 +472,24 @@ func TestReclaim_FreesARowOnlyWhenItsLeaseEnded(t *testing.T) {
 func TestFree_OfAMissingRowIsNotAnError(t *testing.T) {
 	t.Parallel()
 
-	s := open(t, t.TempDir(), project, newClock())
+	storetest.OnEachBackend(t, runFree_OfAMissingRowIsNotAnError)
+}
+
+func runFree_OfAMissingRowIsNotAnError(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir(), project, newClock())
 	require.NoError(t, s.Free(t.Context(), model.ClaimRow{Item: "missing", Holder: "a"}))
 }
 
 func TestTryHold_HasOneWinnerAcrossStores(t *testing.T) {
 	t.Parallel()
+
+	storetest.OnEachBackend(t, runTryHold_HasOneWinnerAcrossStores)
+}
+
+func runTryHold_HasOneWinnerAcrossStores(t *testing.T, database config.Database) {
+	t.Helper()
 
 	const contenders = 8
 
@@ -382,7 +497,7 @@ func TestTryHold_HasOneWinnerAcrossStores(t *testing.T) {
 	stores := make([]*local.Store, contenders)
 
 	for i := range stores {
-		stores[i] = open(t, dir, project, clk)
+		stores[i] = openOn(t, database, dir, project, clk)
 	}
 
 	var wg sync.WaitGroup
@@ -410,7 +525,7 @@ func TestMethods_RefuseWhenTheTablesAreGone(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	s := open(t, dir, project, newClock())
+	s := openOn(t, config.Database{}, dir, project, newClock())
 	db := raw(t, dir)
 	execRaw(t, db, "DROP TABLE claims")
 	execRaw(t, db, "DROP TABLE items")
@@ -440,7 +555,7 @@ func TestMethods_RefuseWhenAWriteFails(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	s := open(t, dir, project, newClock())
+	s := openOn(t, config.Database{}, dir, project, newClock())
 	row := model.ClaimRow{Item: "1", Holder: "a"}
 	require.NoError(t, s.TryHold(t.Context(), row))
 
@@ -454,9 +569,126 @@ func TestHeldRows_RefusesARowItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	s := open(t, dir, project, newClock())
+	s := openOn(t, config.Database{}, dir, project, newClock())
 	execRaw(t, raw(t, dir), "INSERT INTO claims(project, item, holder, lease_ends) VALUES ('alpha', '1', 'a', 'not a time')")
 
 	_, err := s.HeldRows(t.Context())
 	require.ErrorContains(t, err, "local store")
+}
+
+// version1File is a local.db of version 1, as v0.1.0-alpha.6 writes it, with two items and two comments that were added out of the order of their ids and keys.
+const version1File = `
+CREATE TABLE items (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (project, id));
+CREATE TABLE claims (project TEXT NOT NULL, item TEXT NOT NULL, holder TEXT NOT NULL, lease_ends INTEGER NOT NULL, PRIMARY KEY (project, item));
+CREATE TABLE item_keys (project TEXT NOT NULL, key TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (project, key));
+CREATE TABLE item_links (project TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL, PRIMARY KEY (project, id));
+CREATE TABLE comments (project TEXT NOT NULL, item TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (project, item, key));
+INSERT INTO items VALUES ('alpha', 'b', 'Filed first', '', 'open');
+INSERT INTO items VALUES ('alpha', 'a', 'Filed second', '', 'open');
+INSERT INTO comments VALUES ('alpha', 'b', 'z', 'first');
+INSERT INTO comments VALUES ('alpha', 'b', 'a', 'second');
+INSERT INTO claims VALUES ('alpha', 'b', 'h', 1);
+INSERT INTO item_keys VALUES ('alpha', 'k1', 'b');
+INSERT INTO item_links VALUES ('alpha', 'a', 'b');
+PRAGMA user_version = 1;
+`
+
+// schemaOf returns the statements that made the tables of the file in dir, in the order of their names.
+func schemaOf(t *testing.T, dir string) []string {
+	t.Helper()
+
+	rows, err := raw(t, dir).QueryContext(t.Context(), `SELECT sql FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = rows.Close() })
+
+	var statements []string
+
+	for rows.Next() {
+		var statement string
+
+		require.NoError(t, rows.Scan(&statement))
+
+		statements = append(statements, statement)
+	}
+
+	require.NoError(t, rows.Err())
+
+	return statements
+}
+
+func TestOpen_AnUpgradedFileHasTheTablesOfANewFile(t *testing.T) {
+	t.Parallel()
+
+	upgraded, fresh := t.TempDir(), t.TempDir()
+	execRaw(t, raw(t, upgraded), version1File)
+	openOn(t, config.Database{}, upgraded, project, newClock())
+	openOn(t, config.Database{}, fresh, project, newClock())
+
+	require.Equal(t, schemaOf(t, fresh), schemaOf(t, upgraded), "the upgrade makes every table from the statements of a new file, so no column keeps a default or an old type")
+}
+
+func TestOpen_AnOlderBuildThatHasTheFileOpenFailsOnEachInsertOfAnOrderedRowAfterTheUpgrade(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	older := raw(t, dir)
+	execRaw(t, older, version1File)
+
+	s := openOn(t, config.Database{}, dir, project, newClock())
+
+	_, err := older.ExecContext(t.Context(), `INSERT INTO items (project, id, title, body, state) VALUES ('alpha', 'late', 'late', '', 'open') ON CONFLICT DO NOTHING RETURNING 1`)
+	require.ErrorContains(t, err, "NOT NULL constraint failed: items.seq", "the insert of an item as v0.1.0-alpha.6 writes it fails, so it never lists first with seq 0")
+
+	_, err = older.ExecContext(t.Context(), `INSERT OR IGNORE INTO comments (project, item, key, text) VALUES ('alpha', 'b', 'late', 'late')`)
+	require.ErrorContains(t, err, "no such table: comments", "the insert of a comment as v0.1.0-alpha.6 writes it fails, where OR IGNORE would drop a NOT NULL failure")
+
+	items, err := s.ItemList(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, items, 2, "no row of the older build is added")
+}
+
+func TestOpen_UpgradesAFileOfVersion1InPlaceAndKeepsTheOrderOfItsRows(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	execRaw(t, raw(t, dir), version1File)
+
+	s := openOn(t, config.Database{}, dir, project, newClock())
+	ctx := t.Context()
+	require.NoError(t, s.Add(ctx, "0", "Filed third", ""))
+	require.NoError(t, s.Comment(ctx, "b", "0", "third"))
+
+	items, err := s.ItemList(ctx, "")
+	require.NoError(t, err)
+
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.ID)
+	}
+
+	require.Equal(t, []string{"b", "a", "0"}, ids, "the old items keep the order they were added in, and a new item comes after them")
+	require.Equal(t, "b", items[1].Parent, "the parent link of the old file stays")
+
+	keyed, created, err := s.Create(ctx, "k1", store.NewItem{Title: "Filed again"})
+	require.NoError(t, err)
+	require.Equal(t, "b false", keyed+" "+strconv.FormatBool(created), "the key of the old file still finds its item")
+
+	comments, err := s.Comments(ctx, "b")
+	require.NoError(t, err)
+	require.Equal(t, []model.ItemComment{
+		{Text: "first", Association: model.AssociationOwner},
+		{Text: "second", Association: model.AssociationOwner},
+		{Text: "third", Association: model.AssociationOwner},
+	}, comments)
+
+	held, err := s.HeldRows(ctx)
+	require.NoError(t, err)
+	require.Len(t, held, 1, "the claim row of the old file stays")
+
+	var versions string
+
+	require.NoError(t, raw(t, dir).QueryRowContext(ctx,
+		`SELECT (SELECT version FROM beehest_schema WHERE store = 'local') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&versions))
+	require.Equal(t, "2 2", versions, "the version row of the local store, and the same version in the SQLite header, which v0.1.0-alpha.6 refuses as a newer version")
 }

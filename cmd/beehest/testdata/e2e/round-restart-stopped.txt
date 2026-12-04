@@ -44,8 +44,13 @@ chmod 755 fake/remedy
 exec beehestround item add round round/integration/s1 --title 'The round' --body-file round.txt
 exec beehestround item add round 432 --title 'The child' --body-file child.txt
 
-exec beehestround run round/integration/s1 round --workflow flow/workflow.star &
-waitstatus 'Listed item 432 stopped at command:candidate-lane-report'
+exec sh serve.sh serve &serve&
+waitstatus 'engine: serve, pid'
+exec beehestround run round/integration/s1 round --workflow flow/workflow.star
+waitstatus 'item-432-r1	stopped'
+waitline serve.err 'step integration_pull:round-integration done'
+kill -INT serve
+wait serve
 
 # The round started the pipeline of item 432 once, and the report check refused the lane.
 exec beehestround status
@@ -68,12 +73,14 @@ grep -count=2 '^report$' remedy.log
 exec beehestround status
 stdout 'item-432-r2	done'
 
-# The next pass of the round reads the new run: the row is done, not stopped, and the round lands the item. The pass after the landing finds the item closed.
-exec beehestround answer round/integration/s1 --as agent CONTINUE
-waitstatus 'Listed item 432 is not in the queue'
-exec beehestround answer round/integration/s1 --as agent STOP
-wait
-stdout 'finished'
+# The pass before ended waiting and named beehest round continue. The continue is a new pass 0, and its next pass reads the new run: the row is done, not stopped, and the round lands the item.
+# The pass after the landing finds the item closed and ends waiting.
+exec sh serve2.sh serve &serve2&
+waitstatus 'engine: serve, pid'
+exec beehestround round continue integration/s1 round --workflow flow/workflow.star
+waitline serve2.err 'step integration_pull:round-integration done'
+kill -INT serve2
+wait serve2
 
 -- base --
 integration/s1
@@ -116,7 +123,7 @@ project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "wait_hours": 72, "source_checkout": "/own/checkout"},
+        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "source_checkout": "/own/checkout"},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "the-review-skill",
     },
@@ -190,3 +197,9 @@ if [ "$(wc -l < @WORK@/remedy.log)" -lt 2 ]; then
   exit 2
 fi
 exit 0
+-- serve.sh --
+# The engine of the round runs in this process, so the chain of passes goes on after the run of pass 0 ends. The step lines go to serve.err.
+exec beehestround "$@" 2> serve.err
+-- serve2.sh --
+# The engine after the continue writes its step lines to serve2.err, so the wait for the last pass reads only the passes after the continue.
+exec beehestround "$@" 2> serve2.err

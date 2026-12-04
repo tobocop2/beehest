@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/local"
@@ -17,7 +18,13 @@ var _ store.Reader = (*local.Store)(nil)
 func TestComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded)
+}
+
+func runComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	id, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan"})
 	require.NoError(t, err)
 
@@ -37,7 +44,13 @@ func TestComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded(t *testing.
 func TestComments_AnItemWithNoCommentsGivesAnEmptyList(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runComments_AnItemWithNoCommentsGivesAnEmptyList)
+}
+
+func runComments_AnItemWithNoCommentsGivesAnEmptyList(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	id, _, err := s.Create(t.Context(), "run:a", store.NewItem{Title: "plan"})
 	require.NoError(t, err)
 
@@ -49,7 +62,13 @@ func TestComments_AnItemWithNoCommentsGivesAnEmptyList(t *testing.T) {
 func TestParent_ReturnsTheParentOfTheItemOrNothing(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runParent_ReturnsTheParentOfTheItemOrNothing)
+}
+
+func runParent_ReturnsTheParentOfTheItemOrNothing(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	epic, _, err := s.Create(t.Context(), "run:epic", store.NewItem{Title: "epic"})
 	require.NoError(t, err)
 
@@ -68,7 +87,13 @@ func TestParent_ReturnsTheParentOfTheItemOrNothing(t *testing.T) {
 func TestReader_AnItemTheProjectDoesNotHaveIsARefusal(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runReader_AnItemTheProjectDoesNotHaveIsARefusal)
+}
+
+func runReader_AnItemTheProjectDoesNotHaveIsARefusal(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 
 	_, err := s.Comments(t.Context(), "p-99")
 	require.ErrorContains(t, err, "no item p-99")
@@ -80,7 +105,13 @@ func TestReader_AnItemTheProjectDoesNotHaveIsARefusal(t *testing.T) {
 func TestReader_AClosedFileIsAnError(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runReader_AClosedFileIsAnError)
+}
+
+func runReader_AClosedFileIsAnError(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 	require.NoError(t, s.Close())
 
 	storetest.CheckReaderFails(t, s)
@@ -95,7 +126,13 @@ func TestReader_AClosedFileIsAnError(t *testing.T) {
 func TestAuthor_TheLocalStoreHoldsOnlyTheTextOfTheOwner(t *testing.T) {
 	t.Parallel()
 
-	s, _ := newWriter(t)
+	storetest.OnEachBackend(t, runAuthor_TheLocalStoreHoldsOnlyTheTextOfTheOwner)
+}
+
+func runAuthor_TheLocalStoreHoldsOnlyTheTextOfTheOwner(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s, _ := newWriter(t, database)
 
 	got, err := s.Author(t.Context(), "p-1")
 

@@ -50,6 +50,9 @@ type Param struct {
 	Members bool
 	// Also is a second kind that the keyword takes. The message of the check names Kind only, so a keyword that took a list at first keeps its words.
 	Also Kind
+	// Doc says what the keyword is for. Default is the Starlark text of the value that a call takes when it leaves the keyword out, or "" when the keyword has none.
+	Doc     string
+	Default string
 }
 
 // StatusValues lists the values of the status argument of an item_status call.

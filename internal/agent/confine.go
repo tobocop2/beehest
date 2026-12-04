@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,25 +27,35 @@ func startPlain(_ context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*ex
 }
 
 // startOf returns the function that starts the command of the run: the whole CLI runs under the enforcer of the spec when the spec has a sandbox and the
-// profile has no sandbox of its own, and every other run starts as it is.
+// profile has no sandbox of its own, or has one that needs an outer layer and the spec names the enforcer of that layer. Every other run starts as it is.
 func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
-	if spec.Sandbox == nil || !p.Confine {
+	switch {
+	case spec.Sandbox == nil:
 		return startPlain
+	case p.Confine:
+		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir), login: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}.start
+	case p.Outer && spec.Enforcer != nil:
+		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, cmd.Path, runDir)}.start
 	}
 
-	return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir), login: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}.start
+	return startPlain
 }
 
 // loginFolder returns the config folder that the CLI of a run gets: the folder of the runner, or for a confined run the folder of the run in its temporary folder. A confined run cannot
 // read or write the shared folder of the runner, so a shell of the run cannot read the session stores of earlier steps, change the login or plant a plugin that later steps load.
 func loginFolder(spec Spec) string {
-	return filepath.Join(spec.Sandbox.Temp, "login")
+	return spec.Sandbox.LoginFolder()
 }
 
-// copyLogin copies each file of names from the shared login folder into the login folder of the run, and makes the folders on the way. A file that cannot be read ends the start of the run.
+// copyLogin copies each file of names that the shared login folder holds into the login folder of the run, and makes the folders on the way. A file that does not exist is skipped.
+// A file that exists and cannot be read ends the start of the run.
 func copyLogin(login, shared string, names []string) error {
 	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(shared, name)) //nolint:gosec // a file of the login folder of the runner, named by the profile
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
 		if err != nil {
 			return fmt.Errorf("copy %s of the login folder of the runner: %w", name, err)
 		}
@@ -109,6 +121,16 @@ func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	}
 
 	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network)}
+}
+
+// outerPlan is the plan of the outer layer of a CLI with a sandbox of its own: the paths of confinePlan and the config folder of the runner, which the CLI
+// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell.
+func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
+	plan := confinePlan(spec, program, runDir)
+	plan.Write = append(plan.Write, spec.ConfigFolder)
+	plan.Network, plan.Domains = false, nil
+
+	return plan
 }
 
 // programFolders returns the folder of the program and the folder of the file that the program is a link to, once each. The CLI reads files next to itself.

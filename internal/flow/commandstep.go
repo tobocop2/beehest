@@ -26,14 +26,21 @@ type commandPlan struct {
 	tries   tries
 }
 
-// commandCall unpacks and checks the arguments of the command builtin.
-func (s *script) commandCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (commandPlan, error) {
+// commandArgs unpacks the arguments of the command builtin. A keyword that the call leaves out holds its default.
+func commandArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (commandRaw, error) {
 	c := commandRaw{failure: string(workflow.FailureRaise)}
 
 	err := unpack(b, args, kwargs, map[string]any{
 		runKeyword: &c.run, hostKeyword: &c.host, "stdin": &c.stdin, "env": &c.own, timeoutKeyword: &c.timeout, maxNewProcessesKeyword: &c.processes, slotsKeyword: &c.slots, "stop_on_rc": &c.codes, string(sandboxKeyword): &c.sandbox, nameKeyword: &c.label,
 		retriesKeyword: &c.retries, backoffKeyword: &c.backoff, failureKeyword: &c.failure,
 	})
+
+	return c, err
+}
+
+// commandCall unpacks and checks the arguments of the command builtin.
+func (s *script) commandCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (commandPlan, error) {
+	c, err := commandArgs(b, args, kwargs)
 	if err != nil {
 		return commandPlan{}, err
 	}
@@ -433,7 +440,7 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	key := e.gateKey(ctx, request)
 
-	// A status holds no checks of a candidate, so a candidate gate reuses none.
+	// A candidate gate gives its steps the base commit and runs the secret scan, which a status does not record, so it reuses none.
 	if request.Base == "" {
 		if reused, ok := e.reusedStart(ctx, request, key); ok {
 			return reused, nil

@@ -405,7 +405,7 @@ The round of `examples/remediation/workflow.star` runs the sync at the start of 
 | `sync-resolve-<n>` | Runs only on `conflict`. One agent step (`prompts/sync.md`), in a sandbox with no network, merges `source` into the sync branch, resolves and commits the merge commit. The engine pushes it (`push-sync-<n>`). |
 | `sync-again-<n>` | Runs `round_sync` again after the agent. A second `conflict` ends the pass. |
 | `sync-fetch-<n>`, `sync-checkout-<n>` | Put the folder of the round at the head of a `synced` line, so the gate and the review read that head. |
-| `sync-gate-<n>` | The gate with no base: the gate command only, with no new-tests check and no mutation step. |
+| `sync-gate-<n>` | The gate with no base: the steps of the project only, with no base commit and no mutation step. |
 | `sync-gate-<n>-host-<k>` | Runs only when `sync-gate-<n>` is void with a host cause (the engine proved a lost host job). The gate runs again, k from 1, until the engine counts 5 host losses in the tree of the run. |
 | `sync-review-<n>` | A read-only review (`prompts/sync_review.md`) pinned to the gated head. It writes the verdict `approve` or `changes`. |
 | `sync-land-<n>` | The engine step `round_land`, pinned to the gated head and the base tip of the line. `stale` and `head-moved` land nothing, and the next pass syncs again. |
@@ -422,11 +422,11 @@ Five results hold the round. Each has a reason:
 | `sync-review` | The review did not approve the sync pull request. Its findings are in the reply of the step `sync-review-<n>`. |
 | `host-loss` | The engine counted 5 host losses or more in the tree of the run, and a loss came after the last answer of the owner. The sync gate can give it, and so can a child result or the landing. |
 
-The round reads the count of the engine: the `host_losses` of each child value, of the landing and of the sync gate. It keeps the highest as `seen`, and no count of its own. A child that stopped at the limit returns the reason `host-loss` and its count, and its item gets no comment and no hold status. After the answer CONTINUE to a `host-loss` hold, the round asks again only when `seen` is higher than it was at the answer.
+The round reads the count of the engine: the `host_losses` of each child value, of the landing and of the sync gate. It keeps the highest as `seen`, and no count of its own. A child that stopped at the limit returns the reason `host-loss` and its count, and its item gets no comment and no hold status. After `beehest round continue <base>` on a `host-loss` hold, the round holds again only when `seen` is higher than it was at the continue.
 
 A landing that ends `stale` or `head-moved` holds nothing: the same pass goes on to `round-queue-<n>` and `queue-audit-<n>` on the round base as it is, with the folder of the round still at the sync head, and the next pass syncs again.
 
-A held round starts no sync and no item in a later pass. It gathers and lands the child runs that are open, so it never returns while one is open. A step that stops the run, such as an exit code 2 of `sync-<n>` in a later pass, ends the round with its open runs. With none open, it waits in `round-wait` with a question that names the reason and what the owner does. CONTINUE starts a pass that checks the trunk again. STOP or the timeout returns `{"state": "waiting", "base": ..., "pr": ..., "reason": <reason>}`; the reason is an empty text when no sync held the round.
+A held round starts no sync and no item in a later pass. It gathers and lands the child runs that are open, so the chain of passes never ends while one is open. A step that stops the run, such as an exit code 2 of `sync-<n>` in a later pass, ends that pass with its open runs and starts no next pass. With none open, the pass ends and returns `{"state": "waiting", "base": ..., "pr": ..., "reason": <reason>, "message": <text>}`; the text names the reason and what the owner does, and the reason is an empty text when no sync held the round. `beehest round continue <base>` starts a new run of the round item, which starts a pass that checks the trunk again.
 
 When no sync held the round and no item can move, the question names each listed item, its state and the step of the owner: `beehest resume <item>` for a failed item, then `beehest cancel <item>` when the resume refuses the run, so the next pass starts a new attempt. A round with no item list gets the count of the rows in each state and the ids of the failed rows. The round starts no new attempt for a failed item on its own.
 

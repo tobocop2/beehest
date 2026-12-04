@@ -126,7 +126,8 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 	second := h.engine(t)
 	client := h.client(t, testVersion)
 
-	assert.Equal(t, runRunning, stateOfRun(t, client, passID(testRoundBase, 1, 1)), "pass 1 spans the restart and is open on the new engine")
+	// Pass 1 spans the restart: the new engine puts it back in its queue, so it is queued until the queue worker starts it again.
+	pollRunState(t, client, passID(testRoundBase, 1, 1), runRunning)
 	assert.Equal(t, recorded, passRow(t, second, 1, 1), "the restart changes no row of pass 1")
 	assert.Equal(t, spent, spendRows(t, second), "the restart writes no second row of spend and loses none")
 

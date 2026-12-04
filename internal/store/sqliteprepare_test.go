@@ -73,7 +73,7 @@ func countedBegins(t *testing.T, dir string, file SQLiteFile) int32 {
 func TestPrepareSQLite_ReadsTheVersionAndRunsTheSchemaInOneTransaction(t *testing.T) {
 	t.Parallel()
 
-	file := SQLiteFile{Name: "one.db", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER); PRAGMA user_version = 1;`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
+	file := SQLiteFile{Name: "one.db", Store: "one", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER);`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
 
 	assert.Equal(t, int32(1), countedBegins(t, t.TempDir(), file), "the check of the version and the schema share one transaction, so no writer runs between them")
 }
@@ -82,7 +82,7 @@ func TestPrepareSQLite_BeginsNoTransactionOnAnUpToDateFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	file := SQLiteFile{Name: "one.db", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER); PRAGMA user_version = 1;`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
+	file := SQLiteFile{Name: "one.db", Store: "one", Schema: `CREATE TABLE IF NOT EXISTS t (x INTEGER);`, Version: 1, Owned: []string{"t"}, BusyMs: 1000}
 
 	require.Equal(t, int32(1), countedBegins(t, dir, file), "the first preparation makes the table")
 	assert.Zero(t, countedBegins(t, dir, file), "a file at the version of the build with every table is only read")

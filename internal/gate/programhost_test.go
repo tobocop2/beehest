@@ -38,7 +38,7 @@ func TestRun_AHostGateWithAGateProgramPutsTheProgramWordsInTheJob(t *testing.T) 
 	assert.Contains(t, words, "rm -rf -- Makefile; }")
 	assert.Contains(t, words, "{ gpgit rm -r -q -f --ignore-unmatch -- scripts/")
 	assert.Contains(t, words, "rm -rf -- scripts/; }")
-	assert.Equal(t, "gpcompare", words[len(words)-1], "the final check is the last word")
+	assert.Contains(t, remote.submitted[0].Command, "gpcompare; chk=$?; echo; echo beehest-gate-outputs", "the final check runs after the last step and before the closing block")
 }
 
 func TestRun_AHostGateWithNoGateProgramHasNoProgramWords(t *testing.T) {
@@ -82,7 +82,7 @@ func TestVerdict_ARefusedHeadReadsAsAFailedGateProgramStepWithTheChangedPaths(t 
 
 	result := runFailedHostJob(t, remote)
 
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown), step(gate.StepTests, gate.StatusUnknown), step(model.StepGateProgram, gate.StatusFail)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown), step(model.StepGateProgram, gate.StatusFail)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "Makefile scripts/check.sh")
 }
 

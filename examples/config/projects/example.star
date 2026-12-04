@@ -12,8 +12,8 @@ project(
     beads = beads(prefix = "proj"),  # the beads block: the id prefix of the beads database; required when tracker or claims is "beads", and refused otherwise
     base_branch = "main",
     gate = "make check",       # the same command that your CI runs
-    # gate_steps = {"fmt": "make fmt", "lint": "make lint", "test": "make test"},  # instead of `gate`: one named step for each command, in order. The gate gives a result for each name, and a merge needs a pass for every one. The loader refuses `gate` and `gate_steps` together, and the name `tests`
-    test_report = "reports/*.xml",  # required; a glob for JUnit XML files, relative to the work tree. A local gate that exits 0 fails when no new file matches, a file does not parse, or the files hold 0 tests. A file that the gate leaves unchanged (same modification time and size) does not count. A gate on a build host fails when the glob matches no testcase element. The loader refuses a project without it
+    # gate_steps = {"fmt": "make fmt", "lint": "make lint", "test": {"command": "make test", "report": "reports/*.xml"}},  # instead of `gate` and `test_report`: one named step for each command, in order, at most 96. The gate gives an exit code and an output for each name, and a merge needs a pass for every one. A step that sets `report` gets the report check of `test_report`, and the list needs at least one such step. The loader refuses `gate` and `gate_steps` together, and `test_report` next to `gate_steps`
+    test_report = "reports/*.xml",  # required with `gate`; a glob for JUnit XML files, relative to the work tree. A local gate that exits 0 fails when no new file matches, a file does not parse, or the files hold 0 tests. A file that the gate leaves unchanged (same modification time and size) does not count. A gate on a build host fails when the glob matches no testcase element. The loader refuses a project without it
     # visibility = "private",  # optional; "public" or "private". A project that leaves it out counts as public. For a public repository, beehest refuses to copy files from this machine to a build host: the host clones the repository from the forge, and data moves only through a private bucket
     # pr_label = "made-by-beehest",  # optional; the label of every item pull request that the engine opens. The default is "made-by-beehest". An empty value is refused. The forge creates the label when the repository has none.
     # max_spawn_depth = 3,  # optional; the deepest level below the run a user started at which spawn may start a run. The default is 3. Set 1 to let a run spawn but stop its children from spawning. A value below 1 is refused.
@@ -51,20 +51,20 @@ project(
     #     "owner": "your-login",            # the login of the owner; required
     #     "lane_cap": 4,                    # the lanes that run at once, 1 or more; required
     #     "fix_rounds": 5,                  # the fix rounds for one item, 1 or more; required
+    #     "source_checkout": "/home/you/code/project",  # the absolute path of the checkout of the owner; the agents cannot write in it; required
     #     "label": "beehest-round",         # the tracker label that selects the items; set this or "items", not both; required
     #     # "items": ["12", "15"],          # the explicit list of item ids, in place of "label"
     #     "next_base": "integration/r3",    # the branch of the next round; empty means the round does not cut
     #     "merge": False,                   # True lets the round land approved items; the default is False
     #     "hand_off": False,                # True: the owner merges; the round marks the approved pull requests ready and waits, with merge True
     #     "integration_pr": 0,              # a number pins the integration pull request; 0 lets the round find it
-    #     "wait_hours": 24,                 # the hours that the round waits for the owner, 1 or more; the default is 24
     #     "requeue_minutes": 10,            # the minutes after which the round reads the queue again while children run, 0 to 1440; each timer pass runs the queue audit agent and the trunk sync; 0 turns the timer off; the default is 10
     #     "lane_kind": "impl",              # impl, papers or design; papers and design need "allow_paths"
     #     "steps": {"review": {"model": "your-model", "runner": "opencode-1"}},  # the model and the runner of a step; a step left out keeps its default model and the pool pick
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
     #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
-    # }},                                 # optional. Also: owner_email, source_checkout, acceptance, base_result, ledger_dir, base_reds, base_reds_file, allow_paths
+    # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
     # The host argument is required when build_host is a cluster name, and refused when build_host is "local".

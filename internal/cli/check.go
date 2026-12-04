@@ -75,6 +75,7 @@ const (
 	dryRunItemFlag  = "item"
 	dryRunItemValue = "1"
 	fixtureFlag     = "fixture"
+	dryRunPassFlag  = "dry-run-pass"
 )
 
 const checkWorkflowLong = "Check that a workflow file and the files it loads parse, that each name in them is defined, and that the file defines main. " +
@@ -98,6 +99,9 @@ const checkWorkflowLong = "Check that a workflow file and the files it loads par
 	"Exit 1: a Starlark error, a REFUSE or a failed faked step; the output shows the error and the last step that ran. " +
 	"Exit 3: the run ended early at a step the dry run does not fake, and the steps after it were not checked. " +
 	"The last line says what that step does. " +
+	"A dry run walks one run, so for a round item it walks pass 0, which ends at next_pass and shows none of the later passes. " +
+	"With --" + dryRunPassFlag + " <n>, the dry run walks pass n of a round instead, over a pass that carries no state. The item must be round/<base>, and n must be 0 or more. " +
+	"A pass above 0 of a round whose workflow never calls next_pass walks one run, with no chain state. " +
 	"With --" + projectFlag + ", the dry run reads the vars and the max_spawn_depth of the project, and the runners of the config: " +
 	"a step on a runner whose agent has no skill-load line is refused, as in a real run."
 
@@ -126,18 +130,19 @@ func admissionText(project model.Project) string {
 	return project.Host.AdmissionText()
 }
 
-// printAdmissionNote prints a note that lists the admission keys of the host of the project and says that a run does not use them yet. A project with no key gets no note. A dry run prints the keys itself, so it prints no note.
+// printAdmissionNote prints a note that lists the admission keys of the host of the project. A project with no key gets no note. A dry run prints the keys itself, so it prints no note.
 func printAdmissionNote(stderr io.Writer, project model.Project) {
 	if keys := admissionText(project); keys != "" {
 		// A failed write to stderr has no recovery.
-		_, _ = fmt.Fprintf(stderr, "note: project %s sets these admission keys on its host: %s (the keys are read, but a run does not use them yet)\n", project.Name, keys)
+		_, _ = fmt.Fprintf(stderr, "note: project %s sets these admission keys on its host: %s\n", project.Name, keys)
 	}
 }
 
-// dryFlags holds the flags of a dry run: whether to run, and the fixture file that scripts the agent calls and the gate calls.
+// dryFlags holds the flags of a dry run: whether to run, the fixture file that scripts the agent calls and the gate calls, and the pass of a round to walk.
 type dryFlags struct {
 	run     bool
 	fixture string
+	pass    int
 }
 
 // runDryWorkflow checks the file, and with the run flag set it then runs the file over fakes and prints the steps. With a fixture file, the file scripts the agent calls and the gate calls.
@@ -150,10 +155,19 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 	if !dry.run {
 		printAdmissionNote(cmd.ErrOrStderr(), project)
 
-		return refuseFixtureWithoutDryRun(cmd.ErrOrStderr(), dry)
+		return refuseFlagsWithoutDryRun(cmd.ErrOrStderr(), dry)
 	}
 
+	return walkDryItem(ctx, cmd, env, modules, file, item, dry, project)
+}
+
+// walkDryItem refuses an item that is no item id and a pass that the item cannot have, then runs the file over fakes and prints the steps.
+func walkDryItem(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, file, item string, dry dryFlags, project model.Project) error {
 	if err := itemID(item); err != nil {
+		return err
+	}
+
+	if err := refusePass(cmd.ErrOrStderr(), item, dry.pass); err != nil {
 		return err
 	}
 
@@ -167,7 +181,7 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
 func dryOptions(stderr io.Writer, dry dryFlags, project model.Project) ([]flow.DryOption, error) {
-	options := []flow.DryOption{flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project))}
+	options := []flow.DryOption{flow.WithPass(dry.pass), flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project))}
 	if dry.fixture == "" {
 		return options, nil
 	}
@@ -183,14 +197,33 @@ func dryOptions(stderr io.Writer, dry dryFlags, project model.Project) ([]flow.D
 	return append(options, flow.WithFixture(fixture)), nil
 }
 
-// refuseFixtureWithoutDryRun refuses a fixture file on a check that runs nothing: the file has no use there.
-func refuseFixtureWithoutDryRun(stderr io.Writer, dry dryFlags) error {
-	if dry.fixture == "" {
+// refuseFlagsWithoutDryRun refuses a fixture file or a pass number on a check that runs nothing: they have no use there.
+func refuseFlagsWithoutDryRun(stderr io.Writer, dry dryFlags) error {
+	flag := fixtureFlag
+
+	switch {
+	case dry.fixture != "":
+	case dry.pass != 0:
+		flag = dryRunPassFlag
+	default:
 		return nil
 	}
 
 	// A failed write to stderr has no recovery.
-	_, _ = fmt.Fprintf(stderr, "--%s needs --%s\n", fixtureFlag, dryRunFlag)
+	_, _ = fmt.Fprintf(stderr, "--%s needs --%s\n", flag, dryRunFlag)
+
+	return &ExitError{Code: exitProblems}
+}
+
+// refusePass refuses a pass number below 0, and a pass above 0 of an item that is no round item, with the sentence of the check.
+func refusePass(stderr io.Writer, item string, number int) error {
+	err := flow.CheckDryPass(item, number)
+	if err == nil {
+		return nil
+	}
+
+	// A failed write to stderr has no recovery.
+	_, _ = fmt.Fprintf(stderr, "--%s: %v\n", dryRunPassFlag, err)
 
 	return &ExitError{Code: exitProblems}
 }
@@ -347,6 +380,7 @@ func (p projectCheck) refusedCalls(found config.Project, file string) []workflow
 func addDryRunFlags(command *cobra.Command, dry *dryFlags, item *string) *cobra.Command {
 	command.Flags().BoolVar(&dry.run, dryRunFlag, false, "after the check, run the file over fakes and print each step")
 	command.Flags().StringVar(&dry.fixture, fixtureFlag, "", "with --"+dryRunFlag+", a JSON file that scripts the result of each agent call and gate call by key, such as a review that rejects twice or a gate that is red once")
+	command.Flags().IntVar(&dry.pass, dryRunPassFlag, 0, "with --"+dryRunFlag+", walk this pass of a round item, such as 1 for the pass that pass 0 queues with next_pass. The default 0 walks the round item as it starts")
 	command.Flags().StringVar(item, dryRunItemFlag, dryRunItemValue, "the item id for --"+dryRunFlag)
 
 	return command

@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent17.tracker6.forge18.land16.gate8.host1.round9", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent17.tracker6.forge18.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate9.host1.round9", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
@@ -97,10 +97,10 @@ func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
 		"and a write with no read_back records the step <name>/begin before its program, and the host job of a command call is the step command:job, at core22")
 }
 
-func TestStepModules_TheAgentModuleIsAtVersionSeventeen(t *testing.T) {
+func TestStepModules_TheAgentModuleIsAtVersionNineteen(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent17", "the result of an agent call holds the token counts at agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent19", "the limit record, the phase output and the recorded lost run hold no thread total since agent19, the result of an agent call holds the token counts since agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
 }
 
 func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
@@ -119,13 +119,13 @@ func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
 		"and no batch:<call>.* step of a merge with `prs`, at land16")
 }
 
-func TestStepModules_TheGateModuleIsAtVersionEight(t *testing.T) {
+func TestStepModules_TheGateModuleIsAtVersionNine(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate8", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate9", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
 		"records a lost job and host_losses, the wait for its proof records gate:lost-start and gate:lost-look.<k>, "+
 		"the owner wait records <call>/lost-ask.<n>, the item run records a lost job with a proof as <call>/host-loss, gate records the revert field, and the kind before_review is retired, "+
-		"and a gate with a program records the head and the tree of the worktree that it read, at gate8")
+		"a gate with a program records the head and the tree of the worktree that it read, and each step of steps records its code and output while the fields new_tests and revert are retired, at gate9")
 }
 
 func TestStepModules_TheRoundModuleIsAtVersionNine(t *testing.T) {

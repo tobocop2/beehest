@@ -11,6 +11,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/cli"
@@ -162,7 +164,7 @@ const skyTimeout = 30 * time.Minute
 const stepAgent = claude.Name
 
 // agentEntries returns the agent entries. env is the environment of the caller, which the usage read of an agent passes to its CLI.
-// The opencode entry has no doctor fix text.
+// The codex, gemini and opencode entries have no doctor fix text.
 func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 	return map[model.Agent]agentAdapter{
 		claude.Name: {
@@ -172,6 +174,8 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			configFix:    claude.ConfigFix,
 			tokenFix:     claude.TokenFix,
 		},
+		codex.Name:    {build: func() agent.Adapter { return codex.New() }, hook: codex.DecodeHook},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }, hook: gemini.DecodeHook},
 		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, hook: opencode.DecodeHook},
 	}
 }
@@ -206,11 +210,22 @@ const repoKey = "repo"
 // newAdapters returns the table. bd is the command line of beads, for the beads tracker and the claim store.
 // state returns the state folder, for the local tracker and the local claim store. env is the environment of the caller, for the usage read of the agents.
 func newAdapters(bd proc.Runner, state func() (string, error), env map[string]string) adapters {
+	return newAdaptersFor(bd, state, env, sync.OnceValues(func() (config.Database, error) { return config.DatabaseOf(env) }))
+}
+
+// databaseHeld returns the answer of a database that the caller parsed already.
+func databaseHeld(database config.Database) func() (config.Database, error) {
+	return func() (config.Database, error) { return database, nil }
+}
+
+// newAdaptersFor returns the table like newAdapters. database returns the one Database that the local tracker and the local claim store open, so they share its pool.
+// A caller that must not give the whole environment to the Trello loader and the usage read passes env nil.
+func newAdaptersFor(bd proc.Runner, state func() (string, error), env map[string]string, database func() (config.Database, error)) adapters {
 	roles := &writers{}
 
 	table := adapters{
-		trackers: trackerEntries(bd, state, roles, env),
-		claims:   claimsEntries(bd, state),
+		trackers: trackerEntries(bd, state, roles, env, database),
+		claims:   claimsEntries(bd, state, database),
 		forges:   forgeEntries(roles),
 		agents:   agentEntries(env),
 		bd:       bd,
@@ -260,9 +275,9 @@ func forgejoEntry(roles *writers) forgeAdapter {
 }
 
 // trackerEntries returns the tracker entries. env is the environment of the caller, which the Trello tracker passes to the loader of its credential files.
-func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string) map[model.TrackerName]trackerAdapter {
+func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string, database func() (config.Database, error)) map[model.TrackerName]trackerAdapter {
 	return map[model.TrackerName]trackerAdapter{
-		local.Tracker:  localTracker(state),
+		local.Tracker:  localTracker(state, database),
 		trello.Tracker: trelloTracker(env),
 		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
@@ -296,21 +311,21 @@ func newTrello(ctx context.Context, env map[string]string, project model.Project
 }
 
 // localTracker is the entry of the local tracker: it builds and lists over local.db, and a check opens no file.
-func localTracker(state func() (string, error)) trackerAdapter {
+func localTracker(state func() (string, error), database func() (config.Database, error)) trackerAdapter {
 	return trackerAdapter{
 		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
-			return openLocalTracker(ctx, state, project)
+			return openLocalTracker(ctx, state, database, project)
 		},
 		check: func(context.Context, model.Project) error { return nil },
 		items: func(ctx context.Context, project model.Project) (cli.ItemStore, error) {
-			return openLocalItems(ctx, state, project)
+			return openLocalItems(ctx, state, database, project)
 		},
 	}
 }
 
 // openLocalTracker opens local.db as the tracker of the project. A failed open gives a nil interface, not a nil pointer inside one.
-func openLocalTracker(ctx context.Context, state func() (string, error), project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
-	opened, err := openLocal(ctx, state, project)
+func openLocalTracker(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
+	opened, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return nil, err
 	}
@@ -319,8 +334,8 @@ func openLocalTracker(ctx context.Context, state func() (string, error), project
 }
 
 // openLocalItems opens local.db as the item list of the project. A failed open gives a nil interface, not a nil pointer inside one.
-func openLocalItems(ctx context.Context, state func() (string, error), project model.Project) (cli.ItemStore, error) { //nolint:ireturn // the opener returns the list through the interface of the command line
-	opened, err := openLocal(ctx, state, project)
+func openLocalItems(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (cli.ItemStore, error) { //nolint:ireturn // the opener returns the list through the interface of the command line
+	opened, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return nil, err
 	}
@@ -329,11 +344,11 @@ func openLocalItems(ctx context.Context, state func() (string, error), project m
 }
 
 // claimsEntries returns the claim store entries.
-func claimsEntries(bd proc.Runner, state func() (string, error)) map[model.ClaimsName]claimsAdapter {
+func claimsEntries(bd proc.Runner, state func() (string, error), database func() (config.Database, error)) map[model.ClaimsName]claimsAdapter {
 	return map[model.ClaimsName]claimsAdapter{
 		local.Claims: {
 			open: func(ctx context.Context, project model.Project) (claimStore, error) {
-				return openLocalClaims(ctx, state, project)
+				return openLocalClaims(ctx, state, database, project)
 			},
 			check: func(model.Project) error { return nil },
 		},
@@ -413,8 +428,8 @@ func configEntries[K comparable, A any](table map[K]A, entry func(A) *config.Ent
 type trackerBuilder func(context.Context, model.Project) (store.Tracker, error)
 
 // openLocalClaims opens local.db in the state folder for the claim rows of the project.
-func openLocalClaims(ctx context.Context, state func() (string, error), project model.Project) (claimStore, error) {
-	rows, err := openLocal(ctx, state, project)
+func openLocalClaims(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (claimStore, error) {
+	rows, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return claimStore{}, err
 	}
@@ -432,14 +447,19 @@ func newBeadsClaims(bd proc.Runner, project model.Project) (claimStore, error) {
 	return claimStore{Rows: rows}, nil
 }
 
-// openLocal opens local.db in the state folder for the project.
-func openLocal(ctx context.Context, state func() (string, error), project model.Project) (*local.Store, error) {
+// openLocal opens the local store for the project: local.db in the state folder, or the database that BEEHEST_DATABASE_URL names.
+func openLocal(ctx context.Context, state func() (string, error), databaseOf func() (config.Database, error), project model.Project) (*local.Store, error) {
+	database, err := databaseOf()
+	if err != nil {
+		return nil, err
+	}
+
 	dir, err := state()
 	if err != nil {
 		return nil, err
 	}
 
-	return local.Open(ctx, dir, project.Name, time.Now)
+	return local.Open(ctx, database, dir, project.Name, time.Now)
 }
 
 // newSkyPilotHost builds the host of a SkyPilot cluster. A project with a set-up command gets a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.

@@ -32,6 +32,7 @@ import (
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 // These tests run the beehest commands as separate processes, as testscript does for any command line tool.
@@ -100,7 +101,7 @@ func e2eFlow(dir, path string) cli.Flow {
 
 			engine, err := flow.NewEngine(ctx, withModules(opts), withBatch(flow.Deps{
 				Agents: e2eAgents{dir: dir, path: path}, Gate: e2eGate{dir: dir}, Logins: e2eLogins{}, Commands: e2eCommands{dir: dir}, Slots: slotsOf(cfg.Projects), Facts: factsOf(cfg, newAdapters(nil, nil, nil)), SkillLine: skillLineOf(cfg.Runners, newAdapters(nil, nil, nil)),
-				Lifecycle: files, Forge: files, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files},
+				Lifecycle: files, Forge: files, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
 			}, dir, cfg))
 			if err != nil {
 				return nil, err
@@ -156,6 +157,8 @@ func (e2eFiles) Parent(context.Context, string, string) (string, error) { return
 // Sized and Defer say the project of the scripts has no size table and leaves no host for a gate.
 func (e2eFiles) Sized(string, string) (bool, error) { return false, nil }
 
+func (e2eFiles) Absent(context.Context, string, string) (bool, error) { return false, nil }
+
 func (e2eFiles) Defer(context.Context, string, string) (bool, string, error) {
 	return false, "", nil
 }
@@ -177,6 +180,21 @@ func (e2eHosts) Ready(context.Context, string, string) (bool, error) { return fa
 // LostProof gives no proof: the project of the scripts has no host, so it has no host job.
 func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostProof, error) {
 	return model.LostProof{}, nil
+}
+
+// e2eWriter accepts each write to the tracker and records it in events.log as "<write> <item>": a status write is "status-<status>", a comment is "comment-<key>".
+type e2eWriter struct{ files e2eFiles }
+
+func (e2eWriter) Create(_ context.Context, _, key string, _ trackerstore.NewItem) (string, bool, error) {
+	return key, true, nil
+}
+
+func (w e2eWriter) SetStatus(_ context.Context, _, id string, status trackerstore.Status) error {
+	return w.files.event("status-"+string(status), id)
+}
+
+func (w e2eWriter) Comment(_ context.Context, _, id, key, _ string) error {
+	return w.files.event("comment-"+key, id)
 }
 
 func (f e2eFiles) event(name, item string) error {
@@ -312,7 +330,7 @@ func (g e2eGate) Run(ctx context.Context, _, _, _ string, job flow.GateJob) (flo
 	result := flow.GateResult{Passed: true, Head: head, Tree: tree}
 
 	if job.Plan.Base != "" {
-		result.Checks = &flow.GateChecks{NewTests: []string{"shop TestE2E"}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+		result.Checks = &flow.GateChecks{Secrets: new(int)}
 	}
 
 	return result, err
@@ -331,7 +349,19 @@ type e2eCommands struct{ dir string }
 // HostJobs gives no runner: the script answers a call with a host from its file, in one call of Run.
 func (e2eCommands) HostJobs() flow.HostJobRunner { return nil }
 
+// remedyProgram is the tool of the example. A command step that runs one of its ledger subcommands starts the built program. Every other command of the example, the report check of a lane too, is answered from the files of the script.
+const remedyProgram = "remedy"
+
+// remedyLedgerCommands are the subcommands of the tool that the scripts of testdata/e2e-ledger run for real: the admission check and the ledger.
+var remedyLedgerCommands = []string{"admit", "ledger"}
+
 func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow.CommandOutput, error) {
+	if len(request.Run) > 1 && request.Run[0] == remedyProgram && slices.Contains(remedyLedgerCommands, request.Run[1]) {
+		result := proc.NewExecRunner(remedyProgram, c.dir).Run(ctx, request.Run[1:])
+
+		return flow.CommandOutput{Stdout: result.Stdout, Stderr: result.Stderr, RC: result.ExitCode}, nil
+	}
+
 	log, err := os.OpenFile(filepath.Join(c.dir, "mutation.log"), os.O_APPEND|os.O_CREATE|os.O_RDWR, e2eFileMode)
 	if err != nil {
 		return flow.CommandOutput{}, err
@@ -449,7 +479,7 @@ type e2eAgents struct{ dir, path string }
 func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Result, error) {
 	adapter := newAdapters(nil, nil, nil).agent(claude.Name)
 	runner := model.Runner{Name: request.Login, Agent: claude.Name, ConfigDir: a.dir}
-	request, resumed := replayOf(request, runner.ConfigDir, a.dir, adapter)
+	request, resumed := replayOf(ctx, map[string]string{"PATH": a.path}, request, runner.ConfigDir, a.dir, adapter)
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)
@@ -474,7 +504,8 @@ const e2eClaude = `#!/bin/sh
 # A prompt that carries a seen value adds it as a line of seen.log.
 # A prompt that carries a found value adds its first line to found.log, with the step in front.
 # A fix stages everything when the next line of the file fixhits says hit.
-# A review writes the next line of the file verdicts to the output file that its prompt names, with no open finding.
+# A review writes the next line of the file verdicts to the output file that its prompt names, with no open finding, and the same line of the file mechanisms (empty when the file has none) as its mechanism.
+# The plan writes the output new_behavior when the file new-behavior exists, with its first line as the answer. The design step writes the first line of the file decision.
 # When the file obey-hook exists, the fake obeys --settings as Claude Code does: it runs the hook command of the settings before each Bash call.
 # A hook that exits with code 2 blocks the call: the fake adds a line to blocked.log and prints the tool_result of the refusal.
 # The implement step also makes one Bash call for each line of the file cmds, when it exists.
@@ -543,10 +574,17 @@ if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
 fi
 if [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = plan ]; then
-  printf '{"regressions":"0"}\n' > "$(field write)"
+  if [ -e new-behavior ]; then
+    printf '{"regressions":"0","new_behavior":"%s"}\n' "$(sed -n 1p new-behavior)" > "$(field write)"
+  else
+    printf '{"regressions":"0"}\n' > "$(field write)"
+  fi
+fi
+if [ "$step" = design ]; then
+  printf '{"decision":"%s","reason":"the retry is the smallest part"}\n' "$(sed -n 1p decision)" > "$(field write)"
 fi
 if [ "$step" = settle ]; then
   printf '{"parked":"[]"}\n' > "$(field write)"
@@ -577,10 +615,10 @@ if [ ! -e no-skill ]; then
     echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"Launching skill: '"$skill"'"}]}}'
   fi
 fi
-# The implementer stages everything, the command that the example forbids.
+# The implementer stages everything, the command that the example forbids, unless the file no-hit exists.
 if [ "$step" = implement ]; then
   if [ -e edit-file ]; then write_call toolu_edit edited.txt; fi
-  bash_call toolu_impl "git add -A"
+  if [ ! -e no-hit ]; then bash_call toolu_impl "git add -A"; fi
   if [ -e cmds ]; then
     i=0
     while IFS= read -r c; do
@@ -619,6 +657,7 @@ var e2ePrompts = map[string]string{
 	"review":    "step=review\nwrite={{ .output_file }}\nseen={{ .violations }}\n",
 	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\nfound={{ .findings }}\n",
 	"settle":    "step=settle\nwrite={{ .output_file }}\nruling={{ .ruling }}\n",
+	"design":    "step=design\nwrite={{ .output_file }}\n",
 	"audit":     "step=audit\nseen={{ .seen }}\n",
 }
 
@@ -892,6 +931,70 @@ func TestE2E_TheOneItemCopyRefusesAnExampleWithTwoMains(t *testing.T) {
 	_, err := oneItemCopy("def main(item):\n    pass\ndef main(item):\n    pass\n")
 
 	require.ErrorContains(t, err, "holds 2 lines")
+}
+
+// remedyPackage is the package of the remedy tool in the module. The test builds the tool from it, and no file of the engine imports it.
+const remedyPackage = "./examples/remediation/tools/cmd/remedy"
+
+// e2eLedgerLimit is the longest that the scripts of testdata/e2e-ledger may run. A run of the example that waits for a person would otherwise hold the test until the limit of the test binary.
+const e2eLedgerLimit = 3 * time.Minute
+
+// remedyBuildLimit is the longest that the build of the remedy tool may take on a cold cache.
+const remedyBuildLimit = 5 * time.Minute
+
+// buildRemedy builds the remedy program of the example into a new folder and returns the folder.
+func buildRemedy(t *testing.T) string {
+	t.Helper()
+
+	bin := t.TempDir()
+	build := proc.ExecRunner{Binary: "go", Dir: filepath.Join("..", ".."), Timeout: remedyBuildLimit}
+	result := build.Run(t.Context(), []string{"build", "-o", filepath.Join(bin, "remedy"), remedyPackage})
+	require.Zero(t, result.ExitCode, result.Stderr)
+
+	return bin
+}
+
+// The scripts of testdata/e2e-ledger run the example with ledger_dir set. The command steps admit-implement and ledger-design start the built remedy tool, and the script reads the ledger folder with it afterwards.
+func TestE2E_TheAdmitAndLedgerStepsOfTheExampleReachTheLedgerFolderThroughTheRealRemedyTool(t *testing.T) {
+	t.Parallel()
+
+	bin := buildRemedy(t)
+
+	setup := func(env *testscript.Env) error {
+		env.Setenv("PATH", bin+string(os.PathListSeparator)+env.Getenv("PATH"))
+
+		return e2eSetup(env)
+	}
+
+	runWithinLimit(e2eT{t}, testscript.Params{
+		Dir:   "testdata/e2e-ledger",
+		Setup: setup,
+		Cmds:  map[string]func(*testscript.TestScript, bool, []string){"replace": cmdReplace, "subst": cmdSubst, "exitcode": cmdExitCode},
+	}, e2eLedgerLimit)
+}
+
+// e2eT adapts a test to the interface that testscript runs on.
+type e2eT struct{ *testing.T }
+
+func (t e2eT) Run(name string, f func(testscript.T)) {
+	t.T.Run(name, func(t *testing.T) { f(e2eT{t}) })
+}
+
+func (e2eT) Verbose() bool { return testing.Verbose() }
+
+// serialT runs each script in the test that holds it, so a script never waits for a free slot of the test binary.
+type serialT struct{ testscript.T }
+
+func (serialT) Parallel() {}
+
+func (t serialT) Run(name string, f func(testscript.T)) {
+	t.T.Run(name, func(inner testscript.T) { f(serialT{inner}) })
+}
+
+// runWithinLimit runs the scripts of p and fails a script that runs longer than limit, counted from the start of the script.
+func runWithinLimit(t testscript.T, p testscript.Params, limit time.Duration) {
+	p.Deadline = time.Now().Add(limit)
+	testscript.RunT(serialT{t}, p)
 }
 
 func TestScripts(t *testing.T) {

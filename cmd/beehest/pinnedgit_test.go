@@ -172,7 +172,7 @@ func TestGateSandbox_AGateAllowWritePathThatHoldsTheCloneOfTheWorktreeIsRefused(
 	box.Projects["p"] = found
 
 	out, code := box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path "+filepath.Join(main, ".git"))
 
 	root := evaluated(t, t.TempDir())
@@ -181,7 +181,7 @@ func TestGateSandbox_AGateAllowWritePathThatHoldsTheCloneOfTheWorktreeIsRefused(
 	commitIn(t, separate, "start")
 
 	out, code = cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), separate).Run(t.Context(), "p", separate, []string{"true"}, nil, 0)
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "the folder is not a clone or a worktree that beehest made")
 }
 
@@ -204,7 +204,7 @@ func TestGateSandbox_ARewrittenGitFileDoesNotMoveTheSharedGitFolderOfTheGate(t *
 	box.Projects["p"] = found
 
 	out, code := box.Run(t.Context(), "p", linked, []string{"true"}, nil, 0)
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path "+shared, "the protected paths hold the common folder of the clone")
 }
 

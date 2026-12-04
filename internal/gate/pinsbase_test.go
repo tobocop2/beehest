@@ -218,7 +218,7 @@ func TestRun_APlanStoredBeforeTheBaseCommitWasRecordedIsVoidAndNeverAMatch(t *te
 		if plan.BaseSHA == "" {
 			assert.False(t, result.Passed, name)
 			assert.Contains(t, result.Report, "no base commit for the pin file .tool-versions", name)
-			assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps, name)
+			assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps), name)
 		} else {
 			assert.NotContains(t, result.Report, "no base commit", name)
 		}

@@ -83,6 +83,9 @@ func (h *Host) Up(ctx context.Context) error {
 	return h.link.CheckFlock(ctx)
 }
 
+// MachineGiven says that the owner provides the head node. beehest cannot start it, so a head node that does not answer is unreachable, not absent.
+func (*Host) MachineGiven() bool { return true }
+
 // Status reports the host absent when ssh cannot connect, draining when Slurm drains its nodes, and its free disk space.
 // A df answer that does not parse is an error, which the guards refuse.
 func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {

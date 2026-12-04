@@ -157,6 +157,33 @@ func writeFake(ts *testscript.TestScript, name string, text []byte) error {
 	return exectest.Write(filepath.Join(ts.Getenv("WORK"), name), strings.ReplaceAll(body, e2eWorkMarker, ts.Getenv("WORK")))
 }
 
+// fakeBwrap is a fake bwrap. On Linux beehest starts the CLI of a sandboxed Claude step under bubblewrap. The fake logs one line to bwrap.log for each call,
+// "writable=<folders bound writable> cmd=<program>", and runs the program with its arguments, outside any sandbox.
+const fakeBwrap = `#!/bin/sh
+writable=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --ro-bind|--ro-bind-try) shift 3 ;;
+    --bind|--bind-try) writable="$writable $2"; shift 3 ;;
+    --dev|--proc|--tmpfs) shift 2 ;;
+    *) break ;;
+  esac
+done
+echo "writable=$writable cmd=$1" >> "@WORK@/bwrap.log"
+exec "$@"
+`
+
+// writeFakeBwrap writes fakeBwrap into the folder fake, the first folder on the PATH of an isolated script, which also holds its fake CLIs.
+func writeFakeBwrap(ts *testscript.TestScript, fake string) {
+	if err := os.MkdirAll(fake, e2eFolderMode); err != nil {
+		ts.Fatalf("isolate: %v", err)
+	}
+
+	if err := exectest.Write(filepath.Join(fake, "bwrap"), strings.ReplaceAll(fakeBwrap, e2eWorkMarker, ts.Getenv("WORK"))); err != nil {
+		ts.Fatalf("isolate: %v", err)
+	}
+}
+
 // fakeClaudeSandbox is the start of a fake claude. It answers --version as a CLI that is new enough for the sandbox. It logs one line to sandbox.log for each call:
 // "sandboxed domains=<allowedDomains>" when the arguments hold the flags and the sandbox block that Sandbox of the Claude adapter builds, every key and value
 // in place and only the path and domain lists free, and "open" when the settings hold no sandbox. Any other sandbox fails the call.
@@ -298,6 +325,7 @@ func wrapperText(found string) string {
 // cmdIsolate sets PATH to the fake claude of the script (the folder fake), the beehest commands and the wrappers in tools, and TOOLS to the folder of the wrappers.
 // A script that turns the sandbox on lists $TOOLS in the sandbox_read of its project file, so that the sandbox can start the wrappers.
 // A wrapper runs the program of the machine by its full path, so the script sees git and sh and no other tool of the machine.
+// The folder fake also gets fakeBwrap: on Linux a sandboxed Claude step starts its CLI under bwrap, and the isolated PATH has no real one.
 func cmdIsolate(ts *testscript.TestScript, tools string) {
 	work := ts.Getenv("WORK")
 
@@ -315,7 +343,9 @@ func cmdIsolate(ts *testscript.TestScript, tools string) {
 		ts.Fatalf("isolate: beehestreal is not on PATH")
 	}
 
-	ts.Setenv("PATH", strings.Join([]string{filepath.Join(work, "fake"), commands, tools}, string(os.PathListSeparator)))
+	fake := filepath.Join(work, "fake")
+	writeFakeBwrap(ts, fake)
+	ts.Setenv("PATH", strings.Join([]string{fake, commands, tools}, string(os.PathListSeparator)))
 	ts.Setenv("TOOLS", tools)
 }
 
@@ -353,7 +383,7 @@ func cmdNoClaims(ts *testscript.TestScript, _ bool, args []string) {
 
 	ctx := context.Background()
 
-	store, err := local.Open(ctx, ts.Getenv("BEEHEST_STATE_DIR"), args[0], time.Now)
+	store, err := local.Open(ctx, config.Database{}, ts.Getenv("BEEHEST_STATE_DIR"), args[0], time.Now)
 	if err != nil {
 		ts.Fatalf("noclaims: %v", err)
 	}

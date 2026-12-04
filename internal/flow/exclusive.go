@@ -356,7 +356,7 @@ func (e *Engine) placedJob(ctx dbos.Context, in ExclusiveInput) (handle dbos.Wor
 		return nil, "", err
 	}
 
-	if started, err = e.startSizedHost(ctx, in, held); err != nil {
+	if started, err = e.startGateHost(ctx, in, held); err != nil {
 		return nil, "", err
 	}
 

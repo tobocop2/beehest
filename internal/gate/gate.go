@@ -33,22 +33,15 @@ const (
 	// cloneMarker is the line that the job writes when the gate has ended, before it deletes the clone.
 	cloneMarker = "beehest-gate-done"
 
-	// noTestsMarker is the line that the job writes when the gate command passed and the report glob matched no test case.
-	noTestsMarker = "beehest-gate-no-tests"
-
-	// stepMarker starts the line that the job of a gate list writes after each step: the name of the step and its exit code.
+	// stepMarker starts the line that the job of a gate writes for each step in its closing block: the name of the step and its exit code.
 	stepMarker = "beehest-gate-step"
-
-	// trackedMarker starts the line that the job writes when the repository tracks a file that the report glob matches. The file name follows.
-	trackedMarker = "beehest-gate-tracked-report"
 )
-
-// ExitTimedOut is the code that a Shell returns for a command that the time limit of the shell itself killed. It is not an exit code of the command,
-// so a command that exits 124 on its own is a failure, and a command that the limit killed is unresolved.
-const ExitTimedOut = -2
 
 // stepTimedOut is the code that the gate gives a step that its own timeout killed. It is never a code of the shell.
 const stepTimedOut = -3
+
+// stepTimeoutCode is the exit code that `timeout` gives a step that it killed, and the code that a step of that kind keeps in its result.
+const stepTimeoutCode = 124
 
 // ErrTreeChanged is the cause when the tree is not the clean commit that the gate must judge.
 var ErrTreeChanged = errors.New("the tree is not the commit the gate judges")
@@ -95,14 +88,14 @@ type Hosts func(project model.Project) (Remote, error)
 
 // Result is the outcome of a gate that ran. Report is the tail of its output. Head is the commit the gate judged.
 // Tree is the tree id of that commit, or empty when the run did not read the tree of the commit it judged.
-// Steps holds one result for each step. Passed is true only when every step is a pass.
+// Steps holds one result for each step, with its exit code and its output. Passed is true only when every step is a pass.
 type Result struct {
 	Passed bool
 	Report string
 	Head   string
 	Tree   string
 	Steps  []Step
-	// Checks is what the log of a candidate job that passed says about its new tests and its secret scan. It is nil for any other gate.
+	// Checks is what the log of a candidate job that passed says about its secret scan. It is nil for any other gate.
 	Checks *Checks
 }
 
@@ -120,8 +113,8 @@ type Request struct {
 	// the gate, the list, the test report, the build host and the pin check come from the Plan. A zero Plan leaves the project as it is.
 	Plan      Plan
 	Submitted func(model.JobID)
-	// Base is the base branch of a candidate head. A host gate with a Base runs the candidate steps (secret scan, new-tests check) after the head gate.
-	// An empty Base is a sync head or a landing gate: the gate command only. The Plan records the Base with the job.
+	// Base is the base branch of a candidate head. A host gate with a Base gives each step the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and runs the secret scan after the steps.
+	// An empty Base is a sync head or a landing gate: the steps only, with no base variable. The Plan records the Base with the job.
 	Base string
 	// PinBase is the branch that the pin file is read from, for a sync head or a landing gate. It turns on no candidate check.
 	// When both are set, PinBase wins over Base for the pin file, and Base still turns on the checks.
@@ -348,7 +341,6 @@ func (g Gate) local(ctx context.Context, request Request, head string) (Result, 
 		return g.localProgram(ctx, request, head)
 	}
 
-	before := takeSnapshot(request.Dir, request.Project.TestReport)
 	ran, abort := g.runSpecs(ctx, request)
 
 	if stopped, result, err := stoppedGate(ctx, request, head, ran, abort); stopped {
@@ -356,11 +348,6 @@ func (g Gate) local(ctx context.Context, request Request, head string) (Result, 
 	}
 
 	result := Result{Report: tail(ran.output), Head: head, Steps: ran.steps}
-
-	if request.Project.TestReport != "" {
-		result = withTestsStep(result, request, ran.first, ran.output, before)
-	}
-
 	result.Passed = allPass(result.Steps)
 
 	return result, nil
@@ -376,18 +363,17 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 		result, err := signaled(ctx, request.Project, head, ran.output, abort)
 
 		return true, result, err
-	case abort == ExitTimedOut:
+	case abort == model.ExitTimedOut:
 		return true, timedOut(request, head, ran.output), nil
 	}
 
 	return false, Result{}, nil
 }
 
-// specRun is what the steps of a gate list left: the result of each step, their output, and the first exit code that was not 0.
+// specRun is what the steps of a gate list left: the result of each step, and their output.
 type specRun struct {
 	steps  []Step
 	output string
-	first  int
 	// void is the reason when the probe of a pinned tool stopped the step, else empty.
 	void string
 }
@@ -396,12 +382,14 @@ type specRun struct {
 // A signal or the time limit stops them, and the code of that stop is the second result, else 0.
 func (g Gate) runSpecs(ctx context.Context, request Request) (specRun, int) {
 	specs := Specs(request.Project)
-	ran := specRun{steps: make([]Step, 0, len(specs)+1)}
+	ran := specRun{steps: make([]Step, 0, len(specs))}
 
 	for _, spec := range specs {
+		before := takeSnapshot(request.Dir, spec.Report)
 		out, code := g.runSpec(ctx, request, spec)
+		out, status := judged(request.Dir, spec, before, out, code)
 
-		if ran.add(spec, len(specs), out, code) {
+		if ran.add(spec, len(specs), out, code, status) {
 			return ran, code
 		}
 	}
@@ -409,8 +397,24 @@ func (g Gate) runSpecs(ctx context.Context, request Request) (specRun, int) {
 	return ran, 0
 }
 
+// judged is the output and the result of a step that ended with code. A step with a report that exited 0 is judged by its report files too: a report that is
+// missing, stale or empty makes it unknown, and a report that holds a failed test makes it fail. The reason goes to the end of its output.
+func judged(dir string, spec model.GateSpec, before snapshot, out string, code int) (string, Status) {
+	status := stepStatus(code)
+	if spec.Report == "" || code != 0 {
+		return out, status
+	}
+
+	status, reason := judge(dir, spec.Report, before)
+	if reason != "" {
+		out += "\n" + reason + "\n"
+	}
+
+	return out, status
+}
+
 // runSpec runs one step under its own limit. A step that its own limit killed while the gate still runs gives stepTimedOut and the reason in its output,
-// so the gate goes on with the next step. A kill by the limit of the whole gate keeps ExitTimedOut and stops the gate.
+// so the gate goes on with the next step. A kill by the limit of the whole gate keeps model.ExitTimedOut and stops the gate.
 func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec) (string, int) {
 	stepCtx, cancel := ctx, context.CancelFunc(func() {})
 	if spec.Timeout > 0 {
@@ -421,7 +425,7 @@ func (g Gate) runSpec(ctx context.Context, request Request, spec model.GateSpec)
 
 	out, code := g.shell(stepCtx, request.Dir, probed(request.pins, spec.Command))
 
-	if code == ExitTimedOut && ctx.Err() == nil && errors.Is(stepCtx.Err(), context.DeadlineExceeded) {
+	if code == model.ExitTimedOut && ctx.Err() == nil && errors.Is(stepCtx.Err(), context.DeadlineExceeded) {
 		return out + "\n" + timeoutNote(spec) + "\n", stepTimedOut
 	}
 
@@ -443,22 +447,23 @@ func stepStatus(code int) Status {
 }
 
 // add keeps the result of one step. It is true when the step stopped the gate: a probe that found a tool at another version, a signal, or the time limit.
-func (r *specRun) add(spec model.GateSpec, count int, out string, code int) bool {
+// A step that its own timeout killed keeps the code that `timeout` gives.
+func (r *specRun) add(spec model.GateSpec, count int, out string, code int, status Status) bool {
 	r.output += labeled(spec, count, out)
 
 	if code == voidCode {
 		r.void = voidReason(out)
 	}
 
-	if r.void != "" || code > signalBase || code == ExitTimedOut {
+	if r.void != "" || code > signalBase || code == model.ExitTimedOut {
 		return true
 	}
 
-	if r.first == 0 {
-		r.first = code
+	if code == stepTimedOut {
+		code = stepTimeoutCode
 	}
 
-	r.steps = append(r.steps, Step{Name: spec.Name, Status: stepStatus(code)})
+	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: lastBytes(out, OutputLimit(count))})
 
 	return false
 }
@@ -503,9 +508,9 @@ func aborted(project model.Project, head, report string) Result {
 	return Result{Report: tail(report), Head: head, Steps: unknownSteps(project)}
 }
 
-// unknownSteps is one step of unknown for each step that the gate of the project gives: the command, and the tests when the project sets test_report.
+// unknownSteps is one step of unknown for each step that the gate of the project gives.
 func unknownSteps(project model.Project) []Step {
-	return hostSteps(project, StatusUnknown, StatusUnknown)
+	return hostSteps(project, StatusUnknown)
 }
 
 // exitStatus is the result of a command from its exit code.
@@ -515,22 +520,6 @@ func exitStatus(code int) Status {
 	}
 
 	return StatusFail
-}
-
-// withTestsStep adds the tests step. The report is read only after a gate that exited 0. Before that, the tests step has no result line.
-func withTestsStep(result Result, request Request, code int, output string, before snapshot) Result {
-	tests, reason := StatusUnknown, ""
-	if code == 0 {
-		tests, reason = judge(request.Dir, request.Project.TestReport, before)
-	}
-
-	if reason != "" {
-		result.Report = tail(output + "\n" + reason + "\n")
-	}
-
-	result.Steps = append(result.Steps, Step{Name: StepTests, Status: tests})
-
-	return result
 }
 
 // allPass is true when every step is a pass. A list with no step is not a pass.
@@ -560,7 +549,7 @@ func (g Gate) remote(ctx context.Context, request Request, head string) (Result,
 	return wait(ctx, host, project, id, head, request.Plan.Base != "" || (request.Resume == "" && request.Base != ""))
 }
 
-// wait waits for the host job and maps its state to a result for head. A candidate job that passed also gets its checks from its log.
+// wait waits for the host job and maps its state to a result for head. A candidate job that passed also gets its secret scan from its log.
 func wait(ctx context.Context, host Remote, project model.Project, id model.JobID, head string, candidate bool) (Result, error) {
 	state, err := host.Wait(ctx, id)
 	if err != nil {
@@ -583,7 +572,7 @@ func wait(ctx context.Context, host Remote, project model.Project, id model.JobI
 }
 
 // withLog adds what the log of the job says. The log of every failed job is evidence: it holds the void line of a pin mismatch, which no setting
-// of the project predicts. The log of a passing candidate job holds the lines of the new-tests check.
+// of the project predicts. The log of a passing candidate job holds the marker line of the secret scan.
 func withLog(ctx context.Context, host Remote, project model.Project, id model.JobID, state model.JobState, candidate bool, result Result) Result {
 	switch {
 	case state == model.JobFailed:
@@ -595,21 +584,17 @@ func withLog(ctx context.Context, host Remote, project model.Project, id model.J
 	return result
 }
 
-// readChecks reads the new-tests lines from the log of a passing candidate job. A log that cannot be read is a cut log: Complete is false, and the reason is the problem.
+// readChecks reads the secret scan from the log of a passing candidate job. A log that cannot be read gives no code for the scan.
 func readChecks(ctx context.Context, host Remote, id model.JobID) *Checks {
-	reader, ok := host.(LogReader)
-	if !ok {
-		return &Checks{Problem: "the build host cannot give the log of the gate job"}
+	checks := &Checks{}
+
+	if reader, ok := host.(LogReader); ok {
+		if log, err := reader.Log(ctx, id); err == nil {
+			checks.Secrets = singleCode(readMarkers(log)[stepSecrets])
+		}
 	}
 
-	log, err := reader.Log(ctx, id)
-	if err != nil {
-		return &Checks{Problem: "the log of the gate job cannot be read: " + err.Error()}
-	}
-
-	checks := ReadChecks(log)
-
-	return &checks
+	return checks
 }
 
 // LogReader is a Remote that can read the log of a job. A host that does not have it gives a failed job a report that names both causes.
@@ -617,8 +602,7 @@ type LogReader interface {
 	Log(ctx context.Context, id model.JobID) (string, error)
 }
 
-// explainFailure reads the marker lines in the log of a failed job and says which step failed. The job writes a marker when the report check
-// refuses (a tracked report file) or fails (no test case), so the log tells those apart from a gate command that failed.
+// explainFailure reads the marker lines in the log of a failed job and says which step failed, with its exit code and its output.
 // A log that cannot be read leaves the result as the job state gave it, with a report that names both causes.
 func explainFailure(ctx context.Context, host Remote, project model.Project, id model.JobID, result Result) Result {
 	reader, ok := host.(LogReader)
@@ -635,12 +619,23 @@ func explainFailure(ctx context.Context, host Remote, project model.Project, id 
 		return marked
 	}
 
-	if len(project.GateSteps) > 0 {
-		result.Steps = stepMarkerResults(log, project)
-		result.Report += timedOutReport(log, project)
-	}
+	result.Steps = stepMarkerResults(log, project)
+	result.Report += failedOutputs(result.Steps) + timedOutReport(log, project)
 
 	return result
+}
+
+// failedOutputs is the output of each step that is not a pass, under the name of the step, so the report of a failed host gate says what each step printed.
+func failedOutputs(steps []Step) string {
+	var report strings.Builder
+
+	for _, step := range steps {
+		if step.Status != StatusPass && step.Output != "" {
+			report.WriteString("\n== " + step.Name + " ==\n" + step.Output + "\n")
+		}
+	}
+
+	return report.String()
 }
 
 // markedResult is the result that the first marker line in the log gives, and whether the log holds one.
@@ -653,26 +648,16 @@ func markedResult(log string, project model.Project) (Result, bool) {
 		return Result{Report: tail("the gate did not run: " + reason + ". Install the pinned version on " + project.BuildHost + ", then run the gate again.\n"), Steps: unknownSteps(project)}, true
 	}
 
-	for _, line := range strings.Split(log, "\n") {
-		if file, found := strings.CutPrefix(line, trackedMarker+" "); found {
-			return Result{Report: fmt.Sprintf("the repository tracks %s, which matches test_report %q. A tracked file cannot show that the tests ran. Stop tracking the file, then run the gate again.", file, project.TestReport), Steps: hostSteps(project, StatusUnknown, StatusFail)}, true
-		}
-
-		if line == noTestsMarker {
-			return Result{Report: fmt.Sprintf("the gate command passed on %s, but no test case was found in the files that test_report %q matches. The tests step failed.", project.BuildHost, project.TestReport), Steps: hostSteps(project, StatusPass, StatusFail)}, true
-		}
-	}
-
 	return Result{}, false
 }
 
 // withCauses adds the two causes of a failed host job to the report, for a host whose log beehest cannot read.
 func withCauses(result Result, project model.Project) Result {
-	if project.TestReport == "" {
+	if !slices.ContainsFunc(Specs(project), func(spec model.GateSpec) bool { return spec.Report != "" }) {
 		return result
 	}
 
-	result.Report += fmt.Sprintf(" The gate command failed, or the job found no test case in the files that test_report %q matches.", project.TestReport)
+	result.Report += " A gate command failed, or the job found no test case in the files that a report glob matches."
 
 	return result
 }
@@ -784,27 +769,25 @@ type jobSource struct {
 }
 
 // jobCommand is hostCommand for a job that reads the head from the repository of src.
+// The words after the checkout are: the variables of a candidate head, the words of each step, and the last word, which runs the final compare of the gate program,
+// writes the closing block of the outputs and the marker lines, and exits with the code of the steps (see candidateEnd and endWord).
 func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) string {
 	words := cloneWords(src, head, clone, len(project.GateProgram) > 0)
-
-	var check []string
+	check := ""
 
 	if len(project.GateProgram) > 0 {
 		words = slices.Concat([]string{programFirst(src.tools), programGit(src.local)}, words, programBefore(project, src.cloneURL, clone, baseSHA))
-		check = []string{programCheck}
+		check = programCheck
 	}
 
-	// A candidate head runs its steps apart (see candidateWord). A sync head and a landing gate keep the gate command only.
-	if base != "" {
-		return strings.Join(append(words, candidateWord(project, pins, base, baseSHA, clone)), " && ")
+	// A candidate head gives each step the base, and runs the secret scan after the steps. A sync head and a landing gate give no base variable.
+	if base == "" {
+		return strings.Join(append(append(words, stepWords(project, pins)...), endWord(project, check)), " && ")
 	}
 
-	before, after := reportChecks(project.TestReport, len(project.GateProgram) > 0)
+	words = append(append(words, baseWord(base, baseSHA)), stepWords(project, pins)...)
 
-	words = append(words, before...)
-	words = append(words, gateWords(project, pins)...)
-
-	return strings.Join(slices.Concat(words, after, check), " && ")
+	return strings.Join(append(words, candidateEnd(project, baseSHA, check)), " && ")
 }
 
 // cloneWords are the words that make the clone folder and check out head in it.
@@ -868,34 +851,25 @@ func (s jobSource) copyFlag() string {
 	return ""
 }
 
-// gateWords are the words that run the gate command. A project with a gate string has one word. A gate list has one word for each step:
-// the word runs the step, writes the marker line "beehest-gate-step <name> rc=<code>" and records a failure, and it never stops the later steps.
-// The last word fails when any step failed, so the job fails with the list.
-func gateWords(project model.Project, pins []Pin) []string {
-	if len(project.GateSteps) == 0 {
-		return []string{limited(project, "sh -c "+model.ShellQuote(probed(pins, project.Gate)))}
-	}
-
-	var words []string
-
-	for _, spec := range project.GateSteps {
-		words = append(words, "{ "+limited(project, stepLimited(spec, "sh -c "+model.ShellQuote(probed(pins, spec.Command))))+`; rc=$?; echo; echo "`+stepMarker+" "+spec.Name+` rc=$rc"; [ "$rc" -eq 0 ] || bad=1; }`)
-	}
-
-	return append(words, `[ -z "$bad" ]`)
-}
-
-// stepMarkerResults reads the marker lines of a gate list from the log of a job. A step with no marker is unknown, and a code other than 0 is a failure.
-// A step that the log marks twice is unknown: a later line, which any step can print, then cannot turn the real code into another one.
+// stepMarkerResults reads the marker lines of a gate from the log of a job: the code and the output of each step. A step with no marker is unknown, and a code other than 0 is a failure.
+// A step that the log marks twice is unknown and keeps no output: a later line, which any step can print, then cannot turn the real code into another one.
 // The marker is a line in the log that the step commands write to as well, so it is a reading and not proof.
 // A step with a timeout that the marker gives as code 124 ran past that timeout: it is unknown, as on a local gate.
 func stepMarkerResults(log string, project model.Project) []Step {
-	codes := markerCodes(log)
-	steps := hostSteps(project, StatusUnknown, StatusUnknown)
+	found := readMarkers(log)
+	steps := hostSteps(project, StatusUnknown)
+	limit := OutputLimit(len(steps))
 
 	for i, spec := range Specs(project) {
-		if got := codes[spec.Name]; len(got) == 1 && !hostStepTimedOut(spec, got[0]) {
-			steps[i].Status = exitStatus(atoiOr(got[0], 1))
+		got := found[spec.Name]
+		if len(got) != 1 {
+			continue
+		}
+
+		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), lastBytes(got[0].output, limit)
+
+		if !hostStepTimedOut(spec, got[0].code) {
+			steps[i].Status = exitStatus(steps[i].RC)
 		}
 	}
 
@@ -947,30 +921,15 @@ func hostStepTimedOut(spec model.GateSpec, code string) bool {
 func timedOutReport(log string, project model.Project) string {
 	var report strings.Builder
 
-	codes := markerCodes(log)
+	found := readMarkers(log)
 
-	for _, spec := range project.GateSteps {
-		if got := codes[spec.Name]; len(got) == 1 && hostStepTimedOut(spec, got[0]) {
+	for _, spec := range Specs(project) {
+		if got := found[spec.Name]; len(got) == 1 && hostStepTimedOut(spec, got[0].code) {
 			report.WriteString("\n" + timeoutNote(spec) + "\n")
 		}
 	}
 
 	return report.String()
-}
-
-// markerCodes lists the codes that the marker lines of the log give for each step name, in log order.
-func markerCodes(log string) map[string][]string {
-	codes := map[string][]string{}
-
-	for _, line := range strings.Split(log, "\n") {
-		if rest, found := strings.CutPrefix(line, stepMarker+" "); found {
-			if name, code, cut := strings.Cut(rest, " rc="); cut {
-				codes[name] = append(codes[name], strings.TrimSpace(code))
-			}
-		}
-	}
-
-	return codes
 }
 
 // atoiOr reads a whole number, and gives fallback for text that is not one. A code that cannot be read is a failure.
@@ -983,9 +942,9 @@ func atoiOr(text string, fallback int) int {
 	return n
 }
 
-// reportChecks returns the words of the report checks: the word before the gate refuses a report file that the repository tracks, as such a file
-// would satisfy the count with no test run, and the word after the gate fails when the files that the glob matches hold no test case.
-// Each word writes a marker line first, so the log tells the failed check from a failed gate command. A project with no glob has no check.
+// reportChecks returns the words of the report checks of a step: the word before the command refuses a report file that the repository tracks, as such a file
+// would satisfy the count with no test run, and the word after the command fails when the files that the glob matches hold no test case.
+// Each word writes the reason to the output of the step first, so the output tells the failed check from a failed command. A step with no glob has no check.
 // program says that the job has a gate program, so its git call goes through gpgit (see gitWord).
 func reportChecks(glob string, program bool) (before, after []string) {
 	if glob == "" {
@@ -993,9 +952,10 @@ func reportChecks(glob string, program bool) (before, after []string) {
 	}
 
 	tracked := gitWord(program, "ls-files -- "+model.ShellQuote(glob)) + " | head -n 1"
+	quoted := model.ShellQuote(glob)
 
-	before = []string{`{ [ -z "$(` + tracked + `)" ] || { echo "` + trackedMarker + ` $(` + tracked + `)"; false; }; }`}
-	after = []string{`{ [ "$(cat ` + globWord(glob) + ` 2>/dev/null | grep -c '<testcase')" -gt 0 ] || { echo ` + noTestsMarker + `; false; }; }`}
+	before = []string{`{ [ -z "$(` + tracked + `)" ] || { echo "the repository tracks $(` + tracked + `), which matches the report glob "` + quoted + `". A tracked file cannot show that the tests ran. Stop tracking the file, then run the gate again."; false; }; }`}
+	after = []string{`{ [ "$(cat ` + globWord(glob) + ` 2>/dev/null | grep -c '<testcase')" -gt 0 ] || { echo "the command passed, but no test case was found in the files that the report glob "` + quoted + `" matches. The step failed."; false; }; }`}
 
 	return before, after
 }
@@ -1033,25 +993,15 @@ func verdict(ctx context.Context, project model.Project, head string, state mode
 
 	switch state {
 	case model.JobSucceeded:
-		return Result{Passed: true, Steps: hostSteps(project, StatusPass, StatusPass)}, nil
+		return Result{Passed: true, Steps: hostSteps(project, StatusPass)}, nil
 	case model.JobFailed:
-		return Result{Report: "the gate job failed on " + cluster + ". Read its log on the host.", Steps: failedSteps(project)}, nil
+		return Result{Report: "the gate job failed on " + cluster + ". Read its log on the host.", Steps: hostSteps(project, StatusUnknown)}, nil
 	case model.JobDied, model.JobStale, model.JobTimedOut, model.JobDiskFull:
 		return aborted(project, head, abortNote(cluster, state)), nil
 	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost:
 	}
 
 	return Result{}, fmt.Errorf("%w: its state on %s is %s. Read the job in the scheduler of the host", ErrNoVerdict, cluster, state)
-}
-
-// failedSteps is the steps of a failed job before its log is read. A gate string failed. A gate list has no step that is known to have failed,
-// because the job fails for a clone that failed too, so each step is unknown until its marker line says otherwise.
-func failedSteps(project model.Project) []Step {
-	if len(project.GateSteps) > 0 {
-		return hostSteps(project, StatusUnknown, StatusUnknown)
-	}
-
-	return hostSteps(project, StatusFail, StatusUnknown)
 }
 
 // abortNote is the report of a host job that gave no result, with the action for a person.
@@ -1071,16 +1021,17 @@ func abortNote(cluster string, state model.JobState) string {
 	return "the job died on " + cluster + ": the scheduler holds no record of it. Run the gate again.\n"
 }
 
-// hostSteps is the steps of a gate that all have one result: each spec of the list with the status command, and the tests when the project sets test_report.
-func hostSteps(project model.Project, command, tests Status) []Step {
+// hostSteps is the steps of a gate that all have one result: each spec of the list with the status. A pass has the code 0, and any other result has no code.
+func hostSteps(project model.Project, status Status) []Step {
 	var steps []Step
 
 	for _, spec := range Specs(project) {
-		steps = append(steps, Step{Name: spec.Name, Status: command})
-	}
+		step := Step{Name: spec.Name, Status: status, RC: NoCode}
+		if status == StatusPass {
+			step.RC = 0
+		}
 
-	if project.TestReport != "" {
-		steps = append(steps, Step{Name: StepTests, Status: tests})
+		steps = append(steps, step)
 	}
 
 	return steps
