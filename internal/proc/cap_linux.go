@@ -36,7 +36,7 @@ func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exe
 
 // stopAfterRun returns the function that stops the scope after the command ends. A runner with Reap false gets one that does nothing.
 func (r ExecRunner) stopAfterRun(ctx context.Context, unit string) func() {
-	if !r.Reap {
+	if !r.Reap || r.MaxNewProcesses == 0 {
 		return func() {}
 	}
 
