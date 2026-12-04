@@ -42,6 +42,9 @@ var (
 	trailingPipe   = regexp.MustCompile(`\|[ \t]*$`)
 	backtickSpan   = regexp.MustCompile("`[^`]*`")
 	quotedSpan     = regexp.MustCompile(`"[^"]*"`)
+	endToEndTerm   = regexp.MustCompile(`(?i)\bend[- ]to[- ]end\b`)
+	realServer     = regexp.MustCompile(`(?i)\breal server\b`)
+	realModel      = regexp.MustCompile(`(?i)\breal model\b`)
 )
 
 func reportSections() []section {
@@ -165,6 +168,7 @@ func Report(text, head string) ReportResult {
 	}
 
 	result.Failures = append(result.Failures, endFailures(walk.seen, result.rows, walk.nones)...)
+	result.Failures = append(result.Failures, endToEndFailures(text)...)
 	if !backgroundOK {
 		result.Failures = append(result.Failures, `no line says "no background commands left". Stop every background command you started, by task id, then say so`)
 	}
@@ -225,6 +229,16 @@ func rowFailures(name section, line, head string, number int, nones map[section]
 	}
 
 	return cellFailures(name, cells, head, where)
+}
+
+// endToEndFailures returns the failure of a report that uses the term "end to end" with no line that says "real server" and no line that says "real model".
+// The term means a run with a real server, a real model and a real tool call. A report that has only a fake server names the fake and does not use the term.
+func endToEndFailures(text string) []string {
+	if !endToEndTerm.MatchString(text) || (realServer.MatchString(text) && realModel.MatchString(text)) {
+		return nil
+	}
+
+	return []string{`the report says "end to end" but has no line for each of "real server" and "real model". Add the lines that say what ran, or name what was fake and drop the term`}
 }
 
 func endFailures(seen map[section]bool, rows, nones map[section]int) []string {
