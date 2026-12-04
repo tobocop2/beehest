@@ -102,6 +102,41 @@ func TestNewEngine_RefusesAStoreWithAnOpenRunOfTheOldNameAndMovesNothing(t *test
 	assert.Len(t, kept, 2, "the refusal leaves every row with the old name")
 }
 
+func TestNewEngine_RefusesAStoreWhoseOpenRunOfTheOldNameIsInEachInFlightStatus(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []dbos.WorkflowStatusType{dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+
+			harness := newHarness(t)
+			oldInstall(t, harness)
+
+			_, err := dbos.Enqueue[string](oldClient(t, harness), queueName, itemName, "open", dbos.WithEnqueueWorkflowID(oldOpenRun))
+			require.NoError(t, err)
+			storeExec(t, harness, `UPDATE workflow_status SET status = '`+string(status)+`' WHERE workflow_uuid = '`+oldOpenRun+`'`)
+
+			_, err = NewEngine(t.Context(), harness.opts, harness.deps())
+
+			require.ErrorIs(t, err, errOldRuns)
+		})
+	}
+}
+
+func TestNewEngine_RefusesAStoreWhoseOpenRunOfTheOldNameIsNoItemRun(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	oldInstall(t, harness)
+
+	_, err := dbos.Enqueue[string](oldClient(t, harness), queueName, pollName, "poll", dbos.WithEnqueueWorkflowID("poll-1"))
+	require.NoError(t, err)
+
+	_, err = NewEngine(t.Context(), harness.opts, harness.deps())
+
+	require.ErrorIs(t, err, errOldRuns, "any open run of the old name is refused, not only an item run")
+}
+
 func TestReownApplication_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	t.Parallel()
 

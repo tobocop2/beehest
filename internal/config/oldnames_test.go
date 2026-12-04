@@ -19,6 +19,9 @@ const (
 	newStateRel  = ".local/state/beehest"
 )
 
+// oldFolderBesideNothing is the folder that an empty default path would find in the working folder.
+const oldFolderBesideNothing = "beehave"
+
 func makeFolders(t *testing.T, root string, rels ...string) {
 	t.Helper()
 
@@ -132,6 +135,33 @@ func TestCheckOldNames_AnExplicitChoiceSwitchesTheCheckOffForItsFolder(t *testin
 	})
 }
 
+func TestCheckOldNames_AChosenFolderWithAnOldSiblingBesideItIsNotRefused(t *testing.T) { //nolint:paralleltest // sets HOME
+	tests := []struct {
+		name    string
+		sibling string
+		env     func(root string) map[string]string
+	}{
+		{"config_folder_chosen_by_variable", "cfg/beehave", func(root string) map[string]string {
+			return map[string]string{"BEEHEST_CONFIG": filepath.Join(root, "cfg/beehest")}
+		}},
+		{"state_folder_chosen_by_variable", "st/beehave", func(root string) map[string]string {
+			return map[string]string{"BEEHEST_STATE_DIR": filepath.Join(root, "st/beehest")}
+		}},
+	}
+
+	for _, tc := range tests { //nolint:paralleltest // sets HOME
+		t.Run(tc.name, func(t *testing.T) {
+			root := homeDir(t)
+			makeFolders(t, root, tc.sibling)
+
+			var warn bytes.Buffer
+
+			require.NoError(t, config.CheckOldNames(tc.env(root), "", &warn), "the user chose this folder, so the old name beside it is not a default")
+			require.Empty(t, warn.String())
+		})
+	}
+}
+
 func TestCheckOldNames_TheStateFolderUnderXDGStateHomeIsCheckedBesideItsNewName(t *testing.T) { //nolint:paralleltest // sets HOME
 	home := homeDir(t)
 	xdg := filepath.Join(home, "xdg")
@@ -181,6 +211,18 @@ func TestCheckOldNames_OtherVariablesAndEmptyOldVariablesAreSilent(t *testing.T)
 	var warn bytes.Buffer
 
 	require.NoError(t, config.CheckOldNames(env, "", &warn))
+	require.Empty(t, warn.String())
+}
+
+func TestCheckOldNames_AMissingHomeFolderDoesNotLookForAnOldFolderInTheWorkingFolder(t *testing.T) {
+	cwd := t.TempDir()
+	makeFolders(t, cwd, oldFolderBesideNothing)
+	t.Chdir(cwd)
+	t.Setenv("HOME", "")
+
+	var warn bytes.Buffer
+
+	require.NoError(t, config.CheckOldNames(map[string]string{}, "", &warn), "a default folder that cannot be found has no old folder to look for")
 	require.Empty(t, warn.String())
 }
 

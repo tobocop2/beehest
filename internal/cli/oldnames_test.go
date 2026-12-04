@@ -102,6 +102,43 @@ func TestExecute_TheHelpCommandAndTheHookCommandPassWithoutTheOldNameCheck(t *te
 	require.NotContains(t, stderr.String(), "BEEHAVE_")
 }
 
+func TestExecute_TheCompletionCommandsPassWithoutTheOldNameCheck(t *testing.T) { //nolint:paralleltest // sets HOME
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"completion_script", []string{"completion", "bash"}},
+		{"completion_request", []string{"__complete", "check", ""}},
+		{"completion_request_without_descriptions", []string{"__completeNoDesc", "check", ""}},
+	}
+
+	for _, tc := range tests { //nolint:paralleltest // sets HOME
+		t.Run(tc.name, func(t *testing.T) {
+			homeWith(t, ".config/beehave", ".local/state/beehave")
+			env := map[string]string{"BEEHAVE_AGENTS_MAX_RUN_BUDGET_USD": "5"}
+
+			var stdout, stderr bytes.Buffer
+
+			code := cli.Execute(context.Background(), tc.args, cli.BuildInfo{Version: "x"}, env, &stdout, &stderr)
+
+			require.Equal(t, 0, code, stderr.String())
+			require.NotEmpty(t, stdout.String())
+			require.NotContains(t, strings.ToLower(stderr.String()), "beehave", "shell completion prints no refusal")
+		})
+	}
+}
+
+func TestExecute_TheCompletionCommandsPassWithoutTheWarningWhenTheOldAndTheNewFolderBothExist(t *testing.T) { //nolint:paralleltest // sets HOME
+	homeWith(t, ".local/state/beehave", ".local/state/beehest")
+
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"__complete", "check", ""}, cli.BuildInfo{Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	require.Equal(t, 0, code, stderr.String())
+	require.NotContains(t, stderr.String(), "warning:", "shell completion prints no warning")
+}
+
 func TestExecute_RefusesAnOldVariableThatStandsAlone(t *testing.T) { //nolint:paralleltest // sets HOME
 	homeWith(t, ".local/state/beehest")
 
