@@ -2,6 +2,7 @@ package flow
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,6 +158,31 @@ func TestExample_AViolationOfTheImplementCallThatHeldTheItemStillSendsTheLoopToA
 	require.NoError(t, err)
 	require.Len(t, requestsWith(rig.agentRig, answerMarker), 1, "the held lane was answered once, and the call that answered it broke no rule")
 	assert.NotEmpty(t, requestsWith(rig.agentRig, fixMarker), "the violation of the call that held the item reaches the first fix: the resumed call does not hide it")
+}
+
+func TestExample_AViolationOfTheFixCallThatHeldTheItemStillSendsTheLoopToAnotherFix(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingRigAnswered(t, "fix", holdNote, changesThrough(1), designReviewLimit, "[]", false)
+	inner := rig.h.agents.result
+
+	var fixes atomic.Int32
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := inner(request)
+		if strings.Contains(request.Prompt, fixMarker) && fixes.Add(1) == 1 {
+			result.Violations = []string{"bulk-staging: git add -A"}
+		}
+
+		return result
+	}
+
+	engine := rig.h.engine(t)
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(engine, file) })
+
+	require.NoError(t, err)
+	assert.Len(t, requestsWith(rig.agentRig, fixMarker), 2, "the first fix broke a rule and held the item: the answered fix is not the end, a second fix answers the violation")
 }
 
 func TestExampleHold_AnImplementLaneThatWritesNoHoldRunsOnToTheSweepAndTheDraft(t *testing.T) {

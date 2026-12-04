@@ -467,6 +467,13 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
     decided[mechanism] = True
     return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
 
+def _with_held_violations(fix, held):
+    """The fix with the violations of the fixes that asked before it put in front of its own."""
+    fields = {name: getattr(fix, name) for name in dir(fix)}
+    fields["violations"] = "\n".join([text for text in held + [fix.violations] if text])
+
+    return struct(**fields)
+
 def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane."""
     pending = _design_round(loop, pending, fixes, decided, outer, lane)
@@ -501,7 +508,9 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
 
     # A fix that wrote a note for the owner is answered by lane_answers, which holds the item, waits and resumes the fix with the answer. The resumed fix may ask again, up to HOLD_ASKS times.
     # With no lane_answers, a note ends the loop: the caller holds the item with the note, and no agent starts after it.
+    # The resumed fix replaces the fix that asked, and the reviews read the violations of the lane. The violations of each fix that asked go to the resumed fix.
     asks = 0
+    held_violations = []
     for _ in range(HOLD_ASKS + 1):
         asked = loop.lane_asks(fix) if loop.lane_asks != None else ""
         if asked == "":
@@ -514,11 +523,16 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
             fail("REFUSE: the fix lane held the item %d times in one fix, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
 
         asks += 1
+        held_violations.append(fix.violations)
         loop.calls["answer"] += 1
         resume = dict(loop.scope, model = chosen["model"], runner = chosen["runner"], forbid_commands = FORBID + loop.extra, protect_paths = loop.protect, outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
         fix = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
         capped(fix, "fix", loop.item)
         kept_history(fix, "fix", loop.item)
+        loop.lanes[-1] = fix
+
+    if asks > 0:
+        fix = _with_held_violations(fix, held_violations)
         loop.lanes[-1] = fix
 
     _absorb_fix(loop, fix)
@@ -581,7 +595,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
     lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
     lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, forbid_commands, protect_paths, outputs, label and the allow_paths scope).
-    It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses.
+    It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
     facts is the value of the facts() builtin, passed to each agent.
     data is the data keyword of each review and each fix: a dict that the engine writes to the data file that the prompt names. None gives no data file.

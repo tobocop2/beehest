@@ -24,6 +24,14 @@ func holdStatuses(w *fakeWriter) []string {
 	return append([]string(nil), w.statuses...)
 }
 
+// holdNotes reads the comments that the writer got, under its lock.
+func holdNotes(w *fakeWriter) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return append([]string(nil), w.notes...)
+}
+
 // holdAnswerRig starts the run of the flow and returns the client, the writer, the channel of the end of the run and the harness.
 func holdAnswerRig(t *testing.T) (*Client, *fakeWriter, <-chan runOutcome, *harness) {
 	t.Helper()
@@ -128,4 +136,5 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 
 	soon(t, func() bool { return len(holdStatuses(w)) == 2 }, "the answer of the resumed run sets the status open")
 	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, holdStatuses(w), "the resumed run does not hold the item a second time")
+	assert.Len(t, holdNotes(w), 1, "the replay of the resumed run posts no second hold message: the comment step of the first run is read back")
 }

@@ -2,7 +2,7 @@
 # The helper waits for the owner. A run that holds an item does not end: it waits with the options of the note as choices, and the answer lifts the hold.
 # A held run keeps its lane until the owner answers.
 
-# The most times that one lane may hold an item and be answered, before the run refuses.
+# The most times that one lane may hold an item and be answered, before the run refuses. VOID_ASKS in review_fix.star is a different bound: it counts the owner questions about a void gate.
 HOLD_ASKS = 3
 
 def _text(value, what):
