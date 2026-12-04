@@ -572,6 +572,25 @@ func TestExampleMerge_AnAttributionLineHoldsTheItemWithEveryLineOfTheRefusalAndT
 	assert.NotContains(t, notes[0], "Generated with", "the comment never quotes the forbidden text")
 }
 
+// The ban on "Phase N" is the fifth pattern of forbid_text. A body line that holds a phase number holds the item, and the line of the refusal names the pattern, never the text.
+func TestExampleMerge_AnItemWhoseBodyNamesAPhaseHoldsAndTheOtherItemLands(t *testing.T) {
+	t.Parallel()
+
+	rig, forge := landingRound(t, map[string]any{"body": "a\nb\nThis is Phase 2 of the plan"})
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Empty(t, forge.worlds["1"].writes, "a refused merge writes nothing")
+	assert.Equal(t, "README\nthree.txt", rig.mainFiles(t), "item 3 lands and item 1 does not")
+	assert.Equal(t, []string{testProject + "|1|hold"}, heldOf(rig.writer))
+
+	notes := notesWithKey(rig.writer, "rejected")
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "line 3 matches pattern 5 of forbid_text")
+	assert.NotContains(t, notes[0], "Phase 2", "the comment never quotes the forbidden text")
+}
+
 // threadGH is a scripted gh. It answers the review thread query with threads whose first comment holds the marker in the text fields
 // that the query asks for, as GitHub does: a field the query leaves out is not in the answer.
 type threadGH struct {
