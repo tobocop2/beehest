@@ -234,7 +234,7 @@ func rowFailures(name section, line, head string, number int, nones map[section]
 // endToEndFailures returns the failure of a report that uses the term "end to end" with no line that says "real server" and no line that says "real model".
 // The term means a run with a real server, a real model and a real tool call. A report that has only a fake server names the fake and does not use the term.
 func endToEndFailures(text string) []string {
-	if !endToEndTerm.MatchString(text) || (realServer.MatchString(text) && realModel.MatchString(text)) {
+	if !endToEndTerm.MatchString(text) || (realServer.MatchString(text) || realModel.MatchString(text)) {
 		return nil
 	}
 
