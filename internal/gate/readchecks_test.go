@@ -26,22 +26,21 @@ func runPassedCandidate(t *testing.T, remote gate.Remote) gate.Result {
 	return result
 }
 
-func TestChecks_APassedCandidateJobGivesTheChecksOfItsLog(t *testing.T) {
+func TestChecks_APassedCandidateJobGivesTheSecretScanOfItsLog(t *testing.T) {
 	t.Parallel()
 
-	log := "beehest-new-test pkg TestA\nbeehest-new-tests-end new=1 failed=0\n"
+	log := "beehest-gate-step command rc=0\nbeehest-gate-step secret-scan rc=1\n"
 	result := runPassedCandidate(t, logRemote{fakeRemote: &fakeRemote{state: model.JobSucceeded}, log: log})
 
 	require.NotNil(t, result.Checks)
-	assert.True(t, result.Checks.Complete)
-	assert.Equal(t, []string{"pkg TestA"}, result.Checks.NewTests)
-	assert.Empty(t, result.Checks.Problem)
+	require.NotNil(t, result.Checks.Secrets)
+	assert.Equal(t, 1, *result.Checks.Secrets)
 }
 
 func TestChecks_AResumedJobIsACandidateByItsPlanAndNotByTheBaseOfTheRequest(t *testing.T) {
 	t.Parallel()
 
-	log := "beehest-new-test pkg TestA\nbeehest-new-tests-end new=1 failed=0\n"
+	log := "beehest-gate-step command rc=0\nbeehest-gate-step secret-scan rc=0\n"
 	remote := logRemote{fakeRemote: &fakeRemote{state: model.JobSucceeded}, log: log}
 	g := gate.New((&fakeShell{}).run, (&fakeTree{states: []gate.State{clean(headA)}}).read, func(model.Project) (gate.Remote, error) { return remote, nil })
 
@@ -58,34 +57,34 @@ func TestChecks_AResumedJobIsACandidateByItsPlanAndNotByTheBaseOfTheRequest(t *t
 	got, err = g.Run(context.Background(), candidate)
 	require.NoError(t, err)
 	require.NotNil(t, got.Checks)
-	assert.True(t, got.Checks.Complete)
+	require.NotNil(t, got.Checks.Secrets)
+	assert.Zero(t, *got.Checks.Secrets)
 }
 
-func TestReadChecks_ALogThatIsOnlyTheEndMarkerIsComplete(t *testing.T) {
+func TestChecks_ALogThatHoldsTheScanMarkerTwiceGivesNoCode(t *testing.T) {
 	t.Parallel()
 
-	checks := gate.ReadChecks("beehest-new-tests-end new=0 failed=0")
+	log := "beehest-gate-step secret-scan rc=0\nbeehest-gate-step secret-scan rc=1\n"
+	result := runPassedCandidate(t, logRemote{fakeRemote: &fakeRemote{state: model.JobSucceeded}, log: log})
 
-	assert.True(t, checks.Complete)
-	assert.Zero(t, checks.New)
+	require.NotNil(t, result.Checks)
+	assert.Nil(t, result.Checks.Secrets)
 }
 
-func TestChecks_APassedCandidateJobOnAHostWithoutALogReaderNamesThatAsItsProblem(t *testing.T) {
+func TestChecks_APassedCandidateJobOnAHostWithoutALogReaderGivesNoScanCode(t *testing.T) {
 	t.Parallel()
 
 	result := runPassedCandidate(t, &fakeRemote{state: model.JobSucceeded})
 
 	require.NotNil(t, result.Checks)
-	assert.False(t, result.Checks.Complete)
-	assert.Equal(t, "the build host cannot give the log of the gate job", result.Checks.Problem)
+	assert.Nil(t, result.Checks.Secrets)
 }
 
-func TestChecks_APassedCandidateJobWhoseLogCannotBeReadNamesTheReadError(t *testing.T) {
+func TestChecks_APassedCandidateJobWhoseLogCannotBeReadGivesNoScanCode(t *testing.T) {
 	t.Parallel()
 
 	result := runPassedCandidate(t, logRemote{fakeRemote: &fakeRemote{state: model.JobSucceeded}, logErr: errors.New("link down")})
 
 	require.NotNil(t, result.Checks)
-	assert.False(t, result.Checks.Complete)
-	assert.Equal(t, "the log of the gate job cannot be read: link down", result.Checks.Problem)
+	assert.Nil(t, result.Checks.Secrets)
 }

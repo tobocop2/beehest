@@ -52,7 +52,7 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 
 	plan.Read = append(plan.Read, at.readable(project, clone.Git, g.Policy.SharedGitDirs)...)
 
-	settle, err := g.Policy.StartCarry(at.report, copied.WorkTree, dir)
+	settle, err := g.Policy.StartCarry(at.reports, copied.WorkTree, dir)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}

@@ -330,7 +330,7 @@ func (g e2eGate) Run(ctx context.Context, _, _, _ string, job flow.GateJob) (flo
 	result := flow.GateResult{Passed: true, Head: head, Tree: tree}
 
 	if job.Plan.Base != "" {
-		result.Checks = &flow.GateChecks{NewTests: []string{"shop TestE2E"}, New: 1, Secrets: new(int), Complete: true, Revert: model.RevertPass, RevertCases: 1}
+		result.Checks = &flow.GateChecks{Secrets: new(int)}
 	}
 
 	return result, err

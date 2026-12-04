@@ -13,7 +13,6 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 )
 
@@ -80,10 +79,6 @@ type StepLine struct {
 	Rewrote bool       `json:"rewrote,omitempty"`
 	Passed  *bool      `json:"passed,omitempty"`
 	Gate    []GateStep `json:"gate,omitempty"`
-	// NewTests holds the names of the new tests that the gate of a candidate head found. It is empty for any other step.
-	NewTests []string `json:"new_tests,omitempty"`
-	// Revert is the verdict of the revert run of a candidate gate: pass or fail. It is empty for any other step.
-	Revert model.RevertVerdict `json:"revert,omitempty"`
 	// ScopeOff is set on the line of the call that recorded a pr_closing step of a project with no forge.
 	ScopeOff bool `json:"scope_off,omitempty"`
 	// OutputUnreadable is set when a recorded output of the step did not decode into the type the engine wrote. The other fields are then incomplete.
@@ -549,13 +544,9 @@ func (l *StepLine) fromAgentRead(read agentRead) {
 	l.Head, l.Stop, l.Verdict, l.Rewrote = read.Head, read.Stop, read.Verdict, read.Rewrote
 }
 
-// fromGate takes the result of a gate: pass or fail, the head, the status of each gate step, the names of the new tests and the revert verdict.
+// fromGate takes the result of a gate: pass or fail, the head, and the status, code and output of each gate step.
 func (l *StepLine) fromGate(result GateResult) {
 	l.Passed, l.Head, l.Gate = &result.Passed, cmp.Or(result.Head, l.Head), result.Steps
-
-	if result.Checks != nil {
-		l.NewTests, l.Revert = result.Checks.NewTests, result.Checks.Revert
-	}
 }
 
 // fromCommand takes the exit code of a command, and the stop of the item when the command ended it.

@@ -440,7 +440,7 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	key := e.gateKey(ctx, request)
 
-	// A status holds no checks of a candidate, so a candidate gate reuses none.
+	// A candidate gate gives its steps the base commit and runs the secret scan, which a status does not record, so it reuses none.
 	if request.Base == "" {
 		if reused, ok := e.reusedStart(ctx, request, key); ok {
 			return reused, nil

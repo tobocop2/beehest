@@ -120,7 +120,7 @@ func TestGateSandbox_ATestReportGlobThatIsNotValidIsRefusedAndRunsNoCommand(t *t
 	require.NoError(t, err)
 	assert.False(t, result.Passed)
 	assert.Nil(t, fake.argv)
-	assert.Contains(t, result.Report, "read the test_report")
+	assert.Contains(t, result.Report, "read the report globs")
 }
 
 func TestGateSandbox_AReportOfAFailedCommandIsNotCarriedToTheRealFolder(t *testing.T) {
@@ -411,10 +411,47 @@ func TestReportCarry_ACommandThatExitedZeroWithAReportThatCannotBeCarriedGivesTh
 	require.NoError(t, os.MkdirAll(filepath.Join(copied, "reports"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(copied, "reports", "a.xml"), []byte(passingReport), 0o600))
 
-	carry := reportCarry{pattern: "reports/*.xml", from: copied, to: filepath.Join(t.TempDir(), "gone")}
+	carry := reportCarry{patterns: []string{"reports/*.xml"}, from: copied, to: filepath.Join(t.TempDir(), "gone")}
 
 	out, code := carry.settle("ran\n", 0)
 
 	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "beehest sandbox: open the work folder for the test report")
+}
+
+func TestReportCarry_EveryReportGlobOfTheProjectCarriesItsNewFilesAndAFileOfNoGlobStaysBehind(t *testing.T) {
+	t.Parallel()
+
+	copied, target := t.TempDir(), t.TempDir()
+	carry, err := startCarry([]string{"reports/*.xml", "out/*.xml"}, copied, target)
+	require.NoError(t, err)
+
+	for _, name := range []string{"reports/a.xml", "out/b.xml", "other/c.xml"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(copied, filepath.Dir(name)), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(copied, name), []byte(passingReport), 0o600))
+	}
+
+	out, code := carry.settle("ran\n", 0)
+
+	assert.Equal(t, "ran\n", out)
+	assert.Equal(t, 0, code)
+	assert.FileExists(t, filepath.Join(target, "reports", "a.xml"))
+	assert.FileExists(t, filepath.Join(target, "out", "b.xml"))
+	assert.NoFileExists(t, filepath.Join(target, "other", "c.xml"))
+}
+
+func TestReportCarry_AReportGlobAfterTheFirstThatIsOutsideTheWorkFolderIsRefusedAndNamed(t *testing.T) {
+	t.Parallel()
+
+	for _, outside := range []string{"../x/*.xml", "/tmp/*.xml", "out/../../y.xml"} {
+		t.Run(outside, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := startCarry([]string{"reports/*.xml", outside}, t.TempDir(), t.TempDir())
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "is not inside the work folder")
+			assert.Contains(t, err.Error(), `"`+outside+`"`)
+		})
+	}
 }
