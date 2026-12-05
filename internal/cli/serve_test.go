@@ -3,15 +3,20 @@
 package cli_test
 
 import (
+	"context"
+	"fmt"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 )
 
@@ -54,6 +59,78 @@ func waitFor(t *testing.T, channel <-chan struct{}, what string) {
 	}
 }
 
+// servePostgres is the Postgres server that the gate names in BEEHEST_TEST_POSTGRES. Each test gives its connections one application name, and reads the server's own count of them.
+type servePostgres struct {
+	address *url.URL
+	name    string
+}
+
+// newServePostgres skips the test when no server is set. The application name holds the process id, so two runs on one server do not count each other's connections.
+func newServePostgres(t *testing.T, suffix string) servePostgres {
+	t.Helper()
+
+	raw := config.ProcessEnv()["BEEHEST_TEST_POSTGRES"]
+	if raw == "" {
+		t.Skip("BEEHEST_TEST_POSTGRES is not set, so the Postgres run of " + t.Name() + " is skipped")
+	}
+
+	address, err := url.Parse(raw)
+	require.NoError(t, err)
+
+	return servePostgres{address: address, name: fmt.Sprintf("beehest-serve-%s-%d", suffix, os.Getpid())}
+}
+
+// use points the beehest command of the rig at the server, with the application name of the test.
+func (s servePostgres) use(rig *flowRig) {
+	address := *s.address
+	query := address.Query()
+	query.Set("application_name", s.name)
+	address.RawQuery = query.Encode()
+	rig.env["BEEHEST_DATABASE_URL"] = address.String()
+}
+
+// holdAConnection returns the engine step of a rig that does what the real engine does with the database: it takes the pool and holds one connection of it.
+func (s servePostgres) holdAConnection(t *testing.T) func(context.Context, flow.Options) error {
+	t.Helper()
+
+	return func(ctx context.Context, opts flow.Options) error {
+		pool, err := opts.Database.Pool(ctx)
+		if err != nil {
+			return err
+		}
+
+		return pool.Ping(ctx)
+	}
+}
+
+// held counts the connections that carry the application name of the test. It reads them on a separate connection, with another application name.
+func (s servePostgres) held(ctx context.Context, t *testing.T) int {
+	t.Helper()
+
+	settings, err := pgx.ParseConfig(s.address.String())
+	require.NoError(t, err)
+
+	settings.RuntimeParams["application_name"] = s.name + "-observer"
+
+	conn, err := pgx.ConnectConfig(ctx, settings)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, conn.Close(context.WithoutCancel(ctx))) }()
+
+	var count int
+
+	require.NoError(t, conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1", s.name).Scan(&count))
+
+	return count
+}
+
+// requireNoneHeld waits for the server to drop every connection of the test. The server notices a closed connection a moment after the client closes it.
+func (s servePostgres) requireNoneHeld(t *testing.T, why string) {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return s.held(t.Context(), t) == 0 }, serveWait, 100*time.Millisecond, why)
+}
+
 func TestServe_LaunchesBlocksAndShutsDownOnceOnSigterm(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
 	rig := newRig(t)
 	rig.runner.launched = make(chan struct{})
@@ -80,6 +157,31 @@ func TestServe_LaunchesBlocksAndShutsDownOnceOnSigterm(t *testing.T) { //nolint:
 	assert.Equal(t, 1, rig.runner.count(), "Shutdown runs once")
 	assert.Equal(t, flow.ModeServe, rig.options.Mode, "the engine records that it serves")
 	assert.Empty(t, rig.runner.items, "serve takes no item")
+}
+
+func TestServe_OnPostgresClosesThePoolOfTheDatabaseWhenTheEngineStops(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	server := newServePostgres(t, "stop")
+	rig := newRig(t)
+	server.use(rig)
+
+	rig.onEngine = server.holdAConnection(t)
+	rig.runner.launched = make(chan struct{})
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+
+	require.Positive(t, server.held(t.Context(), t), "the server sees the connection of the engine while serve runs")
+
+	signalSelf(t, syscall.SIGTERM)
+
+	select {
+	case got := <-done:
+		require.Equal(t, 0, got.code, got.stderr)
+	case <-time.After(serveWait):
+		t.Fatal("serve did not end after SIGTERM")
+	}
+
+	server.requireNoneHeld(t, "serve closes the pool when the engine stops")
 }
 
 func TestServe_SigintShutsDownOnceAndExitsZero(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
@@ -268,6 +370,28 @@ func TestServe_ALaunchThatFailsShutsTheEngineDownAndExitsOne(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, errFake.Error())
 	assert.Equal(t, 1, rig.runner.count())
+}
+
+func TestServe_OnPostgresALaunchThatFailsClosesThePoolOfTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	server := newServePostgres(t, "launch")
+	rig := newRig(t)
+	server.use(rig)
+
+	hold := server.holdAConnection(t)
+	rig.onEngine = func(ctx context.Context, opts flow.Options) error {
+		err := hold(ctx, opts)
+		require.Positive(t, server.held(ctx, t), "the server sees the connection of the engine before the launch fails")
+
+		return err
+	}
+	rig.runner.launchErr = errFake
+
+	code, _, stderr := rig.execute(t.Context(), "serve")
+
+	require.Equal(t, 1, code, stderr)
+	server.requireNoneHeld(t, "a failed launch releases the pool before serve returns")
 }
 
 func TestServe_AShutdownThatFailsExitsOne(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
