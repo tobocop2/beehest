@@ -58,7 +58,9 @@ def main(item):
 	_, shown, found := strings.Cut(err.Error(), "W=")
 	require.True(t, found, err.Error())
 
-	return shown
+	line, _, _ := strings.Cut(shown, "\n")
+
+	return line
 }
 
 func TestExampleSettings_AReviewStepAndAnImplementStepOfOneFamilyAreRefusedAndTheErrorNamesBothSteps(t *testing.T) {
@@ -90,6 +92,10 @@ func TestExampleSettings_AReviewStepAndAnImplementStepOfOneFamilyAreRefusedAndTh
 	// A blank waiver refuses the default tiers too, which are one family.
 	got := refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"fix": "claude"}), "review_family_waiver": ""})))
 	assert.Contains(t, got, "the family of the implement step")
+
+	// A step that names the default family is a stated family: the default waiver does not cover its pair with the review step.
+	got = refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"fix": "claude"})})))
+	assert.Contains(t, got, "the family of the fix step")
 }
 
 func TestExampleSettings_AReviewStepOfAnotherFamilyThanTheImplementStepPasses(t *testing.T) {
@@ -105,6 +111,12 @@ func TestExampleSettings_AReviewStepOfAnotherFamilyThanTheImplementStepPasses(t 
 	require.NoError(t, err)
 	assert.Contains(t, shown, `"review": {"model": "opus", "runner": "", "family": "claude"}`)
 	assert.Contains(t, shown, `"implement": {"model": "sonnet", "runner": "", "family": "claude"}`)
+
+	// A project that names the family of one step keeps the default waiver for each pair of steps that name none.
+	shown, err = settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"implement": "f1"})})))
+	require.NoError(t, err)
+	assert.Contains(t, shown, `"implement": {"model": "m-implement", "runner": "", "family": "f1"}`)
+	assert.Contains(t, shown, `"fix": {"model": "sonnet", "runner": "", "family": "claude"}`)
 
 	assert.Equal(t, "False|None", publishedWaiver(t, roundVars(roundSettings())), "the default waiver is not published")
 	assert.Equal(t, "False|None", publishedWaiver(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"review": "f2", "implement": "f1"}), "review_family_waiver": "unused"}))), "a waiver that no review needs is not published")

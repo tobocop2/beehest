@@ -28,7 +28,7 @@ STEP_DEFAULTS = {
 # The family of a step that sets no model and no runner: the Claude Code tiers. The product keeps no table from a model name to a family, so a step that sets a model or a runner names its family.
 DEFAULT_FAMILY = "claude"
 
-# The reason that stands for the waiver when the project states no family and no waiver: the default steps are Claude Code tiers.
+# The reason that stands for the waiver of a pair of steps that both name no family, when the project states no waiver: the default steps are Claude Code tiers.
 DEFAULT_WAIVER = "Claude Code tiers: one family by design"
 
 # The steps that run on the implementer lane. A review step of the family of one of them is refused.
@@ -255,22 +255,24 @@ def _round_steps(block):
 
 def _review_family(steps, given, waiver, stated):
     # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
-    # `given` is the steps dict of the project. A project that names no family and no waiver gets the default waiver, because its steps are the default tiers.
-    # A waiver that the project states is published to the run when it lets a review pass.
-    if not stated and not any(["family" in given[name] for name in given]):
-        waiver = DEFAULT_WAIVER
-
+    # `given` is the steps dict of the project. Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
+    # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
+    used = False
     for other in IMPLEMENTER_STEPS:
         if steps["review"]["family"] != steps[other]["family"]:
             continue
 
-        if waiver.strip() == "":
+        reason = waiver
+        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}):
+            reason = DEFAULT_WAIVER
+
+        if reason.strip() == "":
             _round_refuse("steps.review.family", "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.family or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, other))
 
-        if stated:
-            publish("review_family_waiver", waiver, name = "review-family-waiver")
+        used = True
 
-        return
+    if stated and used:
+        publish("review_family_waiver", waiver, name = "review-family-waiver")
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]

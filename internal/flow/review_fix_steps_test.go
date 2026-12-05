@@ -107,7 +107,7 @@ func TestReviewFix_AReviewOnTheRunnerOpencodeWithNoUsageReachesTheAgentCall(t *t
 
 	steps := map[string]any{}
 	for _, step := range []string{"plan", "implement", "review", "fix", "design"} {
-		steps[step] = map[string]any{"runner": "opencode"}
+		steps[step] = map[string]any{"runner": "opencode", "family": "family-" + step}
 	}
 
 	rig.setRound("steps", steps)
@@ -207,7 +207,7 @@ func TestRunners_AProjectWithNoStepsRunsEveryStepOnItsDefaultModelAndThePool(t *
 		"plan": "opus", "implement": "sonnet", "review": "opus", "fix": "sonnet", "fix_late": "opus", "design": "opus",
 		"take_review": "opus", "sync_review": "opus", "sync_resolve": "opus", "queue_audit": "sonnet", "settle": "sonnet",
 	} {
-		assert.Contains(t, shown, `"`+step+`": {"model": "`+model+`", "runner": ""}`, step)
+		assert.Contains(t, shown, `"`+step+`": {"model": "`+model+`", "runner": "", "family": "claude"}`, step)
 	}
 
 	// The run: the plan, the implement step, the loop and the settle step read the defaults. take_review, sync_review and sync_resolve do the same in their tests.
