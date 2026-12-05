@@ -106,7 +106,12 @@ func (s scannerStub) count(t *testing.T) int {
 func (s scannerStub) argv(t *testing.T) []string {
 	t.Helper()
 
-	return strings.Fields(readOrEmpty(t, s.args))
+	text := strings.TrimSuffix(readOrEmpty(t, s.args), "\n")
+	if text == "" {
+		return nil
+	}
+
+	return strings.Split(text, "\n")
 }
 
 // readOrEmpty reads a file of the test. A file that does not exist is an empty text.
@@ -293,7 +298,88 @@ func TestSecretScanScript_RunsTheScannerOverTheCommitsAfterTheMergeBase(t *testi
 
 	require.Zero(t, code, out)
 	require.Equal(t, 1, stub.count(t))
-	require.Equal(t, []string{"git", "--no-banner", "--log-opts=" + tip + "..HEAD", "."}, stub.argv(t))
+	require.Equal(t, []string{"git", "--no-banner", "--log-opts=--text -m " + tip + "..HEAD", "."}, stub.argv(t))
+}
+
+func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	key := "aws_access_key_id = " + plantedKey() + "\n"
+
+	for _, c := range []struct {
+		name, attributes, attributesAt, keyAt string
+	}{
+		{"a root file that marks every file -diff", "* -diff\n", ".gitattributes", "leak.txt"},
+		{"a root file that marks *.txt binary", "*.txt binary\n", ".gitattributes", "leak.txt"},
+		{"a nested file in a folder nobody lists", "* -diff\n", "sub/.gitattributes", "sub/leak.txt"},
+		{"a nested binary mark for the key file", "*.env binary\n", "deep/er/.gitattributes", "deep/er/leak.env"},
+	} {
+		repo, tip := scanRepo(t, nil)
+
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(repo, c.attributesAt)), 0o750))
+		commitFile(t, repo, c.attributesAt, c.attributes)
+		commitFile(t, repo, c.keyAt, key)
+
+		out, code := scanScript(t, repo, tip, path)
+		require.Equal(t, 1, code, "%s: the planted key fails the scan: %s", c.name, out)
+	}
+
+	clean, cleanTip := scanRepo(t, nil)
+	commitFile(t, clean, ".gitattributes", "* -diff\n")
+	commitFile(t, clean, "notes.env", "greeting = hello\n")
+
+	out, code := scanScript(t, clean, cleanTip, path)
+	require.Zero(t, code, "the control: the same attribute file with no key passes: %s", out)
+}
+
+func TestSecretScanScript_FailsAKeyThatTheBaseBringsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "oldleak.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Zero(t, code, "the control: before the merge, the key that only the base holds is not scanned: %s", out)
+
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+
+	out, code = scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "after the head merges the base into itself, the merge commit is shown against the base parent and the key fails the step: %s", out)
+}
+
+func TestSecretScanScript_FailsAPlantedKeyThatOnlyAMergeCommitHolds(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, tip := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "-b", "side")
+	commitFile(t, repo, "side.txt", "side\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "-s", "ours", "side")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("aws_access_key_id = "+plantedKey()+"\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge side with a resolution")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "a key that only the merge commit holds fails the scan: %s", out)
+
+	cleanRepo, cleanTip := scanRepo(t, nil)
+	runGit(t, cleanRepo, "checkout", "-q", "-b", "side")
+	commitFile(t, cleanRepo, "side.txt", "side\n")
+	runGit(t, cleanRepo, "checkout", "-q", "feature")
+	commitFile(t, cleanRepo, "feature.txt", "feature\n")
+	runGit(t, cleanRepo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+
+	out, code = scanScript(t, cleanRepo, cleanTip, path)
+	require.Zero(t, code, "the control: a merge with no key passes: %s", out)
 }
 
 func TestSecretScanScript_ExitsWithTheCodeOfTheScanner(t *testing.T) {
