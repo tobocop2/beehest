@@ -16,7 +16,7 @@ if [ -n "$user" ]; then
 		exit 1
 	}
 	groups=${FAKE_JOB_GROUPS:-beehest-jobs}
-	uid=1001
+	uid=59001
 else
 	groups=${FAKE_GROUPS:-builder}
 	uid=${FAKE_UID:-${FAKE_LOGIN_UID:?fake id: FAKE_LOGIN_UID, the user id of the test, is not set}}

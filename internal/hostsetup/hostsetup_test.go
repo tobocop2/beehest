@@ -93,6 +93,9 @@ type fakeHost struct {
 func newFakeHost(t *testing.T) *fakeHost {
 	t.Helper()
 
+	// The script leaves a work root to the job stage when its parent belongs to the job user, so the job user of the fakes must not be the user of the test.
+	require.NotEqual(t, jobUID, strconv.Itoa(os.Getuid()), "the user of the test has the user id that the fakes give the job user")
+
 	// The script refuses a work root that is not its canonical path, so the base holds no link (macOS puts /var under /private).
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
