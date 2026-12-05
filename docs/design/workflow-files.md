@@ -535,6 +535,7 @@ An empty `own` checks no assignee and no author.
 - `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
 - The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
+- The example also holds an item that a person claimed in a comment. When a comment of another account has a text, the claim audit agent (step `claim-audit`, on the `queue_audit` model and runner) reads the comments from its data file and writes the output `hold`. A non-empty `hold` names the comment. The item gets a comment with it and the hold status, and the lane ends with the reason `claimed` before the plan starts. An empty `hold` lets the lane go on. The engine matches no phrase. A run that may not hold foreign text gets an empty text for a comment of another account, and the audit does not start.
 
 #### `handoff_agent`
 
