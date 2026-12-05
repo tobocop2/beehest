@@ -131,7 +131,8 @@ const trackerVersion = 6
 // Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
 // Version 18 retires the kind board_card, which version 17 recorded: the forge's own project workflows move the cards.
 // Version 19 adds the pr field to the pr_take step: the pull request that the step asked for, which a take reads to find the open run that holds it.
-const forgeVersion = 19
+// Version 20 adds the title keyword to the integration_pull step: each run writes the title of the integration pull request from the count of merged item pull requests.
+const forgeVersion = 20
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).

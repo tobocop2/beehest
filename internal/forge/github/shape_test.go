@@ -119,6 +119,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CreateBranch"] = func(c context.Context, f *github.Forge) { sink(f.CreateBranch(c, "topic", shapeSHA)) }
 	d["SetBase"] = func(c context.Context, f *github.Forge) { sink(f.SetBase(c, 7, "main")) }
 	d["SetBody"] = func(c context.Context, f *github.Forge) { sink(f.SetBody(c, 7, "text")) }
+	d["SetTitle"] = func(c context.Context, f *github.Forge) { sink(f.SetTitle(c, 7, "text")) }
 	d["OpenAlerts"] = func(c context.Context, f *github.Forge) { sink(f.OpenAlerts(c, 7, shapeSHA)) }
 	d["Probe"] = func(c context.Context, f *github.Forge) { sink(f.Probe(c, forge.AbilityAlerts)) }
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }

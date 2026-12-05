@@ -1166,8 +1166,10 @@ def round_integration(project, round_settings, name = "round-integration"):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
     A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
+    The step writes the title from the text `title` on each run, with {count} replaced by the number of item pull requests merged into the round branch, as the table heading counts them. A sync adds none.
     The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
-    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]))
+    title = "Integration round %s: {count} merged pull requests" % round_settings["base"].split("/")[-1]
+    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title)
     if out.number == 0 and out.state == "EMPTY":
         return struct(pr = 0, merged = False)
 

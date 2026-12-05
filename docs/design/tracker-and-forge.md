@@ -135,7 +135,7 @@ The test starts its own dolt server on a free port, refuses ports 3306 and 3307,
 
 ### Writes
 
-The writes are `PostComment`, `SetDraft`, `MergePR`, `MergeAndDeleteBranch`, `CreateBranch`, `SetBase` and `SetBody`.
+The writes are `PostComment`, `SetDraft`, `MergePR`, `MergeAndDeleteBranch`, `CreateBranch`, `SetBase`, `SetBody` and `SetTitle`. `SetTitle` has the same author check as `SetBody`.
 
 `MergePR` runs `gh pr merge --merge --match-head-commit`. It refuses a pin that is not a full commit id before `gh` runs.
 

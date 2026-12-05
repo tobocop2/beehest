@@ -52,7 +52,7 @@ func TestRound_TheRoundAsksTheToolForTheIntegrationPullRequestFromTheRoundBaseIn
 	_, err := rig.run(t)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"integration_pull --base integration --into main --pr 9"}, commandsNamed(rig, integrationProgram))
+	assert.Equal(t, []string{"integration_pull --base integration --into main --pr 9 --title Integration round integration: {count} merged pull requests"}, commandsNamed(rig, integrationProgram))
 }
 
 func TestRound_AnIntegrationLineWithNoPullRequestNumberStopsTheRun(t *testing.T) {

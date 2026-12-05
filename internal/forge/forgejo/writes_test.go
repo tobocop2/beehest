@@ -192,6 +192,33 @@ func TestSetBody_OnlyTheOwnerOfThePullMayReplaceTheBody(t *testing.T) {
 	require.ErrorContains(t, f.SetBody(t.Context(), 5, "new"), "cannot set the body of pull request 5")
 }
 
+func TestSetTitle_OnlyTheOwnerOfThePullMayReplaceTheTitle(t *testing.T) {
+	t.Parallel()
+
+	routes := map[string]http.HandlerFunc{}
+	routes["GET "+apiRoot+"pulls/5"] = jsonOf(pullObj(5, "a", "", "Writer", "h", "main"))
+	routes["GET "+apiRoot+"pulls/6"] = jsonOf(pullObj(6, "a", "", "other", "h", "main"))
+	routes["PATCH "+apiRoot+"pulls/5"] = ok(`{}`)
+	routes["GET /api/v1/user"] = ok(`{"login": "writer"}`)
+	inst, f := serve(t, routes)
+
+	require.NoError(t, f.SetTitle(t.Context(), 5, "new"))
+	assert.JSONEq(t, `{"title": "new"}`, inst.last(t).body)
+
+	var notAuthor *model.NotAuthorError
+
+	require.ErrorAs(t, f.SetTitle(t.Context(), 6, "new"), &notAuthor)
+
+	for _, one := range inst.requests() {
+		assert.NotEqual(t, "PATCH "+apiRoot+"pulls/6", one.method+" "+one.path, "no write goes out for another author")
+	}
+
+	delete(routes, "PATCH "+apiRoot+"pulls/5")
+	_, f = serve(t, routes)
+
+	require.ErrorContains(t, f.SetTitle(t.Context(), 5, "new"), "cannot set the title of pull request 5")
+}
+
 func TestCreateBranch_SendsTheNameAndTheSource(t *testing.T) {
 	t.Parallel()
 

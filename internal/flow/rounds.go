@@ -324,7 +324,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 
 	var label string
 
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}

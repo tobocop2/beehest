@@ -114,7 +114,12 @@ func (f fakeRounds) Cut(ctx context.Context, _ string, req roundcut.Request) (ro
 }
 
 func (f fakeRounds) Integrate(ctx context.Context, _ string, req roundintegration.Request) (roundintegration.Result, error) {
-	out, err := f.ask(ctx, integrationProgram, "--base", req.Base, "--into", req.Into, "--pr", strconv.Itoa(req.PR))
+	args := []string{"--base", req.Base, "--into", req.Into, "--pr", strconv.Itoa(req.PR)}
+	if req.Title != "" {
+		args = append(args, "--title", req.Title)
+	}
+
+	out, err := f.ask(ctx, integrationProgram, args...)
 	if err != nil {
 		return roundintegration.Result{}, err
 	}

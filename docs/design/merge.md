@@ -220,13 +220,13 @@ A refusal on a replay means that a person must look. It does not mean that the p
 
 ### The author check of a body
 
-The author check is inside `SetBody`, the forge write that sets a body. It is the only such write, so no caller (the body of the integration pull request of a round) can write a body without the check.
+The author check is inside `SetBody`, the forge write that sets a body. It is the only such write, so no caller (the body of the integration pull request of a round) can write a body without the check. `SetTitle` is the only write of a title and has the same check.
 
 - The author must be the login of the token that the forge command line uses.
 - A body of another author is never edited.
 - A body whose author login or token login cannot be read is never edited.
 
-A merge writes no row into the body of an integration pull request. The step never edits a title. Ready, draft and base changes are not covered by this rule, because beehest merges third-party work that is reviewed.
+A merge writes no row into the body of an integration pull request. The step edits the title of that pull request only when the workflow passes title text, and only through `SetTitle`. The step owns that title: it renders the text again at every run and overwrites a title that somebody edited by hand. Ready, draft and base changes are not covered by this rule, because beehest merges third-party work that is reviewed.
 
 ## Batch
 
