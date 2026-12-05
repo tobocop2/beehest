@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
@@ -297,7 +298,7 @@ func TestEveryGitCallOfTheCopyRunsWithTheHooksOff(t *testing.T) { //nolint:paral
 	data, err := os.ReadFile(log) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "git ran with %q", data)
+	assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c "+model.GitHooksOff+" "), "git ran with %q", data)
 }
 
 func TestDisposableTree_ForgetsTheRecordOfACopyThatAnEarlierGateLeftBeforeItAddsItsOwn(t *testing.T) {
