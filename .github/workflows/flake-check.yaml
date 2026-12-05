@@ -6,6 +6,8 @@ on:
     paths:
       - flake.nix
       - flake.lock
+      - scripts/check-flake-tag.sh
+      - scripts/check-flake-tag-test.sh
       - go.mod
       - go.sum
       - .github/workflows/flake-check.yaml
@@ -34,12 +36,11 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # The flake names its version from a tag string. That string must be the latest tag of this checkout.
-      - name: flake tag is the latest tag
+      # The flake names its version from a tag string. That string must be the newest release tag of the repository.
+      - name: flake tag is the newest release tag
         run: |
-          latest=$(git describe --tags --abbrev=0)
-          echo "latest tag: ${latest}"
-          grep -F "tag = \"${latest#v}\";" flake.nix
+          sh scripts/check-flake-tag-test.sh
+          sh scripts/check-flake-tag.sh flake.nix
 
       # Builds beehest from this source. A go.mod or go.sum change without a new vendorHash fails here with a hash mismatch.
       - name: nix build
