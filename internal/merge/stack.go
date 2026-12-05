@@ -1,14 +1,22 @@
 package merge
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
 
 // listLimit is the most pull requests one list asks for. The forge refuses a list that fills it, as it may be cut off.
 const listLimit = 1000
+
+// After the merge call, the read of the children is made at most settleReads times, settleWait apart, while a child is still on the merged branch.
+const (
+	settleReads = 3
+	settleWait  = 2 * time.Second
+)
 
 // orphans reads the open children of the pull request before the merge and keeps the ones outside its native stack. The merge call then deletes the head branch,
 // and the forge moves each kept child onto the base. A child in the same native stack is a note: the forge retargets it when its parent merges.
@@ -64,15 +72,16 @@ func (a *attempt) openOn(branch string) ([]int, error) {
 }
 
 // leftover stops when a child is still on the branch that the merge deleted. The merge already happened, so the stop leaves the lines of the merge in front of it.
-// A run that found no child before the merge reads nothing.
+// A run that merged and found no child before the merge reads nothing. A replay of a merged pull request has no list from before the merge, so it always reads:
+// an earlier run may have stopped on a child, and the replay must not end Done while that child is still on the branch.
 func (a *attempt) leftover() *refusal {
-	if len(a.kids) == 0 {
+	if len(a.kids) == 0 && !a.replayed() {
 		return nil
 	}
 
 	branch := model.Deref(a.view.HeadRefName)
 
-	left, err := a.openOn(branch)
+	left, err := a.settled(branch)
 	if err != nil {
 		return stopped(fmt.Sprintf("cannot read the open pull requests after the merge of #%d, so the move of its children onto %s is not proven", a.req.PR, a.req.Base)).detailed(err.Error())
 	}
@@ -85,6 +94,42 @@ func (a *attempt) leftover() *refusal {
 		fmt.Sprintf("%s still on the merged branch after the merge of #%d. The forge did not move them onto %s.", strings.Join(hashed(left), " "), a.req.PR, a.req.Base),
 		indent+"Retarget each one onto "+a.req.Base+".",
 	).detailed(indent + "merged branch: " + branch)
+}
+
+// settled reads the open pull requests on the merged branch. A forge may move the children a moment after the merge call returns, so a read that still finds some
+// is repeated after a pause, at most settleReads reads in all. The last read is the answer.
+func (a *attempt) settled(branch string) ([]int, error) {
+	pause := a.req.Pause
+	if pause == nil {
+		pause = sleep
+	}
+
+	var left []int
+
+	for read := 1; ; read++ {
+		var err error
+
+		if left, err = a.openOn(branch); err != nil || len(left) == 0 || read == settleReads {
+			return left, err
+		}
+
+		if err = pause(a.ctx, settleWait); err != nil {
+			return left, err
+		}
+	}
+}
+
+// sleep waits for d, or until the context ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait for the forge to move the children: %w", ctx.Err())
+	case <-timer.C:
+		return nil
+	}
 }
 
 // onBranch returns the numbers of the rows whose base is the branch.

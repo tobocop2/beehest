@@ -141,7 +141,7 @@ A child is an open pull request whose base is the branch of the pull request. Af
 - A pull request with a child outside a native stack merges with `MergeAndDeleteBranch`. The call merges pinned to the gated head and deletes the head branch, and the forge then moves each child onto the base. GitHub moves a child when the branch of a merged pull request is deleted. Forgejo moves a child inside the merge call, when `delete_branch_after_merge` is set, the child is in the same repository, and the instance setting `RETARGET_CHILDREN_ON_MERGE` is on.
 - A pull request with no such child merges with `MergePR`, which deletes nothing.
 - A merge call that deletes the branch can return an error after the merge landed. The run reads the state again. A merged pull request goes on to the proofs, and any other state is a transient refusal.
-- After the proofs, the run reads the children again. A child that is still on the merged branch ends the run with a `STOP:` refusal, which names the child. The name of the merged branch is in the detail of the refusal. The refusal is not transient, because the merge cannot be undone.
+- After the proofs, the run reads the children again. A forge may move them a moment after the merge call returns, so a read that still finds a child is repeated after two seconds, three reads in all. A child that is still on the merged branch after the third read ends the run with a `STOP:` refusal, which names the child. The name of the merged branch is in the detail of the refusal. The refusal is not transient, because the merge cannot be undone.
 - A pull request in a native stack that has a child outside the stack is refused before the queued merge, because a queued merge cannot delete the branch.
 - A list of 1000 pull requests is refused as cut off.
 
@@ -204,7 +204,7 @@ The run accepts a `MERGED` read only when all of these hold:
 |---|---|
 | own work, hold, checks, file list, workflow scope, review, forbidden text, author | the `OPEN` and mergeable checks, the draft rule, the children guard, the steps before the merge call |
 
-The children guard does not run on a replay, because the merge call that moves the children is already done. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
+The children guard does not run on a replay, because the merge call that moves the children is already done. The read of the children after the merge does run on a replay: a child still on the merged branch ends the replay with the same `STOP:` refusal. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
 
 #### Meaning of a refused replay
 

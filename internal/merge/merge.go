@@ -6,6 +6,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -169,6 +170,8 @@ type Request struct {
 	CIFix   string
 	// Post posts the commit statuses of the pull request after every guard passed and right before the merge call. Nil posts nothing.
 	Post Poster
+	// Pause waits between the reads of the children after the merge, while the forge may still be moving them. Nil waits on the clock. A test sets it to wait for nothing.
+	Pause func(ctx context.Context, d time.Duration) error
 }
 
 // Poster posts the commit statuses of one pull request. Skipped is the reason it posted none, for example a project with no writer.

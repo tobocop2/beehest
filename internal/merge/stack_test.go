@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -74,6 +75,112 @@ func TestStack_EveryChildThatTheForgeLeavesIsNamedInOneStop(t *testing.T) {
 	result := w.run(request())
 
 	assert.Equal(t, "STOP: #7 #8 still on the merged branch after the merge of #5. The forge did not move them onto main.", result.Refusal[0])
+}
+
+func TestStack_AReplayOfAMergedParentWithAChildLeftOnTheBranchStopsWithTheSameRefusal(t *testing.T) {
+	t.Parallel()
+
+	w := mergedWorld(t, intentTime.Add(time.Minute), nil)
+	w.children = kids(t, "feat", 7)
+	result := w.run(replay())
+
+	assert.Equal(t, merge.Refused, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, merge.TreeProof, result.Reason, "the merge happened, so a caller must not defer it and merge again")
+	assert.Equal(t, []string{
+		"STOP: #7 still on the merged branch after the merge of #5. The forge did not move them onto main.",
+		"        Retarget each one onto main.",
+	}, result.Refusal)
+	assert.Empty(t, w.writes, "a replay writes nothing")
+}
+
+func TestStack_AReplayOfAMergedParentWithNoChildLeftIsDone(t *testing.T) {
+	t.Parallel()
+
+	w := mergedWorld(t, intentTime.Add(time.Minute), nil)
+	w.children = kids(t, "other", 7)
+	result := w.run(replay())
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Contains(t, w.calls, "PRList", "the replay reads the children after the merge")
+	assert.Empty(t, w.writes)
+}
+
+// movedAfter returns a pause that moves each child of the world onto main at its nth call, as a forge that is slow to retarget does. It counts the calls in *calls.
+func movedAfter(w *world, nth int, calls *[]time.Duration) func(context.Context, time.Duration) error {
+	return func(_ context.Context, d time.Duration) error {
+		*calls = append(*calls, d)
+
+		if len(*calls) == nth {
+			base := "main"
+
+			for i := range w.children {
+				w.children[i].BaseRefName = &base
+			}
+		}
+
+		return nil
+	}
+}
+
+func TestStack_AForgeThatMovesTheChildrenAfterTheMergeCallReturnsEndsDoneWithinTheWait(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7)
+
+	var pauses []time.Duration
+
+	req := request()
+	req.Pause = movedAfter(w, 2, &pauses)
+	result := w.run(req)
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []time.Duration{2 * time.Second, 2 * time.Second}, pauses, "two waits of two seconds, then the third read finds no child")
+	assert.Equal(t, 4, listCalls(w), "the guard read, then three reads after the merge")
+}
+
+func TestStack_AForgeThatNeverMovesTheChildrenIsReadThreeTimesThenStops(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7)
+
+	var pauses []time.Duration
+
+	req := request()
+	req.Pause = movedAfter(w, 99, &pauses)
+	result := w.run(req)
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.Len(t, pauses, 2, "the wait is bounded: three reads, two waits")
+	assert.Equal(t, 4, listCalls(w))
+}
+
+func TestStack_AWaitThatTheContextEndsStopsTheReadOfTheChildren(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = kids(t, "feat", 7)
+
+	req := request()
+	req.Pause = func(context.Context, time.Duration) error { return context.Canceled }
+	result := w.run(req)
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", result.Refusal[0])
+}
+
+func listCalls(w *world) int {
+	count := 0
+
+	for _, call := range w.calls {
+		if strings.HasPrefix(call, "PRList") {
+			count++
+		}
+	}
+
+	return count
 }
 
 // lateList is a forge whose list of pull requests fails from the second read on: the read after the merge.

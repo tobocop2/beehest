@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -407,6 +408,7 @@ func request() merge.Request {
 		Repo: "owner/name", Base: "main", OwnLogins: []string{me}, OwnEmails: []string{meMail},
 		ForbidText: compiled(attributionPatterns()),
 		CIPaths:    []string{".github/workflows/"}, CIFix: "gh auth refresh -h github.com -s workflow",
+		Pause: func(context.Context, time.Duration) error { return nil },
 	}
 }
 
