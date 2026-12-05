@@ -74,9 +74,14 @@ func matching(pattern string) ([]string, error) {
 		return literal(root, info, err)
 	}
 
+	return walk(root, rest)
+}
+
+// walk returns the paths of the files below root that match the glob part of a pattern, in the order of their names.
+func walk(root, rest string) ([]string, error) {
 	var found []string
 
-	err = doublestar.GlobWalk(os.DirFS(root), rest, func(path string, _ fs.DirEntry) error {
+	err := doublestar.GlobWalk(os.DirFS(root), rest, func(path string, _ fs.DirEntry) error {
 		found = append(found, filepath.Join(root, path))
 
 		return nil
