@@ -71,18 +71,18 @@ func TestItemID_EveryClientCallThatTakesAnItemRefusesABadIdWithTheSameSentence(t
 	for _, id := range refusedIDs {
 		_, lanesErr := client.Lanes(id)
 		require.ErrorIs(t, lanesErr, ErrBadItem, id)
-		assert.ErrorContains(t, lanesErr, refusal(id), id)
+		require.ErrorContains(t, lanesErr, refusal(id), id)
 
 		_, openErr := client.OpenRun(id)
 		require.ErrorIs(t, openErr, ErrBadItem, id)
-		assert.ErrorContains(t, openErr, refusal(id), id)
+		require.ErrorContains(t, openErr, refusal(id), id)
 
 		holdErr := client.HoldGate(id)
 		require.ErrorIs(t, holdErr, ErrBadItem, id)
-		assert.ErrorContains(t, holdErr, refusal(id), id)
+		require.ErrorContains(t, holdErr, refusal(id), id)
 
 		releaseErr := client.ReleaseGate(id)
 		require.ErrorIs(t, releaseErr, ErrBadItem, id)
-		assert.ErrorContains(t, releaseErr, refusal(id), id)
+		require.ErrorContains(t, releaseErr, refusal(id), id)
 	}
 }
