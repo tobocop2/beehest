@@ -243,6 +243,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_list` | `-` | #498: new, reads the open pull requests of the project, on one base | 1: `internal/workflow/lib/queue.star` |
 | `pr_list` | `base` | #498: new | 1: `internal/workflow/lib/queue.star` |
 | `pr_list` | `name` | #498: new | 1: `internal/workflow/lib/queue.star` |
+| `pr_merged` | `-` | #1401: new, reads the pull requests merged into one base, each with the issues that its closing keywords name | 1: `internal/workflow/lib/queue.star` |
+| `pr_merged` | `base` | #1401: new | 1: `internal/workflow/lib/queue.star` |
+| `pr_merged` | `name` | #1401: new | 1: `internal/workflow/lib/queue.star` |
 | `pr_open` | `-` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `base` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `body` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
@@ -400,7 +403,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, `left["held"]` holds the note. | `agent`, `json` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | The text of the note that the call put on the item. | `item_comment`, `item_status`, `json` |
-| `queue.star` | `queue` | `name, hold = "", label = "", base = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_state`, `run_read`, `struct` |
+| `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
 | `review_fix.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |
