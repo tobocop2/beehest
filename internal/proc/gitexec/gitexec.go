@@ -102,6 +102,12 @@ func New(dir string, timeout time.Duration) Runner {
 	return Runner{ExecRunner: proc.ExecRunner{Binary: gitbin.Name, Dir: dir, Timeout: timeout}}
 }
 
+// HooksOff returns args with the setting that turns the hooks of git off in front of them. A caller whose runner is not a Runner uses it, so that the
+// setting has one builder.
+func HooksOff(args []string) []string {
+	return gitbin.Args(args)
+}
+
 // Run runs git with the hooks off. A pinned runner runs no git when its folder is unknown, or the config of its clone cannot be listed or holds a
 // setting outside the allow list.
 func (r Runner) Run(ctx context.Context, args []string) model.CommandResult {

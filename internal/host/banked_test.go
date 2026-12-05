@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
@@ -692,6 +693,18 @@ func TestBank_PutsAFenceBeforeTheRemoteOfEveryRemoteCommand(t *testing.T) {
 	assert.True(t, git.Called("push", "--", privateURL))
 	assert.True(t, git.Called("--tags", "--", originURL))
 	assert.True(t, git.Called("--tags", "--", privateURL))
+}
+
+func TestBank_PushesWithTheHooksOffSoARepositoryThatAStepMadeRunsNoHook(t *testing.T) {
+	t.Parallel()
+
+	git := scriptedWithRemote(nil)
+	git.PlanResult(model.CommandResult{}, "push")
+
+	err := host.Bank(t.Context(), git, []string{"/r"}, privateURL)
+
+	require.ErrorIs(t, err, host.ErrUnbanked, "nothing lands on the scripted remote")
+	assert.True(t, git.Called(append(gitexec.HooksOff(nil), "-C", "/r", "push", "--", privateURL)...), "the push runs with the hooks setting in front")
 }
 
 // hangsOn is a git runner that never answers for one repository until its context ends, and answers the others from the script.

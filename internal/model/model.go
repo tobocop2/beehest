@@ -2,6 +2,7 @@
 package model
 
 import (
+	"os"
 	"strings"
 	"time"
 )
@@ -82,6 +83,15 @@ func (p Project) HasRepository() bool { return p.Source != "" || p.Forge != "" }
 
 // ToolGit is the program that every project needs on the path. The tools of an adapter arrive with its registration.
 const ToolGit = "git"
+
+// GitHooksKey is the config key of the hooks folder of git.
+const GitHooksKey = "core.hooksPath"
+
+// GitHooksValue is the one value of GitHooksKey that turns the hooks off: the empty place.
+const GitHooksValue = os.DevNull
+
+// GitHooksOff is the setting that points the hooks folder of git at the empty place. A caller passes it after the -c flag of git.
+const GitHooksOff = GitHooksKey + "=" + GitHooksValue
 
 func joinNames[T ~string](items []T) string {
 	names := make([]string, len(items))

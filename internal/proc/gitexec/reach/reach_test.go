@@ -51,7 +51,7 @@ func TestRunner_AProjectWithNoCredentialsRunsAsTheOwnerToAnSshRemoteWithNoTokenA
 		Run(t.Context(), []string{"fetch"})
 
 	require.Equal(t, 0, out.ExitCode)
-	assert.Equal(t, "-c core.hooksPath=/dev/null fetch owner=unset writer=unset allow=unset dir=/x prompt=0", calls(t, log))
+	assert.Equal(t, "-c "+model.GitHooksOff+" fetch owner=unset writer=unset allow=unset dir=/x prompt=0", calls(t, log))
 }
 
 func TestRunner_AnHttpsRemoteOfAProjectWithNoCredentialsTakesTheTokenOfTheOwnerThroughTheHelperOfTheHostOnly(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -66,7 +66,7 @@ func TestRunner_AnHttpsRemoteOfAProjectWithNoCredentialsTakesTheTokenOfTheOwnerT
 
 	require.Equal(t, 0, out.ExitCode)
 	assert.Equal(t, "example.test:8443", host, "the token is read for the host and port of the address")
-	assert.Equal(t, "-c core.hooksPath=/dev/null fetch owner=unset writer=gh-token allow=unset dir=/x prompt=0", calls(t, log))
+	assert.Equal(t, "-c "+model.GitHooksOff+" fetch owner=unset writer=gh-token allow=unset dir=/x prompt=0", calls(t, log))
 }
 
 func TestRunner_AnHttpsRemoteOfAProjectWithNoCredentialsIsRefusedWhenTheOwnerHasNoToken(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -135,7 +135,7 @@ func TestRunner_AProjectWithLoadedCredentialsRunsAsTheWriterAndNeverAsTheOwner(t
 	}).Run(t.Context(), []string{"push"})
 
 	require.Equal(t, 0, out.ExitCode)
-	assert.Equal(t, "-c core.hooksPath=/dev/null push owner=unset writer="+writerToken+" allow=unset dir=/y prompt=0", calls(t, log))
+	assert.Equal(t, "-c "+model.GitHooksOff+" push owner=unset writer="+writerToken+" allow=unset dir=/y prompt=0", calls(t, log))
 }
 
 func TestRunner_AProjectWithCredentialsThatTheProcessLacksRefusesTheCallAndRunsNoGit(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

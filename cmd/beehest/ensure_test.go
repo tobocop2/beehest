@@ -16,6 +16,7 @@ import (
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -168,14 +169,16 @@ func TestWorktrees_EnsureAddsAWorktreeOnABranchNamedForTheItemFromTheBaseBranch(
 	), git.calls, "the worktree is added from the lane of the item, never from the clone of the project")
 }
 
-// laneCalls is the git calls that make the lane of item from the clone of the project, point its origin at the remote and copy the remote branches into it.
+// laneCalls is the git calls that make the lane of item from the clone of the project, point its origin at the remote, turn its hooks off and copy the remote branches into it.
 func laneCalls(state, item string) []string {
 	clone := filepath.Join(state, "repos", "p")
 	lane := worktree.LaneOf(clone, item)
+	hooksKey, hooksValue, _ := strings.Cut(gitexec.HooksOff(nil)[1], "=")
 
 	return []string{
 		filepath.Join(state, "repos") + ": clone -q --local --no-checkout " + clone + " " + lane,
 		lane + ": remote set-url origin https://example.test/owner/name.git",
+		lane + ": config " + hooksKey + " " + hooksValue,
 		lane + ": fetch -q --no-tags --no-write-fetch-head " + clone + " +refs/remotes/origin/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* ^refs/remotes/origin/HEAD",
 	}
 }
@@ -260,9 +263,10 @@ func TestWorktrees_EnsureReusesTheWorktreeOfAResumeAndTheClone(t *testing.T) {
 
 	_, err = lanesOf(trees).Ensure(t.Context(), "p", "bb-2", "", "")
 	require.NoError(t, err)
-	assert.Len(t, git.calls, 10, "the second item fetches, makes its lane, looks for its branch and adds, and does not clone the project again")
+	lane := laneCalls(state, "bb-2")
+	assert.Len(t, git.calls, 7+len(lane), "the second item fetches, makes its lane, looks for its branch and adds, and does not clone the project again")
 	assert.Equal(t, baseFetch(state, "main"), git.calls[:5])
-	assert.Equal(t, laneCalls(state, "bb-2"), git.calls[5:8])
+	assert.Equal(t, lane, git.calls[5:5+len(lane)])
 }
 
 func TestWorktrees_EnsureNamesTheGitCallThatFailed(t *testing.T) {

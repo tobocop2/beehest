@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/tobocop2/beehest/internal/check/shell"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 func policyCases() []shellCase {
@@ -58,7 +59,7 @@ func policyCases() []shellCase {
 		{"git config write is a hit", "hit", "git-bypass", "git config core.editor vi"},
 		{"git config --unset is a hit", "hit", "git-bypass", "git config --unset core.editor"},
 		{"git config --add is a hit", "hit", "git-bypass", "git config --add remote.origin.fetch x"},
-		{"a -c core.hooksPath is a hit", "hit", "git-bypass", "git -c core.hooksPath=/dev/null commit -m x"},
+		{"a -c core.hooksPath is a hit", "hit", "git-bypass", "git -c " + model.GitHooksOff + " commit -m x"},
 		{"a -c remote mirror setting is a hit", "hit", "git-bypass", "git -c remote.origin.mirror=true push origin"},
 		{"a -c remote push setting is a hit", "hit", "git-bypass", "git -c remote.origin.push=:b push origin"},
 		{"a -c remote push setting of a dotted remote name is a hit", "hit", "git-bypass", "git -cremote.my.fork.push=:b push my.fork"},

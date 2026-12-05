@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/internal/gitbin"
 )
@@ -41,7 +42,7 @@ func TestRunner_RunsGitWithTheHooksOff(t *testing.T) { //nolint:paralleltest // 
 
 	gitexec.New(t.TempDir(), 0).Run(t.Context(), []string{"worktree", "add", "x"})
 
-	assert.Equal(t, "-c core.hooksPath=/dev/null worktree add x", calls(t, log))
+	assert.Equal(t, "-c "+model.GitHooksOff+" worktree add x", calls(t, log))
 }
 
 // envGit puts a fake git first on PATH that appends GIT_ALLOW_PROTOCOL and GIT_NO_LAZY_FETCH, one call per line, to the file that the function returns.
@@ -79,10 +80,11 @@ func TestIsGit_AcceptsTheNameOfTheGitProgramOnly(t *testing.T) {
 	assert.False(t, gitexec.IsGit("/usr/bin/git"))
 }
 
-func TestArgs_PutsTheHooksSettingFirstAndKeepsTheArguments(t *testing.T) {
+func TestHooksOff_IsTheBuilderOfEveryEngineCall(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"-c", "core.hooksPath=/dev/null", "status", "-s"}, gitbin.Args([]string{"status", "-s"}))
+	assert.Equal(t, []string{"-c", model.GitHooksOff, "status", "-s"}, gitexec.HooksOff([]string{"status", "-s"}))
+	assert.Equal(t, gitbin.Args([]string{"status"}), gitexec.HooksOff([]string{"status"}))
 }
 
 func TestReadConfig_DoesNotSetTheHooksPathItReads(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

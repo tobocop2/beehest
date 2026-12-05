@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach/internal/remote"
 )
 
@@ -24,5 +25,5 @@ func TestRunner_ReachesTheRemoteOverTheTransportOfItsAddressWithTheHooksOff(t *t
 
 	data, err := os.ReadFile(log) //nolint:gosec // a file of the test
 	require.NoError(t, err)
-	assert.Equal(t, "-c core.hooksPath=/dev/null fetch allow=unset lazy=unset", strings.TrimSpace(string(data)))
+	assert.Equal(t, "-c "+model.GitHooksOff+" fetch allow=unset lazy=unset", strings.TrimSpace(string(data)))
 }
