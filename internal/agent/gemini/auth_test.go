@@ -162,12 +162,11 @@ func TestCarryLogin_TheCarriedTextIsTheTextOfTheGuardWithOnlyTheSecurityPartAdde
 	shared := t.TempDir()
 	writeSettings(t, shared, `{"security":{"auth":{"selectedType":"vertex-ai"}}}`)
 
-	launch := gemini.New().Guard("beehest check command --agent gemini", t.TempDir(), nil, nil)
-	before := launch.LoginFiles[launchSettingsPath]
-	require.Equal(t, byte('}'), before[len(before)-1])
+	text, problem, launch := carried(t, shared)
 
-	text, problem, _ := carried(t, shared)
+	before := launch.LoginFiles[launchSettingsPath]
 
 	require.Empty(t, problem)
+	require.Equal(t, byte('}'), before[len(before)-1])
 	assert.Equal(t, before[:len(before)-1]+`,"security":{"auth":{"selectedType":"vertex-ai"}}}`, text)
 }

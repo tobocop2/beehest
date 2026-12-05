@@ -33,18 +33,28 @@ func carryAuth(shared string, files map[string]string) (map[string]string, strin
 		return files, problem
 	}
 
-	settings, err := model.Decode[hookSettings](settingsName, files[name])
+	text, problem := withSelectedType(files[name], selected)
+	if problem != "" {
+		return files, problem
+	}
+
+	carried := maps.Clone(files)
+	carried[name] = text
+
+	return carried, ""
+}
+
+// withSelectedType returns the settings text of the guard with the auth type added, or why the text cannot be decoded.
+func withSelectedType(text, selected string) (string, string) {
+	settings, err := model.Decode[hookSettings](settingsName, text)
 	if err != nil {
-		return files, "the settings of the guard cannot be decoded, so the auth type of the owner cannot be added: " + err.Error()
+		return "", "the settings of the guard cannot be decoded, so the auth type of the owner cannot be added: " + err.Error()
 	}
 
 	settings.Security = &securitySettings{}
 	settings.Security.Auth.SelectedType = selected
 
-	carried := maps.Clone(files)
-	carried[name] = settings.text()
-
-	return carried, ""
+	return settings.text(), ""
 }
 
 // ownerType returns the auth type that the settings file at path names, or "" when the file is missing or names none. It returns why it cannot read or decode the file, or "".
