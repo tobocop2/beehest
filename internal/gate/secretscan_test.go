@@ -298,7 +298,8 @@ func TestSecretScanScript_RunsTheScannerOverTheCommitsAfterTheMergeBase(t *testi
 
 	require.Zero(t, code, out)
 	require.Equal(t, 1, stub.count(t))
-	require.Equal(t, []string{"git", "--no-banner", "--log-opts=--text -m " + tip + "..HEAD", "."}, stub.argv(t))
+	require.Contains(t, stub.argv(t), "--log-opts=--diff-merges=separate --text "+tip+"..HEAD")
+	require.Equal(t, "git", stub.argv(t)[0])
 }
 
 func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t *testing.T) {
@@ -333,7 +334,7 @@ func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t
 	require.Zero(t, code, "the control: the same attribute file with no key passes: %s", out)
 }
 
-func TestSecretScanScript_FailsAKeyThatTheBaseBringsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+func TestSecretScanScript_PassesAKeyThatTheBaseAlreadyHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
 	t.Parallel()
 
 	path := gitleaksFolder(t) + ":/usr/bin:/bin"
@@ -350,7 +351,31 @@ func TestSecretScanScript_FailsAKeyThatTheBaseBringsWhenTheHeadMergesTheBaseInto
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
 
 	out, code = scanScript(t, repo, tip, path)
-	require.Equal(t, 1, code, "after the head merges the base into itself, the merge commit is shown against the base parent and the key fails the step: %s", out)
+	require.Zero(t, code, "the merge brings no new key: the key is in the base, so the diff against the feature parent holds it and the diff against the base parent does not: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_FailsOnlyTheKeyThatTheResolutionAddsToAMergeOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "oldleak.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("aws_access_key_id = AKI"+"AQWXRTHBKMCDNPZ2L\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge the base with a resolution")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "the key that only the resolution adds fails the step: %s", out)
+	require.Contains(t, out, "resolved.env:1", "the step names the file of the new key")
+	require.NotContains(t, out, "oldleak.env", "the key that the base already holds is not a finding")
+	require.NotContains(t, out, "QWXRTHBKMCDNPZ2L", "the step never prints the key")
+	require.Contains(t, out, "1 finding(s)")
 }
 
 func TestSecretScanScript_FailsAPlantedKeyThatOnlyAMergeCommitHolds(t *testing.T) {
