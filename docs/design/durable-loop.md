@@ -457,7 +457,9 @@ The argument `fix_outputs` of `review_fix` (default: an empty list) names more o
 
 The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
 
-The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
+The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
+
+The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for the owner, and returns the fix agent that it resumed with the answer. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
 
 A caller that passes none of these arguments gets no extra output and no extra step.
 
@@ -496,6 +498,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `choices = ["yes", "no"]` | The closed set of answers. |
 | `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
+| `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 
 A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 

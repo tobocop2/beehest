@@ -67,6 +67,7 @@ type waitPlan struct {
 	question string
 	id       string
 	label    string
+	holds    string
 	deadline time.Duration
 	remind   []float64
 	asked    Asked
@@ -168,21 +169,17 @@ func (t *tally) enough(a Asked) bool {
 // waitVoices asks the people a wait names and counts their answers until the quorum is reached or the deadline passes.
 // Each answer is one recorded receive, and each receive that follows reads the deadline from one recorded step, so a replay counts the same answers.
 func (s *script) waitVoices(plan waitPlan) (heard, error) {
-	ctx, project, item := s.ctx, s.in.Project, s.in.Item
+	item := s.in.Item
 	asked, count := plan.asked, &tally{answers: map[string]string{}}
 	asked.Question, asked.Wait = s.e.redact(plan.question), plan.id
 
-	// The ask event is the only event of the wait. It holds the question, the people and the id of the wait, so beehest answer decides from one read,
-	// and the wait opens and ends with one write each. The question event stays unset: a plain wait owns it.
-	if err := show(ctx, item, askKey, asked, "who it asks"); err != nil {
+	if err := s.openWait(plan, asked); err != nil {
 		return heard{}, err
 	}
 
-	s.e.announce(ctx, project, item, plan.question)
-
 	timedOut, err := s.within(plan.deadline, plan.remind, &asked, count)
 	if err == nil {
-		err = dbos.SetEvent(ctx, askKey, Asked{})
+		err = dbos.SetEvent(s.ctx, askKey, Asked{})
 	}
 
 	if err != nil {
@@ -190,6 +187,23 @@ func (s *script) waitVoices(plan waitPlan) (heard, error) {
 	}
 
 	return count.outcome(timedOut), nil
+}
+
+// openWait opens a wait that asks people. The ask event is the only event of the wait. It holds the question, the people and the id of the wait, so beehest answer decides from one read,
+// and the wait opens and ends with one write each. The question event stays unset: a plain wait owns it.
+// The status hold comes after the ask event: status shows the question and the choices, and the wait takes an answer, as soon as an owner reads the hold.
+func (s *script) openWait(plan waitPlan, asked Asked) error {
+	if err := show(s.ctx, s.in.Item, askKey, asked, "who it asks"); err != nil {
+		return err
+	}
+
+	if err := s.holdWhileOpen(plan); err != nil {
+		return err
+	}
+
+	s.e.announce(s.ctx, s.in.Project, s.in.Item, plan.question)
+
+	return nil
 }
 
 // within records the end of the deadline and counts voices until the quorum or that end. A wait with reminders sends each one when it falls due.
