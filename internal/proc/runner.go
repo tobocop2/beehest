@@ -126,7 +126,7 @@ func (r ExecRunner) execute(ctx context.Context, args []string) (done model.Comm
 		return model.CommandResult{ExitCode: ExitCapFailed, SetupErr: err}
 	}
 
-	defer func() { done.SetupErr = errors.Join(done.SetupErr, stop()) }()
+	defer func() { _ = stop() }()
 
 	if cmd.Err != nil {
 		return model.CommandResult{ExitCode: exitNotFound, Stderr: r.Binary + ": command not found"}
