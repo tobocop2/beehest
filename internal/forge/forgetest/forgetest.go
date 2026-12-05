@@ -1003,6 +1003,13 @@ func CheckMergedPulls(r Reporter, target forge.MergedPullsRead) {
 func checkMergedPulls(r Reporter, target forge.MergedPullsRead, fx Fixture) {
 	r.Helper()
 
+	for _, base := range mergedBases(fx) {
+		checkMergedBase(r, target, fx, base)
+	}
+}
+
+// mergedBases is the empty base plus every base a merged pull request of fx is on.
+func mergedBases(fx Fixture) []string {
 	bases := []string{fx.EmptyBase}
 
 	for _, one := range fx.Merged {
@@ -1011,21 +1018,32 @@ func checkMergedPulls(r Reporter, target forge.MergedPullsRead, fx Fixture) {
 		}
 	}
 
-	for _, base := range bases {
-		pulls, err := target.MergedPulls(context.Background(), base)
-		if err != nil {
-			r.Errorf("MergedPulls of the base %q: unexpected error: %v", base, err)
+	return bases
+}
 
-			continue
+// checkMergedBase asks the merged read for one base and checks the answer.
+func checkMergedBase(r Reporter, target forge.MergedPullsRead, fx Fixture, base string) {
+	r.Helper()
+
+	pulls, err := target.MergedPulls(context.Background(), base)
+	if err != nil {
+		r.Errorf("MergedPulls of the base %q: unexpected error: %v", base, err)
+
+		return
+	}
+
+	checkMergedHaveBase(r, base, pulls)
+	check{r: r}.equal(mergedOn(pulls, base), mergedOn(fx.Merged, base), fmt.Sprintf("MergedPulls of the base %q, the pull requests on it", base))
+}
+
+// checkMergedHaveBase reports each listed pull request that has no base.
+func checkMergedHaveBase(r Reporter, base string, pulls []model.MergedPull) {
+	r.Helper()
+
+	for _, got := range pulls {
+		if got.Base == "" {
+			r.Errorf("MergedPulls of the base %q: pull request %d has no base, so the queue cannot judge it", base, got.Number)
 		}
-
-		for _, got := range pulls {
-			if got.Base == "" {
-				r.Errorf("MergedPulls of the base %q: pull request %d has no base, so the queue cannot judge it", base, got.Number)
-			}
-		}
-
-		check{r: r}.equal(mergedOn(pulls, base), mergedOn(fx.Merged, base), fmt.Sprintf("MergedPulls of the base %q, the pull requests on it", base))
 	}
 }
 
