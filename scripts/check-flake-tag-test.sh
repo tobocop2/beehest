@@ -13,6 +13,8 @@ git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q --
 for t in v0.1.0-alpha.5 v0.1.0-alpha.7 v0.1.0-alpha.10; do git -C "$repo" tag "$t"; done
 git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m second
 git -C "$repo" tag dogfood-r13-1115
+# zz-nightly sorts above every v tag, so a check without the v* filter takes it as the newest tag.
+git -C "$repo" tag zz-nightly
 
 flake() {
 	printf '      tag = "%s";\n' "$1" > "$repo/flake.nix"
@@ -45,6 +47,8 @@ flake 0.1.0-alpha.1
 expect "a prefix of the newest tag" refuse
 flake dogfood-r13-1115
 expect "the nearest tag when it is not a release tag" refuse
+flake zz-nightly
+expect "a non-release tag that sorts above every release tag" refuse
 
 # A stable tag is newer than a prerelease of the same version.
 git -C "$repo" tag v0.1.0
