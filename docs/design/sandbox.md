@@ -105,6 +105,8 @@ A step cannot remove an entry. `sandbox_deny` adds to the list.
 
 Every file whose name starts with `.env` is denied, at any depth of the work folder and whether or not it exists when the step starts. The patterns are `<work>/.env*` and `<work>/**/.env*`. The sandbox and the file-tool rules both take the patterns. The CLI matches them when a file is used, so the plan does not walk the tree.
 
+An agent that runs under the enforcer of beehest, such as OpenCode, has no CLI that matches the patterns. The runner gives the patterns to the enforcer as the deny list of the plan. Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a folder that it grants, so it does not start the step when a matching file exists, and the note names the files. A file that the step makes after the start holds nothing of the owner, and Landlock does not look for it. Bubblewrap refuses a plan that carries the list.
+
 The adapter writes each path in two places:
 
 - a denied read and a denied write in the sandbox;
