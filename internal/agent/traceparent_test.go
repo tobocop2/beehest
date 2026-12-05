@@ -29,11 +29,11 @@ func (lineAdapter) Profile() agent.Profile {
 	return agent.Profile{Binary: "line", ConfigVars: []string{lineLogin}, Sandbox: true, MinVersion: "1.0.0"}
 }
 
-func (a lineAdapter) Guard(string, string, []string, []string) agent.Launch {
+func (a lineAdapter) Plain(string, []string, []string) agent.Launch {
 	return agent.Launch{Env: a.launchEnv}
 }
 
-func (a lineAdapter) Sandbox(agent.SandboxPlan, string, string, []string, []string) agent.Launch {
+func (a lineAdapter) Sandbox(agent.SandboxPlan, string, []string, []string) agent.Launch {
 	return agent.Launch{Env: a.launchEnv}
 }
 

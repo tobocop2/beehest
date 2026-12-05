@@ -9,10 +9,9 @@ stdout '^item-7-r1\tdone\tgate pass at [0-9a-f]+\treview 3/24\t'
 # The job runs on the build host in the slot class, with the base ref of the round as its last word.
 grep -count=2 '^build mutation sh mutation.sh origin/integration$' mutation.log
 
-# The first fix takes the hit of the implementer and is clean, so the lived mutant is the first finding of the second fix.
-# The fixes inside candidate 1 and the fixes after it are both fix round 1.
+# The implementer leaves nothing to fix, so the lived mutant is the first finding of the first fix.
 grep -count=1 '^implement ' calls.log
-grep -count=2 '^fix 1 ' calls.log
+grep -count=1 '^fix 1 ' calls.log
 ! grep '^fix 2 ' calls.log
 grep -count=3 '^review ' calls.log
 grep -count=1 '^found=The mutation run failed. Each line is one finding:$' findings.log

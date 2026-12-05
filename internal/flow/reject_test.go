@@ -1,14 +1,11 @@
 package flow
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/tobocop2/beehest/internal/model"
 )
 
 func TestExample_TheReviewIsReadOnlyAndTheFixIsNot(t *testing.T) {
@@ -26,32 +23,22 @@ func TestExample_TheReviewIsReadOnlyAndTheFixIsNot(t *testing.T) {
 
 	require.NoError(t, err)
 
-	var reviews, others, guarded int
+	var reviews, others int
 
 	for _, request := range rig.h.agents.requests {
-		if slices.Contains(request.Forbid, model.FindingProtected) {
-			guarded++
-
-			assert.Equal(t, []string{"/own/checkout"}, request.Protect, "the checkout of the owner is off limits")
-		}
-
 		if strings.Contains(request.Prompt, reviewMarker) {
 			reviews++
 
-			assert.Contains(t, request.Forbid, model.FindingGitWrite, "the review must not change a repository")
 			assert.True(t, request.NoEdits, "the review starts without the permission to edit files")
 
 			continue
 		}
 
 		others++
-
-		assert.NotContains(t, request.Forbid, model.FindingGitWrite, "the fixer commits and pushes")
 	}
 
 	assert.Equal(t, 3, reviews, "two scoped reviews and the full review")
 	assert.Equal(t, 4, others, "plan, implement, the sweep and one fix")
-	assert.Equal(t, 6, guarded, "implement, the sweep, three reviews and one fix hold the protected checkout; the plan does not")
 }
 
 func TestExample_AFailingGateRunsNoFullReviewAndARejectAfterItsFixEndsTheLoop(t *testing.T) {

@@ -80,7 +80,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -139,10 +139,10 @@ contract-tools-install:  ## Install dolt and bd 1.3.2 (linux amd64) into CONTRAC
 
 REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 
-test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude, opencode and gemini, then run the live suite and print the count of tests and skips. Not part of check
+test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude and opencode, then run the live suite and print the count of tests and skips. Not part of check
 	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
-	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^(TestRealOpenCode_|TestRealGemini_)' ./cmd/beehest/
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestRealOpenCode_' ./cmd/beehest/
 
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
@@ -218,9 +218,6 @@ smoke: build remedy  ## Run the built binary: --version prints and exits 0, the 
 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
-
-smoke-hook: build  ## Run one step with the real claude CLI and check that the command hook blocks git add -A (costs an agent run; not part of check)
-	sh scripts/smoke-hook.sh
 
 smoke-sandbox: build  ## Run one step with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
 	sh scripts/smoke-sandbox.sh

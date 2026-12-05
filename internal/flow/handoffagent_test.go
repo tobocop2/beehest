@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/model"
 )
 
 // handoffWork is the prompt of the work step. It shows the note only when the call gave one.
@@ -168,28 +167,10 @@ func TestHandoff_TheNoteStepResumesTheCappedSessionAndTheReplacementStartsFresh(
 	assert.Equal(t, "caller-session", seen[0].Resume, "the first run keeps the resume of the caller")
 	assert.Equal(t, "sess-agent:a", seen[1].Resume, "the note step resumes the session of the capped step")
 	assert.True(t, seen[1].NoEdits, "the note step edits no file")
-	assert.Contains(t, seen[1].Forbid, model.FindingGitWrite, "the note step writes no git history")
 	assert.Zero(t, seen[1].MaxContextPercent, "the note step has no cap")
 	assert.Empty(t, seen[2].Resume, "the replacement starts a fresh session")
 	assert.Equal(t, []int{70, 0, 70}, []int{seen[0].MaxContextPercent, seen[1].MaxContextPercent, seen[2].MaxContextPercent}, "the cap of the call stands for the work steps")
 	assert.Contains(t, seen[2].Prompt, "stopped at 70 percent of the window")
-}
-
-func TestHandoff_TheNoteStepKeepsTheForbidsOfTheCallAndAddsGitWrite(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgentRig(t)
-	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "the note"})
-
-	_, err := rig.runHandoff(t, finishFlow(`, forbid_commands = ["bulk-staging", "local-delete"]`))
-
-	require.NoError(t, err)
-
-	seen := rig.h.agents.seen()
-	require.Len(t, seen, 3)
-	assert.ElementsMatch(t, []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete}, seen[0].Forbid, "the first run forbids what the call names")
-	assert.ElementsMatch(t, []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete, model.FindingGitWrite}, seen[1].Forbid, "the note step forbids the same and git writes")
-	assert.ElementsMatch(t, seen[0].Forbid, seen[2].Forbid, "the replacement forbids what the call names")
 }
 
 func TestHandoff_ANoteStepThatSaysNothingGetsTheFallbackNoteAndDeclaresNoOutput(t *testing.T) {

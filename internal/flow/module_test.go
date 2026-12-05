@@ -21,7 +21,7 @@ func shapeOf(params []workflow.Param) []string {
 	shape := make([]string, 0, len(params))
 
 	for _, p := range params {
-		shape = append(shape, fmt.Sprintf("%s %s required=%t values=%v each=%v rule=%t why=%q value=%t", p.Name, p.Kind, p.Required, p.Values, p.Each, p.Rule != nil, p.Why, p.AsValue))
+		shape = append(shape, fmt.Sprintf("%s %s required=%t values=%v rule=%t why=%q value=%t", p.Name, p.Kind, p.Required, p.Values, p.Rule != nil, p.Why, p.AsValue))
 	}
 
 	return shape
