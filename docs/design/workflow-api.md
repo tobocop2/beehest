@@ -63,24 +63,24 @@ The Change column says how the pair differs from the contract that the five piec
 <!-- contract:target -->
 | Builtin | Keyword | Change | Use |
 |---|---|---|---|
-| `agent` | `-` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
+| `agent` | `-` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `agent` | `edits` | #497: also picks the review queue | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
+| `agent` | `edits` | #497: also picks the review queue | 15: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 13 more |
 | `agent` | `forbid_commands` | unchanged | 11: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 9 more |
 | `agent` | `idle_timeout` | unchanged | 2: `examples/swarm/workflow.star`, `examples/ticket-pipeline/partition.star` |
-| `agent` | `inputs` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
+| `agent` | `inputs` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `max_budget_usd` | unchanged | 1: `examples/swarm/workflow.star` |
-| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 1: `examples/swarm/workflow.star` |
+| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 2: `examples/swarm/workflow.star`, `internal/workflow/lib/handoff.star` |
 | `agent` | `model` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
-| `agent` | `name` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
+| `agent` | `name` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
 | `agent` | `outputs` | #439: a dict of JSON Schemas is new | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
 | `agent` | `pin` | unchanged | 4: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
-| `agent` | `prompt` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
+| `agent` | `prompt` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `protect_paths` | unchanged | 3: `examples/maintenance/bump.star`, `examples/remediation/workflow.star` and 1 more |
-| `agent` | `resume` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
+| `agent` | `resume` | unchanged | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
 | `agent` | `runner` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `sandbox` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
@@ -194,7 +194,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_stop` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `reason` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `item_stop` | `step` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `json` | `-` | unchanged | 15: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 13 more |
+| `json` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `keep_issues` | `-` | #500: new, reads the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, the form that the merge reads to trust `kept` | 1: `internal/workflow/lib/scope.star` |
 | `keep_issues` | `text` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `landing_proof` | `-` | #503: new, lists each landed member that the forge cannot show on the base, merged or on the vehicle commit | 1: `internal/workflow/lib/batch.star` |
@@ -380,6 +380,7 @@ The first table lists the prose of each library. The cell `-` means that the lib
 |---|---|
 | `batch.star` | [The batch library](workflow-files.md#the-batch-library) |
 | `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
+| `handoff.star` | [`handoff_agent`](workflow-files.md#handoff_agent) |
 | `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
 | `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
 | `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
@@ -395,6 +396,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
 | `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
+| `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, `left["held"]` holds the note. | `agent`, `json` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | The text of the note that the call put on the item. | `item_comment`, `item_status`, `json` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
