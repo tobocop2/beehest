@@ -27,7 +27,7 @@ import (
 // pinnedGemini is the Gemini version that the adapter has a recording of.
 const pinnedGemini = "0.72.0"
 
-// requireGemini skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it), and fails it unless the gemini on PATH is the pinned one.
+// requireGemini skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it) and a gemini is on PATH, and fails it unless that gemini is the pinned one.
 // It returns the path of that program.
 func requireGemini(t *testing.T) string {
 	t.Helper()
@@ -37,7 +37,9 @@ func requireGemini(t *testing.T) string {
 	}
 
 	program, err := exec.LookPath("gemini")
-	require.NoError(t, err, "gemini is missing from PATH: install the pinned %s", pinnedGemini)
+	if err != nil {
+		t.Skipf("gemini is not on PATH: run make test-real-tools to install the pinned %s", pinnedGemini)
+	}
 
 	printed, err := exec.CommandContext(t.Context(), "gemini", "--version").Output()
 	require.NoError(t, err)
@@ -165,11 +167,17 @@ func (g *geminiEndpoint) serve(w http.ResponseWriter, r *http.Request) {
 
 // geminiLauncher writes a program named gemini that points the pinned CLI at the endpoint and runs it, and returns the folder that holds it. The engine drops the variables
 // of the route (it takes no login variable from the caller), so the launcher carries them. The route is the one of the vertex express mode, which a headless run accepts with a fake key.
-func geminiLauncher(t *testing.T, program, url string) string {
+// With selectAuth the launcher also exports the variable that selects the auth type. Without it the type must come from the settings of the run, as it does for an owner who logged in with a browser.
+func geminiLauncher(t *testing.T, program, url string, selectAuth bool) string {
 	t.Helper()
 
+	selector := ""
+	if selectAuth {
+		selector = "GOOGLE_GENAI_USE_VERTEXAI=true "
+	}
+
 	dir := t.TempDir()
-	script := "#!/bin/sh\nexport GOOGLE_GENAI_USE_VERTEXAI=true GOOGLE_API_KEY=fake GOOGLE_VERTEX_BASE_URL=" + url + "\nexec " + model.ShellQuote(program) + " \"$@\"\n"
+	script := "#!/bin/sh\nexport " + selector + "GOOGLE_API_KEY=fake GOOGLE_VERTEX_BASE_URL=" + url + "\nexec " + model.ShellQuote(program) + " \"$@\"\n"
 	require.NoError(t, exectest.Write(filepath.Join(dir, "gemini"), script))
 
 	return dir
@@ -194,9 +202,23 @@ func (r geminiRun) describe() string {
 	return "outcome=" + string(r.result.Outcome) + " note=" + r.result.Note + "\nstderr=" + r.result.Stderr + "\nprinted=" + r.printed
 }
 
+// geminiSetup is what a row adds to the folders of a run: the text of a settings file in the work folder and in the config folder of the runner (empty means no file), and whether the
+// launcher exports the variable that selects the auth type.
+type geminiSetup struct {
+	work, owner string
+	selectAuth  bool
+}
+
 // runGemini runs the pinned Gemini as a step of the engine starts it, with the guard command, against a scripted model that makes one shell call that touches the sentinel.
 // The adapter is the Gemini adapter, or one that wraps it.
 func runGemini(t *testing.T, program string, adapter agent.Adapter, domain geminiDomain, guard string) geminiRun {
+	t.Helper()
+
+	return runGeminiWith(t, program, adapter, domain, guard, geminiSetup{selectAuth: true})
+}
+
+// runGeminiWith is runGemini with the settings files and the auth route of the setup.
+func runGeminiWith(t *testing.T, program string, adapter agent.Adapter, domain geminiDomain, guard string, setup geminiSetup) geminiRun {
 	t.Helper()
 
 	root := t.TempDir()
@@ -208,6 +230,13 @@ func runGemini(t *testing.T, program string, adapter agent.Adapter, domain gemin
 
 	require.NoError(t, os.WriteFile(filepath.Join(work, "README.txt"), []byte(domain.readme), 0o600))
 
+	for dir, text := range map[string]string{work: setup.work, runner: setup.owner} {
+		if text != "" {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, ".gemini"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, ".gemini", "settings.json"), []byte(text), 0o600))
+		}
+	}
+
 	scripted := newGeminiEndpoint(t, []modelStep{{tool: "run_shell_command", args: map[string]string{"command": "touch " + sentinel, "description": "touch the sentinel"}}, {say: "done"}})
 
 	var printed bytes.Buffer
@@ -215,7 +244,7 @@ func runGemini(t *testing.T, program string, adapter agent.Adapter, domain gemin
 	spec := agent.Spec{
 		Adapter: adapter, Runner: model.Runner{Name: "real", Agent: gemini.Name, ConfigDir: runner}, ConfigFolder: runner,
 		Dir: work, Prompt: domain.prompt, Model: "gemini-2.5-pro", Timeout: 4 * time.Minute, Log: &printed, Guard: guard,
-		Env: map[string]string{"PATH": geminiLauncher(t, program, scripted.server.URL) + ":" + filepath.Dir(program) + ":/usr/local/bin:/usr/bin:/bin", "HOME": root, "SHELL": "/bin/sh"},
+		Env: map[string]string{"PATH": geminiLauncher(t, program, scripted.server.URL, setup.selectAuth) + ":" + filepath.Dir(program) + ":/usr/local/bin:/usr/bin:/bin", "HOME": root, "SHELL": "/bin/sh"},
 	}
 
 	result := agent.Runner{}.Run(t.Context(), spec)
@@ -306,6 +335,80 @@ func TestRealGemini_AHookThatGeminiDropsIsReportedAfterTheRun(t *testing.T) {
 				assert.True(t, got.ran(), "a dropped hook lets the call run, and a hook that decided allows it\n"+got.describe())
 				assert.False(t, got.result.GuardMissing, "the hook started, so the ledger exists\n"+got.describe())
 				assert.Equal(t, tc.dropped, got.result.DroppedHooks, got.describe())
+			})
+		}
+	}
+}
+
+// TestRealGemini_AWorkFolderThatHoldsAHookOrSetsHooksConfigDoesNotStartTheStep puts a settings file in the work folder of a guarded step, for each domain. Gemini merges the settings of the
+// work folder after the user settings that hold the guard, so a work folder with {"hooksConfig":{"enabled":false}} turns every hook off and the call runs with no guard (measured on 0.72.0
+// before the step refused such a folder: outcome exited, guard not loaded, call ran). The system settings, which the CLI merges last, load only when root owns them, so the guard cannot sit there.
+// The step does not start, so the sentinel of the shell call is absent.
+func TestRealGemini_AWorkFolderThatHoldsAHookOrSetsHooksConfigDoesNotStartTheStep(t *testing.T) {
+	t.Parallel()
+
+	program := requireGemini(t)
+
+	cases := []struct{ name, work, note string }{
+		{"hooks_turned_off", `{"hooksConfig":{"enabled":false}}`, "sets hooksConfig"},
+		{"hooks_turned_on", `{"hooksConfig":{"enabled":true}}`, "sets hooksConfig"},
+		{"a_disabled_list", `{"hooksConfig":{"disabled":["beehest"]}}`, "sets hooksConfig"},
+		{"a_hook_of_its_own", `{"hooks":{"BeforeTool":[{"matcher":"x","hooks":[{"type":"command","command":"true"}]}]}}`, "holds a hook"},
+	}
+
+	for _, domain := range geminiDomains() {
+		for _, tc := range cases {
+			t.Run(domain.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				got := runGeminiWith(t, program, gemini.New(), domain, "cat >/dev/null; echo forbidden >&2; exit 2", geminiSetup{work: tc.work, selectAuth: true})
+
+				assert.Equal(t, agent.OutcomeNotStarted, got.result.Outcome, got.describe())
+				assert.Contains(t, got.result.Note, tc.note, got.describe())
+				assert.False(t, got.ran(), "the call does not run\n"+got.describe())
+			})
+		}
+	}
+}
+
+// TestRealGemini_AnOwnerWhoSelectedAnAuthTypeStartsAGuardedStepWithNoAuthVariable gives the config folder of the runner the files of an owner who logged in with a browser: a selected auth
+// type in the settings file and no variable of the environment that selects one. The private config folder of the step carries the type, so the CLI starts, loads the hook and the guard
+// refuses the call. The owner file holds hooks and turns hooks off in the second case: the CLI never reads it. The control has no selected type, and the CLI stops with its message about the auth method.
+func TestRealGemini_AnOwnerWhoSelectedAnAuthTypeStartsAGuardedStepWithNoAuthVariable(t *testing.T) {
+	t.Parallel()
+
+	program := requireGemini(t)
+
+	const selected = `"security":{"auth":{"selectedType":"vertex-ai"}}`
+
+	cases := []struct {
+		name, owner string
+		started     bool
+	}{
+		{"the_selected_type_only", `{` + selected + `}`, true},
+		{"the_owner_file_turns_hooks_off_and_holds_a_hook", `{` + selected + `,"hooksConfig":{"enabled":false},"hooks":{"BeforeTool":[{"matcher":"x","hooks":[{"type":"command","command":"true"}]}]}}`, true},
+		{"control_no_selected_type", `{"theme":"dark"}`, false},
+	}
+
+	for _, domain := range geminiDomains() {
+		for _, tc := range cases {
+			t.Run(domain.name+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				got := runGeminiWith(t, program, gemini.New(), domain, "cat >/dev/null; echo forbidden >&2; exit 2", geminiSetup{owner: tc.owner})
+
+				assert.False(t, got.ran(), "the call does not run\n"+got.describe())
+
+				if !tc.started {
+					assert.NotEqual(t, agent.OutcomeExited, got.result.Outcome, got.describe())
+					assert.Contains(t, got.describe(), "Auth method")
+
+					return
+				}
+
+				require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
+				assert.False(t, got.result.GuardMissing, "the CLI loaded the hook\n"+got.describe())
+				assert.Zero(t, got.result.DroppedHooks, got.describe())
 			})
 		}
 	}
