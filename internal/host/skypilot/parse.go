@@ -18,6 +18,9 @@ var (
 const (
 	clusterUp    = "UP"
 	statusPrefix = "ClusterStatus."
+
+	// notFoundText starts the line that sky status prints for a cluster that does not exist.
+	notFoundText = "Cluster(s) not found"
 )
 
 // clusterRecord is one element of the answer of `sky status -o json`.
@@ -52,11 +55,27 @@ func parseCluster(out, cluster string) (bool, error) {
 	return found, nil
 }
 
-// decodeClusters reads the list. Every record must have a name and a status.
+// onlyNotFound reports whether every line of the lead is the line that SkyPilot prints for a cluster that does not exist. An empty lead has no such line to refuse.
+func onlyNotFound(lead string) bool {
+	if lead == "" {
+		return true
+	}
+
+	for _, line := range strings.Split(lead, "\n") {
+		if !strings.HasPrefix(line, notFoundText) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// decodeClusters reads the list. The only text that may come before it is the line that SkyPilot prints for a cluster that does not exist. Every record must have a name and a status.
 func decodeClusters(out string) ([]clusterRecord, error) {
 	var records []clusterRecord
 
-	if err := json.Unmarshal([]byte(out), &records); err != nil || records == nil {
+	lead, body, _ := valueOf(out, "[")
+	if !onlyNotFound(lead) || json.Unmarshal([]byte(body), &records) != nil || records == nil {
 		return nil, fmt.Errorf("%w: %q", errClusterList, model.FirstLine(out))
 	}
 

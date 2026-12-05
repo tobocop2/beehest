@@ -21,6 +21,30 @@ func TestDecodeQueue_ReadsTheObjectThatFollowsTheTextOfAClusterThatIsNotUp(t *te
 	assert.Empty(t, answer, "the answer has no key for the cluster")
 }
 
+func TestValueOf_StartsTheValueAtTheFirstLineThatOpensIt(t *testing.T) {
+	t.Parallel()
+
+	lead, value, found := valueOf("note\n[]\n[{\"name\": \"a\"}]\n", "[")
+
+	assert.True(t, found)
+	assert.Equal(t, "note", lead)
+	assert.Equal(t, "[]\n[{\"name\": \"a\"}]", value)
+}
+
+func TestValueOf_HasNoLeadWhenTheTextOpensTheValueOrHoldsNoLineThatDoes(t *testing.T) {
+	t.Parallel()
+
+	lead, value, found := valueOf("  [1]\n", "[")
+	assert.True(t, found)
+	assert.Empty(t, lead)
+	assert.Equal(t, "[1]", value)
+
+	lead, value, found = valueOf("note [1]", "[")
+	assert.False(t, found, "an opener inside a line does not open the value")
+	assert.Empty(t, lead)
+	assert.Equal(t, "note [1]", value)
+}
+
 func TestDecodeQueue_ReadsTheJobsOfEachCluster(t *testing.T) {
 	t.Parallel()
 
