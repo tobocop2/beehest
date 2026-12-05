@@ -252,7 +252,6 @@ func (c *Config) applyEnv(env map[string]string) error {
 	return errors.Join(
 		c.overlayPools(env),
 		overlayBool(env, envTraceParent, &c.Agents.TraceParent),
-		overlayBool(env, envReapLeftovers, &c.Agents.ReapLeftovers),
 	)
 }
 
