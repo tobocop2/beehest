@@ -14,7 +14,7 @@ This part describes the tracker backends and their writes, the claim policy, the
 |---|---|---|
 | `store/beads` | `bd --json` | The CLI is the contract |
 | `store/github` | GitHub issues through `gh` | The CLI is the contract. It holds no lease |
-| `store/local` | SQLite | It starts no program |
+| `store/local` | SQLite, or Postgres when `BEEHEST_DATABASE_URL` is set | It starts no program |
 | `store/jira` | Jira Cloud REST API version 2 over `net/http` | It holds no lease. Jira Cloud only |
 | `store/trello` | The REST API of Trello over `net/http` | A card is an item. The key and token go in the `Authorization` header and never in a URL or an error. A card has no parent link, so the store has no `Parent` method |
 
@@ -83,7 +83,7 @@ It declares the small `Rows` interface it needs and does not import `store`. Bea
 
 A project with `claims = "beads"` keeps its claims in beads, whatever tracker the project uses. Beads has native claim leases and works across machines. GitHub labels have no write that tests the old value, and no lease. For these projects, bd grants, renews and ends the lease.
 
-A project with `claims = "local"` (the default) keeps its claim rows in `local.db` and needs no `bd`.
+A project with `claims = "local"` (the default) keeps its claim rows in `local.db` (on Postgres, in the schema `beehest`) and needs no `bd`.
 
 ### Lease operations
 

@@ -14,7 +14,7 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130.
 
-If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". If the launch fails, it also exits with code 1.
+If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". On Postgres, one engine also owns the database. If another engine holds the database, even from another state folder, `beehest serve` exits with code 1 and says: "another engine holds this database". If the launch fails, it also exits with code 1.
 
 A build that differs from the build of the engine cannot join it. After an upgrade, restart `beehest serve`.
 
@@ -80,4 +80,4 @@ RestartSec=5
 WantedBy=default.target
 ```
 
-`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops.
+`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops.

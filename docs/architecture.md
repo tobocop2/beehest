@@ -1,6 +1,6 @@
 # beehest architecture
 
-beehest runs a backlog of work items through a workflow that you write in Starlark. Each workflow runs on DBOS Transact Go with SQLite, so after a crash the finished steps return their recorded results and the run continues at the step that was running. Coding work is the first use: issues go to reviewed, gated pull requests with any coding agent.
+beehest runs a backlog of work items through a workflow that you write in Starlark. Each workflow runs on DBOS Transact Go with SQLite or Postgres, so after a crash the finished steps return their recorded results and the run continues at the step that was running. Coding work is the first use: issues go to reviewed, gated pull requests with any coding agent.
 
 This page is the map. The detail lives in the topic files under [`design/`](design/).
 

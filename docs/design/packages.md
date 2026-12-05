@@ -248,9 +248,9 @@ A project file selects each adapter with a key. Each key is optional.
 
 ### The local tracker and claim store
 
-The local tracker and the local claim store keep their rows in `local.db` in the state folder (`internal/store/local`). The state folder is where `BEEHEST_STATE_DIR` points. The file has mode 0600.
+The local tracker and the local claim store keep their rows in `local.db` in the state folder (`internal/store/local`). The state folder is where `BEEHEST_STATE_DIR` points. The file has mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the rows are in the schema `beehest` of that database and the store makes no file.
 
-The local claim store covers one state folder, on one machine. Two machines need beads.
+On SQLite, the local claim store covers one state folder, on one machine. Two machines need beads.
 
 | Command | Does |
 |---|---|

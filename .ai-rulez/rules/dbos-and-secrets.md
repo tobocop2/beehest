@@ -10,7 +10,7 @@ x-ai-rulez:
 
 # DBOS configuration and secrets
 
-DBOS Transact Go stores workflow state in SQLite. Set it up as follows. Pin the DBOS version in `go.mod` and keep `go.sum`.
+DBOS Transact Go stores workflow state in SQLite, or in Postgres when `BEEHEST_DATABASE_URL` is set. Set it up as follows. Pin the DBOS version in `go.mod` and keep `go.sum`.
 
 ## Enforced now
 
@@ -21,7 +21,7 @@ DBOS Transact Go stores workflow state in SQLite. Set it up as follows. Pin the 
 ## Process rules (`internal/flow` now exists; each rule names the test that holds it)
 
 - Set `umask 077` and create the state folder with `os.MkdirAll(stateDir, 0o700)` before `dbos.NewContext`. A test checks the modes of `dbos.db`, `-wal` and `-shm`.
-- Pass an absolute `sqlite:` URL inside that folder. Leave `ConductorURL` and `ConductorAPIKey` empty, so DBOS makes no outgoing connection. Register no schedule. Use the default JSON serializer.
+- On SQLite, pass an absolute `sqlite:` URL inside that folder. On Postgres, pass the pool that the engine opened from `BEEHEST_DATABASE_URL`, and never let DBOS read its own database variable. Leave `ConductorURL` and `ConductorAPIKey` empty, so DBOS makes no outgoing connection. Register no schedule. Use the default JSON serializer.
 - Set `ApplicationVersion` to a string beehest owns, not the binary hash. Set `ExecutorID` to `local`. Set `EnablePatching` to false. Set `SkipMigrations` to false, except for a read-only inspector that must not create the file.
 - At start, refuse to start if any `DBOS__*` variable is set, and refuse for `DBOS_DOMAIN` and `DBOS_SYSTEM_DATABASE_URL`. The report lists `DBOS__CLOUD`, `DBOS__CONDUCTOR_APP_NAME`, `DBOS__CONDUCTOR_KEY`, `DBOS__CONDUCTOR_URL`, `DBOS__APPVERSION`, `DBOS__VMID` and `DBOS__APPID`. A test sets each and expects the refusal.
 - Do not run the `dbos` CLI against the state file.

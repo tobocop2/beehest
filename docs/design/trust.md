@@ -268,7 +268,7 @@ beehest keeps the host gate for the candidate and posts its verdict as `beehest/
 
 Retention deletes successful runs after 7 days, so a count that reads run records resets. The ledger holds the counts that must last.
 
-The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it, and no command deletes its rows. It has three tables:
+The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the tables are in the schema `beehest` of that database and the package makes no file. Retention never touches it, and no command deletes its rows. It has three tables:
 
 - `rounds`: one row per round with its status, last pass, integration pull request and the version of the build with the version of each step module.
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.
@@ -278,7 +278,7 @@ An agent step inserts its `spend` row with plain SQL when the agent starts, with
 
 ### The round record and the round commands
 
-A base has at most one open round: a partial unique index on `rounds (base) WHERE status = 'open'` refuses a second one. The index came with schema version 2 of the ledger, so the build refuses a `ledger.db` of version 1, as v0.1.0-alpha.4 wrote it, and names the file to move away. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
+A base has at most one open round: a partial unique index on `rounds (base) WHERE status = 'open'` refuses a second one. The index came with schema version 2 of the ledger, so the build refuses a SQLite file `ledger.db` of version 1, as v0.1.0-alpha.4 wrote it, and names the file to move away. The spawn step of the round item `round/<base>` opens the round when the base has none, with the number after the last round of the base, and writes one `round_items` row with the state `running` for each run that the spawn plans. The writes run inside the recorded step, so a replay writes nothing, and a step that runs again writes the same values.
 
 - `beehest round continue <base> [project]` runs the round item as `beehest run round/<base>` does. Without `--workflow`, it refuses a base with no open round, and the error names the base and the command that starts a round. With `--workflow`, it starts the round on that file.
 - `beehest round restart <base> [project]` refuses a base with no open round. Else, when another build started the open run of the round item, it cancels that run with its children, as `beehest cancel` does. A run of this build stays, and the command joins it. Then it runs the round item as `round continue` does, and the round stays open. After an update of beehest, no run of the old build stays open. The new run starts a new attempt of each item whose run the cancel stopped.
