@@ -68,10 +68,10 @@ func TestExampleSettings_AReviewStepAndAnImplementStepOfOneFamilyAreRefusedAndTh
 		families map[string]string
 		other    string
 	}{
-		"the implement step":  {map[string]string{"review": "f1", "implement": "f1"}, "implement"},
-		"the fix step":        {map[string]string{"review": "f1", "fix": "f1"}, "fix"},
-		"the fix_late step":   {map[string]string{"review": "f1", "fix_late": "f1"}, "fix_late"},
-		"a trailing space":    {map[string]string{"review": "f1 ", "fix_late": "f1 "}, "fix_late"},
+		"the implement step": {map[string]string{"review": "f1", "implement": "f1"}, "implement"},
+		"the fix step":       {map[string]string{"review": "f1", "fix": "f1"}, "fix"},
+		"the fix_late step":  {map[string]string{"review": "f1", "fix_late": "f1"}, "fix_late"},
+		"a trailing space":   {map[string]string{"review": "f1 ", "fix_late": "f1 "}, "fix_late"},
 	} {
 		got := refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(test.families)})))
 
