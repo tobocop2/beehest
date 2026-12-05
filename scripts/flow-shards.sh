@@ -8,9 +8,10 @@
 #   flow-shards.sh times <list> <times> <report>...
 #       Write <times> from the JUnit reports of one run: a line "<seconds> <test>" for each top-level test, sorted by name.
 #       It writes nothing when a test of <list> has no time in the reports, so a run that did not finish cannot shrink the file.
-#   flow-shards.sh check <times> <slow> <report>...
-#       Fail when a test that ran <slow> seconds or more has no line in <times>. The check compares no shard time with a plan: the go test
-#       timeout of the Makefile is the one limit on the time of a shard.
+#   flow-shards.sh check <list> <times>
+#       Fail when a test of <list> has no line in <times>, whatever its time. The check reads no time of a run, so it gives the same answer
+#       at any load of the host. It compares no shard time with a plan: the go test timeout of the Makefile is the one limit on the time
+#       of a shard.
 #
 # The cost of a top-level test is the larger of its own time and the sum of its direct subtests: a parent whose subtests call
 # t.Parallel reports no time of its own. All sums run in whole hundredths of a second, so every machine computes the same shards.
@@ -78,27 +79,20 @@ cmd_times() {
 }
 
 cmd_check() {
-	times=$1; slow=$2; shift 2
+	list=$1; times=$2
 	[ -f "$times" ] || times=/dev/null
-	readable "$@"
-	costs "$@" | sort | awk -v slow="$slow" -v times="$times" '
-		BEGIN { while ((getline l < times) > 0) { split(l, f, " "); known[f[2]] = 1 } }
-		{
-			if (!($2 in known) && $3 >= slow * 100) unrecorded[++nu] = sprintf("  %s (%.0f s)", $2, $3 / 100)
-		}
-		END {
-			if (nu > 0) {
-				printf "make test: these flow tests ran %d s or more and have no recorded time, so the split planned each at the mean time:\n", slow
-				for (i = 1; i <= nu; i++) print unrecorded[i]
-				print "Run make test-times and commit the times file."
-				bad = 1
-			}
-			exit bad
-		}' >&2
+	readable "$list"
+	missing=$(awk 'FILENAME == ARGV[1] { have[$2] = 1; next } !($1 in have) { print "  " $1 }' "$times" "$list")
+	if [ -n "$missing" ]; then
+		echo "make test: these flow tests have no recorded time in $times:" >&2
+		echo "$missing" >&2
+		echo "Run make test to the end, then run make test-times, and commit scripts/flow-test-times.txt. See docs/testing.md" >&2
+		exit 1
+	fi
 }
 
 usage() {
-	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | check <times> <slow> <report>..." >&2
+	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | check <list> <times>" >&2
 	exit 2
 }
 
@@ -107,6 +101,6 @@ if [ "$#" -gt 0 ]; then shift; fi
 case $cmd in
 assign) [ "$#" -eq 3 ] || usage; cmd_assign "$@" ;;
 times) [ "$#" -ge 3 ] || usage; cmd_times "$@" ;;
-check) [ "$#" -ge 3 ] || usage; cmd_check "$@" ;;
+check) [ "$#" -eq 2 ] || usage; cmd_check "$@" ;;
 *) usage ;;
 esac
