@@ -87,3 +87,25 @@ func TestPrintable_ALineWithABadByteIsPrintedAsText(t *testing.T) {
 	assert.Contains(t, out, "has no red test")
 	assert.Equal(t, strings.ToValidUTF8(out, ""), out, "output is valid UTF-8")
 }
+
+func TestReport_TheBeforeReviewFlagMakesAMissingOrEmptySectionExitCodeOne(t *testing.T) {
+	t.Parallel()
+
+	filled := goodLaneReport + "\n## Before review\n\n- three probes: go test ./x/ -run TestProbes: ok  0.4s\n"
+
+	for name, text := range map[string]string{"absent": goodLaneReport, "empty": goodLaneReport + "\n## Before review\n"} {
+		code, out, _ := run(t, remedy.Deps{}, "report", textFile(t, "report.md", text), "--head", laneHead, "--before-review")
+
+		assert.Equal(t, remedy.ExitDefect, code, name)
+		assert.Contains(t, out, "Before review", name)
+
+		code, _, _ = run(t, remedy.Deps{}, "report", textFile(t, "report.md", text), "--head", laneHead)
+
+		assert.Equal(t, remedy.ExitPass, code, name+": the same report passes with no flag")
+	}
+
+	code, out, _ := run(t, remedy.Deps{}, "report", textFile(t, "report.md", filled), "--head", laneHead, "--before-review")
+
+	assert.Equal(t, remedy.ExitPass, code)
+	assert.Contains(t, out, "check-report: OK")
+}

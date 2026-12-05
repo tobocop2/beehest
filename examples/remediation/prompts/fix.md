@@ -32,12 +32,25 @@ library for one that already does the job. Name what you found, or write that yo
 **Name the tempting wrong fix and why it is wrong.** Prefer enabling an existing judgement over writing a rival one.
 **Read the files that the item names before you start, and no others.**
 Fix the cause of each finding, not the symptom. Do not widen the change beyond the findings.
+**A diagnosis is a hypothesis until its probe runs.** When a finding or a plan names a cause, run the probe of that cause before you write the fix.
+A probe that refutes the cause sends the item back to diagnosis, not to a patch: write the output `hold` in the shape of the section "When the item needs the owner" (the refuted probe and your evidence in `question`, at least two different `options`, and your `recommendation`), and stop.
 
 ## Before you report: run the call-site arm on your OWN tests
 
 Remove the feature WHERE THE PRODUCT INVOKES IT, not inside the helper your tests call, and run the suite.
 Phrase it as a sentence about the product: "the handler never applies the profile". **If the suite stays
 green, your tests do not cover your change**, however many you added. Run it, report the arm, and report it RED.
+
+## Before review
+
+Run each check below after your last commit and before you end your turn. Write the section `## Before review` in the report: a list of text, not a table, with one line for each check.
+In each line, quote the last line of each command that you ran. The run sends the lane back to a fix when the report has no such section, or when the section is empty.
+
+- **Plant three probes on every changed gate or rule.** Reverse the traversal or paint order, repeat the same token on a second line, and put the marker inside a word. Each probe gets a test that fails on the base, or a line in the report that says why the case cannot occur. Run the tests of the probes by name and quote the result line.
+- **A behavior test goes through the public entry point with the default config.** A helper that turns the feature off, a stub that replaces the real path, or a skip on a missing model does not test the claim. Remove the fix where the product invokes it, run the test, and quote the red result.
+- **A new test runs in CI with a count above zero.** List the tests with the features that CI uses, count the new ones, and quote the count. A skip on a missing model, fixture or feature fails this check. Commit every fixture that the test reads.
+- **Add no required field to an existing public struct or constructor.** Add an optional field or a new entry point, so that every existing struct literal and constructor call still compiles. Quote the diff search that lists the public structs and constructors the change touches.
+- **In Rust code, check for cancellation after every `.await` in new async code, before its result is used.** Run this check only when the diff changes a `.rs` file; for any other project, write that the diff has no `.rs` file. Quote the last line of `git diff <base>...HEAD | grep -n '\.await'`.
 
 ## Your context cap: a trigger, not a hard stop
 

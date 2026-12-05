@@ -37,6 +37,9 @@ GRACE_HOURS = "1"
 # The merge adds the pattern of the tracker id of each item (id_patterns); the posting steps use only this list, because their text names the item.
 ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"]
 
+# The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
+FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
+
 # The closing keywords of GitHub, as one pattern for a line of text: a keyword, an optional colon and an issue as #N, owner/repo#N or an issue URL. A pull request into a branch other than the trunk may not close an issue.
 CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\\s+(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https?://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/issues/[0-9]+)"]
 
@@ -529,9 +532,9 @@ def lane_hold(lane):
 
 def lane_report(lane):
     """Checks the report that a lane wrote, as the command step candidate-lane-report, and returns the findings as text. An empty text means the report is whole.
-    `remedy report` reads the report from its stdin and judges it against the head of the lane: the four tables, the head and the line about background commands.
+    `remedy report` reads the report from its stdin and judges it against the head of the lane: the four tables, the head, the line about background commands and, with the flag `--before-review`, the section `## Before review`.
     Exit code 2 means the check could not run, and it ends the item. Every other code except 0, such as 1, 3 or 127, is a defect of the lane: its output is the findings, and they send the lane back to a fix."""
-    done = command(name = "candidate-lane-report", run = ["remedy", "report", "/dev/stdin", "--head", lane.head_sha], stdin = lane.report, stop_on_rc = [2])
+    done = command(name = "candidate-lane-report", run = ["remedy", "report", "/dev/stdin", "--head", lane.head_sha, "--before-review"], stdin = lane.report, stop_on_rc = [2])
     if done.rc == 0:
         return ""
 
@@ -954,12 +957,24 @@ def foreign_notes(item, project, pr, head = "", count = 0):
         parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
     )
 
+def followup_sections(findings):
+    """The body text of the five headings of FOLLOWUP_HEADINGS, each with the count of the findings of that class. It copies no finding text.
+    A finding with no `class`, or a class that is none of the five, stops the run: the count under a heading must be true."""
+    counts = {heading: 0 for heading in FOLLOWUP_HEADINGS}
+    for finding in findings:
+        heading = "## " + str(finding.get("class", ""))
+        if heading not in counts:
+            fail("REFUSE: a finding of the foreign review has no class among the five headings of the follow-up issue. Give each finding the field class, one of: fix not proven, claimed clause not pinned, dead code, wrong output, unpinned sibling.")
+        counts[heading] += 1
+
+    return "".join(["\n%s\n\n%d\n" % (heading, counts[heading]) for heading in FOLLOWUP_HEADINGS])
+
 def foreign_followup(recorded, project):
     """Files one follow-up issue for the findings that a foreign review left open, once the reviewed pull request merged, and returns its id. It returns "" when it files nothing.
     No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
-    `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path` and a `text`.
+    `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path`, a `text` and a `class`, one of the five headings of FOLLOWUP_HEADINGS.
     `project` is the value of facts().
-    The body of the issue names the pull request and the count of the findings, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
+    The body of the issue names the pull request and the count of the findings, then the five headings with the count of the findings of each class, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
     The step reads the state of that number. It does not look the pull request up again, so a branch that is not the item id and a base that is not vars.round.base change nothing.
     A review with no open findings files nothing, and so does a pull request that is still open or closed without a merge.
     The key holds the repository and the number and is shared by every run, so a second run on this host for the same pull request files no second issue.
@@ -977,7 +992,7 @@ def foreign_followup(recorded, project):
         key = "foreign:%s:%d" % (project.repo, pr),
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
-        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)),
+        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)) + followup_sections(findings),
         forbid_text = ATTRIBUTION,
     ).id
 
