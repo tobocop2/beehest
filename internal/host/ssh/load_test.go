@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -522,4 +523,58 @@ func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
 
 	require.Len(t, got.Held, 1)
 	assert.Equal(t, 2, got.Held[0].Lock, "the POSIX lock on slot 1 is no held slot")
+}
+
+func TestReadLoad_TheRealScriptReadsTheUnitOfEachHolderFromItsCgroup(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc and uses GNU stat")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+
+	// Slot 1 is held by a job unit, slot 2 by a login session, and slot 3 by a process that has no cgroup file.
+	cgroups := map[int]string{
+		1: "0::/user.slice/user-1000.slice/user@1000.service/app.slice/beehest-rvprobe1.service\n",
+		2: "0::/user.slice/user-1000.slice/session-3.scope\n",
+	}
+	procs := t.TempDir()
+
+	var locks strings.Builder
+
+	for lock := 1; lock <= 3; lock++ {
+		file := filepath.Join(class, fmt.Sprintf("%d.lock", lock))
+		require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+		pid := 4240 + lock
+		fmt.Fprintf(&locks, "%d: FLOCK  ADVISORY  WRITE %d %s 0 EOF\n", lock, pid, lockKey(statOf(t, file)))
+
+		if text, ok := cgroups[lock]; ok {
+			pidDir := filepath.Join(procs, strconv.Itoa(pid))
+			require.NoError(t, os.MkdirAll(pidDir, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(pidDir, "cgroup"), []byte(text), 0o600))
+		}
+	}
+
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks.String()), 0o600))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile, proc: procs})
+	require.NoError(t, err)
+
+	got, err := h.ReadLoad(t.Context())
+
+	require.NoError(t, err)
+	require.Len(t, got.Held, 3)
+
+	units := map[int]string{}
+	for _, held := range got.Held {
+		units[held.Lock] = held.Unit
+	}
+
+	assert.Equal(t, map[int]string{1: "beehest-rvprobe1", 2: "", 3: ""}, units,
+		"only a holder in a job unit has a unit, and a holder with no cgroup file has none")
 }
