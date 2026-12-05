@@ -500,7 +500,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	job := start.Job
 	job.Call = in.Call
 
-	gated, err := e.deps.Gate.Run(ctx, request.Project, request.Item, request.BuildHost, job)
+	gated, err := e.deps.Gate.Run(withPlace(ctx, in.Priority), request.Project, request.Item, request.BuildHost, job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
 		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
 	}

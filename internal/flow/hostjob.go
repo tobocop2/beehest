@@ -58,7 +58,7 @@ func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in Exclu
 // claimedAwait waits for the host job of a command call under the claim of the run that queued it, and removes the secrets of the run from what it printed.
 func (e *Engine) claimedAwait(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (out CommandOutput, err error) {
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
-		out, err = jobs.Await(c, in.Request, job)
+		out, err = jobs.Await(c, in.placed(), job)
 
 		return err
 	})
