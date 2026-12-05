@@ -74,7 +74,7 @@ func TestStack_EveryChildThatTheForgeLeavesIsNamedInOneStop(t *testing.T) {
 	w.children = kids(t, "feat", 7, 8)
 	result := w.run(request())
 
-	assert.Equal(t, "STOP: #7 #8 still on the merged branch after the merge of #5. The forge did not move them onto main.", result.Refusal[0])
+	assert.Equal(t, "STOP: #7 #8 still on the merged branch after the merge of #5. The forge did not move them onto main.", firstOf(result.Refusal))
 }
 
 func TestStack_AReplayOfAMergedParentWithAChildLeftOnTheBranchStopsWithTheSameRefusal(t *testing.T) {
@@ -168,7 +168,7 @@ func TestStack_AWaitThatTheContextEndsStopsTheReadOfTheChildren(t *testing.T) {
 	result := w.run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", result.Refusal[0])
+	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", firstOf(result.Refusal))
 }
 
 func listCalls(w *world) int {
@@ -207,7 +207,7 @@ func TestStack_AListThatCannotBeReadAfterTheMergeStopsTheRun(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.TreeProof, result.Reason)
-	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", result.Refusal[0])
+	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", firstOf(result.Refusal))
 	assert.Contains(t, all(result), "down", "the error of the forge is in the lines")
 	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, l.writes)
 }
@@ -261,7 +261,7 @@ func TestStack_ADeleteMergeThatFailsAfterTheMergeLandedStopsOnAChildThatIsLeft(t
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.TreeProof, result.Reason)
-	assert.Contains(t, result.Refusal[0], "#7 still on the merged branch")
+	assert.Contains(t, firstOf(result.Refusal), "#7 still on the merged branch")
 }
 
 func TestStack_ADeleteMergeThatFailsWithThePullRequestOpenIsATransientRefusal(t *testing.T) {
@@ -453,4 +453,13 @@ func TestStack_NineHundredNinetyNineRowsAreNotCutOff(t *testing.T) {
 
 	assert.Equal(t, merge.Done, result.Stop, "the list is one short of the limit, so it is whole")
 	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
+}
+
+// firstOf is the first line of a refusal, or empty for a run that did not refuse. An arm that makes a run end Done must turn the test red, not panic it.
+func firstOf(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+
+	return lines[0]
 }
