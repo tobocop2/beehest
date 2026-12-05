@@ -8,9 +8,12 @@ func (*Adapter) Plain(_ string, write, _ []string) agent.Launch {
 	return agent.Launch{Args: includeDirs(write)}
 }
 
-// Sandbox returns the launch of Plain. The profile has no Sandbox, so the runner never asks for a plan.
-func (a *Adapter) Sandbox(_ agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
-	return a.Plain(runDir, write, skills)
+// Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
+func (a *Adapter) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
+	box := a.Plain(runDir, write, skills)
+	box.Env = map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp}
+
+	return box
 }
 
 // includeDirs returns --include-directories for the folder of each file of write, once for each folder.

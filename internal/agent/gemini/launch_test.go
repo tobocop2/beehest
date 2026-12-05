@@ -24,12 +24,25 @@ func TestPlain_OpensTheFolderOfEachOutputFileOnce(t *testing.T) {
 	assert.Equal(t, want, gemini.New().Plain(t.TempDir(), write, nil).Args)
 }
 
-func TestSandbox_ReturnsThePlainLaunch(t *testing.T) {
+func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporaryFolderOfThePlan(t *testing.T) {
+	t.Parallel()
+
+	runDir := t.TempDir()
+	plan := agent.SandboxPlan{Work: "/work", Temp: "/state/temp"}
+
+	got := gemini.New().Sandbox(plan, runDir, nil, nil)
+
+	assert.Equal(t, map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": "/state/temp"}, got.Env)
+	assert.Empty(t, got.Args)
+}
+
+func TestSandbox_OpensTheFolderOfEachOutputFileLikeThePlainLaunch(t *testing.T) {
 	t.Parallel()
 
 	runDir := t.TempDir()
 	adapter := gemini.New()
-	write := []string{"/out/a/two.json"}
+	write := []string{"/out/b/one.json", "/out/a/two.json"}
 
-	assert.Equal(t, adapter.Plain(runDir, write, nil), adapter.Sandbox(agent.SandboxPlan{}, runDir, write, nil))
+	assert.Equal(t, []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, runDir, write, nil).Args)
+	assert.Empty(t, adapter.Plain(runDir, write, nil).Env, "a run with no sandbox sets no variable")
 }

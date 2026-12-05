@@ -207,7 +207,7 @@ The engine also refuses such a step at the agent call, before it picks a login. 
 
 The step fails closed: no sandbox capability, Windows, a CLI below the minimum version or an unreadable version ends the step `not-started`. No adapter falls back to an unsandboxed run.
 
-A step with no sandbox has no command control. The engine reads no text of a shell command, so the sandbox is the only layer that confines the shell. A step on a runner with no sandbox (Codex, Gemini) has the same limit.
+A step with no sandbox has no command control. The engine reads no text of a shell command, so the sandbox is the only layer that confines the shell. A step on a runner with no sandbox (Codex) has the same limit.
 
 A project with `sandbox = "off"` still gets the environment of an agent step described above. It still runs as the user id of the owner, so beehest treats such a project as trusted input only.
 
