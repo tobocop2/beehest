@@ -281,3 +281,32 @@ func TestLandlock_APatternThatTheEnforcersWouldReadInDifferentWaysRefusesTheStar
 		})
 	}
 }
+
+func TestLandlock_APatternAtTheRootOfTheFileSystemIsSearchedFromTheRoot(t *testing.T) {
+	t.Parallel()
+
+	got, err := matching("/bin*")
+
+	require.NoError(t, err)
+	assert.Contains(t, got, "/bin")
+}
+
+func TestLandlock_TheNoteListsTheFilesInTheOrderOfTheirPaths(t *testing.T) {
+	t.Parallel()
+
+	got := listOf([]hit{{"/w/.env", "p0"}, {"/w/.a/.env", "p1"}})
+
+	assert.Equal(t, "/w/.a/.env (pattern p1), /w/.env (pattern p0)", got)
+}
+
+func TestLandlock_TheWalkReturnsPathsInTheOrderOfTheirNames(t *testing.T) {
+	t.Parallel()
+
+	work := t.TempDir()
+	touch(t, work, "x/.env", "x.y/.env")
+
+	got, err := walk(work, "**/.env")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(work, "x.y/.env"), filepath.Join(work, "x/.env")}, got)
+}

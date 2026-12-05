@@ -215,6 +215,7 @@ func TestSplitPattern_SeparatesTheFoldersWithNoGlobCharacterFromTheRest(t *testi
 		{"/*", "", "*"},
 		{`/w/proj\[1\]/a/*/x`, `/w/proj\[1\]/a`, "*/x"},
 		{`/w/p\\x/.env*`, `/w/p\\x`, ".env*"},
+		{`/w/a\*b/.env*`, `/w/a\*b`, ".env*"},
 	}
 
 	for _, c := range cases {
