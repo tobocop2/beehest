@@ -62,15 +62,16 @@ func configRoot(root string) model.HostConfig {
 }
 
 // newHost returns the host over a machine, with a fake clock and a bank that only counts.
-func newHost(t *testing.T, m *sshtest.Machine, cfg model.HostConfig) (*ssh.Host, *bankLog, *fakeClock) {
+func newHost(t *testing.T, m *sshtest.Machine, cfg model.HostConfig, extra ...ssh.Option) (*ssh.Host, *bankLog, *fakeClock) {
 	t.Helper()
 
 	clock, bank := newClock(), &bankLog{m: m}
 	n := 0
 
-	h, err := ssh.New("gates", cfg, m.SSH(),
+	h, err := ssh.New("gates", cfg, m.SSH(), append([]ssh.Option{
 		ssh.WithClock(clock.clock()), ssh.WithBank(bank.bank),
-		ssh.WithNonce(func() string { n++; return "n" + strconv.Itoa(n) }))
+		ssh.WithNonce(func() string { n++; return "n" + strconv.Itoa(n) }),
+	}, extra...)...)
 	require.NoError(t, err)
 
 	return h, bank, clock

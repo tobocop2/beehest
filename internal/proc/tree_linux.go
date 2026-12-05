@@ -150,7 +150,7 @@ func (h platformHooks) stopScope(ctx context.Context, unit string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scopeStopTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, h.ctl(), "--user", "kill", "--kill-whom=all", "--signal=SIGKILL", unit+".scope") //nolint:gosec // fixed arguments; the unit name is made by this package
+	cmd := exec.CommandContext(ctx, h.ctl(), KillArgs(unit+".scope")...) //nolint:gosec // fixed arguments; the unit name is made by this package
 	cmd.Env = busEnv()
 	_ = cmd.Run() //nolint:errcheck // best effort, see above
 }
