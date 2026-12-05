@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -57,20 +58,20 @@ func TestQueue_AStoppedClaimRowIsReadAgainEachPass(t *testing.T) {
 		pull model.PullFacts
 		want string
 	}{
-		"draft stop, the pull request merged":                 {"claim_stop:c", 8, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|ready|"},
-		"draft stop, the pull request closed":                 {"claim_stop:c", 8, "", model.PullFacts{Number: 7, State: "CLOSED", Author: "owner"}, "21|ready|"},
-		"draft stop, the draft is ready for review":           {"claim_stop:c", 8, "", open(nil), "21|ready|"},
-		"draft stop, the pull request is still a draft":        {"claim_stop:c", 8, "", open(func(f *model.PullFacts) { f.Draft = true }), "21|stopped|claim_stop:c"},
-		"hold stop, the label is gone":                        {"claim_stop:c", 9, "", open(nil), "21|ready|"},
-		"hold stop, the label is still on the pull request":    {"claim_stop:c", 9, "", open(func(f *model.PullFacts) { f.Labels = []string{"hold"} }), "21|stopped|claim_stop:c"},
-		"claimed stop, no own logins, pull request merged":     {"claim_stop:c", 10, "", model.PullFacts{Number: 7, State: "MERGED", Author: "dev"}, "21|stopped|claim_stop:c"},
-		"claimed stop, own logins, pull request merged":            {"claim_stop:c", 10, queue1401Own, model.PullFacts{Number: 7, State: "MERGED", Author: "dev"}, "21|ready|"},
-		"claimed stop, own logins, pull request still of dev":      {"claim_stop:c", 10, queue1401Own, open(func(f *model.PullFacts) { f.Author = "dev" }), "21|stopped|claim_stop:c"},
-		"assigned stop, own logins, assignee gone":                 {"claim_stop:c", 11, queue1401Own, open(nil), "21|ready|"},
-		"assigned stop, own logins, assignee still on the pull":    {"claim_stop:c", 11, queue1401Own, open(func(f *model.PullFacts) { f.Assignees = []string{"maint"} }), "21|stopped|claim_stop:c"},
-		"a stop of a command step, pull request merged":        {"command:lint#1", 2, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:lint#1"},
-		"a claim_stop step with a code outside 8 to 11":        {"claim_stop:c", 5, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|claim_stop:c"},
-		"a command step that exits 9, pull request merged":     {"command:x#1", 9, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:x#1"},
+		"draft stop, the pull request merged":                                             {"claim_stop:c", 8, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|ready|"},
+		"draft stop, the pull request closed":                                             {"claim_stop:c", 8, "", model.PullFacts{Number: 7, State: "CLOSED", Author: "owner"}, "21|ready|"},
+		"draft stop, the draft is ready for review":                                       {"claim_stop:c", 8, "", open(nil), "21|ready|"},
+		"draft stop, the pull request is still a draft":                                   {"claim_stop:c", 8, "", open(func(f *model.PullFacts) { f.Draft = true }), "21|stopped|claim_stop:c"},
+		"hold stop, the label is gone":                                                    {"claim_stop:c", 9, "", open(nil), "21|ready|"},
+		"hold stop, the label is still on the pull request":                               {"claim_stop:c", 9, "", open(func(f *model.PullFacts) { f.Labels = []string{"hold"} }), "21|stopped|claim_stop:c"},
+		"claimed stop, no own logins, pull request merged":                                {"claim_stop:c", 10, "", model.PullFacts{Number: 7, State: "MERGED", Author: "dev"}, "21|stopped|claim_stop:c"},
+		"claimed stop, own logins, pull request merged":                                   {"claim_stop:c", 10, queue1401Own, model.PullFacts{Number: 7, State: "MERGED", Author: "dev"}, "21|ready|"},
+		"claimed stop, own logins, pull request still of dev":                             {"claim_stop:c", 10, queue1401Own, open(func(f *model.PullFacts) { f.Author = "dev" }), "21|stopped|claim_stop:c"},
+		"assigned stop, own logins, assignee gone":                                        {"claim_stop:c", 11, queue1401Own, open(nil), "21|ready|"},
+		"assigned stop, own logins, assignee still on the pull":                           {"claim_stop:c", 11, queue1401Own, open(func(f *model.PullFacts) { f.Assignees = []string{"maint"} }), "21|stopped|claim_stop:c"},
+		"a stop of a command step, pull request merged":                                   {"command:lint#1", 2, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:lint#1"},
+		"a claim_stop step with a code outside 8 to 11":                                   {"claim_stop:c", 5, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|claim_stop:c"},
+		"a command step that exits 9, pull request merged":                                {"command:x#1", 9, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:x#1"},
 		"a draft stop whose pull request now carries the hold label: another claim holds": {"claim_stop:c", 8, "", open(func(f *model.PullFacts) { f.Labels = []string{"hold"} }), "21|stopped|claim_stop:c"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -152,7 +153,9 @@ func TestQueue_TheStopOfAnItemHeldAtTheStartIsClearWhenTheHoldIsGone(t *testing.
 			_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, queue1401HeldStart), modeOff())
 			require.NoError(t, err)
 			assert.Empty(t, h.commands.ranBy("21"), "the run stopped before its first step")
-			assert.Equal(t, []string{c.want}, seenBy(t, h))
+			ran := h.commands.ranBy(testItem)
+			require.Len(t, ran, 2, "the clear command and the seen command")
+			assert.Equal(t, []string{c.want}, strings.Fields(ran[1])[1:])
 		})
 	}
 }

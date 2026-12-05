@@ -92,7 +92,9 @@ func TestQueue_ADeliveredIssueLeavesAFailedAndAStoppedRowButNotARowOwedAReview(t
 
 	items := []model.Item{queueItem("21", model.SeverityP1)}
 	merged := []model.MergedPull{{Number: 31, Base: "integ", Closing: []model.IssueRef{"#21"}}}
-	withBase := func(text string) string { return strings.ReplaceAll(text, `queue(name = "q")`, `queue(name = "q", base = "integ")`) }
+	withBase := func(text string) string {
+		return strings.ReplaceAll(text, `queue(name = "q")`, `queue(name = "q", base = "integ")`)
+	}
 	seen := func(text string) string {
 		return strings.ReplaceAll(text, `r.item + ":" + r.state + ":" + r.severity + ":" + str(r.pr)`, `r.item + "|" + r.state`)
 	}
@@ -112,7 +114,7 @@ func TestQueue_ADeliveredIssueLeavesAFailedAndAStoppedRowButNotARowOwedAReview(t
 
 		_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, seen(withBase(endedChild))), modeOff())
 		require.NoError(t, err)
-		assert.Equal(t, []string{"21|delivered"}, seenBy(t, h))
+		assert.Equal(t, []string{"21|delivered", "free=2"}, seenBy(t, h))
 	})
 
 	t.Run("stopped", func(t *testing.T) {
@@ -136,6 +138,6 @@ func TestQueue_ADeliveredIssueLeavesAFailedAndAStoppedRowButNotARowOwedAReview(t
 
 		_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, seen(withBase(foreignChild("foreign", 31, openFinding)))), modeOff())
 		require.NoError(t, err)
-		assert.Equal(t, []string{"21|ready"}, seenBy(t, h), "findings are open on the merged pull request, so the visit is owed before the row counts as delivered")
+		assert.Equal(t, []string{"21|ready", "free=2"}, seenBy(t, h), "findings are open on the merged pull request, so the visit is owed before the row counts as delivered")
 	})
 }

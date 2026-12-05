@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -48,12 +49,12 @@ type mergedAnswer struct {
 
 // merged is the typed row: its closing issues are the keywords of the body and the first 100 commit messages.
 func (n mergedNode) merged(repository string) model.MergedPull {
-	text := n.Body
+	texts := []string{n.Body}
 	for _, node := range n.Commits.Nodes {
-		text += "\n" + node.Commit.Message
+		texts = append(texts, node.Commit.Message)
 	}
 
-	own, elsewhere := keywordRefs(text, repository)
+	own, elsewhere := keywordRefs(strings.Join(texts, "\n"), repository)
 	closing := make([]model.IssueRef, 0, len(own)+len(elsewhere))
 
 	for _, number := range own {
@@ -61,6 +62,16 @@ func (n mergedNode) merged(repository string) model.MergedPull {
 	}
 
 	return model.MergedPull{Number: n.Number, Base: n.BaseRefName, Closing: append(closing, elsewhere...)}
+}
+
+// rows is the typed rows of the page.
+func (l *mergedList) rows(repository string) []model.MergedPull {
+	pulls := make([]model.MergedPull, len(l.Nodes))
+	for i, node := range l.Nodes {
+		pulls[i] = node.merged(repository)
+	}
+
+	return pulls
 }
 
 // MergedPulls lists up to forge.MergedPullsLimit pull requests merged into the base, a page at a time. A failed call or a wrong shape is a refusal.
@@ -76,25 +87,28 @@ func (f *Forge) MergedPulls(ctx context.Context, base string) ([]model.MergedPul
 			return nil, err
 		}
 
-		for _, node := range list.Nodes {
-			pulls = append(pulls, node.merged(f.repo))
-		}
+		pulls = append(pulls, list.rows(f.repo)...)
 
-		if !list.PageInfo.HasNextPage || list.PageInfo.EndCursor == "" {
+		if cursor = list.after(); cursor == "" {
 			break
 		}
-
-		cursor = list.PageInfo.EndCursor
 	}
 
 	return pulls, nil
 }
 
-// mergedPage reads the page of the merged list after the cursor, or the first page for an empty cursor.
-func (f *Forge) mergedPage(ctx context.Context, base, cursor string) (*mergedList, error) {
-	failure := "cannot list the merged pull requests of the base " + base
-	vars := f.ofRepository("b=" + base)
+// after is the cursor of the next page, or the empty text when the list has no next page.
+func (l *mergedList) after() string {
+	if !l.PageInfo.HasNextPage {
+		return ""
+	}
 
+	return l.PageInfo.EndCursor
+}
+
+// mergedArgs is the gh arguments of the page after the cursor, or of the first page for an empty cursor.
+func (f *Forge) mergedArgs(base, cursor string) []string {
+	vars := f.ofRepository("b=" + base)
 	if cursor != "" {
 		vars = append(vars, "endCursor="+cursor)
 	}
@@ -104,7 +118,14 @@ func (f *Forge) mergedPage(ctx context.Context, base, cursor string) (*mergedLis
 		args = append(args, flagRaw, one)
 	}
 
-	done := f.run.Run(ctx, append(args, flagRaw, "query="+mergedPullsQuery))
+	return append(args, flagRaw, "query="+mergedPullsQuery)
+}
+
+// mergedPage reads the page of the merged list after the cursor, or the first page for an empty cursor.
+func (f *Forge) mergedPage(ctx context.Context, base, cursor string) (*mergedList, error) {
+	failure := "cannot list the merged pull requests of the base " + base
+
+	done := f.run.Run(ctx, f.mergedArgs(base, cursor))
 	if done.ExitCode != 0 {
 		return nil, refused(done, "%s", failure)
 	}
