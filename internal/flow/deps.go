@@ -96,13 +96,6 @@ type GateResult struct {
 	Head   string     `json:"head"`
 	Tree   string     `json:"tree"`
 	Steps  []GateStep `json:"steps"`
-	// Checks is what the log of a candidate job that passed says. It is nil for a gate with no candidate job.
-	Checks *GateChecks `json:"checks,omitempty"`
-}
-
-// GateChecks is the secret scan of a candidate gate, as the log of its host job gave it. Secrets is the exit code of the scan, or nil when the log has no single line for it.
-type GateChecks struct {
-	Secrets *int `json:"secrets_rc,omitempty"`
 }
 
 // GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown". RC is the exit code of the step, or -1 when it gave none.
@@ -143,7 +136,7 @@ type GateJob struct {
 }
 
 // gate runs the gate of an item. Key reads the key of that gate and starts nothing.
-// Submit starts the host job and returns at once. A base names the base branch of a candidate head: the job then also runs the secret scan and the new-tests check.
+// Submit starts the host job and returns at once. A base names the base branch of a candidate head: the job then gives each step the base commit.
 // An empty base is a sync head or a landing gate, and the job runs the gate command only. Key and Submit read the pin file at the pinBase, else at the base, else at the base branch of the project.
 // A baseSHA is the base commit that Key read: Submit uses it and reads no tip. An empty baseSHA makes Submit read the tip itself.
 // A pinBase turns on no candidate check. Run then waits for that job and judges the result; given an empty GateJob it starts the job itself.

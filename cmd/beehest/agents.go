@@ -476,12 +476,12 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 		return nil, ""
 	}
 
-	if note := boundLoopNote(adapter, dir); note != "" {
+	if note := boundLinkNote(adapter, dir); note != "" {
 		return nil, note
 	}
 
 	plan, note := a.sandboxPlan(ctx, request, folder, dir)
-	if note != "" {
+	if note = cmp.Or(note, planLinkNote(plan)); note != "" {
 		return nil, note
 	}
 

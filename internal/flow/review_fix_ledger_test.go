@@ -101,7 +101,6 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 	rig.h.reader = &fakeReader{}
 	rig.h.preflight = &fakePreflight{}
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head, Tree: exampleTree}}
-	rig.h.gate.checks = cleanChecks()
 	rig.baseAt(t, "main")
 
 	var (

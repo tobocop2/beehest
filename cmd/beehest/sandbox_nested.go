@@ -59,7 +59,7 @@ func hooksOf(path string, entry fs.DirEntry) ([]string, bool) {
 	case dependencyFolder:
 		return packageHooks(path, true), entry.IsDir()
 	case ".husky", ".githooks":
-		return denyable(path), true
+		return []string{path}, true
 	case ".claude":
 		return append(settingsIn(path), existing(filepath.Join(path, "hooks"))...), false
 	}
@@ -143,52 +143,40 @@ func settingsIn(folder string) []string {
 
 	for _, entry := range entries {
 		if match, _ := filepath.Match("settings*.json", entry.Name()); match { //nolint:errcheck // the pattern is fixed and valid
-			out = append(out, denyable(filepath.Join(folder, entry.Name()))...)
+			out = append(out, filepath.Join(folder, entry.Name()))
 		}
 	}
 
 	return out
 }
 
-// existing returns the path as a list of one when it exists, or none.
+// existing returns the path as a list of one when it exists or lies below a link that loops, or none.
 func existing(path string) []string {
-	if _, err := os.Lstat(path); err != nil {
-		return nil
-	}
-
-	return denyable(path)
-}
-
-// denyable returns the path as a list of one, or none when the path is a link that loops: bubblewrap cannot bind such a path, and it fails every shell call of the
-// step. A link with no target, or one that leads through a file or a folder that cannot be read, stays on the list, because the sandbox starts and denies a write there.
-func denyable(path string) []string {
-	if _, err := os.Stat(path); errors.Is(err, syscall.ELOOP) {
+	if _, err := os.Lstat(path); err != nil && !errors.Is(err, syscall.ELOOP) {
 		return nil
 	}
 
 	return []string{path}
 }
 
-// withoutLoops returns the exact write deny paths less each link that loops.
-func withoutLoops(paths []string) []string {
-	out := make([]string, 0, len(paths))
-
-	for _, path := range paths {
-		out = append(out, denyable(path)...)
-	}
-
-	return out
-}
-
-// withoutLoopPatterns returns the write deny patterns less each one that names a path that loops, or a path below a link that loops.
-func withoutLoopPatterns(patterns []string) []string {
-	out := make([]string, 0, len(patterns))
-
-	for _, pattern := range patterns {
-		if len(denyable(strings.TrimSuffix(pattern, "/**"))) > 0 {
-			out = append(out, pattern)
+// firstLink returns the first path of the lists that is a link of any kind, or "" when none is.
+// A path below a link that loops counts as a link. A pattern with a glob character names no path and is not one.
+func firstLink(lists ...[]string) string {
+	for _, place := range slices.Concat(lists...) {
+		if isLink(place) {
+			return place
 		}
 	}
 
-	return out
+	return ""
+}
+
+// isLink reports whether the path is a link, or lies below a link that loops.
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return errors.Is(err, syscall.ELOOP)
+	}
+
+	return info.Mode()&fs.ModeSymlink != 0
 }

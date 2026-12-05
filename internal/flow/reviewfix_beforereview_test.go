@@ -40,25 +40,18 @@ func reviewTreeOf(t *testing.T, file, message string) reviewTree {
 	return reviewTree{dir: dir, base: base, other: other, head: gitIn(t, dir, "rev-parse", "HEAD")}
 }
 
-// cleanChecks are the checks of a gate job with a clean secret scan.
-func cleanChecks() *GateChecks {
-	zero := 0
-
-	return &GateChecks{Secrets: &zero}
-}
-
-// reviewHarness gates the head of the tree with the checks, and reads the item folder from the tree. Every step of the gate passes.
-func reviewHarness(t *testing.T, tree reviewTree, checks *GateChecks) *harness {
+// reviewHarness gates the head of the tree, and reads the item folder from the tree. Every step of the gate passes.
+func reviewHarness(t *testing.T, tree reviewTree) *harness {
 	t.Helper()
 
-	return reviewHarnessOf(t, tree, stepsPass, checks)
+	return reviewHarnessOf(t, tree, stepsPass)
 }
 
 // reviewHarnessOf is reviewHarness for a gate with the given steps.
-func reviewHarnessOf(t *testing.T, tree reviewTree, steps []GateStep, checks *GateChecks) *harness {
+func reviewHarnessOf(t *testing.T, tree reviewTree, steps []GateStep) *harness {
 	t.Helper()
 
-	h := reuseHarness(t, []GateResult{{Passed: true, Head: tree.head, Tree: "tree-1", Steps: steps, Checks: checks}}, nil)
+	h := reuseHarness(t, []GateResult{{Passed: true, Head: tree.head, Tree: "tree-1", Steps: steps}}, nil)
 	h.trees = &fakeTrees{dir: tree.dir}
 	h.facts = func(string) model.Project { return model.Project{Source: tree.dir} }
 
@@ -101,17 +94,17 @@ func libReviewFlow(base, extra string) string {
 }
 
 // reviewShown runs the flow with real git in the folder of the tree and returns the line that the flow showed.
-func reviewShown(t *testing.T, tree reviewTree, checks *GateChecks, base, extra string) (string, error) {
+func reviewShown(t *testing.T, tree reviewTree, base, extra string) (string, error) {
 	t.Helper()
 
-	return reviewShownOf(t, tree, stepsPass, checks, base, extra)
+	return reviewShownOf(t, tree, stepsPass, base, extra)
 }
 
 // reviewShownOf is reviewShown for a gate with the given steps.
-func reviewShownOf(t *testing.T, tree reviewTree, steps []GateStep, checks *GateChecks, base, extra string) (string, error) {
+func reviewShownOf(t *testing.T, tree reviewTree, steps []GateStep, base, extra string) (string, error) {
 	t.Helper()
 
-	h := reviewHarnessOf(t, tree, steps, checks)
+	h := reviewHarnessOf(t, tree, steps)
 	h.commands.reply = gitReply(t, tree.dir)
 
 	_, err := walkText(t, h, libReviewFlow(base, extra))
@@ -130,7 +123,7 @@ func TestReviewFixBeforeReview_ACleanHeadIsOk(t *testing.T) {
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
 
-	shown, err := reviewShown(t, tree, cleanChecks(), tree.base, `allow = ["src/**"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["src/**"], `)
 
 	require.NoError(t, err)
 	assert.Equal(t, "show True ", shown)
@@ -141,7 +134,7 @@ func TestReviewFixBeforeReview_AHeadThatIsNotADescendantOfTheBaseIsRefused(t *te
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
 
-	shown, err := reviewShown(t, tree, cleanChecks(), tree.other, "")
+	shown, err := reviewShown(t, tree, tree.other, "")
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "show False")
@@ -153,7 +146,7 @@ func TestReviewFixBeforeReview_AChangedPathOutsideTheAllowedPathsIsARefusal(t *t
 
 	tree := reviewTreeOf(t, "docs/a.md", "add a")
 
-	shown, err := reviewShown(t, tree, cleanChecks(), tree.base, `allow = ["src/**", "./pkg/*.go"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["src/**", "./pkg/*.go"], `)
 
 	require.NoError(t, err)
 	assert.Contains(t, shown, "show False")
@@ -165,7 +158,7 @@ func TestReviewFixBeforeReview_APathInsideAnAllowedGlobIsNotAFinding(t *testing.
 
 	tree := reviewTreeOf(t, "pkg/a.go", "add a")
 
-	shown, err := reviewShown(t, tree, cleanChecks(), tree.base, `allow = ["./pkg/*.go"], `)
+	shown, err := reviewShown(t, tree, tree.base, `allow = ["./pkg/*.go"], `)
 
 	require.NoError(t, err)
 	assert.Equal(t, "show True ", shown, "the leading ./ of a glob is dropped, as for allow_paths")
@@ -175,7 +168,7 @@ func TestReviewFixBeforeReview_NoAllowAllowsEveryPath(t *testing.T) {
 	t.Parallel()
 
 	tree := reviewTreeOf(t, "docs/a.md", "add a")
-	h := reviewHarness(t, tree, cleanChecks())
+	h := reviewHarness(t, tree)
 	h.commands.reply = gitReply(t, tree.dir)
 
 	_, err := walkText(t, h, libReviewFlow(tree.base, ""))
@@ -211,7 +204,7 @@ func TestReviewFixBeforeReview_AClosingKeywordInACommitIsARefusalThatNamesTheCom
 
 			tree := reviewTreeOf(t, "src/a.go", c.message)
 
-			shown, err := reviewShown(t, tree, cleanChecks(), tree.base, "")
+			shown, err := reviewShown(t, tree, tree.base, "")
 
 			require.NoError(t, err)
 
@@ -226,24 +219,19 @@ func TestReviewFixBeforeReview_AClosingKeywordInACommitIsARefusalThatNamesTheCom
 	}
 }
 
-func TestReviewFixBeforeReview_AFailedStepOrAMissingOrDirtySecretScanIsRefused(t *testing.T) {
+func TestReviewFixBeforeReview_AFailedOrUnknownStepIsRefused(t *testing.T) {
 	t.Parallel()
 
-	one := 1
 	failed := []GateStep{{Name: "lint", Status: "pass"}, {Name: "new-tests", Status: "fail", RC: 1, Output: "base-pass pkg TestA\nend new=1 failed=0 base_pass=1\n"}}
 	unknown := []GateStep{{Name: "new-tests", Status: "unknown", RC: -1}}
 	cases := map[string]struct {
-		steps  []GateStep
-		checks *GateChecks
-		finds  []string
+		steps []GateStep
+		finds []string
 	}{
-		"a failed step": {failed, cleanChecks(), []string{
+		"a failed step": {failed, []string{
 			"the step new-tests did not pass (exit code 1)", "new-tests: base-pass pkg TestA", "new-tests: end new=1 failed=0 base_pass=1",
 		}},
-		"an unknown step":   {unknown, cleanChecks(), []string{"the step new-tests did not pass (exit code -1)"}},
-		"gate with no base": {stepsPass, nil, []string{"no exit code of the secret scan"}},
-		"secret found":      {stepsPass, &GateChecks{Secrets: &one}, []string{"secret scan of the head exited with code 1"}},
-		"no scan code":      {stepsPass, &GateChecks{}, []string{"no exit code of the secret scan"}},
+		"an unknown step": {unknown, []string{"the step new-tests did not pass (exit code -1)"}},
 	}
 
 	for name, c := range cases {
@@ -252,7 +240,7 @@ func TestReviewFixBeforeReview_AFailedStepOrAMissingOrDirtySecretScanIsRefused(t
 
 			tree := reviewTreeOf(t, "src/a.go", "add a")
 
-			shown, err := reviewShownOf(t, tree, c.steps, c.checks, tree.base, "")
+			shown, err := reviewShownOf(t, tree, c.steps, tree.base, "")
 
 			require.NoError(t, err)
 			assert.Contains(t, shown, "show False")
@@ -270,7 +258,7 @@ func TestReviewFixBeforeReview_AStepThatPassedGivesNoFindingWhateverItPrinted(t 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
 	steps := []GateStep{{Name: "new-tests", Status: "pass", Output: "end new=2 failed=0 base_pass=0\n"}}
 
-	shown, err := reviewShownOf(t, tree, steps, cleanChecks(), tree.base, "")
+	shown, err := reviewShownOf(t, tree, steps, tree.base, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, "show True ", shown)
@@ -280,10 +268,10 @@ func TestReviewFixBeforeReview_TheFunctionJudgesTheGateResultItGetsWhateverGateC
 	t.Parallel()
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
-	one := 1
+	failed := []GateStep{{Name: "lint", Status: "fail", RC: 1}}
 	h := reuseHarness(t, []GateResult{
-		{Passed: true, Head: tree.head, Tree: "tree-1", Steps: stepsPass, Checks: cleanChecks()},
-		{Passed: true, Head: tree.other, Tree: "tree-2", Steps: stepsPass, Checks: &GateChecks{Secrets: &one}},
+		{Passed: true, Head: tree.head, Tree: "tree-1", Steps: stepsPass},
+		{Passed: true, Head: tree.other, Tree: "tree-2", Steps: failed},
 	}, nil)
 	h.trees = &fakeTrees{dir: tree.dir}
 	h.facts = func(string) model.Project { return model.Project{Source: tree.dir} }
@@ -296,7 +284,7 @@ func TestReviewFixBeforeReview_TheFunctionJudgesTheGateResultItGetsWhateverGateC
 			"command(run = [\"show\", str(r.ok)])\n"))
 
 	require.NoError(t, err)
-	assert.Contains(t, h.commands.ran(), "show True", "the second gate has a dirty secret scan, and the first one is judged")
+	assert.Contains(t, h.commands.ran(), "show True", "the second gate has a failed step, and the first one is judged")
 }
 
 func TestReviewFixBeforeReview_AGitCommandThatFailsIsAnErrorAndNotARefusal(t *testing.T) {
@@ -326,7 +314,7 @@ func TestReviewFixBeforeReview_AGitCommandThatFailsIsAnErrorAndNotARefusal(t *te
 				base = tree.base
 			}
 
-			shown, err := reviewShown(t, tree, cleanChecks(), base, c.extra)
+			shown, err := reviewShown(t, tree, base, c.extra)
 
 			require.ErrorContains(t, err, c.want)
 			assert.Empty(t, shown, "a failed git command refuses nothing: the item stops")
@@ -338,7 +326,7 @@ func TestReviewFixBeforeReview_AProjectWithNoRepositoryStopsBeforeAnyCommandWith
 	t.Parallel()
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
-	h := reviewHarness(t, tree, cleanChecks())
+	h := reviewHarness(t, tree)
 	h.facts = func(string) model.Project { return model.Project{} }
 	h.bare = true
 	h.commands.reply = gitReply(t, tree.dir)
@@ -374,7 +362,7 @@ func TestReviewFixBeforeReview_TheAllowListHasTheDialectOfTheAgentScope(t *testi
 
 			tree := reviewTreeOf(t, "docs/a.md", "add a")
 
-			shown, err := reviewShown(t, tree, cleanChecks(), tree.base, "allow = "+c.allow+", ")
+			shown, err := reviewShown(t, tree, tree.base, "allow = "+c.allow+", ")
 
 			require.NoError(t, err)
 
@@ -410,7 +398,7 @@ func TestReviewFixBeforeReview_ABadAllowListStopsTheItemBeforeAnyStepAndNamesThe
 			t.Parallel()
 
 			tree := reviewTreeOf(t, "docs/a.md", "add a")
-			h := reviewHarness(t, tree, cleanChecks())
+			h := reviewHarness(t, tree)
 			h.commands.reply = gitReply(t, tree.dir)
 
 			_, err := walkText(t, h, libReviewFlow(tree.base, "allow = "+c.allow+", "))
@@ -425,7 +413,7 @@ func TestReviewFixBeforeReview_AProjectWithAForgeAndNoSourceHasARepository(t *te
 	t.Parallel()
 
 	tree := reviewTreeOf(t, "src/a.go", "add a")
-	h := reviewHarness(t, tree, cleanChecks())
+	h := reviewHarness(t, tree)
 	h.bare = true
 	h.facts = func(string) model.Project { return model.Project{Forge: "github"} }
 	h.preflight = &fakePreflight{} // the owner wrote the item, so the run starts

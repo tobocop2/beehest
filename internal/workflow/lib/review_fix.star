@@ -190,14 +190,6 @@ def _check_gate(loop):
 RECORD = "\x1e"
 FIELD = "\x1f"
 
-def _secret_findings(code):
-    """The finding of the secret scan of the gate: none for a clean exit, one for another exit or for a log that holds no exit code."""
-    if code == None:
-        return ["the log of the gate job has no exit code of the secret scan, so the scan proves nothing"]
-    if code != 0:
-        return ["the secret scan of the head exited with code %d. Remove the secret from every commit of the branch" % code]
-    return []
-
 def _step_findings(check):
     """The findings of the steps of the gate that did not pass: one line that names the step and its exit code, then the lines of its output under its name."""
     findings = []
@@ -207,10 +199,6 @@ def _step_findings(check):
         findings.append("the step %s did not pass (exit code %d)" % (step["name"], step["rc"]))
         findings += ["%s: %s" % (step["name"], line) for line in step["output"].split("\n") if line.strip()]
     return findings
-
-def _gate_findings(check):
-    """The findings that the gate result gives: the failed steps, with the lines of their output, and the secret scan of the gate job."""
-    return _step_findings(check) + _secret_findings(check.checks.get("secrets_rc"))
 
 def _git_step(name, run, ok = [0]):
     """Runs git in the item folder in a command step. An exit code outside ok is an error of git and stops the item, never a finding."""
@@ -243,7 +231,7 @@ def _checked_allow(allow):
 def before_review(check, base, allow = None, name = "before-review"):
     """Judges the head of a gate result before review. Returns struct(ok, findings, unrepairable): ok is true when there is no finding.
     unrepairable lists the findings that no new commit repairs, which are the closing keywords: a fix adds commits and never rewrites the history that holds the keyword.
-    It reads the steps that did not pass, with their exit codes and output, and the secret scan from check, the result of gate(base = ...). A gate with no base gives no exit code of the scan, which is a finding.
+    It reads the steps that did not pass, with their exit codes and output, from check, the result of gate(base = ...).
     With git it checks that the head holds the base, that the changed paths are inside allow (None, every path), and that no commit closes an issue.
     allow is a list of globs in the dialect of the allow_paths of an agent. An empty list, an empty entry, an absolute path, a path with a .. part and a pattern that does not parse stop the item before any step.
     base is a git ref. The steps are named name-ancestor, name-paths and name-keywords."""
@@ -254,7 +242,7 @@ def before_review(check, base, allow = None, name = "before-review"):
     _checked_allow(allow)
 
     head = check.head
-    findings = _gate_findings(check)
+    findings = _step_findings(check)
 
     descends = _git_step(name + "-ancestor", ["merge-base", "--is-ancestor", base, head], ok = [0, 1])
     if descends.rc == 1:

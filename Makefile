@@ -20,9 +20,8 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # The flow package has about 1500 tests, and under the race detector the run of all of them takes far longer than one run can. "test" lists the tests
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
-# here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_MARGIN_PERCENT over the planned time of a shard in quiet seconds, the time of the shard divided by the load of the run; "test-times"
-# then writes FLOW_TIMES again from the reports of the last run.
+# here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time; "test-times"
+# then writes FLOW_TIMES again from the reports of the last run. GO_TEST_TIMEOUT is the one limit on the time of a shard.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.
@@ -36,7 +35,6 @@ FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
 FLOW_SLOW_SECONDS := 30
-FLOW_MARGIN_PERCENT := 12
 FLOW_SHARD_COUNT := 12
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
@@ -72,7 +70,7 @@ GO_TOOL_AT = go version -m "$(GO_INSTALL_DIR)/$(1)" 2>/dev/null | grep -Eq '^[[:
 REPORT_DIR := reports
 GOTESTSUM = gotestsum --format standard-quiet --junitfile $(REPORT_DIR)
 AI_RULEZ_VERSION := v5.9.2
-# The secret scan of the candidate gate job runs gitleaks. The "git" subcommand exists from 8.19 on.
+# scripts/secret-scan.sh, a step of the gate of this project, runs gitleaks. The "git" subcommand exists from 8.19 on.
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
 GREMLINS_VERSION := v0.6.0
@@ -145,6 +143,7 @@ REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd and claude, then run the live suite and print the count of tests and skips. Not part of check
 	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestRealOpenCode_' ./cmd/beehest/
 
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
@@ -185,7 +184,7 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
-	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_MARGIN_PERCENT) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.

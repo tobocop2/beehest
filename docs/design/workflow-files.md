@@ -546,7 +546,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 `before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
-`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) and `check.checks` (the secret scan) from it. A step that did not pass is a finding, with the lines of its output. A gate without `base` holds no exit code of the secret scan, so the function refuses it. `base` is a git ref.
+`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) from it. A step that did not pass is a finding, with the lines of its output. `base` is a git ref.
 
 The function reads `facts()` first. If the project has no repository (no `source` and no `forge` in the project file), it stops the item before any step, with a message that names the keys to set. It is a refusal of the call, not a finding.
 
@@ -557,7 +557,6 @@ The function runs git in the item folder with three `command` steps: `<name>-anc
 A finding is a result, not an error. `ok` is true when `findings` is empty. The function gives a finding when:
 
 - a step of the gate did not pass: the finding names the step and its exit code, and the lines of its output follow (the step of the new-tests check gives the lines `failed` and `base-pass`, or says that the head adds no new test; see the new-tests check in `gate.md`),
-- the secret scan did not exit with 0, or left no single exit code,
 - the head is not a descendant of `base`, by `git merge-base --is-ancestor`,
 - the head changed a path that `allow` does not allow,
 - a commit message between `base` and `head` has a closing keyword. The grammar is the one of the merge guard, so a number on the next line counts. The finding names the commit and the issue, and it is unrepairable: `review_fix` stops the item at once on it, and spends no fix round.
@@ -1194,6 +1193,12 @@ The engine has no admission builtin. The tool `remedy admit` owns the rules, and
 - The step `admit-implement` runs after the plan and before the implement agent: `remedy admit impl --lane implement --key <item id> --state <ledger_dir> --mechanism implement --acceptance <acceptance> --base-result <base_result>`, and `--new-behavior` when the plan did not write `no`. The step has `stop_on_rc = [1, 2]`.
 - Exit code 1 holds the lane back, for example for a new behavior with no design row in the ledger. Exit code 2 refuses the lane, for example for an unset `acceptance` or `base_result`. Both end the item with the step name and the lines of the tool, and no agent starts.
 - When the review loop ends with a design decision (`replace` or `delete`), the step `ledger-design` runs `remedy ledger add <item id> design design --state <ledger_dir>`. The ledger then holds the design row for the next run of the item.
+
+#### The text rules of `examples/remediation/`
+
+- The list `ATTRIBUTION` holds the patterns that no posted text may match: an issue, a comment, a pull request body or title, and a commit message. The last pattern refuses the word "phase", one space and digits, such as "Phase 2", "Phase 2.1", "phase 2/5" or a quoted log line "Phase 2: build". The check reads lines of text and cannot skip a quoted block, so a verbatim log line with a phase number refuses the post. Forms with two spaces, a hyphen, a hash, a roman number or a number in words ("Phase  2", "Phase-2", "Phase #2", "Phase II", "phase two") and a longer word ("Biphase 2") pass. A text names a change by its problem, fix and result.
+- The round setting `issue_headings` is a list of headings. With the list set, `file_parked` refuses a finding whose body lacks one of them as a whole line, before it files any issue. It checks the findings of the settle step and the uncaused reds of the lanes. With the list empty, the check is off. The prompts of the implement and fix agents tell them to write each heading of the template as a whole line. Do not list the heading "How it was found": the filing step appends it after the check.
+- The lane report check of `remedy report` refuses the term "end to end" in a report that has no line that names the real server and no line that names the real model. The words of the term may be split by spaces, hyphens or a line break; the short form "e2e" is not read. A line names the real server when it holds "real server" and no negation ("no", "not", "never", "without", "neither", "nor" or "n't") before the words. One line may name both. A report that uses a fake server names the fake and does not use the term. The check reads the words of the report, not the run.
 
 #### The mutation step of `examples/remediation/`
 

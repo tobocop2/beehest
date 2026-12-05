@@ -50,7 +50,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"base_tip":        keysOf(baseTipOutputs("", "")),
 		"landing_proof":   keysOf(landingProofOutputs(nil)),
 		"issue_state":     keysOf(issueStateOutputs("", false, "")),
-		"gate":            keysOf(gateOutputs(true, "", "", "", nil, nil, nil)),
+		"gate":            keysOf(gateOutputs(true, "", "", "", nil, nil)),
 		"facts":           keysOf(factsOutputs(model.Project{})),
 		"item_comment":    keysOf(commentOutputs("")),
 		"item_create":     keysOf(createOutputs("", true)),
