@@ -26,7 +26,16 @@
 #
 # Every tree, store and log of a repeat lies under <out-dir>/work.XXXXXX. The EXIT trap removes it and keeps the logs in <out-dir>.
 set -u
-set -m
+
+descend() {
+	for c in $(pgrep -P "$1"); do descend "$c"; done
+	echo "$1"
+}
+
+# kill_tree <pid>: SIGKILL the process and every descendant, from a snapshot taken before the first kill. The shell has no job control here, so no process group exists.
+kill_tree() {
+	for p in $(descend "$1"); do kill -9 "$p" 2> /dev/null || true; done
+}
 
 label=${1:?usage: accept.sh <label> <sut-dir> <out-dir> [repeats]}
 sut=${2:?}
@@ -37,9 +46,13 @@ mkdir -p "$out"
 W=$(mktemp -d "$out/work.XXXXXX")
 REAL_GO=$(command -v go || true)
 PKG=internal/agent/literllm
+if [ -f "$sut/scripts/lockrun.go" ] && [ -z "$REAL_GO" ]; then
+	echo "accept.sh: the commit has scripts/lockrun.go and no go is on the PATH"
+	exit 2
+fi
 
 cleanup() {
-	for p in $(jobs -p 2> /dev/null); do kill -9 -- "-$p" 2> /dev/null || true; done
+	for p in $(jobs -p 2> /dev/null); do kill_tree "$p"; done
 	case $W in
 	"$out"/work.*) rm -rf "$W" ;;
 	esac
@@ -63,7 +76,17 @@ case "$*" in
 "list -f {{.Name}}") echo literllm ;;
 "build -o "*) cp "$FAKE_SETUP" "$3" ;;
 "run "*cmd/setup*) shift; shift; exec "$FAKE_SETUP" "$@" ;;
-"run "*lockrun.go*) exec "$FAKE_REALGO" "$@" ;;
+"run "*lockrun.go*)
+	# go run puts GOROOT/bin first on the PATH of the command it starts, which would hide this stub from the script. Build the helper and run the binary.
+	shift
+	src=$1
+	shift
+	bin=$FAKE_DIR/lockrun
+	if [ ! -x "$bin" ]; then
+		"$FAKE_REALGO" build -o "$bin.$$" "$src" && mv -f "$bin.$$" "$bin"
+	fi
+	exec "$bin" "$@"
+	;;
 *) echo "stub go: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
@@ -167,6 +190,10 @@ run_link() {
 	echo $? > "$1.rc"
 }
 
+inv() {
+	echo "INVALID $1 setup-runs=$(setups "$d") chunks=$(wc -l < "$d/chunks")"
+}
+
 setups() {
 	grep -c '^run$' "$1/calls.log" || true
 }
@@ -224,7 +251,7 @@ cell_pair() {
 cell_probe() {
 	mktree "$1/c"
 	mktree "$1/d"
-	target "$1/c" 120 && target "$1/d" 120 || return 2
+	target "$1/c" 120 && target "$1/d" 120 || { inv probe-setup; return 2; }
 	run_link "$1/c" 120 &
 	loops=$(gen "$2" 2 6 9)
 	k=0
@@ -242,25 +269,30 @@ kill_group() {
 	target "$1" 120 &
 	pk=$!
 	if ! wait_chunks "$(dirname "$1")" "$2"; then
-		kill -9 -- "-$pk" 2> /dev/null
+		kill_tree "$pk"
 		wait "$pk" 2> /dev/null
-		return 2
+		inv kill-no-chunks; return 2
 	fi
-	kill -9 -- "-$pk" 2> /dev/null
+	alive=0
+	kill -0 "$pk" 2> /dev/null && alive=1
+	kill_tree "$pk"
 	wait "$pk" 2> /dev/null
-	return 0
+	# The kill landed mid-build only when the builder was alive and the archive was not whole.
+	[ "$alive" = 1 ] && [ "$(wc -l < "$(dirname "$1")/chunks")" -lt 16 ] && return 0
+	inv kill-too-late
+	return 2
 }
 
 cell_killrace() {
 	mktree "$1/k"
-	kill_group "$1/k" "$(gen "$2" 3 2 10)" || return 2
+	kill_group "$1/k" "$(gen "$2" 3 2 10)" || { inv killrace-kill; return 2; }
 	six_runs "$1"
 }
 
 cell_twodead() {
 	mktree "$1/k"
 	mktree "$1/k2"
-	kill_group "$1/k" "$(gen "$2" 3 2 10)" || return 2
+	kill_group "$1/k" "$(gen "$2" 3 2 10)" || { inv twodead-first-kill; return 2; }
 	target "$1/k2" 120 &
 	pk=$!
 	n=0
@@ -268,9 +300,9 @@ cell_twodead() {
 		sleep 0.01
 		n=$((n + 1))
 	done
-	[ "$(setups "$1")" -ge 2 ] || { kill -9 -- "-$pk" 2> /dev/null; wait "$pk" 2> /dev/null; return 2; }
+	[ "$(setups "$1")" -ge 2 ] || { kill_tree "$pk"; wait "$pk" 2> /dev/null; inv twodead-second-never-started; return 2; }
 	sleep 0.1
-	kill -9 -- "-$pk" 2> /dev/null
+	kill_tree "$pk"
 	wait "$pk" 2> /dev/null
 	mktree "$1/r"
 	run_link "$1/r" 60
@@ -306,16 +338,17 @@ cell_killheld() {
 	target "$1/k" 120 &
 	pk=$!
 	if ! wait_chunks "$1" "$(gen "$2" 3 2 10)"; then
-		kill -9 -- "-$pk" 2> /dev/null
+		kill_tree "$pk"
 		wait "$pk" 2> /dev/null
-		return 2
+		inv killheld-no-chunks; return 2
 	fi
 	spid=$(ls "$1"/setup.pid.* | head -n 1 | sed 's|.*setup.pid.||')
-	for p in $(pgrep -g "$pk"); do
-		[ "$p" = "$spid" ] || kill -9 "$p" 2> /dev/null
+	keep=$(descend "$spid")
+	for p in $(descend "$pk"); do
+		case " $(echo $keep) " in *" $p "*) ;; *) kill -9 "$p" 2> /dev/null ;; esac
 	done
 	wait "$pk" 2> /dev/null
-	kill -0 "$spid" 2> /dev/null || return 2
+	kill -0 "$spid" 2> /dev/null || { inv killheld-orphan-gone; return 2; }
 	six_runs "$1"
 	rc=$?
 	n=0
@@ -328,7 +361,7 @@ cell_killheld() {
 
 echo "SUT label=$label dir=$sut repeats=$reps"
 red_cells=0
-for cell in single pair probe killrace twodead pidreuse nopid killheld; do
+for cell in ${CELLS:-single pair probe killrace twodead pidreuse nopid killheld}; do
 	red=0
 	invalid=0
 	i=1
@@ -344,7 +377,7 @@ for cell in single pair probe killrace twodead pidreuse nopid killheld; do
 		esac
 		echo "CELL sut=$label cell=$cell repeat=$i result=$res setup-runs=$(setups "$d")"
 		# Keep the per-repeat outputs of a red repeat, small, then remove the tree.
-		[ "$res" != red ] || cat "$d"/*.out "$d"/*/*.out 2> /dev/null | tail -n 5 | sed "s|^|  out: |"
+		[ "$res" = green ] || { sed "s|^|  log: |" "$d.log"; cat "$d"/*.out "$d"/*/*.out 2> /dev/null | tail -n 5 | sed "s|^|  out: |"; }
 		case $d in
 		"$W"/*) rm -rf "$d" ;;
 		esac
