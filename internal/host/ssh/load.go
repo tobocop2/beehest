@@ -61,7 +61,7 @@ test -e "$f" || continue
 st=$(stat -c '%Hd %Ld %i' "$f") || continue
 key=$(printf '%02x:%02x:%s' $st)
 lock=$(basename "$f" .lock)
-awk -v c="$class" -v l="$lock" -v k="$key" '$2 == "FLOCK" && $6 == k { print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
+awk -v c="$class" -v l="$lock" -v k="$key" '$2 == "FLOCK" && $6 == k && !seen[$5]++ { print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
 unit=$(sed -n '1s#.*/##p' "/proc/$p/cgroup" 2>/dev/null)
 echo "$tag $c $l $p $unit"
 done
