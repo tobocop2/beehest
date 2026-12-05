@@ -3,6 +3,7 @@
 # A project that wants another policy copies this file into its workflow folder and loads it with load("//review_fix.star", "review_fix").
 
 load("@beehest//claims.star", "claim_stop")
+load("@beehest//hold.star", "HOLD_ASKS")
 
 # The keys of a guard that claim_stop takes. The preflight call takes the others.
 CLAIM_KEYS = ["hold", "own", "own_draft"]
@@ -445,6 +446,16 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
     decided[mechanism] = True
     return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
 
+# The fields that every agent result has. internal/workflow/results.go lists them in resultFields; the outputs that a call declares come in addition.
+AGENT_FIELDS = ["text", "session", "transcript", "head_sha", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body"]
+
+def _with_held_violations(fix, held, outputs):
+    """The fix with the violations of the fixes that asked before it put in front of its own. It copies the fields of an agent result and the outputs that the call declared."""
+    violations = "\n".join([text for text in held + [fix.violations] if text])
+    fields = {name: getattr(fix, name) for name in AGENT_FIELDS + outputs}
+
+    return struct(violations = violations, **fields)
+
 def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane."""
     pending = _design_round(loop, pending, fixes, decided, outer, lane)
@@ -475,10 +486,34 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     kept_history(fix, "fix", loop.item)
     loop.lanes.append(fix)
 
-    # A fix that wrote a note for the owner ends the loop. The caller holds the item with the note, and no agent starts after it.
-    asked = loop.lane_asks(fix) if loop.lane_asks != None else ""
-    if asked != "":
-        return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
+    # A fix that wrote a note for the owner is answered by lane_answers, which holds the item, waits and resumes the fix with the answer. The resumed fix may ask again, up to HOLD_ASKS times.
+    # With no lane_answers, a note ends the loop: the caller holds the item with the note, and no agent starts after it.
+    # The resumed fix replaces the fix that asked, and the reviews read the violations of the lane. The violations of each fix that asked go to the resumed fix.
+    asks = 0
+    held_violations = []
+    for _ in range(HOLD_ASKS + 1):
+        asked = loop.lane_asks(fix) if loop.lane_asks != None else ""
+        if asked == "":
+            break
+
+        if loop.lane_answers == None:
+            return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
+
+        if asks == HOLD_ASKS:
+            fail("REFUSE: the fix lane held the item %d times in one fix, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
+
+        asks += 1
+        held_violations.append(fix.violations)
+        loop.calls["answer"] += 1
+        resume = dict(loop.scope, model = chosen["model"], runner = chosen["runner"], outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
+        fix = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
+        capped(fix, "fix", loop.item)
+        kept_history(fix, "fix", loop.item)
+        loop.lanes[-1] = fix
+
+    if asks > 0:
+        fix = _with_held_violations(fix, held_violations, loop.fix_outputs + LEDGER_FIX_OUTPUTS)
+        loop.lanes[-1] = fix
 
     _absorb_fix(loop, fix)
 
@@ -524,7 +559,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
@@ -538,7 +573,9 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     design_prompt turns on the design round: each review then writes the output `mechanism`. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
-    lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix.
+    lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
+    lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the allow_paths scope).
+    It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
     facts is the value of the facts() builtin, passed to each agent.
     data is the data keyword of each review and each fix: a dict that the engine writes to the data file that the prompt names. None gives no data file.
@@ -585,6 +622,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         fix_outputs = fix_outputs,
         lane_check = lane_check,
         lane_asks = lane_asks,
+        lane_answers = lane_answers,
         lanes = [],
         facts = facts,
         data = data,
@@ -592,7 +630,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         checks = checks,
         push_branch = push_branch,
         host = {"losses": 0, "lost": False},
-        calls = {"fix": 0, "review": 0},
+        calls = {"fix": 0, "review": 0, "answer": 0},
         book = {"entries": [], "count": 0},
         review_cap = rounds * (MAX_INNER + 1),
         fix_cap = rounds * MAX_INNER,
