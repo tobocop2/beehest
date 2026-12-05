@@ -122,6 +122,10 @@ func (o openOnly) SetBody(ctx context.Context, pr int, body string) error {
 	return o.inner.SetBody(ctx, pr, body)
 }
 
+func (o openOnly) SetTitle(ctx context.Context, pr int, title string) error {
+	return o.inner.SetTitle(ctx, pr, title)
+}
+
 func TestRoundWrites_IntegrateNeedsTheOpenerAndTheSyncerAndNamesTheOneThatIsMissing(t *testing.T) {
 	t.Parallel()
 

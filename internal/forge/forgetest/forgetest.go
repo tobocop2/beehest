@@ -531,6 +531,7 @@ func checkWrites(c check, target forge.Forge, fx Fixture) {
 	// The new branch is at the tip, so a pull request on it has no change that a real instance could merge. The base goes back before the merge.
 	c.noError(target.SetBase(ctx, fx.Pull, fx.Base), "SetBase back")
 	c.noError(target.SetBody(ctx, fx.Pull, "new body"), "SetBody")
+	c.noError(target.SetTitle(ctx, fx.Pull, "new title"), "SetTitle")
 	c.noError(target.MergePR(ctx, fx.Pull, fx.Tip), "MergePR")
 
 	checkMove(c, target, fx)
@@ -811,6 +812,7 @@ func mergeCalls(target forge.Forge) []call {
 		{"CreateBranch", func(ctx context.Context) error { return target.CreateBranch(ctx, NewBranch, SevenTip) }},
 		{"SetBase", func(ctx context.Context) error { return target.SetBase(ctx, Seven, NewBranch) }},
 		{"SetBody", func(ctx context.Context) error { return target.SetBody(ctx, Seven, "new body") }},
+		{"SetTitle", func(ctx context.Context) error { return target.SetTitle(ctx, Seven, "new title") }},
 		{"CanWriteCI", func(ctx context.Context) error { _, err := target.CanWriteCI(ctx); return err }},
 		{"Committers", func(ctx context.Context) error { _, err := target.Committers(ctx, Seven); return err }},
 	}

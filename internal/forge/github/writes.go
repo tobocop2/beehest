@@ -250,7 +250,7 @@ func (f *Forge) CreateBranch(ctx context.Context, branch, sha string) error {
 
 // SetBase retargets a pull request onto another branch.
 func (f *Forge) SetBase(ctx context.Context, pr int, base string) error {
-	done := f.run.Run(ctx, []string{argPR, "edit", strconv.Itoa(pr), argRepo, f.repo, "--base", base})
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, "--base", base})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot set the base of pull request %d to %s", pr, base)
 	}
@@ -292,9 +292,24 @@ func (f *Forge) SetBody(ctx context.Context, pr int, body string) error {
 		return err
 	}
 
-	done := f.run.Run(ctx, []string{argPR, "edit", strconv.Itoa(pr), argRepo, f.repo, argBody, body})
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, argBody, body})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot set the body of pull request %d", pr)
+	}
+
+	return nil
+}
+
+// SetTitle replaces the title of a pull request that the owner wrote: it is the only write of a title, so no caller can skip the author check.
+// The title goes as one argument, so no word of it reads as a flag.
+func (f *Forge) SetTitle(ctx context.Context, pr int, title string) error {
+	if err := f.requireAuthor(ctx, pr); err != nil {
+		return err
+	}
+
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, "--title", title})
+	if done.ExitCode != 0 {
+		return refused(done, "cannot set the title of pull request %d", pr)
 	}
 
 	return nil

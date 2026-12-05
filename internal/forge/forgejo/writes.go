@@ -153,6 +153,15 @@ func (f *Forge) SetBody(ctx context.Context, pr int, body string) error {
 	return f.edit(ctx, pr, map[string]string{fieldBody: body}, "cannot set the body of pull request "+strconv.Itoa(pr))
 }
 
+// SetTitle replaces the title of a pull request that the owner wrote: it is the only write of a title, so no caller can skip the author check.
+func (f *Forge) SetTitle(ctx context.Context, pr int, title string) error {
+	if err := f.requireAuthor(ctx, pr); err != nil {
+		return err
+	}
+
+	return f.edit(ctx, pr, map[string]string{fieldTitle: title}, "cannot set the title of pull request "+strconv.Itoa(pr))
+}
+
 // requireAuthor refuses unless the author of the pull request is the account of the token. An author or a login that cannot be read refuses too.
 func (f *Forge) requireAuthor(ctx context.Context, pr int) error {
 	answer, err := f.readPull(ctx, pr)

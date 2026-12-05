@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -35,14 +36,17 @@ type Forge interface {
 	BranchRef(ctx context.Context, branch string) (sha string, found bool, err error)
 	CommitsAhead(ctx context.Context, base, head string) (int, error)
 	SetBody(ctx context.Context, pr int, body string) error
+	SetTitle(ctx context.Context, pr int, title string) error
 }
 
 // Request names the round branch (Base), the trunk (Into) and the label of a pull request that the call opens. PR is the number of the integration pull request, or 0 to find it.
 // OpenOnly makes the search with PR 0 take an open pull request only, so a merged one of an earlier round on the same branch is not taken.
+// Title is the text of the title with the placeholder {count}, which stands for the number of item pull requests merged into the round branch. An empty Title leaves the title alone.
 type Request struct {
 	Base     string
 	Into     string
 	Label    string
+	Title    string
 	PR       int
 	OpenOnly bool
 }
@@ -53,14 +57,23 @@ type Result struct {
 	State string
 }
 
-// Run finds the integration pull request or opens it, and makes its body again from the pull requests merged into the round branch.
-// A pull request that is not open keeps its body.
+// Run finds the integration pull request or opens it, and makes its body and its title again from the pull requests merged into the round branch.
+// A pull request that is not open keeps its body and its title. A Title with a placeholder other than {count} is refused before any read or write.
 func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
+	if err := checkTitle(req.Title); err != nil {
+		return Result{}, err
+	}
+
 	pull, err := find(ctx, forge, req)
 	if err != nil {
 		return Result{}, err
 	}
 
+	return refresh(ctx, forge, req, pull)
+}
+
+// refresh opens the pull request when there is none, leaves one that is not open as it is, and makes the body and the title of an open one again.
+func refresh(ctx context.Context, forge Forge, req Request, pull model.PullRequest) (Result, error) {
 	if state := stateOf(pull); pull.Number != 0 && state != StateOpen {
 		return Result{PR: pull.Number, State: state}, nil
 	}
@@ -74,7 +87,7 @@ func Run(ctx context.Context, forge Forge, req Request) (Result, error) {
 		return Result{}, err
 	}
 
-	return Result{PR: pull.Number, State: StateOpen}, writeBody(ctx, forge, req, pull, merged)
+	return Result{PR: pull.Number, State: StateOpen}, write(ctx, forge, req, pull, merged)
 }
 
 // openNew opens the integration pull request when no pull request exists. A round branch with no commit that the trunk lacks opens none and gives the state StateEmpty.
@@ -111,32 +124,83 @@ func mergedInto(ctx context.Context, forge Forge, base string) ([]model.PullRequ
 	return merged, nil
 }
 
-// writeBody makes the body of the pull request again from the merged pull requests, and writes it only when it differs from the body now.
-func writeBody(ctx context.Context, forge Forge, req Request, pull model.PullRequest, merged []model.PullRequest) error {
-	body := Body(req.Base, req.Into, merged)
-	if body == pull.Body {
+// write makes the body and then the title of the pull request again from the merged pull requests. Each is written only when it differs from the one now.
+// A failed write of the title is an error, and the next run counts again.
+func write(ctx context.Context, forge Forge, req Request, pull model.PullRequest, merged []model.PullRequest) error {
+	if body := Body(req.Base, req.Into, merged); body != pull.Body {
+		if err := forge.SetBody(ctx, pull.Number, body); err != nil {
+			return err
+		}
+	}
+
+	if req.Title == "" {
 		return nil
 	}
 
-	return forge.SetBody(ctx, pull.Number, body)
+	if title := renderTitle(req, merged); title != pull.Title {
+		return forge.SetTitle(ctx, pull.Number, title)
+	}
+
+	return nil
+}
+
+const countPlaceholder = "{count}"
+
+var otherPlaceholder = regexp.MustCompile(`\{[^{}]*\}`)
+
+// checkTitle refuses a title text that holds a placeholder other than {count}.
+func checkTitle(template string) error {
+	if other := otherPlaceholder.FindString(strings.ReplaceAll(template, countPlaceholder, "")); other != "" {
+		return fmt.Errorf("the title %q holds the placeholder %s. The only placeholder that the title allows is %s", template, other, countPlaceholder)
+	}
+
+	return nil
+}
+
+// renderTitle is the title text of the request with the count of item pull requests in place of {count}.
+func renderTitle(req Request, merged []model.PullRequest) string {
+	items, _ := split(req.Base, merged)
+
+	return strings.ReplaceAll(req.Title, countPlaceholder, strconv.Itoa(len(items)))
 }
 
 // find reads the pull request that the number names, or looks for the one from the round branch into the trunk: an open one first, then a merged one.
 // A zero Number in the result means there is none.
 func find(ctx context.Context, forge Forge, req Request) (model.PullRequest, error) {
 	if req.PR != 0 {
-		pull, err := forge.PRView(ctx, req.PR, "number", "state", "body")
+		pull, err := forge.PRView(ctx, req.PR, viewFields(req)...)
 		pull.Number = req.PR
 
 		return pull, err
 	}
 
-	found, err := forge.PRList(ctx, listLimit, "--state", "all", "--head", req.Base, "--base", req.Into, "--json", "number,state,body")
+	found, err := forge.PRList(ctx, listLimit, "--state", "all", "--head", req.Base, "--base", req.Into, "--json", listFields(req))
 	if err != nil {
 		return model.PullRequest{}, err
 	}
 
 	return firstOpenOrMerged(found, req.OpenOnly), nil
+}
+
+// viewFields are the fields of the read by number. The title is among them when the request writes the title, so the title now is known for the compare.
+// The field lists are written as literals: the scan of the gh contract reads literals, appended slices and returned slices, but not a variadic parameter.
+func viewFields(req Request) []string {
+	fields := []string{"number", "state", "body"}
+	if req.Title != "" {
+		fields = append(fields, "title")
+	}
+
+	return fields
+}
+
+// listFields are the fields of the search by branch, with the title when the request writes the title.
+func listFields(req Request) string {
+	fields := "number,state,body"
+	if req.Title != "" {
+		fields = "number,state,body,title"
+	}
+
+	return fields
 }
 
 // firstOpenOrMerged returns the first open pull request of the list, else the first merged one unless openOnly, else a pull request with a zero Number.
@@ -159,9 +223,12 @@ func firstOpenOrMerged(found []model.PullRequest, openOnly bool) model.PullReque
 
 // open opens the draft pull request from the round branch into the trunk, with the body of the pull requests that merged so far.
 func open(ctx context.Context, forge Forge, req Request, merged []model.PullRequest) (Result, error) {
-	name := req.Base[strings.LastIndex(req.Base, "/")+1:]
+	title := "Integration round " + req.Base[strings.LastIndex(req.Base, "/")+1:]
+	if req.Title != "" {
+		title = renderTitle(req, merged)
+	}
 
-	number, err := forge.CreatePR(ctx, model.NewPull{Head: req.Base, Base: req.Into, Title: "Integration round " + name, Body: Body(req.Base, req.Into, merged), Label: req.Label})
+	number, err := forge.CreatePR(ctx, model.NewPull{Head: req.Base, Base: req.Into, Title: title, Body: Body(req.Base, req.Into, merged), Label: req.Label})
 	if err != nil {
 		return Result{}, err
 	}
@@ -192,9 +259,19 @@ const (
 // It names the round and what the pull request collects, then lists the item pull requests as rows, the syncs with the trunk as one line of numbers, and the issues of the items as `- Closes #N` lines.
 // A sync is a pull request from a branch under sync/<round branch>/. It brings trunk commits and adds no work, so it is no row. Each list is in the order of the pull request numbers.
 func Body(base, into string, merged []model.PullRequest) string {
-	sorted := slices.SortedFunc(slices.Values(merged), func(a, b model.PullRequest) int { return a.Number - b.Number })
+	items, syncs := split(base, merged)
 
-	var items, syncs []model.PullRequest
+	name := base[strings.LastIndex(base, "/")+1:]
+	parts := []string{fmt.Sprintf("Round %s collects the item pull requests merged into %s. The engine merges this pull request into %s when the round lands.", name, base, into)}
+
+	parts = append(parts, itemsSection(items), syncsSection(syncs), closesSection(items))
+
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n\n") + "\n"
+}
+
+// split divides the merged pull requests into the items and the syncs, each in the order of the pull request numbers.
+func split(base string, merged []model.PullRequest) (items, syncs []model.PullRequest) {
+	sorted := slices.SortedFunc(slices.Values(merged), func(a, b model.PullRequest) int { return a.Number - b.Number })
 
 	for _, pull := range sorted {
 		if isSync(pull, base) {
@@ -204,12 +281,7 @@ func Body(base, into string, merged []model.PullRequest) string {
 		}
 	}
 
-	name := base[strings.LastIndex(base, "/")+1:]
-	parts := []string{fmt.Sprintf("Round %s collects the item pull requests merged into %s. The engine merges this pull request into %s when the round lands.", name, base, into)}
-
-	parts = append(parts, itemsSection(items), syncsSection(syncs), closesSection(items))
-
-	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n\n") + "\n"
+	return items, syncs
 }
 
 // isSync reports a pull request from a sync branch of the round branch.
