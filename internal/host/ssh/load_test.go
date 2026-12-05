@@ -385,6 +385,17 @@ func TestReadLoad_ALockOnAnotherDeviceWithTheSameInodeIsNotTheSlot(t *testing.T)
 	assert.Equal(t, 4243, got.Held[0].PID)
 }
 
+// listsPosixLock reports whether the text of /proc/locks has a POSIX lock line with the key.
+func listsPosixLock(locks, key string) bool {
+	for _, line := range strings.Split(locks, "\n") {
+		if strings.Contains(line, "POSIX") && strings.Contains(line, key) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
 	t.Parallel()
 
@@ -424,23 +435,20 @@ func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
 
 	var got model.HostLoad
 
+	posixKey := lockKey(statOf(t, filepath.Join(class, "1.lock")))
+
+	// A read of /proc/locks in several chunks can miss a line while other locks change on a busy host, so the test waits for each fact it asserts.
+	eventually(t, "the kernel lists the POSIX lock of the first slot file", func() bool {
+		locks, readErr := os.ReadFile("/proc/locks")
+
+		return readErr == nil && listsPosixLock(string(locks), posixKey)
+	})
 	eventually(t, "the kernel lists the lock of the second slot", func() bool {
 		got, err = h.ReadLoad(t.Context())
 
 		return err == nil && len(got.Held) > 0
 	})
 
-	locks, readErr := os.ReadFile("/proc/locks")
-	require.NoError(t, readErr)
-	posixListed := false
-
-	for _, line := range strings.Split(string(locks), "\n") {
-		if strings.Contains(line, "POSIX") && strings.Contains(line, lockKey(statOf(t, filepath.Join(class, "1.lock")))) {
-			posixListed = true
-		}
-	}
-
-	assert.True(t, posixListed, "the kernel lists the POSIX lock of the first slot file")
 	require.Len(t, got.Held, 1)
 	assert.Equal(t, 2, got.Held[0].Lock, "the POSIX lock on slot 1 is no held slot")
 }
