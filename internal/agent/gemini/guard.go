@@ -47,7 +47,8 @@ type hookCommand struct {
 // Gemini stopped before the guard ended as Result.DroppedHooks. Gemini runs the hook for a shell call only, so the ledger exists only after a call (LoadedOnCall).
 // Gemini loads no hook of a settings file in a folder it does not trust, so GEMINI_CLI_TRUST_WORKSPACE trusts the work folder. GEMINI_SANDBOX=false keeps a
 // container sandbox of the owner from dropping the settings file, and --extensions none closes the hooks of extensions.
-// The hooks in the settings of the owner and of the checkout are not closed by any flag: the Preflight of the profile refuses a step when either file holds one.
+// Gemini reads the settings of the work folder after the user settings, and no flag closes them: the Preflight of the profile refuses a step when that file holds a hook or sets hooksConfig.
+// The settings of the owner are not read, and CarryLogin of the profile adds the auth type that the owner selected to the settings file of the launch.
 // Each folder of a file of write is opened to the file tools (--include-directories), with or without a command. The skills list is not used: the profile has no SkillLine.
 func (*Adapter) Guard(command, runDir string, write, _ []string) agent.Launch {
 	launch := agent.Launch{Args: includeDirs(write)}

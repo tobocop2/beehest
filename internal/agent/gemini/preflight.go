@@ -19,25 +19,20 @@ const (
 	settingsName   = "settings.json"
 )
 
-// settingsHooks is the part of a settings file that tells whether it adds a hook or turns one off. An entry of an event is not decoded, because Gemini reads it with its own rules.
-// Any entry of any event counts as a hook, and any name in the list of disabled hooks counts as a way to turn the hook of the guard off.
+// settingsHooks is the part of a settings file that tells whether it adds a hook or touches the hook settings. An entry of an event is not decoded, because Gemini reads it with its own rules.
+// Any entry of any event counts as a hook, and the presence of the hooksConfig key, with any value, counts as a way to turn the hook of the guard off.
 type settingsHooks struct {
 	Hooks       map[string][]json.RawMessage `json:"hooks"`
-	HooksConfig struct {
-		Disabled []string `json:"disabled"`
-	} `json:"hooksConfig"`
+	HooksConfig json.RawMessage              `json:"hooksConfig"`
 }
 
-// foreignHookProblem says why a step with a guard cannot start with the config home and the work folder, or returns "". Gemini merges the settings of the owner and of the
-// checkout with the settings of the guard, runs their hooks next to the hook of the guard, and no flag turns that off. A file that cannot be read or decoded is refused too.
-func foreignHookProblem(configHome, dir string) string {
-	for _, folder := range []string{configHome, dir} {
-		if problem := settingsProblem(filepath.Join(folder, settingsFolder, settingsName)); problem != "" {
-			return problem
-		}
-	}
-
-	return ""
+// foreignHookProblem says why a step with a guard cannot start with the work folder, or returns "". The guard sits in the user settings of a private config folder, and
+// Gemini merges the settings of the work folder after the user settings (mergeSettings of 0.72.0: system defaults, user, work folder, system). The system settings, which come last,
+// load only when root owns the file and its folders, so no file that beehest writes can hold the guard there. A work folder that holds a hook runs it next to the guard, and a work
+// folder that sets hooksConfig can turn all hooks off, so the step does not start. A file that cannot be read or decoded is refused too.
+// The config folder of the runner is not read: a guarded step gets its own config folder, so Gemini never reads the settings of the owner.
+func foreignHookProblem(_, dir string) string {
+	return settingsProblem(filepath.Join(dir, settingsFolder, settingsName))
 }
 
 // settingsProblem says why the settings file at path stops the step, or returns "" when the file is missing or holds no hook.
@@ -71,8 +66,8 @@ func hookProblem(path string, raw []byte) string {
 	switch {
 	case file.holdsHook():
 		return refusal(path, "holds a hook that beehest did not write")
-	case len(file.HooksConfig.Disabled) > 0:
-		return refusal(path, "lists disabled hooks, and one of them could turn off the hook of forbid_commands")
+	case len(file.HooksConfig) > 0:
+		return refusal(path, "sets hooksConfig, which can turn off the hook of forbid_commands")
 	}
 
 	return ""
@@ -91,5 +86,5 @@ func (f settingsHooks) holdsHook() bool {
 
 // refusal is the reason that the step does not start, with the fix.
 func refusal(path, why string) string {
-	return "the file " + path + " " + why + ", and Gemini would read it with the hook of forbid_commands. Remove the hooks from the file, or use another config_dir or another work folder."
+	return "the file " + path + " " + why + ", and Gemini reads it after the hook of forbid_commands. Remove the hooks and hooksConfig from the file, or use another work folder."
 }
