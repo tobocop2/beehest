@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"strconv"
 	"strings"
@@ -63,6 +64,8 @@ type Host struct {
 	bank   func(ctx context.Context) error
 	engine *jobwait.Engine
 
+	readTimeout time.Duration
+
 	mu   sync.Mutex
 	root string // the work root, once read
 }
@@ -72,9 +75,17 @@ type settings struct {
 	clock jobwait.Clock
 	bank  func(ctx context.Context) error
 	nonce func() string
+	log   *slog.Logger
+	// readTimeout bounds one ReadLoad call.
+	readTimeout time.Duration
 }
 
 type Option func(*settings)
+
+// WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works.
+func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
+
+func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.readTimeout = d } }
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
@@ -98,15 +109,15 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 	h := &Host{config: config, values: values, link: l.WithCredentials(config.Credentials)}
 	set := h.settingsOf(opts)
 
-	h.nonce, h.bank = set.nonce, set.bank
-	h.engine = jobwait.New(scheduler{h}, h.release, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit})
+	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
+	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
 }
 
 // settingsOf returns the defaults of the host with the options applied.
 func (h *Host) settingsOf(opts []Option) settings {
-	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text}
+	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text, readTimeout: defaultReadTimeout}
 
 	for _, opt := range opts {
 		opt(&set)
@@ -628,13 +639,23 @@ func (h *Host) release(ctx context.Context, job jobwait.Job) error {
 
 // stop stops the unit. An exit status of 5 is a unit that is not loaded: it is already stopped.
 func (h *Host) stop(ctx context.Context, job jobwait.Job) error {
-	result := h.link.Exec(ctx, "systemctl", "--user", "stop", job.ID)
+	return h.unitCall(h.link.Exec(ctx, "systemctl", "--user", "stop", job.ID), "systemctl stop")
+}
+
+// reap kills every process of the unit, before the bank, so a process that the job left behind cannot outlive a bank that fails.
+// An exit status of 5 is a unit that is not loaded: it has no process.
+func (h *Host) reap(ctx context.Context, job jobwait.Job) error {
+	return h.unitCall(h.link.Exec(ctx, append([]string{"systemctl"}, proc.KillArgs(job.ID)...)...), "systemctl kill")
+}
+
+// unitCall returns the error of a systemctl call on a unit. A dropped link is an error, and so is any exit status except 0 and 5, the status of a unit that is not loaded.
+func (h *Host) unitCall(result model.CommandResult, name string) error {
 	if err := h.link.Drop(result); err != nil {
 		return err
 	}
 
 	if result.ExitCode != 0 && result.ExitCode != stopNotLoaded {
-		return link.Failure("systemctl stop", result)
+		return link.Failure(name, result)
 	}
 
 	return nil

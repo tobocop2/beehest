@@ -70,6 +70,11 @@ func queueHostGate(engine *Engine, project, item, head, host string) <-chan gate
 
 // queueHostGateOf queues the gate of a request as queueHostGate does. A request with a Run is a program gate.
 func queueHostGateOf(engine *Engine, head string, request CommandRequest) <-chan gateEnd {
+	return queueHostGateAt(engine, head, request, "")
+}
+
+// queueHostGateAt queues the gate of a request whose item has the severity. An empty severity is an item with none.
+func queueHostGateAt(engine *Engine, head string, request CommandRequest, severity model.Severity) <-chan gateEnd {
 	project, item, host := request.Project, request.Item, request.BuildHost
 	ended := make(chan gateEnd, 1)
 	id := fmt.Sprintf("queue-host-gate-%d-%s-%s-%s-%s", hostGateRuns.Add(1), project, item, head, host)
@@ -77,7 +82,7 @@ func queueHostGateOf(engine *Engine, head string, request CommandRequest) <-chan
 	gateEnds[id] = ended
 	gateEndsMu.Unlock()
 
-	in := ExclusiveInput{Kind: kindGate, Project: project, Item: item, Head: head, Request: request}
+	in := ExclusiveInput{Kind: kindGate, Project: project, Item: item, Head: head, Request: request, Severity: string(severity)}
 
 	if _, err := dbos.RunWorkflow(engine.ctx, gateQueuer{engine}.queue, in, dbos.WithWorkflowID(id)); err != nil {
 		ended <- gateEnd{err: err}

@@ -25,7 +25,7 @@ func TestItemOf(t *testing.T) {
 	assert.Equal(t, "12", got)
 
 	_, err = claim.ItemOf("x y")
-	require.EqualError(t, err, "claim: 'x y' is not an item id")
+	require.EqualError(t, err, `claim: "x y": use an item id such as 12 or fix-login`)
 	assert.Equal(t, claim.CodeRefused, newHarness(t).code(err))
 }
 

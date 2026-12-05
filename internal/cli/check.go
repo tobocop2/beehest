@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ci"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -56,12 +55,12 @@ func (f GateRefusal) reason(project config.Project, program bool) string {
 	return ""
 }
 
-func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader, hooks map[model.Agent]agent.HookDecoder) *cobra.Command {
+func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "Check files and settings before a round uses them",
 	}
-	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal), newCheckCommandCommand(hooks))
+	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal))
 
 	if gateList != nil {
 		check.AddCommand(newCheckGateListCommand(gateList))
@@ -450,7 +449,22 @@ func configProblems(ctx context.Context, dir string, env map[string]string, adap
 		return cfg, problems
 	}
 
-	return cfg, adapterProblems(ctx, cfg, adapters)
+	return cfg, append(stateProblems(cfg, env), adapterProblems(ctx, cfg, adapters)...)
+}
+
+// stateProblems reports a state folder inside the source folder of a project.
+func stateProblems(cfg config.Config, env map[string]string) config.Problems {
+	state, err := config.StateDir(env)
+	if err != nil {
+		// The commands that open the state folder refuse a path that does not resolve.
+		return nil
+	}
+
+	if err = checkStateOutsideSource(cfg.Projects, state, env); err != nil {
+		return config.Problems{err}
+	}
+
+	return nil
 }
 
 // unknownProject is the refusal for a project name that the config does not hold.

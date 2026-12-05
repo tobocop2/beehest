@@ -17,6 +17,9 @@ const (
 	itemListKind = "item_list"
 	prListKind   = "pr_list"
 	runReadKind  = "run_read"
+
+	// prMergedKind is the builtin that lists the pull requests merged into a base with the issues that each one closes.
+	prMergedKind = "pr_merged"
 )
 
 // holdStep is the name of the step that reads the hold of an item at the start of a run that spawn started.
@@ -28,6 +31,7 @@ const heldCode = 9
 var (
 	errNoItemList = &absentError{message: "this build cannot read the open items. Use a build that sets a queue reader", step: "read the open items of the project"}
 	errNoPullList = &absentError{message: "this build cannot read the open pull requests. Use a build that sets a queue reader", step: "read the open pull requests of the project"}
+	errNoMerged   = &absentError{message: "this build cannot read the merged pull requests. Use a build that sets a queue reader", step: "read the merged pull requests"}
 )
 
 // queueReader reads the open work of a project: the open items of its tracker and the open pull requests of its forge.
@@ -42,6 +46,8 @@ type queueReader interface {
 	IssueState(ctx context.Context, project string, number int) (state string, found bool, err error)
 	// PullClosing reads the issues that merging the pull request with the number closes, as ClosingIssues of the forge of a run lists them. A pull request that is gone is an error.
 	PullClosing(ctx context.Context, project string, pr int) ([]model.IssueRef, error)
+	// MergedPulls reads the pull requests merged into the base. A project that cannot list them gives none. A failed read is an error.
+	MergedPulls(ctx context.Context, project, base string) ([]model.MergedPull, error)
 }
 
 // listDefs lists the builtins that read the open work of the project.
@@ -49,6 +55,7 @@ func listDefs() []builtinDef {
 	return []builtinDef{
 		{name: itemListKind, call: (*script).itemList},
 		{name: prListKind, call: (*script).prList},
+		{name: prMergedKind, call: (*script).prMerged},
 		{name: runReadKind, call: (*script).runRead},
 	}
 }
@@ -79,12 +86,21 @@ type listedPull struct {
 }
 
 // listedRun is the last run of one item in the result of run_read. Value is the JSON value of a done run, and null for any other.
+// StopCode is the exit code of the stop of a stopped run, and 0 for any other.
 type listedRun struct {
 	Item       string          `json:"item"`
 	State      string          `json:"state"`
 	Value      json.RawMessage `json:"value"`
 	StopStep   string          `json:"stop_step"`
 	StopReason string          `json:"stop_reason"`
+	StopCode   int             `json:"stop_code"`
+}
+
+// listedMerged is one pull request of the result of pr_merged. Closing is an empty list, never null.
+type listedMerged struct {
+	Number  int              `json:"number"`
+	Base    string           `json:"base"`
+	Closing []model.IssueRef `json:"closing"`
 }
 
 // itemListOutputs are the fields of item_list: the open items, in the order of the tracker. A foreign item has no title when withhold is true.
@@ -117,6 +133,17 @@ func prListOutputs(pulls []model.OpenPull, withhold bool) map[string]any {
 	return map[string]any{pullsField: listed}
 }
 
+// prMergedOutputs are the fields of pr_merged: the pull requests merged into the base, in the order of the forge, each with the issues that it closes.
+func prMergedOutputs(pulls []model.MergedPull) map[string]any {
+	listed := make([]listedMerged, len(pulls))
+
+	for i, pull := range pulls {
+		listed[i] = listedMerged{Number: pull.Number, Base: pull.Base, Closing: append([]model.IssueRef{}, pull.Closing...)}
+	}
+
+	return map[string]any{pullsField: listed}
+}
+
 // unlessWithheld is the text, or the empty string when the text is withheld.
 func unlessWithheld(text string, withheld bool) string {
 	if withheld {
@@ -131,7 +158,7 @@ func runReadOutputs(views []runView, free int) map[string]any {
 	runs := make([]listedRun, len(views))
 
 	for i, view := range views {
-		runs[i] = listedRun{Item: view.Item, State: view.State, Value: view.Value, StopStep: view.StopStep, StopReason: view.StopReason}
+		runs[i] = listedRun{Item: view.Item, State: view.State, Value: view.Value, StopStep: view.StopStep, StopReason: view.StopReason, StopCode: view.StopCode}
 	}
 
 	return map[string]any{runsField: runs, "free": free}
@@ -175,6 +202,26 @@ func (s *script) prList(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		foreign := slices.ContainsFunc(pulls, func(p model.OpenPull) bool { return p.Association.Foreign() })
 
 		return stepResult{Outputs: prListOutputs(pulls, s.e.withholdForeign(ctx, s.in, foreign))}, err
+	})
+}
+
+// prMerged reads the newest pull requests merged into the base, each with the issues that it closes by keyword, in one recorded step.
+// A replay returns the first answer. A read that fails ends the step.
+func (s *script) prMerged(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	var base, name string
+
+	if err := unpack(b, args, kwargs, map[string]any{baseKeyword: &base, nameKeyword: &name}); err != nil {
+		return nil, err
+	}
+
+	if s.e.deps.Queue == nil {
+		return nil, errNoMerged
+	}
+
+	return s.durable(prMergedKind, name, func(ctx context.Context, _ string) (stepResult, error) {
+		pulls, err := s.e.mergedOf(ctx, s.in.Project, base)
+
+		return stepResult{Outputs: prMergedOutputs(pulls)}, err
 	})
 }
 

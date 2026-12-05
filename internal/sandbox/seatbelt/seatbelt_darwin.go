@@ -133,6 +133,10 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, c
 		return nil, errors.New("the sandbox plan has no command")
 	}
 
+	if err := plan.Check(); err != nil {
+		return nil, err
+	}
+
 	program, err := find(cmd.Argv[0], cmd.Env)
 	if err != nil {
 		return nil, missingProgram{err}

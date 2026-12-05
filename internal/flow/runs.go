@@ -75,8 +75,8 @@ func (r run) failed() bool {
 
 // checkItemID refuses an id that is not an item id, with the sentence that every entry point of an item gives.
 func checkItemID(id string) error {
-	if model.ItemKind(id) == "" {
-		return fmt.Errorf("%w %q: use an item id such as 12 or fix-login", ErrBadItem, id)
+	if !model.ValidItemID(id) {
+		return fmt.Errorf("%w %s", ErrBadItem, model.BadItemSentence(id))
 	}
 
 	return nil

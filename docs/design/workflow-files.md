@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -61,7 +61,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
-| `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. |
+| `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. With the `title` keyword it then writes the title with the count of merged pull requests, and a repeat writes it only when it differs. |
 | `pr_take` | Safe. | The notice step reads the comments first and posts no second notice. The take step claims a pull request that it already holds without a change. |
 | `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. |
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
@@ -82,7 +82,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `host_teardown` on ssh and Slurm | Safe. | The step banks the work and leaves the machine up. The bank reads first and pushes only what is not banked, so a repeat pushes nothing. A test runs the bank once, and none runs it twice. |
 | `agent` | The step is a lost step. It resumes the session or runs again with a note. | `durable-loop.md` describes the start mark of a phase. |
 
-The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read`, `preflight`, `earlier_calls`, `earlier_reads`, `pr_closing`, `base_tip`, `landing_proof`, `issue_state`, `gather`, `progress`, `stream`) change nothing outside the run, so a repeat is safe.
+The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merged`, `run_read`, `preflight`, `earlier_calls`, `earlier_reads`, `pr_closing`, `base_tip`, `landing_proof`, `issue_state`, `gather`, `progress`, `stream`) change nothing outside the run, so a repeat is safe.
 
 #### The folder of a program
 
@@ -395,15 +395,15 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### Forge writes of a round
 
-`round_sync(base, trunk, name)`, `round_land(pr, head, base_tip, name)`, `round_cut(old, new, pr, trunk, name)`, `integration_pull(base, into, pr, name)` and `pr_take(pr, me, idle, grace, step, name)` are the writes of a round to the forge. The engine runs each one as the writer role of the project. A command step runs as the owner, so none of these is a command.
+`round_sync(base, trunk, name)`, `round_land(pr, head, base_tip, name)`, `round_cut(old, new, pr, trunk, name)`, `integration_pull(base, into, pr, title, name)` and `pr_take(pr, me, idle, grace, step, name)` are the writes of a round to the forge. The engine runs each one as the writer role of the project. A command step runs as the owner, so none of these is a command.
 
 - The engine process runs the write with the credentials of the writer role (`credentials`). The step passes no token, and no program of the workflow folder runs. A project with no credentials runs the write with the login of the owner, as `pr_open` does.
 - The run must hold a trusted claim on the item. A run that lost its claim writes nothing and stops with the loss.
 - `round_sync` returns `state`, which is `current`, `synced`, `conflict` or `refused`, with `branch`, `source`, `number`, `head`, `base_tip` and `reason` set as the state needs them, and the empty text or 0 for the others. It opens the sync pull request with the `pr_label` of the project.
 - `round_land` returns the same fields. Its `state` is `landed`, `stale` or `head-moved`. A stale or moved landing merges nothing, and the workflow decides what the round does next.
 - `round_cut` returns `lines`. A cut that the step refuses (the integration pull request is not merged, or a branch is in the way) ends the item with those lines and the code 2.
-- `integration_pull` finds the integration pull request, or opens it with the `pr_label` of the project, and writes its body. A `pr` above 0 names the pull request. It returns `number` and `state`. If no pull request exists and the round branch has no commit that the trunk lacks, the step opens none and returns `number` 0 and `state` `EMPTY`. If the branch is not on the remote, or the forge cannot read it, the step ends the item with a refusal and opens none.
-- `pr_take` runs one step of the takeover of a pull request of somebody else. `step` is `apply` (post the notice) or `take` (take the pull request). `idle` and `grace` are numbers of hours. A refusal of a rule or a guard ends the item with the lines of the step and the exit code 2. It returns `code` and `lines`. The `code` is 2 for a guard and 3 for a rule.
+- `integration_pull` finds the integration pull request, or opens it with the `pr_label` of the project, and writes its body. A `pr` above 0 names the pull request. `title` is text with the placeholder `{count}`: the step writes it with the count of merged pull requests (syncs excluded) after the body, and overwrites a title that was edited by hand. With no `title`, the step never writes a title. It returns `number` and `state`. If no pull request exists and the round branch has no commit that the trunk lacks, the step opens none and returns `number` 0 and `state` `EMPTY`. If the branch is not on the remote, or the forge cannot read it, the step ends the item with a refusal and opens none.
+- `pr_take` runs one step of the takeover of a pull request of somebody else. `step` is `apply` (post the notice) or `take` (take the pull request). `idle` and `grace` are numbers of hours. A refusal of a rule or a guard ends the item with the lines of the step and the exit code 2. It returns `code`, `lines` and `pr`, the pull request that the call asked for. The `code` is 2 for a guard and 3 for a rule. A pull request that another open run of the engine holds by a take (a `pr_take` step with the code 0 for the same number, in any step) is a guard: the call is refused, names the item of that run, and writes nothing. When two runs hold it, the run with the oldest record keeps it. The grace period keeps the exclusion: two runs that both reach the take inside the grace window can both pass, because a record that is not yet committed cannot be read.
 - A write that the forge refuses ends the item with the error as its lines and the code 2, as a refusal of the tool does. The loss of the claim and the end of the run are not answers of the forge: they fail the run.
 - A call checks its arguments before any write. `round_land`, `round_cut` and `pr_take` take a `pr` above 0. `round_cut` takes an `old` that is not empty and a `new` that ends in a Roman numeral after a dash. `pr_take` takes a `step` of `apply` or `take`. Each refusal names the argument.
 - A build with no round writer fails the call. A forge that lacks the write that a step needs ends the item with an error that names the write. A dry run shows each write as done and writes nothing.
@@ -535,6 +535,19 @@ An empty `own` checks no assignee and no author.
 - `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
 - The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
+- The example also holds an item that a person claimed in a comment. When a comment of another account has a text, the claim audit agent (step `claim-audit`, on the `queue_audit` model and runner) reads the comments from its data file and writes the output `hold`. A non-empty `hold` names the comment. The item gets a comment with it and the hold status, and the lane ends with the reason `claimed` before the plan starts. An empty `hold` lets the lane go on. The engine matches no phrase. A run that may not hold foreign text gets an empty text for a comment of another account, and the audit does not start.
+
+#### `handoff_agent`
+
+`handoff_agent` is a function of the library: `load("@beehest//handoff.star", "handoff_agent")`. It replaces `agent` for a step that can stop at its context cap. `handoff_agent(item, left, limit, name, **call)` takes the keywords of `agent` in `call` and returns the step that ended the work.
+
+- A run that stops with the stop `context` is followed by a note step and a replacement step. The note step is named `<name>-note-<n>`. It resumes the session of the capped step, edits no file and says the note as its last message. It declares no output, so a note step that writes no file does not fail the item. It sets `timeout_as_stop`, so a note step that a timeout ends has the stop `timeout` and gets the fallback note too. The fallback note then says that the note step timed out. The prompt of the note step is `prompts/handoff.md` in the workflow folder (the example is `examples/remediation/prompts/handoff.md`), and it gets the inputs `count` and `limit`. The note step keeps only the keywords `model`, `runner`, `sandbox`, `timeout` and `idle_timeout` of the call.
+- The replacement is named `<name>-<n>`. It is the same call, with the input `handoff` and no `resume`, so it starts a fresh session. The input `handoff` is empty on the first run, and the prompt of the step must accept it.
+- `max_context_percent` is the cap. With no keyword the cap is 85. The call refuses a cap that is not a whole number from 1 to 85 before any agent starts, because the note step needs the rest of the window.
+- If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
+- `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
+- A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
+- An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
 
 #### Other orchestrators
 
@@ -544,7 +557,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 `before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
-`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) and `check.checks` (the secret scan) from it. A step that did not pass is a finding, with the lines of its output. A gate without `base` holds no exit code of the secret scan, so the function refuses it. `base` is a git ref.
+`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) from it. A step that did not pass is a finding, with the lines of its output. `base` is a git ref.
 
 The function reads `facts()` first. If the project has no repository (no `source` and no `forge` in the project file), it stops the item before any step, with a message that names the keys to set. It is a refusal of the call, not a finding.
 
@@ -555,7 +568,6 @@ The function runs git in the item folder with three `command` steps: `<name>-anc
 A finding is a result, not an error. `ok` is true when `findings` is empty. The function gives a finding when:
 
 - a step of the gate did not pass: the finding names the step and its exit code, and the lines of its output follow (the step of the new-tests check gives the lines `failed` and `base-pass`, or says that the head adds no new test; see the new-tests check in `gate.md`),
-- the secret scan did not exit with 0, or left no single exit code,
 - the head is not a descendant of `base`, by `git merge-base --is-ancestor`,
 - the head changed a path that `allow` does not allow,
 - a commit message between `base` and `head` has a closing keyword. The grammar is the one of the merge guard, so a number on the next line counts. The finding names the commit and the issue, and it is unrepairable: `review_fix` stops the item at once on it, and spends no fix round.
@@ -574,7 +586,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 ### The queue library and its reads
 
-`queue(name, hold, label, base)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins and returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
+`queue(name, hold, label, base, own)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
 
 #### `item_list`
 
@@ -594,31 +606,44 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `run_read`
 
-`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step` and `stop_reason`.
+`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step`, `stop_reason` and `stop_code`. `stop_code` is the code of the stop of a `stopped` run, and 0 for any other state.
 
 - `state` is `none`, `running`, `failed`, `stopped` or `done`. `none` is an item that never ran, or whose last run was canceled.
 - `value` is what the last run of a `done` item returned. It is None for any other state.
 - `free` is the cap of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.
 - The call reads the result of a finished run as `beehest status` does. A result that cannot be read ends the step with an error that names the run and the command `beehest run <item>`.
 
+#### `pr_merged`
+
+`pr_merged(base, name)` reads the pull requests merged into `base` and returns `pulls`. Each pull request has `number`, `base` and `closing`. `closing` lists the issues that the body or a commit message of the pull request closes with a closing keyword, each as `#N` for an issue of the repository of the project, or `owner/repo#N` for another repository. The keywords are the keywords of `pr_closing`. A `Refs` line or a bare `#N` closes nothing.
+
+- The `queue` function checks the `base` field of each pull request itself: a pull request on another base delivers nothing, whatever the forge listed.
+- The read gives the newest 500 merged pull requests of the base. An older delivery is not seen.
+- The read is a recorded step. A read that fails ends the step with an error. A build with no queue reader, or a forge that cannot list merged pull requests, gives an empty list.
+
 #### `queue`
 
-`queue(name, hold, label, base)` reads in this order: `item_list`, `pr_list`, `run_read`, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-runs` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
+`queue(name, hold, label, base, own)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
 
-`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`. The workflow passes both. The engine reads no project setting for the choice.
+`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. The workflow passes them. The engine reads no project setting for the choice.
 
-Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason` and `value`. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
+Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
 
 | State | When |
 | --- | --- |
 | `running` | The item has an open run. |
 | `failed` | Its last attempt ended without success. |
 | `stopped` | Its last run ended with a stop, the way `beehest status` shows it. The workflow chose the stop, so the row is not `failed`. It is not `ready` and not `done`, and the round starts no run for it. `beehest cancel` does not reach it, because the store records the stop as a finished run. The owner fixes the cause and runs `beehest run <item>`, which starts a new attempt. |
+| `delivered` | A pull request merged into `base` closes the issue by a closing keyword, and the row is not `running` or `done`. It replaces `ready`, `hold`, `failed` and `stopped`. It needs a `base`. |
 | `done` | Its last run succeeded, and no other row applies. |
 | `hold` | The tracker holds the item, or its pull request has the label that `hold` names. A held item with a succeeded run is `hold`, not `done`, so a landing that the round rejected is offered once. |
 | `ready` | Otherwise. A held item is never `ready`. |
 
 - A run that succeeded is offered again, with the state `ready` or `hold`, when its value holds `reason = "foreign"`, a `pr` number and a non-empty `findings` list, and `pr_state` shows that pull request as `MERGED`. The call reads the state of that number and does not look the pull request up again. A read that fails ends the step with an error.
+- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10 or 11 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10 and 11 need `own` logins, and without them the row stays `stopped`.
+- The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
+- Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
+- An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.
 - The rows sort by severity, then by item id as byte strings.
 - `pr` is the number of the lowest open pull request whose head branch is the item id, or 0.
 - A foreign record matches its keys whatever their case: `Reason`, `PR` and `Findings` read as `reason`, `pr` and `findings`.
@@ -1197,7 +1222,7 @@ The engine has no admission builtin. The tool `remedy admit` owns the rules, and
 
 - The list `ATTRIBUTION` holds the patterns that no posted text may match: an issue, a comment, a pull request body or title, and a commit message. The last pattern refuses the word "phase", one space and digits, such as "Phase 2", "Phase 2.1", "phase 2/5" or a quoted log line "Phase 2: build". The check reads lines of text and cannot skip a quoted block, so a verbatim log line with a phase number refuses the post. Forms with two spaces, a hyphen, a hash, a roman number or a number in words ("Phase  2", "Phase-2", "Phase #2", "Phase II", "phase two") and a longer word ("Biphase 2") pass. A text names a change by its problem, fix and result.
 - The round setting `issue_headings` is a list of headings. With the list set, `file_parked` refuses a finding whose body lacks one of them as a whole line, before it files any issue. It checks the findings of the settle step and the uncaused reds of the lanes. With the list empty, the check is off. With the list set, the prompts of the implement and fix agents name the same headings from the same setting and tell them to write each one as a whole line. With the list empty, the prompts do not mention the setting. Do not list the heading "How it was found": the filing step appends it after the check.
-- The lane report check of `remedy report` refuses the term "end to end" in a report that has no line that names the real server and no line that names the real model. The words of the term may be split by spaces, hyphens or a line break; the short form "e2e" is not read. A line names the real server when it holds "real server" and no negation ("no", "not", "never", "without", "neither", "nor" or "n't") before the words. One line may name both. A report that uses a fake server names the fake and does not use the term. The check reads the words of the report, not the run.
+- The lane report check of `remedy report` refuses the term "end to end" in a report that has no line that names the real server and no line that names the real model. The words of the term may be split by spaces, hyphens or a line break; the short form "e2e" is not read. A line names the real server when it holds "real server" and no negation ("no", "not", "never", "without", "neither", "nor" or "n't") before the words. A negation after the words does not count: "The real server was not reachable." names the real server. A negation in an earlier sentence does not count either: a full stop ends its reach, so "No mocks. A real server answered." names the real server. One line may name both. A report that uses a fake server names the fake and does not use the term. The check reads the words of the report, not the run.
 
 #### The mutation step of `examples/remediation/`
 

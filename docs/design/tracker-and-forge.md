@@ -135,9 +135,11 @@ The test starts its own dolt server on a free port, refuses ports 3306 and 3307,
 
 ### Writes
 
-The writes are `PostComment`, `SetDraft`, `MergePR`, `CreateBranch`, `SetBase` and `SetBody`.
+The writes are `PostComment`, `SetDraft`, `MergePR`, `MergeAndDeleteBranch`, `CreateBranch`, `SetBase`, `SetBody` and `SetTitle`. `SetTitle` has the same author check as `SetBody`.
 
 `MergePR` runs `gh pr merge --merge --match-head-commit`. It refuses a pin that is not a full commit id before `gh` runs.
+
+`MergeAndDeleteBranch` runs the same call with `--delete-branch`. The call names the repository with `--repo`, so `gh` deletes the branch on the remote only. GitHub then moves each open child onto the base. The Forgejo adapter sends `delete_branch_after_merge` in the merge body, and the instance moves the children inside the merge call.
 
 `CanWriteCI` reads the `scopes` of the active account in `gh auth status --active --hostname github.com --json hosts`: `yes` when they hold `workflow` in any case, `no` when they do not, and `unknown` when the account has no scopes, as for a fine-grained token. A failed exit, JSON that does not parse, no active account on github.com and a login in a state other than `success` are errors.
 

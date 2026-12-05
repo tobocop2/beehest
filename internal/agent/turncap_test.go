@@ -59,7 +59,6 @@ func TestRunner_TheRunFolderIsGoneAfterARunThatTheTurnCapKilled(t *testing.T) { 
 	launch, folders := foldersOf(map[string]string{"conf/hooks.json": "x"})
 	f := stepFixture(t, "tools5", true, 2)
 	f.spec.Adapter = launchAdapter{Adapter: f.spec.Adapter, launch: launch}
-	f.spec.Guard = "beehest check command"
 
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 

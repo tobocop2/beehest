@@ -915,6 +915,9 @@ func (e *Engine) startOrJoin(plan attemptPlan, in ItemInput, last run, found boo
 	return e.start(in, plan.Attempt)
 }
 
+// Logger returns the logger of the engine. It removes secrets from each record and writes to the run log.
+func (e *Engine) Logger() *slog.Logger { return e.logger }
+
 // asClient returns a client over the store of this engine, so that a move of a run to this build runs the code of beehest resume --on-this-build.
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}

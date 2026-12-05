@@ -40,7 +40,7 @@ func exampleProject() model.Project {
 	return model.Project{
 		Name: testProject, Repo: "o/r", BaseBranch: "main",
 		Vars: with(roundVars(map[string]any{
-			"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout",
+			"base": "integration", "owner": "owner", "owner_email": "owner@example.com",
 			"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round", "steps": exampleSteps(),
 		}), map[string]any{"review_skill": exampleSkill}),
 	}
@@ -48,10 +48,11 @@ func exampleProject() model.Project {
 
 // exampleSteps is vars.round.steps of the example rig: the steps of the review loop on the models that the model-order assertions of the tests name.
 func exampleSteps() map[string]any {
-	model := func(name string) any { return map[string]any{"model": name} }
+	// The implement, fix and fix_late steps are one family, and the review and design steps are another.
+	model := func(name, family string) any { return map[string]any{"model": name, "family": family} }
 
 	return map[string]any{
-		"implement": model("sonnet"), "review": model("opus"), "fix": model("sonnet"), "fix_late": model("opus"), "design": model("opus"),
+		"implement": model("sonnet", "implementer"), "review": model("opus", "reviewer"), "fix": model("sonnet", "implementer"), "fix_late": model("opus", "implementer"), "design": model("opus", "reviewer"),
 	}
 }
 
@@ -167,7 +168,6 @@ func exampleRigLimited(t *testing.T, verdicts, findings, mechanisms func(review 
 	rig.h.reader = &fakeReader{}
 	rig.h.preflight = &fakePreflight{}
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head, Tree: exampleTree}}
-	rig.h.gate.checks = cleanChecks()
 	rig.baseAt(t, "integration")
 	rig.h.forge.state = review.Standing{Number: testPull, Head: rig.head}
 

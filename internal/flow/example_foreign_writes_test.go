@@ -261,6 +261,7 @@ func auditedWriteSites() []auditedWrite {
 		{"_lane.item_comment(rejected)", "scenario: a rejected review"},
 		{"_lane.item_comment(regression-rise)", "no agent text: counts of the regression rise"},
 		{"_lane.item_comment(design)", "scenario: a design decision"},
+		{"_lane.item_comment(claimed)", "scenario: a foreign item gets a fixed sentence and no agent text (TestExampleClaimComment_AForeignItemGetsAFixedSentenceAndNoTextOfTheAgent)"},
 		{"_lane.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
 		{"_lane.pr_review(approved-review)", "scenario: a foreign approval posts the fixed sentence only, and an owner item posts no review"},
 	}

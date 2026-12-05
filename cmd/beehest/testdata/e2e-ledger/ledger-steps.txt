@@ -1,5 +1,5 @@
 # The admission check and the design row of the example run the built remedy tool over a ledger folder that outlives each run.
-# The implementer leaves no forbidden command (no-hit), so a run has no forced fix and each review reads its own line of verdicts.
+# No review changes a file, so a run has no forced fix and each review reads its own line of verdicts.
 # The round sets ledger_dir, so the plan writes new_behavior and the command step admit-implement runs remedy before the implement agent.
 replace config/projects/shop.star '"label": "round"' '"label": "round", "ledger_dir": "@WORK@/ledger", "acceptance": "accept.sh", "base_result": "base.out"'
 subst config/projects/shop.star
@@ -43,7 +43,6 @@ exitcode 1 beehest run 10 --workflow flow/workflow.star
 stdout 'item 10 stopped at step command:admit-implement#1 with exit code 2'
 grep -count=2 '^implement ' calls.log
 
--- no-hit --
 -- yes --
 yes
 -- no --

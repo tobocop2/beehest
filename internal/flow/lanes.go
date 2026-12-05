@@ -25,6 +25,10 @@ type ItemLanes struct {
 
 // Lanes lists the lanes of an item across all its runs. It reads each run as the view of one run does, without the count of the tree, and keeps the lines that have a kind, so it keeps no table of its own.
 func (c *Client) Lanes(item string) (ItemLanes, error) {
+	if err := checkItemID(item); err != nil {
+		return ItemLanes{}, err
+	}
+
 	ids, err := c.attemptsOf(item)
 	if err != nil {
 		return ItemLanes{}, err

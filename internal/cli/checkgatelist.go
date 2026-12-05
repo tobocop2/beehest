@@ -19,6 +19,7 @@ const (
 	gateListSyntax = "beehest check " + gateListName + " [--steps <name>]... [--map <json>] <ci-file>..."
 	stepsFlag      = "steps"
 	mapFlag        = "map"
+	exitRefused    = 2
 )
 
 // The fixes end with a period, as the error text of the old tool did.

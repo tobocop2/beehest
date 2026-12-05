@@ -60,7 +60,7 @@ func guard(p Protection, dir string) []guarded {
 
 	ignoresCase := p.IgnoresCase
 	if ignoresCase == nil {
-		ignoresCase = foldsCase
+		ignoresCase = FoldsCase
 	}
 
 	fold := ignoresCase(dir)
@@ -68,9 +68,9 @@ func guard(p Protection, dir string) []guarded {
 	return []guarded{{dir, fold}, {RealPath(dir), fold}}
 }
 
-// foldsCase reports whether the file system of a directory ignores case: the same path with its case swapped names the same file.
+// FoldsCase reports whether the file system of a directory ignores case: the same path with its case swapped names the same file.
 // A directory that does not exist is judged by its nearest parent that does. The loop ends at the root, which is its own parent.
-func foldsCase(dir string) bool {
+func FoldsCase(dir string) bool {
 	cur := filepath.Clean(dir)
 
 	for {
@@ -104,13 +104,13 @@ const maxLinkHops = 40
 
 // RealPath resolves the symbolic links of the longest part of the path that exists, and keeps the rest as written.
 // A link whose target does not exist yet is followed to that target, so a path through it names the place where a write lands.
-// The path should be clean: the resolver folds a .. in the name and not in the folder that a link points to.
+// A .. after a link goes to the parent of the real folder of the link, as the OS reads it, because the walk never folds the name first.
 func RealPath(name string) string {
 	if resolved, err := filepath.EvalSymlinks(name); err == nil {
 		return resolved
 	}
 
-	return realPath(filepath.Clean(name), 0)
+	return realPath(name, 0)
 }
 
 func realPath(name string, hops int) string {
@@ -123,14 +123,39 @@ func realPath(name string, hops int) string {
 		}
 
 		if target, ok := danglingTarget(cur, hops); ok && hops < maxLinkHops {
-			return realPath(filepath.Join(target, rest), hops+1)
+			return realPath(joinRaw(target, rest), hops+1)
 		}
 
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = filepath.Dir(cur)
+		parent, last := splitLast(cur)
+		rest = joinRaw(last, rest)
+		cur = parent
 	}
 
-	return name
+	return filepath.Clean(name)
+}
+
+// splitLast splits a path at its last separator and leaves every .. as written, so the resolver sees a .. that follows a link.
+func splitLast(name string) (string, string) {
+	trimmed := strings.TrimRight(name, "/")
+	cut := strings.LastIndex(trimmed, "/")
+
+	switch {
+	case cut < 0:
+		return ".", trimmed
+	case cut == 0:
+		return "/", trimmed[1:]
+	}
+
+	return trimmed[:cut], trimmed[cut+1:]
+}
+
+// joinRaw joins two paths with one separator and folds no ..
+func joinRaw(head, tail string) string {
+	if tail == "" {
+		return head
+	}
+
+	return strings.TrimRight(head, "/") + "/" + tail
 }
 
 // danglingTarget returns the absolute place that the link at name points to, and false when name is not a link.
@@ -142,15 +167,16 @@ func danglingTarget(name string, hops int) (string, bool) {
 	}
 
 	if !filepath.IsAbs(target) {
-		target = filepath.Join(realPath(filepath.Dir(name), hops+1), target)
+		parent, _ := splitLast(name)
+		target = joinRaw(realPath(parent, hops+1), target)
 	}
 
 	return target, true
 }
 
-// inside reports whether name is dir or below it.
+// Inside reports whether name is dir or below it.
 // With fold, the compare ignores case.
-func inside(name, dir string, fold bool) bool {
+func Inside(name, dir string, fold bool) bool {
 	if fold {
 		name, dir = strings.ToLower(name), strings.ToLower(dir)
 	}
@@ -163,7 +189,7 @@ func (g *protector) holds(name string) bool {
 	lexical, real := filepath.Clean(name), RealPath(name)
 
 	return slices.ContainsFunc(g.dirs, func(held guarded) bool {
-		return inside(lexical, held.dir, held.fold) || inside(real, held.dir, held.fold)
+		return Inside(lexical, held.dir, held.fold) || Inside(real, held.dir, held.fold)
 	})
 }
 
@@ -176,7 +202,7 @@ func (g *protector) reaches(dir string) bool {
 	lexical, real := filepath.Clean(dir), RealPath(dir)
 
 	return slices.ContainsFunc(g.dirs, func(held guarded) bool {
-		return inside(held.dir, lexical, held.fold) || inside(held.dir, real, held.fold)
+		return Inside(held.dir, lexical, held.fold) || Inside(held.dir, real, held.fold)
 	})
 }
 

@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -18,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/credential"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
@@ -55,6 +59,8 @@ type adapters struct {
 	diskPoll time.Duration
 	// fleets holds the jobs of each build host, so the guards of one host see each other's jobs.
 	fleets *hostFleets
+	// runLog is the logger of the engine for the hosts that log. The engine start binds it.
+	runLog *runLog
 }
 
 // hostFleets is the fleet of each build host, by provider and cluster name.
@@ -123,9 +129,7 @@ func (a adapters) ciOf(name model.ForgeName) ciPolicy {
 // reportsUsage is true when the CLI reports the plan limits of a login, so the doctor checks them for a runner of the agent.
 type agentAdapter struct {
 	registration
-	build func() agent.Adapter
-	// hook reads the hook input of the CLI for the command guard.
-	hook         agent.HookDecoder
+	build        func() agent.Adapter
 	reportsUsage bool
 	configFix    func(string) string
 	tokenFix     func(string) string
@@ -169,26 +173,14 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 	return map[model.Agent]agentAdapter{
 		claude.Name: {
 			build:        func() agent.Adapter { return claude.New(env) },
-			hook:         claude.DecodeHook,
 			reportsUsage: true,
 			configFix:    claude.ConfigFix,
 			tokenFix:     claude.TokenFix,
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }, hook: codex.DecodeHook},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }, hook: gemini.DecodeHook},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, hook: opencode.DecodeHook},
+		codex.Name:    {build: func() agent.Adapter { return codex.New() }},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }},
+		opencode.Name: {build: func() agent.Adapter { return opencode.New() }},
 	}
-}
-
-// hooks returns the hook reader of each agent, for the command guard.
-func (a adapters) hooks() map[model.Agent]agent.HookDecoder {
-	readers := make(map[model.Agent]agent.HookDecoder, len(a.agents))
-
-	for name, entry := range a.agents {
-		readers[name] = entry.hook
-	}
-
-	return readers
 }
 
 // beadsRegistration is what the beads tracker and the beads claim store share: the block they declare, the program they need and its version check.
@@ -233,10 +225,11 @@ func newAdaptersFor(bd proc.Runner, state func() (string, error), env map[string
 		writers:  roles,
 		diskPoll: defaultDiskPoll,
 		fleets:   &hostFleets{hosts: map[string]*host.Fleet{}},
+		runLog:   &runLog{out: os.Stderr},
 	}
 
 	// A host that creates its machine clones the project for its set-up, so it asks the forge table for the clone URL.
-	table.hosts = hostEntries(table.forge)
+	table.hosts = hostEntries(table.forge, table.runLog, proc.NewExecRunner("ssh", ""))
 	// The start check asks the forge of each project with a writer whether its token can change CI.
 	roles.forges = table.forge
 
@@ -364,8 +357,8 @@ func claimsEntries(bd proc.Runner, state func() (string, error), database func()
 	}
 }
 
-// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up.
-func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.HostProvider]hostAdapter {
+// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up. The ssh host runs over remote, with the logger of log and the extra options.
+func hostEntries(forges func(model.Project) (forge.Forge, error), log *runLog, remote proc.Runner, extra ...ssh.Option) map[model.HostProvider]hostAdapter {
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
@@ -374,8 +367,10 @@ func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.Host
 		},
 		ssh.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
-			build:        newSSHHost,
-			sentinels:    []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
+			build: func(project model.Project) (host.Host, error) {
+				return sshHostOn(project, remote, log.logger(), extra...)
+			},
+			sentinels: []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
@@ -485,9 +480,36 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 	return h, nil
 }
 
-// newSSHHost builds the host of a machine that the owner provides. It runs no ssh: the first call to the machine is Up.
-func newSSHHost(project model.Project) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := ssh.New(project.BuildHost, *project.Host, proc.NewExecRunner("ssh", ""))
+// runLog is the logger of the engine run, for the adapters that log. Until an engine binds its logger, it gives a text logger on out.
+type runLog struct {
+	out   io.Writer
+	bound atomic.Pointer[slog.Logger]
+}
+
+// use binds the logger of the engine.
+func (r *runLog) use(log *slog.Logger) { r.bound.Store(log) }
+
+// logger returns the bound logger of the engine, or a text logger on out when no engine is bound.
+func (r *runLog) logger() *slog.Logger {
+	if bound := r.bound.Load(); bound != nil {
+		return bound
+	}
+
+	return slog.New(slog.NewTextHandler(r.out, nil))
+}
+
+// bindRunLog binds the logger of a built engine to the table, and returns the engine and the error as given.
+func (a adapters) bindRunLog(engine *flow.Engine, err error) (*flow.Engine, error) {
+	if err == nil {
+		a.runLog.use(engine.Logger())
+	}
+
+	return engine, err
+}
+
+// sshHostOn builds the host of a machine that the owner provides, over a runner of the ssh command line, with the log and the extra options. It runs no ssh: the first call to the machine is Up.
+func sshHostOn(project model.Project, runner proc.Runner, log *slog.Logger, extra ...ssh.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	h, err := ssh.New(project.BuildHost, *project.Host, runner, append([]ssh.Option{ssh.WithLogger(log)}, extra...)...)
 	if err != nil {
 		return nil, err
 	}

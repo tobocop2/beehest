@@ -24,8 +24,8 @@ const (
 	// logTail is the last bytes of a job log that a host adapter reads.
 	logTail = 16384
 
-	// fixedRoom is the part of logTail that holds the lines of a job that belong to no step: the outputs marker, the marker lines of the head gate and the
-	// secret scan, and the marker line of the clone.
+	// fixedRoom is the part of logTail that holds the lines of a job that belong to no step: the outputs marker, the marker line of the head gate
+	// and the marker line of the clone.
 	fixedRoom = 256
 
 	// markerRoom is the room of the closing block that each step takes besides its output: two line ends, the marker line of the step with a name of the

@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,7 +148,7 @@ func TestFlowShards_AssignRefusesAListItCannotRead(t *testing.T) {
 func TestFlowShards_AnUnknownCommandPrintsTheUsage(t *testing.T) {
 	t.Parallel()
 
-	for _, args := range [][]string{{}, {"split"}, {"assign", "one"}, {"times", "a", "b"}, {"check", "a", "b"}} {
+	for _, args := range [][]string{{}, {"split"}, {"assign", "one"}, {"times", "a", "b"}, {"check", "a"}, {"check", "a", "b", "c"}} {
 		out, err := runFlowShards(t, args...)
 
 		require.Error(t, err, args)
@@ -227,27 +226,29 @@ func TestFlowShards_TimesRefusesAReportItCannotRead(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "times"))
 }
 
-func TestFlowShards_CheckFailsOnATestOfThirtySecondsWithNoLineAndNamesTheFix(t *testing.T) {
+// flowTimesFix is the sentence that the check prints last: run make test to the end first, then make test-times.
+const flowTimesFix = "Run make test to the end, then run make test-times, and commit scripts/flow-test-times.txt. See docs/testing.md"
+
+func TestFlowShards_CheckNamesEachListedTestWithNoLineAndPrintsTheStepsOfTheFixInOrder(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	times := putText(t, filepath.Join(dir, "times"), "40.00 TestKnownSlow\n")
-	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), "TestKnownSlow 41.00", "TestNewSlow 30.00", "TestNewQuick 29.99", "TestNewParent 0.00", "TestNewParent/a 31.40")
+	list := putText(t, filepath.Join(dir, "list"), "TestKnown\nTestNewQuick\nTestNewSlow\n")
+	times := putText(t, filepath.Join(dir, "times"), "0.01 TestKnown\n")
 
-	out, err := runFlowShards(t, "check", times, "30", report)
+	out, err := runFlowShards(t, "check", list, times)
 
 	require.Error(t, err)
-	assert.Contains(t, out, "TestNewSlow (30 s)")
-	assert.Contains(t, out, "TestNewParent (31 s)", "the time of the subtests counts")
-	assert.NotContains(t, out, "TestKnownSlow")
-	assert.NotContains(t, out, "TestNewQuick")
-	assert.Contains(t, out, "make test-times")
+	assert.Contains(t, out, "  TestNewQuick\n")
+	assert.Contains(t, out, "  TestNewSlow\n")
+	assert.NotContains(t, out, "TestKnown")
+	assert.Contains(t, out, flowTimesFix)
 }
 
 func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct{ line, recorded, ran string }{
+	for name, tc := range map[string]struct{ line, recorded, missing string }{
 		"a_line_for_the_short_name_does_not_cover_the_long_name": {"40.00 TestA\n", "TestA", "TestAB"},
 		"a_line_for_the_long_name_does_not_cover_the_short_name": {"40.00 TestAB\n", "TestAB", "TestA"},
 	} {
@@ -255,187 +256,53 @@ func TestFlowShards_CheckMatchesWholeTestNamesNotPrefixes(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
+			list := putText(t, filepath.Join(dir, "list"), "TestA\nTestAB\n")
 			times := putText(t, filepath.Join(dir, "times"), tc.line)
-			report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), tc.recorded+" 41.00", tc.ran+" 41.00")
 
-			out, err := runFlowShards(t, "check", times, "30", report)
+			out, err := runFlowShards(t, "check", list, times)
 
 			require.Error(t, err)
-			assert.Contains(t, out, tc.ran+" (41 s)")
-			assert.NotContains(t, out, tc.recorded+" (41 s)", "the test with a line is not named")
+			assert.Contains(t, out, "  "+tc.missing+"\n")
+			assert.NotContains(t, out, "  "+tc.recorded+"\n", "the test with a line is not named")
 		})
 	}
 }
 
-func TestFlowShards_CheckPassesWhenEverySlowTestHasALine(t *testing.T) {
+func TestFlowShards_CheckPassesWhenEveryListedTestHasALineAndIgnoresALineOfAnUnlistedTest(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	times := putText(t, filepath.Join(dir, "times"), "100.00 TestKnownSlow\n")
-	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), "TestKnownSlow 41.00", "TestNewQuick 29.99")
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA\n2.00 TestB\n3.00 TestGone\n")
 
-	out, err := runFlowShards(t, "check", times, "30", report)
+	out, err := runFlowShards(t, "check", list, times)
 
 	require.NoError(t, err, out)
 	assert.Empty(t, out)
 }
 
-// loadedShards writes a times file and the reports of shards 1 to <shards>. Each shard has seven tests, TestS<shard>T<n>, recorded at
-// 140, 130, 120, 110, 100, 90 and 50 seconds: 740 s planned. The report holds each test at its recorded seconds times scale(shard, n).
-// It returns the times file and the reports.
-func loadedShards(t *testing.T, dir string, shards int, scale func(shard, n int) float64) (string, []string) {
-	t.Helper()
-
-	recorded := []int{140, 130, 120, 110, 100, 90, 50}
-
-	var times strings.Builder
-
-	var reports []string
-
-	for s := 1; s <= shards; s++ {
-		var cases []string
-
-		for n, seconds := range recorded {
-			name := fmt.Sprintf("TestS%dT%d", s, n+1)
-			fmt.Fprintf(&times, "%d.00 %s\n", seconds, name)
-			cases = append(cases, fmt.Sprintf("%s %.2f", name, float64(seconds)*scale(s, n+1)))
-		}
-
-		reports = append(reports, junitReport(t, filepath.Join(dir, fmt.Sprintf("junit-flow-%d.xml", s)), cases...))
-	}
-
-	return putText(t, filepath.Join(dir, "times"), times.String()), reports
-}
-
-// everyTest scales every test of every shard by the same factor: a run under load.
-func everyTest(factor float64) func(shard, n int) float64 {
-	return func(int, int) float64 { return factor }
-}
-
-// oneShardAt runs every test of <shard> at the factor and every other test at its recorded time.
-func oneShardAt(shard int, factor float64) func(shard, n int) float64 {
-	return func(s, _ int) float64 {
-		if s == shard {
-			return factor
-		}
-
-		return 1
-	}
-}
-
-func TestFlowShards_CheckPassesALoadedRunWithNoFailingTest(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		shards int
-		scale  func(shard, n int) float64
-	}{
-		"x1.30_on_12_shards":                  {12, everyTest(1.30)},
-		"x1.45_on_12_shards":                  {12, everyTest(1.45)},
-		"x2.00_on_12_shards":                  {12, everyTest(2.00)},
-		"x1.30_on_the_4_shards_of_a_ci_slice": {4, everyTest(1.30)},
-		"x1.30_with_8_percent_between_shards": {12, func(shard, _ int) float64 { return 1.30 * (1 + 0.08*math.Sin(float64(shard))) }},
-		"x1.00_with_one_shard_at_x1.30":       {12, oneShardAt(12, 1.30)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			times, reports := loadedShards(t, dir, tc.shards, tc.scale)
-
-			out, err := runFlowShards(t, append([]string{"check", times, "30"}, reports...)...)
-
-			require.NoError(t, err, out)
-			assert.Empty(t, out)
-		})
-	}
-}
-
-func TestFlowShards_CheckFailsASlowTestWithNoLineAtAnyLoad(t *testing.T) {
+func TestFlowShards_CheckNamesEveryListedTestWhenThereIsNoTimesFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	times, reports := loadedShards(t, dir, 12, everyTest(1.30))
-	reports[2] = junitReport(t, filepath.Join(dir, "junit-flow-3.xml"), "TestS3T1 182.00", "TestNewSlow 52.00")
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
 
-	out, err := runFlowShards(t, append([]string{"check", times, "30"}, reports...)...)
+	out, err := runFlowShards(t, "check", list, filepath.Join(dir, "missing"))
 
 	require.Error(t, err)
-	assert.Contains(t, out, "TestNewSlow (52 s)")
+	assert.Contains(t, out, "  TestA\n")
+	assert.Contains(t, out, "  TestB\n")
 }
 
-// plannedShards writes a times file and the reports of shards 1 to len(measured). Each shard has one test, TestShard<shard>, recorded at
-// <plan> seconds and reported at the seconds of measured[shard-1]. It returns the times file and the reports.
-func plannedShards(t *testing.T, dir string, plan float64, measured ...float64) (string, []string) {
-	t.Helper()
-
-	var times strings.Builder
-
-	var reports []string
-
-	for i, seconds := range measured {
-		name := fmt.Sprintf("TestShard%d", i+1)
-		fmt.Fprintf(&times, "%.2f %s\n", plan, name)
-		reports = append(reports, junitReport(t, filepath.Join(dir, fmt.Sprintf("junit-flow-%d.xml", i+1)), fmt.Sprintf("%s %.2f", name, seconds)))
-	}
-
-	return putText(t, filepath.Join(dir, "times"), times.String()), reports
-}
-
-// quietShards returns the seconds of <shards> shards that all run <seconds>, with the last one at <last>.
-func quietShards(shards int, seconds, last float64) []float64 {
-	measured := make([]float64, shards)
-	for i := range measured {
-		measured[i] = seconds
-	}
-
-	measured[shards-1] = last
-
-	return measured
-}
-
-func TestFlowShards_CheckPassesAStaleTimesFileWhenNoSlowTestIsMissing(t *testing.T) {
-	t.Parallel()
-
-	// Every shard is planned at 927 s. A shard that runs far over its plan is a stale file, and the go test timeout owns a hang.
-	for name, measured := range map[string][]float64{
-		"one_shard_at_x1.24":       quietShards(13, 927, 1150),
-		"one_shard_at_x1.30":       quietShards(13, 927, 1205),
-		"the_shape_of_g1322":       {827, 850, 850, 850, 850, 850, 850, 850, 850, 850, 850, 1035, 850},
-		"two_shards":               {927, 927, 1150},
-		"one_shard_at_the_timeout": quietShards(13, 927, 1080),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			times, reports := plannedShards(t, dir, 927, measured...)
-
-			out, err := runFlowShards(t, append([]string{"check", times, "30"}, reports...)...)
-
-			require.NoError(t, err, out)
-			assert.Empty(t, out)
-		})
-	}
-}
-
-func TestFlowShards_CheckPassesWhenNoReportHasARecordedTimeAndNoTestIsSlow(t *testing.T) {
+func TestFlowShards_CheckRefusesAListItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 
-	var cases []string
+	out, err := runFlowShards(t, "check", filepath.Join(dir, "nolist"), putText(t, filepath.Join(dir, "times"), "1.00 TestA\n"))
 
-	for i := range 40 {
-		cases = append(cases, fmt.Sprintf("TestNew%02d 29.00", i))
-	}
-
-	report := junitReport(t, filepath.Join(dir, "junit-flow-1.xml"), cases...)
-
-	out, err := runFlowShards(t, "check", filepath.Join(dir, "times"), "30", report)
-
-	require.NoError(t, err, out)
-	assert.Empty(t, out, "1160 s of tests with no line, each under 30 s, are not slow tests")
+	require.Error(t, err)
+	assert.Contains(t, out, "cannot read")
 }
 
 // flowMake runs one target of the Makefile in a folder of its own, with the fake tools in a folder first on the path.
@@ -573,16 +440,22 @@ func TestMakefile_TestRunsEachShardOnItsAssignmentAndPassesWhenTheTimesAreRecord
 	assert.NotContains(t, mustReadFlow(t, filepath.Join(dir, "reports", "junit-flow-2.xml")), `name="TestA"`, "shard 2 runs TestB alone")
 }
 
-func TestMakefile_TestFailsOnASlowTestWithNoRecordedTimeAndNamesTheFix(t *testing.T) {
+func TestMakefile_TestFailsOnAFlowTestWithNoRecordedTimeAtThreeRunTimesAndPrintsTheStepsOfTheFixInOrder(t *testing.T) {
 	t.Parallel()
 
-	_, out, err := flowTestRun(t, "40.00 TestA\n40.00 TestC\n", "40")
+	// TestA to TestC are recorded at 40 s. TestD has no row: a quick run, a run at the recorded time and a run far over it all fail.
+	for name, secondsD := range map[string]string{"a_quick_test": "1", "a_test_at_the_recorded_times": "40", "a_slow_test_under_load": "900"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Error(t, err)
-	assert.Contains(t, out, "TestB (40 s)")
-	assert.Contains(t, out, "TestD (40 s)")
-	assert.NotContains(t, out, "TestA (", "a test with a recorded time is not named")
-	assert.Contains(t, out, "make test-times")
+			_, out, err := flowTestRun(t, "40.00 TestA\n40.00 TestB\n40.00 TestC\n", "40", "FAKE_SECONDS_D="+secondsD)
+
+			require.Error(t, err)
+			assert.Contains(t, out, "  TestD\n")
+			assert.NotContains(t, out, "  TestA\n", "a test with a recorded time is not named")
+			assert.Contains(t, out, flowTimesFix)
+		})
+	}
 }
 
 func TestMakefile_TestPassesWhenOneShardRunsLongerThanItsRecordedTimes(t *testing.T) {

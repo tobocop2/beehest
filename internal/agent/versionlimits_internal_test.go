@@ -1,43 +1,10 @@
 package agent
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
-
-func TestGuardVersionProblem_RefusesAGuardedStepFromTheLimitOnAndNothingElse(t *testing.T) {
-	t.Parallel()
-
-	limited := Profile{Binary: "cli", GuardBefore: "2.0.0"}
-	refusal := "cli is at version %s, and the guard of forbid_commands does not work from version 2.0.0 on, so a step with forbid_commands is not started. " +
-		"Remove forbid_commands from the step, or install a version below 2.0.0."
-
-	cases := []struct {
-		name    string
-		guard   string
-		profile Profile
-		out     string
-		want    string
-	}{
-		{"a guard below the limit", "g", limited, "cli 1.99.99", ""},
-		{"a guard at the limit", "g", limited, "cli 2.0.0", fmt.Sprintf(refusal, "2.0.0")},
-		{"a guard above the limit", "g", limited, "cli v2.2.5", fmt.Sprintf(refusal, "2.2.5")},
-		{"no guard at the limit", "", limited, "cli 2.0.0", ""},
-		{"no guard above the limit", "", limited, "cli 2.2.5", ""},
-		{"a guard and a profile with no limit", "g", Profile{Binary: "cli"}, "cli 9.9.9", ""},
-		{"a guard and a version text with no number", "g", limited, "next", ""},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.want, guardVersionProblem(Spec{Guard: tc.guard}, tc.profile, tc.out))
-		})
-	}
-}
 
 func TestVersionArgs_AddsTheEntriesThatTheVersionReaches(t *testing.T) {
 	t.Parallel()

@@ -140,8 +140,12 @@ func codeOf(exited *exec.ExitError) int {
 }
 
 // Start starts the command under bubblewrap in its own process group, with the environment, folder, input and output of the command, and does not wait.
-// The proxy port is not used: the network stays open.
+// The proxy port is not used: the network stays open. A plan with DenyRead patterns is refused, because bubblewrap cannot close a file that may not exist yet.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if len(plan.DenyRead) > 0 {
+		return nil, fmt.Errorf("%s cannot close a file that matches a deny pattern, so the step did not start. Run the step under another enforcer", Program)
+	}
+
 	program, err := proc.LookPath(Program, e.path)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not installed: %w", Program, err)

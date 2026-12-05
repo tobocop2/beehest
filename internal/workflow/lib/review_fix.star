@@ -2,15 +2,10 @@
 # A candidate goes through the gate on the base, the checks before review, the checks of the caller and a full review. A finding returns it to the scoped loop.
 # A project that wants another policy copies this file into its workflow folder and loads it with load("//review_fix.star", "review_fix").
 
-FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "env-override", "config-read", "zsh-expansion", "laptop-copy"]
-
 load("@beehest//claims.star", "claim_stop")
 
 # The keys of a guard that claim_stop takes. The preflight call takes the others.
 CLAIM_KEYS = ["hold", "own", "own_draft"]
-
-# A reviewer is read-only: it must not fix, commit or push. The kind git-write refuses every git command that changes a repository.
-REVIEW_FORBID = FORBID + ["git-write"]
 
 # The most scoped reviews of one candidate. After the last one the candidate goes to the full checks with its findings still open.
 MAX_INNER = 3
@@ -189,14 +184,6 @@ def _check_gate(loop):
 RECORD = "\x1e"
 FIELD = "\x1f"
 
-def _secret_findings(code):
-    """The finding of the secret scan of the gate: none for a clean exit, one for another exit or for a log that holds no exit code."""
-    if code == None:
-        return ["the log of the gate job has no exit code of the secret scan, so the scan proves nothing"]
-    if code != 0:
-        return ["the secret scan of the head exited with code %d. Remove the secret from every commit of the branch" % code]
-    return []
-
 def _step_findings(check):
     """The findings of the steps of the gate that did not pass: one line that names the step and its exit code, then the lines of its output under its name."""
     findings = []
@@ -206,10 +193,6 @@ def _step_findings(check):
         findings.append("the step %s did not pass (exit code %d)" % (step["name"], step["rc"]))
         findings += ["%s: %s" % (step["name"], line) for line in step["output"].split("\n") if line.strip()]
     return findings
-
-def _gate_findings(check):
-    """The findings that the gate result gives: the failed steps, with the lines of their output, and the secret scan of the gate job."""
-    return _step_findings(check) + _secret_findings(check.checks.get("secrets_rc"))
 
 def _git_step(name, run, ok = [0]):
     """Runs git in the item folder in a command step. An exit code outside ok is an error of git and stops the item, never a finding."""
@@ -242,7 +225,7 @@ def _checked_allow(allow):
 def before_review(check, base, allow = None, name = "before-review"):
     """Judges the head of a gate result before review. Returns struct(ok, findings, unrepairable): ok is true when there is no finding.
     unrepairable lists the findings that no new commit repairs, which are the closing keywords: a fix adds commits and never rewrites the history that holds the keyword.
-    It reads the steps that did not pass, with their exit codes and output, and the secret scan from check, the result of gate(base = ...). A gate with no base gives no exit code of the scan, which is a finding.
+    It reads the steps that did not pass, with their exit codes and output, from check, the result of gate(base = ...).
     With git it checks that the head holds the base, that the changed paths are inside allow (None, every path), and that no commit closes an issue.
     allow is a list of globs in the dialect of the allow_paths of an agent. An empty list, an empty entry, an absolute path, a path with a .. part and a pattern that does not parse stop the item before any step.
     base is a git ref. The steps are named name-ancestor, name-paths and name-keywords."""
@@ -253,7 +236,7 @@ def before_review(check, base, allow = None, name = "before-review"):
     _checked_allow(allow)
 
     head = check.head
-    findings = _gate_findings(check)
+    findings = _step_findings(check)
 
     descends = _git_step(name + "-ancestor", ["merge-base", "--is-ancestor", base, head], ok = [0, 1])
     if descends.rc == 1:
@@ -296,8 +279,6 @@ def _review_args(loop, head, violations, scope, outputs, since):
         runner = loop.steps["review"]["runner"],
         pin = head,
         outputs = (["verdict", "mechanism"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
-        forbid_commands = REVIEW_FORBID + loop.extra,
-        protect_paths = loop.protect,
         output_tries = 2,
         edits = False,
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head},
@@ -446,8 +427,6 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         model = loop.steps["design"]["model"],
         runner = loop.steps["design"]["runner"],
         outputs = ["decision", "reason"],
-        forbid_commands = REVIEW_FORBID + loop.extra,
-        protect_paths = loop.protect,
         output_tries = 2,
         edits = False,
         inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes[mechanism], "findings": pending.findings, "facts": loop.facts},
@@ -487,8 +466,6 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         model = chosen["model"],
         runner = chosen["runner"],
         resume = loop.impl.session if early and loop.steps["fix"]["runner"] == loop.steps["implement"]["runner"] else "",
-        forbid_commands = FORBID + loop.extra,
-        protect_paths = loop.protect,
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
         data = _data_of(loop, True),
@@ -547,7 +524,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", protect = [], design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
@@ -557,7 +534,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     Each returns an empty text for a clean head, or the findings as text, which send the candidate back to a fix.
     review_check is a function of one argument, the full review, that runs after each full review whose verdict is not reject. A reason ends the loop: held holds it.
     guard holds the settings of the checks before every agent of the loop: base for preflight, and hold, own and own_draft (the number of the draft that the run opened, which is no stop) for claim_stop. A stop ends the loop with stopped set.
-    protect lists the directories that no command of a review or a fix may write in. allow lists the globs that a fix may change, and None is no scope. A list that before_review refuses stops the item before the first step of the loop.
+    allow lists the globs that a fix may change, and None is no scope. A list that before_review refuses stops the item before the first step of the loop.
     design_prompt turns on the design round: each review then writes the output `mechanism`. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
@@ -595,8 +572,6 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         review_prompt = review_prompt,
         fix_prompt = fix_prompt,
         follow_ups = follow_ups,
-        protect = protect,
-        extra = ["protected-path"] if protect else [],
         scope = {"allow_paths": allow} if allow != None else {},
         allow = allow,
         design_prompt = design_prompt,

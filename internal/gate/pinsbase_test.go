@@ -144,14 +144,14 @@ func TestSubmit_TheProbeSentToTheBuildHostHoldsTheVersionOfTheBaseCommit(t *test
 	assert.NotContains(t, remote.submitted[0].Command, "1.27.3")
 }
 
-func TestSubmit_TheJobOfACandidateHeadFindsTheMergeBaseAtTheSHAAndNeverAtTheRemoteBranch(t *testing.T) {
+func TestSubmit_TheJobOfACandidateHeadGivesItsStepsTheBaseAtTheSHAAndNeverAtTheRemoteBranch(t *testing.T) {
 	t.Parallel()
 
 	_, remote, err := submitAt(t, shaNew, "main")
 
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
-	assert.Contains(t, remote.submitted[0].Command, "git merge-base HEAD "+shaNew)
+	assert.Contains(t, remote.submitted[0].Command, "BEEHEST_BASE_SHA="+shaNew)
 	assert.NotContains(t, remote.submitted[0].Command, "origin/main")
 }
 

@@ -118,16 +118,7 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
 
-	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Checks: gateChecks(result.Checks)}, nil
-}
-
-// gateChecks gives the checks of a candidate gate to the engine. A gate with none gives nil.
-func gateChecks(checks *gate.Checks) *flow.GateChecks {
-	if checks == nil {
-		return nil
-	}
-
-	return &flow.GateChecks{Secrets: checks.Secrets}
+	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps)}, nil
 }
 
 // Submit starts the host job of the gate of the project and returns at once, so the engine can record the job before it waits.

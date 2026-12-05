@@ -48,7 +48,7 @@ func HooksPath(ctx context.Context, git gitexec.Runner, dir, home string) (strin
 	}
 
 	text := strings.TrimSpace(result.Stdout)
-	if result.ExitCode != 0 || text == "" {
+	if result.ExitCode != 0 || text == "" || text == model.GitHooksValue {
 		return "", nil
 	}
 

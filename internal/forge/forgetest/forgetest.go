@@ -54,6 +54,15 @@ const (
 	NoAssigneesPull = 13
 )
 
+// The pull requests of the child move. ParentPull is open on SevenBase with ParentBranch as its head branch. ChildPull is open on ParentBranch, and StaysPull is open on OtherBase.
+// A merge of ParentPull that deletes its head branch must leave ChildPull on SevenBase and StaysPull on OtherBase.
+const (
+	ParentPull   = 15
+	ChildPull    = 16
+	StaysPull    = 17
+	ParentBranch = "parent"
+)
+
 // The open pull requests that the fake serves, with the base that each is on: OtherPull is on OtherBase. A list of HoleBase holds a pull request with no head branch,
 // which the typed list read reports as a *model.IncompletePull that names the branch, and still lists. SevenLabel is the one label of pull request 7.
 const (
@@ -142,12 +151,19 @@ type Fixture struct {
 	// Open is every open pull request, and EmptyBase a base with none.
 	Open      []model.OpenPull
 	EmptyBase string
+	// Merged is every merged pull request, each with its base and the issues that it closes.
+	Merged []model.MergedPull
 	// CIWrite is the answer of CanWriteCI.
 	CIWrite model.CIWrite
 	// Reviewed are the logins of the reviews of Pull, in order. The typed read lists them before Asked. A fake has none, because its view shows no review.
 	Reviewed []string
 	// Approver is the login of the one approving review of Pull. Empty means Author, as the fakes have it. A real instance refuses an approval by the author.
 	Approver string
+	// Parent is an open pull request on Base that no other check merges, with ParentBranch as its head branch and Tip as its head. Child is an open pull request on ParentBranch,
+	// and Stays is an open pull request on StaysBase. The suite merges Parent with the call that deletes its branch: Child must end on Base and Stays must stay on StaysBase.
+	// A fixture with no Parent runs no move check.
+	Parent, Child, Stays    int
+	ParentBranch, StaysBase string
 }
 
 // approver is the login of the one approving review of the pull request of the Fixture.
@@ -167,6 +183,8 @@ func Fake() Fixture {
 		Commits: SevenCommits, Files: SevenFiles, Comment: SevenComment, Inline: SevenInline, Check: SevenCheck, Run: SevenRun,
 		DefaultBranch: DefaultBranch, GoneBranch: GoneBranch, NewBranch: NewBranch, SearchUser: SearchUser, SearchSince: SearchSince,
 		Closing: SevenClosingRefs(), NoClosing: NoClosingPull, Open: []model.OpenPull{SevenOpen(), OtherOpen()}, EmptyBase: EmptyBase, CIWrite: model.CIWriteYes,
+		Parent: ParentPull, Child: ChildPull, Stays: StaysPull, ParentBranch: ParentBranch, StaysBase: OtherBase,
+		Merged: []model.MergedPull{SevenMerged(), OtherMerged()},
 	}
 }
 
@@ -516,7 +534,36 @@ func checkWrites(c check, target forge.Forge, fx Fixture) {
 	// The new branch is at the tip, so a pull request on it has no change that a real instance could merge. The base goes back before the merge.
 	c.noError(target.SetBase(ctx, fx.Pull, fx.Base), "SetBase back")
 	c.noError(target.SetBody(ctx, fx.Pull, "new body"), "SetBody")
+	c.noError(target.SetTitle(ctx, fx.Pull, "new title"), "SetTitle")
 	c.noError(target.MergePR(ctx, fx.Pull, fx.Tip), "MergePR")
+
+	checkMove(c, target, fx)
+}
+
+// checkMove merges the parent with the call that deletes its head branch. The forge must move the child onto the base and leave the other pull request where it was.
+// A call that succeeds and moves nothing, or moves another pull request, fails here.
+func checkMove(c check, target forge.Forge, fx Fixture) {
+	c.r.Helper()
+
+	if fx.Parent == 0 {
+		return
+	}
+
+	c.equal(baseOf(c, target, fx.Child), fx.ParentBranch, "base of the child before the merge")
+	c.equal(baseOf(c, target, fx.Stays), fx.StaysBase, "base of the other pull request before the merge")
+	c.noError(target.MergeAndDeleteBranch(context.Background(), fx.Parent, fx.Tip), "MergeAndDeleteBranch")
+	c.equal(baseOf(c, target, fx.Child), fx.Base, "base of the child after the merge that deletes its branch")
+	c.equal(baseOf(c, target, fx.Stays), fx.StaysBase, "base of the other pull request after the merge")
+}
+
+// baseOf is the base branch that the typed read gives for a pull request.
+func baseOf(c check, target forge.Forge, number int) string {
+	c.r.Helper()
+
+	facts, err := target.PullRead(context.Background(), number)
+	c.noError(err, "PullRead of a pull request of the move")
+
+	return facts.Base
 }
 
 func checkBranches(c check, target forge.Forge, fx Fixture) {
@@ -680,13 +727,13 @@ func CheckForgeFails(r Reporter, target forge.Forge) {
 	check{r: r}.allFail(forgeCalls(target))
 }
 
-// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads and AlertReads.
+// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads, AlertReads and MergedPullsRead.
 // A method of those interfaces that is not in the list has no failed-command case.
 // Opener and Stacker are left out: their methods only write, so no read can turn an error into an empty answer, and the adapter tests prove each write.
 func FailedCommandMethods() []string {
 	var names []string
 
-	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil)} {
+	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil), mergedCalls(nil)} {
 		for _, one := range calls {
 			names = append(names, one.name)
 		}
@@ -764,9 +811,11 @@ func newCalls(target forge.Forge) []call {
 func mergeCalls(target forge.Forge) []call {
 	return []call{
 		{"MergePR", func(ctx context.Context) error { return target.MergePR(ctx, Seven, SevenTip) }},
+		{"MergeAndDeleteBranch", func(ctx context.Context) error { return target.MergeAndDeleteBranch(ctx, Seven, SevenTip) }},
 		{"CreateBranch", func(ctx context.Context) error { return target.CreateBranch(ctx, NewBranch, SevenTip) }},
 		{"SetBase", func(ctx context.Context) error { return target.SetBase(ctx, Seven, NewBranch) }},
 		{"SetBody", func(ctx context.Context) error { return target.SetBody(ctx, Seven, "new body") }},
+		{"SetTitle", func(ctx context.Context) error { return target.SetTitle(ctx, Seven, "new title") }},
 		{"CanWriteCI", func(ctx context.Context) error { _, err := target.CanWriteCI(ctx); return err }},
 		{"Committers", func(ctx context.Context) error { _, err := target.Committers(ctx, Seven); return err }},
 	}
@@ -925,4 +974,103 @@ func pick[T, V any](rows []T, field func(T) V) []V {
 	}
 
 	return out
+}
+
+// The merged pull requests that the fake serves: MergedSevenPull is on SevenBase and closes issue SevenIssue, and MergedOtherPull is on OtherBase and closes nothing.
+const (
+	MergedSevenPull = 31
+	MergedOtherPull = 32
+)
+
+// SevenMerged is the pull request on SevenBase that the typed merged read gives, with the issue of its own repository that it closes.
+func SevenMerged() model.MergedPull {
+	return model.MergedPull{Number: MergedSevenPull, Base: SevenBase, Closing: []model.IssueRef{model.OwnIssue(SevenIssue)}}
+}
+
+// OtherMerged is the pull request on OtherBase that the typed merged read gives. It closes no issue, and its list is empty and never nil.
+func OtherMerged() model.MergedPull {
+	return model.MergedPull{Number: MergedOtherPull, Base: OtherBase, Closing: []model.IssueRef{}}
+}
+
+// CheckMergedPulls runs the typed merged read of Fake for the base of each merged pull request and for a base with none.
+// The read lists the merged pull requests of the base, each with its own base and its closing issues. A forge may list more than one base, because the queue judges the base field itself.
+// So the check needs, for each base, the pull requests on that base with the fields of Fake, and a base on every pull request that the read lists.
+func CheckMergedPulls(r Reporter, target forge.MergedPullsRead) {
+	r.Helper()
+
+	checkMergedPulls(r, target, Fake())
+}
+
+// checkMergedPulls runs the typed merged read against the merged pull requests of fx.
+func checkMergedPulls(r Reporter, target forge.MergedPullsRead, fx Fixture) {
+	r.Helper()
+
+	for _, base := range mergedBases(fx) {
+		checkMergedBase(r, target, fx, base)
+	}
+}
+
+// mergedBases is the empty base plus every base a merged pull request of fx is on.
+func mergedBases(fx Fixture) []string {
+	bases := []string{fx.EmptyBase}
+
+	for _, one := range fx.Merged {
+		if !slices.Contains(bases, one.Base) {
+			bases = append(bases, one.Base)
+		}
+	}
+
+	return bases
+}
+
+// checkMergedBase asks the merged read for one base and checks the answer.
+func checkMergedBase(r Reporter, target forge.MergedPullsRead, fx Fixture, base string) {
+	r.Helper()
+
+	pulls, err := target.MergedPulls(context.Background(), base)
+	if err != nil {
+		r.Errorf("MergedPulls of the base %q: unexpected error: %v", base, err)
+
+		return
+	}
+
+	checkMergedHaveBase(r, base, pulls)
+	check{r: r}.equal(mergedOn(pulls, base), mergedOn(fx.Merged, base), fmt.Sprintf("MergedPulls of the base %q, the pull requests on it", base))
+}
+
+// checkMergedHaveBase reports each listed pull request that has no base.
+func checkMergedHaveBase(r Reporter, base string, pulls []model.MergedPull) {
+	r.Helper()
+
+	for _, got := range pulls {
+		if got.Base == "" {
+			r.Errorf("MergedPulls of the base %q: pull request %d has no base, so the queue cannot judge it", base, got.Number)
+		}
+	}
+}
+
+// mergedOn is the pull requests that are on the base. It is never nil.
+func mergedOn(pulls []model.MergedPull, base string) []model.MergedPull {
+	out := []model.MergedPull{}
+
+	for _, one := range pulls {
+		if one.Base == base {
+			out = append(out, one)
+		}
+	}
+
+	return out
+}
+
+// CheckMergedFails runs the merged read of a forge whose commands all fail. It must return an error and never an empty list.
+func CheckMergedFails(r Reporter, target forge.MergedPullsRead) {
+	r.Helper()
+
+	check{r: r}.allFail(mergedCalls(target))
+}
+
+func mergedCalls(target forge.MergedPullsRead) []call {
+	return []call{
+		{"MergedPulls", func(ctx context.Context) error { _, err := target.MergedPulls(ctx, SevenBase); return err }},
+	}
 }

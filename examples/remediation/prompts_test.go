@@ -532,6 +532,84 @@ func TestPrompts_HoldTheStackedBranchRule(t *testing.T) {
 	holdBlocks(t, workLanes(), stackedBranchBlocks())
 }
 
+// beforeReviewRules are the five checks of the section `## Before review`, one phrase for each. The implement and fix lanes carry all of them.
+func beforeReviewRules() []rule {
+	return []rule{
+		{"before_review_rules", "## Before review", workLanes()},
+		{"before_review_rules", "quote the last line of each command that you ran", workLanes()},
+		{"before_review_rules", "or when the section is empty", workLanes()},
+		{"before_review_rules", "Plant three probes on every changed gate or rule", workLanes()},
+		{"before_review_rules", "A behavior test goes through the public entry point with the default config", workLanes()},
+		{"before_review_rules", "A new test runs in CI with a count above zero", workLanes()},
+		{"before_review_rules", "Add no required field to an existing public struct or constructor", workLanes()},
+		{"before_review_rules", "check for cancellation after every `.await`", workLanes()},
+		{"before_review_rules", "only when the diff changes a `.rs` file", workLanes()},
+	}
+}
+
+// designStepRules are the three rules of the design step. Rule 1 and rule 3 are in the plan prompt, which is the design lane. Rule 3 is also in each lane that acts on a cause.
+func designStepRules() []rule {
+	hypothesis := "A diagnosis is a hypothesis until its probe runs"
+	refuted := "A probe that refutes the cause sends the item back to diagnosis"
+
+	return []rule{
+		{"design_names_tests", "The design lane names each new test and shows it red at the base before fix round 1", []string{plan}},
+		{"design_hypothesis", hypothesis, []string{plan, fix, "design"}},
+		{"design_hypothesis", refuted, []string{plan, fix, "design"}},
+		{"design_hypothesis", "name the refuted probe and your evidence at the top of the plan, so that the implement lane writes the output `hold`", []string{plan}},
+		{"design_hypothesis", "write the output `hold` in the shape of the section \"When the item needs the owner\" (the refuted probe and your evidence in `question`, at least two different `options`, and your `recommendation`), and stop", []string{fix}},
+		{"design_hypothesis", "name the refuted probe in the reason, so that the fix round starts from a new diagnosis", []string{"design"}},
+	}
+}
+
+// followupRules are the rule of a pull request that merged under an open review, with the five headings of its follow-up issue.
+func followupRules() []rule {
+	both := []string{review, takeReview}
+
+	return []rule{
+		{"followup_rules", "A pull request that merged while your review was open, or before you posted it, still owns its findings", both},
+		{"followup_rules", "each finding under one of five headings", both},
+		{"followup_rules", "`## fix not proven`", both},
+		{"followup_rules", "`## claimed clause not pinned`", both},
+		{"followup_rules", "`## dead code`", both},
+		{"followup_rules", "`## wrong output`", both},
+		{"followup_rules", "`## unpinned sibling`", both},
+		{"followup_rules", "A review with no finding needs no heading", both},
+		{"followup_rules", "A review that you post after the merge requests no changes", both},
+	}
+}
+
+// holdRulesOf checks the rules of one group against the prompts that the group names, each prompt loaded as the tests of the other groups load it.
+func holdRulesOf(t *testing.T, group []rule) {
+	t.Helper()
+
+	texts := loadPrompts(t, implement, fix, plan, review, "design", takeReview)
+
+	assert.Positive(t, checkRules(t, texts, group))
+}
+
+func TestPrompts_HoldEveryCheckOfTheBeforeReviewSection(t *testing.T) {
+	t.Parallel()
+	holdRulesOf(t, beforeReviewRules())
+}
+
+func TestPrompts_HoldTheThreeRulesOfTheDesignStep(t *testing.T) {
+	t.Parallel()
+	holdRulesOf(t, designStepRules())
+}
+
+func TestPrompts_HoldTheFollowUpRuleOfAMergedPullRequest(t *testing.T) {
+	t.Parallel()
+	holdRulesOf(t, followupRules())
+
+	// No entry of the example calls foreign_followup, so no prompt may say that the run files the issue.
+	for name, text := range loadPrompts(t, review, takeReview) {
+		if strings.Contains(text, "The run files") || strings.Contains(text, "follow-up issue") {
+			t.Errorf("prompts/%s.md promises a follow-up issue that no entry files", name)
+		}
+	}
+}
+
 // squash drops the bold marks and joins the words of a text with one space, so that a phrase matches across the line breaks and the bold spans of a prompt.
 func squash(text string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(text, "**", "")), " ")

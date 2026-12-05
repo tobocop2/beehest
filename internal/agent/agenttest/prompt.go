@@ -30,8 +30,8 @@ type delivery struct {
 	prefix []string
 }
 
-func (d delivery) Guard(command, runDir string, write, skills []string) agent.Launch {
-	launch := d.Adapter.Guard(command, runDir, write, skills)
+func (d delivery) Plain(runDir string, write, skills []string) agent.Launch {
+	launch := d.Adapter.Plain(runDir, write, skills)
 	launch.Prompt, launch.Prefix = d.prompt, d.prefix
 
 	return launch

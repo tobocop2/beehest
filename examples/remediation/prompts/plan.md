@@ -20,6 +20,10 @@ Report each cell where the issue leaves the answer open, and do not choose: that
 Write the paths of the harness and of the build of the base into the same file: every later lane of
 the item uses them.
 
+**The design lane names each new test and shows it red at the base before fix round 1.** For an item that adds behavior, write the name of each new test in the plan, run it at the base, and report the red line.
+**A diagnosis is a hypothesis until its probe runs.** When the plan names a cause, write a probe for it and run the probe before you finish the plan.
+A probe that refutes the cause sends the item back to diagnosis: drop that cause and diagnose again. If the diagnosis stays open, name the refuted probe and your evidence at the top of the plan, so that the implement lane writes the output `hold`.
+
 ## A proof-and-papers lane writes no source path
 
 **When the item asks for proof and papers only, run the proof, and write the report and the pull request body.**
