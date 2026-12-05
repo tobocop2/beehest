@@ -25,43 +25,41 @@ func writeSettings(t *testing.T, dir, content string) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gemini", "settings.json"), []byte(content), 0o600))
 }
 
-func TestPreflight_RefusesWhenAnOtherHookIsConfigured(t *testing.T) {
+func TestPreflight_RefusesAWorkFolderWhoseSettingsHoldAHookOrTouchHooksConfig(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		home, work string
-		refused    string
+		work    string
+		refused string
 	}{
-		"hook_in_the_owner_settings":      {home: hookFile, refused: "holds a hook"},
 		"hook_in_the_checkout_settings":   {work: hookFile, refused: "holds a hook"},
-		"hook_in_both_settings":           {home: hookFile, work: hookFile, refused: "holds a hook"},
-		"disabled_list_in_the_owner_file": {home: `{"hooksConfig":{"disabled":["beehest"]}}`, refused: "disabled hooks"},
-		"disabled_list_in_the_checkout":   {work: `{"hooksConfig":{"disabled":["beehest"]}}`, refused: "disabled hooks"},
-		"owner_file_that_is_not_json":     {home: `{`, refused: "cannot be decoded"},
+		"hooks_turned_off":                {work: `{"hooksConfig":{"enabled":false}}`, refused: "sets hooksConfig"},
+		"hooks_turned_on":                 {work: `{"hooksConfig":{"enabled":true}}`, refused: "sets hooksConfig"},
+		"disabled_list":                   {work: `{"hooksConfig":{"disabled":["beehest"]}}`, refused: "sets hooksConfig"},
+		"empty_hooks_config":              {work: `{"hooksConfig":{}}`, refused: "sets hooksConfig"},
+		"hooks_config_next_to_a_theme":    {work: `{"theme":"dark","hooksConfig":{"enabled":false}}`, refused: "sets hooksConfig"},
 		"checkout_file_that_is_not_json":  {work: `{`, refused: "cannot be decoded"},
-		"owner_file_with_a_null_payload":  {home: `null`, refused: "cannot be decoded"},
-		"hooks_of_the_wrong_shape":        {home: `{"hooks":{"BeforeTool":"x"}}`, refused: "cannot be decoded"},
-		"settings_with_no_hook":           {home: `{"theme":"dark"}`, work: `{"tools":{"sandbox":false}}`},
-		"settings_with_an_empty_event":    {home: `{"hooks":{"BeforeTool":[]}}`},
-		"settings_with_an_empty_disabled": {home: `{"hooksConfig":{"disabled":[]}}`},
-		"settings_with_hooks_set_to_null": {home: `{"hooks":null}`},
+		"checkout_file_with_null_payload": {work: `null`, refused: "cannot be decoded"},
+		"hooks_of_the_wrong_shape":        {work: `{"hooks":{"BeforeTool":"x"}}`, refused: "cannot be decoded"},
+		"line_comment_before_a_hook":      {work: "// note\n" + hookFile, refused: "holds a hook"},
+		"block_comment_inside_a_file":     {work: `{/* note */"hooks":{"BeforeTool":[{}]}}`, refused: "holds a hook"},
+		"comment_around_hooks_config":     {work: `{/* off */"hooksConfig":{"enabled":false}}`, refused: "sets hooksConfig"},
+		"unterminated_block_comment":      {work: `{"theme":"dark"} /* open`, refused: "cannot be decoded"},
+		"unterminated_string":             {work: `{"theme":"dark`, refused: "cannot be decoded"},
+		"settings_with_no_hook":           {work: `{"tools":{"sandbox":false}}`},
+		"settings_with_an_empty_event":    {work: `{"hooks":{"BeforeTool":[]}}`},
+		"settings_with_hooks_set_to_null": {work: `{"hooks":null}`},
 		"no_settings_file":                {},
-		"hooks_config_with_enabled_only":  {work: `{"hooksConfig":{"enabled":true}}`},
-		"line_comment_before_a_hook":      {home: "// note\n" + hookFile, refused: "holds a hook"},
-		"block_comment_inside_a_file":     {home: `{/* note */"hooks":{"BeforeTool":[{}]}}`, refused: "holds a hook"},
-		"comment_after_the_last_value":    {home: `{"theme":"dark"} // end`},
-		"unterminated_block_comment":      {home: `{"theme":"dark"} /* open`, refused: "cannot be decoded"},
-		"slashes_inside_strings":          {home: `{"url":"http://x","q":"a\"//b"}`},
-		"unterminated_string":             {home: `{"theme":"dark`, refused: "cannot be decoded"},
+		"comment_after_the_last_value":    {work: `{"theme":"dark"} // end`},
+		"slashes_inside_strings":          {work: `{"url":"http://x","q":"a\"//b"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			home, work := t.TempDir(), t.TempDir()
-			writeSettings(t, home, tc.home)
+			work := t.TempDir()
 			writeSettings(t, work, tc.work)
 
-			problem := gemini.New().Profile().Preflight(home, work)
+			problem := gemini.New().Profile().Preflight(t.TempDir(), work)
 
 			if tc.refused == "" {
 				assert.Empty(t, problem)
@@ -70,30 +68,37 @@ func TestPreflight_RefusesWhenAnOtherHookIsConfigured(t *testing.T) {
 			}
 
 			assert.Contains(t, problem, tc.refused)
-			assert.Contains(t, problem, filepath.Join(".gemini", "settings.json"), "the refusal names the settings file")
+			assert.Contains(t, problem, filepath.Join(work, ".gemini", "settings.json"), "the refusal names the settings file of the work folder")
 		})
 	}
 }
 
-func TestPreflight_TheRefusalNamesTheFileOfTheFolderThatHoldsTheHook(t *testing.T) {
+func TestPreflight_TheSettingsOfTheOwnerConfigHomeAreNotReadBecauseAGuardedRunHasItsOwnConfigFolder(t *testing.T) {
 	t.Parallel()
 
-	home, work := t.TempDir(), t.TempDir()
-	writeSettings(t, work, hookFile)
+	for name, content := range map[string]string{
+		"a_hook":                 hookFile,
+		"hooks_turned_off":       `{"hooksConfig":{"enabled":false}}`,
+		"a_file_that_is_no_json": `{`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	problem := gemini.New().Profile().Preflight(home, work)
+			home := t.TempDir()
+			writeSettings(t, home, content)
 
-	assert.Contains(t, problem, filepath.Join(work, ".gemini", "settings.json"))
-	assert.NotContains(t, problem, home)
+			assert.Empty(t, gemini.New().Profile().Preflight(home, t.TempDir()))
+		})
+	}
 }
 
 func TestPreflight_ASettingsPathThatIsAFolderCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	home := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(home, ".gemini", "settings.json"), 0o750))
+	work := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(work, ".gemini", "settings.json"), 0o750))
 
-	problem := gemini.New().Profile().Preflight(home, t.TempDir())
+	problem := gemini.New().Profile().Preflight(t.TempDir(), work)
 
 	assert.Contains(t, problem, "cannot be read")
 }

@@ -324,7 +324,7 @@ func checkSeen(r Reporter, profile agent.Profile, dir string, seen, launch []str
 	expect(r, !hasPrefix(seen, leakName+"="), "the CLI saw %s, a variable of the caller", leakName)
 }
 
-// CheckLaunch checks that every file of the launch of the guard and of the sandbox stays inside the run folder: a local path, with no absolute path and no "..".
+// CheckLaunch checks that every file of the launch of the guard and of the sandbox stays inside the run folder, and every login file inside the login folder: a local path, with no absolute path and no "..".
 // The runner refuses a run whose launch breaks this, so an adapter that breaks it never starts.
 func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	r.Helper()
@@ -334,18 +334,25 @@ func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	write, skills := []string{outputFile}, []string{skillFolder}
 	guard := adapter.Guard("beehest check command", runDir, write, skills)
 
-	checkFiles(r, "guard", guard.Files)
-	checkFiles(r, "guard", guard.Copies)
+	checkLaunchFiles(r, "guard", guard)
 	checkOpens(r, "guard", guard, write)
 	checkOpens(r, "launch with no guard", adapter.Guard("", runDir, write, skills), write)
 
 	if adapter.Profile().Sandbox {
 		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, "beehest check command", runDir, write, skills)
 
-		checkFiles(r, "sandbox", box.Files)
-		checkFiles(r, "sandbox", box.Copies)
+		checkLaunchFiles(r, "sandbox", box)
 		checkOpens(r, "sandbox", box, write)
 	}
+}
+
+// checkLaunchFiles checks the files, the copies and the login files of a launch.
+func checkLaunchFiles(r Reporter, source string, launch agent.Launch) {
+	r.Helper()
+
+	checkFiles(r, source, launch.Files)
+	checkFiles(r, source, launch.Copies)
+	checkFiles(r, source+" login folder", launch.LoginFiles)
 }
 
 // outputFile is the output file and skillFolder the skill folder that CheckLaunch gives to each launch.

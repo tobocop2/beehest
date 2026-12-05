@@ -3,6 +3,8 @@ package gemini_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,7 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/gemini"
 )
 
-const launchSettingsPath = "gemini/settings.json"
+const launchSettingsPath = ".gemini/settings.json"
 
 // launchSettings is the settings file of a launch, as Gemini reads it.
 type launchSettings struct {
@@ -38,8 +40,8 @@ type launchSettings struct {
 func hookOf(t *testing.T, launch agent.Launch) string {
 	t.Helper()
 
-	raw, ok := launch.Files[launchSettingsPath]
-	require.True(t, ok, "the launch writes the settings file")
+	raw, ok := launch.LoginFiles[launchSettingsPath]
+	require.True(t, ok, "the launch writes the settings file into the private config folder")
 
 	var parsed launchSettings
 
@@ -78,7 +80,7 @@ func runShellHook(t *testing.T, command string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-func TestGuard_WritesTheSettingsFileAndTrustsTheRunFolder(t *testing.T) {
+func TestGuard_WritesTheSettingsFileIntoThePrivateConfigFolderAndSetsNoSystemSettingsPath(t *testing.T) {
 	t.Parallel()
 
 	runDir := t.TempDir()
@@ -88,14 +90,16 @@ func TestGuard_WritesTheSettingsFileAndTrustsTheRunFolder(t *testing.T) {
 
 	assert.True(t, launch.Hooked)
 	assert.True(t, launch.LoadedOnCall, "the hook runs for a shell call only")
-	assert.Len(t, launch.Files, 1, "Gemini reads system-defaults.json from the folder of the settings file, so no other file may sit there")
+	assert.Len(t, launch.LoginFiles, 1, "the private config folder holds the settings file of the hook and nothing else of the launch")
+	assert.Empty(t, launch.Files, "no file of the launch sits in the run folder, where a system settings file would be")
 	assert.Contains(t, command, "beehest check command --agent gemini")
-	assert.Contains(t, command, filepath.Join(runDir, "beehest-guard-loaded"))
-	assert.Equal(t, filepath.Join(runDir, launchSettingsPath), launch.Env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"])
+	assert.Contains(t, command, filepath.Join(runDir, "beehest-guard-ledger"))
+	assert.NotContains(t, launch.Env, "GEMINI_CLI_SYSTEM_SETTINGS_PATH", "Gemini skips a system settings file that root does not own")
 	assert.Equal(t, "true", launch.Env["GEMINI_CLI_TRUST_WORKSPACE"])
 	assert.Equal(t, "false", launch.Env["GEMINI_SANDBOX"])
 	assert.Equal(t, []string{"--extensions", "none"}, launch.Args)
-	assert.Equal(t, "beehest-guard-loaded", launch.Loaded)
+	assert.Equal(t, "beehest-guard-ledger", launch.Ledger)
+	assert.Empty(t, launch.Loaded, "the ledger is the proof of the load")
 }
 
 func TestGuard_WithNoCommandAddsNoHook(t *testing.T) {
@@ -106,9 +110,10 @@ func TestGuard_WithNoCommandAddsNoHook(t *testing.T) {
 	assert.False(t, launch.Hooked)
 	assert.False(t, launch.LoadedOnCall)
 	assert.Empty(t, launch.Files)
+	assert.Empty(t, launch.LoginFiles, "a step with no guard keeps the config folder of the runner")
 	assert.Empty(t, launch.Env)
 	assert.Empty(t, launch.Args)
-	assert.Empty(t, launch.Loaded)
+	assert.Empty(t, launch.Ledger)
 }
 
 func TestGuard_OpensEachFolderOfAnOutputFileOnceWithOrWithoutACommand(t *testing.T) {
@@ -174,14 +179,35 @@ func TestGuard_TheHookPassesOnlyTheStderrTextOfARefusingGuardAndDropsItsStdout(t
 	assert.Equal(t, "bulk-staging: git add -A\n", stderr, "the text arrives alone: it is captured from stderr, and the stdout of the guard is not part of it")
 }
 
-func TestGuard_TheHookCreatesTheMarkerBeforeItRunsTheGuardCommand(t *testing.T) {
+func TestGuard_TheHookWritesStartBeforeTheGuardAndDecidedAfterItForEveryEndOfTheGuard(t *testing.T) {
+	t.Parallel()
+
+	for name, guard := range map[string]string{
+		"allowed": "cat >/dev/null", "refused": "cat >/dev/null; echo no >&2; exit 2", "exit_1": "exit 1", "no_text_exit_2": "exit 2", "missing_program": "/nonexistent/beehest check command",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			runDir := t.TempDir()
+			runShellHook(t, hookOf(t, gemini.New().Guard(guard, runDir, nil, nil)))
+
+			ledger, err := fs.ReadFile(os.DirFS(runDir), "beehest-guard-ledger")
+			require.NoError(t, err)
+			assert.Equal(t, "start\ndecided\n", string(ledger))
+		})
+	}
+}
+
+func TestGuard_TheHookThatDiesInTheGuardLeavesStartWithNoDecided(t *testing.T) {
 	t.Parallel()
 
 	runDir := t.TempDir()
-	code, _, _ := runShellHook(t, hookOf(t, gemini.New().Guard("cat >/dev/null; exit 2", runDir, nil, nil)))
+	code, _, _ := runShellHook(t, hookOf(t, gemini.New().Guard("kill -9 $$", runDir, nil, nil)))
 
-	assert.Equal(t, 2, code)
-	assert.FileExists(t, filepath.Join(runDir, "beehest-guard-loaded"))
+	ledger, err := fs.ReadFile(os.DirFS(runDir), "beehest-guard-ledger")
+	require.NoError(t, err)
+	assert.NotEqual(t, 0, code, "the shell of the hook ended by a signal")
+	assert.Equal(t, "start\n", string(ledger), "a hook that started and never decided is a dropped hook")
 }
 
 func TestGuard_TheHookPassesTheEventToTheGuardCommand(t *testing.T) {

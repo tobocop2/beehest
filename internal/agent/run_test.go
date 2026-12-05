@@ -728,27 +728,39 @@ func TestRunner_AStepWithAGuardDoesNotStartWhenThePreflightOfTheProfileGivesARea
 	}
 }
 
-func TestRunner_AGeminiStepWithAGuardDoesNotStartWhenASettingsFileHoldsAHook(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	const hook = `{"hooks":{"BeforeTool":[{"matcher":".*","hooks":[{"type":"command","command":"x"}]}]}}`
-
-	for name, place := range map[string]func(f *fixture) string{
-		"the_config_folder": func(f *fixture) string { return f.config },
-		"the_work_folder":   func(f *fixture) string { return f.work },
+func TestRunner_AGeminiStepWithAGuardDoesNotStartWhenTheWorkFolderHoldsAHookOrSetsHooksConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for name, tc := range map[string]struct{ settings, why string }{
+		"a_hook":           {settings: `{"hooks":{"BeforeTool":[{"matcher":".*","hooks":[{"type":"command","command":"x"}]}]}}`, why: "holds a hook"},
+		"hooks_turned_off": {settings: `{"hooksConfig":{"enabled":false}}`, why: "sets hooksConfig"},
 	} {
 		f := newFixture(t, "gemini", gemini.Name, "")
 		f.spec.Adapter, f.spec.Guard = gemini.New(), "beehest check command"
 
-		folder := filepath.Join(place(f), ".gemini")
+		folder := filepath.Join(f.work, ".gemini")
 		require.NoError(t, os.MkdirAll(folder, 0o750), name)
-		require.NoError(t, os.WriteFile(filepath.Join(folder, "settings.json"), []byte(hook), 0o600), name)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "settings.json"), []byte(tc.settings), 0o600), name)
 
 		got := agent.Runner{}.Run(context.Background(), f.spec)
 
 		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome, name+": "+got.Note)
 		assert.Contains(t, got.Note, filepath.Join(folder, "settings.json"), name)
-		assert.Contains(t, got.Note, "holds a hook", name)
+		assert.Contains(t, got.Note, tc.why, name)
 
 		_, err := os.Stat(filepath.Join(f.records, "args"))
 		assert.ErrorIs(t, err, os.ErrNotExist, name+": the CLI never started")
 	}
+}
+
+func TestRunner_AGeminiStepWithAGuardDoesNotReadTheSettingsOfTheConfigFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "gemini", gemini.Name, "")
+	f.spec.Adapter, f.spec.Guard = gemini.New(), "beehest check command"
+
+	folder := filepath.Join(f.config, ".gemini")
+	require.NoError(t, os.MkdirAll(folder, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "settings.json"), []byte(`{"hooksConfig":{"enabled":false},"hooks":{"BeforeTool":[{"hooks":[{"type":"command","command":"x"}]}]}}`), 0o600))
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.NotContains(t, got.Note, "holds a hook", "the guarded run has its own config folder, so the owner file is not a reason to refuse")
+	assert.NotContains(t, got.Note, "sets hooksConfig")
 }
