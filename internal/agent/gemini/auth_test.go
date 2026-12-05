@@ -141,3 +141,17 @@ func hookOfText(t *testing.T, text string) string {
 
 	return hookOf(t, agent.Launch{LoginFiles: map[string]string{launchSettingsPath: text}})
 }
+
+func TestCarryLogin_ALaunchSettingsTextThatIsNotJSONStopsTheStepAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	shared := t.TempDir()
+	writeSettings(t, shared, `{"security":{"auth":{"selectedType":"vertex-ai"}}}`)
+
+	files := map[string]string{launchSettingsPath: "not json"}
+
+	got, problem := gemini.New().Profile().CarryLogin(shared, files)
+
+	assert.Contains(t, problem, "cannot be decoded")
+	assert.Equal(t, files, got, "the files stay as they were")
+}

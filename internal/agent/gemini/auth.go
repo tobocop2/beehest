@@ -1,7 +1,6 @@
 package gemini
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -16,11 +15,7 @@ import (
 
 // ownerAuth is the part of a settings file that names the auth type that the owner selected.
 type ownerAuth struct {
-	Security struct {
-		Auth struct {
-			SelectedType string `json:"selectedType"`
-		} `json:"auth"`
-	} `json:"security"`
+	Security securitySettings `json:"security"`
 }
 
 // carryAuth returns the files of a launch with the auth type that the owner selected, taken from the settings file in the shared login folder, added to the settings file of the launch.
@@ -38,8 +33,16 @@ func carryAuth(shared string, files map[string]string) (map[string]string, strin
 		return files, problem
 	}
 
+	settings, err := model.Decode[hookSettings](settingsName, files[name])
+	if err != nil {
+		return files, "the settings of the guard cannot be decoded, so the auth type of the owner cannot be added: " + err.Error()
+	}
+
+	settings.Security = &securitySettings{}
+	settings.Security.Auth.SelectedType = selected
+
 	carried := maps.Clone(files)
-	carried[name] = withSelectedType(files[name], selected)
+	carried[name] = settings.text()
 
 	return carried, ""
 }
@@ -76,17 +79,4 @@ func selectedType(raw []byte) (string, error) {
 	}
 
 	return file.Security.Auth.SelectedType, nil
-}
-
-// withSelectedType returns the settings text of the guard (settingsOf) with security.auth.selectedType set to selected.
-func withSelectedType(text, selected string) string {
-	var settings map[string]any
-
-	_ = json.Unmarshal([]byte(text), &settings) //nolint:errcheck // the text is the output of settingsOf, which is always an object
-
-	settings["security"] = map[string]any{"auth": map[string]any{"selectedType": selected}}
-
-	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a map of strings and the decoded settings of the guard always encodes
-
-	return string(raw)
 }

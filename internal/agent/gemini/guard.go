@@ -25,6 +25,22 @@ type hookSettings struct {
 	Hooks struct {
 		BeforeTool []hookGroup `json:"BeforeTool"`
 	} `json:"hooks"`
+	// Security names the auth type of the owner. The guard leaves it out; CarryLogin sets it.
+	Security *securitySettings `json:"security,omitempty"`
+}
+
+// securitySettings is the security part of a settings file: the auth type that the CLI uses when no variable of the environment selects one.
+type securitySettings struct {
+	Auth struct {
+		SelectedType string `json:"selectedType"`
+	} `json:"auth"`
+}
+
+// text returns the settings file as JSON.
+func (s hookSettings) text() string {
+	raw, _ := json.Marshal(s) //nolint:errcheck,errchkjson // a struct of strings, booleans and numbers always encodes
+
+	return string(raw)
 }
 
 // hookGroup is the hooks of one tool matcher.
@@ -91,9 +107,7 @@ func settingsOf(command string) string {
 	settings.HooksConfig.Enabled = true
 	settings.Hooks.BeforeTool = []hookGroup{{Matcher: shellTool, Hooks: []hookCommand{{Type: "command", Command: command, Timeout: hookTimeoutMillis}}}}
 
-	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings, booleans and numbers always encodes
-
-	return string(raw)
+	return settings.text()
 }
 
 // wrapper returns the shell text of the hook: it writes "start" to the ledger, runs the guard command with the event on stdin, writes "decided" to the ledger, and ends with exit 2 and a line of text on
