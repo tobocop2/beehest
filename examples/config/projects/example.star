@@ -61,7 +61,8 @@ project(
     #     "integration_pr": 0,              # a number pins the integration pull request; 0 lets the round find it
     #     "requeue_minutes": 10,            # the minutes after which the round reads the queue again while children run, 0 to 1440; each timer pass runs the queue audit agent and the trunk sync; 0 turns the timer off; the default is 10
     #     "lane_kind": "impl",              # impl, papers or design; papers and design need "allow_paths"
-    #     "steps": {"review": {"model": "your-model", "runner": "opencode-1"}},  # the model and the runner of a step; a step left out keeps its default model and the pool pick
+    #     "steps": {"review": {"model": "your-model", "runner": "opencode-1", "family": "your-family"}},  # the model, the runner and the model family of a step; a step that sets a model or a runner names its family; a step left out keeps its default model, the pool pick and the family "claude"
+    #     "review_family_waiver": "one vendor by contract",  # the reason that the review step may run on the family of the implement, fix or fix_late step; without it such a project is refused; a project that names no family needs none
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
     #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
