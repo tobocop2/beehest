@@ -359,6 +359,7 @@ func TestPRMerged_ReturnsTheMergedPullRequestsOfTheBaseWithTheirClosingIssuesAsO
 	t.Parallel()
 
 	h, q := queueHarness(t, nil)
+	q.mergedNarrowed = true
 	q.mergedPulls = []model.MergedPull{
 		{Number: 31, Base: "main", Closing: []model.IssueRef{"#21", "acme/tools#4"}},
 		{Number: 32, Base: "main"},

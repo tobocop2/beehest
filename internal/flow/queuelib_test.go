@@ -43,19 +43,33 @@ type fakeQueue struct {
 	labelsAsked []string
 	basesAsked  []string
 	// mergedPulls answers MergedPulls with every pull request whatever the base asked, so only the library judges the base. mergedErr fails the read, and mergedBases holds the base of each call.
-	mergedPulls []model.MergedPull
-	mergedErr   error
-	mergedBases []string
+	// mergedNarrowed makes the answer a forge that applies the base itself: it lists only the pull requests on the base asked.
+	mergedPulls    []model.MergedPull
+	mergedNarrowed bool
+	mergedErr      error
+	mergedBases    []string
 }
 
-// MergedPulls serves every merged pull request, and records the base of each call.
+// MergedPulls serves every merged pull request, or only those on the base when mergedNarrowed is set, and records the base of each call.
 func (q *fakeQueue) MergedPulls(_ context.Context, _, base string) ([]model.MergedPull, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	q.mergedBases = append(q.mergedBases, base)
 
-	return q.mergedPulls, q.mergedErr
+	if !q.mergedNarrowed {
+		return q.mergedPulls, q.mergedErr
+	}
+
+	var on []model.MergedPull
+
+	for _, pull := range q.mergedPulls {
+		if pull.Base == base {
+			on = append(on, pull)
+		}
+	}
+
+	return on, q.mergedErr
 }
 
 // ItemList serves the items that carry the label, or every item for an empty label, as a tracker does.
