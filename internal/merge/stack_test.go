@@ -463,3 +463,62 @@ func firstOf(lines []string) string {
 
 	return lines[0]
 }
+
+// afterMerge is a forge whose list of pull requests runs a step on each read from the second on: the reads after the merge call. The guard makes the first read.
+type afterMerge struct {
+	*world
+	reads int
+	step  func(*world)
+}
+
+func (f *afterMerge) PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error) {
+	f.reads++
+
+	rows, err := f.world.PRList(ctx, limit, args...)
+	if f.reads > 1 {
+		f.step(f.world)
+	}
+
+	return rows, err
+}
+
+func TestStack_ARunWithNoPauseWaitsOnTheClockUntilTheForgeMovesTheChildren(t *testing.T) {
+	t.Parallel()
+
+	f := &afterMerge{world: newWorld(t), step: func(w *world) {
+		base := "main"
+
+		for i := range w.children {
+			w.children[i].BaseRefName = &base
+		}
+	}}
+	f.children = kids(t, "feat", 7)
+
+	req := request()
+	req.Pause = nil
+	started := time.Now()
+	result := merge.Run(context.Background(), f, req)
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.GreaterOrEqual(t, time.Since(started), 2*time.Second, "the second read came after the wait of two seconds")
+	assert.Equal(t, 3, f.reads, "the guard read, the read that finds the child, and the read after the wait")
+}
+
+func TestStack_ARunWhoseContextEndsDuringTheWaitStopsWithTheErrorInTheLines(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	f := &afterMerge{world: newWorld(t), step: func(*world) { cancel() }}
+	f.children = kids(t, "feat", 7)
+
+	req := request()
+	req.Pause = nil
+	result := merge.Run(ctx, f, req)
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.Equal(t, "STOP: cannot read the open pull requests after the merge of #5, so the move of its children onto main is not proven", firstOf(result.Refusal))
+	assert.Contains(t, all(result), "wait for the forge to move the children: context canceled")
+}
