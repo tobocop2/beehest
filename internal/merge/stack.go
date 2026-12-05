@@ -82,9 +82,9 @@ func (a *attempt) leftover() *refusal {
 	}
 
 	return stopped(
-		fmt.Sprintf("%s still on %s after the merge of #%d. The forge did not move them onto %s.", strings.Join(hashed(left), " "), branch, a.req.PR, a.req.Base),
+		fmt.Sprintf("%s still on the merged branch after the merge of #%d. The forge did not move them onto %s.", strings.Join(hashed(left), " "), a.req.PR, a.req.Base),
 		indent+"Retarget each one onto "+a.req.Base+".",
-	)
+	).detailed(indent + "merged branch: " + branch)
 }
 
 // onBranch returns the numbers of the rows whose base is the branch.

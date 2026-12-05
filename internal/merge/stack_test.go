@@ -60,7 +60,7 @@ func TestStack_AChildThatTheForgeLeavesOnTheBranchStopsTheRunAfterTheMerge(t *te
 	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes, "the engine moves nothing itself")
 	assert.Contains(t, all(result), "MERGED #5 at "+sha, "the lines of the merge stay in front of the stop")
 	assert.Equal(t, []string{
-		"STOP: #7 still on feat after the merge of #5. The forge did not move them onto main.",
+		"STOP: #7 still on the merged branch after the merge of #5. The forge did not move them onto main.",
 		"        Retarget each one onto main.",
 	}, result.Refusal)
 	assert.Equal(t, result.Refusal, result.Lines[len(result.Lines)-len(result.Refusal):], "the lines end with the stop")
@@ -73,7 +73,7 @@ func TestStack_EveryChildThatTheForgeLeavesIsNamedInOneStop(t *testing.T) {
 	w.children = kids(t, "feat", 7, 8)
 	result := w.run(request())
 
-	assert.Equal(t, "STOP: #7 #8 still on feat after the merge of #5. The forge did not move them onto main.", result.Refusal[0])
+	assert.Equal(t, "STOP: #7 #8 still on the merged branch after the merge of #5. The forge did not move them onto main.", result.Refusal[0])
 }
 
 // lateList is a forge whose list of pull requests fails from the second read on: the read after the merge.
@@ -154,7 +154,7 @@ func TestStack_ADeleteMergeThatFailsAfterTheMergeLandedStopsOnAChildThatIsLeft(t
 
 	assert.Equal(t, merge.Refused, result.Stop)
 	assert.Equal(t, merge.TreeProof, result.Reason)
-	assert.Contains(t, result.Refusal[0], "#7 still on feat")
+	assert.Contains(t, result.Refusal[0], "#7 still on the merged branch")
 }
 
 func TestStack_ADeleteMergeThatFailsWithThePullRequestOpenIsATransientRefusal(t *testing.T) {
@@ -273,7 +273,9 @@ func TestStack_AParentInNoStackMergesOnceForEveryChild(t *testing.T) {
 
 	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
 	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
-	assert.Equal(t, 1, stackCalls(w), "a parent in no stack reads no child stack")
+	assert.NotContains(t, w.calls, "StackID 7", "a parent in no stack reads no child stack")
+	assert.NotContains(t, w.calls, "StackID 8", "a parent in no stack reads no child stack")
+	assert.Equal(t, 2, stackCalls(w), "the child guard and the native stack guard each read the stack of the pull request itself")
 }
 
 func TestStack_AnUnreadableAnswerRefuses(t *testing.T) {
