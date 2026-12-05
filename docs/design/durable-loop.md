@@ -6,7 +6,7 @@ Part of the [beehest architecture](../architecture.md).
 
 ## The durable loop
 
-DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folder. A finished step never runs again, so a crash resumes at the last finished step. The workflows make no outgoing request other than the model call.
+DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folder. If `BEEHEST_DATABASE_URL` holds a Postgres address, DBOS stores it in the schema `dbos` of that database instead, and the state folder holds no `dbos.db`. A finished step never runs again, so a crash resumes at the last finished step. The workflows make no outgoing request other than the model call.
 
 ### Item and phase workflows
 
@@ -645,7 +645,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 
 - If an engine stops before it finishes the release, the mark stays on the row, and the next `beehest run` gives the item back when it starts. The mark outlives the executor because the store holds it, not a file.
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
-- The store cannot filter runs by attribute on SQLite. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
+- SQLite cannot filter runs by attribute. Postgres can, but beehest does not use the filter, so both stores give the same answer. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
 - A mark that cannot be read is logged and skipped. The other marks still give back.
 - All the marks of one start share one release timeout.
 

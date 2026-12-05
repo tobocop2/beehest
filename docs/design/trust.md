@@ -268,7 +268,7 @@ beehest keeps the host gate for the candidate and posts its verdict as `beehest/
 
 Retention deletes successful runs after 7 days, so a count that reads run records resets. The ledger holds the counts that must last.
 
-The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. Retention never touches it, and no command deletes its rows. It has three tables:
+The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the tables are in the schema `beehest` of that database and the package makes no file. Retention never touches it, and no command deletes its rows. It has three tables:
 
 - `rounds`: one row per round with its status, last pass, integration pull request and the version of the build with the version of each step module.
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.

@@ -14,7 +14,7 @@ This part describes the tracker backends and their writes, the claim policy, the
 |---|---|---|
 | `store/beads` | `bd --json` | The CLI is the contract |
 | `store/github` | GitHub issues through `gh` | The CLI is the contract. It holds no lease |
-| `store/local` | SQLite | It starts no program |
+| `store/local` | SQLite, or Postgres when `BEEHEST_DATABASE_URL` is set | It starts no program |
 | `store/jira` | Jira Cloud REST API version 2 over `net/http` | It holds no lease. Jira Cloud only |
 | `store/trello` | The REST API of Trello over `net/http` | A card is an item. The key and token go in the `Authorization` header and never in a URL or an error. A card has no parent link, so the store has no `Parent` method |
 

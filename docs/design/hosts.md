@@ -296,7 +296,7 @@ A project selects a host with `build_host` and the `host` block.
 
 #### Slot classes
 
-A slot class limits the host jobs of one kind. The engine runs at most the stated count of jobs of one class on one host at once. It knows a class by its name only. The limit holds for one host. The engine queue limits the jobs of one state folder, which has one `dbos.db`. The job script on the host limits the jobs of every engine, so two engines with separate state folders share the count on the host.
+A slot class limits the host jobs of one kind. The engine runs at most the stated count of jobs of one class on one host at once. It knows a class by its name only. The limit holds for one host. The engine queue limits the jobs of one database: the `dbos.db` of one state folder, or the Postgres database that `BEEHEST_DATABASE_URL` names. One engine owns each database, because a second engine on a Postgres database is refused. The job script on the host limits the jobs of every engine, so two engines with separate databases share the count on the host.
 
 - The job script takes one of `count` lock files with `flock` before the command runs. The files are `slots/<class>/<i>.lock` in the work folder of the host. The kernel frees a lock when the last process that holds it ends, so no cleanup and no lease table exist.
 - A job that waits for a lock writes a marker file. The poll reads the marker and reports the job as `pending`, so a waiting job is not stale. The wait counts against `host.max_run`. A stop signal while the job waits removes the marker. A kill that no shell can catch leaves it, and no poll reads it for a job that is not running.
