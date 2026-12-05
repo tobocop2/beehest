@@ -48,11 +48,13 @@ type agentArgs struct {
 	maxBudget float64
 	// maxContext is the max_context_percent of the step: the share of the context window, in percent, at which the step stops with the stop reason context. 0 means no limit.
 	maxContext int
-	pin        string
-	forbid     []model.FindingKind
-	protect    []string
-	scope      scope
-	start      startMark
+	// timeoutAsStop is the timeout_as_stop of the step: true gives a run that a timeout ended as a result with the stop timeout, and false fails the step.
+	timeoutAsStop bool
+	pin           string
+	forbid        []model.FindingKind
+	protect       []string
+	scope         scope
+	start         startMark
 	// plain is true when the project has no repository: the item folder is a plain folder, and no step reads git there.
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
@@ -88,7 +90,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "forbid_commands": &raw.kinds, "allow_paths": &raw.allow, "protect_paths": &raw.protect, "output_tries": &a.tries,
-		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
+		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data,
 	})
 	if err == nil && a.model == "" {
@@ -440,7 +442,7 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInp
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, Forbid: a.forbid, Protect: a.protect, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
-		NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
+		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
 }
@@ -700,7 +702,7 @@ func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult,
 		return stepResult{}, err
 	}
 
-	outputs := agentOutputs(ended.Text, ended.Session, ended.Transcript, head, strings.Join(violations, "\n"), capOf(ended.Outcome), ended.Spend, rewrote, a.startHead != "" && head != a.startHead, ended.Skills)
+	outputs := agentOutputs(ended.Text, ended.Session, ended.Transcript, head, strings.Join(violations, "\n"), agentStopOf(ended.Outcome, a.timeoutAsStop), ended.Spend, rewrote, a.startHead != "" && head != a.startHead, ended.Skills)
 
 	// A run that left a bad output file still cost money, so its outputs stay in the result and the run cap counts them.
 	if problem := a.refusedEdits(ended); problem != "" {
@@ -730,8 +732,12 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 	return stepResult{Outputs: outputs}, nil
 }
 
-// capOf names the cap that ended a run, or returns "" for a run that no cap ended.
-func capOf(outcome agent.Outcome) string {
+// agentStopOf names the stop of a run: the cap that ended it, or timeout for a run that a timeout ended when the step asks for it. It returns "" for any other run.
+func agentStopOf(outcome agent.Outcome, timeoutAsStop bool) string {
+	if timeoutAsStop && endedByTimeout(outcome) {
+		return string(agent.StopTimeout)
+	}
+
 	if outcome == agent.OutcomeTurnCap {
 		return string(agent.StopTurns)
 	}

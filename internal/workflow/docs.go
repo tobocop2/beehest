@@ -20,6 +20,7 @@ edits = True: true when the step may change files. False makes the step read-onl
 label: free text that shows in the status line and the ledger. It never changes what the step does.
 timeout: a duration text such as "10m" that limits the whole run. No value sets no limit.
 idle_timeout: a duration text that limits the time with no output from the agent.
+timeout_as_stop = False: true makes a run that timeout or idle_timeout ended a result with the stop "timeout". False makes it a failed step.
 max_budget_usd: the cap of the step in dollars. 0 means no cap.
 max_context_percent: the share of the context window from 0 to 100 at which the step stops. 0 means no limit.
 sandbox: the sandbox of the step, as sandbox(network = [...]) or None.

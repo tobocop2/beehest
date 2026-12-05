@@ -22,6 +22,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 - `idle_timeout` limits the time with no output. Each write of the CLI to its standard output or its standard error starts the time again.
 - A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. Codex and OpenCode are the exceptions: with no `timeout`, their total limit is one hour.
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
+- The key `timeout_as_stop = True` of the `agent` call changes that for one call. A run that a limit ends is then a result with the output `stop` `timeout`, and the step does not fail. The default is false, so a call that does not ask gets the error.
 
 ### The OpenCode adapter and its limits
 
