@@ -3,10 +3,12 @@ package flow
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -33,12 +35,12 @@ func pinAgainst(v storeView, branch, head string) (mergePin, error) {
 	}
 
 	for _, run := range runs {
-		records, err := dbos.GetWorkflowSteps(v.flow, run.ID, dbos.WithStepsLoadOutput(true))
+		pins, err := runPins(v, run.ID)
 		if err != nil {
-			return mergePin{}, fmt.Errorf("read the steps of %s: %w", run.ID, err)
+			return mergePin{}, err
 		}
 
-		for _, pin := range pendingPins(run.ID, records) {
+		for _, pin := range pins {
 			// A remote on a case-insensitive disk holds two names that differ only by case as one branch, so the names compare without case.
 			if strings.EqualFold(pin.branch, branch) && pin.head != head {
 				return pin, nil
@@ -47,6 +49,32 @@ func pinAgainst(v storeView, branch, head string) (mergePin, error) {
 	}
 
 	return mergePin{}, nil
+}
+
+// runPins reads the pins of one run. A run with no merge step costs one read of the step names, with no outputs.
+func runPins(v storeView, id string) ([]mergePin, error) {
+	names, err := dbos.GetWorkflowSteps(v.flow, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	if !slices.ContainsFunc(names, func(step dbos.StepInfo) bool { return strings.HasPrefix(step.StepName, kindMerge+":") }) {
+		return nil, nil
+	}
+
+	records, err := dbos.GetWorkflowSteps(v.flow, id, dbos.WithStepsLoadOutput(true))
+	if err != nil {
+		return nil, fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	return pendingPins(id, records), nil
+}
+
+// pinRecord is the part of the output of a merge step that tells its kind. The output of an intent step holds the intent, and the output of a tip step holds the commit
+// of the base tip. The kind comes from the output and not from the step name, because a call name that the user chooses can end like the name of another kind.
+type pinRecord struct {
+	Intent *merge.Intent
+	Commit *string `json:"commit"`
 }
 
 // pendingPins lists the pins of the merge calls of a run that have recorded an intent and not yet a tip. A member whose intent recorded no head pins nothing.
@@ -59,35 +87,27 @@ func pendingPins(run string, records []dbos.StepInfo) []mergePin {
 			continue
 		}
 
-		// An intent step of a member whose item id ends with the tip suffix is still an intent step.
-		if call, ended := strings.CutSuffix(name, tipSuffix); ended && !strings.Contains(name, intentSuffix) {
-			pins = withoutCall(pins, call)
-
-			continue
-		}
-
-		pins = append(pins, intentPin(run, name, record)...)
+		decodeThen(record.Output, func(read pinRecord) {
+			switch {
+			case read.Intent != nil:
+				pins = append(pins, intentPin(run, name, *read.Intent)...)
+			case read.Commit != nil:
+				pins = withoutCall(pins, strings.TrimSuffix(name, tipSuffix))
+			}
+		})
 	}
 
 	return pins
 }
 
-// intentPin returns the pin that the intent step record of the member step name holds. A step that is no intent step, or an intent with no head, holds none.
-func intentPin(run, name string, record dbos.StepInfo) []mergePin {
+// intentPin returns the pin that the intent step of the member step name holds. An intent with no head, or a name with no member, holds none.
+func intentPin(run, name string, intent merge.Intent) []mergePin {
 	at := strings.LastIndex(name, intentSuffix)
-	if at < 0 {
+	if at < 0 || intent.Head == "" {
 		return nil
 	}
 
-	var pins []mergePin
-
-	decodeThen(record.Output, func(read intentRead) {
-		if read.Intent.Head != "" {
-			pins = append(pins, mergePin{call: name[:at], run: run, branch: model.ItemBranch(name[at+len(intentSuffix):]), head: read.Intent.Head})
-		}
-	})
-
-	return pins
+	return []mergePin{{call: name[:at], run: run, branch: model.ItemBranch(name[at+len(intentSuffix):]), head: intent.Head}}
 }
 
 // withoutCall returns the pins that do not belong to the merge call.

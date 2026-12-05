@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 )
 
@@ -33,7 +34,7 @@ func intentOf(call, item, head string) heldStep {
 
 // pinTipStep is the tip step that ends the merge call call.
 func pinTipStep(call string) heldStep {
-	return heldStep{name: "merge:" + call + ".tip", out: struct{}{}}
+	return heldStep{name: "merge:" + call + ".tip", out: landing.Tip{Commit: "c", Tree: "t"}}
 }
 
 // holdSteps starts an open item run that records the steps in order and then waits. It returns the engine and the id of the run.
@@ -90,6 +91,9 @@ func TestPushPin_APendingMergePinsTheBranchOfItsMembers(t *testing.T) {
 		{"an item id that ends with the tip suffix", []heldStep{intentOf("b", "x.tip", pinHead)}, "x.tip", otherHead, "b"},
 		{"a member whose pull request was not open", []heldStep{{name: "merge:b.intent#Feat", out: intentRead{Refused: "not open"}}}, "Feat", otherHead, ""},
 		{"a poll step of a member", []heldStep{{name: "merge:b.poll#Feat", out: struct{}{}}}, "Feat", otherHead, ""},
+		{"a call whose name holds the intent suffix, before its tip", []heldStep{intentOf("a.intent#b", "Feat", pinHead)}, "Feat", otherHead, "a.intent#b"},
+		{"a call whose name holds the intent suffix, after its tip", []heldStep{intentOf("a.intent#b", "Feat", pinHead), pinTipStep("a.intent#b")}, "Feat", otherHead, ""},
+		{"an intent step whose name names no member", []heldStep{{name: "merge:b", out: intentRead{Intent: merge.Intent{Head: pinHead}}}}, "Feat", otherHead, ""},
 		{"a step that is no merge step", []heldStep{{name: "push:p", out: struct{}{}}}, "Feat", otherHead, ""},
 	}
 
@@ -116,13 +120,30 @@ func TestPushPin_ARunThatHasEndedPinsNothing(t *testing.T) {
 	t.Parallel()
 
 	engine, id := holdSteps(t, intentOf("b", "Feat", pinHead))
+
+	before, err := pinAgainst(engine.store(), "Feat", otherHead)
+	require.NoError(t, err)
+	require.Equal(t, pinHead, before.head, "the open run pins the branch")
+
 	require.NoError(t, dbos.CancelWorkflow(engine.ctx, id))
 
-	waitOn(t, condition(func() bool {
-		pin, err := pinAgainst(engine.store(), "Feat", otherHead)
+	after, err := pinAgainst(engine.store(), "Feat", otherHead)
+	require.NoError(t, err)
+	assert.Empty(t, after.head, "the canceled run pins nothing")
+}
 
-		return err == nil && pin.head == ""
-	}))
+func TestPushPin_ACallNamedWithTheIntentSuffixEndsWithItsTip(t *testing.T) {
+	t.Parallel()
+
+	engine, _ := holdSteps(t, intentOf("a.intent#b", "1", pinHead), pinTipStep("a.intent#b"), intentOf("c", "2", pinHead))
+
+	ended, err := pinAgainst(engine.store(), "1", otherHead)
+	require.NoError(t, err)
+	assert.Empty(t, ended.call, "the tip step of the call ends its pin, whatever the call is named")
+
+	open, err := pinAgainst(engine.store(), "2", otherHead)
+	require.NoError(t, err)
+	assert.Equal(t, "c", open.call, "another call stays pinned")
 }
 
 func TestPushPin_TheRefusalNamesTheBranchTheCallAndTheHeads(t *testing.T) {
@@ -147,9 +168,11 @@ func TestPushPin_AStoreThatFailsToReadStopsThePush(t *testing.T) {
 	require.ErrorContains(t, err, "list the open runs")
 	require.ErrorContains(t, err, "the store failed")
 
-	_, err = pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 3}, engine.dir), "Feat", otherHead)
-	require.ErrorContains(t, err, "read the steps of "+id)
-	require.ErrorContains(t, err, "the store failed")
+	for _, at := range []int{3, 4} {
+		_, err = pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: at}, engine.dir), "Feat", otherHead)
+		require.ErrorContains(t, err, "read the steps of "+id, "read %d", at)
+		require.ErrorContains(t, err, "the store failed", "read %d", at)
+	}
 
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}, dir: engine.dir}
 	err = runWrites{e: failing}.mayPush("Feat", otherHead)
