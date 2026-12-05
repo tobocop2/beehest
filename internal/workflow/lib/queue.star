@@ -78,11 +78,14 @@ def _settle(run, item, held, name, hold, own, delivered):
     return struct(state = state, stop_step = step, stop_reason = reason, stop_code = code, value = value)
 
 def _delivered(base, name):
-    """The number of the first pull request merged into base that closes each issue, by the reference "#N". A call with no base reads nothing and delivers nothing."""
+    """The number of the first pull request merged into base that closes each issue, by the reference "#N". A call with no base reads nothing and delivers nothing.
+    This function is the one judge of the base: a pull request whose base field is another branch delivers nothing, whatever the forge listed."""
     found = {}
     if base == "":
         return found
     for pull in pr_merged(base = base, name = name + "-merged").pulls:
+        if pull["base"] != base:
+            continue
         for ref in pull["closing"]:
             if ref not in found or pull["number"] < found[ref]:
                 found[ref] = pull["number"]

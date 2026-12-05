@@ -604,7 +604,7 @@ func TestCheckForgeFails_RunsEveryMethodOfTheForgeThatTakesArguments(t *testing.
 		ran[name] = true
 	}
 
-	declared, err := ifacetest.Methods([]string{"../forge.go"}, "Forge", "Syncer", "Statuses", "AssigneeReads", "ReadyReads", "AlertReads")
+	declared, err := ifacetest.Methods([]string{"../forge.go"}, "Forge", "Syncer", "Statuses", "AssigneeReads", "ReadyReads", "AlertReads", "MergedPullsRead")
 	require.NoError(t, err)
 
 	for _, name := range declared {

@@ -616,6 +616,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 `pr_merged(base, name)` reads the pull requests merged into `base` and returns `pulls`. Each pull request has `number`, `base` and `closing`. `closing` lists the issues that the body or a commit message of the pull request closes with a closing keyword, each as `#N` for an issue of the repository of the project, or `owner/repo#N` for another repository. The keywords are the keywords of `pr_closing`. A `Refs` line or a bare `#N` closes nothing.
 
+- The `queue` function checks the `base` field of each pull request itself: a pull request on another base delivers nothing, whatever the forge listed.
 - The read gives the newest 500 merged pull requests of the base. An older delivery is not seen.
 - The read is a recorded step. A read that fails ends the step with an error. A build with no queue reader, or a forge that cannot list merged pull requests, gives an empty list.
 

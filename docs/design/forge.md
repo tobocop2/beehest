@@ -25,7 +25,7 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | check logs | `Logs` | A failed check shows no log. |
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
-| merged pull requests | `MergedPullsRead` | The step `pr_merged` refuses with `ErrNoCapability`, and the call of `queue` with a base fails. |
+| merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
 
 An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
 

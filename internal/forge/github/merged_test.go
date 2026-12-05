@@ -8,17 +8,34 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/forge/forgetest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
 // mergedNode is one pull request of the merged list as the query answers it.
 func mergedNode(number int, body string, messages ...string) fields {
+	return mergedNodeOn(number, "integ", body, messages...)
+}
+
+// mergedNodeOn is one pull request of the merged list on the base.
+func mergedNodeOn(number int, base, body string, messages ...string) fields {
 	commits := make([]fields, len(messages))
 	for i, message := range messages {
 		commits[i] = fields{"commit": fields{"message": message}}
 	}
 
-	return fields{"number": number, "baseRefName": "integ", "body": body, "commits": fields{"nodes": commits}}
+	return fields{"number": number, "baseRefName": base, "body": body, "commits": fields{"nodes": commits}}
+}
+
+func TestMergedPulls_ConformsToTheMergedRead(t *testing.T) {
+	t.Parallel()
+
+	reads, ok := conformanceForge(t, false).(forge.MergedPullsRead)
+	require.True(t, ok, "the forge has the merged read")
+	forgetest.CheckMergedPulls(t, reads)
+
+	down, _ := failing(t, "boom")
+	forgetest.CheckMergedFails(t, down)
 }
 
 // mergedPage is one answer of the merged list, with the cursor of the next page when next is not empty.
