@@ -118,7 +118,7 @@ func TestReadLoad_RefusesAnAnswerItCannotReadWhole(t *testing.T) {
 func TestReadLoad_ASlotWhoseHolderPidTheKernelDoesNotNameIsHeldWithPidZero(t *testing.T) {
 	t.Parallel()
 
-	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc"} {
+	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc", "overflow": "99999999999999999999"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -216,18 +216,31 @@ func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing
 func TestReadLoad_ACallerDeadlineShorterThanTheTimeoutIsTheWaitTheErrorNames(t *testing.T) {
 	t.Parallel()
 
-	runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
+	// The clock reads the deadline a little after the caller set it, so the text of a wait under the grain of 50 ms holds a tolerance of 1 ms.
+	for name, tc := range map[string]struct {
+		deadline time.Duration
+		text     string
+	}{
+		"at_the_grain_or_above": {300 * time.Millisecond, `^no answer in 300ms$`},
+		"under_the_grain":       {20 * time.Millisecond, `^no answer in (19|20|21)ms$`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	h, err := ssh.New("gates", config(), runner)
-	require.NoError(t, err)
+			runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-	defer cancel()
+			h, err := ssh.New("gates", config(), runner)
+			require.NoError(t, err)
 
-	_, err = h.ReadLoad(ctx)
+			ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
+			defer cancel()
 
-	require.ErrorIs(t, err, ssh.ErrNoAnswer)
-	require.ErrorContains(t, err, "no answer in 2s")
+			_, err = h.ReadLoad(ctx)
+
+			require.ErrorIs(t, err, ssh.ErrNoAnswer)
+			assert.Regexp(t, tc.text, err.Error())
+		})
+	}
 }
 
 func TestReadLoad_ACallerDeadlineLongerThanTheTimeoutLeavesTheTimeoutAsTheWait(t *testing.T) {

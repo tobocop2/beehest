@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	// ErrNoAnswer is returned by ReadLoad for a host that did not answer within the read timeout.
+	// ErrNoAnswer is returned by ReadLoad for a host that did not answer within the read timeout or within the deadline of the caller, whichever ends first.
 	ErrNoAnswer = errors.New("no answer")
 	// ErrLoadText is returned by ReadLoad for an answer that beehest does not read. A reading is never half read.
 	ErrLoadText = errors.New("the host gave a load reading that beehest does not read")
@@ -95,10 +95,10 @@ df -P -k "$2"
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
 func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
-	wait := h.readWait(ctx)
-
 	readCtx, cancel := context.WithTimeout(ctx, h.readTimeout)
 	defer cancel()
+
+	wait := readWait(readCtx)
 
 	out, err := h.readLoadText(readCtx)
 	if err != nil {
@@ -112,18 +112,16 @@ func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
 	return parseLoad(out)
 }
 
-// readWait returns the wait that ends the read: the deadline of the caller when it is shorter than the read timeout, else the read timeout.
-func (h *Host) readWait(ctx context.Context) time.Duration {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return h.readTimeout
+// readWait returns the wait that ends the read, from the deadline of the read context: the shorter of the caller deadline and the read timeout. A wait from the grain up is rounded to the grain, and a shorter wait to whole milliseconds.
+func readWait(readCtx context.Context) time.Duration {
+	deadline, _ := readCtx.Deadline()
+
+	left := max(time.Until(deadline), 0)
+	if left >= waitGrain {
+		return left.Round(waitGrain)
 	}
 
-	if left := time.Until(deadline); left < h.readTimeout {
-		return max(left, 0).Round(waitGrain)
-	}
-
-	return h.readTimeout
+	return left.Round(time.Millisecond)
 }
 
 func (h *Host) readLoadText(ctx context.Context) (string, error) {
