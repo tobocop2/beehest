@@ -446,6 +446,7 @@ Every refusal ends the item with the lines of the step and the exit code 2. The 
 #### Rules for every step
 
 - A pull request that is not open, or is ours, is refused first, in every step.
+- A pull request that another open run of the engine holds by a take is refused before the forge is read. The records of the open runs are the only source. A failed read of them refuses.
 - A failed read refuses.
 
 #### The notice

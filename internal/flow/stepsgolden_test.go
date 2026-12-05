@@ -83,7 +83,7 @@ var goldenShapes = map[string][]string{
 		"pr_read: assignees,author,draft,found,labels,links,number,reviewers,state,unread",
 		"pr_review: error,number",
 		"pr_state: state",
-		"pr_take: code,lines",
+		"pr_take: code,lines,pr",
 		"preflight: code,ok,reason,stop",
 		"push: head",
 		"recv: id,sender,timed_out,value",
