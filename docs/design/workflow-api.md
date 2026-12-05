@@ -336,11 +336,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `stream` | `name` | #853: new | 1: `examples/supervisor/workflow.star` |
 | `stream` | `run` | #853: new, a run that `spawn` returned | 1: `examples/supervisor/workflow.star` |
 | `stream` | `timeout` | #853: new, required | 1: `examples/supervisor/workflow.star` |
-| `struct` | `-` | unchanged | 20: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 18 more |
-| `wait` | `-` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 11 more |
-| `wait` | `choices` | unchanged | 4: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 2 more |
-| `wait` | `name` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 11 more |
-| `wait` | `question` | unchanged | 8: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 6 more |
+| `struct` | `-` | unchanged | 21: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 19 more |
+| `wait` | `-` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
+| `wait` | `choices` | unchanged | 5: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 3 more |
+| `wait` | `holds` | #1369: new | 1: `internal/workflow/lib/hold.star` |
+| `wait` | `name` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
+| `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
@@ -396,8 +397,8 @@ The second table lists the public functions. Parameters is the signature as the 
 | `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
 | `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
-| `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, `left["held"]` holds the note. | `agent`, `json` |
-| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | The text of the note that the call put on the item. | `item_comment`, `item_status`, `json` |
+| `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for the owner, and `left["held"]` holds the result of `hold_item`: the note and the answer. | `agent`, `json` |
+| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | A struct with `note` (the text of the note that the call put on the item) and `answer` (the option that the owner chose). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
@@ -409,7 +410,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
 | `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
 | `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
-| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", protect = [], design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", protect = [], design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
 | `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
 | `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |

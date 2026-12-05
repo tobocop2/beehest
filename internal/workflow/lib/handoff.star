@@ -82,7 +82,7 @@ def handoff_agent(item, left, limit, name, **call):
     The cap is max_context_percent, from 1 to 85, and 85 when the call gives none. A cap that is 0 or above 85 is refused before an agent starts.
     The replacement is the same call with the input handoff, and it starts a fresh session. The input is empty on the first run.
     A stop that is not context is returned as it is, and the caller handles it. When the last run still stops at the cap, or the item has no replacement left, the item goes on hold,
-    left["held"] holds the note, and the step is returned with its stop. A limit of 0 runs the step once and holds nothing.
+    the call waits until the owner answers, left["held"] holds the result of hold_item (the note and the answer), and the step is returned with its stop. A limit of 0 runs the step once and holds nothing.
     """
     percent = call.pop("max_context_percent", HANDOFF_CAP)
     if type(percent) != "int" or percent < 1 or percent > HANDOFF_CAP:

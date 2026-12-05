@@ -18,7 +18,7 @@ table must change, write the output `hold` and stop: a wider rule is the owner's
 **Write the output `hold` when the item needs the owner.** Write one JSON object with the keys `question`, `options` and `recommendation`.
 `options` is a list of at least two different texts, and `recommendation` names the option that you choose and why.
 A note with no recommendation, or with fewer than two options, fails the run. Every run writes the output `hold`: an empty text when you need no decision.
-After you write `hold`, make no more edits and stop: the item goes on hold with your note, and no more agent starts.
+After you write `hold`, make no more edits and stop: the item goes on hold with your note, and the run waits for the owner. The owner answers with one of your options, and the run resumes this session with the answer.
 
 ## Before you write
 

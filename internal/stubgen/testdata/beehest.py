@@ -331,7 +331,7 @@ def struct(**kwargs) -> dict:
     pass
 
 
-def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None) -> dict:
+def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None, holds: str = None) -> dict:
     """Ask the owner a question and return the answer, or timed_out true at the deadline.
 
     Args:
@@ -343,6 +343,7 @@ def wait(question: str = None, timeout: str = None, to: list = None, quorum: int
         remind: the shares of the timeout, each above 0 and below 1, at which the wait reminds the people.
         name: the suffix of the name of the step in the record.
         schema: a JSON Schema that each answer must fit.
+        holds: the id of the item that the wait puts on hold once it is open. It needs to, choices or schema.
     """
     pass
 

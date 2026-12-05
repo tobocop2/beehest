@@ -104,6 +104,25 @@ func (r *agentRig) runHandoff(t *testing.T, flow string) (ItemResult, error) {
 	return result, err
 }
 
+// runHandoffAnswered is runHandoff for a flow that holds the item: the held run waits, and the owner answers with the third option of the note.
+func (r *agentRig) runHandoffAnswered(t *testing.T, flow string) (ItemResult, error) {
+	t.Helper()
+
+	engine := r.h.engine(t)
+	file := handoffFile(t, flow)
+
+	result, err := answerHoldsWhileRunning(t, r.h, "Finish the item by hand in its folder.", func() (ItemResult, error) {
+		return engine.RunFile(testItem, testProject, file, RunSandbox(r.sandbox))
+	})
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	require.NoError(t, errors.Join(r.failed...), "the fake agent writes its output file")
+
+	return result, err
+}
+
 // calls are the names of the agent calls that the run started, in order.
 func (r *agentRig) calls() []string {
 	names := []string{}
@@ -288,11 +307,11 @@ func TestHandoff_TheStepHoldsTheItemAfterTheStepLimitOfReplacements(t *testing.T
 	rig, writer := holdingHandoffRig(t)
 	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap, "agent:a-1": agent.OutcomeContextCap, "agent:a-2": agent.OutcomeContextCap}})
 
-	_, err := rig.runHandoff(t, holdFlow("a"))
+	_, err := rig.runHandoffAnswered(t, holdFlow("a"))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1", "agent:a-note-2", "agent:a-2"}, rig.calls(), "a step runs three times and no more")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses, "the item goes on hold")
+	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses, "the item goes on hold, the run waits for the owner, and the answer opens it")
 	require.Len(t, writer.notes, 1)
 	assert.Contains(t, writer.notes[0], "The a step stopped at the context cap and each of its 2 hand-offs did the same.")
 	assert.Contains(t, writer.notes[0], "Recommendation: Split the item")
@@ -308,14 +327,14 @@ func TestHandoff_TheItemHoldsAfterTheItemLimitAcrossSteps(t *testing.T) {
 		"agent:b": agent.OutcomeContextCap, "agent:b-1": agent.OutcomeContextCap, "agent:b-2": agent.OutcomeContextCap,
 	}})
 
-	_, err := rig.runHandoff(t, holdFlow("a", "b"))
+	_, err := rig.runHandoffAnswered(t, holdFlow("a", "b"))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"agent:a", "agent:a-note-1", "agent:a-1", "agent:a-note-2", "agent:a-2",
 		"agent:b", "agent:b-note-1", "agent:b-1",
 	}, rig.calls(), "step a used two of the three replacements of the item, so step b gets one and not two")
-	assert.Equal(t, []string{testProject + "|" + testItem + "|hold"}, writer.statuses)
+	assert.Equal(t, []string{testProject + "|" + testItem + "|hold", testProject + "|" + testItem + "|open"}, writer.statuses)
 	require.Len(t, writer.notes, 1)
 	assert.Contains(t, writer.notes[0], "The b step stopped at the context cap and the item has no hand-off left.")
 	assert.Empty(t, rig.h.commands.ran())
