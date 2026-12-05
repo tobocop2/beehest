@@ -985,6 +985,7 @@ def foreign_notes(item, project, pr, head = "", count = 0):
     return struct(
         hold = "Needs the owner. The question, the options and the recommendation are in the run record, not here. %s." % where,
         rejected = "The review rejected the change. The text of the review is in the run record, not here. %s." % where,
+        claimed = "A person claimed the item in a comment. The comment is named in the run record, not here. %s." % where,
         design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
         approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
         parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
@@ -1253,6 +1254,26 @@ def queue_audit(item, project, round_settings, n, q):
         inputs = {"item": item, "pass": n, "base": round_settings["base"], "facts": project},
         data = {"rows": q.rows, "pulls": q.pulls},
     )
+
+def claim_audit(item, round_settings, comments):
+    """Returns the reason that an agent gives for holding the item, or an empty text. The agent reads the comments of the item, as item_read gives them, and judges whether a person claimed the item in words.
+    A comment of the owner claims nothing for another person, and a comment with a withheld text cannot be read, so the agent starts only when a comment of another account has a text. The agent holds no forge tool."""
+    numbered = [{"number": i + 1, "text": c["text"], "foreign": c["foreign"]} for i, c in enumerate(comments)]
+    if len([c for c in numbered if c["foreign"] and c["text"] != ""]) == 0:
+        return ""
+
+    return agent(
+        name = "claim-audit",
+        prompt = "prompts/claim.md",
+        model = _model(round_settings, "queue_audit"),
+        runner = _runner(round_settings, "queue_audit"),
+        edits = False,
+        outputs = ["hold"],
+        label = "claim audit",
+        sandbox = sandbox(),
+        inputs = {"item": item},
+        data = {"comments": numbered},
+    ).hold
 
 def ready_items(q, round_settings):
     """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
@@ -1548,8 +1569,19 @@ def _lane(item, project, round_settings):
     # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
     # The read sits behind patched. An open run that passed this point recorded no read, so it replays with no read and takes the foreign branch: it cannot tell, and a guess of owner would write agent text for a foreign item.
     foreign = True
+    origin = None
     if patched("foreign-judgement"):
-        foreign = item_read(name = "origin").foreign
+        origin = item_read(name = "origin")
+        foreign = origin.foreign
+
+    # A person who claimed the item in a comment is on it, with no assignee and no pull request. The claim audit reads the comments of the item before any lane agent starts.
+    # The item goes on hold with the comment named, and a person rules on it. A run that has no read of the origin has no comments, so it gets no audit.
+    if origin != None and patched("claim-audit"):
+        claim = claim_audit(item, round_settings, origin.comments)
+        if claim != "":
+            item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = ATTRIBUTION)
+            item_status(name = "hold-claimed", id = item.id, status = "hold")
+            return item_value(item, "", False, "claimed", 0)
 
     plan = agent(
         name = "plan",
