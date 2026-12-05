@@ -50,22 +50,42 @@ const (
 )
 
 // loadScript reads the load, the waiting jobs and the held slots of the host with the state folder and the work root as arguments, and changes nothing.
+// A slot is keyed by the device of its mount and its inode, as /proc/locks prints them, and a read that cannot decide fails with a line that names the tool.
 const loadScript = `d=$1
+proc=/proc
+die() { echo "beehest-load: $1: $2" >&2; exit 3; }
+refuted() {
+case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
+fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
+mine=$(awk -v k="$2" '$1 == "lock:" && $3 == "FLOCK" && $7 == k { n++ } END { print n + 0 }' "$proc"/"$1"/fdinfo/* 2>/dev/null)
+test "$mine" -ge "$4" || return 1
+for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$3" && return 1; done
+return 0
+}
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
+locks=$(cat /proc/locks) || die proc-locks "cannot be read"
 for dir in "$d"/slots/*/; do
 test -d "$dir" || continue
 class=$(basename "$dir")
 for f in "$dir"*.lock; do
 test -e "$f" || continue
-st=$(stat -c '%Hd %Ld %i' "$f") || continue
-key=$(printf '%02x:%02x:%s' $st)
+dev=$(findmnt -nr -o MAJ:MIN -T "$f"); rc=$?
+test $rc -eq 0 || die findmnt "exit $rc"
+case $dev in [0-9]*:[0-9]*) ;; *) die findmnt "no MAJ:MIN" ;; esac
+case $dev in *[!0-9:]*|*:*:*) die findmnt "no MAJ:MIN" ;; esac
+awk -v d="$dev" '$3 == d { f = 1 } END { exit !f }' /proc/self/mountinfo || die findmnt "device $dev matches no mount"
+ino=$(stat -c %i "$f"); rc=$?
+test $rc -eq 0 || die stat "exit $rc"
+case $ino in ''|*[!0-9]*) die stat "no number" ;; esac
+key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
 lock=$(basename "$f" .lock)
-awk -v c="$class" -v l="$lock" -v k="$key" '$2 == "FLOCK" && $6 == k && !seen[$5]++ { print "` + heldTag + `", c, l, $5 }' /proc/locks | while read -r tag c l p; do
-unit=$(sed -n '1s#.*/##p' "/proc/$p/cgroup" 2>/dev/null)
-echo "$tag $c $l $p $unit"
+printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k && !dup[$0]++ { n[$5]++ } END { for (p in n) print p, n[p] }' | while read -r p n; do
+refuted "$p" "$key" "$f" "$n" && continue
+unit=$(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)
+echo "` + heldTag + ` $class $lock $p $unit"
 done
 done
 done
