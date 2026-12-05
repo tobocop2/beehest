@@ -140,6 +140,7 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 		`preflight(id = "7", name = "before-fix-1")`,
 		`item_list(label = "beehest-round", name = "n")`,
 		`pr_list(base = "main", name = "n")`,
+		`pr_merged(base = "main", name = "n")`,
 		`run_read(items = ["1"], name = "n")`,
 		`round_pass(name = "n")`,
 		`next_pass(held = "h", seen = 1, acked = 0, posted = ["r"], name = "n")`,

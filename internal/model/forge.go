@@ -317,6 +317,13 @@ type OpenPull struct {
 	Association Association
 }
 
+// MergedPull is a pull request merged into Base. Closing holds the issues it closes by keyword: "#12" for its repository, "owner/repo#12" for another.
+type MergedPull struct {
+	Number  int
+	Base    string
+	Closing []IssueRef
+}
+
 // Open is the typed read of a pull request of a list: a field the list lacks is empty.
 func (p PullRequest) Open() OpenPull {
 	open := OpenPull{

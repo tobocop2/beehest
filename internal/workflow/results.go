@@ -35,6 +35,7 @@ const (
 	preflightName        = "preflight"
 	itemListName         = "item_list"
 	prListName           = "pr_list"
+	prMergedName         = "pr_merged"
 	runReadName          = "run_read"
 	itemCommentName      = "item_comment"
 	itemCreateName       = "item_create"
@@ -81,7 +82,8 @@ func resultFields() map[string][]string {
 		hostUpName:       {"started", "host"},
 		preflightName:    {"ok", "stop", "code", reasonField},
 		itemListName:     {ItemsKeyword},
-		prListName:       {"pulls"},
+		prListName:       {pullsResult},
+		prMergedName:     {pullsResult},
 		runReadName:      {runsResult, "free"},
 		sleepName:        {"slept"},
 		waitName:         {"answer", "answers", "timed_out"},
@@ -94,8 +96,11 @@ func resultFields() map[string][]string {
 	return fields
 }
 
-// runsResult is the result field that lists runs.
-const runsResult = "runs"
+// runsResult is the result field that lists runs, and pullsResult the one that lists pull requests.
+const (
+	runsResult  = "runs"
+	pullsResult = "pulls"
+)
 
 // swarmResultFields holds the fields of the builtins that start child runs, wait for them and cancel them.
 func swarmResultFields() map[string][]string {
@@ -144,7 +149,7 @@ func trackerResultFields() map[string][]string {
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
 		pushName:           {headField},
-		prHistoryName:      {"pulls"},
+		prHistoryName:      {pullsResult},
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
 		itemStopName:       {"recorded"},
 		issueAssigneesName: {"assignees"},

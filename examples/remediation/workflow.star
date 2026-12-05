@@ -1247,6 +1247,7 @@ ITEM_CLAUSES = {
     "hold": "Listed item {item} is on hold: take the hold off the item or its pull request.",
     "stopped": "Listed item {item} stopped at {step} with the output \"{reason}\". Fix the cause and run beehest run {item}: it starts a new attempt. beehest cancel does not reach a stopped run.",
     "done": "Listed item {item} is done.",
+    "delivered": "Listed item {item} is delivered: a merged pull request closes it on the integration branch. Close the issue, or reopen the work with beehest run {item}.",
     "running": "Listed item {item} has an open run outside this round: beehest status shows it.",
     "ready": "Listed item {item} is ready, and the items queue has no free slot.",
     "missing": "Listed item {item} is not in the queue: it is closed, or it does not carry vars.round.label.",

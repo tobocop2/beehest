@@ -472,6 +472,7 @@ func readSignatures() map[string][]Param {
 		itemStopName:       {filled("step"), req("code", KindInt), filled("reason"), opt("id", KindText), opt(nameKeyword, KindText)},
 		itemListName:       {opt("label", KindText), opt(nameKeyword, KindText)},
 		prListName:         {opt("base", KindText), opt(nameKeyword, KindText)},
+		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
 	}
 }

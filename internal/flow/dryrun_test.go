@@ -846,9 +846,9 @@ func TestDryRun_TheQueueExampleReadsTheOpenWorkOverTheEmptyDryQueueToTheEnd(t *t
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main", "OWNER_LOGIN": "owner"}, &out), out.String())
 
-	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "run_read:q-0-runs#1"} {
+	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "pr_merged:q-0-merged#1", "run_read:q-0-runs#1"} {
 		assert.Contains(t, out.String(), step)
 	}
 }
@@ -970,6 +970,7 @@ var dryWalked = map[string]dryBody{
 	"read the tip of a base":                      {`base_tip(base = "main", name = "t")`, "base_tip:t"},
 	"read the open items of the project":          {`item_list(name = "q")`, "item_list:q"},
 	"read the open pull requests of the project":  {`pr_list(name = "q")`, "pr_list:q"},
+	"read the merged pull requests":               {`pr_merged(base = "main", name = "q")`, "pr_merged:q"},
 	"read the state of an issue":                  {`issue_state(number = 7, name = "i")`, "issue_state:i"},
 	"read the state of a pull request":            {`pr_state(pr = 41, name = "s")`, "pr_state:s"},
 	"read the comments and the parent of an item": {`item_read(name = "r")`, "item_read:r"},

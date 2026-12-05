@@ -56,6 +56,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"item_create":     keysOf(createOutputs("", true)),
 		"item_list":       keysOf(itemListOutputs(nil, false)),
 		"pr_list":         keysOf(prListOutputs(nil, false)),
+		"pr_merged":       keysOf(prMergedOutputs(nil)),
 		"run_read":        keysOf(runReadOutputs(nil, 0)),
 		"item_read":       keysOf(readOutputs(nil, false)),
 		"item_status":     keysOf(statusOutputs("", "")),
