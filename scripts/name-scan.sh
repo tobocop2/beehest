@@ -93,10 +93,10 @@ if [ "$count" -eq 0 ]; then
 	exit 0
 fi
 
-# One line for each finding: kind (C for content, P for path), rule, commit, line number, file. The file comes last, so a tab in it stays in the field.
+# One line for each finding: kind (C for content, P for path), rule, commit, line number, start column, file. The file comes last, so a tab in it stays in the field.
 # The report file is a temporary file. The step prints a path only when no path rule matched it.
 cat > "$tmp/template.tpl" << 'TPL'
-{{ range . }}{{ if hasPrefix "path-" .RuleID }}P{{ else }}C{{ end }}{{ "\t" }}{{ .RuleID }}{{ "\t" }}{{ .Commit }}{{ "\t" }}{{ .StartLine }}{{ "\t" }}{{ .File }}
+{{ range . }}{{ if hasPrefix "path-" .RuleID }}P{{ else }}C{{ end }}{{ "\t" }}{{ .RuleID }}{{ "\t" }}{{ .Commit }}{{ "\t" }}{{ .StartLine }}{{ "\t" }}{{ .StartColumn }}{{ "\t" }}{{ .File }}
 {{ end }}
 TPL
 
@@ -120,15 +120,17 @@ found=0
 if [ -f "$tmp/report.txt" ]; then
 	# A merge commit has one diff for each parent, so gitleaks reports a line once for each parent whose diff adds it. A line that a parent already holds is in the diff against the other parent only.
 	# That line comes from the other side of the merge: the commits of the head scanned it, or the base holds it. Only a line that every diff adds is new in the merge. A commit with one parent has one diff.
+	# Two matches on one line of one diff differ in their start column, and the same match in two diffs has the same column. So a record with its column is seen once for each parent whose diff holds it.
+	# The column is then dropped, so a line with two matches is one finding.
 	sort -u "$tmp/report.txt" | while IFS= read -r record; do
 		[ -n "$record" ] || continue
 		commit=$(printf '%s\n' "$record" | cut -f3)
 		set -- $(git rev-list --parents -n 1 "$commit" 2> /dev/null)
 		seen=$(grep -cxF -e "$record" "$tmp/report.txt")
 		if [ "$seen" -ge $(($# - 1)) ]; then
-			printf '%s\n' "$record" >> "$tmp/kept.txt"
+			printf '%s\n' "$record" | cut -f1-4,6-
 		fi
-	done
+	done | sort -u > "$tmp/kept.txt"
 
 	# A file that a path rule matched has a name in its path. gitleaks decides that, so the step has no second matcher.
 	while IFS=$tab read -r kind rule commit line file; do
