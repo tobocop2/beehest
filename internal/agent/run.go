@@ -393,7 +393,10 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
 // It returns why it cannot, or "".
 func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string) {
-	launch := launchOf(spec, runDir)
+	launch, problem := carriedLogin(p, spec.ConfigFolder, launchOf(spec, runDir))
+	if problem != "" {
+		return Launch{}, nil, problem
+	}
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
 	if problem != "" {

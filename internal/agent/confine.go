@@ -60,6 +60,19 @@ func withLogin(launch Launch, p Profile, spec Spec, runDir string, next starter)
 	}
 }
 
+// carriedLogin returns the launch with the LoginFiles that the profile carries from the shared login folder into the private one, or why the run does not start.
+// A launch with no LoginFiles has no private folder, so it is returned as it is.
+func carriedLogin(p Profile, shared string, launch Launch) (Launch, string) {
+	if p.CarryLogin == nil || len(launch.LoginFiles) == 0 {
+		return launch, ""
+	}
+
+	files, problem := p.CarryLogin(shared, launch.LoginFiles)
+	launch.LoginFiles = files
+
+	return launch, problem
+}
+
 // loginName is the folder in the run folder that holds the login folder of a run with LoginFiles and no confinement.
 const loginName = "login"
 

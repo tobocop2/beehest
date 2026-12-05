@@ -36,12 +36,13 @@ type launchAdapter struct {
 	launch func(runDir string) agent.Launch
 	resume bool
 	seed   []string
+	carry  func(shared string, files map[string]string) (map[string]string, string)
 }
 
 func (a launchAdapter) Profile() agent.Profile {
 	p := a.Adapter.Profile()
 	p.Resume, p.ResumeLast = func(id string) []string { return []string{"resume", id, "-"} }, a.resume
-	p.Seed = a.seed
+	p.Seed, p.CarryLogin = a.seed, a.carry
 
 	return p
 }
@@ -321,7 +322,14 @@ ls -l "$CLAUDE_CONFIG_DIR/.cfg/settings.json" | cut -c1-10 > "$here/mode"
 func loginFixture(t *testing.T, launch func(runDir string) agent.Launch) (*fixture, string) {
 	t.Helper()
 
-	f, records := launchFixture(t, launchAdapter{Adapter: claude.New(nil), launch: launch, seed: []string{".cfg/seeded.json", ".cfg/absent.json"}})
+	return carryingFixture(t, launch, nil)
+}
+
+// carryingFixture is a loginFixture whose profile has the given CarryLogin.
+func carryingFixture(t *testing.T, launch func(runDir string) agent.Launch, carry func(string, map[string]string) (map[string]string, string)) (*fixture, string) {
+	t.Helper()
+
+	f, records := launchFixture(t, launchAdapter{Adapter: claude.New(nil), launch: launch, carry: carry, seed: []string{".cfg/seeded.json", ".cfg/absent.json"}})
 	require.NoError(t, exectest.Write(filepath.Join(records, "claude"), loginScript))
 	require.NoError(t, os.MkdirAll(filepath.Join(f.config, ".cfg"), 0o700))
 
@@ -398,6 +406,50 @@ func TestRunner_ALaunchWithNoLoginFilesKeepsTheConfigFolderOfTheRunner(t *testin
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Equal(t, f.config, record(t, records, "login"))
 	assert.Equal(t, "owner-settings", record(t, records, "settings"), "no private folder: the CLI reads the owner file")
+}
+
+// carryFixture is a loginFixture whose profile carries from the config folder of the runner: it records the folder that it gets and answers with files and a reason.
+func carryFixture(t *testing.T, launch agent.Launch, files map[string]string, problem string) (*fixture, string, *string) {
+	t.Helper()
+
+	given := new(string)
+	f, records := carryingFixture(t, func(string) agent.Launch { return launch }, func(shared string, _ map[string]string) (map[string]string, string) {
+		*given = shared
+
+		return files, problem
+	})
+
+	return f, records, given
+}
+
+func TestRunner_AProfileThatCarriesFromTheLoginFolderChangesTheFilesThatTheLaunchWrites(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, records, given := carryFixture(t, agent.Launch{LoginFiles: map[string]string{".cfg/settings.json": "hook-settings"}}, map[string]string{".cfg/settings.json": "carried-settings"}, "")
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, f.config, *given, "the profile reads the config folder of the runner")
+	assert.Equal(t, "carried-settings", record(t, records, "settings"))
+}
+
+func TestRunner_AProfileThatCannotCarryFromTheLoginFolderDoesNotStartTheCLI(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, records, _ := carryFixture(t, agent.Launch{LoginFiles: map[string]string{".cfg/settings.json": "hook-settings"}}, nil, "the owner file is not readable")
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the owner file is not readable")
+	assert.NoFileExists(t, filepath.Join(records, "login"), "the CLI never started")
+}
+
+func TestRunner_ALaunchWithNoLoginFilesCarriesNothingFromTheLoginFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, records, given := carryFixture(t, agent.Launch{}, nil, "never asked")
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, *given, "the profile is not asked")
+	assert.Equal(t, "owner-settings", record(t, records, "settings"))
 }
 
 // ledgerFixture is a fixture whose launch names a ledger in the run folder with the text that a hook left.

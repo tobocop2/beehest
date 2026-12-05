@@ -68,6 +68,10 @@ type Profile struct {
 	// for the run (loginFolder, or the login folder in the run folder), copies each file of Seed that exists into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
 	// A file the runner does not hold is skipped; a file that exists and cannot be read ends the start.
 	Seed []string
+	// CarryLogin returns the LoginFiles of a launch with the part of the settings of the shared login folder that the private login folder of the run must hold. It gets the shared folder
+	// (Spec.ConfigFolder) and the LoginFiles of the launch, and returns the files to write and a reason that the run does not start, or "". A nil CarryLogin carries nothing.
+	// It runs only for a launch with LoginFiles.
+	CarryLogin func(shared string, files map[string]string) (map[string]string, string)
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.
