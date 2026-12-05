@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,6 +53,16 @@ func holdWaits(t *testing.T, client *Client, w *fakeWriter) {
 
 	waitOn(t, waiting[struct{}]{what: "the run to record the status hold", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
 		return struct{}{}, len(holdStatuses(w)) == 1, nil
+	}})
+}
+
+// holdRecorded waits until the run has recorded the step of the status hold. The writer sees the status before DBOS records the step, and a cancel in between leaves no record,
+// so a resume writes the status again: that is the at-least-once rule of a write, and a test of the replay starts the cancel after the record.
+func holdRecorded(t *testing.T, client *Client) {
+	t.Helper()
+
+	waitOn(t, waiting[struct{}]{what: "the run to record the step of the status hold", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, slices.ContainsFunc(stepNamesIn(t, client.flow, testRun), func(name string) bool { return strings.HasPrefix(name, "item_status:h-answer-hold") }), nil
 	}})
 }
 
@@ -168,6 +180,7 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 	client, w, done, h := holdAnswerRig(t)
 
 	holdWaits(t, client, w)
+	holdRecorded(t, client)
 	require.NoError(t, client.Cancel(testItem))
 	h.tick(t) // the tick reads the cancel mark and stops the local run; without it the run ends only when a later tick comes
 	require.Error(t, receive(t, done).err, "a cancel during the wait ends the run")
@@ -226,8 +239,9 @@ func TestWait_HoldsSetsTheStatusHoldOnABuildWithWaits(t *testing.T) {
 
 	hold := testProject + "|1|hold"
 
-	assert.Equal(t, [][]string{{hold}}, waits.seen, "the writer got the status hold once before the wait returned, and the resume asked no second time")
-	assert.Equal(t, []string{hold}, holdStatuses(w), "the replay of the recorded wait sets no second status")
+	// The stub of the build with Waits is not a step: the first run asks it, and the replay asks it again before the recorded wait is read back. Each ask sees the one status hold.
+	assert.Equal(t, [][]string{{hold}, {hold}}, waits.seen, "the writer got the status hold before the first ask, and the replay wrote no second one before its ask")
+	assert.Equal(t, []string{hold}, holdStatuses(w), "the replay of the recorded step sets no second status")
 }
 
 func TestHold_AWaitThatCannotSetTheStatusHoldEndsTheRunWithTheError(t *testing.T) {
