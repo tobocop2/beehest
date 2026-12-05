@@ -29,7 +29,7 @@ type platformHooks struct {
 }
 
 // scoped reports whether the command runs under the cap helper. This system has no scope, so Reap does nothing here.
-func (r ExecRunner) scoped() bool { return r.MaxNewProcesses > 0 }
+func (r ExecRunner) scoped() bool { return r.MaxNewProcesses < 0 }
 
 // cappedCommand returns the helper of the cap for a binary that is found, and a stop that does nothing: the helper has no scope to stop.
 // It returns no command and no error for a binary that is not found, so that the plain command reports it.
