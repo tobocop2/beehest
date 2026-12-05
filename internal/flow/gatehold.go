@@ -136,6 +136,10 @@ func (g openGate) jobID() string {
 
 // openGateOf reads the one open gate of an item, with its build job.
 func (c *Client) openGateOf(item string) (openGate, error) {
+	if err := checkItemID(item); err != nil {
+		return openGate{}, err
+	}
+
 	found, ok, err := c.readGate(item)
 
 	switch {
