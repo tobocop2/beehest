@@ -222,19 +222,9 @@ func (w *world) PullRead(_ context.Context, number int) (model.PullFacts, error)
 		return model.PullFacts{}, err
 	}
 
-	facts := w.first.Facts()
-
-	switch {
-	case w.views > firstReads && w.laterFacts != nil:
-		facts = *w.laterFacts
-	case w.views > firstReads && w.later != nil:
-		if err := w.fail("PRView later"); err != nil {
-			return model.PullFacts{}, err
-		}
-
-		facts = w.later.Facts()
-	case w.facts != nil:
-		facts = *w.facts
+	facts, err := w.answered()
+	if err != nil {
+		return model.PullFacts{}, err
 	}
 
 	facts.Number = number
@@ -248,6 +238,20 @@ func (w *world) PullRead(_ context.Context, number int) (model.PullFacts, error)
 	}
 
 	return facts, facts.Check()
+}
+
+// answered picks the facts that the typed read answers with: the later facts or the later view after the first reads, then the facts field, else the first view.
+func (w *world) answered() (model.PullFacts, error) {
+	switch {
+	case w.views > firstReads && w.laterFacts != nil:
+		return *w.laterFacts, nil
+	case w.views > firstReads && w.later != nil:
+		return w.later.Facts(), w.fail("PRView later")
+	case w.facts != nil:
+		return *w.facts, nil
+	}
+
+	return w.first.Facts(), nil
 }
 
 func (w *world) PullCounts(context.Context, int) (commits, files int, err error) {
