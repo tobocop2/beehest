@@ -127,7 +127,11 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 	tests := map[string]string{
 		"text_without_a_list":                 "Cluster(s) not found",
 		"text_then_a_broken_list":             "Cluster(s) not found: lane-host.\n[",
-		"text_then_json_null":                 "Cluster(s) not found: lane-host.\nnull",
+		"error_text_then_an_empty_list":       "Error: could not reach the cloud API.\n[]",
+		"warning_text_then_an_empty_list":     "WARNING: credentials expired\n[]",
+		"other_text_after_the_not_found_line": "Cluster(s) not found: lane-host.\nError: boom\n[]",
+		"two_list_lines_after_the_text":       "Cluster(s) not found: lane-host.\n[]\n" + upCluster,
+		"text_then_json_null":                "Cluster(s) not found: lane-host.\nnull",
 		"json_null":                           "null",
 		"json_object":                         `{"name": "lane-host", "status": "UP"}`,
 		"record_without_key":                  `[{"name": "lane-host"}]`,
@@ -201,7 +205,7 @@ func TestStatus_ReadsAListThatFollowsTheTextOfSkyPilot(t *testing.T) {
 	t.Parallel()
 
 	h, sky, _ := newHost(t, hostConfig(nil))
-	sky.Plan("A notice from SkyPilot.\n"+`[{"name": "lane-host", "status": "INIT"}]`, "status")
+	sky.Plan("Cluster(s) not found: other.\n"+`[{"name": "lane-host", "status": "INIT"}]`, "status")
 
 	_, err := h.Status(context.Background())
 	require.ErrorIs(t, err, errClusterUp, "the list after the text names the cluster, so the cluster is read and is not up")
