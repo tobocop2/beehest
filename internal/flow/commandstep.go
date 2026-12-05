@@ -717,10 +717,6 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 	}
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)
-	if err == nil {
-		err = s.holdWhileOpen(plan)
-	}
-
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
 
 	if askErr == nil && !answer.timedOut {
