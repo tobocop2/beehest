@@ -538,6 +538,18 @@ An empty `own` checks no assignee and no author.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. After the answer, the example resumes the session of the lane with the answer (`prompts/answer.md`) before the sweep, the push and the draft. A fix agent is resumed through `lane_answers` of `review_fix`. The loop then reads the resumed fix, not the fix that asked.
 - A run that ended `done` with a hold note before this behavior stays unanswerable. Start it again with `beehest run <n>`.
 
+#### `handoff_agent`
+
+`handoff_agent` is a function of the library: `load("@beehest//handoff.star", "handoff_agent")`. It replaces `agent` for a step that can stop at its context cap. `handoff_agent(item, left, limit, name, **call)` takes the keywords of `agent` in `call` and returns the step that ended the work.
+
+- A run that stops with the stop `context` is followed by a note step and a replacement step. The note step is named `<name>-note-<n>`. It resumes the session of the capped step, edits no file, forbids git writes and says the note as its last message. It declares no output, so a note step that writes no file does not fail the item. The prompt of the note step is `prompts/handoff.md` in the workflow folder (the example is `examples/remediation/prompts/handoff.md`), and it gets the inputs `count` and `limit`. The note step keeps only the keywords `model`, `runner`, `sandbox`, `timeout`, `idle_timeout`, `protect_paths` and `forbid_commands` of the call.
+- The replacement is named `<name>-<n>`. It is the same call, with the input `handoff` and no `resume`, so it starts a fresh session. The input `handoff` is empty on the first run, and the prompt of the step must accept it.
+- `max_context_percent` is the cap. With no keyword the cap is 85. The call refuses a cap that is not a whole number from 1 to 85 before any agent starts, because the note step needs the rest of the window.
+- If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
+- `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
+- A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
+- An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
+
 #### Other orchestrators
 
 At the start of a run, the engine lists the other orchestrators that hold items in the claim store of the project. `beehest status` shows them for an open run. A store that cannot be read ends the run, because a failed read is not "nobody else runs".
