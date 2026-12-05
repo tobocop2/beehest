@@ -46,7 +46,12 @@ func TestRun_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 			assert.Equal(t, "beehest-1", test.hosted.spec.Name)
 			assert.Equal(t, "run-1:6", test.hosted.spec.Key, "the key of the step reaches the job")
 			assert.Equal(t, model.Slot{Class: "mutation", Count: 2}, test.hosted.spec.Slot)
-			assert.Equal(t, uint(3), test.hosted.waitPlace, "the place of the request reaches the wait for the job")
+
+			if test.hosted.submitErr == nil {
+				assert.Equal(t, uint(3), test.hosted.waitPlace, "the place of the request reaches the wait for the job")
+			} else {
+				assert.Zero(t, test.hosted.waitPlace, "a submit that fails starts no wait")
+			}
 		})
 	}
 }
