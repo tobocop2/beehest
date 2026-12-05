@@ -112,7 +112,7 @@ func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
 	return parseLoad(out)
 }
 
-// readWait returns the wait that ends the read, from the deadline of the read context: the shorter of the caller deadline and the read timeout. A wait from the grain up is rounded to the grain, and a shorter wait to whole milliseconds.
+// readWait returns the wait that ends the read: the time left when the read starts on the deadline of the read context, which is the shorter of the caller deadline and the read timeout. A wait from the grain up is rounded to the grain, and a shorter wait to whole milliseconds.
 func readWait(readCtx context.Context) time.Duration {
 	deadline, _ := readCtx.Deadline()
 

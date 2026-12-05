@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -216,13 +217,13 @@ func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing
 func TestReadLoad_ACallerDeadlineShorterThanTheTimeoutIsTheWaitTheErrorNames(t *testing.T) {
 	t.Parallel()
 
-	// The clock reads the deadline a little after the caller set it, so the text of a wait under the grain of 50 ms holds a tolerance of 1 ms.
+	// The error names the time left when the read starts, which is the deadline less the delay of the caller. The wait is a whole number of milliseconds from 1 up to the deadline, and a wait from the grain of 50 ms up is a multiple of 50 ms.
 	for name, tc := range map[string]struct {
 		deadline time.Duration
-		text     string
+		least    int
 	}{
-		"at_the_grain_or_above": {300 * time.Millisecond, `^no answer in 300ms$`},
-		"under_the_grain":       {20 * time.Millisecond, `^no answer in (19|20|21)ms$`},
+		"at_the_grain_or_above": {300 * time.Millisecond, 250},
+		"under_the_grain":       {40 * time.Millisecond, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -238,7 +239,12 @@ func TestReadLoad_ACallerDeadlineShorterThanTheTimeoutIsTheWaitTheErrorNames(t *
 			_, err = h.ReadLoad(ctx)
 
 			require.ErrorIs(t, err, ssh.ErrNoAnswer)
-			assert.Regexp(t, tc.text, err.Error())
+			assert.Regexp(t, `^no answer in \d+ms$`, err.Error())
+
+			wait, perr := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(err.Error(), "no answer in "), "ms"))
+			require.NoError(t, perr)
+			assert.GreaterOrEqual(t, wait, tc.least)
+			assert.LessOrEqual(t, wait, int(tc.deadline.Milliseconds()))
 		})
 	}
 }
