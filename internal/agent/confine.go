@@ -177,6 +177,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 // the shared git folders, the read paths of the run, the Go module cache and the folders of the CLI program. They may write the
 // work folder unless the run has no edits, the shared git folders, the temporary folder of the run, which holds the login folder of the run where the CLI keeps its session,
 // the run folder, and the folder of each output file. They reach the domains of the plan through the allow-list proxy and no other address. Every other path is closed, so the credential paths of the plan need no rule.
+// The patterns of DenyPatterns, the .env files of the work folder, go to the enforcer as its deny list: the enforcer cannot close a file inside a folder that the plan opens, so it closes the file or refuses to start.
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
@@ -194,15 +195,16 @@ func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 		write = append(write, filepath.Dir(file))
 	}
 
-	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network)}
+	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network), DenyRead: slices.Clone(box.DenyPatterns)}
 }
 
 // outerPlan is the plan of the outer layer of a CLI with a sandbox of its own: the paths of confinePlan and the config folder of the runner, which the CLI
-// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell.
+// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell. It has no deny list:
+// the CLI applies the deny patterns itself, as rules of its own sandbox and of its file tools.
 func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
 	plan := confinePlan(spec, program, runDir)
 	plan.Write = append(plan.Write, spec.ConfigFolder)
-	plan.Network, plan.Domains = false, nil
+	plan.Network, plan.Domains, plan.DenyRead = false, nil, nil
 
 	return plan
 }

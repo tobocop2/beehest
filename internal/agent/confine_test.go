@@ -364,3 +364,25 @@ func TestRunner_AConfinedRunWithLoginFilesGetsThemInTheLoginFolderOfTheRunAfterT
 	assert.Equal(t, "login", filepath.Base(enforcer.login))
 	assert.Contains(t, enforcer.plan.Write, filepath.Dir(enforcer.login), "the confined run keeps its login folder in the temporary folder of the plan, and no second folder is made")
 }
+
+func TestRunner_AConfinedRunGivesTheEnforcerTheDenyPatternsOfThePlanAsItsDenyList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	patterns := []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatterns = patterns
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, patterns, enforcer.plan.DenyRead, "the .env files of the work folder reach the enforcer, which closes them or refuses to start")
+	assert.Equal(t, []string{"api.example.org"}, enforcer.plan.Domains, "the other fields of the plan are the same as with no deny list")
+}
+
+func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoDenyList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.plan.DenyRead)
+}
