@@ -48,6 +48,18 @@ func newWorkflowStubsCommand(modules []step.Module) *cobra.Command {
 	return command
 }
 
+// noArgs refuses an argument with exit code 2.
+func noArgs(cmd *cobra.Command, args []string) error {
+	if cobra.NoArgs(cmd, args) != nil {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "the command takes no argument")
+
+		return &ExitError{Code: exitRefused}
+	}
+
+	return nil
+}
+
 // writeStubs writes the stubs of the modules under out and prints the path of each file.
 func writeStubs(cmd *cobra.Command, modules []step.Module, out string) error {
 	if out == "" {

@@ -70,6 +70,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["PRView"] = func(c context.Context, f *github.Forge) { sink(f.PRView(c, 7, "title", "body")) }
 	d["PullRead"] = func(c context.Context, f *github.Forge) { sink(f.PullRead(c, 7)) }
 	d["OpenPulls"] = func(c context.Context, f *github.Forge) { sink(f.OpenPulls(c, "main")) }
+	d["MergedPulls"] = func(c context.Context, f *github.Forge) { sink(f.MergedPulls(c, "main")) }
 	d["BranchPulls"] = func(c context.Context, f *github.Forge) { sink(f.BranchPulls(c, "topic")) }
 	d["SearchPulls"] = func(c context.Context, f *github.Forge) { sink(f.SearchPulls(c, "#7")) }
 	d["Item"] = func(c context.Context, f *github.Forge) { sink(f.Item(c, 7)) }

@@ -40,7 +40,7 @@ var dryPipeline = WithEntry("pipeline")
 // dryRoundVars are the vars of the example project: the round settings, which every entry of the example reads, with the changes of the test, and the command of the mutation step.
 func dryRoundVars(change map[string]any) map[string]any {
 	settings := with(map[string]any{
-		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
+		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "merge": false,
 		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 	}, change)
 
@@ -362,7 +362,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -387,7 +387,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdm
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"command:admit-implement#1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
@@ -405,7 +405,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
@@ -846,9 +846,9 @@ func TestDryRun_TheQueueExampleReadsTheOpenWorkOverTheEmptyDryQueueToTheEnd(t *t
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main"}, &out), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), filepath.Join("..", "..", "examples", "queue", "workflow.star"), "12", map[string]string{"BASE": "main", "OWNER_LOGIN": "owner"}, &out), out.String())
 
-	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "run_read:q-0-runs#1"} {
+	for _, step := range []string{"item_list:q-0-items#1", "pr_list:q-0-pulls#1", "pr_list:q-0-all-pulls#2", "pr_merged:q-0-merged#1", "run_read:q-0-runs#1"} {
 		assert.Contains(t, out.String(), step)
 	}
 }
@@ -970,6 +970,7 @@ var dryWalked = map[string]dryBody{
 	"read the tip of a base":                      {`base_tip(base = "main", name = "t")`, "base_tip:t"},
 	"read the open items of the project":          {`item_list(name = "q")`, "item_list:q"},
 	"read the open pull requests of the project":  {`pr_list(name = "q")`, "pr_list:q"},
+	"read the merged pull requests":               {`pr_merged(base = "main", name = "q")`, "pr_merged:q"},
 	"read the state of an issue":                  {`issue_state(number = 7, name = "i")`, "issue_state:i"},
 	"read the state of a pull request":            {`pr_state(pr = 41, name = "s")`, "pr_state:s"},
 	"read the comments and the parent of an item": {`item_read(name = "r")`, "item_read:r"},
@@ -1192,7 +1193,7 @@ func TestDryRun_AProjectWithNoReviewSkillInItsVarsReportsNoSkillAndTheExampleRef
 	var out bytes.Buffer
 
 	vars := with(roundVars(map[string]any{
-		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "source_checkout": "/own/checkout", "label": "beehest-round",
+		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}})
 
 	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars))
@@ -1218,7 +1219,7 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 	var out bytes.Buffer
 
 	vars := with(roundVars(map[string]any{
-		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
+		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "merge": false,
 		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 		"steps": map[string]any{"implement": map[string]any{"runner": "oc"}},
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill})

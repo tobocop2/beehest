@@ -12,10 +12,16 @@ const (
 	firstUnsupported = "0.73.0"
 )
 
+const (
+	// shellTool is the name that Gemini gives its shell tool in the output stream.
+	shellTool = "run_shell_command"
+	// settingsFolder is the folder that holds the settings and the temporary files of Gemini, in the config home.
+	settingsFolder = ".gemini"
+)
+
 // Profile returns the command line and the login variables of Gemini.
 // The prompt arrives on stdin. Gemini has its own sandbox, but the plan of beehest has no form in it, so Sandbox and Confine are false and a step with a sandbox plan does not start.
 // Gemini reports tokens only, so a cost cap refuses the run. GEMINI_CLI_HOME is the folder that holds .gemini, so the config folder of a runner is that folder.
-// A step with a guard gets a private copy of that folder with the two login files of Seed and its own settings file. Only the auth type that the owner selected is carried into that file (carryAuth).
 func (*Adapter) Profile() agent.Profile {
 	return agent.Profile{
 		Binary:     "gemini",
@@ -24,15 +30,11 @@ func (*Adapter) Profile() agent.Profile {
 		NoEditArgs: []string{"--approval-mode", "plan"},
 		ConfigVars: []string{"GEMINI_CLI_HOME"},
 		ConfigHome: ".",
-		Seed:       []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
-		CarryLogin: carryAuth,
 		ModelFlag:  "--model",
 		Resume:     func(id string) []string { return []string{"--resume", id} },
 
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
-		GuardPosixOnly:  true,
-		Preflight:       foreignHookProblem,
 	}
 }
 

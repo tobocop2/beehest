@@ -1,0 +1,71 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
+)
+
+// The installer checks the platform before it downloads. This uname answers as a linux amd64 machine, so the test reaches the check of the digest on every machine.
+const fakeUname = "#!/bin/sh\ncase \"$1\" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n"
+
+// The curl of the test copies the archive of the test to the path that -o names, and records that it ran.
+const fakeCurl = `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+	if [ "$1" = -o ]; then out=$2; fi
+	shift
+done
+cp "$ARCHIVE" "$out"
+echo ran > "$CURL_MARKER"
+`
+
+// validArchive returns a gzip tar archive that holds a working opencode program. The archive is whole and the program runs, so only the check of the digest can refuse it.
+func validArchive(t *testing.T) []byte {
+	t.Helper()
+
+	program := []byte("#!/bin/sh\necho 1.19.5\n")
+
+	var raw bytes.Buffer
+
+	zipped := gzip.NewWriter(&raw)
+	archive := tar.NewWriter(zipped)
+
+	require.NoError(t, archive.WriteHeader(&tar.Header{Name: "opencode", Mode: 0o755, Size: int64(len(program))}))
+	_, err := archive.Write(program)
+	require.NoError(t, err)
+	require.NoError(t, archive.Close())
+	require.NoError(t, zipped.Close())
+
+	return raw.Bytes()
+}
+
+func TestInstallOpenCode_AWholeArchiveWithAWrongDigestIsRefusedAndNoBinaryIsInstalled(t *testing.T) {
+	t.Parallel()
+
+	tools, folder, marker := t.TempDir(), filepath.Join(t.TempDir(), "bin"), filepath.Join(t.TempDir(), "curl-ran")
+	archive := filepath.Join(t.TempDir(), "opencode-linux-x64.tar.gz")
+	require.NoError(t, os.WriteFile(archive, validArchive(t), 0o600))
+	require.NoError(t, exectest.Write(filepath.Join(tools, "uname"), fakeUname))
+	require.NoError(t, exectest.Write(filepath.Join(tools, "curl"), fakeCurl))
+
+	command := exec.CommandContext(t.Context(), "sh", flowRepoPath(t, "scripts", "install-opencode.sh"), folder) //nolint:gosec // G204: the arguments are constants and temporary folders of this test
+	command.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "CURL_MARKER=" + marker, "ARCHIVE=" + archive}
+
+	out, err := command.CombinedOutput()
+
+	require.Error(t, err, string(out))
+	assert.Contains(t, string(out), "checksum of opencode-linux-x64.tar.gz", "the installer stops at the check of the digest, not at the platform")
+	assert.FileExists(t, marker, "the installer downloaded the archive: the refusal comes after the download")
+
+	_, statErr := os.Stat(filepath.Join(folder, "opencode"))
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "no binary is installed")
+}

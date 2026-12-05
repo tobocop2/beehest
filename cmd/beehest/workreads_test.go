@@ -274,3 +274,56 @@ func TestQueueReads_AProjectWithNoForgeHasNoOpenPullRequests(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
+
+// noMergedList is a forge that cannot list the merged pull requests: it holds the Forge interface and nothing else.
+type noMergedList struct{ forge.Forge }
+
+func TestQueueReads_MergedPullsListsTheMergedPullRequestsOfTheBaseOfTheForgeOfTheProject(t *testing.T) {
+	t.Parallel()
+
+	f := &pullForge{merged: []model.MergedPull{{Number: 31, Base: "integ", Closing: []model.IssueRef{"#21"}}}}
+
+	got, err := queueReadsOver(f, nil).MergedPulls(t.Context(), "p", "integ")
+
+	require.NoError(t, err)
+	assert.Equal(t, f.merged, got)
+	assert.Equal(t, []string{"integ"}, f.mergedBases)
+}
+
+func TestQueueReads_AProjectWhoseForgeCannotListMergedPullRequestsHasNone(t *testing.T) {
+	t.Parallel()
+
+	for name, built := range map[string]func(model.Project) (forge.Forge, error){
+		"no forge":             func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge },
+		"a forge with no list": func(model.Project) (forge.Forge, error) { return noMergedList{}, nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reads := queueReadsOver(nil, nil)
+			reads.pulls.forge = built
+
+			got, err := reads.MergedPulls(t.Context(), "p", "integ")
+
+			require.NoError(t, err)
+			assert.Empty(t, got, "no delivery is counted, so a row stays as the other reads show it")
+		})
+	}
+}
+
+func TestQueueReads_AMergedListThatCannotBeReadIsAnError(t *testing.T) {
+	t.Parallel()
+
+	_, err := queueReadsOver(&pullForge{mergedErr: errFake}, nil).MergedPulls(t.Context(), "p", "integ")
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "list the merged pull requests of project p")
+
+	reads := queueReadsOver(nil, nil)
+	reads.pulls.forge = func(model.Project) (forge.Forge, error) { return nil, errFake }
+
+	_, err = reads.MergedPulls(t.Context(), "p", "integ")
+	require.ErrorIs(t, err, errFake)
+
+	_, err = reads.MergedPulls(t.Context(), "zzz", "integ")
+	require.ErrorIs(t, err, errUnknownProject)
+}

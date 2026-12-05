@@ -467,8 +467,12 @@ func TestPusher_PushToABranchThatMovedIsRefusedAndNamesTheBranch(t *testing.T) {
 	r := newPushRig(t)
 	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
 
-	moved := out(t, r.remote, "rev-parse", "refs/heads/main")
-	git(t, r.remote, "update-ref", "refs/heads/fix-7", moved)
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "moved")
+	git(t, r.lane, "push", "-q", r.remote, "HEAD:refs/heads/fix-7")
+	moved := out(t, r.remote, "rev-parse", "refs/heads/fix-7")
+	require.NotEqual(t, r.head, moved)
+
+	// The head to push descends from the moved head, so only the lease refuses it: with no lease it is a fast forward.
 	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "two")
 
 	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)

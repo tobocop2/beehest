@@ -18,7 +18,7 @@ stdout '^item-7-r1\tdone\tgate pass at [0-9a-f]+\treview 2/24\t'
 grep -count=1 '^plan ' calls.log
 grep -count=2 '^implement ' calls.log
 grep -count=2 '^review ' calls.log
-grep -count=1 '^fix ' calls.log
+! grep '^fix ' calls.log
 
 cmp events.log expected-events.log
 

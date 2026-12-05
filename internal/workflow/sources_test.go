@@ -166,13 +166,13 @@ func TestSourcesMain_RunsTheEmbeddedLibrary(t *testing.T) {
 	t.Parallel()
 
 	sources, _ := opened(t, map[string]string{
-		"workflow.star": "load(\"@beehest//review_fix.star\", \"FORBID\")\ndef main(item):\n    return len(FORBID)\n",
+		"workflow.star": "load(\"@beehest//review_fix.star\", \"MAX_INNER\")\ndef main(item):\n    return MAX_INNER\n",
 	})
 
 	got, err := call(t, sources)
 
 	require.NoError(t, err)
-	assert.Equal(t, "10", got.String())
+	assert.Equal(t, "3", got.String())
 }
 
 func TestSourcesMain_RefusesALoadOutsideThePin(t *testing.T) {
