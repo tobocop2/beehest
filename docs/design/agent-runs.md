@@ -10,7 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
-- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode has no sandbox of its own, so the runner starts the whole process under the enforcer of the project.- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
+- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode and Gemini have no sandbox form for the plan, so the runner starts the whole process under the enforcer of the project.- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
 
 ### Time limits of a step
@@ -66,12 +66,13 @@ The adapter starts `gemini --output-format stream-json` and reads its event stre
 A step author must know these limits:
 
 - **The `config_dir` of a runner is the folder that holds `.gemini`.** beehest sets `GEMINI_CLI_HOME` to it. A runner with no `config_dir` uses the home folder, so the login is in `~/.gemini`. A runner with `config_dir = "~/gemini-work"` has its login in `~/gemini-work/.gemini`.
-- **No native sandbox.** A step that edits runs with `--approval-mode yolo`, and a step with `edits = False` runs with `--approval-mode plan`. The sandbox plan of beehest has no form in the Gemini sandbox. The launch sets `GEMINI_SANDBOX=false`, so a setting of the owner cannot turn the container sandbox on. A step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **The enforcer is the sandbox.** A step that edits runs with `--approval-mode yolo`, and a step with `edits = False` runs with `--approval-mode plan`. The sandbox plan of beehest has no form in the Gemini sandbox, which is a container on Linux. A step with a sandbox runs the whole CLI under the enforcer of the project: Landlock on Linux and Seatbelt on macOS. The enforcer closes writes outside the plan, the login folder of the runner, the credential folders of the owner, and the docker socket. Two gaps are open for a Gemini step. It can read a `.env` file in its work folder (#1408), and it can write a hook in the `.git/hooks` folder of its work folder (#1477). The Landlock network limits are as `landlock_linux.go` documents: UDP is not limited, and TCP is limited by port only, so a connect to another address on the port of the proxy goes through. The version check (`gemini --version`) runs before each sandboxed step and runs outside the enforcer (#1514). The launch sets `GEMINI_SANDBOX=false`, so a setting of the checkout cannot start the container inside the enforcer.
+- **A confined step has its own login folder.** The engine copies `.gemini/oauth_creds.json` and `.gemini/google_accounts.json` from the `config_dir` of the runner into a folder of the run. The settings file of the operator is not copied, and the folder of the runner is closed to the step. The session store lives for the step only, so a later confined step cannot resume it. A step that resumes a Gemini session runs with `sandbox = "off"`, or starts again with the note.
 - **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
 - **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.- **The pool never picks Gemini.** The adapter reads no usage window. A step runs on Gemini only when it names the runner with `runner =`.
-- **Not proven with a hosted model, and not recorded on a real install.** The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
+- **Not proven with a hosted model, and not recorded on a real install.** The sandbox tests run a stand-in program under the enforcer, not the Gemini binary. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
 
 ### The process of the CLI
 

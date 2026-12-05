@@ -205,9 +205,9 @@ A step with `sandbox = None` in a project with the sandbox on is refused by `bee
 
 The engine also refuses such a step at the agent call, before it picks a login. The refusal fails the run, and `beehest resume` refuses it again. To go on, set `sandbox = "off"` in the project, run `beehest cancel <item>`, then run `beehest run <item>`. Every run stores its sandbox mode, on or off, when it starts. Only a run recorded before the mode was stored has none, and it runs with the mode off.
 
-The step fails closed: no sandbox capability, Windows, a CLI below the minimum version or an unreadable version ends the step `not-started`. No adapter falls back to an unsandboxed run.
+The step fails closed: no sandbox capability, Windows, a CLI below the minimum version or an unreadable version ends the step `not-started`. No adapter falls back to an unsandboxed run. One exception is open: the version check of a CLI that has no sandbox form (Gemini, OpenCode) runs outside the enforcer before each sandboxed step (#1514).
 
-A step with no sandbox has no command control. The engine reads no text of a shell command, so the sandbox is the only layer that confines the shell. A step on a runner with no sandbox (Codex, Gemini) has the same limit.
+A step with no sandbox has no command control. The engine reads no text of a shell command, so the sandbox is the only layer that confines the shell. A step on a runner with no sandbox (Codex) has the same limit.
 
 A project with `sandbox = "off"` still gets the environment of an agent step described above. It still runs as the user id of the owner, so beehest treats such a project as trusted input only.
 

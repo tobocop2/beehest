@@ -20,7 +20,7 @@ const (
 )
 
 // Profile returns the command line and the login variables of Gemini.
-// The prompt arrives on stdin. Gemini has its own sandbox, but the plan of beehest has no form in it, so Sandbox and Confine are false and a step with a sandbox plan does not start.
+// The prompt arrives on stdin. A step with a sandbox plan runs the whole CLI under the enforcer (Confine); Seed lists the two login files that the engine copies into the folder of the run.
 // Gemini reports tokens only, so a cost cap refuses the run. GEMINI_CLI_HOME is the folder that holds .gemini, so the config folder of a runner is that folder.
 func (*Adapter) Profile() agent.Profile {
 	return agent.Profile{
@@ -32,6 +32,9 @@ func (*Adapter) Profile() agent.Profile {
 		ConfigHome: ".",
 		ModelFlag:  "--model",
 		Resume:     func(id string) []string { return []string{"--resume", id} },
+		Sandbox:    true,
+		Confine:    true,
+		Seed:       []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
 
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
