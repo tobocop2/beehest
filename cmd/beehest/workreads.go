@@ -131,29 +131,14 @@ func (q queueReads) OpenPulls(ctx context.Context, project, base string) ([]mode
 	return pulls, nil
 }
 
-// mergedSide is the merged list read of the forge of the project, or nil when the project has no forge or its forge cannot list merged pull requests.
-func (q queueReads) mergedSide(ctx context.Context, project string) (forge.MergedPullsRead, error) { //nolint:ireturn // the optional side of the forge
-	built, err := q.pulls.forgeOf(project)
-	if errors.Is(err, forge.ErrNoForge) {
+// MergedPulls lists the pull requests merged into the base. A project with no forge, or a forge that cannot list them, has none. A failed read is an error.
+func (q queueReads) MergedPulls(ctx context.Context, project, base string) ([]model.MergedPull, error) {
+	reads, err := optionalSide[forge.MergedPullsRead](ctx, q.pulls, project, forge.AbilityMerged)
+	if errors.Is(err, forge.ErrNoForge) || errors.Is(err, forge.ErrNoCapability) {
 		return nil, nil
 	}
 
 	if err != nil {
-		return nil, err
-	}
-
-	reads, err := sideOf[forge.MergedPullsRead](ctx, built.Forge, forge.AbilityMerged)
-	if errors.Is(err, forge.ErrNoCapability) {
-		return nil, nil
-	}
-
-	return reads, err
-}
-
-// MergedPulls lists the pull requests merged into the base. A project with no forge, or a forge that cannot list them, has none. A failed read is an error.
-func (q queueReads) MergedPulls(ctx context.Context, project, base string) ([]model.MergedPull, error) {
-	reads, err := q.mergedSide(ctx, project)
-	if err != nil || reads == nil {
 		return nil, err
 	}
 
