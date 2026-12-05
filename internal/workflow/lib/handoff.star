@@ -48,7 +48,10 @@ def _fallback(step):
     return "The note step wrote no hand-off, so this note holds the facts of the capped step.\nThe step stopped at the %s cap.\nThe commit of the item folder is %s.\nThe last words of the step:\n%s" % (step.stop, step.head_sha, _tail(step.text, HANDOFF_TAIL_SIZE))
 
 def _note(step, name, count, limit, percent, call):
-    """Runs the note step in the session of the capped step and returns the note for the replacement, with a line that says which hand-off it is."""
+    """Runs the note step in the session of the capped step and returns the note for the replacement, with a line that says which hand-off it is.
+
+    The note step asks for a timeout as a result (timeout_as_stop), so a note step that times out has a stop and gets the fallback note.
+    """
     kept = {key: call[key] for key in NOTE_KEYS if key in call}
     kept["forbid_commands"] = kept.get("forbid_commands", []) + ["git-write"]
     note = agent(
@@ -56,6 +59,7 @@ def _note(step, name, count, limit, percent, call):
         prompt = HANDOFF_PROMPT,
         resume = step.session,
         edits = False,
+        timeout_as_stop = True,
         inputs = {"count": count, "limit": limit},
         **kept
     )

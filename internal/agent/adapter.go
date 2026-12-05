@@ -112,6 +112,8 @@ const (
 	StopBudget Stop = "budget"
 	// StopContext is the stop of a run that the runner ended at the context limit of the step. The CLI never reports it.
 	StopContext Stop = "context"
+	// StopTimeout is the stop of a run that a timeout ended, for a step that asks for it with timeout_as_stop. The CLI never reports it.
+	StopTimeout Stop = "timeout"
 )
 
 // LimitKind names the provider limit that refused more work.

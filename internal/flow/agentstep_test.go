@@ -781,6 +781,44 @@ func TestAgentStep_AnAgentThatDoesNotExitCleanlyFailsTheStep(t *testing.T) {
 	require.ErrorContains(t, err, "too slow")
 }
 
+func TestAgentStep_AStepThatAsksForItGetsATimedOutRunAsTheStopTimeout(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "too slow"})
+
+		_, err := rig.run(t, bodyFlow("a = "+agentCallText("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, ")+"command(run = [\"show\", \"stop=\" + a.stop])\n"), writeTo)
+
+		require.NoError(t, err, outcome)
+		assert.Equal(t, []string{"show stop=timeout"}, rig.h.commands.ran(), "a %s run is a result with the stop timeout", outcome)
+	}
+}
+
+func TestAgentStep_AStepThatDoesNotAskForItStillFailsOnATimedOutRun(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "too slow"})
+
+		_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = False, "), writeTo)
+
+		require.ErrorContains(t, err, "ended as "+string(outcome), "a call that does not ask gets the error")
+	}
+}
+
+func TestAgentStep_AStepThatAsksForItStillFailsOnARunThatExitedWithACode(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", agent.Result{Outcome: agent.OutcomeExited, ExitCode: 2, Note: "boom"})
+
+	_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, "), writeTo)
+
+	require.ErrorContains(t, err, "boom", "only a timeout becomes a result")
+}
+
 func TestAgentStep_AFolderThatCannotBeFoundFailsTheStep(t *testing.T) {
 	t.Parallel()
 

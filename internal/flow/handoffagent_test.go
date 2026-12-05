@@ -269,6 +269,37 @@ func TestHandoff_ANoteStepThatStopsAtACapGetsTheFallbackNote(t *testing.T) {
 	assert.Zero(t, strings.Count(prompt, "§"), "the fallback holds nothing before them")
 }
 
+func TestHandoff_ANoteStepThatTimesOutGetsTheFallbackNoteAndTheItemDoesNotFail(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle} {
+		rig := newAgentRig(t)
+		rig.script(handoffScript{
+			ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap, "agent:a-note-1": outcome},
+			text: "the last words",
+		})
+
+		_, err := rig.runHandoff(t, finishFlow(""))
+
+		require.NoError(t, err, "a note step that ended as %s is a fallback and not a failure", outcome)
+		assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls(), outcome)
+		assert.Contains(t, rig.h.agents.seen()[2].Prompt, "The note step wrote no hand-off", outcome)
+		assert.Contains(t, rig.h.agents.seen()[2].Prompt, "the last words", outcome)
+	}
+}
+
+func TestHandoff_AWorkStepThatTimesOutStillFailsTheItem(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeTimedOut}})
+
+	_, err := rig.runHandoff(t, finishFlow(""))
+
+	require.ErrorContains(t, err, "ended as timed-out", "only the note step asks for a timeout as a result")
+	assert.Equal(t, []string{"agent:a"}, rig.calls())
+}
+
 func TestHandoff_ABlankNoteGetsTheFallbackNote(t *testing.T) {
 	t.Parallel()
 

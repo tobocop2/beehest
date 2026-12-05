@@ -137,6 +137,7 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 		"    agent(\"p\", \"m\", output_tries = 1, timeout = D, allow_paths = [D])\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 2.5)\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 0)\n"+
+		"    agent(\"p\", \"m\", timeout_as_stop = True)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 0)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 80)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 100)\n"+
