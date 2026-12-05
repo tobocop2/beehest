@@ -333,6 +333,26 @@ func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t
 	require.Zero(t, code, "the control: the same attribute file with no key passes: %s", out)
 }
 
+func TestSecretScanScript_FailsAKeyThatTheBaseBringsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "oldleak.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Zero(t, code, "the control: before the merge, the key that only the base holds is not scanned: %s", out)
+
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+
+	out, code = scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "after the head merges the base into itself, the merge commit is shown against the base parent and the key fails the step: %s", out)
+}
+
 func TestSecretScanScript_FailsAPlantedKeyThatOnlyAMergeCommitHolds(t *testing.T) {
 	t.Parallel()
 

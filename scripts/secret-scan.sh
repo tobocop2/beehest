@@ -1,7 +1,8 @@
 #!/bin/sh
 # usage: secret-scan.sh
 # A step of the gate for a candidate head. It runs in the clone of the head. It scans the commits that the head adds to the base with gitleaks,
-# and it exits with the code of gitleaks, so a secret in any of those commits fails the step. A key that only the base history holds is not scanned.
+# and it exits with the code of gitleaks, so a secret in any of those commits fails the step. A key that only the base history holds is not scanned,
+# except when the head merges the base into itself: the merge commit is also shown against the base parent (-m), so what the base side brings is scanned.
 # The version of gitleaks is GITLEAKS_VERSION of the Makefile. `make gitleaks-install` and `make setup` install it. This script holds no version.
 # The project lists the step in gate_steps ("secret-scan": {"command": "sh scripts/secret-scan.sh"}), and it lists scripts/ and the files that gitleaks reads
 # (.gitleaks.json, .gitleaks.toml, .gitleaksignore) in gate_program, so a head cannot change the scan that judges it.
