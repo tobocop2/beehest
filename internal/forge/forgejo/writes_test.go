@@ -19,6 +19,34 @@ func TestMergePR_SendsTheHeadCommit(t *testing.T) {
 	assert.JSONEq(t, `{"Do": "merge", "head_commit_id": "`+testTip+`"}`, inst.last(t).body)
 }
 
+func TestMergeAndDeleteBranch_AsksTheInstanceToDeleteTheBranchAfterTheMerge(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusOK, ``)})
+
+	require.NoError(t, f.MergeAndDeleteBranch(t.Context(), 5, testTip))
+	assert.JSONEq(t, `{"Do": "merge", "head_commit_id": "`+testTip+`", "delete_branch_after_merge": true}`, inst.last(t).body)
+}
+
+func TestMergeAndDeleteBranch_RefusesAShortPinAndSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusOK, ``)})
+
+	require.ErrorContains(t, f.MergeAndDeleteBranch(t.Context(), 5, "abc123"), "full commit id")
+	assert.Empty(t, inst.requests())
+}
+
+func TestMergeAndDeleteBranch_AMovedHeadAndAFailureAreErrors(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusConflict, `{"message": "moved"}`)})
+	require.ErrorContains(t, f.MergeAndDeleteBranch(t.Context(), 5, testTip), "its head is no longer "+testTip)
+
+	_, f = serve(t, map[string]http.HandlerFunc{"POST " + apiRoot + "pulls/5/merge": answer(http.StatusForbidden, `{"message": "no"}`)})
+	require.ErrorContains(t, f.MergeAndDeleteBranch(t.Context(), 5, testTip), "cannot merge pull request 5")
+}
+
 func TestMergePR_RefusesAShortPin(t *testing.T) {
 	t.Parallel()
 

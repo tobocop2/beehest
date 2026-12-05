@@ -61,6 +61,44 @@ func TestMergePR_AFailedMergeIsARefusal(t *testing.T) {
 	assert.Equal(t, forge.CodeRefused, refusal.Code)
 }
 
+func TestMergeAndDeleteBranch_MergesTheGatedHeadAndDeletesTheRemoteBranch(t *testing.T) {
+	t.Parallel()
+
+	f, run := fixed(t, "")
+
+	require.NoError(t, f.MergeAndDeleteBranch(context.Background(), 4, tip))
+	assert.Equal(t, [][]string{{"pr", "merge", "4", "--repo", repo, "--merge", "--match-head-commit", tip, "--delete-branch"}}, run.Calls,
+		"--repo keeps gh from deleting a local branch, and there is no --auto")
+}
+
+func TestMergeAndDeleteBranch_RefusesAPinThatIsNotAFullCommitIdWithoutRunningGh(t *testing.T) {
+	t.Parallel()
+
+	for _, pin := range []string{"", "0123456", tip + "0"} {
+		f, run := fixed(t, "")
+
+		err := f.MergeAndDeleteBranch(context.Background(), 4, pin)
+		require.Error(t, err, pin)
+		assert.Contains(t, err.Error(), "cannot merge pull request 4 without the full commit id of its head", pin)
+		assert.Empty(t, run.Calls, pin)
+	}
+}
+
+func TestMergeAndDeleteBranch_AFailedCallIsARefusal(t *testing.T) {
+	t.Parallel()
+
+	down, _ := failing(t, "failed to delete branch")
+
+	err := down.MergeAndDeleteBranch(context.Background(), 4, tip)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot merge pull request 4")
+
+	var refusal *forge.Error
+
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, forge.CodeRefused, refusal.Code)
+}
+
 func TestAutoMergePR_QueuesTheMergeOfTheGatedHead(t *testing.T) {
 	t.Parallel()
 

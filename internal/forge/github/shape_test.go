@@ -111,6 +111,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CommitsAhead"] = func(c context.Context, f *github.Forge) { sink(f.CommitsAhead(c, "main", "topic")) }
 	d["MergeBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeBranch(c, "main", "topic")) }
 	d["MergePR"] = func(c context.Context, f *github.Forge) { sink(f.MergePR(c, 7, shapeSHA)) }
+	d["MergeAndDeleteBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeAndDeleteBranch(c, 7, shapeSHA)) }
 	d["AutoMergePR"] = func(c context.Context, f *github.Forge) { sink(f.AutoMergePR(c, 7, shapeSHA)) }
 	d["DisableAutoMergePR"] = func(c context.Context, f *github.Forge) { sink(f.DisableAutoMergePR(c, 7)) }
 	d["CanWriteCI"] = func(c context.Context, f *github.Forge) { sink(f.CanWriteCI(c)) }

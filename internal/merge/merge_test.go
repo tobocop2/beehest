@@ -273,26 +273,18 @@ func TestRun_TheRefusalsComeInTheOrderOfTheList(t *testing.T) {
 	assert.Contains(t, all(w.run(request())), "no linked account", "authors before the draft rule")
 }
 
-func TestRun_AChildOfThePullRequestRefusesTheMergeUnlessOrphansAreAllowed(t *testing.T) {
+func TestRun_AChildOfThePullRequestMergesWithTheDeleteOfTheBranchAndEndsOnTheBase(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"})}
+	w.retargets = true
 	result := w.run(request())
 
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, "REFUSE: #5 is the base of #7. A squash merge orphans them.", result.Lines[1])
-	assert.Contains(t, strings.Join(result.Lines, "\n"), "--allow-orphans")
-	assert.Empty(t, w.writes)
-
-	req := request()
-	req.AllowOrphans = true
-	result = w.run(req)
-
-	assert.Equal(t, merge.Done, result.Stop)
-	assert.Contains(t, result.Lines, "REFUSE: #5 is the base of #7. A squash merge orphans them.", "the reasons are said on the allowed path too")
-	assert.Contains(t, result.Lines, "        or merge the children before the parent, or use a merge commit so their base survives.")
-	assert.Contains(t, result.Lines, "        --allow-orphans is set; merging and orphaning #7 is now a stated decision.")
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes, "one write: the merge call that deletes the branch")
+	assert.Equal(t, "main", model.Deref(w.children[0].BaseRefName))
+	assert.NotContains(t, all(result), "orphan")
 }
 
 func TestRun_ADraftIsRefusedUnlessReadyingIsAllowed(t *testing.T) {

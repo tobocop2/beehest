@@ -56,6 +56,37 @@ type memForge struct {
 	closingNil bool
 	// issueAlwaysOpen makes the state read answer OPEN for a closed issue.
 	issueAlwaysOpen bool
+	// movesNothing makes the merge that deletes the branch succeed and move no child. movesWrong makes it move the other pull request instead of the child.
+	movesNothing, movesWrong bool
+	// shifts records which pull request the merge that deletes the branch moved onto the base. A forge with none has moved nothing yet.
+	shifts *shifts
+}
+
+// shifts is the one pull request that the merge moved.
+type shifts struct{ moved int }
+
+// fresh gives a forge its own record of the pull request that the merge moves.
+func fresh(m memForge) memForge {
+	m.shifts = &shifts{}
+
+	return m
+}
+
+// pullOfMove is the typed read of a pull request of the child move. The child is on the branch of its parent and the other pull request is on OtherBase, until the merge moves one onto the base.
+func (m memForge) pullOfMove(pr int) model.PullFacts {
+	facts := forgetest.SevenFacts()
+	facts.Number = pr
+	facts.Base = forgetest.ParentBranch
+
+	if pr == forgetest.StaysPull {
+		facts.Base = forgetest.OtherBase
+	}
+
+	if m.shifts != nil && m.shifts.moved == pr {
+		facts.Base = forgetest.SevenBase
+	}
+
+	return facts
 }
 
 func (m memForge) fail() error {
@@ -96,6 +127,10 @@ func (m memForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {
 		}
 
 		return model.PullFacts{}, &model.IncompletePull{Facts: model.PullFacts{Number: pr}, Missing: []string{holes[pr]}}
+	}
+
+	if pr == forgetest.ChildPull || pr == forgetest.StaysPull {
+		return m.pullOfMove(pr), m.fail()
 	}
 
 	return forgetest.SevenFacts(), m.fail()
@@ -369,6 +404,19 @@ func (m memForge) SetDraft(context.Context, int, bool) error { return m.fail() }
 
 func (m memForge) MergePR(context.Context, int, string) error { return m.fail() }
 
+// MergeAndDeleteBranch moves the child of the parent onto the base, or nothing, or the other pull request, as the forge is set.
+func (m memForge) MergeAndDeleteBranch(_ context.Context, pr int, _ string) error {
+	if m.shifts != nil && pr == forgetest.ParentPull && !m.movesNothing {
+		m.shifts.moved = forgetest.ChildPull
+
+		if m.movesWrong {
+			m.shifts.moved = forgetest.StaysPull
+		}
+	}
+
+	return m.fail()
+}
+
 func (m memForge) CreateBranch(context.Context, string, string) error { return m.fail() }
 
 func (m memForge) SetBase(context.Context, int, string) error { return m.fail() }
@@ -383,7 +431,7 @@ func TestCheckForgeReads_ReportsAMissingBranchThatReadsAsPresent(t *testing.T) {
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{wrongGone: true})
+	forgetest.CheckForgeReads(r, fresh(memForge{wrongGone: true}))
 	assert.Contains(t, r.failures, "missing branch: got [ true], want [ false]")
 }
 
@@ -391,15 +439,15 @@ func TestCheckForgeReads_FailsAForgeThatReturnsAWrongBody(t *testing.T) {
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{})
+	forgetest.CheckForgeReads(r, fresh(memForge{}))
 	assert.Empty(t, r.failures)
 
 	r = &recorder{}
-	forgetest.CheckForgeReads(r, memForge{wrong: true})
+	forgetest.CheckForgeReads(r, fresh(memForge{wrong: true}))
 	assert.Contains(t, r.failures, "body: got wrong, want Closes #5")
 
 	r = &recorder{}
-	forgetest.CheckForgeReads(r, memForge{down: true})
+	forgetest.CheckForgeReads(r, fresh(memForge{down: true}))
 	assert.Contains(t, r.failures, "Reviews: unexpected error: down")
 }
 
@@ -510,11 +558,11 @@ func TestCheckForgeReads_RunsTheIssueStateCheckOnEveryAdapter(t *testing.T) {
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{})
+	forgetest.CheckForgeReads(r, fresh(memForge{}))
 	assert.Empty(t, r.failures, "a forge that answers the state of an issue right passes the whole read suite")
 
 	r = &recorder{}
-	forgetest.CheckForgeReads(r, memForge{issueAlwaysOpen: true})
+	forgetest.CheckForgeReads(r, fresh(memForge{issueAlwaysOpen: true}))
 	require.Len(t, r.failures, 1, "the read suite fails a forge that reads a closed issue as open")
 	assert.Contains(t, r.failures[0], "IssueState of a closed issue")
 }
@@ -523,11 +571,11 @@ func TestCheckForgeReads_RunsTheClosingIssueCheckOnEveryAdapter(t *testing.T) {
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, memForge{})
+	forgetest.CheckForgeReads(r, fresh(memForge{}))
 	assert.Empty(t, r.failures, "a forge that answers the closing issues right passes the whole read suite")
 
 	r = &recorder{}
-	forgetest.CheckForgeReads(r, memForge{closingDropsElsewhere: true})
+	forgetest.CheckForgeReads(r, fresh(memForge{closingDropsElsewhere: true}))
 	require.Len(t, r.failures, 1, "the read suite fails a forge that drops the closing issue of another repository")
 	assert.Contains(t, r.failures[0], "ClosingRefs of a pull request that closes two issues")
 }
@@ -764,7 +812,7 @@ func TestTestForge_RunsBothSuitesOnAFactory(t *testing.T) {
 	forgetest.TestForge(t, func(t *testing.T, broken bool) forge.Forge {
 		t.Helper()
 
-		return memForge{down: broken}
+		return fresh(memForge{down: broken})
 	})
 }
 
@@ -784,8 +832,50 @@ func TestTestForgeWith_RunsTheSuiteWithTheFixtureOfTheFactory(t *testing.T) {
 	forgetest.TestForgeWith(t, func(t *testing.T, broken bool) (forge.Forge, forgetest.Fixture) {
 		t.Helper()
 
-		return memForge{down: broken}, forgetest.Fake()
+		return fresh(memForge{down: broken}), forgetest.Fake()
 	})
+}
+
+func TestTestForgeWith_RunsNoMoveCheckForAFixtureWithNoParent(t *testing.T) {
+	t.Parallel()
+
+	forgetest.TestForgeWith(t, func(t *testing.T, broken bool) (forge.Forge, forgetest.Fixture) {
+		t.Helper()
+
+		fx := forgetest.Fake()
+		fx.Parent = 0
+
+		return memForge{down: broken, movesNothing: true}, fx
+	})
+}
+
+func TestCheckForgeReads_FailsAForgeWhoseMergeThatDeletesTheBranchMovesNoChild(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckForgeReads(r, fresh(memForge{movesNothing: true}))
+	assert.Equal(t, []string{
+		"base of the child after the merge that deletes its branch: got parent, want main",
+	}, r.failures, "a call that succeeds and moves no child is a failure")
+}
+
+func TestCheckForgeReads_FailsAForgeWhoseMergeThatDeletesTheBranchMovesTheWrongPullRequest(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckForgeReads(r, fresh(memForge{movesWrong: true}))
+	assert.Equal(t, []string{
+		"base of the child after the merge that deletes its branch: got parent, want main",
+		"base of the other pull request after the merge: got main, want dev",
+	}, r.failures, "a call that moves another pull request is a failure")
+}
+
+func TestCheckForgeReads_FailsAForgeWhoseChildIsNotOnTheBranchBeforeTheMerge(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckForgeReads(r, memForge{shifts: &shifts{moved: forgetest.ChildPull}})
+	assert.Equal(t, []string{"base of the child before the merge: got main, want parent"}, r.failures, "the fixture must serve the child on the branch")
 }
 
 // strayList is a forge whose search finds another pull request only.
@@ -797,7 +887,7 @@ func TestCheckForgeReads_FailsAListThatLacksThePullRequest(t *testing.T) {
 	t.Parallel()
 
 	r := &recorder{}
-	forgetest.CheckForgeReads(r, strayList{})
+	forgetest.CheckForgeReads(r, strayList{fresh(memForge{})})
 	assert.Equal(t, []string{"searched numbers: got [99], want a list that holds 7"}, r.failures)
 }
 

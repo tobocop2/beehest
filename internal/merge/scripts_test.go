@@ -180,16 +180,17 @@ func TestScript_M19_C18_TheMergeCallCarriesThePinOfTheGatedHead(t *testing.T) {
 	assert.Equal(t, []string{"MergePR 5 " + sha}, merges(w))
 }
 
-func TestScript_C19_AChildWithTheHeadAsBaseBlocksTheMerge(t *testing.T) {
+func TestScript_C19_AChildWithTheHeadAsBaseIsMovedByTheMergeThatDeletesTheBranch(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}))
+	w.retargets = true
 	result := w.run(request())
 
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines, "REFUSE: #5 is the base of #7. A squash merge orphans them.")
-	assert.Empty(t, w.writes)
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
+	assert.Equal(t, "main", model.Deref(w.children[0].BaseRefName))
 }
 
 func TestScript_C18_ABaseThatMovesBetweenTheTwoReadsRefusesBeforeTheMergeCall(t *testing.T) {

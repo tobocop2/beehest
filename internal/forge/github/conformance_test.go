@@ -1,11 +1,15 @@
 package github_test
 
 import (
+	"context"
+	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/forgetest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
@@ -115,5 +119,46 @@ func conformanceServing(t *testing.T) forge.Forge {
 	run.Plan("", "api", "-X", "POST", "repos/owner/name/issues/7/assignees")
 	run.Plan(authJSON(t, fields{"scopes": forgetest.ScopeRepo + ", " + forgetest.ScopeWorkflow}), "auth", "status")
 
-	return newForge(t, repo, run)
+	return newForge(t, repo, &moveRunner{Scripted: run, t: t})
+}
+
+// moveRunner is the fake command line of the suite with the child move. A merge of the parent that deletes its head branch moves the child onto the base, as GitHub does.
+// A merge of the parent that does not delete it moves nothing.
+type moveRunner struct {
+	*proctest.Scripted
+
+	t     *testing.T
+	moved atomic.Bool
+}
+
+// Run answers the views of the child and of the other pull request, and records the merge of the parent that deletes the branch. Any other call is the scripted one.
+func (m *moveRunner) Run(ctx context.Context, args []string) model.CommandResult {
+	if len(args) >= 3 && args[0] == "pr" {
+		switch number := args[2]; {
+		case args[1] == "merge" && number == strconv.Itoa(forgetest.ParentPull) && slices.Contains(args, "--delete-branch"):
+			m.moved.Store(true)
+		case args[1] == "view" && number == strconv.Itoa(forgetest.ChildPull):
+			return m.view(forgetest.ChildPull, m.childBase())
+		case args[1] == "view" && number == strconv.Itoa(forgetest.StaysPull):
+			return m.view(forgetest.StaysPull, forgetest.OtherBase)
+		}
+	}
+
+	return m.Scripted.Run(ctx, args)
+}
+
+// childBase is the base of the child: its parent branch until the merge moves it.
+func (m *moveRunner) childBase() string {
+	if m.moved.Load() {
+		return forgetest.SevenBase
+	}
+
+	return forgetest.ParentBranch
+}
+
+// view is the answer of gh pr view for a pull request of the move.
+func (m *moveRunner) view(pr int, base string) model.CommandResult {
+	return model.CommandResult{Stdout: toJSON(m.t, fields{
+		"number": pr, "state": forgetest.SevenState, "headRefOid": forgetest.SevenTip, "baseRefName": base, "isDraft": false, "labels": []fields{}, "assignees": []fields{},
+	})}
 }
