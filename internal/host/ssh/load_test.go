@@ -215,7 +215,9 @@ func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
 
 // localRunner runs the remote words of a call in a real shell on this machine, so the quoting and the script run as they do on the host.
 // A locks file that is not empty replaces /proc/locks in the words, so a test can plan what the kernel lists.
-type localRunner struct{ locks string }
+// A first folder goes at the head of PATH in the words, so a test can put a fake tool first.
+// A proc folder replaces the /proc of the holders, the fd tables and the cgroup files, so a test can plan them.
+type localRunner struct{ locks, first, proc string }
 
 func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	at := 0
@@ -233,6 +235,14 @@ func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult
 	command := strings.Join(args[at+2:], " ")
 	if r.locks != "" {
 		command = strings.ReplaceAll(command, "/proc/locks", r.locks)
+	}
+
+	if r.proc != "" {
+		command = strings.Replace(command, "proc=/proc\n", "proc="+r.proc+"\n", 1)
+	}
+
+	if r.first != "" {
+		command = "PATH=" + r.first + ":$PATH; " + command
 	}
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the test runs the words that the adapter sent, under a real shell
