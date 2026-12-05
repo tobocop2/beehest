@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,20 +171,41 @@ func TestWait_AnAnswerFromANamedPersonThatHoldsASecretArrivesRedacted(t *testing
 func TestWait_AMessageOfAnotherTopicDoesNotExtendTheDeadline(t *testing.T) {
 	t.Parallel()
 
+	// The clock is the test's. It reads the start until the message is sent, and then it reads exactly the deadline of the wait: the wait has no time left.
+	// A wait that ends at its own deadline times out at once. A wait that moves the deadline later, by a new reading of the clock or by a sum, has time left and waits for it, so the run does not end.
+	const wait = time.Hour // the timeout "1h" of the flow below
+
+	began := time.Now()
+
+	var (
+		sent     atomic.Bool
+		readings atomic.Int64
+	)
+
 	h := newHarness(t)
-	h.flowIs(t, fmt.Sprintf(timedWaitFlow, "1s"))
+	h.reading = func() time.Time {
+		at := began
+		if sent.Load() {
+			at = began.Add(wait)
+		}
+
+		readings.Add(1)
+
+		return at
+	}
+	h.flowIs(t, fmt.Sprintf(timedWaitFlow, "1h"))
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 	done := runInBackground(engine, testItem)
 
-	waitOn(t, questionIs(t, h, "What now?"))
+	// The record of the deadline and the start of the receive are the first two readings. The message goes after both, so the deadline is the start plus the wait.
+	waitOn(t, condition(func() bool { return readings.Load() >= 2 }))
+	sent.Store(true)
 
-	started := time.Now()
 	_, err := client.Send(testItem, Outgoing{Topic: "chat", Value: json.RawMessage(`"hello"`)})
 	require.NoError(t, err)
 
-	require.ErrorContains(t, receive(t, done).err, "TIMED OUT")
-	assert.Less(t, time.Since(started), 2500*time.Millisecond, "the wait ends at its own deadline, not one after the message")
+	require.ErrorContains(t, receive(t, done).err, "TIMED OUT", "the wait ends at its own deadline, not one after the message")
 }
 
 func TestReply_AKeyThatBeehestSendUsedStillSendsTheAnswer(t *testing.T) {
