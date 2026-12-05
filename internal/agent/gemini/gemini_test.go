@@ -40,6 +40,7 @@ func TestProfile_RunsStreamJSONResumesWithTheFlagAndHasNoWindows(t *testing.T) {
 	assert.Equal(t, "--model", p.ModelFlag)
 	assert.Equal(t, []string{"GEMINI_CLI_HOME"}, p.ConfigVars)
 	assert.Equal(t, ".", p.ConfigHome)
+	assert.Equal(t, []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"}, p.Seed, "a guarded step copies the login and no settings file of the owner")
 	assert.True(t, p.GuardPosixOnly)
 	assert.NotNil(t, p.Preflight)
 	assert.Equal(t, "0.72.0", p.SupportedFrom)

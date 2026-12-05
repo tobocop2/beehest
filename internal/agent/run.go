@@ -152,12 +152,15 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
-	// GuardMissing is true when the launch named a marker file for its hook (Launch.Loaded) and the file was not there when the run ended: the hook did not load,
+	// GuardMissing is true when the launch named a marker file (Launch.Loaded) or a ledger (Launch.Ledger) for its hook and the file was not there when the run ended: the hook did not load,
 	// so the CLI ran its shell commands with no check. The runner sets it; the caller turns it into a violation.
 	GuardMissing bool
 	// GuardNeedsCall is true when the marker of the launch exists only after a shell call (Launch.LoadedOnCall). A caller reads GuardMissing for such a run
 	// only when the output of the run holds a shell call, because a run with no call has nothing that the hook could have checked.
 	GuardNeedsCall bool
+	// DroppedHooks is the number of hooks that wrote "start" to the ledger of the launch (Launch.Ledger) and never wrote "decided": the CLI stopped the hook before the guard
+	// ended and ran the call with no check. The runner sets it; the caller turns a number above 0 into a violation. The run is not stopped.
+	DroppedHooks int
 }
 
 // AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
@@ -370,7 +373,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
-	env := envFor(spec, p, launch.Env)
+	env := envFor(spec, p, launch.Env, loginOf(spec, p, launch, runDir))
 
 	problem, printed := versionProblem(ctx, spec, p, words, env, version)
 	if problem != "" {
@@ -384,13 +387,16 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle), runDir, launch).AddNote(note)
+	return withGuardProof(runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir, launch), clock.idle), runDir, launch).AddNote(note)
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
 // It returns why it cannot, or "".
 func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string) {
-	launch := launchOf(spec, runDir)
+	launch, problem := carriedLogin(p, spec.ConfigFolder, launchOf(spec, runDir))
+	if problem != "" {
+		return Launch{}, nil, problem
+	}
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
 	if problem != "" {
@@ -468,13 +474,38 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 	return spec.BeforeStart(ctx)
 }
 
-// withGuardProof sets GuardMissing on the result when the launch named a marker file and the file is not in the run folder.
-// It also passes on whether the marker exists only after a shell call.
+// withGuardProof sets GuardMissing on the result when the launch named a marker file or a ledger and the file is not in the run folder.
+// It also passes on whether the marker exists only after a shell call, and the number of hooks that started and never decided.
 func withGuardProof(result Result, runDir string, launch Launch) Result {
-	result.GuardMissing = launch.Loaded != "" && !loaded(runDir, launch.Loaded)
+	proof := cmp.Or(launch.Loaded, launch.Ledger)
+	result.GuardMissing = proof != "" && !loaded(runDir, proof)
 	result.GuardNeedsCall = launch.LoadedOnCall
+	result.DroppedHooks = droppedHooks(runDir, launch.Ledger)
 
 	return result
+}
+
+// ledgerStart and ledgerDecided are the two lines that a hook writes to its ledger.
+const (
+	ledgerStart   = "start"
+	ledgerDecided = "decided"
+)
+
+// droppedHooks returns how many hooks of the ledger started and never decided: the CLI stopped them before the guard ended, and let the call run. A launch with no ledger, a ledger that is
+// not in the run folder or that cannot be read has none.
+func droppedHooks(runDir, ledger string) int {
+	if ledger == "" || !loaded(runDir, ledger) {
+		return 0
+	}
+
+	raw, err := os.ReadFile(filepath.Join(runDir, ledger)) //nolint:gosec // the adapter names the ledger, a local path inside the run folder
+	if err != nil {
+		return 0
+	}
+
+	text := string(raw)
+
+	return max(strings.Count(text, ledgerStart)-strings.Count(text, ledgerDecided), 0)
 }
 
 // loaded is true when the hook of the launch created its marker file in the run folder. The caller has checked that the path is local.

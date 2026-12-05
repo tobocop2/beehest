@@ -734,12 +734,16 @@ func (t *sessionTap) deniedCalls() []agent.Denial {
 	return slices.Clone(t.denials)
 }
 
-// notesOf returns the violation lines that say the check did not see the whole run: the gaps in the output, and a guard that did not load.
+// notesOf returns the violation lines that say the check did not see the whole run: the gaps in the output, a guard that did not load, and the number of hooks that the CLI dropped.
 // A guard whose marker exists only after a shell call (GuardNeedsCall) is reported only for a run that made a call.
 func notesOf(tap *sessionTap, result agent.Result) []string {
 	notes := tap.incomplete()
 	if result.GuardMissing && (len(tap.shellCalls()) > 0 || !result.GuardNeedsCall) {
 		notes = append(notes, guardNotLoaded)
+	}
+
+	if result.DroppedHooks > 0 {
+		notes = append(notes, fmt.Sprintf(guardDropped, result.DroppedHooks))
 	}
 
 	return notes
@@ -835,6 +839,7 @@ const (
 	lineNotReadable = "the output of the run was not complete: it holds a line that is not valid JSON"
 	noResultLine    = "the output of the run was not complete: it has no result line"
 	guardNotLoaded  = "the command guard did not load, so the shell commands of the run were not checked before they ran"
+	guardDropped    = "the CLI stopped the command guard before it decided, so shell commands of the run ran with no check. Number of commands: %d"
 )
 
 func (t *sessionTap) Write(data []byte) (int, error) {
