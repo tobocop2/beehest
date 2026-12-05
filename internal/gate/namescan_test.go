@@ -343,6 +343,40 @@ func TestNameScan_ANameAddedOnlyByTheResolutionOfAMergeIsRefused(t *testing.T) {
 	require.NotContains(t, out, bucketName)
 }
 
+func TestNameScan_ANameThatOnlyTheBaseHoldsIsNotScannedWhenAMergeBringsItIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base := commitFile(t, repo, "old.txt", bucketName+"\n")
+	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_AHostDiffDriverThatPrintsNothingCannotHideAName(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "config", "diff.x.textconv", "true")
+	attributes := filepath.Join(repo, ".git", "info", "attributes")
+	require.NoError(t, os.MkdirAll(filepath.Dir(attributes), 0o750))
+	require.NoError(t, os.WriteFile(attributes, []byte("*.txt diff=x\n"), 0o600))
+	commitFile(t, repo, ".gitattributes", "*.txt diff=x\n")
+	commitFile(t, repo, "n.txt", bucketName+"\n")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ")
+}
+
 func TestNameScan_ANameOnTheLastLineOfAListWithNoFinalNewlineIsScanned(t *testing.T) {
 	t.Parallel()
 

@@ -57,7 +57,7 @@ fi
 
 tmp=$(mktemp -d "${TMPDIR:-/var/tmp}/name-scan.XXXXXX") || exit 1
 # The folder holds only the files named here.
-trap 'rm -f "$tmp/config.toml" "$tmp/template.tpl" "$tmp/report.txt" "$tmp/pathfiles.txt" "$tmp/gitleaks.log"; rmdir "$tmp/empty" "$tmp"' EXIT
+trap 'rm -f "$tmp/config.toml" "$tmp/template.tpl" "$tmp/report.txt" "$tmp/pathfiles.txt" "$tmp/kept.txt" "$tmp/gitleaks.log"; rmdir "$tmp/empty" "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$tmp/empty"
 
@@ -93,22 +93,21 @@ if [ "$count" -eq 0 ]; then
 	exit 0
 fi
 
-# One line for each finding: C, rule, line number, file; or P, rule, commit, file. The file comes last, so a tab in it stays in the field.
+# One line for each finding: kind (C for content, P for path), rule, commit, line number, file. The file comes last, so a tab in it stays in the field.
 # The report file is a temporary file. The step prints a path only when no path rule matched it.
-cat > "$tmp/template.tpl" << 'EOF'
-{{ range . }}{{ if hasPrefix "path-" .RuleID }}P{{ "\t" }}{{ .RuleID }}{{ "\t" }}{{ trunc 12 .Commit }}{{ "\t" }}{{ .File }}
-{{ else }}C{{ "\t" }}{{ .RuleID }}{{ "\t" }}{{ .StartLine }}{{ "\t" }}{{ .File }}
-{{ end }}{{ end }}
-EOF
+cat > "$tmp/template.tpl" << 'TPL'
+{{ range . }}{{ if hasPrefix "path-" .RuleID }}P{{ else }}C{{ end }}{{ "\t" }}{{ .RuleID }}{{ "\t" }}{{ .Commit }}{{ "\t" }}{{ .StartLine }}{{ "\t" }}{{ .File }}
+{{ end }}
+TPL
 
 # --text reads the added bytes whatever the head says in .gitattributes (-diff, binary) or holds (a NUL byte).
 # --no-renames lists a renamed file as an added file, so the path rules and the content rules see it.
-# --diff-merges=first-parent gives a merge commit the diff against its first parent. Plain git log prints no diff for a merge, so a name added only by the resolution of a merge would pass.
+# --diff-merges=separate gives a merge commit one diff against each of its parents. Plain git log prints no diff for a merge, so a name added only by the resolution of a merge would pass.
 # --redact=100 changes only the matched text in the gitleaks log and report, which are temporary files. No test sees it. It keeps a name out of /var/tmp if a kill signal stops the step before its cleanup.
 # gitleaks reads a .gitleaksignore in its source folder, whatever --gitleaks-ignore-path says. So the source is an empty folder, and GIT_DIR names the repository.
 gitdir=$(git rev-parse --absolute-git-dir) || exit 1
 GIT_DIR=$gitdir gitleaks git --no-banner --config "$tmp/config.toml" --gitleaks-ignore-path "$tmp/empty" --ignore-gitleaks-allow --exit-code 0 --redact=100 \
-	--report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" --log-opts="--diff-merges=first-parent --text --no-textconv --no-renames $mb..HEAD" "$tmp/empty" > "$tmp/gitleaks.log" 2>&1
+	--report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" --log-opts="--diff-merges=separate --text --no-textconv --no-renames $mb..HEAD" "$tmp/empty" > "$tmp/gitleaks.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "name-scan: gitleaks failed with code $rc"
@@ -116,31 +115,44 @@ if [ "$rc" -ne 0 ]; then
 fi
 
 found=0
+: > "$tmp/kept.txt"
 : > "$tmp/pathfiles.txt"
 if [ -f "$tmp/report.txt" ]; then
-	# A file that a path rule matched has a name in its path. gitleaks decides that, so the step has no second matcher.
-	while IFS=$tab read -r kind rule a b; do
-		if [ "$kind" = P ]; then
-			printf '%s\n' "$b" >> "$tmp/pathfiles.txt"
+	# A merge commit has one diff for each parent, so gitleaks reports a line once for each parent whose diff adds it. A line that a parent already holds is in the diff against the other parent only.
+	# That line comes from the other side of the merge: the commits of the head scanned it, or the base holds it. Only a line that every diff adds is new in the merge. A commit with one parent has one diff.
+	sort -u "$tmp/report.txt" | while IFS= read -r record; do
+		[ -n "$record" ] || continue
+		commit=$(printf '%s\n' "$record" | cut -f3)
+		set -- $(git rev-list --parents -n 1 "$commit" 2> /dev/null)
+		seen=$(grep -cxF -e "$record" "$tmp/report.txt")
+		if [ "$seen" -ge $(($# - 1)) ]; then
+			printf '%s\n' "$record" >> "$tmp/kept.txt"
 		fi
-	done < "$tmp/report.txt"
+	done
 
-	while IFS=$tab read -r kind rule a b; do
+	# A file that a path rule matched has a name in its path. gitleaks decides that, so the step has no second matcher.
+	while IFS=$tab read -r kind rule commit line file; do
+		if [ "$kind" = P ]; then
+			printf '%s\n' "$file" >> "$tmp/pathfiles.txt"
+		fi
+	done < "$tmp/kept.txt"
+
+	while IFS=$tab read -r kind rule commit line file; do
 		case "$kind" in
 		P)
-			echo "name-scan: refused a path in commit $a rule $rule (path withheld)"
+			echo "name-scan: refused a path in commit $(printf '%s' "$commit" | cut -c1-12) rule $rule (path withheld)"
 			;;
 		C)
-			if grep -qxF -e "$b" "$tmp/pathfiles.txt"; then
-				echo "name-scan: refused line $a of a file with a withheld path rule $rule"
+			if grep -qxF -e "$file" "$tmp/pathfiles.txt"; then
+				echo "name-scan: refused line $line of a file with a withheld path rule $rule"
 			else
-				echo "name-scan: refused $b:$a rule $rule"
+				echo "name-scan: refused $file:$line rule $rule"
 			fi
 			;;
 		*) continue ;;
 		esac
 		found=$((found + 1))
-	done < "$tmp/report.txt"
+	done < "$tmp/kept.txt"
 fi
 
 echo "name-scan: $found finding(s)"
