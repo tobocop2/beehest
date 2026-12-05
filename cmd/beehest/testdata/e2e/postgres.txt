@@ -1,0 +1,123 @@
+# The local example on Postgres. The script is local.txt with BEEHEST_DATABASE_URL set to a new database, and it reads each store from the database itself.
+# It skips unless BEEHEST_TEST_POSTGRES names a server, as the Go tests of the stores do. The CI job and the gate set the variable.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the Postgres run of the local example is skipped'
+
+# A project with no tracker, no forge and no beads. The command is beehestreal, the real composition root.
+# The items are in the database. The fake claude and the real git are the only programs on PATH.
+# The first review asks for changes, the fix commits, and the second review approves. The last step pushes the branch into the source repository.
+pgdatabase
+isolate
+exec git --version
+! exec bd version
+! exec gh version
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+# The workflow, its four prompts and its project file are the files of examples/local. Only the source of the project differs: it names the repository of the script.
+example local/workflow.star
+example local/prompts/plan.md
+example local/prompts/implement.md
+example local/prompts/review.md
+example local/prompts/fix.md
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+# The sandbox stays on, as in the example. The sandbox reads the folder of the harness wrappers, which lies outside its default read list.
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "on", sandbox_read = ["'$TOOLS'"],'
+claudemodel fake/claude
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal check workflow local/workflow.star
+! stdout .
+! stderr .
+
+exec beehestreal item add local add-greeting --title 'Add a greeting' --body-file body.txt
+stdout 'added item add-greeting to project local'
+
+exec beehestreal run add-greeting local --workflow local/workflow.star
+stdout 'item add-greeting finished'
+
+exec beehestreal status
+stdout 'add-greeting-r1\tdone'
+
+# The steps ran in order: one plan, one implement, two reviews and one fix between them.
+cmp calls.log expected-calls.log
+
+# Each of the five agent calls started in the sandbox with no network: the fake claude logs a call with no sandbox as open.
+grep -count=5 '^sandboxed domains=$' sandbox.log
+! grep '^open' sandbox.log
+
+# On Linux each of the five calls ran under bubblewrap, here the fake bwrap that isolate puts on PATH, with folders bound writable. On another system no call used it.
+[linux] grep -count=5 ' cmd=\S*/claude$' bwrap.log
+[linux] ! grep '^writable= cmd=\S*/claude$' bwrap.log
+[!linux] ! exists bwrap.log
+
+# The run is done, so the claim row is free.
+dbquery 0 'SELECT count(*) FROM beehest.claims WHERE holder <> '''''
+
+# The rows are in Postgres: the item, the tables of the ledger, and the runs of the workflow.
+dbquery add-greeting 'SELECT id FROM beehest.items WHERE project = ''local'''
+dbquery 4 'SELECT count(*) FROM information_schema.tables WHERE table_schema = ''beehest'' AND table_name IN (''rounds'', ''round_items'', ''spend'', ''passes'')'
+dbquery true 'SELECT count(*) > 0 FROM dbos.workflow_status'
+
+# The state folder holds no database file, so no store ran on SQLite. The folder itself stays, for the files of this machine.
+exists state
+! exists state/dbos.db
+! exists state/ledger.db
+! exists state/local.db
+
+# No step got the address: the fake claude logs a call that finds the variable in its environment.
+! exists leak.log
+
+# The branch is in the source repository, with the commits of the agent. The checkout of the user has no change.
+exec git -C origin rev-parse --verify refs/heads/add-greeting
+exec git -C origin show add-greeting:greeting.txt
+stdout 'hello'
+exec git -C origin show add-greeting:fixed.txt
+stdout 'fixed'
+exec git -C origin status --porcelain
+! stdout .
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Add a file with a greeting.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- expected-calls.log --
+plan
+implement
+review
+fix
+review
+-- fake/claude --
+#!/bin/sh
+# The fake claude. It names the step from the first words of the shipped prompt, and a review prompt holds the file for the verdict.
+# Each call adds the step to calls.log. A call leaves its work as a commit in the folder where it runs.
+step=
+write=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the last commit'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+  esac
+done
+echo "$step" >> "@WORK@/calls.log"
+[ -z "${BEEHEST_DATABASE_URL+x}" ] || echo "$step" >> "@WORK@/leak.log"
+commit() { git add "$1" && git -c user.name=agent -c user.email=agent@example.com commit -q -m "$step"; }
+case $step in
+  implement) echo hello > greeting.txt && commit greeting.txt ;;
+  fix) echo fixed > fixed.txt && commit fixed.txt ;;
+  review)
+    if [ -e "@WORK@/reviewed" ]; then verdict=approve; else verdict=changes; : > "@WORK@/reviewed"; fi
+    printf '{"verdict":"%s","mechanism":""}\n' "$verdict" > "$write"
+    ;;
+esac
+echo '{"type":"result","session_id":"s1","result":"done"}'
