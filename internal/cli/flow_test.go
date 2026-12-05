@@ -1272,3 +1272,19 @@ func TestRun_RefusesABinaryWithNoStepModulesBeforeItChecksTheFile(t *testing.T) 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
 }
+
+func TestOptions_AStateFolderInsideTheSourceFolderOfAProjectStopsTheEngineBeforeItStarts(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	state := filepath.Join(source, "a", "state")
+	rig.env[stateDirVariable] = state
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Equal(t, 0, rig.engines)
+	assert.Contains(t, stderr, "the state folder "+state+" is inside the source folder "+source+" of project p. Set BEEHEST_STATE_DIR to a folder outside the source folder.")
+}

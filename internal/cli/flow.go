@@ -214,7 +214,7 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
-	state, err := config.StateDir(f.env)
+	state, err := f.stateFolder(cfg)
 	if err != nil {
 		return cfg, flow.Options{}, err
 	}
@@ -222,6 +222,16 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 	opts, err := f.digestedOptions(cfg, state)
 
 	return cfg, opts, err
+}
+
+// stateFolder returns the state folder and refuses one that lies inside the source folder of a project.
+func (f flowCommands) stateFolder(cfg config.Config) (string, error) {
+	state, err := config.StateDir(f.env)
+	if err != nil {
+		return "", err
+	}
+
+	return state, checkStateOutsideSource(cfg.Projects, state, f.env)
 }
 
 // digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.
