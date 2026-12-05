@@ -601,6 +601,13 @@ func TestPrompts_HoldTheThreeRulesOfTheDesignStep(t *testing.T) {
 func TestPrompts_HoldTheFollowUpRuleOfAMergedPullRequest(t *testing.T) {
 	t.Parallel()
 	holdRulesOf(t, followupRules())
+
+	// No entry of the example calls foreign_followup, so no prompt may say that the run files the issue.
+	for name, text := range loadPrompts(t, review, takeReview) {
+		if strings.Contains(text, "The run files") || strings.Contains(text, "follow-up issue") {
+			t.Errorf("prompts/%s.md promises a follow-up issue that no entry files", name)
+		}
+	}
 }
 
 // squash drops the bold marks and joins the words of a text with one space, so that a phrase matches across the line breaks and the bold spans of a prompt.
