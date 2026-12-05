@@ -224,7 +224,6 @@ The run files one item for each id before the merge. An entry has the fields `id
 The run refuses the whole list when one entry is bad, and it never files the same id twice.
 {{ with index .facts.vars "round" }}{{ with index . "issue_headings" }}The round sets `issue_headings`: write each of these headings as a whole line of the `body`, spelled as listed:{{ range . }} `{{ . }}`{{ end }}. An entry whose `body` lacks one is a bad entry.
 {{ end }}{{ end }}
-
 **The report carries four tables.** A report that lacks one goes back to you unread.
 
 - `## Claims`: every claim in the title, body, commit messages, changelog entry, new comments, assertion

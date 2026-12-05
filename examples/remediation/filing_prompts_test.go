@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"text/template"
@@ -74,23 +75,45 @@ func renderWithRound(t *testing.T, name string, round map[string]any) string {
 	return out.String()
 }
 
+// ownHeadings are the headings that the implement and fix prompts name in backticks in their own text. Any other heading in backticks comes from the round.
+var ownHeadings = map[string]bool{
+	"## Expected behavior": true, "## Before review": true, "## Claims": true, "## Hunks": true, "## Inputs": true, "## Siblings": true,
+}
+
+var headingInBackticks = regexp.MustCompile("`(## [^`\n]+)`")
+
+// roundHeadings returns, in order, the headings in backticks that the text names and that the prompt does not own.
+func roundHeadings(text string) []string {
+	var found []string
+
+	for _, match := range headingInBackticks.FindAllStringSubmatch(text, -1) {
+		if !ownHeadings[match[1]] {
+			found = append(found, match[1])
+		}
+	}
+
+	return found
+}
+
+// The lists are ones that no project owns, so a list written into the prompt cannot pass.
 func TestPrompts_TheImplementAndFixPromptsNameTheIssueHeadingsOfTheRound(t *testing.T) {
 	t.Parallel()
 
-	headings := []string{"## Problem", "## How this was found (link)", "## Solution"}
-	list := make([]any, 0, len(headings))
-
-	for _, heading := range headings {
-		list = append(list, heading)
-	}
-
-	for _, name := range []string{implement, fix} {
-		text := renderWithRound(t, name, map[string]any{"issue_headings": list})
-
-		require.Contains(t, text, "The round sets `issue_headings`", name)
+	for _, headings := range [][]string{
+		{"## Alpha", "## Beta heading (x)"},
+		{"## Gamma", "## Delta", "## Epsilon (link)"},
+	} {
+		list := make([]any, 0, len(headings))
 
 		for _, heading := range headings {
-			require.Contains(t, text, "`"+heading+"`", "prompts/%s.md leaves out the heading %q that the check enforces", name, heading)
+			list = append(list, heading)
+		}
+
+		for _, name := range []string{implement, fix} {
+			text := renderWithRound(t, name, map[string]any{"issue_headings": list})
+
+			require.Contains(t, text, "The round sets `issue_headings`", name)
+			require.Equal(t, headings, roundHeadings(text), "prompts/%s.md names headings other than the list of the round", name)
 		}
 	}
 }
@@ -104,7 +127,11 @@ func TestPrompts_TheImplementAndFixPromptsSayNothingOfIssueHeadingsWhenTheRoundL
 		"an empty list":  {"issue_headings": []any{}},
 	} {
 		for _, name := range []string{implement, fix} {
-			require.NotContains(t, renderWithRound(t, name, round), "issue_headings", "prompts/%s.md names the setting for %s", name, why)
+			text := renderWithRound(t, name, round)
+
+			require.NotContains(t, text, "issue_headings", "prompts/%s.md names the setting for %s", name, why)
+			require.Empty(t, roundHeadings(text), "prompts/%s.md names a heading for %s", name, why)
+			require.NotContains(t, text, "twice.\n\n\n", "prompts/%s.md adds a blank line for %s", name, why)
 		}
 	}
 }
