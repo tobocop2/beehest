@@ -2,6 +2,7 @@ package merge_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -474,7 +475,10 @@ type afterMerge struct {
 func (f *afterMerge) PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error) {
 	f.reads++
 
-	rows, err := f.world.PRList(ctx, limit, args...)
+	found, err := f.world.PRList(ctx, limit, args...)
+	// The step changes the rows of the world in place. This read keeps the rows as they were when it asked.
+	rows := slices.Clone(found)
+
 	if f.reads > 1 {
 		f.step(f.world)
 	}
