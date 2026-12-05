@@ -30,7 +30,7 @@ func TestForge_DeclaresItsAbilities(t *testing.T) {
 
 	declared := []forge.Ability{
 		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks,
-		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews,
+		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews, forge.AbilityMerged,
 	}
 
 	forgetest.TestForgeAbilities(t, conformanceForge(t, false), declared)
@@ -92,6 +92,9 @@ func conformanceServing(t *testing.T) forge.Forge {
 	run.Plan(listPages(t, []fields{other}), "-f", "b="+forgetest.OtherBase)
 	run.Plan(listPages(t, []fields{}), "-f", "b="+forgetest.EmptyBase)
 	run.Plan(listPages(t, []fields{{"number": forgetest.OtherPull, "baseRefName": forgetest.HoleBase}}), "-f", "b="+forgetest.HoleBase)
+	run.PlanContaining(mergedPage(t, "",
+		mergedNodeOn(forgetest.MergedSevenPull, forgetest.SevenBase, "Closes #"+strconv.Itoa(forgetest.SevenIssue)),
+		mergedNodeOn(forgetest.MergedOtherPull, forgetest.OtherBase, "")), "states:MERGED")
 	run.Plan(toJSON(t, fields{"commits": forgetest.SevenCommits, "changed_files": forgetest.SevenFiles}), "api", "repos/owner/name/pulls/7")
 	run.Plan(toJSON(t, []any{[]fields{{"commit": fields{"committer": fields{"email": "a@x"}}}, {"committer": fields{"login": "b"}}}}), "api", "--paginate", "--slurp", "repos/owner/name/pulls/7/commits")
 	run.Plan(toJSON(t, []fields{{"name": forgetest.SevenCheck, "bucket": "pass"}}), "pr", "checks")

@@ -131,7 +131,8 @@ const trackerVersion = 6
 // Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
 // Version 18 retires the kind board_card, which version 17 recorded: the forge's own project workflows move the cards.
 // Version 19 adds the pr field to the pr_take step: the pull request that the step asked for, which a take reads to find the open run that holds it.
-const forgeVersion = 19
+// Version 20 adds the pr_merged step: the pull requests merged into a base with the issues that each one closes.
+const forgeVersion = 20
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -154,7 +155,8 @@ const gateVersion = 10
 // Version 7 retires the kind scope, which version 6 recorded. The library scope.star fixes and checks the scope with the steps pr_closing, earlier_reads and wait.
 // Version 8 adds the steps round_pass and next_pass, and the step pass:end that ends a run of a round item that is a pass or asked for one.
 // Version 9 records the slot of the pass that next_pass queues in its own step, next_pass:<name>#<n>.number, before the step that writes the row.
-const roundVersion = 9
+// Version 10 adds the field stop_code to each run of run_read: the exit code of the stop of a stopped run, and 0 for any other.
+const roundVersion = 10
 
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.
@@ -211,7 +213,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 

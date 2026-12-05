@@ -118,6 +118,14 @@ type OpenPullsRead interface {
 	OpenPulls(ctx context.Context, base string) ([]model.OpenPull, error)
 }
 
+// MergedPullsRead lists the newest MergedPullsLimit pull requests merged into a base, each with its closing issues. A failed read is an error, never a shorter list.
+type MergedPullsRead interface {
+	MergedPulls(ctx context.Context, base string) ([]model.MergedPull, error)
+}
+
+// MergedPullsLimit is the most merged pull requests that MergedPulls reads.
+const MergedPullsLimit = 500
+
 // HistoryReads list the pull requests of an item in every state, each with its number, title, body, state, head and base branch, merge and close time, and the association of its author.
 // BranchPulls lists those whose head is the branch. SearchPulls lists those that the search words of the forge find. A failed read, or a list that the forge cuts short, is an error.
 type HistoryReads interface {

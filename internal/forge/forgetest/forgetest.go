@@ -151,6 +151,8 @@ type Fixture struct {
 	// Open is every open pull request, and EmptyBase a base with none.
 	Open      []model.OpenPull
 	EmptyBase string
+	// Merged is every merged pull request, each with its base and the issues that it closes.
+	Merged []model.MergedPull
 	// CIWrite is the answer of CanWriteCI.
 	CIWrite model.CIWrite
 	// Reviewed are the logins of the reviews of Pull, in order. The typed read lists them before Asked. A fake has none, because its view shows no review.
@@ -182,6 +184,7 @@ func Fake() Fixture {
 		DefaultBranch: DefaultBranch, GoneBranch: GoneBranch, NewBranch: NewBranch, SearchUser: SearchUser, SearchSince: SearchSince,
 		Closing: SevenClosingRefs(), NoClosing: NoClosingPull, Open: []model.OpenPull{SevenOpen(), OtherOpen()}, EmptyBase: EmptyBase, CIWrite: model.CIWriteYes,
 		Parent: ParentPull, Child: ChildPull, Stays: StaysPull, ParentBranch: ParentBranch, StaysBase: OtherBase,
+		Merged: []model.MergedPull{SevenMerged(), OtherMerged()},
 	}
 }
 
@@ -723,13 +726,13 @@ func CheckForgeFails(r Reporter, target forge.Forge) {
 	check{r: r}.allFail(forgeCalls(target))
 }
 
-// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads and AlertReads.
+// FailedCommandMethods names every method that a failed-command check runs: forge.Forge, Syncer, Statuses, AssigneeReads, ReadyReads, AlertReads and MergedPullsRead.
 // A method of those interfaces that is not in the list has no failed-command case.
 // Opener and Stacker are left out: their methods only write, so no read can turn an error into an empty answer, and the adapter tests prove each write.
 func FailedCommandMethods() []string {
 	var names []string
 
-	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil)} {
+	for _, calls := range [][]call{forgeCalls(nil), syncerCalls(nil), statusCalls(nil), assigneeCalls(nil), readyCalls(nil), alertCalls(nil), mergedCalls(nil)} {
 		for _, one := range calls {
 			names = append(names, one.name)
 		}
@@ -969,4 +972,103 @@ func pick[T, V any](rows []T, field func(T) V) []V {
 	}
 
 	return out
+}
+
+// The merged pull requests that the fake serves: MergedSevenPull is on SevenBase and closes issue SevenIssue, and MergedOtherPull is on OtherBase and closes nothing.
+const (
+	MergedSevenPull = 31
+	MergedOtherPull = 32
+)
+
+// SevenMerged is the pull request on SevenBase that the typed merged read gives, with the issue of its own repository that it closes.
+func SevenMerged() model.MergedPull {
+	return model.MergedPull{Number: MergedSevenPull, Base: SevenBase, Closing: []model.IssueRef{model.OwnIssue(SevenIssue)}}
+}
+
+// OtherMerged is the pull request on OtherBase that the typed merged read gives. It closes no issue, and its list is empty and never nil.
+func OtherMerged() model.MergedPull {
+	return model.MergedPull{Number: MergedOtherPull, Base: OtherBase, Closing: []model.IssueRef{}}
+}
+
+// CheckMergedPulls runs the typed merged read of Fake for the base of each merged pull request and for a base with none.
+// The read lists the merged pull requests of the base, each with its own base and its closing issues. A forge may list more than one base, because the queue judges the base field itself.
+// So the check needs, for each base, the pull requests on that base with the fields of Fake, and a base on every pull request that the read lists.
+func CheckMergedPulls(r Reporter, target forge.MergedPullsRead) {
+	r.Helper()
+
+	checkMergedPulls(r, target, Fake())
+}
+
+// checkMergedPulls runs the typed merged read against the merged pull requests of fx.
+func checkMergedPulls(r Reporter, target forge.MergedPullsRead, fx Fixture) {
+	r.Helper()
+
+	for _, base := range mergedBases(fx) {
+		checkMergedBase(r, target, fx, base)
+	}
+}
+
+// mergedBases is the empty base plus every base a merged pull request of fx is on.
+func mergedBases(fx Fixture) []string {
+	bases := []string{fx.EmptyBase}
+
+	for _, one := range fx.Merged {
+		if !slices.Contains(bases, one.Base) {
+			bases = append(bases, one.Base)
+		}
+	}
+
+	return bases
+}
+
+// checkMergedBase asks the merged read for one base and checks the answer.
+func checkMergedBase(r Reporter, target forge.MergedPullsRead, fx Fixture, base string) {
+	r.Helper()
+
+	pulls, err := target.MergedPulls(context.Background(), base)
+	if err != nil {
+		r.Errorf("MergedPulls of the base %q: unexpected error: %v", base, err)
+
+		return
+	}
+
+	checkMergedHaveBase(r, base, pulls)
+	check{r: r}.equal(mergedOn(pulls, base), mergedOn(fx.Merged, base), fmt.Sprintf("MergedPulls of the base %q, the pull requests on it", base))
+}
+
+// checkMergedHaveBase reports each listed pull request that has no base.
+func checkMergedHaveBase(r Reporter, base string, pulls []model.MergedPull) {
+	r.Helper()
+
+	for _, got := range pulls {
+		if got.Base == "" {
+			r.Errorf("MergedPulls of the base %q: pull request %d has no base, so the queue cannot judge it", base, got.Number)
+		}
+	}
+}
+
+// mergedOn is the pull requests that are on the base. It is never nil.
+func mergedOn(pulls []model.MergedPull, base string) []model.MergedPull {
+	out := []model.MergedPull{}
+
+	for _, one := range pulls {
+		if one.Base == base {
+			out = append(out, one)
+		}
+	}
+
+	return out
+}
+
+// CheckMergedFails runs the merged read of a forge whose commands all fail. It must return an error and never an empty list.
+func CheckMergedFails(r Reporter, target forge.MergedPullsRead) {
+	r.Helper()
+
+	check{r: r}.allFail(mergedCalls(target))
+}
+
+func mergedCalls(target forge.MergedPullsRead) []call {
+	return []call{
+		{"MergedPulls", func(ctx context.Context) error { _, err := target.MergedPulls(ctx, SevenBase); return err }},
+	}
 }
