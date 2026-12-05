@@ -234,7 +234,7 @@ func TestRealOpenCode_AStepWithDotenvFilesInItsWorkFolderCannotReadThemUnderTheE
 		require.Equal(t, agent.OutcomeNotStarted, got.result.Outcome, got.describe())
 
 		for _, name := range dotenvNames {
-			assert.Contains(t, got.result.Note, name, "the note names the file that stopped the step\n"+got.describe())
+			assert.Contains(t, got.result.Note, string(filepath.Separator)+name+" (pattern", "the note names this file exactly, not a file whose name holds it\n"+got.describe())
 		}
 
 		assert.Empty(t, got.tools, "OpenCode ran no tool: the step did not start\n"+got.describe())
