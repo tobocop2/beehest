@@ -20,7 +20,7 @@ const (
 	// sectionBeforeReview is a section of text, not a table. A report must hold it only when the caller asks for it.
 	sectionBeforeReview section = "Before review"
 
-	newline      = "\n"
+	newline       = "\n"
 	blanks        = " \t"
 	minHeadLength = 7
 	headShown     = 12
@@ -62,6 +62,8 @@ func columnsOf(name section) int {
 		return wideColumns
 	case sectionHunks, sectionSiblings:
 		return narrowColumns
+	case sectionBeforeReview:
+		return 0
 	}
 
 	return 0
@@ -141,7 +143,7 @@ func sectionFailures(name section, cells []string, head, where string) []string 
 		if cells[updatedCell] != "" && !siblingUpdated.MatchString(cells[updatedCell]) {
 			return []string{fmt.Sprintf(`%s: Updated must be "yes" or "no: <reason>", got "%s"`, where, cells[updatedCell])}
 		}
-	case sectionInputs:
+	case sectionInputs, sectionBeforeReview:
 	}
 
 	return nil
@@ -197,26 +199,29 @@ type reportWalk struct {
 }
 
 func (w *reportWalk) read(result *ReportResult, line, head string) []string {
-	if strings.HasPrefix(line, headingPrefix) {
-		w.current = headingSection(line)
-		w.seen[w.current] = w.seen[w.current] || w.current != ""
-		w.tableRows[w.current] = 0
-
-		return nil
-	}
-
-	if w.current == sectionBeforeReview {
+	switch {
+	case strings.HasPrefix(line, headingPrefix):
+		w.enter(line)
+	case w.current == sectionBeforeReview:
 		if strings.TrimSpace(line) != "" {
 			result.rows[w.current]++
 		}
-
-		return nil
+	case w.current != "" && tableLine.MatchString(line):
+		return w.readRow(result, line, head)
 	}
 
-	if w.current == "" || !tableLine.MatchString(line) {
-		return nil
-	}
+	return nil
+}
 
+// enter starts the section that a heading line names.
+func (w *reportWalk) enter(line string) {
+	w.current = headingSection(line)
+	w.seen[w.current] = w.seen[w.current] || w.current != ""
+	w.tableRows[w.current] = 0
+}
+
+// readRow counts a table line of the current section and judges it when it is a row and not the header.
+func (w *reportWalk) readRow(result *ReportResult, line, head string) []string {
 	w.tableRows[w.current]++
 	if w.tableRows[w.current] <= headerRows {
 		return nil

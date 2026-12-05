@@ -54,6 +54,15 @@ func (f *reportFlags) declare(flags *flag.FlagSet) {
 	flags.BoolVar(&f.beforeReview, "before-review", false, "also require a non-empty ## Before review section")
 }
 
+// reportCheck is the check that the flag --before-review picks: the four tables, with or without the section Before review.
+func reportCheck(beforeReview bool) func(text, head string) gate.ReportResult {
+	if beforeReview {
+		return gate.ReportBeforeReview
+	}
+
+	return gate.Report
+}
+
 // reportCommand checks the report of a lane in a file. A defect in the report is exit code 1. A missing --head and a file that cannot be read are exit code 2.
 func reportCommand(_ context.Context, _ Deps, s streams, args []string) int {
 	var given reportFlags
@@ -68,12 +77,7 @@ func reportCommand(_ context.Context, _ Deps, s streams, args []string) int {
 		return refused(s, "report", err)
 	}
 
-	check := gate.Report
-	if given.beforeReview {
-		check = gate.ReportBeforeReview
-	}
-
-	result := check(text, given.head)
+	result := reportCheck(given.beforeReview)(text, given.head)
 	if result.OK() {
 		return showLines(s, []string{result.Summary(given.head)}, false)
 	}
