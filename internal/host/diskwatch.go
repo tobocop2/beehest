@@ -67,17 +67,21 @@ func (f *Fleet) lowest() (model.JobID, bool) {
 	)
 
 	for id, n := range f.running {
-		r := f.places[id]
-		if r == 0 {
-			r = math.MaxUint
-		}
-
-		if r > rank || (r == rank && n > order) {
+		if r := f.rank(id); r > rank || (r == rank && n > order) {
 			best, rank, order = id, r, n
 		}
 	}
 
 	return best, order > 0
+}
+
+// rank is the place number of a running job, and the highest number for a job with no known place. The caller holds the lock.
+func (f *Fleet) rank(id model.JobID) uint {
+	if place := f.places[id]; place != 0 {
+		return place
+	}
+
+	return math.MaxUint
 }
 
 func (f *Fleet) markStopped(id model.JobID) {
