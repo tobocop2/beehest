@@ -32,7 +32,9 @@ func intentOf(call, item, head string) heldStep {
 }
 
 // pinTipStep is the tip step that ends the merge call call.
-func pinTipStep(call string) heldStep { return heldStep{name: "merge:" + call + ".tip", out: struct{}{}} }
+func pinTipStep(call string) heldStep {
+	return heldStep{name: "merge:" + call + ".tip", out: struct{}{}}
+}
 
 // holdSteps starts an open item run that records the steps in order and then waits. It returns the engine and the id of the run.
 func holdSteps(t *testing.T, steps ...heldStep) (*Engine, string) {

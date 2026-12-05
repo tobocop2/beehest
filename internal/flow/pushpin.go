@@ -65,17 +65,26 @@ func pendingPins(run string, records []dbos.StepInfo) []mergePin {
 			continue
 		}
 
-		at := strings.LastIndex(name, intentSuffix)
-		if at < 0 {
-			continue
-		}
-
-		decodeThen(record.Output, func(read intentRead) {
-			if read.Intent.Head != "" {
-				pins = append(pins, mergePin{call: name[:at], run: run, branch: model.ItemBranch(name[at+len(intentSuffix):]), head: read.Intent.Head})
-			}
-		})
+		pins = append(pins, intentPin(run, name, record)...)
 	}
+
+	return pins
+}
+
+// intentPin returns the pin that the intent step record of the member step name holds. A step that is no intent step, or an intent with no head, holds none.
+func intentPin(run, name string, record dbos.StepInfo) []mergePin {
+	at := strings.LastIndex(name, intentSuffix)
+	if at < 0 {
+		return nil
+	}
+
+	var pins []mergePin
+
+	decodeThen(record.Output, func(read intentRead) {
+		if read.Intent.Head != "" {
+			pins = append(pins, mergePin{call: name[:at], run: run, branch: model.ItemBranch(name[at+len(intentSuffix):]), head: read.Intent.Head})
+		}
+	})
 
 	return pins
 }
