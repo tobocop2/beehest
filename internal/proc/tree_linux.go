@@ -176,7 +176,7 @@ func probeAdvice(env []string, wayOut string) string {
 // stopScope kills every process of the scope and waits at most scopeStopTimeout for the kill. A scope that does not exist has no process left, so that is no failure.
 // If the kill fails or does not end in time, the cgroup of the scope gets a hard kill, and the error says what failed and what the hard kill did.
 func (h platformHooks) stopScope(ctx context.Context, unit string) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scopeStopTimeout)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, h.ctl(), KillArgs(unit+".scope")...) //nolint:gosec // fixed arguments; the unit name is made by this package
