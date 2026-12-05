@@ -57,5 +57,5 @@ require (
 // The fork is upstream v1.10.0 plus three changes that upstream lacks. Commit 65f8599 adds WithCancelFailed, a cancel that also ends a failed
 // workflow in the same update, which beehest cancel uses for a failed run. Commit ced1a62 adds WithRewindKeepMessages, a rewind that keeps the
 // messages of the run, which beehest resume uses. Commit 25c0840 rounds the wake time of a durable sleep up to a whole millisecond
-// (dbos-inc/dbos-transact-golang#547), so a sleep never ends before the time asked. Drop this line when a DBOS release has all three.
-replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.10.1-0.20261204033334-25c084011fb9
+// (dbos-inc/dbos-transact-golang#547), so a sleep never ends before the time asked. The tag v1.10.0-beehest.1 names commit 25c0840. Drop this line when a DBOS release has all three.
+replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.10.0-beehest.1
