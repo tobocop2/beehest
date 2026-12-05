@@ -2,6 +2,7 @@ package worktree_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -136,6 +138,73 @@ func TestClones_CutMakesTheLaneOnceAndLeavesAnExistingLaneAlone(t *testing.T) {
 	assert.Equal(t, "kept", out(t, lane, "config", "user.marker"), "a lane that exists is not cut again")
 }
 
+// hooksOfLane reads the core.hooksPath that the config file of the lane holds, with no setting of the command line in front of it.
+func hooksOfLane(t *testing.T, lane string) string {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "git", "config", "--file", filepath.Join(lane, ".git", "config"), "--get", model.GitHooksKey) //nolint:gosec // the test runs git with its own arguments
+	got, err := cmd.Output()
+	require.NoError(t, err)
+
+	return strings.TrimSpace(string(got))
+}
+
+func TestClones_LaneHoldsHooksOffInItsConfigAndAlsoWhenItWasCutBefore(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	r.cloned(t)
+
+	lane, err := r.clones.LaneForTest(t.Context(), r.project, r.clone, "bb-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.GitHooksValue, hooksOfLane(t, lane), "a lane that is cut holds the setting")
+
+	cmd := exec.CommandContext(t.Context(), "git", "config", "--file", filepath.Join(lane, ".git", "config"), "--unset", model.GitHooksKey) //nolint:gosec // the test runs git with its own arguments
+	unset, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(unset))
+
+	_, err = r.clones.LaneForTest(t.Context(), r.project, r.clone, "bb-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.GitHooksValue, hooksOfLane(t, lane), "a lane cut before gets the setting at its next launch")
+}
+
+func TestClones_TheGitOfTheOwnerRunsNoHookPlantedInTheLaneWhateverTheConfigOfTheOwnerNames(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	r.cloned(t)
+
+	lane, err := r.clones.LaneForTest(t.Context(), r.project, r.clone, "bb-1")
+	require.NoError(t, err)
+
+	hooks := filepath.Join(lane, "ci", "hooks")
+	marker := filepath.Join(t.TempDir(), "ran")
+
+	require.NoError(t, os.MkdirAll(hooks, 0o700))
+	require.NoError(t, exectest.Write(filepath.Join(hooks, "pre-commit"), "#!/bin/sh\n: > "+marker+"\n"))
+
+	home := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\thooksPath = "+hooks+"\n"), 0o600))
+
+	owner := func(extra ...string) bool {
+		args := append(append([]string{"-C", lane}, extra...), "commit", "--allow-empty", "-q", "-m", "x")
+		cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // the test runs git with its own arguments
+		cmd.Env = append(cmd.Environ(), "HOME="+home, "GIT_CONFIG_GLOBAL="+filepath.Join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t",
+			"GIT_AUTHOR_EMAIL=t@example.test", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test")
+
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "the commit succeeds with or without the hook, because the hook exits 0: %s", output)
+
+		_, statErr := os.Stat(marker)
+
+		return statErr == nil
+	}
+
+	assert.False(t, owner(), "the lane config beats the global config of the owner")
+
+	assert.True(t, owner("-c", "core.hooksPath="+hooks), "control: git with the hooks folder named runs the hook, so the check can see it")
+}
+
 func TestClones_LaneIsAnErrorWhenAStepFails(t *testing.T) {
 	t.Parallel()
 
@@ -154,6 +223,9 @@ func TestClones_LaneIsAnErrorWhenAStepFails(t *testing.T) {
 		"the origin of the lane cannot be set": {"bb-1", func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"remote"}} }
 		}, "git remote in %LANE% exited with code 1: boom"},
+		"the hooks of the lane cannot be turned off": {"bb-1", func(r *cloneRig) {
+			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"config"}} }
+		}, "git config in %LANE% exited with code 1: boom"},
 		"the lane cannot take the branches": {"bb-1", func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"fetch"}} }
 		}, "git fetch in %LANE% exited with code 1: boom"},

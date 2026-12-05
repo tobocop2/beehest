@@ -25,7 +25,7 @@ func programFirst(tools Tools) string {
 
 // programGit is the word that defines the git of a job with a gate program, before its first git call. gpgit starts the resolved git through the
 // resolved env with an empty environment and then only the variables of gitAllowed: of the caller it keeps PATH, HOME and TMPDIR, and drops every
-// GIT_* variable. It also sets core.hooksPath=/dev/null, but Apple Git 2.39 still runs a hook of the repository in git remote remove, so the empty
+// GIT_* variable. It also turns the hooks off with the setting model.GitHooksOff, but Apple Git 2.39 still runs a hook of the repository in git remote remove, so the empty
 // template of each repository that the job makes (cloneWords, gpsnapshot) is what keeps hooks out. gpsrc is the git that reads the repository of the head and the address of the base:
 // gpgit in a local job, and in a host job the git of the host with its config, which holds the credentials of the forge.
 func programGit(local bool) string {
@@ -34,7 +34,7 @@ func programGit(local bool) string {
 		src = `gpsrc() { gpgit "$@"; }`
 	}
 
-	return `{ gpgit() { "$gpenv" -i ` + gitAllowed + ` "$gpbin" -c core.hooksPath=/dev/null "$@"; }; ` + src + `; }`
+	return `{ gpgit() { "$gpenv" -i ` + gitAllowed + ` "$gpbin" -c ` + model.GitHooksOff + ` "$@"; }; ` + src + `; }`
 }
 
 // gitAllowed is the whole environment of a git call of the job: no system or global config file, an empty XDG_CONFIG_HOME (gpempty, so no

@@ -41,7 +41,8 @@ func refuseSharedLayout(clone, dir, item string) error {
 
 // lane returns the private clone of the item, and makes it when it is missing. The clone is cut from the clone of the project with hard links, so it shares
 // no ref with it and holds no object twice. Its origin is the address of the project, so a fetch in a step reaches the remote as before. Each call copies the
-// remote branches of the clone of the project into the lane.
+// remote branches of the clone of the project into the lane. The config of the lane holds the setting that turns the hooks off at each call, so the git of the owner runs
+// no hook from the lane, whatever a step planted there.
 func (c Clones) lane(ctx context.Context, project config.Project, clone, item string) (string, error) {
 	lane := LaneOf(clone, item)
 
@@ -55,6 +56,10 @@ func (c Clones) lane(ctx context.Context, project config.Project, clone, item st
 	}
 
 	if err := c.Run(ctx, lane, "remote", "set-url", "origin", remote); err != nil {
+		return "", err
+	}
+
+	if err := c.Run(ctx, lane, "config", model.GitHooksKey, model.GitHooksValue); err != nil {
 		return "", err
 	}
 
