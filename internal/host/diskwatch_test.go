@@ -367,6 +367,20 @@ func endOf(t *testing.T, end <-chan waited) waited {
 	}
 }
 
+// stoppedFirst waits for the first stop that the guard asks of the host, and requires that it names want. A wrong job fails the test here, with the two ids.
+func stoppedFirst(t *testing.T, d *diskHost, want model.JobID, why string) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for len(d.cancels()) == 0 {
+		require.True(t, time.Now().Before(deadline), "the guard stopped no job")
+		time.Sleep(time.Millisecond)
+	}
+
+	require.Equal(t, want, d.cancels()[0], why)
+}
+
 // submitPlaced submits one job of the place through the guard and starts its wait.
 func submitPlaced(t *testing.T, d *diskHost, guard host.Host, place uint) (model.JobID, <-chan waited) {
 	t.Helper()
@@ -387,6 +401,8 @@ func TestFleet_ShedsTheLowestPlaceFirstAndTheYoungestOnATie(t *testing.T) {
 	_, urgentEnd := submitPlaced(t, d, guard, 1)
 
 	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, oldLow, "the job with place 5 stops first although the job with place 1 started later")
 
 	got := endOf(t, oldLowEnd)
 	require.NoError(t, got.err)
@@ -411,6 +427,8 @@ func TestFleet_ShedsTheYoungestWhenTheLowestPlaceIsShared(t *testing.T) {
 
 	d.setFree(10 * gb)
 
+	stoppedFirst(t, d, second, "two jobs with the same place: the one that started last stops first")
+
 	got := endOf(t, secondEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state)
@@ -431,6 +449,8 @@ func TestFleet_ShedsTheYoungestWhenNoPlaceIsKnown(t *testing.T) {
 
 	d.setFree(10 * gb)
 
+	stoppedFirst(t, d, second, "jobs with no place stop the youngest first")
+
 	got := endOf(t, secondEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state)
@@ -450,6 +470,8 @@ func TestFleet_ShedsAJobWithNoPlaceBeforeAJobWithAPlace(t *testing.T) {
 	_, placedEnd := submitPlaced(t, d, guard, 6)
 
 	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, unplaced, "a job with no known place stops before a job with place 6")
 
 	got := endOf(t, unplacedEnd)
 	require.NoError(t, got.err)
