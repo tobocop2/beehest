@@ -453,10 +453,11 @@ func configProblems(ctx context.Context, dir string, env map[string]string, adap
 	return cfg, append(stateProblems(cfg, env), adapterProblems(ctx, cfg, adapters)...)
 }
 
-// stateProblems reports a state folder inside the source folder of a project. A state folder that cannot be resolved is left to the commands that open it, which refuse it.
+// stateProblems reports a state folder inside the source folder of a project.
 func stateProblems(cfg config.Config, env map[string]string) config.Problems {
 	state, err := config.StateDir(env)
 	if err != nil {
+		// The commands that open the state folder refuse a path that does not resolve.
 		return nil
 	}
 

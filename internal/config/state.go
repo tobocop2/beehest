@@ -82,8 +82,7 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 	return nil
 }
 
-// CheckStateOutsideSource refuses a state folder that lies inside the source folder of a project. The lane clones and the trees of the items live under the state folder,
-// so an owner session in the source folder would be a parent of every tree. Links in both paths are resolved first, and a folder that only starts with the same name is not inside.
+// CheckStateOutsideSource refuses a state folder that lies inside the source folder of a project, after it resolves the links of both paths.
 func CheckStateOutsideSource(projects map[string]Project, state string, env map[string]string) error {
 	realState := resolvedPath(state, filepath.EvalSymlinks)
 
@@ -110,7 +109,7 @@ func stateVarOf(env map[string]string) string {
 	return stateDirVar
 }
 
-// resolvedPath resolves the links of a path that may not exist yet: it resolves the nearest folder that exists and appends the rest. evalLinks resolves every link of a path.
+// resolvedPath resolves the links of the nearest folder of a path that exists and appends the rest.
 func resolvedPath(path string, evalLinks func(string) (string, error)) string {
 	if real, err := evalLinks(path); err == nil {
 		return real
