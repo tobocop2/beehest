@@ -360,6 +360,57 @@ func TestNameScan_ANameThatOnlyTheBaseHoldsIsNotScannedWhenAMergeBringsItIntoThe
 	require.Contains(t, out, "name-scan: 0 finding(s)")
 }
 
+func TestNameScan_ANameTwiceOnOneLineOfTheBaseIsNotRefusedWhenAMergeBringsItIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base := commitFile(t, repo, "old.txt", bucketName+" and "+bucketName+"\n")
+	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_ANameTwiceOnOneLineThatOnlyTheResolutionOfAMergeAddsIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
+	commitFile(t, repo, "s.txt", "side\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "n.txt"), []byte(bucketName+" and "+bucketName+"\n"), 0o600))
+	runGit(t, repo, "add", "n.txt")
+	runGit(t, repo, "commit", "-q", "-m", "merge")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ")
+	require.Contains(t, out, "name-scan: 1 finding(s)")
+}
+
+func TestNameScan_TwoDistinctNamesOnOneLineOfACommitAreRefusedAsOneFindingAtThatLine(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	commitFile(t, repo, "n.txt", bucketName+" and "+clientName+" and "+bucketName+"\n")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"+clientName+"\n"), base: tip}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 rule name-1")
+	require.Contains(t, out, "refused n.txt:1 rule name-2")
+	require.Contains(t, out, "name-scan: 2 finding(s)")
+}
+
 func TestNameScan_AHostDiffDriverThatPrintsNothingCannotHideAName(t *testing.T) {
 	t.Parallel()
 
