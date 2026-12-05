@@ -288,3 +288,15 @@ func TestCheckStateOutsideSource_NamesXDGStateHomeWhenThatVariableSetThePath(t *
 
 	require.ErrorContains(t, err, "Set BEEHEST_STATE_DIR to a folder")
 }
+
+func TestCheckStateOutsideSource_NamesTheProjectWhoseSourceHoldsTheStateFolderWhenAnEarlierProjectDoesNot(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	inside := filepath.Join(parent, "second")
+	projects := map[string]config.Project{"alpha": projectAt(filepath.Join(parent, "first")), "beta": projectAt(inside)}
+
+	err := config.CheckStateOutsideSource(projects, filepath.Join(inside, "state"), map[string]string{})
+
+	require.ErrorContains(t, err, "of project beta.")
+}
