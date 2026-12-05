@@ -28,23 +28,85 @@ func startPlain(_ context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*ex
 
 // startOf returns the function that starts the command of the run: the whole CLI runs under the enforcer of the spec when the spec has a sandbox and the
 // profile has no sandbox of its own, or has one that needs an outer layer and the spec names the enforcer of that layer. Every other run starts as it is.
-func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
+// A launch with LoginFiles gets its login folder filled before the start, unless the confined start fills it.
+func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, launch Launch) starter {
 	switch {
-	case spec.Sandbox == nil:
-		return startPlain
-	case p.Confine:
-		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir), login: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}.start
-	case p.Outer && spec.Enforcer != nil:
-		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, cmd.Path, runDir)}.start
+	case spec.Sandbox != nil && p.Confine:
+		return confinement{
+			enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir),
+			login: loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles},
+		}.start
+	case spec.Sandbox != nil && p.Outer && spec.Enforcer != nil:
+		return withLogin(launch, p, spec, runDir, confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, cmd.Path, runDir)}.start)
 	}
 
-	return startPlain
+	return withLogin(launch, p, spec, runDir, startPlain)
 }
 
-// loginFolder returns the config folder that the CLI of a run gets: the folder of the runner, or for a confined run the folder of the run in its temporary folder. A confined run cannot
+// withLogin returns the starter that fills the login folder of the run, then starts like next. A launch with no LoginFiles has no login folder to fill, so it starts like next.
+func withLogin(launch Launch, p Profile, spec Spec, runDir string, next starter) starter {
+	if len(launch.LoginFiles) == 0 {
+		return next
+	}
+
+	fill := loginFill{folder: runLogin(runDir), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles}
+
+	return func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
+		if err := fill.fill(); err != nil {
+			return cmd, func() {}, err
+		}
+
+		return next(ctx, cmd, stdout, stderr)
+	}
+}
+
+// loginName is the folder in the run folder that holds the login folder of a run with LoginFiles and no confinement.
+const loginName = "login"
+
+// runLogin returns the login folder of a run that is not confined, in its run folder.
+func runLogin(runDir string) string {
+	return filepath.Join(runDir, loginName)
+}
+
+// loginFolder returns the config folder that the CLI of a confined run gets: the folder of the run in its temporary folder. A confined run cannot
 // read or write the shared folder of the runner, so a shell of the run cannot read the session stores of earlier steps, change the login or plant a plugin that later steps load.
 func loginFolder(spec Spec) string {
 	return spec.Sandbox.LoginFolder()
+}
+
+// loginOf returns the config folder that the CLI of a run gets, or "" when the runner has none and the run needs none. A launch with LoginFiles always gets a private folder:
+// in the temporary folder of a confined run, else in the run folder. A confined run with no LoginFiles gets its folder only when the runner has a config folder.
+func loginOf(spec Spec, p Profile, launch Launch, runDir string) string {
+	confined := spec.Sandbox != nil && p.Confine
+
+	switch {
+	case confined && (len(launch.LoginFiles) > 0 || spec.Runner.ConfigDir != ""):
+		return loginFolder(spec)
+	case len(launch.LoginFiles) > 0:
+		return runLogin(runDir)
+	}
+
+	return spec.Runner.ConfigDir
+}
+
+// loginFill is the private login folder of one run: the folder, the shared login folder of the runner, the files of the shared folder that the run copies, and the files that the launch writes after the copy.
+type loginFill struct {
+	folder, shared string
+	seed           []string
+	files          map[string]string
+}
+
+// fill copies the seed files that the runner holds into the folder, then writes the files of the launch, which win over a copy of the same name.
+func (l loginFill) fill() error {
+	if err := copyLogin(l.folder, l.shared, l.seed); err != nil {
+		return err
+	}
+
+	if problem := writeFiles(l.folder, l.files); problem != "" {
+		return errors.New(problem)
+	}
+
+	return nil
 }
 
 // copyLogin copies each file of names that the shared login folder holds into the login folder of the run, and makes the folders on the way. A file that does not exist is skipped.
@@ -78,16 +140,15 @@ func copyLogin(login, shared string, names []string) error {
 type confinement struct {
 	enforcer sandbox.Enforcer
 	plan     sandbox.Plan
-	// login is the folder of the run for the CLI, shared the login folder of the runner, and seed the files that the run copies from the second to the first.
-	login, shared string
-	seed          []string
+	// login is the private login folder that the run fills before the start. The zero value fills nothing.
+	login loginFill
 }
 
 // start starts the command under the enforcer, with the allow-list proxy of the plan when the plan has network.
 func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
 	argv := append([]string{cmd.Path}, cmd.Args[1:]...)
 
-	if err := copyLogin(c.login, c.shared, c.seed); err != nil {
+	if err := c.login.fill(); err != nil {
 		return cmd, func() {}, err
 	}
 

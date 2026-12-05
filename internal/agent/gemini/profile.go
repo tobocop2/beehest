@@ -15,6 +15,7 @@ const (
 // Profile returns the command line and the login variables of Gemini.
 // The prompt arrives on stdin. Gemini has its own sandbox, but the plan of beehest has no form in it, so Sandbox and Confine are false and a step with a sandbox plan does not start.
 // Gemini reports tokens only, so a cost cap refuses the run. GEMINI_CLI_HOME is the folder that holds .gemini, so the config folder of a runner is that folder.
+// A step with a guard gets a private copy of that folder with the two login files of Seed and its own settings file, so the settings file of the owner is not copied.
 func (*Adapter) Profile() agent.Profile {
 	return agent.Profile{
 		Binary:     "gemini",
@@ -23,6 +24,7 @@ func (*Adapter) Profile() agent.Profile {
 		NoEditArgs: []string{"--approval-mode", "plan"},
 		ConfigVars: []string{"GEMINI_CLI_HOME"},
 		ConfigHome: ".",
+		Seed:       []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
 		ModelFlag:  "--model",
 		Resume:     func(id string) []string { return []string{"--resume", id} },
 

@@ -324,7 +324,7 @@ func checkSeen(r Reporter, profile agent.Profile, dir string, seen, launch []str
 	expect(r, !hasPrefix(seen, leakName+"="), "the CLI saw %s, a variable of the caller", leakName)
 }
 
-// CheckLaunch checks that every file of the launch of the guard and of the sandbox stays inside the run folder: a local path, with no absolute path and no "..".
+// CheckLaunch checks that every file of the launch of the guard and of the sandbox stays inside the run folder, and every login file inside the login folder: a local path, with no absolute path and no "..".
 // The runner refuses a run whose launch breaks this, so an adapter that breaks it never starts.
 func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	r.Helper()
@@ -336,6 +336,7 @@ func CheckLaunch(r Reporter, adapter agent.Adapter) {
 
 	checkFiles(r, "guard", guard.Files)
 	checkFiles(r, "guard", guard.Copies)
+	checkFiles(r, "guard login folder", guard.LoginFiles)
 	checkOpens(r, "guard", guard, write)
 	checkOpens(r, "launch with no guard", adapter.Guard("", runDir, write, skills), write)
 
@@ -344,6 +345,7 @@ func CheckLaunch(r Reporter, adapter agent.Adapter) {
 
 		checkFiles(r, "sandbox", box.Files)
 		checkFiles(r, "sandbox", box.Copies)
+		checkFiles(r, "sandbox login folder", box.LoginFiles)
 		checkOpens(r, "sandbox", box, write)
 	}
 }

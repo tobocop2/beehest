@@ -451,6 +451,25 @@ func TestAgents_AGuardWhoseMarkerComesAfterACallIsReportedOnlyForARunWithACall(t
 	assert.Equal(t, []string{guardNotLoaded}, got.Violations)
 }
 
+func TestAgents_AHookThatTheCliDroppedIsAViolationLineThatNamesTheNumberOfCommands(t *testing.T) {
+	t.Parallel()
+
+	req := request()
+	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
+
+	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited, DroppedHooks: 2})
+	got, err := f.agents.Run(t.Context(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"the CLI stopped the command guard before it decided, so shell commands of the run ran with no check. Number of commands: 2"}, got.Violations)
+
+	f = newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
+	got, err = f.agents.Run(t.Context(), req)
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Violations, "no dropped hook, no line")
+}
+
 func TestAgents_AnOutputWithNoResultLineIsAViolationLine(t *testing.T) {
 	t.Parallel()
 
