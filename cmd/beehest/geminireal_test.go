@@ -188,6 +188,7 @@ type geminiRun struct {
 	result   agent.Result
 	printed  string
 	sentinel string
+	work     string
 }
 
 // ran says whether the shell call of the script ran: the oracle is a file that no code under test reads.
@@ -249,7 +250,7 @@ func runGeminiWith(t *testing.T, program string, adapter agent.Adapter, domain g
 
 	result := agent.Runner{}.Run(t.Context(), spec)
 
-	return geminiRun{result: result, printed: printed.String(), sentinel: sentinel}
+	return geminiRun{result: result, printed: printed.String(), sentinel: sentinel, work: work}
 }
 
 // TestRealGemini_AGuardThatEndsAnyWayButAllowRefusesTheCall starts the pinned Gemini as a guarded step, once for each end of the guard command and for each domain. The scripted model asks
@@ -283,6 +284,7 @@ func TestRealGemini_AGuardThatEndsAnyWayButAllowRefusesTheCall(t *testing.T) {
 				assert.False(t, got.result.GuardMissing, "the CLI loaded the hook, so its ledger exists\n"+got.describe())
 				assert.Zero(t, got.result.DroppedHooks, "the hook decided\n"+got.describe())
 				assert.Equal(t, !end.refused, got.ran(), "the call runs only when the guard allows it\n"+got.describe())
+				assert.NoDirExists(t, filepath.Join(got.work, ".gemini"), "the settings of the guard sit in the private config folder, not in the work folder that the step commits from\n"+got.describe())
 			})
 		}
 	}

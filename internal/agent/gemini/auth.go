@@ -33,30 +33,34 @@ func carryAuth(shared string, files map[string]string) (map[string]string, strin
 		return files, ""
 	}
 
-	path := filepath.Join(shared, name)
-
-	raw, err := fs.ReadFile(os.DirFS(shared), filepath.ToSlash(name))
-	if errors.Is(err, fs.ErrNotExist) {
-		return files, ""
-	}
-
-	if err != nil {
-		return files, "the file " + path + " cannot be read, so the auth type of the owner is not known: " + err.Error()
-	}
-
-	selected, err := selectedType(raw)
-	if err != nil {
-		return files, "the file " + path + " cannot be decoded, so the auth type of the owner is not known: " + err.Error()
-	}
-
+	selected, problem := ownerType(filepath.Join(shared, name))
 	if selected == "" {
-		return files, ""
+		return files, problem
 	}
 
 	carried := maps.Clone(files)
 	carried[name] = withSelectedType(files[name], selected)
 
 	return carried, ""
+}
+
+// ownerType returns the auth type that the settings file at path names, or "" when the file is missing or names none. It returns why it cannot read or decode the file, or "".
+func ownerType(path string) (string, string) {
+	raw, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), settingsName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", ""
+	}
+
+	if err != nil {
+		return "", "the file " + path + " cannot be read, so the auth type of the owner is not known: " + err.Error()
+	}
+
+	selected, err := selectedType(raw)
+	if err != nil {
+		return "", "the file " + path + " cannot be decoded, so the auth type of the owner is not known: " + err.Error()
+	}
+
+	return selected, ""
 }
 
 // selectedType returns the auth type that the settings text names, or "". Gemini removes the comments of the file before it reads it, so hujson removes them here.
