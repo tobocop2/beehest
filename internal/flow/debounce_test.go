@@ -269,9 +269,14 @@ func TestDebounce_AKeyThatAnotherRunHoldsIsReportedAndStartsNothing(t *testing.T
 func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing.T) {
 	t.Parallel()
 
-	// The delay of a delayed run and the cap are DBOS deadlines on the wall clock of the store, so no test clock can move them: the test runs in real time.
-	// The window is long against the time of one pass of the stream, so a slow machine does not let the window pass by itself.
-	const window = 500 * time.Millisecond
+	// The delay of a delayed run and the cap are DBOS deadlines that DBOS reads from the wall clock when it takes a start, so no test clock can move them.
+	// The test decides on lower bounds that load cannot break: a run starts no earlier than its window or its cap says.
+	// A pass slower than the window may let the run start by its window. The start is then right, and the test has nothing to say.
+	const (
+		window = 500 * time.Millisecond
+		// storeResolution is the step of the time that DBOS stores for a deadline.
+		storeResolution = time.Millisecond
+	)
 
 	h := newHarness(t)
 	h.engine(t)
@@ -283,15 +288,22 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 	in.Debounce = window
 	began := time.Now()
+	last := began
 	sent := ""
+
+	var seen time.Time
 
 	// Each pass is a later start in the window, and it goes only after the store shows the previous bounce: the delayed run holds the file of the previous start.
 	// The pass reads the store, so the stream needs no pause. The run must start although the stream goes on.
-	for pass := 0; time.Since(began) < 4*debounceHold*window; pass++ {
+	for pass := 0; ; pass++ {
 		runs := replaceRuns(t, client, testItem)
+		seen = time.Now()
+
 		if len(runs) == 1 && !runs[0].delayed() {
 			break
 		}
+
+		require.Less(t, seen.Sub(began), eventTimeout, "the stream of starts held the run back past the cap")
 
 		if sent != "" {
 			require.Len(t, runs, 1, replaceStates(runs))
@@ -300,6 +312,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 		sent = files[pass%len(files)]
 		in.File = sent
+		last = time.Now()
 
 		_, err := client.debounce(in, 1)
 		require.NoError(t, err)
@@ -308,7 +321,11 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	runs := replaceRuns(t, client, testItem)
 	require.Len(t, runs, 1, replaceStates(runs))
 	assert.False(t, runs[0].delayed(), "the stream of starts held the run back past the cap")
-	assert.GreaterOrEqual(t, time.Since(began), debounceHold*window, "the run started before the cap: the bounces did not push it back")
+
+	// The run started before the read that found it. It started by its window only if the window of the last start had ended by that read, and by its cap only if the cap had.
+	byCap := seen.Sub(began)+storeResolution >= debounceHold*window
+	byWindow := seen.Sub(last)+storeResolution >= window
+	assert.True(t, byCap || byWindow, "the run started %s after the last start and %s after the first: before its window and before its cap, so the bounces did not push it back", seen.Sub(last), seen.Sub(began))
 
 	require.NoError(t, client.Cancel(testItem))
 }
