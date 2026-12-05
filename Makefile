@@ -114,12 +114,11 @@ build:  ## Build bin/beehest
 remedy:  ## Build bin/remedy, the tool of the remediation example (not part of the release)
 	go build -trimpath -o $(REMEDY) ./examples/remediation/tools/cmd/remedy
 
-# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive, keeps the library in the user cache and writes
-# the machine-local link file into the package. The file is ignored by git. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
+# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive and rewrites it in place on every run,
+# so the script runs setup once for each version, under a flock that scripts/lockrun.go holds, in a folder of its own, and publishes that folder with one symlink. No tree runs setup against a published folder. Each tree copies the machine-local link file into the package. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
 LITER_LLM_PKG := internal/agent/literllm
-liter-llm-native:  ## Download the liter-llm native library (sha256 checked) and write the machine-local link file into $(LITER_LLM_PKG)
-	scripts/liter-llm-native.sh
-	go run github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup -link static -dir $(LITER_LLM_PKG)
+liter-llm-native:  ## Publish the liter-llm native library (sha256 checked) once for each version and write the machine-local link file into $(LITER_LLM_PKG)
+	scripts/liter-llm-native.sh $(LITER_LLM_PKG)
 goreleaser-install:  ## Install goreleaser $(GORELEASER_VERSION) into the Go bin folder
 	goreleaser --version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v?$(subst .,\.,$(patsubst v%,%,$(GORELEASER_VERSION)))[[:space:]]*$$' || go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 
@@ -185,6 +184,7 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
 	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
+	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
 
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
 test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
