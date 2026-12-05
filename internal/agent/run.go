@@ -152,7 +152,7 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
-	// GuardMissing is true when the launch named a marker file for its hook (Launch.Loaded) and the file was not there when the run ended: the hook did not load,
+	// GuardMissing is true when the launch named a marker file (Launch.Loaded) or a ledger (Launch.Ledger) for its hook and the file was not there when the run ended: the hook did not load,
 	// so the CLI ran its shell commands with no check. The runner sets it; the caller turns it into a violation.
 	GuardMissing bool
 	// GuardNeedsCall is true when the marker of the launch exists only after a shell call (Launch.LoadedOnCall). A caller reads GuardMissing for such a run
