@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -122,7 +123,8 @@ func TestLoadFolder_TheBeehestProjectListsTheSecretScanStepAndGuardsItsFiles(t *
 	require.Equal(t, []string{"check", "secret-scan"}, names)
 	require.Equal(t, "export PATH=$HOME/go/bin:$PATH && sh scripts/secret-scan.sh", scan.Command)
 	require.Empty(t, scan.Report)
-	require.Subset(t, beehest.GateProgram, []string{"scripts/", ".gitleaks.json", ".gitleaks.toml", ".gitleaksignore"})
+	require.Equal(t, 5*time.Minute, scan.Timeout)
+	require.Subset(t, beehest.GateProgram, []string{"scripts/", ".go-test-coverage.yml", ".gitleaks.json", ".gitleaks.toml", ".gitleaksignore"})
 
 	_, err := os.Stat(filepath.Join("..", "..", "scripts", "secret-scan.sh"))
 	require.NoError(t, err, "the step runs a script that the repository holds")
