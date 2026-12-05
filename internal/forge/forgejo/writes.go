@@ -38,7 +38,8 @@ func (f *Forge) MergePR(ctx context.Context, pr int, sha string) error {
 }
 
 // MergeAndDeleteBranch merges a pull request as MergePR does, with delete_branch_after_merge set. Before the instance deletes the branch,
-// it moves each open child in the same repository onto the base, when its setting RETARGET_CHILDREN_ON_MERGE is on.
+// it moves each open child onto the base, when its setting RETARGET_CHILDREN_ON_MERGE is on and the head repository of the pull request is its base repository.
+// The instance selects the children by base repository and base branch, so a child from a fork moves too. A pull request with a head in a fork moves no child.
 func (f *Forge) MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error {
 	return f.merge(ctx, pr, mergeBody{Do: "merge", HeadCommitID: sha, DeleteBranchAfterMerge: true})
 }
