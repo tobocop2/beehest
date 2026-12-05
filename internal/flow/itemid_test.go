@@ -13,7 +13,7 @@ import (
 )
 
 // refusedIDs are texts that are no item id.
-var refusedIDs = []string{"a b", "../x", "", "-x", "x/y", "a-b c"}
+var refusedIDs = []string{"a b", "../x", "", "-x", "x/y", "a-b c", "a-"}
 
 // refusal is the sentence that every entry point gives for a text that is no item id.
 func refusal(id string) string {
