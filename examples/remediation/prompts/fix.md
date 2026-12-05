@@ -33,7 +33,7 @@ library for one that already does the job. Name what you found, or write that yo
 **Read the files that the item names before you start, and no others.**
 Fix the cause of each finding, not the symptom. Do not widen the change beyond the findings.
 **A diagnosis is a hypothesis until its probe runs.** When a finding or a plan names a cause, run the probe of that cause before you write the fix.
-A probe that refutes the cause sends the item back to diagnosis, not to a patch: write the output `hold` with the refuted probe and your evidence, and stop.
+A probe that refutes the cause sends the item back to diagnosis, not to a patch: write the output `hold` in the shape of the section "When the item needs the owner" (the refuted probe and your evidence in `question`, at least two different `options`, and your `recommendation`), and stop.
 
 ## Before you report: run the call-site arm on your OWN tests
 

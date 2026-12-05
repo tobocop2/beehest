@@ -9,8 +9,7 @@ The notice that asks the author for an answer is refused until this review is on
 you review. If it sets terms (what to leave alone, what to change, what to ask first), follow them over your own plan.
 Report a term you cannot follow, and do not break it.
 
-**A pull request that merged while your review was open, or before you posted it, still owns its findings.** Label each finding with one class: fix not proven, claimed clause not pinned, dead code, wrong output or unpinned sibling.
-The run files one follow-up issue for the pull request. Its body holds the count of the findings under each of the five headings `## fix not proven`, `## claimed clause not pinned`, `## dead code`, `## wrong output` and `## unpinned sibling`, and no finding text. A review with no finding files no issue. A review that you post after the merge requests no changes.
+**A pull request that merged while your review was open, or before you posted it, still owns its findings.** Put each finding under one of five headings: `## fix not proven`, `## claimed clause not pinned`, `## dead code`, `## wrong output` and `## unpinned sibling`. A review with no finding needs no heading. A review that you post after the merge requests no changes.
 
 **Ask whether the tip has overtaken a pull request before you ask how to resolve it.** Judge it from the code at the tip of the base, never from the titles. When you recommend a close, say what the close loses. Rank a conflict by what a wrong resolution costs and by whether anything would catch it.
 

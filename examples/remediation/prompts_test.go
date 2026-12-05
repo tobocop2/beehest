@@ -557,7 +557,7 @@ func designStepRules() []rule {
 		{"design_hypothesis", hypothesis, []string{plan, fix, "design"}},
 		{"design_hypothesis", refuted, []string{plan, fix, "design"}},
 		{"design_hypothesis", "name the refuted probe and your evidence at the top of the plan, so that the implement lane writes the output `hold`", []string{plan}},
-		{"design_hypothesis", "write the output `hold` with the refuted probe and your evidence, and stop", []string{fix}},
+		{"design_hypothesis", "write the output `hold` in the shape of the section \"When the item needs the owner\" (the refuted probe and your evidence in `question`, at least two different `options`, and your `recommendation`), and stop", []string{fix}},
 		{"design_hypothesis", "name the refuted probe in the reason, so that the fix round starts from a new diagnosis", []string{"design"}},
 	}
 }
@@ -568,15 +568,13 @@ func followupRules() []rule {
 
 	return []rule{
 		{"followup_rules", "A pull request that merged while your review was open, or before you posted it, still owns its findings", both},
-		{"followup_rules", "each finding with one class: fix not proven, claimed clause not pinned, dead code, wrong output or unpinned sibling", both},
+		{"followup_rules", "each finding under one of five headings", both},
 		{"followup_rules", "`## fix not proven`", both},
 		{"followup_rules", "`## claimed clause not pinned`", both},
 		{"followup_rules", "`## dead code`", both},
 		{"followup_rules", "`## wrong output`", both},
 		{"followup_rules", "`## unpinned sibling`", both},
-		{"followup_rules", "the count of the findings under each of the five headings", both},
-		{"followup_rules", "and no finding text", both},
-		{"followup_rules", "A review with no finding files no issue", both},
+		{"followup_rules", "A review with no finding needs no heading", both},
 		{"followup_rules", "A review that you post after the merge requests no changes", both},
 	}
 }

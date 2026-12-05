@@ -204,6 +204,13 @@ func TestReport_ABeforeReviewSectionThatIsMissingOrEmptyIsRefusedWhenTheFlagIsSe
 		{"ended_by_the_next_heading", goodReport + "\n## Before review\n\n## Notes\n" + probesLine, []string{"## Before review is empty. Quote the last line of each check there"}},
 		{"filled", goodReport + "\n## Before review\n\n" + probesLine, nil},
 		{"filled_before_another_section", goodReport + "\n## Before review\n" + probesLine + "\n## Notes\n", nil},
+		// The heading is a whole line `## Before review`, spelled as the four table sections are: another case or depth is not the section.
+		{"lowercase_heading", goodReport + "\n## before review\n" + probesLine, []string{"no ## Before review section"}},
+		{"three_hash_heading", goodReport + "\n### Before review\n" + probesLine, []string{"no ## Before review section"}},
+		{"table_only", goodReport + "\n## Before review\n| Check | Result |\n|---|---|\n| probes | ok |\n", nil},
+		{"before_the_tables", "# Report\n\n## Before review\n" + probesLine + "\n" + strings.TrimPrefix(goodReport, "# Report\n\n"), nil},
+		{"repeated_empty_then_filled", goodReport + "\n## Before review\n\n## Notes\n\n## Before review\n" + probesLine, nil},
+		{"repeated_filled_then_empty", goodReport + "\n## Before review\n" + probesLine + "\n## Notes\n\n## Before review\n\n", nil},
 	}
 
 	for _, tc := range cases {
