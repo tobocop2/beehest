@@ -148,7 +148,10 @@ func TestNewPostgresFor_GivesAHolderThatIsNotATestingTANewDatabaseThatItsCleanup
 	require.Len(t, rec.cleanups, 1)
 
 	rec.run(rec.cleanups[0])
-	assert.Empty(t, rec.fatals, "the cleanup drops the database")
+	require.Empty(t, rec.fatals, "the cleanup runs")
+
+	rec.run(func() { execOn(rec, made, "SELECT 1", nil) })
+	assert.Len(t, rec.fatals, 1, "the database is gone after the cleanup")
 }
 
 func TestDatabaseOn_ASetVariableThatNamesNoServerSkipsTheTestWithALineThatNamesTheVariable(t *testing.T) {
