@@ -397,7 +397,7 @@ func TestNameScan_ANameTwiceOnOneLineThatOnlyTheResolutionOfAMergeAddsIsRefusedO
 	require.Contains(t, out, "name-scan: 1 finding(s)")
 }
 
-func TestNameScan_TwoDistinctNamesOnOneLineOfACommitAreRefusedAsOneFindingAtThatLine(t *testing.T) {
+func TestNameScan_TwoDistinctNamesOnOneLineOfACommitAreRefusedAsTwoFindingsAtThatLine(t *testing.T) {
 	t.Parallel()
 
 	repo, _, tip := stepsRepo(t)
