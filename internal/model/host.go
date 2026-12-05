@@ -200,9 +200,6 @@ type JobSpec struct {
 	Folder string
 	// Slot is the limit that the job takes on the host: at most Slot.Count jobs of Slot.Class run on the host at once, for every engine that uses it. The zero Slot means no limit.
 	Slot Slot
-	// Place is the place of the job in the queue of the engine: the lowest number runs first, and zero means the place is not known.
-	// A disk guard that must stop a job stops the job with the highest number first, and a job with no place before all others.
-	Place uint
 }
 
 // Slot is a slot class and its count. The zero value means no limit.

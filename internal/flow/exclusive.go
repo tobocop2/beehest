@@ -261,7 +261,7 @@ func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *Exclu
 // gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
 func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (gateStart, error) {
 	return runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
-		return e.startProjectGate(c, in.placed(), in.gateSlot())
+		return e.startProjectGate(c, in.Request, in.gateSlot())
 	})
 }
 
@@ -291,7 +291,7 @@ func (e *Engine) gateHost(in ExclusiveInput) string {
 	return host
 }
 
-// placed is the request of the call with the place of the call in the queue, which the host job carries.
+// placed is the request of the call with the place of the call in the queue, which the wait for the host job carries to the disk guard.
 func (in ExclusiveInput) placed() CommandRequest {
 	request := in.Request
 	request.Place = in.Priority

@@ -130,7 +130,7 @@ func (g projectGate) Submit(ctx context.Context, project, item, cluster, base, p
 		return flow.GateJob{}, err
 	}
 
-	request.Slot, request.Place, request.JobKey = slot, host.Place(ctx), host.JobKey(ctx)
+	request.Slot, request.JobKey = slot, host.JobKey(ctx)
 
 	job, err := g.gate(project).Submit(ctx, request)
 	if err != nil {

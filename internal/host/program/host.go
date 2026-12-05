@@ -60,7 +60,7 @@ func (p Programs) Await(ctx context.Context, request Request, id model.JobID) (O
 }
 
 func submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, error) {
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}, Place: request.Place})
+	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
 	if err != nil {
 		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
 	}
@@ -68,8 +68,10 @@ func submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, e
 	return id, nil
 }
 
+// awaitOn waits for the job with the place of the request in the context, which the disk guard of the host reads when the wait begins.
+// A beehest that starts again waits for the same jobs with the place that the engine restores, so the place does not depend on the submit.
 func awaitOn(ctx context.Context, h host.Host, request Request, id model.JobID) (Output, error) {
-	state, err := host.WaitJob(ctx, h, id)
+	state, err := host.WaitJob(host.WithPlace(ctx, request.Place), h, id)
 	if err != nil {
 		return Output{}, fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)
 	}

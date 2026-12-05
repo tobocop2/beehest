@@ -147,10 +147,17 @@ type waited struct {
 func startWait(t *testing.T, d *diskHost, guard host.Host, id model.JobID) <-chan waited {
 	t.Helper()
 
+	return startWaitAt(t, d, guard, id, 0)
+}
+
+// startWaitAt is startWait for a wait whose context carries the place, as the wait of the engine does. A place of zero carries none.
+func startWaitAt(t *testing.T, d *diskHost, guard host.Host, id model.JobID, place uint) <-chan waited {
+	t.Helper()
+
 	out := make(chan waited, 1)
 
 	go func() {
-		state, err := guard.Wait(t.Context(), id)
+		state, err := guard.Wait(host.WithPlace(t.Context(), place), id)
 		out <- waited{state, err}
 	}()
 
@@ -381,14 +388,14 @@ func stoppedFirst(t *testing.T, d *diskHost, want model.JobID, why string) {
 	require.Equal(t, want, d.cancels()[0], why)
 }
 
-// submitPlaced submits one job of the place through the guard and starts its wait.
+// submitPlaced submits one job through the guard and starts its wait with the place in the context of the wait.
 func submitPlaced(t *testing.T, d *diskHost, guard host.Host, place uint) (model.JobID, <-chan waited) {
 	t.Helper()
 
-	id, err := guard.Submit(t.Context(), model.JobSpec{Name: "job", Command: "true", Place: place})
+	id, err := guard.Submit(t.Context(), model.JobSpec{Name: "job", Command: "true"})
 	require.NoError(t, err)
 
-	return id, startWait(t, d, guard, id)
+	return id, startWaitAt(t, d, guard, id, place)
 }
 
 func TestFleet_ShedsTheLowestPlaceFirstAndTheYoungestOnATie(t *testing.T) {
@@ -480,4 +487,53 @@ func TestFleet_ShedsAJobWithNoPlaceBeforeAJobWithAPlace(t *testing.T) {
 
 	d.finish("2")
 	<-placedEnd
+}
+
+func TestFleet_AJobThatABeehestBeforeStartedKeepsThePlaceThatTheRestartGivesItsWait(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	d.addJob("1", "2") // the guard never submitted them: a restart waits for them again, with the place that the engine restores
+
+	guard := newGuard(d)
+	p0End := startWaitAt(t, d, guard, "1", 1)
+	p3End := startWaitAt(t, d, guard, "2", 5)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, "2", "after a restart a job of place 5 stops before a job of place 1, so the restart does not make every job unplaced")
+
+	got := endOf(t, p3End)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{"2"}, d.cancels(), "only the job of place 5 stops")
+
+	d.finish("1")
+	<-p0End
+}
+
+func TestFleet_TheEntryOfAPlaceLeavesWhenTheWaitReturns(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	d.addJob("1", "2")
+
+	guard := newGuard(d)
+
+	first := startWaitAt(t, d, guard, "1", 1)
+	d.finish("1")
+	require.Equal(t, model.JobSucceeded, endOf(t, first).state)
+
+	// The same id waits again with no place, as a job that a restart finds again. A kept entry of place 1 would put it after the job of place 6.
+	again := startWaitAt(t, d, guard, "1", 0)
+	other := startWaitAt(t, d, guard, "2", 6)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, "1", "the job with no place stops first: the place of its first wait is gone")
+
+	require.Equal(t, model.JobDiskFull, endOf(t, again).state)
+
+	d.finish("2")
+	<-other
 }

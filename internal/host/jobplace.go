@@ -5,7 +5,7 @@ import "context"
 // jobPlaceContext is the context key of the place of a job.
 type jobPlaceContext struct{}
 
-// WithPlace returns a context that carries the place in the queue of the call that submits a host job. Zero means the place is not known.
+// WithPlace returns a context that carries the place in the queue of the call that waits for a host job. The disk guard of the host reads it when the wait begins. Zero means the place is not known.
 func WithPlace(ctx context.Context, place uint) context.Context {
 	return context.WithValue(ctx, jobPlaceContext{}, place)
 }

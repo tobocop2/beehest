@@ -532,7 +532,7 @@ func TestProjectGate_APinBaseNamesTheBranchThatKeyAndSubmitReadThePinFileAt(t *t
 	assert.Contains(t, submitCalls.args, []string{"-c", "git show " + anchorOld + ":.tool-versions"})
 }
 
-func TestProjectGate_SubmitCarriesThePlaceOfTheCallToTheHostJob(t *testing.T) {
+func TestProjectGate_RunCarriesThePlaceOfTheCallToTheWaitForTheHostJob(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
@@ -546,8 +546,11 @@ func TestProjectGate_SubmitCarriesThePlaceOfTheCallToTheHostJob(t *testing.T) {
 		forge: forgeAt("https://example.test/repo.git"),
 	}
 
-	_, err := gate.Submit(host.WithPlace(t.Context(), 5), "p", "1", "", "", "", "", model.Slot{})
+	job, err := gate.Submit(t.Context(), "p", "1", "", "", "", "", model.Slot{})
+	require.NoError(t, err)
+
+	_, err = gate.Run(host.WithPlace(t.Context(), 5), "p", "1", "", job)
 
 	require.NoError(t, err)
-	assert.Equal(t, uint(5), hosted.spec.Place, "the place that the engine put in the context reaches the host job")
+	assert.Equal(t, uint(5), hosted.waitPlace, "the place that the engine put in the context reaches the wait for the host job, where the disk guard reads it")
 }

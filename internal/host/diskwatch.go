@@ -25,24 +25,17 @@ func NewFleet() *Fleet {
 	return &Fleet{running: map[model.JobID]uint64{}, places: map[model.JobID]uint{}, stopped: map[model.JobID]bool{}}
 }
 
-// place records the place in the queue of a submitted job, which the stop order of the fleet reads. A place of zero records nothing.
-func (f *Fleet) place(id model.JobID, place uint) {
-	if place == 0 {
-		return
-	}
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.places[id] = place
-}
-
-func (f *Fleet) add(id model.JobID) {
+// add joins a job to the fleet with its place in the queue, which the stop order reads. A place of zero means the place is not known, and records nothing.
+func (f *Fleet) add(id model.JobID, place uint) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.count++
 	f.running[id] = f.count
+
+	if place != 0 {
+		f.places[id] = place
+	}
 }
 
 func (f *Fleet) remove(id model.JobID) {
@@ -100,14 +93,15 @@ func (f *Fleet) wasStopped(id model.JobID) bool {
 
 // Wait is the Wait of the host. At each poll the wait of the job that the fleet stops first reads the free space with DiskFloor.
 // When the host is under its floor, that wait stops its job, and the state of the job is JobDiskFull: a problem of the host, not a result of the job.
-// A job joins the fleet when its wait starts and leaves it when the wait returns, so a job that is submitted and never waited, or a job that
-// a restarted beehest waits for again, counts like any other. A disk that cannot be read stops no job. A guard with no poll does not watch the disk.
+// A job joins the fleet when its wait starts, with the place that the context of the wait carries, and leaves it when the wait returns, with its place.
+// A job that is submitted and never waited is not in the fleet and keeps no entry. A job that a restarted beehest waits for again joins with the place
+// that the engine restores, so the restart does not make every job unplaced. A disk that cannot be read stops no job. A guard with no poll does not watch the disk.
 func (f floored) Wait(ctx context.Context, id model.JobID) (model.JobState, error) {
 	if f.poll <= 0 {
 		return f.Host.Wait(ctx, id)
 	}
 
-	f.fleet.add(id)
+	f.fleet.add(id, Place(ctx))
 	defer f.fleet.remove(id)
 
 	tick, end := context.WithCancel(ctx)
