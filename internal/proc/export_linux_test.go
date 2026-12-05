@@ -8,3 +8,10 @@ func WithScopeTools(r ExecRunner, systemdRun, systemctl, unitPrefix string) Exec
 
 	return r
 }
+
+// WithCgroupDir returns r with the folder that holds the cgroups of the scopes, for the hard kill of a scope that does not stop.
+func WithCgroupDir(r ExecRunner, dir string) ExecRunner {
+	r.hooks.cgroupRoot = dir
+
+	return r
+}
