@@ -32,7 +32,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
@@ -71,18 +70,17 @@ const signalBase = 128
 const notFound = 127
 
 // Enforcer runs a command under Landlock. The four functions are the kernel report, the path of this program, the writer of the plan text and the maker of
-// the pipe that carries it, and the walk of a folder tree that looks for the files of DenyRead, which a test replaces.
+// the pipe that carries it, which a test replaces.
 type Enforcer struct {
 	abi        func() (int, error)
 	executable func() (string, error)
 	marshal    func(any) ([]byte, error)
 	pipe       func() (*os.File, *os.File, error)
-	walk       func(root string, fn fs.WalkDirFunc) error
 }
 
 // New returns the Landlock enforcer.
 func New() Enforcer {
-	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal, pipe: os.Pipe, walk: walkTree}
+	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal, pipe: os.Pipe}
 }
 
 // Name returns Name.
@@ -161,9 +159,13 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 }
 
 // Start starts the helper in its own process group and returns it without waiting. The helper becomes the command, so Wait gives the exit code of the command.
-// It refuses to start when a file that matches a pattern of DenyRead exists under the folder of the pattern, because a Landlock rule cannot close it.
+// It refuses to start when a pattern of DenyRead is not one that the plan accepts, or when a file that matches one exists, because a Landlock rule cannot close it.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
-	if err := e.refuseDenied(plan.DenyRead); err != nil {
+	if err := plan.Check(); err != nil {
+		return nil, note("The step did not start. " + err.Error() + ". Correct the pattern, then run the step again.")
+	}
+
+	if err := refuseDenied(plan.DenyRead); err != nil {
 		return nil, err
 	}
 

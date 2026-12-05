@@ -229,6 +229,60 @@ func TestProfile_AFolderOfAPatternThatIsALinkIsFollowedBecauseSeatbeltComparesTh
 	assert.False(t, denied.MatchString(link+"/a/.env"), "the path through the link is not a real path")
 }
 
+func TestProfile_AGlobCharacterInTheFolderOfAPatternIsPartOfItsName(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		folder, same, other string
+	}{
+		{"/w/proj[1]", "/w/proj[1]/a/.env", "/w/proj1/a/.env"},
+		{"/w/proj{a,b}", "/w/proj{a,b}/a/.env", "/w/proja/a/.env"},
+		{"/w/proj*x", "/w/proj*x/a/.env", "/w/projAx/a/.env"},
+		{"/w/proj?x", "/w/proj?x/a/.env", "/w/projAx/a/.env"},
+		{`/w/proj\x`, `/w/proj\x/a/.env`, "/w/projx/a/.env"},
+	}
+
+	for _, c := range cases {
+		_, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{sandbox.QuoteGlob(c.folder) + "/**/.env*"}}, 0)
+		require.Len(t, deniesOf(defines), 1)
+
+		denied := regexp.MustCompile(deniesOf(defines)[0])
+		assert.True(t, denied.MatchString(c.same), "the folder %s is denied", c.folder)
+		assert.False(t, denied.MatchString(c.other), "the folder %s is not a pattern", c.folder)
+	}
+}
+
+func TestProfile_ABackslashAtTheEndOfAPatternStandsForItself(t *testing.T) {
+	t.Parallel()
+
+	_, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{`/w/a\`}}, 0)
+	require.Len(t, deniesOf(defines), 1)
+
+	denied := regexp.MustCompile(deniesOf(defines)[0])
+	assert.True(t, denied.MatchString(`/w/a\`))
+	assert.False(t, denied.MatchString("/w/a"))
+}
+
+func TestProfile_AFolderWithAGlobCharacterThatIsALinkIsFollowed(t *testing.T) {
+	t.Parallel()
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	folder := filepath.Join(dir, "proj[1]")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+
+	link := filepath.Join(dir, "link{a,b}")
+	require.NoError(t, os.Symlink(folder, link))
+
+	_, defines := seatbelt.Profile(sandbox.Plan{DenyRead: []string{sandbox.QuoteGlob(link) + "/.env*"}}, 0)
+	require.Len(t, deniesOf(defines), 1)
+
+	denied := regexp.MustCompile(deniesOf(defines)[0])
+	assert.True(t, denied.MatchString(folder+"/.env"), "the real path of the folder is denied, with its bracket as a bracket")
+	assert.False(t, denied.MatchString(link+"/.env"))
+}
+
 // deniesOf returns the regular expressions of the deny rules among the -D arguments of a profile.
 func deniesOf(defines []string) []string {
 	var denies []string

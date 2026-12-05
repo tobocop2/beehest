@@ -1,8 +1,6 @@
 package landlock
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,9 +19,21 @@ const fileMode = 0o600
 // refusalTail is the end of every note that names files.
 const refusalTail = " Landlock cannot close a file inside a folder that the step may read, so the step did not start. Move the files out of the work folder or delete them, then run the step again."
 
-// denyPatterns returns the patterns of the .env files of a work folder: the top level and every depth.
+// denyPatterns returns the patterns of the .env files of a work folder: the top level and every depth. The folder is quoted, as a caller must.
 func denyPatterns(work string) []string {
-	return []string{filepath.Join(work, ".env*"), filepath.Join(work, "**", ".env*")}
+	quoted := sandbox.QuoteGlob(work)
+
+	return []string{quoted + "/.env*", quoted + "/**/.env*"}
+}
+
+// named is the entry of the note for the file name under work, which the top level pattern or the pattern of every depth names.
+func named(work, name string, deep bool) string {
+	pattern := denyPatterns(work)[0]
+	if deep {
+		pattern = denyPatterns(work)[1]
+	}
+
+	return work + "/" + name + " (pattern " + pattern + ")"
 }
 
 // recordingHelper returns a program that stands in for the helper and touches the file marker when it runs.
@@ -76,19 +86,30 @@ func TestLandlock_AStartIsRefusedBeforeTheHelperRunsWhenAFileMatchesAPattern(t *
 	assert.NoFileExists(t, marker)
 }
 
-func TestLandlock_TheNoteNamesTheFilesRelativeToTheWorkFolder(t *testing.T) {
+func TestLandlock_TheNoteNamesTheFilesAndThePatternThatMatchedEach(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
 		name  string
 		files []string
-		want  string
+		want  func(work string) string
 	}{
-		{"one file", []string{"app/.env", "app/main.go"}, "The work folder holds one file whose name starts with .env: app/.env." + refusalTail},
-		{"two files", []string{"app/.env", ".env.example"}, "The work folder holds 2 files whose names start with .env: .env.example, app/.env." + refusalTail},
-		{"five files", []string{".env", ".env.a", ".env.b", ".env.c", ".env.d"}, "The work folder holds 5 files whose names start with .env: .env, .env.a, .env.b, .env.c, .env.d." + refusalTail},
-		{"seven files", []string{".env", ".env.a", ".env.b", ".env.c", ".env.d", ".env.e", ".env.f"}, "The work folder holds 7 files whose names start with .env: .env, .env.a, .env.b, .env.c, .env.d and 2 more." + refusalTail},
-		{"a folder is not a file", []string{".envs/readme", "x/.envdir/inner", ".env.x"}, "The work folder holds one file whose name starts with .env: .env.x." + refusalTail},
+		{"one file", []string{"app/.env", "app/main.go"}, func(w string) string {
+			return "The work folder holds one file that a deny pattern names: " + named(w, "app/.env", true) + "." + refusalTail
+		}},
+		{"two files", []string{"app/.env", ".env.example"}, func(w string) string {
+			return "The work folder holds 2 files that a deny pattern names: " + named(w, ".env.example", false) + ", " + named(w, "app/.env", true) + "." + refusalTail
+		}},
+		{"seven files", []string{".env", ".env.a", ".env.b", ".env.c", ".env.d", ".env.e", ".env.f"}, func(w string) string {
+			return "The work folder holds 7 files that a deny pattern names: " + named(w, ".env", false) + ", " + named(w, ".env.a", false) + ", " +
+				named(w, ".env.b", false) + ", " + named(w, ".env.c", false) + ", " + named(w, ".env.d", false) + " and 2 more." + refusalTail
+		}},
+		{"a folder is not a file", []string{".envs/readme", "x/.envdir/inner", ".env.x"}, func(w string) string {
+			return "The work folder holds one file that a deny pattern names: " + named(w, ".env.x", false) + "." + refusalTail
+		}},
+		{"a name in upper case or in mixed case", []string{".ENV", "a/b/.Env.Local"}, func(w string) string {
+			return "The work folder holds 2 files that a deny pattern names: " + named(w, ".ENV", false) + ", " + named(w, "a/b/.Env.Local", true) + "." + refusalTail
+		}},
 	}
 
 	for _, c := range cases {
@@ -99,9 +120,73 @@ func TestLandlock_TheNoteNamesTheFilesRelativeToTheWorkFolder(t *testing.T) {
 			touch(t, work, c.files...)
 
 			_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
-			require.EqualError(t, err, c.want)
+			require.EqualError(t, err, c.want(work))
 		})
 	}
+}
+
+func TestLandlock_TheNoteNamesThePatternOfAFileThatIsNotAnEnvFile(t *testing.T) {
+	t.Parallel()
+
+	work := t.TempDir()
+	touch(t, work, "secrets/key.pem")
+	pattern := sandbox.QuoteGlob(work) + "/secrets/key.pem"
+
+	_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: []string{pattern}}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+
+	require.EqualError(t, err, "The work folder holds one file that a deny pattern names: "+work+"/secrets/key.pem (pattern "+pattern+")."+refusalTail)
+}
+
+func TestLandlock_AWorkFolderWithAGlobCharacterInItsNameIsSearched(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"proj[1]", "proj{a,b}", "proj?x", "proj*x", `proj\x`, "proj]x}"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			work := filepath.Join(t.TempDir(), name)
+			touch(t, work, ".env", "a/.env.local")
+
+			_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+
+			require.ErrorContains(t, err, "The work folder holds 2 files that a deny pattern names: "+work+"/.env")
+		})
+	}
+}
+
+func TestLandlock_AWorkFolderThatIsALinkIsSearched(t *testing.T) {
+	t.Parallel()
+
+	target := t.TempDir()
+	touch(t, target, "a/.env")
+
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(target, link))
+
+	_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(link)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: link})
+
+	require.ErrorContains(t, err, "The work folder holds one file that a deny pattern names: "+link+"/a/.env")
+}
+
+func TestLandlock_ALinkBelowTheWorkFolderIsNotFollowedAndALinkNamedLikeAFileIsOne(t *testing.T) {
+	t.Parallel()
+
+	outside := t.TempDir()
+	touch(t, outside, ".env")
+
+	work := t.TempDir()
+	require.NoError(t, os.Symlink(outside, filepath.Join(work, "out")))
+
+	program, marker := recordingHelper(t)
+	child, err := asHelper(New(), program).Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+	require.NoError(t, err, "the file outside the work folder is outside the grant, and the link is not followed")
+	require.NoError(t, child.Wait())
+	require.FileExists(t, marker)
+
+	require.NoError(t, os.Symlink(filepath.Join(work, "gone"), filepath.Join(work, ".env")))
+
+	_, err = New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+	require.ErrorContains(t, err, "The work folder holds one file that a deny pattern names: "+work+"/.env", "a link named .env is a file that is closed")
 }
 
 func TestLandlock_AFileThatTheStepMakesAfterTheStartIsNotRefused(t *testing.T) {
@@ -127,25 +212,27 @@ func TestLandlock_AFileThatTheStepMakesAfterTheStartIsNotRefused(t *testing.T) {
 func TestLandlock_AFolderThatCannotBeListedRefusesTheStart(t *testing.T) {
 	t.Parallel()
 
-	e := New()
-	e.walk = func(root string, fn fs.WalkDirFunc) error {
-		return fn(root+"/locked", nil, errors.New("permission denied"))
+	if os.Geteuid() == 0 {
+		t.Skip("root lists every folder")
 	}
 
-	_, err := e.Start(t.Context(), sandbox.Plan{DenyRead: []string{"/w/.env*"}}, 0, sandbox.Command{Argv: []string{"true"}})
-	require.EqualError(t, err, "The step did not start. Beehest cannot list /w/locked to look for files whose names start with .env, because permission denied. Make the folder readable or remove it, then run the step again.")
+	work := t.TempDir()
+	locked := filepath.Join(work, "locked")
+	require.NoError(t, os.Mkdir(locked, scriptMode))
+	require.NoError(t, os.Chmod(locked, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(locked, scriptMode)) })
 
-	missing := filepath.Join(t.TempDir(), "gone")
-	_, err = New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(missing)}, 0, sandbox.Command{Argv: []string{"true"}})
-	require.ErrorContains(t, err, "Beehest cannot list "+missing+" to look for files", "the real walk of a folder that is not there refuses the start")
+	_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: denyPatterns(work)}, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+
+	require.ErrorContains(t, err, "The step did not start. Beehest cannot look for the files of the deny pattern "+denyPatterns(work)[1]+", because ")
+	require.ErrorContains(t, err, "permission denied")
 }
 
-func TestLandlock_AStartWithNoPatternWalksNothing(t *testing.T) {
+func TestLandlock_AStartWithNoPatternStartsTheHelper(t *testing.T) {
 	t.Parallel()
 
 	program, marker := recordingHelper(t)
 	e := asHelper(New(), program)
-	e.walk = func(string, fs.WalkDirFunc) error { return errors.New("the walk ran") }
 
 	for _, patterns := range [][]string{nil, {}} {
 		child, err := e.Start(t.Context(), sandbox.Plan{DenyRead: patterns}, 0, sandbox.Command{Argv: []string{"true"}, Dir: t.TempDir()})
@@ -156,31 +243,16 @@ func TestLandlock_AStartWithNoPatternWalksNothing(t *testing.T) {
 	}
 }
 
-func TestLandlock_APatternThatIsNotValidRefusesTheStart(t *testing.T) {
+func TestLandlock_APatternThatTheEnforcersWouldReadInDifferentWaysRefusesTheStart(t *testing.T) {
 	t.Parallel()
 
-	_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: []string{"/w/[.env"}}, 0, sandbox.Command{Argv: []string{"true"}})
+	for i, pattern := range []string{"/w/[.env", "/w/?nv", "/w/{a,b}", "relative/.env", "/w/a**b", "/w/**"} {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
 
-	require.EqualError(t, err, "The step did not start. The deny pattern /w/[.env is not a valid pattern, so Beehest cannot look for the files that it names. Correct the pattern, then run the step again.")
-}
+			_, err := New().Start(t.Context(), sandbox.Plan{DenyRead: []string{pattern}}, 0, sandbox.Command{Argv: []string{"true"}})
 
-func TestLandlock_ThePatternsOfTwoFoldersWalkEachFolderOnce(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, []string{"/w"}, patternRoots([]string{"/w/.env*", "/w/**/.env*", "/w/exact.txt"}))
-	assert.Equal(t, []string{"/a", "/b/c"}, patternRoots([]string{"/a/.env*", "/b/c/*/x", "/a/**/y"}))
-	assert.Equal(t, []string{"/"}, patternRoots([]string{"/*"}))
-	assert.Equal(t, []string{"/a/b"}, patternRoots([]string{"/a/b/*/c"}))
-	assert.Empty(t, patternRoots(nil))
-}
-
-func TestLandlock_TheNoteCountsTheFilesBeyondTheFifth(t *testing.T) {
-	t.Parallel()
-
-	names := make([]string, 0, 12)
-	for i := range 12 {
-		names = append(names, ".env."+strconv.Itoa(i))
+			require.EqualError(t, err, "The step did not start. "+sandbox.ErrDenyPattern.Error()+": "+pattern+". Correct the pattern, then run the step again.")
+		})
 	}
-
-	assert.Contains(t, string(foundNote(names)), ".env.0, .env.1, .env.2, .env.3, .env.4 and 7 more.")
 }

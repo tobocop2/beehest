@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -90,47 +91,64 @@ func denials(b *strings.Builder, patterns, defines []string) []string {
 }
 
 // resolvePattern follows the symbolic links of the folder that holds the pattern, as resolve does for a path of an allow rule: the part before the first
-// segment with a glob character.
+// segment with a glob character. The folder is read as the path that its quoted text names, so a folder with a bracket in its name is that folder.
 func resolvePattern(pattern string) string {
 	parts := strings.Split(pattern, "/")
 	fixed := 0
 
-	for fixed < len(parts) && !strings.Contains(parts[fixed], "*") {
+	for fixed < len(parts) && sandbox.QuoteGlob(sandbox.UnquoteGlob(parts[fixed])) == parts[fixed] {
 		fixed++
 	}
 
-	return strings.Join(append([]string{resolve(strings.Join(parts[:fixed], "/"))}, parts[fixed:]...), "/")
+	folder := sandbox.QuoteGlob(resolve(sandbox.UnquoteGlob(strings.Join(parts[:fixed], "/"))))
+
+	return strings.Join(append([]string{folder}, parts[fixed:]...), "/")
 }
 
 // patternRegex returns the regular expression for the whole path that a pattern names: "**/" is any number of folders, "*" is any run of characters inside
-// a name, and the letters of the last segment match in either case. Every other character stands for itself.
+// a name, a backslash quotes the character after it, and the letters of the last segment match in either case. Every other character stands for itself.
 func patternRegex(pattern string) string {
 	nameStart := strings.LastIndex(pattern, "/") + 1
 
-	return "^" + segmentRegex(pattern[:nameStart]) + foldCase(segmentRegex(pattern[nameStart:])) + "$"
+	return "^" + globRegex(pattern[:nameStart], false) + globRegex(pattern[nameStart:], true) + "$"
 }
 
-// segmentRegex escapes the text of a pattern and turns its two glob forms into regular expressions.
-func segmentRegex(text string) string {
-	escaped := regexp.QuoteMeta(text)
-	escaped = strings.ReplaceAll(escaped, `\*\*/`, "(.*/)?")
-
-	return strings.ReplaceAll(escaped, `\*`, "[^/]*")
-}
-
-// foldCase makes each letter of the expression match in both cases. An escaped character and the glob forms hold no letter, so only literal text changes.
-func foldCase(expression string) string {
+// globRegex turns the text of a pattern into a regular expression. With fold, each letter matches in both cases.
+func globRegex(text string, fold bool) string {
 	var b strings.Builder
 
-	for _, r := range expression {
-		if lower, upper := unicode.ToLower(r), unicode.ToUpper(r); lower != upper {
-			fmt.Fprintf(&b, "[%c%c]", lower, upper)
-		} else {
-			b.WriteRune(r)
+	for rest := text; rest != ""; {
+		switch {
+		case strings.HasPrefix(rest, "**/"):
+			b.WriteString("(.*/)?")
+
+			rest = rest[len("**/"):]
+		case rest[0] == '*':
+			b.WriteString("[^/]*")
+
+			rest = rest[1:]
+		default:
+			if rest[0] == '\\' && len(rest) > 1 {
+				rest = rest[1:]
+			}
+
+			r, size := utf8.DecodeRuneInString(rest)
+			b.WriteString(literal(r, fold))
+
+			rest = rest[size:]
 		}
 	}
 
 	return b.String()
+}
+
+// literal is the regular expression for one character: itself, or with fold the pair of its two cases.
+func literal(r rune, fold bool) string {
+	if lower, upper := unicode.ToLower(r), unicode.ToUpper(r); fold && lower != upper {
+		return fmt.Sprintf("[%c%c]", lower, upper)
+	}
+
+	return regexp.QuoteMeta(string(r))
 }
 
 // rules writes one allow rule for each path and adds its -D argument. A folder is allowed with all that lies below it, a file by itself.

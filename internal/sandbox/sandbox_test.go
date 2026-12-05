@@ -193,6 +193,36 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	assert.Contains(t, SystemWrite(), "/dev/null")
 }
 
+func TestQuoteGlob_WritesABackslashBeforeEachGlobCharacterAndUnquoteGlobTakesItAway(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/w/plain", "/w/proj[1]", "/w/proj{a,b}", "/w/a*b?c", `/w/back\slash`, "/w/]}", "", `trailing\`} {
+		assert.Equal(t, path, UnquoteGlob(QuoteGlob(path)), "the round trip of %q", path)
+	}
+
+	assert.Equal(t, `/w/proj\[1\]`, QuoteGlob("/w/proj[1]"))
+	assert.Equal(t, `\*\?\[\]\{\}\\`, QuoteGlob(`*?[]{}\`))
+	assert.Equal(t, `a\`, UnquoteGlob(`a\`), "a backslash at the end quotes nothing")
+}
+
+func TestPlan_CheckRefusesAPatternThatTheEnforcersWouldReadInDifferentWays(t *testing.T) {
+	t.Parallel()
+
+	for _, pattern := range []string{
+		"/w/.env*", "/w/**/.env*", "/w/exact.txt", QuoteGlob("/w/proj[1]{a}?") + "/.env*", `/w/a\*b`, "/w/a]b}",
+	} {
+		require.NoError(t, Plan{DenyRead: []string{pattern}}.Check(), pattern)
+	}
+
+	for _, pattern := range []string{
+		"", "w/.env*", "/w/[1]/.env", "/w/{a,b}/.env", "/w/?/.env", "/w/[", "/w/a**/x", "/w/**x/y", "/w/**", "/w/a/**", `/w/a\`, "/w/**/**",
+	} {
+		require.ErrorIs(t, Plan{DenyRead: []string{"/w/.env*", pattern}}.Check(), ErrDenyPattern, pattern)
+	}
+
+	require.NoError(t, Plan{}.Check())
+}
+
 func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
 	t.Parallel()
 

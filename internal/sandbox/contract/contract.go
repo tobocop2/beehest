@@ -458,7 +458,8 @@ func denyRead(r reporter, e sandbox.Enforcer) {
 	open := run(r, e, plan, "cat "+secret)
 	expect(r, open.code == 0 && strings.Contains(open.out, "hunter2"), "with no deny pattern the read of the file failed, so the check proves nothing: %s", open.out)
 
-	plan.DenyRead = []string{filepath.Join(work, ".env*"), filepath.Join(work, "**", ".env*")}
+	quoted := sandbox.QuoteGlob(work)
+	plan.DenyRead = []string{quoted + "/.env*", quoted + "/**/.env*"}
 
 	read, err := attempt(r, e, plan, "cat "+secret, nil)
 	expect(r, err != nil || (read.code != 0 && !strings.Contains(read.out, "hunter2")), "a read of a file that matches a deny pattern exited %d and printed %q", read.code, read.out)
