@@ -15,7 +15,7 @@ exec git -C origin checkout -q main
 
 fixture project.star config/projects/local.star
 replace config/projects/local.star '~/work/your-repo' $WORK/origin
-replace config/projects/local.star 'test_report = "reports/*.xml",' 'test_report = "reports/*.xml", vars = {"round": {"base": "integration/r1", "owner": "owner", "lane_cap": 1, "fix_rounds": 1, "source_checkout": "/own/checkout", "label": "round", "base_reds": ["RedOfRoundOne"]}},'
+replace config/projects/local.star 'test_report = "reports/*.xml",' 'test_report = "reports/*.xml", vars = {"round": {"base": "integration/r1", "owner": "owner", "lane_cap": 1, "fix_rounds": 1, "label": "round", "base_reds": ["RedOfRoundOne"]}},'
 example remediation/workflow.star flow/example.star
 replace flow/example.star 'def main(item):' 'def round_main(item):'
 exec cat flow/example.star flow/driver.star

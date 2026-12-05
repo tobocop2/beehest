@@ -2,7 +2,7 @@
 
 Part of the [beehest architecture](../architecture.md).
 
-The `forbid_commands` hook reads the text of a command. It is not a sandbox (see [Agent runs](agent-runs.md#the-setting-forbid_commands)). The setting `sandbox` of an `agent` step runs the Claude Code sandbox on the shell of the step, and the operating system enforces it (Seatbelt on macOS, bubblewrap on Linux). With the sandbox on, a gate on this machine runs under a sandbox enforcer too.
+The engine reads no text of a shell command. The sandbox is the control. The setting `sandbox` of an `agent` step runs the Claude Code sandbox on the shell of the step, and the operating system enforces it (Seatbelt on macOS, bubblewrap on Linux). With the sandbox on, a gate on this machine runs under a sandbox enforcer too.
 
 The default is on. A project with no `sandbox` key runs its agent steps in the sandbox, and `beehest check config` prints one note for each such project. A project opts out with `sandbox = "off"` in its project file. A step with `sandbox = None` in a project with the sandbox on is refused (see [The trust boundary](trust.md#the-sandbox-is-on-by-default)).
 
@@ -21,7 +21,7 @@ A run stores its sandbox mode when it starts, so a change of the project file ne
 The sandbox loads no settings file, so the agent sees no skill of the runner. The prompt of a step declares each skill that the step needs with the template function `skill`, such as `{{ skill "review" }}` or `{{ skill .facts.vars.review_skill }}`. The function renders the plain name, and the engine gives the step each skill that the prompt declares, with a sandbox or without one. A name is a folder name: no path, no `..`; the render refuses any other name.
 
 - With a sandbox, the step sees exactly the declared skills.
-- Without a sandbox, the step sees exactly the declared skills too. The CLI has no flag that limits skills alone, and each setting source carries both its skills and its settings. So the launch empties the setting sources, and the engine passes what the step needs in its own `--settings` JSON: the attribution, the hook of `forbid_commands` and the allow rules of the output files. The model, the permission mode and the allowed tools are launch flags, and the login is the config folder and token variables of the runner. The step does not read the `model`, `env`, `apiKeyHelper`, permission rules or hooks of the settings files of the runner or of the project.
+- Without a sandbox, the step sees exactly the declared skills too. The CLI has no flag that limits skills alone, and each setting source carries both its skills and its settings. So the launch empties the setting sources, and the engine passes what the step needs in its own `--settings` JSON: the attribution and the allow rules of the output files. The model, the permission mode and the allowed tools are launch flags, and the login is the config folder and token variables of the runner. The step does not read the `model`, `env`, `apiKeyHelper`, permission rules or hooks of the settings files of the runner or of the project.
 - The remediation example declares skills in its prompts, so it needs an adapter that supports skills. The Codex, Gemini and OpenCode adapters do not, and the engine stops a step of a Codex, Gemini or OpenCode runner that declares a skill.
 
 - The engine finds each skill at `<config folder of the runner>/skills/<name>`. A runner with no config folder gets the default folder of its CLI under the home folder, `~/.claude` for Claude Code. If that folder holds no `SKILL.md`, or the CLI has no default folder, the step does not start, and the message names the skill and the folder.
@@ -84,7 +84,7 @@ The adapter passes three flags, and `--add-dir <data folder>` for a step with a 
 | `--disallowedTools WebFetch WebSearch` | Removes the two tools that ignore the domain list. |
 | `--add-dir <folder>` | Makes the folder of the data file a working directory, so the file tools and the shell read it. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
 
-It passes one `--settings` JSON that holds the sandbox object, the permission rules and, for a step with `forbid_commands`, the hook.
+It passes one `--settings` JSON that holds the sandbox object, and the permission rules.
 
 ### The sandbox object and the permission rules
 
@@ -441,7 +441,7 @@ With the sandbox on, the gate on this machine runs under the enforcer (see [The 
 
 ### Branches of a linked work tree
 
-A linked work tree shares objects and refs with the repository that it is linked to, and a commit needs them. The shell of the agent can move any branch of that repository, for example with `git update-ref`. `forbid_commands` with `git-write` does not see it in a sandboxed step.
+A linked work tree shares objects and refs with the repository that it is linked to, and a commit needs them. The shell of the agent can move any branch of that repository, for example with `git update-ref`. After the run, the engine compares the folder of a read-only step with its start and adds a violation line when HEAD or a tracked file changed.
 
 Each item has its own lane clone. The lane clone is a `git clone --local --no-checkout` of the clone of the project, kept beside it as `<state>/repos/<project>.lane.<item>`, and the work tree of the item is a linked work tree of the lane clone. Its objects are hard links, so the lane costs little disk. Its `origin` is the address of the remote, and a fetch of the project copies the remote branches into each lane. A move of a branch in one lane changes no other lane and not the clone of the project. A work tree of the old layout, linked to the clone of the project, is refused with the `git worktree remove` command that removes it.
 
@@ -463,7 +463,7 @@ A sandboxed step that exports traces reaches its collector only through the allo
 
 - The tools Read, Edit and Write are covered by permission rules, not by the sandbox.
 - Command hooks, local MCP servers and LSP servers of the owner files or of the checkout are not covered by the sandbox. The isolation flags above remove them.
-- The hook of `forbid_commands` is ours and runs outside the sandbox on purpose. Its input is text from the agent, so its parser is an attack surface.
+- A step with no sandbox has no control of its shell commands. The engine reads no command text.
 
 ### Proved on Linux
 

@@ -742,7 +742,6 @@ func TestRoundSync_TheReviewOfTheSyncReadsOnlyAndRunsOnTheGatedHeadOnly(t *testi
 	review := syncRequest(t, rig, syncReviewMarker)
 	assert.Equal(t, "opus", review.Model, "the project file names no steps: sync_review runs on its default model")
 	assert.True(t, review.NoEdits, "the review cannot edit files")
-	assert.Contains(t, review.Forbid, model.FindingGitWrite, "the review cannot write with git")
 
 	moved := newRoundRig(t, "")
 	withSync(t, moved, &syncScript{lines: []string{"synced"}})

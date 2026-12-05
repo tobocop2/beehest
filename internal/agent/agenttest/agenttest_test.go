@@ -40,13 +40,13 @@ type fakeAdapter struct {
 	resulting bool
 	// reads makes Calls read dollars from a line "spent <n>".
 	reads bool
-	// files is the Files of the launch of the guard and of the sandbox.
+	// files is the Files of the plain launch and of the sandbox.
 	files map[string]string
-	// loginFiles is the LoginFiles of the launch of the guard and of the sandbox.
+	// loginFiles is the LoginFiles of the plain launch and of the sandbox.
 	loginFiles map[string]string
-	// extra is the arguments that the launch of the guard and of the sandbox always adds.
+	// extra is the arguments that the plain launch and the sandbox always add.
 	extra []string
-	// closed makes the launch of the guard and of the sandbox leave each output file closed to the file tools.
+	// closed makes the plain launch and the sandbox leave each output file closed to the file tools.
 	closed bool
 	// transcript replaces the transcript path, <configDir>/<session>, when it is set.
 	transcript func(configDir, session string) string
@@ -54,13 +54,13 @@ type fakeAdapter struct {
 
 func (a fakeAdapter) Profile() agent.Profile { return a.profile }
 
-func (a fakeAdapter) Guard(_, _ string, write, _ []string) agent.Launch { return a.launch(write) }
+func (a fakeAdapter) Plain(_ string, write, _ []string) agent.Launch { return a.launch(write) }
 
-func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _, _ string, write, _ []string) agent.Launch {
+func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _ string, write, _ []string) agent.Launch {
 	return a.launch(write)
 }
 
-// launch is the launch of the guard and of the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
+// launch is the plain launch and the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
 func (a fakeAdapter) launch(write []string) agent.Launch {
 	launch := agent.Launch{Files: a.files, LoginFiles: a.loginFiles, Args: slices.Clone(a.extra)}
 
@@ -179,11 +179,7 @@ func TestCheckProfile(t *testing.T) {
 		}), ""},
 		{
 			"version_arguments_with_no_range", flawed(func(p *agent.Profile) { p.VersionArgs = []agent.VersionArgs{{From: "2.0.0", Args: []string{"--x"}}} }),
-			"the profile sets VersionArgs or GuardBefore but no supported versions: the runner reads the version only for a profile with a range",
-		},
-		{
-			"a_guard_limit_with_no_range", flawed(func(p *agent.Profile) { p.GuardBefore = "2.0.0" }),
-			"the profile sets VersionArgs or GuardBefore but no supported versions: the runner reads the version only for a profile with a range",
+			"the profile sets VersionArgs but no supported versions: the runner reads the version only for a profile with a range",
 		},
 		{"no_login_variable", flawed(func(p *agent.Profile) { p.ConfigVars = nil }), "the profile has no login variable: the CLI would use the login of the caller"},
 	}
@@ -330,13 +326,13 @@ func TestCheckLaunch(t *testing.T) {
 				return
 			}
 
-			assert.Contains(t, r.failures, tc.want+" (guard)")
+			assert.Contains(t, r.failures, tc.want+" (plain launch)")
 			assert.Contains(t, r.failures, tc.want+" (sandbox)")
 		})
 	}
 }
 
-func TestCheckLaunch_ALoginFileOutsideTheLoginFolderFailsInTheGuardAndTheSandboxLaunch(t *testing.T) {
+func TestCheckLaunch_ALoginFileOutsideTheLoginFolderFailsInThePlainAndTheSandboxLaunch(t *testing.T) {
 	t.Parallel()
 
 	a := good()
@@ -347,7 +343,7 @@ func TestCheckLaunch_ALoginFileOutsideTheLoginFolderFailsInTheGuardAndTheSandbox
 
 	agenttest.CheckLaunch(&r, a)
 
-	assert.Equal(t, []string{`the launch file "../escape.json" is outside the run folder (guard login folder)`, `the launch file "../escape.json" is outside the run folder (sandbox login folder)`}, r.failures)
+	assert.Equal(t, []string{`the launch file "../escape.json" is outside the run folder (plain launch login folder)`, `the launch file "../escape.json" is outside the run folder (sandbox login folder)`}, r.failures)
 }
 
 func TestCheckLaunch_AnAdapterThatLeavesTheOutputFileClosedFailsInEveryLaunchMode(t *testing.T) {
@@ -363,7 +359,7 @@ func TestCheckLaunch_AnAdapterThatLeavesTheOutputFileClosedFailsInEveryLaunchMod
 
 	const text = "never names the folder of the output file /state/outputs/1.step/output.json, so the file tools cannot read it"
 
-	assert.Equal(t, []string{"the launch (guard) " + text, "the launch (launch with no guard) " + text, "the launch (sandbox) " + text}, r.failures)
+	assert.Equal(t, []string{"the launch (plain launch) " + text, "the launch (sandbox) " + text}, r.failures)
 }
 
 func TestCheckLaunch_DoesNotAskAProfileWithoutASandboxForOne(t *testing.T) {
@@ -376,7 +372,7 @@ func TestCheckLaunch_DoesNotAskAProfileWithoutASandboxForOne(t *testing.T) {
 
 	agenttest.CheckLaunch(&r, a)
 
-	assert.Equal(t, []string{`the launch file "../x" is outside the run folder (guard)`}, r.failures)
+	assert.Equal(t, []string{`the launch file "../x" is outside the run folder (plain launch)`}, r.failures)
 }
 
 func TestTestAdapter_PassesAnAdapterWhoseLaunchAddsTheArgumentsItDeclares(t *testing.T) {

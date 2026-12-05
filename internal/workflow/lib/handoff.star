@@ -18,7 +18,7 @@ HANDOFF_TAIL_SIZE = 1500
 HANDOFF_PROMPT = "prompts/handoff.md"
 
 # The keywords of the call that the note step keeps. Every other keyword of the call (skill, allow_paths, pin, env, max_turns and the rest) stays with the work step. It resumes the session of the capped step, so it runs on the same model, runner and sandbox.
-NOTE_KEYS = ["model", "runner", "sandbox", "timeout", "idle_timeout", "protect_paths", "forbid_commands"]
+NOTE_KEYS = ["model", "runner", "sandbox", "timeout", "idle_timeout"]
 
 def _cut(text, size):
     """The text, or its first characters and "..." when it is longer than size. The result has at most size characters."""
@@ -54,7 +54,6 @@ def _note(step, name, count, limit, percent, call):
     The note step asks for a timeout as a result (timeout_as_stop), so a note step that times out has the stop "timeout" and gets the fallback note, which says that it timed out.
     """
     kept = {key: call[key] for key in NOTE_KEYS if key in call}
-    kept["forbid_commands"] = kept.get("forbid_commands", []) + ["git-write"]
     note = agent(
         name = "%s-note-%d" % (name, count),
         prompt = HANDOFF_PROMPT,

@@ -26,19 +26,8 @@ import (
 // lineAdapter is an adapter whose output lines are "session=<id>" and "text=<message>".
 type lineAdapter struct{ agent.Adapter }
 
-func (lineAdapter) Guard(command, _ string, _, _ []string) agent.Launch {
-	return agent.Launch{Args: []string{"--hook", command}, Hooked: true}
-}
-
 // Profile is the profile of a CLI that caps the dollars of a run itself.
 func (lineAdapter) Profile() agent.Profile { return agent.Profile{BudgetFlag: "--max-budget-usd"} }
-
-// noHookAdapter is an adapter whose CLI has no hook but whose guard launch still carries a setting, as the Claude Code launch carries the attribution setting.
-type noHookAdapter struct{ lineAdapter }
-
-func (noHookAdapter) Guard(string, string, []string, []string) agent.Launch {
-	return agent.Launch{Args: []string{"--settings", `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`}}
-}
 
 func (lineAdapter) Line(line string) (string, string) {
 	if id, ok := cutPrefix(line, "session="); ok {
@@ -52,23 +41,9 @@ func (lineAdapter) Line(line string) (string, string) {
 	return "", ""
 }
 
-// Calls reads the lines "bash=<command>", "bash:<id>=<command>", "refused=<id>", "skill=<name>", "limit=<limit>" (see parseLimit), "denied=<reason>" and "result=end".
-// A line that starts with "junk" is invalid.
+// Calls reads the lines "skill=<name>", "limit=<limit>" (see parseLimit), "denied=<reason>" and "result=end".
 func (lineAdapter) Calls(line string) agent.Seen {
 	var seen agent.Seen
-
-	if command, ok := cutPrefix(line, "bash="); ok {
-		seen.Shell = append(seen.Shell, agent.Call{Text: command})
-	}
-
-	if rest, ok := cutPrefix(line, "bash:"); ok {
-		id, command, _ := strings.Cut(rest, "=")
-		seen.Shell = append(seen.Shell, agent.Call{ID: id, Text: command})
-	}
-
-	if id, ok := cutPrefix(line, "refused="); ok {
-		seen.Refused = append(seen.Refused, id)
-	}
 
 	if name, ok := cutPrefix(line, "skill="); ok {
 		seen.Skills, seen.Succeeded = append(seen.Skills, agent.Call{ID: name, Text: name}), append(seen.Succeeded, name)
@@ -96,7 +71,6 @@ func (lineAdapter) Calls(line string) agent.Seen {
 	}
 
 	seen.Result = line == "result=end"
-	_, seen.Invalid = cutPrefix(line, "junk")
 	seen.Denied, _ = cutPrefix(line, "denied=")
 
 	return seen
@@ -141,9 +115,7 @@ type agentFixture struct {
 	agents agents
 	spec   *agent.Spec
 	kind   model.Agent
-	// bash holds the Bash calls that the fake run prints as lines of its output.
-	bash []string
-	// extra holds more lines that the fake run prints after the calls. noResult leaves out the result line that ends the run.
+	// extra holds more lines that the fake run prints after the skill calls. noResult leaves out the result line that ends the run.
 	extra    []string
 	noResult bool
 }
@@ -169,10 +141,6 @@ func newAgentFixture(output string, result agent.Result) *agentFixture {
 
 			lines.WriteString(output + "skill=blast\nskill=oracle\n")
 
-			for _, call := range f.bash {
-				lines.WriteString("bash=" + call + "\n")
-			}
-
 			for _, extra := range f.extra {
 				lines.WriteString(extra + "\n")
 			}
@@ -187,423 +155,9 @@ func newAgentFixture(output string, result agent.Result) *agentFixture {
 
 			return out
 		},
-		guard: "/bin/beehest check command",
 	}
 
 	return f
-}
-
-func TestAgents_ABashCallOfAListedKindIsAViolationAndTheRunStillSucceeds(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"git add -A", "echo   hi", "rm -rf $dir"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.Equal(t, []string{"bulk-staging: git add -A", "local-delete: rm -rf $dir"}, got.Violations)
-}
-
-func TestAgents_ACommitThatSetsAnAuthorIsAViolationOfTheKindGitAuthor(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"git commit -m x", "git commit --author='A <a@x>' -m x", "GIT_AUTHOR_NAME=me git commit -m y"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingGitAuthor}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"git-author: git commit", "git-author: GIT_AUTHOR_NAME"}, got.Violations)
-	assert.Equal(t, "/bin/beehest check command --agent fake --forbid git-author", f.spec.Guard)
-}
-
-func TestAgents_ACleanTranscriptHasNoViolations(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"go test ./..."}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations)
-}
-
-func TestAgents_ABashCallOfAKindThatIsNotListedIsNotRecorded(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"git add -A"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingRemoteDelete}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations)
-}
-
-func TestAgents_AStepThatForbidsNothingRecordsNoViolationAndInstallsNoHook(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"git add -A"}
-
-	got, err := f.agents.Run(t.Context(), request())
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations)
-	assert.Empty(t, f.spec.Guard)
-}
-
-func TestAgents_AStepThatForbidsKindsRunsTheAgentWithTheHookOfThoseKinds(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging, model.FindingLocalDelete}
-
-	_, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, "/bin/beehest check command --agent fake --forbid bulk-staging,local-delete", f.spec.Guard)
-}
-
-func TestAgents_AProtectedDirectoryGoesToTheHookAsAnAbsolutePathFromTheFolderOfTheStep(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingProtected}
-	req.Protect = []string{"/own/it's", "../sibling"}
-
-	_, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, `/bin/beehest check command --agent fake --forbid protected-path --protect '/own/it'\''s' --protect /work/sibling`, f.spec.Guard)
-}
-
-func TestAgents_OnlyAPrivateProjectPassesItsVisibilityToTheHookAndACopyToAnotherMachineIsAViolationOtherwise(t *testing.T) {
-	t.Parallel()
-
-	for visibility, want := range map[model.Visibility]string{
-		model.VisibilityPrivate: "/bin/beehest check command --agent fake --forbid laptop-copy --visibility private",
-		model.VisibilityPublic:  "/bin/beehest check command --agent fake --forbid laptop-copy",
-		"":                      "/bin/beehest check command --agent fake --forbid laptop-copy",
-	} {
-		f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-		f.bash = []string{"rsync -a src host:dst"}
-		f.agents.projects = map[string]config.Project{"p": {Project: model.Project{Visibility: visibility}}}
-		req := request()
-		req.Forbid = []model.FindingKind{model.FindingLaptopCopy}
-
-		got, err := f.agents.Run(t.Context(), req)
-
-		require.NoError(t, err)
-		assert.Equal(t, want, f.spec.Guard)
-		assert.Equal(t, visibility != model.VisibilityPrivate, len(got.Violations) == 1, "%q: %v", visibility, got.Violations)
-	}
-}
-
-func TestAgents_ARequestWhoseProjectIsNotInTheConfigGetsNoPrivateVisibilityAndACopyIsAViolation(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"rsync -a src host:dst"}
-	f.agents.projects = map[string]config.Project{"other": {Project: model.Project{Visibility: model.VisibilityPrivate}}}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingLaptopCopy}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, "/bin/beehest check command --agent fake --forbid laptop-copy", f.spec.Guard)
-	assert.Len(t, got.Violations, 1)
-}
-
-func TestAgents_AWriteInAProtectedDirectoryIsAViolationAndARelativeWriteInTheStepFolderIsNot(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"touch /own/checkout/a", "git -C /own/checkout log", "touch notes.txt", "git -C /own/checkout commit -m x"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingProtected}
-	req.Protect = []string{"/own/checkout"}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"protected-path: touch /own/checkout/a", "protected-path: git -C /own/checkout commit"}, got.Violations)
-}
-
-func TestAgents_AStepThatForbidsCommandsDoesNotStartWithoutTheBinaryPathOfBeehest(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.agents.guard = ""
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "forbid_commands")
-	assert.Contains(t, got.Note, "path of its own program")
-	assert.Empty(t, f.spec.Dir, "the agent never ran")
-}
-
-func TestAgents_AStepThatForbidsCommandsDoesNotStartOnAnAgentWithNoHook(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.agents.adapter = func(model.Agent) agent.Adapter { return noHookAdapter{lineAdapter{}} }
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "no hook")
-	assert.Empty(t, f.spec.Dir, "the agent never ran")
-
-	req.Forbid = nil
-	got, err = f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, agent.OutcomeExited, got.Outcome, "a step that forbids nothing needs no hook")
-}
-
-func TestAgents_ACallThatTheHookRefusedIsNotAViolation(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.extra = []string{"bash:t1=git add -A", "refused=t1", "bash:t2=git commit -a -m x", "bash:t3=git add -A", "refused=other"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"bulk-staging: git commit -a", "bulk-staging: git add -A"}, got.Violations, "t1 never ran; t2 and t3 did")
-}
-
-func TestAgents_ALineThatTheRunnerDroppedIsAViolationLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.extra = []string{agent.DroppedLine}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"a line of the output was too long to check"}, got.Violations)
-}
-
-func TestAgents_AGuardThatDidNotLoadIsAViolationLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited, GuardMissing: true})
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{guardNotLoaded}, got.Violations)
-
-	f = newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	got, err = f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations)
-}
-
-func TestAgents_AGuardWhoseMarkerComesAfterACallIsReportedOnlyForARunWithACall(t *testing.T) {
-	t.Parallel()
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-	missing := agent.Result{Outcome: agent.OutcomeExited, GuardMissing: true, GuardNeedsCall: true}
-
-	f := newAgentFixture("session=s1\n", missing)
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations, "a run with no shell call has nothing that the hook could have checked")
-
-	f = newAgentFixture("session=s1\n", missing)
-	f.bash = []string{"go test ./..."}
-	got, err = f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{guardNotLoaded}, got.Violations)
-}
-
-func TestAgents_AHookThatTheCliDroppedIsAViolationLineThatNamesTheNumberOfCommands(t *testing.T) {
-	t.Parallel()
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited, DroppedHooks: 2})
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"the CLI stopped the command guard before it decided, so shell commands of the run ran with no check. Number of commands: 2"}, got.Violations)
-
-	f = newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	got, err = f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations, "no dropped hook, no line")
-}
-
-func TestAgents_AnOutputWithNoResultLineIsAViolationLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.noResult = true
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"the output of the run was not complete: it has no result line"}, got.Violations)
-
-	req.Forbid = nil
-	got, err = f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Empty(t, got.Violations, "a step that forbids nothing records no violation")
-}
-
-func TestAgents_AnOutputWithALineThatIsNotJSONIsAViolationLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.extra = []string{"junk"}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"the output of the run was not complete: it holds a line that is not valid JSON"}, got.Violations)
-}
-
-func TestGuardCommand_QuotesThePathOfTheBinary(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, `'/tmp/it'\''s/beehest' check command`, guardCommand(func() (string, error) { return "/tmp/it's/beehest", nil }))
-	assert.Empty(t, guardCommand(func() (string, error) { return "", errFake }))
-}
-
-func TestAgents_AHitIsOneLineWithTheCommandCollapsedAndCut(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.bash = []string{"git   add\t-A " + strings.Repeat("x", 300)}
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	require.Len(t, got.Violations, 1)
-	assert.NotContains(t, got.Violations[0], "\n")
-	assert.True(t, strings.HasPrefix(got.Violations[0], "bulk-staging: git add -A"))
-	assert.LessOrEqual(t, len(got.Violations[0]), len("bulk-staging: ")+160)
-}
-
-func TestAgents_TheLinesOfViolationsAreBoundedAndOneLineSaysHowManyAreLeftOut(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-
-	for range 25 {
-		f.bash = append(f.bash, "git add -A")
-	}
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	require.Len(t, got.Violations, maxViolationLines+1)
-	assert.Equal(t, "bulk-staging: git add -A", got.Violations[maxViolationLines-1])
-	assert.Equal(t, "5 more violations are not shown", got.Violations[maxViolationLines])
-}
-
-func TestAgents_TheIncompleteLinesCountInTheCapSoTheOutputNeverExceedsTheCapAndOneLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-	f.noResult = true
-
-	for range 25 {
-		f.bash = append(f.bash, "git add -A")
-	}
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	require.Len(t, got.Violations, maxViolationLines+1)
-	assert.Equal(t, "6 more violations are not shown", got.Violations[maxViolationLines-1])
-	assert.Equal(t, noResultLine, got.Violations[maxViolationLines])
-}
-
-func TestAgents_OneViolationLeftOutIsCountedInTheSingular(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-
-	for range maxViolationLines + 1 {
-		f.bash = append(f.bash, "git add -A")
-	}
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	require.Len(t, got.Violations, maxViolationLines+1)
-	assert.Equal(t, "1 more violation is not shown", got.Violations[maxViolationLines])
-}
-
-func TestAgents_ExactlyTheMostViolationLinesHaveNoCountLine(t *testing.T) {
-	t.Parallel()
-
-	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
-
-	for range maxViolationLines {
-		f.bash = append(f.bash, "git add -A")
-	}
-
-	req := request()
-	req.Forbid = []model.FindingKind{model.FindingBulkStaging}
-
-	got, err := f.agents.Run(t.Context(), req)
-
-	require.NoError(t, err)
-	assert.Len(t, got.Violations, maxViolationLines)
 }
 
 func request() flow.AgentRequest {
@@ -757,11 +311,8 @@ func TestAgents_ARunThatARateLimitStoppedIsLimitedNotFailed(t *testing.T) {
 			t.Parallel()
 
 			f := newAgentFixture("session=s1\ntext=halfway\nlimit=rate/five_hour@1795006800\nlimit=spend/seven_day\nfailed=success\n", agent.Result{Outcome: agent.OutcomeExited, ExitCode: tc.code})
-			f.bash = []string{"git add -A"}
-			req := request()
-			req.Forbid = []model.FindingKind{model.FindingBulkStaging}
 
-			got, err := f.agents.Run(t.Context(), req)
+			got, err := f.agents.Run(t.Context(), request())
 
 			require.NoError(t, err)
 			assert.Equal(t, agent.OutcomeLimited, got.Outcome)
@@ -770,7 +321,6 @@ func TestAgents_ARunThatARateLimitStoppedIsLimitedNotFailed(t *testing.T) {
 			assert.Equal(t, "the provider refused more work at its rate limit five_hour until 2026-11-18T13:00:00Z", got.Note)
 			assert.Equal(t, "s1", got.Session)
 			assert.Equal(t, "halfway", got.Text)
-			assert.Equal(t, []string{"bulk-staging: git add -A"}, got.Violations)
 		})
 	}
 }
@@ -1095,7 +645,6 @@ func TestNewAgents_WiresTheRealRunnerAndTheAdapterTable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "cannot be started yet")
-	assert.Contains(t, a.guard, " check command")
 }
 
 func TestLogins_AKnownProjectTakesThePoolPick(t *testing.T) {
@@ -1360,7 +909,7 @@ func TestAgents_TheSpecOfAStepCarriesItsEditsSwitch(t *testing.T) {
 	t.Parallel()
 
 	for _, noEdits := range []bool{false, true} {
-		spec := agents{}.specOf(flow.AgentRequest{NoEdits: noEdits}, model.Runner{}, "", nil, nil, "", nil, nil)
+		spec := agents{}.specOf(flow.AgentRequest{NoEdits: noEdits}, model.Runner{}, "", nil, nil, nil, nil)
 
 		assert.Equal(t, noEdits, spec.NoEdits, "a step with edits = False starts without the edit mode")
 	}
@@ -1370,29 +919,25 @@ func TestAgents_TheSpecOfAStepCarriesTheRedactorOfTheEngine(t *testing.T) {
 	t.Parallel()
 
 	request := flow.AgentRequest{Redact: agent.Redactor("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")}
-	spec := agents{}.specOf(request, model.Runner{}, "", nil, nil, "", nil, nil)
+	spec := agents{}.specOf(request, model.Runner{}, "", nil, nil, nil, nil)
 
 	require.NotNil(t, spec.Redact)
 	assert.Equal(t, "key [redacted]", spec.Redact("key wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"))
 }
 
-func TestAgents_ARunThatReachedTheBudgetCapKeepsItsSessionTextAndViolations(t *testing.T) {
+func TestAgents_ARunThatReachedTheBudgetCapKeepsItsSessionAndText(t *testing.T) {
 	t.Parallel()
 
 	for _, code := range []int{0, -1} {
 		f := newAgentFixture("session=s1\ntext=halfway\n", agent.Result{Outcome: agent.OutcomeBudgetCap, ExitCode: code, Note: "no cost"})
-		f.bash = []string{"git add -A"}
-		req := request()
-		req.Forbid = []model.FindingKind{model.FindingBulkStaging}
 
-		got, err := f.agents.Run(t.Context(), req)
+		got, err := f.agents.Run(t.Context(), request())
 
 		require.NoError(t, err)
 		assert.Equal(t, agent.OutcomeBudgetCap, got.Outcome, "exit code %d", code)
 		assert.Equal(t, "no cost", got.Note)
 		assert.Equal(t, "s1", got.Session)
 		assert.Equal(t, "halfway", got.Text)
-		assert.Equal(t, []string{"bulk-staging: git add -A"}, got.Violations)
 	}
 }
 

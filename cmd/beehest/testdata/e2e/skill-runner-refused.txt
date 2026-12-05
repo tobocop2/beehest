@@ -11,7 +11,7 @@ subst fake/claude
 cp runners.star config/runners.star
 fixture project.star config/projects/local.star
 replace config/projects/local.star '~/work/your-repo' $WORK/origin
-replace config/projects/local.star 'base_branch = "main",' 'base_branch = "main", repo = "example/local", forge = "github", vars = {"round": {"base": "main", "owner": "owner", "lane_cap": 1, "fix_rounds": 1, "source_checkout": "/own/checkout", "label": "round", "steps": {"implement": {"runner": "oc"}}}, "mutation_command": ["sh", "mutation.sh"], "review_skill": "the-review-skill"},'
+replace config/projects/local.star 'base_branch = "main",' 'base_branch = "main", repo = "example/local", forge = "github", vars = {"round": {"base": "main", "owner": "owner", "lane_cap": 1, "fix_rounds": 1, "label": "round", "steps": {"implement": {"runner": "oc"}}}, "mutation_command": ["sh", "mutation.sh"], "review_skill": "the-review-skill"},'
 chmod 755 fake/claude
 chmod 755 fake/gh
 

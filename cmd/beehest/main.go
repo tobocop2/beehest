@@ -53,7 +53,6 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 		Modules:  stepModules(),
 		Adapters: table.check,
 		Registry: table.registry(),
-		Hooks:    table.hooks(),
 		Items:    table.itemOpener(),
 		Doctor:   newDoctor(table, newSecurityRunner()),
 		Flow:     flow,

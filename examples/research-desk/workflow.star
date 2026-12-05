@@ -31,7 +31,6 @@ AGENT_TIMEOUT = "10m"
 REVIEW_TIMEOUT = env("REVIEW_TIMEOUT", default = "72h")
 BUDGET_TIMEOUT = env("BUDGET_TIMEOUT", default = "24h")
 MODEL = "sonnet"
-READ_ONLY_FORBIDDEN = ["git-write", "local-delete", "remote-delete", "opaque-command"]
 ITEM_CLOSED = "closed"
 NOT_SHOWN = "Not shown: %s"
 
@@ -79,7 +78,6 @@ def call_agent(run, label, prompt, inputs, outputs):
         prompt = prompt,
         model = MODEL,
         edits = False,
-        forbid_commands = READ_ONLY_FORBIDDEN,
         sandbox = sandbox(),
         inputs = inputs,
         outputs = outputs,

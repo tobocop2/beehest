@@ -20,9 +20,7 @@ TIMEOUT = struct(SCRIPT = "10m", UPDATE = "20m", FIX = "20m", PR = "5m")
 OUTCOME = struct(OPENED = "opened", SKIPPED = "skipped", RED = "red", ERROR = "error")
 STATUS = struct(CLOSED = "closed", HOLD = "hold")
 VERDICT = struct(FIXED = "fixed", GAVE_UP = "gave-up", UPDATED = "updated", UNCHANGED = "unchanged")
-UPDATE_FORBID = ["bulk-staging", "local-delete", "remote-delete", "git-author", "git-bypass", "config-read"]
 ANSWER = struct(RETRY = "retry", HOLD = "hold")
-FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "config-read", "protected-path"]
 
 def sh(name, script, args = [], stdin = "", timeout = TIMEOUT.SCRIPT):
     return command(name = name, run = ["sh", SCRIPTS + script] + args, stdin = stdin, timeout = timeout)
@@ -40,7 +38,6 @@ def update_deps(job):
         name = "update",
         prompt = "prompts/update.md",
         model = "haiku",
-        forbid_commands = UPDATE_FORBID,
         inputs = {"command": "sh %sapply.sh %s" % (SCRIPTS, job.week)},
         outputs = ["verdict"],
         timeout = TIMEOUT.UPDATE,
@@ -58,8 +55,6 @@ def fix_attempt(tag, attempt, table, report):
         name = "fix-%s-%d" % (tag, attempt),
         prompt = "prompts/fix.md",
         model = "sonnet",
-        forbid_commands = FORBID,
-        protect_paths = [UPKEEP_FOLDER],
         inputs = {"updates": table, "report": report, "round": str(attempt)},
         outputs = ["verdict"],
         timeout = TIMEOUT.FIX,
