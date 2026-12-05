@@ -88,7 +88,7 @@ func TestExampleSettings_AReviewStepAndAnImplementStepOfOneFamilyAreRefusedAndTh
 	}
 
 	// A blank waiver refuses the default tiers too, which are one family.
-	got :=refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"fix": "claude"}), "review_family_waiver": ""})))
+	got := refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": familySteps(map[string]string{"fix": "claude"}), "review_family_waiver": ""})))
 	assert.Contains(t, got, "the family of the implement step")
 }
 
