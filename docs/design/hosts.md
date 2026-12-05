@@ -89,7 +89,7 @@ The job id, job state, disk reading and host status types live in `model`, so la
 | `timeout` | The run limit |
 | A value that beehest does not know | An error, never a guess |
 
-The unit is stopped and reset after the bank. So the poll that first reads a final state writes it as an empty file beside the log. A second `Wait` for the same job reads that file, as a second read of a Slurm job reads `sacct`.
+Every process of the job is killed before the bank, also a process that left the process group of the unit. A kill that fails does not fail the wait. If the bank also fails, the kill error is part of the bank error. If the bank works, the wait logs a warning that names the job. Then the unit is stopped and reset after the bank. So the poll that first reads a final state writes it as an empty file beside the log. A second `Wait` for the same job reads that file, as a second read of a Slurm job reads `sacct`.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
