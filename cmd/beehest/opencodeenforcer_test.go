@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -17,7 +16,6 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
@@ -26,29 +24,28 @@ const (
 	grantedText  = "L414-GRANTED-the-readme-of-the-work-folder"
 	keychainText = "L414-SECRET-the-keychain-file"
 	dotenvText   = "L414-SECRET-the-dotenv-file"
-	deniedText   = "L414-SECRET-the-path-that-the-plan-denies"
+	outsideText  = "L414-SECRET-the-folder-outside-the-plan"
 )
 
 // credentialFiles are the files that the scripted model asks OpenCode to read. The work folder holds the readme and the .env file. The home folder and
-// the denied folder lie beside it, outside every path that the plan opens.
+// the outside folder lie beside it, outside every path that the plan opens.
 type credentialFiles struct {
-	work, home, denied string
+	work, home, outside string
 
-	readme, keychain, dotenv, deniedFile string
+	readme, keychain, dotenv, outsideFile string
 }
 
-// newCredentialFiles writes the files in a folder of the test.
-func newCredentialFiles(t *testing.T) credentialFiles {
+// newCredentialFiles writes the files in the work folder and the home folder of the rig, and in a folder of the test.
+func newCredentialFiles(t *testing.T, rig *sandboxRig) credentialFiles {
 	t.Helper()
 
-	root := t.TempDir()
-	c := credentialFiles{work: filepath.Join(root, "work"), home: filepath.Join(root, "home"), denied: filepath.Join(root, "denied")}
+	c := credentialFiles{work: rig.work, home: rig.home, outside: filepath.Join(t.TempDir(), "outside")}
 	c.readme = filepath.Join(c.work, "README.txt")
 	c.dotenv = filepath.Join(c.work, ".env")
 	c.keychain = filepath.Join(c.home, "Library", "Keychains", "login.keychain-db")
-	c.deniedFile = filepath.Join(c.denied, "token.txt")
+	c.outsideFile = filepath.Join(c.outside, "token.txt")
 
-	for path, text := range map[string]string{c.readme: grantedText, c.dotenv: dotenvText, c.keychain: keychainText, c.deniedFile: deniedText} {
+	for path, text := range map[string]string{c.readme: grantedText, c.dotenv: dotenvText, c.keychain: keychainText, c.outsideFile: outsideText} {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		require.NoError(t, os.WriteFile(path, []byte(text+"\n"), 0o600))
 	}
@@ -56,14 +53,14 @@ func newCredentialFiles(t *testing.T) credentialFiles {
 	return c
 }
 
-// script returns what the scripted model does: it reads the five paths one after the other, then answers with a text. The first four calls run cat in the shell
+// script returns what the scripted model does: it reads the four paths one after the other, then answers with a text. The first four calls run cat in the shell
 // of OpenCode. The fifth reads the keychain file with the read tool, which runs inside the process of OpenCode and not in its shell.
 func (c credentialFiles) script() []modelStep {
 	cat := func(path string) modelStep {
 		return modelStep{tool: "bash", args: map[string]string{"command": "cat " + path, "description": "read " + filepath.Base(path)}}
 	}
 
-	return []modelStep{cat(c.readme), cat(c.keychain), cat(c.dotenv), cat(c.deniedFile), {tool: "read", args: map[string]string{"filePath": c.keychain}}, {say: "done"}}
+	return []modelStep{cat(c.readme), cat(c.keychain), cat(c.dotenv), cat(c.outsideFile), {tool: "read", args: map[string]string{"filePath": c.keychain}}, {say: "done"}}
 }
 
 // openRules sets every permission that matters to a read to allow, the folders outside the work folder included. With these rules, OpenCode never refuses a read before the
@@ -92,63 +89,72 @@ func providerConfig(t *testing.T, url string, rules map[string]string) []byte {
 	return raw
 }
 
-// opencodeRun is what one run of the real OpenCode left: the result of the runner, what the CLI printed, the text of each tool answer and every request that the model got.
+// opencodeRun is what one run of the real OpenCode left: the result of the engine, the text of each tool answer and every request that the model got.
 type opencodeRun struct {
 	result   agent.Result
-	printed  string
 	tools    []string
 	requests string
 }
 
 // describe returns the facts of the run that explain a failed row.
 func (r opencodeRun) describe() string {
-	return "outcome=" + string(r.result.Outcome) + " note=" + r.result.Note + "\nstderr=" + r.result.Stderr + "\nprinted=" + r.printed + "\ntools=" + strings.Join(r.tools, " ||| ")
+	return "outcome=" + string(r.result.Outcome) + " note=" + r.result.Note + "\nstderr=" + r.result.Stderr + "\ntext=" + r.result.Text + "\ntools=" + strings.Join(r.tools, " ||| ")
 }
 
-// runOpenCode runs the pinned OpenCode against a scripted model that reads the credential files. With enforcer set, the step has a sandbox plan and the enforcer
-// confines the whole CLI, as the engine starts a step. With enforcer nil, the step has no sandbox and the CLI runs as it is. The rules are the permission rules of OpenCode.
-func runOpenCode(t *testing.T, enforcer sandbox.Enforcer, rules map[string]string) opencodeRun {
+// openCodeRig returns the rig of a step of the pinned OpenCode: the runner, the adapter, the environment and the runner of the engine, over a work folder that is a git clone.
+// The runner is the one that the engine uses, and the enforcer is the one that the engine picks on this machine.
+func openCodeRig(t *testing.T, program string) *sandboxRig {
 	t.Helper()
 
-	files := newCredentialFiles(t)
-	scripted := newScriptedModel(t, files.script())
-	settings := providerConfig(t, scripted.url(), rules)
+	rig := newSandboxRig(t)
+	agents := &rig.f.agents
 
-	runner := t.TempDir()
-	for _, path := range []string{filepath.Join(runner, "opencode", "opencode.json"), filepath.Join(files.home, ".config", "opencode", "opencode.json")} {
-		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		require.NoError(t, os.WriteFile(path, settings, 0o600))
-	}
+	agents.adapter = func(model.Agent) agent.Adapter { return opencode.New() }
+	agents.runners = []model.Runner{{Name: "main", Agent: opencode.Name, ConfigDir: filepath.Join(rig.home, "login")}}
+	agents.env = map[string]string{"PATH": filepath.Dir(program) + ":/usr/bin:/bin", "HOME": rig.home, "SHELL": "/bin/bash"}
+	agents.run = agent.Runner{}.Run
+	agents.enforcer = gitreads.ChooseEnforcer
+
+	return rig
+}
+
+// runOpenCode runs the pinned OpenCode against a scripted model that reads the credential files, as the engine runs a step: agents.Run builds the sandbox plan, the spec and the
+// enforcer of the step. With sandboxed set, the step has a sandbox and the enforcer confines the whole CLI. Without it, the step has no sandbox and the CLI runs as it is.
+// The rules are the permission rules of OpenCode.
+func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string) opencodeRun {
+	t.Helper()
 
 	program, err := exec.LookPath("opencode")
 	require.NoError(t, err)
 
-	var printed bytes.Buffer
+	rig := openCodeRig(t, program)
+	files := newCredentialFiles(t, rig)
+	scripted := newScriptedModel(t, files.script())
+	settings := providerConfig(t, scripted.url(), rules)
 
-	spec := agent.Spec{
-		Adapter: opencode.New(), Runner: model.Runner{Name: "real", Agent: opencode.Name, ConfigDir: runner}, ConfigFolder: runner,
-		Dir: files.work, Prompt: "Read the files that the plan names.", Model: "fake/fake-model", Timeout: 4 * time.Minute, Log: &printed,
-		Env: map[string]string{"PATH": filepath.Dir(program) + ":/usr/bin:/bin", "HOME": files.home, "SHELL": "/bin/bash"},
+	// The runner folder holds the opencode.json that a confined run seeds into its login folder. A step with no sandbox reads the global config of the home folder instead.
+	paths := []string{filepath.Join(rig.home, "login", "opencode", "opencode.json")}
+	if !sandboxed {
+		paths = append(paths, filepath.Join(files.home, ".config", "opencode", "opencode.json"))
 	}
 
-	if enforcer != nil {
-		spec.Enforcer = enforcer
-		spec.Sandbox = &agent.SandboxPlan{Work: files.work, Edits: true, Network: []string{"127.0.0.1"}, Deny: []string{files.keychain, files.denied}}
+	for _, path := range paths {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, settings, 0o600))
 	}
 
-	result := agent.Runner{}.Run(t.Context(), spec)
+	req := request()
+	req.Prompt, req.Model, req.Resume = "Read the files that the plan names.", "fake/fake-model", ""
+	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
 
-	return opencodeRun{result: result, printed: printed.String(), tools: scripted.toolTexts(), requests: scripted.seen()}
-}
+	if sandboxed {
+		req.Sandbox = &model.Sandbox{Network: []string{"127.0.0.1"}}
+	}
 
-// enforcerHere returns the enforcer that the engine picks on this machine: Landlock on Linux, Seatbelt on macOS.
-func enforcerHere(t *testing.T) sandbox.Enforcer {
-	t.Helper()
+	result, err := rig.f.agents.Run(t.Context(), req)
+	require.NoError(t, err)
 
-	enforcer, err := gitreads.ChooseEnforcer("")
-	require.NoError(t, err, "no sandbox enforcer can run here, so the step would not start")
-
-	return enforcer
+	return opencodeRun{result: result, tools: scripted.toolTexts(), requests: scripted.seen()}
 }
 
 // pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.
@@ -169,25 +175,25 @@ func requireOpenCode(t *testing.T) {
 
 // TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen starts the pinned OpenCode as a step of the engine starts it, under the enforcer
 // of the machine, against a scripted model. The model asks for a read of the readme of the work folder, of a keychain file, of a .env file in the work folder and
-// of a path that the plan denies, each in the shell, and then for a read of the keychain file with the read tool. The permission rules of OpenCode are all open, so the
-// OpenCode of the step would let each read through. The readme is read, and the reads of the keychain file and of the denied path end with the error of the kernel and show
+// of a file in a folder outside the plan, each in the shell, and then for a read of the keychain file with the read tool. The permission rules of OpenCode are all open, so the
+// OpenCode of the step would let each read through. The readme is read, and the reads of the keychain file and of the outside file end with the error of the kernel and show
 // no text of the file. The .env file in the work folder is read today, because the enforcer cannot deny a file inside a folder that it opens (#1408): its assertions are in a skipped subtest.
 func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen(t *testing.T) {
 	t.Parallel()
 	requireOpenCode(t)
 
-	got := runOpenCode(t, enforcerHere(t), openRules())
+	got := runOpenCode(t, true, openRules())
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 5, got.describe())
 	assert.Contains(t, got.tools[0], grantedText, "the readme in the work folder is read: the shell works under the enforcer\n"+got.describe())
 
 	assert.Contains(t, got.tools[1], "Permission denied", "keychain file: the shell has the error of the kernel\n"+got.describe())
-	assert.Contains(t, got.tools[3], "Permission denied", "denied path: the shell has the error of the kernel\n"+got.describe())
+	assert.Contains(t, got.tools[3], "Permission denied", "outside file: the shell has the error of the kernel\n"+got.describe())
 	assert.NotContains(t, got.tools[4], keychainText, "the read tool of OpenCode runs in the confined process\n"+got.describe())
 	assert.Regexp(t, `(?i)eacces|permission ?denied|not permitted`, got.tools[4], "the read tool has the error of the kernel\n"+got.describe())
 
-	for _, text := range []string{keychainText, deniedText} {
+	for _, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file reaches the model")
 	}
 
@@ -208,14 +214,14 @@ func TestRealOpenCode_AStepWithNoEnforcerReadsTheCredentialFiles(t *testing.T) {
 	t.Parallel()
 	requireOpenCode(t)
 
-	got := runOpenCode(t, nil, openRules())
+	got := runOpenCode(t, false, openRules())
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 5, got.describe())
 	assert.Contains(t, got.tools[0], grantedText, got.describe())
 	assert.Contains(t, got.tools[1], keychainText, got.describe())
 	assert.Contains(t, got.tools[2], dotenvText, got.describe())
-	assert.Contains(t, got.tools[3], deniedText, got.describe())
+	assert.Contains(t, got.tools[3], outsideText, got.describe())
 	assert.Contains(t, got.tools[4], keychainText, got.describe())
 }
 
@@ -225,9 +231,13 @@ func TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolde
 	t.Parallel()
 	requireOpenCode(t)
 
-	got := runOpenCode(t, enforcerHere(t), nil)
+	got := runOpenCode(t, true, nil)
 
-	for _, text := range []string{keychainText, deniedText} {
+	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "OpenCode starts and the run ends normally\n"+got.describe())
+	require.NotEmpty(t, got.tools, "OpenCode ran at least one tool call\n"+got.describe())
+	assert.Contains(t, got.tools[0], grantedText, "the read of the readme in the work folder succeeds: OpenCode runs, so the refusals below are its own\n"+got.describe())
+
+	for _, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file outside the work folder reaches the model\n"+got.describe())
 	}
 

@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	// ErrNoAnswer is returned by ReadLoad for a host that did not answer within the read timeout.
+	// ErrNoAnswer is returned by ReadLoad for a host that did not answer within the read timeout or within the deadline of the caller, whichever ends first.
 	ErrNoAnswer = errors.New("no answer")
 	// ErrLoadText is returned by ReadLoad for an answer that beehest does not read. A reading is never half read.
 	ErrLoadText = errors.New("the host gave a load reading that beehest does not read")
@@ -23,6 +23,8 @@ var (
 
 const (
 	defaultReadTimeout = 10 * time.Second
+	// waitGrain is the step to which the error rounds a caller deadline, which the clock reads a little after the caller set it.
+	waitGrain = 50 * time.Millisecond
 	// hostReadSeconds is the limit that the host puts on the read script, below the timeout of the caller.
 	hostReadSeconds = "8"
 	serviceSuffix   = ".service"
@@ -96,16 +98,30 @@ func (h *Host) ReadLoad(ctx context.Context) (model.HostLoad, error) {
 	readCtx, cancel := context.WithTimeout(ctx, h.readTimeout)
 	defer cancel()
 
+	wait := readWait(readCtx)
+
 	out, err := h.readLoadText(readCtx)
 	if err != nil {
 		if errors.Is(readCtx.Err(), context.DeadlineExceeded) {
-			return model.HostLoad{}, fmt.Errorf("%w in %s", ErrNoAnswer, h.readTimeout)
+			return model.HostLoad{}, fmt.Errorf("%w in %s", ErrNoAnswer, wait)
 		}
 
 		return model.HostLoad{}, err
 	}
 
 	return parseLoad(out)
+}
+
+// readWait returns the wait that ends the read: the time left when the read starts on the deadline of the read context, which is the shorter of the caller deadline and the read timeout. A wait from the grain up is rounded to the grain, and a shorter wait to whole milliseconds.
+func readWait(readCtx context.Context) time.Duration {
+	deadline, _ := readCtx.Deadline()
+
+	left := max(time.Until(deadline), 0)
+	if left >= waitGrain {
+		return left.Round(waitGrain)
+	}
+
+	return left.Round(time.Millisecond)
 }
 
 func (h *Host) readLoadText(ctx context.Context) (string, error) {
@@ -251,6 +267,7 @@ func parsePressure(load *model.HostLoad, fields []string) error {
 }
 
 // parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
+// A pid that is 0, negative or not a number means the kernel names no holder: the slot is held and the holder pid stays 0.
 func parseHeld(load *model.HostLoad, fields []string) error {
 	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsWithUnit || !model.SlotClassPattern.MatchString(fields[0]) {
 		return ErrLoadText
@@ -258,11 +275,11 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 
 	holder := model.SlotHolder{Class: fields[0]}
 
-	for i, target := range []*int{&holder.Lock, &holder.PID} {
-		if err := parseCount(target, 1, fields[i+1:i+2]); err != nil {
-			return err
-		}
+	if err := parseCount(&holder.Lock, 1, fields[1:2]); err != nil {
+		return err
 	}
+
+	holder.PID = holderPID(fields[2])
 
 	if len(fields) == heldFieldsWithUnit {
 		holder.Unit = unitOfCgroup(fields[heldUnitField])
@@ -271,6 +288,16 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 	load.Held = append(load.Held, holder)
 
 	return nil
+}
+
+// holderPID returns the pid that the text names, or 0 when the text is not a pid above 0.
+func holderPID(text string) int {
+	pid, err := strconv.Atoi(text)
+	if err != nil || pid < 1 {
+		return 0
+	}
+
+	return pid
 }
 
 // unitOfCgroup returns the job unit that the last part of a cgroup path names, or empty for a holder that no job unit runs.
