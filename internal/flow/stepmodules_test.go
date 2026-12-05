@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate9.host1.round9", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge19.land16.gate10.host1.round9", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge19.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {
@@ -119,13 +119,13 @@ func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
 		"and no batch:<call>.* step of a merge with `prs`, at land16")
 }
 
-func TestStepModules_TheGateModuleIsAtVersionNine(t *testing.T) {
+func TestStepModules_TheGateModuleIsAtVersionTen(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate9", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "gate10", "the gate step records the step field, the name of its own step, so a run that recorded a gate before this version does not replay it, "+
 		"records a lost job and host_losses, the wait for its proof records gate:lost-start and gate:lost-look.<k>, "+
 		"the owner wait records <call>/lost-ask.<n>, the item run records a lost job with a proof as <call>/host-loss, gate records the revert field, and the kind before_review is retired, "+
-		"a gate with a program records the head and the tree of the worktree that it read, and each step of steps records its code and output while the fields new_tests and revert are retired, at gate9")
+		"a gate with a program records the head and the tree of the worktree that it read, and each step of steps records its code and output while the fields new_tests and revert are retired, and the checks field is retired, at gate10")
 }
 
 func TestStepModules_TheRoundModuleIsAtVersionNine(t *testing.T) {

@@ -119,7 +119,7 @@ func earlierResultFields() map[string][]string {
 // gateResultFields holds the fields of the gate builtin.
 func gateResultFields() map[string][]string {
 	return map[string][]string{
-		gateName: {"passed", headField, treeKeyword, "report", "steps", "required", "checks", "host_loss", "host_losses", "step"},
+		gateName: {"passed", headField, treeKeyword, "report", "steps", "required", "host_loss", "host_losses", "step"},
 	}
 }
 
@@ -161,7 +161,7 @@ func roundResultFields() map[string][]string {
 		roundLandName:        sync,
 		roundCutName:         {"lines"},
 		roundIntegrationName: {numberField, stateField},
-		prTakeName:           {"code", "lines"},
+		prTakeName:           {"code", "lines", "pr"},
 		roundPassName:        {"round", numberField, "id", "held", "seen", "acked", "posted", runsResult},
 		nextPassName:         {"id"},
 	}

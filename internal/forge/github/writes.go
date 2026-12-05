@@ -75,11 +75,24 @@ func cut(line string) string {
 // MergePR merges a pull request with a merge commit, and only if its head is still sha.
 // A pin that is not a full 40-character commit id is refused before gh runs, because gh merges unpinned when the pin is empty.
 func (f *Forge) MergePR(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, sha, nil)
+}
+
+// MergeAndDeleteBranch merges a pull request as MergePR does and deletes its head branch, so GitHub moves each open child onto the base.
+// The call names the repository, so gh deletes the branch on the remote only and never a local one. GitHub merges first: a failed delete can leave a merged pull request and an error.
+func (f *Forge) MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, sha, []string{"--delete-branch"})
+}
+
+// merge runs the merge call with the flags that the caller adds. It refuses a pin that is not a full commit id before gh runs.
+func (f *Forge) merge(ctx context.Context, pr int, sha string, flags []string) error {
 	if !commitID.MatchString(sha) {
 		return forge.Refuse("cannot merge pull request %d without the full commit id of its head", pr)
 	}
 
-	done := f.run.Run(ctx, []string{argPR, argMerge, strconv.Itoa(pr), argRepo, f.repo, "--merge", "--match-head-commit", sha})
+	args := append([]string{argPR, argMerge, strconv.Itoa(pr), argRepo, f.repo, "--merge", "--match-head-commit", sha}, flags...)
+
+	done := f.run.Run(ctx, args)
 	if done.ExitCode != 0 {
 		return refused(done, "cannot merge pull request %d", pr)
 	}

@@ -1,6 +1,7 @@
 package forgejo
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,6 +74,9 @@ func serve(t *testing.T, routes map[string]http.HandlerFunc) (*instance, *Forge)
 		inst.mu.Lock()
 		inst.log = append(inst.log, seen{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: string(data), auth: r.Header.Get("Authorization")})
 		inst.mu.Unlock()
+
+		// A route may read the body that the log recorded.
+		r.Body = io.NopCloser(bytes.NewReader(data))
 
 		inst.mux.ServeHTTP(w, r)
 	}))

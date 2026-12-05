@@ -130,7 +130,8 @@ const trackerVersion = 6
 // Version 16 adds the pr_review step: a review at the head that the workflow read, with the number of the pull request and an error field.
 // Version 17 adds the state EMPTY to the integration_pull step: a round branch with no commit that the trunk lacks opens no pull request and returns number 0.
 // Version 18 retires the kind board_card, which version 17 recorded: the forge's own project workflows move the cards.
-const forgeVersion = 18
+// Version 19 adds the pr field to the pr_take step: the pull request that the step asked for, which a take reads to find the open run that holds it.
+const forgeVersion = 19
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -141,7 +142,8 @@ const forgeVersion = 18
 // Version 7 adds the step field to the result of gate: the name of the step that recorded it.
 // Version 8 records, for a gate with a program, the head and the tree of the worktree of the item that the program ran on, in place of the head keyword and an empty tree.
 // Version 9 gives each entry of steps a code (rc) and an output, and retires the fields new_tests and revert and the new-tests part of checks: the compare is a step of the project.
-const gateVersion = 9
+// Version 10 retires the checks field of the result of gate: the secret scan is a step of the project, so its code is an entry of steps.
+const gateVersion = 10
 
 // roundVersion is the version of the round module. Version 2 added the step of the engine that makes the worktree at the start of every round item.
 // No builtin records that step, so a move to this build compares the round module for every run of a round item (requireSameRoundModule).

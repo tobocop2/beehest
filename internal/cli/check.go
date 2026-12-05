@@ -450,7 +450,22 @@ func configProblems(ctx context.Context, dir string, env map[string]string, adap
 		return cfg, problems
 	}
 
-	return cfg, adapterProblems(ctx, cfg, adapters)
+	return cfg, append(stateProblems(cfg, env), adapterProblems(ctx, cfg, adapters)...)
+}
+
+// stateProblems reports a state folder inside the source folder of a project.
+func stateProblems(cfg config.Config, env map[string]string) config.Problems {
+	state, err := config.StateDir(env)
+	if err != nil {
+		// The commands that open the state folder refuse a path that does not resolve.
+		return nil
+	}
+
+	if err = checkStateOutsideSource(cfg.Projects, state, env); err != nil {
+		return config.Problems{err}
+	}
+
+	return nil
 }
 
 // unknownProject is the refusal for a project name that the config does not hold.

@@ -403,7 +403,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - `round_land` returns the same fields. Its `state` is `landed`, `stale` or `head-moved`. A stale or moved landing merges nothing, and the workflow decides what the round does next.
 - `round_cut` returns `lines`. A cut that the step refuses (the integration pull request is not merged, or a branch is in the way) ends the item with those lines and the code 2.
 - `integration_pull` finds the integration pull request, or opens it with the `pr_label` of the project, and writes its body. A `pr` above 0 names the pull request. It returns `number` and `state`. If no pull request exists and the round branch has no commit that the trunk lacks, the step opens none and returns `number` 0 and `state` `EMPTY`. If the branch is not on the remote, or the forge cannot read it, the step ends the item with a refusal and opens none.
-- `pr_take` runs one step of the takeover of a pull request of somebody else. `step` is `apply` (post the notice) or `take` (take the pull request). `idle` and `grace` are numbers of hours. A refusal of a rule or a guard ends the item with the lines of the step and the exit code 2. It returns `code` and `lines`. The `code` is 2 for a guard and 3 for a rule.
+- `pr_take` runs one step of the takeover of a pull request of somebody else. `step` is `apply` (post the notice) or `take` (take the pull request). `idle` and `grace` are numbers of hours. A refusal of a rule or a guard ends the item with the lines of the step and the exit code 2. It returns `code`, `lines` and `pr`, the pull request that the call asked for. The `code` is 2 for a guard and 3 for a rule. A pull request that another open run of the engine holds by a take (a `pr_take` step with the code 0 for the same number, in any step) is a guard: the call is refused, names the item of that run, and writes nothing. When two runs hold it, the run with the oldest record keeps it. The grace period keeps the exclusion: two runs that both reach the take inside the grace window can both pass, because a record that is not yet committed cannot be read.
 - A write that the forge refuses ends the item with the error as its lines and the code 2, as a refusal of the tool does. The loss of the claim and the end of the run are not answers of the forge: they fail the run.
 - A call checks its arguments before any write. `round_land`, `round_cut` and `pr_take` take a `pr` above 0. `round_cut` takes an `old` that is not empty and a `new` that ends in a Roman numeral after a dash. `pr_take` takes a `step` of `apply` or `take`. Each refusal names the argument.
 - A build with no round writer fails the call. A forge that lacks the write that a step needs ends the item with an error that names the write. A dry run shows each write as done and writes nothing.
@@ -536,6 +536,18 @@ An empty `own` checks no assignee and no author.
 - The call does not use `wait`. A `wait` blocks the run, and the item must wait for the owner while the queue goes on. The queue never starts a held item.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. A note of the implement agent ends the item with the reason `needs-user` before the sweep, the push and the draft. A note of a fix agent ends the review loop through `lane_asks`. The loop does not push that fix and does not read its violations, and the item reports the head of that fix.
 
+#### `handoff_agent`
+
+`handoff_agent` is a function of the library: `load("@beehest//handoff.star", "handoff_agent")`. It replaces `agent` for a step that can stop at its context cap. `handoff_agent(item, left, limit, name, **call)` takes the keywords of `agent` in `call` and returns the step that ended the work.
+
+- A run that stops with the stop `context` is followed by a note step and a replacement step. The note step is named `<name>-note-<n>`. It resumes the session of the capped step, edits no file, forbids git writes and says the note as its last message. It declares no output, so a note step that writes no file does not fail the item. It sets `timeout_as_stop`, so a note step that a timeout ends has the stop `timeout` and gets the fallback note too. The fallback note then says that the note step timed out. The prompt of the note step is `prompts/handoff.md` in the workflow folder (the example is `examples/remediation/prompts/handoff.md`), and it gets the inputs `count` and `limit`. The note step keeps only the keywords `model`, `runner`, `sandbox`, `timeout`, `idle_timeout`, `protect_paths` and `forbid_commands` of the call.
+- The replacement is named `<name>-<n>`. It is the same call, with the input `handoff` and no `resume`, so it starts a fresh session. The input `handoff` is empty on the first run, and the prompt of the step must accept it.
+- `max_context_percent` is the cap. With no keyword the cap is 85. The call refuses a cap that is not a whole number from 1 to 85 before any agent starts, because the note step needs the rest of the window.
+- If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
+- `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
+- A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
+- An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
+
 #### Other orchestrators
 
 At the start of a run, the engine lists the other orchestrators that hold items in the claim store of the project. `beehest status` shows them for an open run. A store that cannot be read ends the run, because a failed read is not "nobody else runs".
@@ -544,7 +556,7 @@ At the start of a run, the engine lists the other orchestrators that hold items 
 
 `before_review` is not a builtin. It is a function of the library: `load("@beehest//review_fix.star", "before_review")`. `gate` judges the code of a head. `before_review` judges the head against the base, with the result of `gate`.
 
-`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) and `check.checks` (the secret scan) from it. A step that did not pass is a finding, with the lines of its output. A gate without `base` holds no exit code of the secret scan, so the function refuses it. `base` is a git ref.
+`before_review(check, base, allow = None, name = "before-review")` returns `struct(ok, findings, unrepairable)`. `unrepairable` lists the findings that no new commit repairs: the closing keywords. `check` is the result of a `gate(base = ...)` call. The function reads `check.steps` (the exit code and the output of each step) from it. A step that did not pass is a finding, with the lines of its output. `base` is a git ref.
 
 The function reads `facts()` first. If the project has no repository (no `source` and no `forge` in the project file), it stops the item before any step, with a message that names the keys to set. It is a refusal of the call, not a finding.
 
@@ -555,7 +567,6 @@ The function runs git in the item folder with three `command` steps: `<name>-anc
 A finding is a result, not an error. `ok` is true when `findings` is empty. The function gives a finding when:
 
 - a step of the gate did not pass: the finding names the step and its exit code, and the lines of its output follow (the step of the new-tests check gives the lines `failed` and `base-pass`, or says that the head adds no new test; see the new-tests check in `gate.md`),
-- the secret scan did not exit with 0, or left no single exit code,
 - the head is not a descendant of `base`, by `git merge-base --is-ancestor`,
 - the head changed a path that `allow` does not allow,
 - a commit message between `base` and `head` has a closing keyword. The grammar is the one of the merge guard, so a number on the next line counts. The finding names the commit and the issue, and it is unrepairable: `review_fix` stops the item at once on it, and spends no fix round.
@@ -1192,6 +1203,12 @@ The engine has no admission builtin. The tool `remedy admit` owns the rules, and
 - The step `admit-implement` runs after the plan and before the implement agent: `remedy admit impl --lane implement --key <item id> --state <ledger_dir> --mechanism implement --acceptance <acceptance> --base-result <base_result>`, and `--new-behavior` when the plan did not write `no`. The step has `stop_on_rc = [1, 2]`.
 - Exit code 1 holds the lane back, for example for a new behavior with no design row in the ledger. Exit code 2 refuses the lane, for example for an unset `acceptance` or `base_result`. Both end the item with the step name and the lines of the tool, and no agent starts.
 - When the review loop ends with a design decision (`replace` or `delete`), the step `ledger-design` runs `remedy ledger add <item id> design design --state <ledger_dir>`. The ledger then holds the design row for the next run of the item.
+
+#### The text rules of `examples/remediation/`
+
+- The list `ATTRIBUTION` holds the patterns that no posted text may match: an issue, a comment, a pull request body or title, and a commit message. The last pattern refuses the word "phase", one space and digits, such as "Phase 2", "Phase 2.1", "phase 2/5" or a quoted log line "Phase 2: build". The check reads lines of text and cannot skip a quoted block, so a verbatim log line with a phase number refuses the post. Forms with two spaces, a hyphen, a hash, a roman number or a number in words ("Phase  2", "Phase-2", "Phase #2", "Phase II", "phase two") and a longer word ("Biphase 2") pass. A text names a change by its problem, fix and result.
+- The round setting `issue_headings` is a list of headings. With the list set, `file_parked` refuses a finding whose body lacks one of them as a whole line, before it files any issue. It checks the findings of the settle step and the uncaused reds of the lanes. With the list empty, the check is off. The prompts of the implement and fix agents tell them to write each heading of the template as a whole line. Do not list the heading "How it was found": the filing step appends it after the check.
+- The lane report check of `remedy report` refuses the term "end to end" in a report that has no line that names the real server and no line that names the real model. The words of the term may be split by spaces, hyphens or a line break; the short form "e2e" is not read. A line names the real server when it holds "real server" and no negation ("no", "not", "never", "without", "neither", "nor" or "n't") before the words. One line may name both. A report that uses a fake server names the fake and does not use the term. The check reads the words of the report, not the run.
 
 #### The mutation step of `examples/remediation/`
 

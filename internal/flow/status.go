@@ -130,7 +130,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
-		return nil, errors.Join(fmt.Errorf("open the workflow store: %w", err), state.log.Close())
+		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
 	}
 
 	return client, nil
@@ -140,17 +140,18 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 func (c *Client) connect(ctx context.Context, state store) error {
 	c.logger = newLogger(state.log, c.redact)
 
-	if err := dbos.Migrate(ctx, state.url, dbos.WithMigrateLogger(c.logger)); err != nil {
+	setup, err := clientConfig(ctx, c.database, state, c.logger)
+	if err != nil {
 		return err
 	}
 
-	flow, err := dbos.NewClient(ctx, dbos.ClientConfig{DatabaseURL: state.url, AppName: appName, Logger: c.logger})
+	flow, err := dbos.NewClient(ctx, setup)
 	c.flow = flow
 
 	return err
 }
 
-// Close closes the store and the log.
+// Close closes the store and the log. The pool of a Postgres database belongs to the command that parsed the options, and Close leaves it open for the next client or engine of that command.
 func (c *Client) Close() error {
 	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.log.Close())
 }
@@ -841,6 +842,10 @@ type OpenRun struct {
 
 // OpenRun returns the open run of the item. It reads the store and launches nothing.
 func (c *Client) OpenRun(item string) (OpenRun, error) {
+	if err := checkItemID(item); err != nil {
+		return OpenRun{}, err
+	}
+
 	last, found, err := latestRun(c.store(), item)
 	if err != nil || !found || last.terminal() {
 		return OpenRun{}, err

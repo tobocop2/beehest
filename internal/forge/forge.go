@@ -141,6 +141,7 @@ type PullReads interface {
 
 // Activity is what is said on a pull request and what is done to it. Every method but the two reads changes the forge.
 // MergePR merges only if the head of the pull request is still sha, a full 40-character commit id. A shorter pin is refused.
+// MergeAndDeleteBranch merges pinned to sha and deletes the head branch, so the forge moves each open child onto the base. The merge can land when the call returns an error.
 // CreateBranch makes a branch at sha and fails if the branch exists. SetBase retargets a pull request. SetBody replaces its body, but only on a pull request that the owner wrote: any other author, and an author that cannot be read, is a model.NotAuthorError.
 type Activity interface {
 	Comments(ctx context.Context, number int) ([]model.Comment, error)
@@ -148,6 +149,7 @@ type Activity interface {
 	PostComment(ctx context.Context, pr int, body string) error
 	SetDraft(ctx context.Context, pr int, draft bool) error
 	MergePR(ctx context.Context, pr int, sha string) error
+	MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error
 	CreateBranch(ctx context.Context, branch, sha string) error
 	SetBase(ctx context.Context, pr int, base string) error
 	SetBody(ctx context.Context, pr int, body string) error

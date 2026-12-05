@@ -186,11 +186,69 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	t.Parallel()
 
 	line := Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, Domains: []string{"d.example"}}.Describe("fake")
-	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"]}`, line)
+	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: []}`, line)
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")
 	assert.Contains(t, SystemWrite(), "/dev/null")
+}
+
+func TestQuoteGlob_WritesABackslashBeforeEachGlobCharacterAndUnquoteGlobTakesItAway(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/w/plain", "/w/proj[1]", "/w/proj{a,b}", "/w/a*b?c", `/w/back\slash`, "/w/]}", "", `trailing\`} {
+		assert.Equal(t, path, UnquoteGlob(QuoteGlob(path)), "the round trip of %q", path)
+	}
+
+	assert.Equal(t, `/w/proj\[1\]`, QuoteGlob("/w/proj[1]"))
+	assert.Equal(t, `\*\?\[\]\{\}\\`, QuoteGlob(`*?[]{}\`))
+	assert.Equal(t, `a\`, UnquoteGlob(`a\`), "a backslash at the end quotes nothing")
+}
+
+func TestSplitPattern_SeparatesTheFoldersWithNoGlobCharacterFromTheRest(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ pattern, folder, rest string }{
+		{"/w/.env*", "/w", ".env*"},
+		{"/w/**/.env*", "/w", "**/.env*"},
+		{"/w/exact.txt", "/w/exact.txt", ""},
+		{"/*", "", "*"},
+		{`/w/proj\[1\]/a/*/x`, `/w/proj\[1\]/a`, "*/x"},
+		{`/w/p\\x/.env*`, `/w/p\\x`, ".env*"},
+		{`/w/a\*b/.env*`, `/w/a\*b`, ".env*"},
+	}
+
+	for _, c := range cases {
+		folder, rest := SplitPattern(c.pattern)
+		assert.Equal(t, c.folder, folder, c.pattern)
+		assert.Equal(t, c.rest, rest, c.pattern)
+	}
+}
+
+func TestPlan_CheckRefusesAPatternThatTheEnforcersWouldReadInDifferentWays(t *testing.T) {
+	t.Parallel()
+
+	for _, pattern := range []string{
+		"/w/.env*", "/w/**/.env*", "/w/exact.txt", QuoteGlob("/w/proj[1]{a}?") + "/.env*", `/w/a\*b`, `/w/a\\b`, QuoteGlob(`/w/p\x`) + "/.env*",
+	} {
+		require.NoError(t, Plan{DenyRead: []string{pattern}}.Check(), pattern)
+	}
+
+	for _, pattern := range []string{
+		"", "w/.env*", "/w/[1]/.env", "/w/{a,b}/.env", "/w/?/.env", "/w/[", "/w/a**/x", "/w/**x/y", "/w/**", "/w/a/**", `/w/a\`, "/w/**/**", "/w/a]b}", `/w/**/a\\b`,
+	} {
+		require.ErrorIs(t, Plan{DenyRead: []string{"/w/.env*", pattern}}.Check(), ErrDenyPattern, pattern)
+	}
+
+	require.NoError(t, Plan{}.Check())
+}
+
+func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
+	t.Parallel()
+
+	line := Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*"}}.Describe("fake")
+
+	assert.Contains(t, line, `deny_read: ["/w/.env*" "/w/**/.env*"]`)
 }
 
 func TestAllowed_MatchesExactHostsAndWildcardSubdomainsOnly(t *testing.T) {

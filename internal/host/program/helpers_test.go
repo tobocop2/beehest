@@ -66,6 +66,8 @@ type fakeHost struct {
 	waitErr   error
 	spec      model.JobSpec
 	log       string
+	// waitPlace is the place that the context of the last Wait carried.
+	waitPlace uint
 }
 
 func (*fakeHost) WorkRoot(context.Context) (string, error) { return "/home/ob", nil }
@@ -85,7 +87,9 @@ func (f *fakeHost) Submit(_ context.Context, spec model.JobSpec) (model.JobID, e
 	return "job-1", f.submitErr
 }
 
-func (f *fakeHost) Wait(context.Context, model.JobID) (model.JobState, error) {
+func (f *fakeHost) Wait(ctx context.Context, _ model.JobID) (model.JobState, error) {
+	f.waitPlace = host.Place(ctx)
+
 	return f.state, f.waitErr
 }
 

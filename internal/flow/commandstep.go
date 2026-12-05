@@ -371,7 +371,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 		status = failStatus
 	}
 
-	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project), nil), nil
+	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
@@ -440,7 +440,7 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	key := e.gateKey(ctx, request)
 
-	// A candidate gate gives its steps the base commit and runs the secret scan, which a status does not record, so it reuses none.
+	// A candidate gate gives its steps the base commit, which a status does not record, so it reuses none.
 	if request.Base == "" {
 		if reused, ok := e.reusedStart(ctx, request, key); ok {
 			return reused, nil
@@ -460,7 +460,7 @@ func (e *Engine) reusedStart(ctx context.Context, request CommandRequest, key Ga
 	line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
 	e.logger.InfoContext(ctx, line, "item", request.Item)
 
-	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
+	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project))
 	outputs[gateKeyField] = model.GateKeyDigest(key.ID)
 
 	return gateStart{Reused: outputs, Key: key}, true
@@ -500,7 +500,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	job := start.Job
 	job.Call = in.Call
 
-	gated, err := e.deps.Gate.Run(ctx, request.Project, request.Item, request.BuildHost, job)
+	gated, err := e.deps.Gate.Run(withPlace(ctx, in.Priority), request.Project, request.Item, request.BuildHost, job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
 		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
 	}
@@ -514,7 +514,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
 	id := recordedKey(gated, start.Key)
 
 	if id == "" {

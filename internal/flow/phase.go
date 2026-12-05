@@ -50,6 +50,9 @@ type PhaseInput struct {
 	// MaxContextPercent is the max_context_percent of the step. It is left out of a recorded phase for a step that sets none.
 	MaxContextPercent int `json:"max_context_percent,omitempty"`
 
+	// TimeoutAsStop is the timeout_as_stop of the step: true ends a run that a timeout stopped as a result with the stop timeout. It is left out of a recorded phase for a step that does not ask.
+	TimeoutAsStop bool `json:"timeout_as_stop,omitempty"`
+
 	// NoEdits is true for a step with edits = False. Such a step runs on the review queue. It is left out of a recorded phase for a step that may edit, so a stored phase keeps its form.
 	NoEdits bool `json:"no_edits,omitempty"`
 
@@ -510,9 +513,15 @@ func stopError(ctx context.Context) error {
 	return errors.Join(ctx.Err(), context.Cause(ctx))
 }
 
+// endedByTimeout is true for a run that the timeout or the idle_timeout of the step ended.
+func endedByTimeout(outcome agent.Outcome) bool {
+	return outcome == agent.OutcomeTimedOut || outcome == agent.OutcomeIdle
+}
+
 // phaseEnd turns a phase that did not exit with code 0 into an error that names the step.
 // A run that a cap stopped (turns or dollars) is not a failure: the output `stop` names the cap and the workflow decides what follows.
 // A run that a provider limit stopped is not a failure either: the item run waits for the reset and runs the call again, so the wait holds no slot of the queue.
+// A run that a timeout ended is not a failure either when the step asks with timeout_as_stop: the output `stop` is then `timeout`.
 // Only a limit that no wait ends fails the phase (see limitEnd). now is the wall clock at the end of the run.
 func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	if out.Outcome == agent.OutcomeLimited && out.Limit != nil {
@@ -520,6 +529,10 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome == agent.OutcomeTurnCap || out.Outcome == agent.OutcomeBudgetCap || out.Outcome == agent.OutcomeContextCap {
+		return nil
+	}
+
+	if in.TimeoutAsStop && endedByTimeout(out.Outcome) {
 		return nil
 	}
 

@@ -30,8 +30,8 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"recv timeout zero", `recv("go", timeout = "0s")`, `recv: timeout is "0s", which must be above zero`},
 		{"send topic", `send(to = "parent", topic = "A", value = 1)`, `send: topic "A" is not allowed`},
 		{"send to other text", `send(to = "boss", topic = "t", value = 1)`, `send: to is "boss". Give "parent", "item:<id>" with the id of an item, or a run that spawn returned`},
-		{"send to an item with no id", `send(to = "item:", topic = "t", value = 1)`, `send: to is "item:". Give "parent", "item:<id>"`},
-		{"send to an item with a bad id", `send(to = "item:not an item", topic = "t", value = 1)`, `send: to is "item:not an item". Give "parent", "item:<id>" with the id of an item`},
+		{"send to an item with no id", `send(to = "item:", topic = "t", value = 1)`, `send: Give "parent", "item:<id>" with the id of an item, or a run that spawn returned. "": use an item id such as 12 or fix-login`},
+		{"send to an item with a bad id", `send(to = "item:not an item", topic = "t", value = 1)`, `send: Give "parent", "item:<id>" with the id of an item, or a run that spawn returned. "not an item": use an item id such as 12 or fix-login`},
 		{"wait timeout negative", `wait(question = "q", timeout = "-5s")`, `wait: timeout is "-5s", which must be above zero`},
 		{"wait timeout empty", `wait(question = "q", timeout = "")`, `wait: timeout is "", which must be above zero`},
 		{"wait to empty", `wait(question = "q", to = [])`, "to is an empty list"},
@@ -137,6 +137,7 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 		"    agent(\"p\", \"m\", output_tries = 1, timeout = D, allow_paths = [D])\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 2.5)\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 0)\n"+
+		"    agent(\"p\", \"m\", timeout_as_stop = True)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 0)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 80)\n"+
 		"    agent(\"p\", \"m\", max_context_percent = 100)\n"+

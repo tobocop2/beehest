@@ -2,6 +2,7 @@ package merge
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -44,16 +45,26 @@ func (a *attempt) post() *refusal {
 }
 
 // mergeNow queues the merge of a pull request in a native stack and returns Queued, which ends the run. Any other pull request merges directly.
+// A queued merge cannot delete the head branch, so a child outside the stack refuses it: the forge would not move that child.
 func (a *attempt) mergeNow() *refusal {
-	if a.queue != nil {
-		return a.queued()
+	if a.queue == nil {
+		return a.mergeCall()
 	}
 
-	return a.mergeCall()
+	if len(a.kids) > 0 {
+		return refuse(fmt.Sprintf("REFUSE: #%d is in a native stack and is the base of %s, which is not in the stack. A queued merge does not move them. Put each child into the stack, or rebase it onto %s, then run the merge again.",
+			a.req.PR, strings.Join(hashed(a.kids), " "), a.req.Base))
+	}
+
+	return a.queued()
 }
 
-// mergeCall merges the pull request directly, pinned to the gated head.
+// mergeCall merges the pull request directly, pinned to the gated head. A pull request with open children outside a native stack merges with the delete of its head branch.
 func (a *attempt) mergeCall() *refusal {
+	if len(a.kids) > 0 {
+		return a.mergeAndDelete()
+	}
+
 	if err := a.forge.MergePR(a.ctx, a.req.PR, a.req.Gated); err != nil {
 		return transient(fmt.Sprintf("REFUSE: the merge call for #%d failed", a.req.PR)).detailed(err.Error())
 	}
@@ -61,13 +72,35 @@ func (a *attempt) mergeCall() *refusal {
 	return nil
 }
 
-// landed proves the merge. The merged head must be an ancestor of the base, then the tree proof runs. The merge already happened, so a stop here leaves the lines of the merge in front of it.
+// mergeAndDelete merges and deletes the head branch, so the forge moves each child onto the base. The forge can merge and then fail to delete the branch,
+// so an error is judged by reading the state again: a merged pull request goes on to the proofs, and any other state is the transient refusal of the plain merge call.
+func (a *attempt) mergeAndDelete() *refusal {
+	err := a.forge.MergeAndDeleteBranch(a.ctx, a.req.PR, a.req.Gated)
+	if err == nil {
+		return nil
+	}
+
+	if now, readErr := pins(a.ctx, a.forge, a.req.PR); readErr == nil && now.State == stateMerged {
+		a.say(fmt.Sprintf("WARN: the merge call for #%d returned an error after the merge landed; the children are read again", a.req.PR))
+
+		return nil
+	}
+
+	return transient(fmt.Sprintf("REFUSE: the merge call for #%d failed", a.req.PR)).detailed(err.Error())
+}
+
+// landed proves the merge. The merged head must be an ancestor of the base, then the tree proof runs, then no child may be left on the deleted branch.
+// The merge already happened, so a stop here leaves the lines of the merge in front of it.
 func (a *attempt) landed(tip string) *refusal {
 	if stop := a.ancestor(); stop != nil {
 		return stop
 	}
 
-	return a.tipTree(tip)
+	if stop := a.tipTree(tip); stop != nil {
+		return stop
+	}
+
+	return a.leftover()
 }
 
 // provable refuses, before any write, a forge that cannot compare commits. The merge cannot be undone, so the landing must be provable first.

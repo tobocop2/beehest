@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // The kinds of work item an id can name.
 const (
@@ -35,6 +38,14 @@ func ItemKind(item string) string {
 	}
 
 	return KindBeads
+}
+
+// ValidItemID reports whether text has the shape of an item id: the one check that every entry point makes before it takes an id.
+func ValidItemID(text string) bool { return ItemKind(text) != "" }
+
+// BadItemSentence is the one sentence that every entry point gives for a text that is not an item id.
+func BadItemSentence(text string) string {
+	return fmt.Sprintf("%q: use an item id such as 12 or fix-login", text)
 }
 
 // RoundBase returns the base branch of a round item and true. It returns an empty string and false for any other item.

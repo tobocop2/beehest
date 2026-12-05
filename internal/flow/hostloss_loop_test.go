@@ -92,7 +92,6 @@ func lossyLoopWith(t *testing.T, void, lose int32, extra string) (loopValue, []s
 	hosts := &upHosts{started: true, proofs: []model.LostProof{{Kind: model.LostStopped}}, afterProof: func() { clock.advance(time.Minute) }}
 	rig.h.hosts, rig.h.reading, rig.h.facts = hosts, clock.read, lostFacts(time.Hour)
 	rig.h.gate.via = &lossyGate{head: rig.head, void: void, lose: lose}
-	rig.h.gate.checks = cleanChecks()
 	rig.baseAt(t, "main")
 	rig.reply(`{"verdict":"approve","findings":"[]"}`, exited)
 

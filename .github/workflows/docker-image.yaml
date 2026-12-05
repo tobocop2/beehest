@@ -1,0 +1,61 @@
+name: docker-image
+
+# Builds the release image from a goreleaser snapshot and runs it. It pushes nothing.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .goreleaser.yaml
+      - scripts/docker-smoke.sh
+      - scripts/check-cask.sh
+      - scripts/check-cask-test.sh
+      - scripts/release-channel.sh
+      - scripts/release-channel-test.sh
+      - .github/workflows/docker-image.yaml
+      - .github/workflows/release.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Lint the Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.12.0 < Dockerfile
+
+      - name: Test the channel script
+        run: sh scripts/release-channel-test.sh
+
+      - name: Test the cask check
+        run: sh scripts/check-cask-test.sh
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Install goreleaser
+        run: make goreleaser-install
+
+      - name: Build the snapshot image
+        run: goreleaser release --snapshot --clean
+
+      - name: Check the cask of the snapshot
+        run: sh scripts/check-cask.sh dist/homebrew/Casks/beehest.rb
+
+      - name: Run the snapshot image
+        run: sh scripts/docker-smoke.sh

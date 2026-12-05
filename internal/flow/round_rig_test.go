@@ -418,7 +418,7 @@ func (g itemGate) Run(ctx context.Context, project, item, host string, job GateJ
 	g.kids.gated = append(g.kids.gated, item)
 	g.kids.mu.Unlock()
 
-	return GateResult{Passed: true, Head: g.kids.head(item), Tree: exampleTree, Checks: cleanChecks()}, nil
+	return GateResult{Passed: true, Head: g.kids.head(item), Tree: exampleTree}, nil
 }
 
 // endTogether makes the children of the items end in one read of gather, in pass 2, and every other member end in pass 1. The round lands the two groups as two batches. Call it before the run.

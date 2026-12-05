@@ -163,6 +163,13 @@ func (r *agentRig) crashItemAfterThePhaseEnded(t *testing.T, item, file string) 
 func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file string, armBy func(arm func())) {
 	t.Helper()
 
+	r.crashAfterPhasesArmedBy(t, item, file, 1, armBy)
+}
+
+// crashAfterPhasesArmedBy is crashItemAfterThePhaseEndedArmedBy for a run whose phases that ended before the crash number phases: the earlier ones read their heads before the arming.
+func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phases int, armBy func(arm func())) {
+	t.Helper()
+
 	// The arming moves the pipe onto the HEAD file. It is not an include of the folder config: the engine refuses a config with an include and runs no git there.
 	gate, headFile := filepath.Join(t.TempDir(), "gate"), filepath.Join(r.dir, ".git", "HEAD")
 	head, err := os.ReadFile(headFile) //nolint:gosec // a file of the test
@@ -231,7 +238,7 @@ func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file s
 
 	pipe := receive(t, held)
 
-	require.Equal(t, 1, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
+	require.Equal(t, phases, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
 
 	require.NoError(t, crashed.Shutdown())
 
@@ -772,6 +779,57 @@ func TestAgentStep_AnAgentThatDoesNotExitCleanlyFailsTheStep(t *testing.T) {
 	_, err := rig.run(t, agentFlow(""), "Write to {{ .output_file }}\n")
 
 	require.ErrorContains(t, err, "too slow")
+}
+
+func TestAgentStep_AStepThatAsksForItGetsATimedOutRunAsTheStopTimeout(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "too slow"})
+
+		_, err := rig.run(t, bodyFlow("a = "+agentCallText("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, ")+"command(run = [\"show\", \"stop=\" + a.stop])\n"), writeTo)
+
+		require.NoError(t, err, outcome)
+		assert.Equal(t, []string{"show stop=timeout"}, rig.h.commands.ran(), "a %s run is a result with the stop timeout", outcome)
+	}
+}
+
+func TestAgentStep_AStepThatDoesNotAskForItStillFailsOnATimedOutRun(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "too slow"})
+
+		_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = False, "), writeTo)
+
+		require.ErrorContains(t, err, "ended as "+string(outcome), "a call that does not ask gets the error")
+	}
+}
+
+func TestAgentStep_AStepThatAsksForItStillFailsOnARunThatExitedWithACode(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", agent.Result{Outcome: agent.OutcomeExited, ExitCode: 2, Note: "boom"})
+
+	_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, "), writeTo)
+
+	require.ErrorContains(t, err, "boom", "only a timeout becomes a result")
+}
+
+func TestAgentStep_AStepThatAsksForItStillFailsOnACancelledOrNotStartedRun(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeCancelled, agent.OutcomeNotStarted} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "stopped by the operator"})
+
+		_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, "), writeTo)
+
+		require.ErrorContains(t, err, "ended as "+string(outcome), "a %s run is not a timeout, so the keyword does not turn it into a result", outcome)
+	}
 }
 
 func TestAgentStep_AFolderThatCannotBeFoundFailsTheStep(t *testing.T) {

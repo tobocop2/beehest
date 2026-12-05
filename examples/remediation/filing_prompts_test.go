@@ -22,6 +22,7 @@ func filingRules() []filingRule {
 		{"S1-F-01", "`found`: how the finding was found", []string{"settle"}},
 		{"S1-F-05", "Severity is operator-first", []string{"settle"}},
 		{"S1-F-05", "exactly one of `P0`, `P1`, `P2` or `P3`", []string{"settle"}},
+		{"S1-F-01", "write each heading of the issue template of the repository as a whole line of the `body`", []string{implement, fix}},
 		{"S1-Q-27", "Do not assign the issue to anyone", []string{"settle"}},
 		{"S1-F-08", "states the problem, the fix and the result", workLanes()},
 		{"S1-F-08", "no `Phase N`", workLanes()},

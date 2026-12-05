@@ -11,16 +11,9 @@ const (
 	// outputsMarker is the line that starts the closing block of a job: the last bytes of the output of each step, and after each one the marker line of the step.
 	outputsMarker = "beehest-gate-outputs"
 
-	// stepHeadGate and stepSecrets are the names of the two marker lines that the job of a candidate head writes for itself.
+	// stepHeadGate is the name of the marker line that the job of a candidate head writes for itself.
 	stepHeadGate = model.StepHeadGate
-	stepSecrets  = model.StepSecrets
 )
-
-// Checks is what the engine reads from the log of a candidate job that passed: the exit code of the secret scan.
-type Checks struct {
-	// Secrets is the exit code of the secret scan, or nil when the log has no single marker line for it.
-	Secrets *int `json:"secrets_rc,omitempty"`
-}
 
 // marker is one marker line of a job log: the code that it gives, and the output of the step, which the job wrote just above the line.
 type marker struct {
@@ -56,17 +49,6 @@ func markerLine(line string) (name, code string, ok bool) {
 	name, code, cut := strings.Cut(rest, " rc=")
 
 	return name, strings.TrimSpace(code), isMarker && cut
-}
-
-// singleCode reads the exit code of a step that has exactly one marker line, and is nil otherwise. A code that does not read is 1.
-func singleCode(markers []marker) *int {
-	if len(markers) != 1 {
-		return nil
-	}
-
-	code := atoiOr(markers[0].code, 1)
-
-	return &code
 }
 
 // baseWord is the word that gives each step of a candidate head the base: the commit that the engine read and the name of the base branch.
@@ -158,13 +140,10 @@ func endWord(project model.Project, check string) string {
 	return "{ " + checkWord(check) + "; " + closingWord(project) + `; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
 }
 
-// candidateEnd is the last word of the job of a candidate head. After the steps it runs the secret scan on the commits that the head adds to the base, then the
-// compare of the gate program, then the closing block with the marker lines of the head gate and the scan. The job exits with the exit code of the steps.
-// The scan result is read by the engine and fails no gate.
-func candidateEnd(project model.Project, baseSHA, check string) string {
-	mergeBase := gitWord(len(project.GateProgram) > 0, "merge-base HEAD "+model.ShellQuote(baseSHA))
-	scan := `mb=$(` + mergeBase + ` 2>/dev/null); ( [ -n "$mb" ] && ` + limited(project, `gitleaks git --no-banner --log-opts="$mb..HEAD" .`) + ` ); secretrc=$?; echo`
-	closing := closingWord(project, `echo "`+stepMarker+" "+stepHeadGate+` rc=$headrc"`, `echo "`+stepMarker+" "+stepSecrets+` rc=$secretrc"`)
+// candidateEnd is the last word of the job of a candidate head. After the steps it runs the compare of the gate program, then the closing block with the marker line
+// of the head gate. The job exits with the exit code of the steps.
+func candidateEnd(project model.Project, check string) string {
+	closing := closingWord(project, `echo "`+stepMarker+" "+stepHeadGate+` rc=$headrc"`)
 
-	return `{ headrc=0; [ -z "$stepfail" ] || headrc=1; echo; ` + scan + "; " + checkWord(check) + "; " + closing + `; [ "$headrc" -eq 0 ] && [ "$chk" -eq 0 ]; }`
+	return `{ headrc=0; [ -z "$stepfail" ] || headrc=1; echo; ` + checkWord(check) + "; " + closing + `; [ "$headrc" -eq 0 ] && [ "$chk" -eq 0 ]; }`
 }

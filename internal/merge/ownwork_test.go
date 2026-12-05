@@ -73,7 +73,7 @@ func TestOwnWork_NoFlagLiftsTheRefusal(t *testing.T) {
 
 			w := newWorld(t).set(t, over)
 			req := request()
-			req.AllowOrphans, req.AllowNoChecks, req.AllowReady = true, true, true
+			req.AllowNoChecks, req.AllowReady = true, true
 
 			assert.Equal(t, merge.OwnWork, w.run(req).Stop)
 			assert.Empty(t, w.writes)
