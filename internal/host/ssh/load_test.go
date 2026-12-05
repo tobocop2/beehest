@@ -385,6 +385,67 @@ func TestReadLoad_ALockOnAnotherDeviceWithTheSameInodeIsNotTheSlot(t *testing.T)
 	assert.Equal(t, 4243, got.Held[0].PID)
 }
 
+func TestReadLoad_ALockListedTwiceForOneProcessIsOneHeldSlot(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc and uses GNU stat")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
+
+	key := lockKey(statOf(t, filepath.Join(class, "2.lock")))
+	// Process 4243 is listed twice for the lock, as a read of /proc/locks that repeats a line lists it. Process 4244 is a second holder, and the read keeps it.
+	locks := fmt.Sprintf("1: FLOCK  ADVISORY  WRITE 4243 %[1]s 0 EOF\n2: FLOCK  ADVISORY  WRITE 4243 %[1]s 0 EOF\n3: FLOCK  ADVISORY  WRITE 4244 %[1]s 0 EOF\n", key)
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks), 0o600))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile})
+	require.NoError(t, err)
+
+	got, err := h.ReadLoad(t.Context())
+
+	require.NoError(t, err)
+	require.Len(t, got.Held, 2, "each process that holds the lock counts once")
+	assert.Equal(t, 4243, got.Held[0].PID)
+	assert.Equal(t, 4244, got.Held[1].PID)
+}
+
+func TestReadLoad_OneProcessHoldingTwoSlotFilesHoldsBothSlots(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc and uses GNU stat")
+	}
+
+	root := t.TempDir()
+	class := filepath.Join(root, ".beehest", "slots", "default")
+	require.NoError(t, os.MkdirAll(class, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "1.lock"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
+
+	first, second := lockKey(statOf(t, filepath.Join(class, "1.lock"))), lockKey(statOf(t, filepath.Join(class, "2.lock")))
+	// One process holds a lock on each slot file. The line for the other slot file must not hide the line for this one.
+	locks := fmt.Sprintf("1: FLOCK  ADVISORY  WRITE 4243 %s 0 EOF\n2: FLOCK  ADVISORY  WRITE 4243 %s 0 EOF\n", first, second)
+	locksFile := filepath.Join(t.TempDir(), "locks")
+	require.NoError(t, os.WriteFile(locksFile, []byte(locks), 0o600))
+
+	h, err := ssh.New("gates", configRoot(root), localRunner{locks: locksFile})
+	require.NoError(t, err)
+
+	got, err := h.ReadLoad(t.Context())
+
+	require.NoError(t, err)
+	require.Len(t, got.Held, 2, "a process that holds two slot files holds two slots")
+	assert.Equal(t, 1, got.Held[0].Lock)
+	assert.Equal(t, 2, got.Held[1].Lock)
+	assert.Equal(t, 4243, got.Held[0].PID)
+	assert.Equal(t, 4243, got.Held[1].PID)
+}
+
 // listsPosixLock reports whether the text of /proc/locks has a POSIX lock line with the key.
 func listsPosixLock(locks, key string) bool {
 	for _, line := range strings.Split(locks, "\n") {
