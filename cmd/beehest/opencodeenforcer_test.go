@@ -114,7 +114,6 @@ func openCodeRig(t *testing.T, program string) *sandboxRig {
 	agents.env = map[string]string{"PATH": filepath.Dir(program) + ":/usr/bin:/bin", "HOME": rig.home, "SHELL": "/bin/bash"}
 	agents.run = agent.Runner{}.Run
 	agents.enforcer = gitreads.ChooseEnforcer
-	agents.guard = ""
 
 	return rig
 }
