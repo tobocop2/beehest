@@ -222,8 +222,8 @@ Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Rep
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
 The run files one item for each id before the merge. An entry has the fields `id` (words in lower case joined by hyphens, the same for the same red), `title`, `body`, `found` (the commit and the exact command), `severity` (`P0` to `P3`) and `operator` (`true` when an operator hits it in normal use).
 The run refuses the whole list when one entry is bad, and it never files the same id twice.
-When the round sets `issue_headings`, write each heading of the issue template of the repository as a whole line of the `body`. An entry whose `body` lacks one is a bad entry.
-
+{{ with index .facts.vars "round" }}{{ with index . "issue_headings" }}The round sets `issue_headings`: write each of these headings as a whole line of the `body`, spelled as listed:{{ range . }} `{{ . }}`{{ end }}. An entry whose `body` lacks one is a bad entry.
+{{ end }}{{ end }}
 **The report carries four tables.** A report that lacks one goes back to you unread.
 
 - `## Claims`: every claim in the title, body, commit messages, changelog entry, new comments, assertion
