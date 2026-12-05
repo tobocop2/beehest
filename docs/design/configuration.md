@@ -159,6 +159,6 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 - The `BEEHEST_*` variables override the file values.
 - `BEEHEST_CONFIG` names the config folder. `BEEHEST_STATE_DIR` names the state folder.
 - `BEEHEST_DATABASE_URL` names a Postgres database for the state. Unset, the state is in the SQLite files of the state folder. The variable is an environment variable only, with no config key, so the password is never in a file. A `postgres://` or `postgresql://` address selects Postgres. Any other scheme, or an address that does not parse, is refused. An unreachable server is refused with its host and never its password. No step gets the variable. Postgres 16 is the version that the tests use.
-- The state folder must be absolute, owned by the user and mode 0700. It must exist on Postgres too, because it holds the files of this machine, such as the engine lock.
+- The state folder must be absolute, owned by the user and mode 0700. On Postgres the engine still makes the state folder, because it holds the files of this machine, such as the engine lock.
 - `cmd/beehest` sets `umask 077`.
 - `cli.Execute` refuses to start when a `DBOS__*` variable is set.

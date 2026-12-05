@@ -83,7 +83,7 @@ It declares the small `Rows` interface it needs and does not import `store`. Bea
 
 A project with `claims = "beads"` keeps its claims in beads, whatever tracker the project uses. Beads has native claim leases and works across machines. GitHub labels have no write that tests the old value, and no lease. For these projects, bd grants, renews and ends the lease.
 
-A project with `claims = "local"` (the default) keeps its claim rows in `local.db` and needs no `bd`.
+A project with `claims = "local"` (the default) keeps its claim rows in `local.db` (on Postgres, in the schema `beehest`) and needs no `bd`.
 
 ### Lease operations
 
