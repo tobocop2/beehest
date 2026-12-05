@@ -28,7 +28,7 @@ flowchart TD
 
     subgraph L2["Layer 2: round policy"]
         claim["claim<br/>claim policy"]
-        check["check/shell<br/>shell scan"]
+        check["check/shell<br/>CI step screen"]
         ci["ci · ci/githubactions<br/>gate steps from CI files"]
         policy["batch · gate · landing · pool · preflight · review · merge<br/>lane policy"]
     end

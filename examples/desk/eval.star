@@ -3,7 +3,7 @@
 # confusion matrix, and compare the judge with the two people who graded each reply. A good score proposes a tier change to a person. It never makes one.
 # Run it with `beehest run <eval> desk --workflow eval.star`.
 load("//policy.star", "ITEM_STATUS", "POLICY", "TIERS")
-load("//clerk.star", "DECISION", "READ_ONLY_FORBIDDEN", "check_intent", "clerk")
+load("//clerk.star", "DECISION", "check_intent", "clerk")
 
 # DESK_DIR is the absolute path of this folder. An eval run has no work folder, so the scripts are found by absolute path.
 DESK = env("DESK_DIR")
@@ -125,7 +125,6 @@ def judge_reply(case_text, reply_text):
         prompt = "prompts/judge.md",
         model = JUDGE_MODEL,
         edits = False,
-        forbid_commands = READ_ONLY_FORBIDDEN,
         sandbox = sandbox(),
         inputs = {"case": case_text, "reply": reply_text},
         outputs = JUDGE_OUTPUTS,

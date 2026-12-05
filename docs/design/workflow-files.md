@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -82,7 +82,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `host_teardown` on ssh and Slurm | Safe. | The step banks the work and leaves the machine up. The bank reads first and pushes only what is not banked, so a repeat pushes nothing. A test runs the bank once, and none runs it twice. |
 | `agent` | The step is a lost step. It resumes the session or runs again with a note. | `durable-loop.md` describes the start mark of a phase. |
 
-The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `run_read`, `preflight`, `earlier_calls`, `earlier_reads`, `pr_closing`, `base_tip`, `landing_proof`, `issue_state`, `gather`, `progress`, `stream`) change nothing outside the run, so a repeat is safe.
+The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merged`, `run_read`, `preflight`, `earlier_calls`, `earlier_reads`, `pr_closing`, `base_tip`, `landing_proof`, `issue_state`, `gather`, `progress`, `stream`) change nothing outside the run, so a repeat is safe.
 
 #### The folder of a program
 
@@ -540,7 +540,7 @@ An empty `own` checks no assignee and no author.
 
 `handoff_agent` is a function of the library: `load("@beehest//handoff.star", "handoff_agent")`. It replaces `agent` for a step that can stop at its context cap. `handoff_agent(item, left, limit, name, **call)` takes the keywords of `agent` in `call` and returns the step that ended the work.
 
-- A run that stops with the stop `context` is followed by a note step and a replacement step. The note step is named `<name>-note-<n>`. It resumes the session of the capped step, edits no file, forbids git writes and says the note as its last message. It declares no output, so a note step that writes no file does not fail the item. It sets `timeout_as_stop`, so a note step that a timeout ends has the stop `timeout` and gets the fallback note too. The fallback note then says that the note step timed out. The prompt of the note step is `prompts/handoff.md` in the workflow folder (the example is `examples/remediation/prompts/handoff.md`), and it gets the inputs `count` and `limit`. The note step keeps only the keywords `model`, `runner`, `sandbox`, `timeout`, `idle_timeout`, `protect_paths` and `forbid_commands` of the call.
+- A run that stops with the stop `context` is followed by a note step and a replacement step. The note step is named `<name>-note-<n>`. It resumes the session of the capped step, edits no file and says the note as its last message. It declares no output, so a note step that writes no file does not fail the item. It sets `timeout_as_stop`, so a note step that a timeout ends has the stop `timeout` and gets the fallback note too. The fallback note then says that the note step timed out. The prompt of the note step is `prompts/handoff.md` in the workflow folder (the example is `examples/remediation/prompts/handoff.md`), and it gets the inputs `count` and `limit`. The note step keeps only the keywords `model`, `runner`, `sandbox`, `timeout` and `idle_timeout` of the call.
 - The replacement is named `<name>-<n>`. It is the same call, with the input `handoff` and no `resume`, so it starts a fresh session. The input `handoff` is empty on the first run, and the prompt of the step must accept it.
 - `max_context_percent` is the cap. With no keyword the cap is 85. The call refuses a cap that is not a whole number from 1 to 85 before any agent starts, because the note step needs the rest of the window.
 - If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
@@ -585,7 +585,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 ### The queue library and its reads
 
-`queue(name, hold, label, base)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins and returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
+`queue(name, hold, label, base, own)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
 
 #### `item_list`
 
@@ -605,31 +605,44 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `run_read`
 
-`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step` and `stop_reason`.
+`run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step`, `stop_reason` and `stop_code`. `stop_code` is the code of the stop of a `stopped` run, and 0 for any other state.
 
 - `state` is `none`, `running`, `failed`, `stopped` or `done`. `none` is an item that never ran, or whose last run was canceled.
 - `value` is what the last run of a `done` item returned. It is None for any other state.
 - `free` is the cap of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.
 - The call reads the result of a finished run as `beehest status` does. A result that cannot be read ends the step with an error that names the run and the command `beehest run <item>`.
 
+#### `pr_merged`
+
+`pr_merged(base, name)` reads the pull requests merged into `base` and returns `pulls`. Each pull request has `number`, `base` and `closing`. `closing` lists the issues that the body or a commit message of the pull request closes with a closing keyword, each as `#N` for an issue of the repository of the project, or `owner/repo#N` for another repository. The keywords are the keywords of `pr_closing`. A `Refs` line or a bare `#N` closes nothing.
+
+- The `queue` function checks the `base` field of each pull request itself: a pull request on another base delivers nothing, whatever the forge listed.
+- The read gives the newest 500 merged pull requests of the base. An older delivery is not seen.
+- The read is a recorded step. A read that fails ends the step with an error. A build with no queue reader, or a forge that cannot list merged pull requests, gives an empty list.
+
 #### `queue`
 
-`queue(name, hold, label, base)` reads in this order: `item_list`, `pr_list`, `run_read`, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-runs` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
+`queue(name, hold, label, base, own)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
 
-`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`. The workflow passes both. The engine reads no project setting for the choice.
+`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. The workflow passes them. The engine reads no project setting for the choice.
 
-Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason` and `value`. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
+Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
 
 | State | When |
 | --- | --- |
 | `running` | The item has an open run. |
 | `failed` | Its last attempt ended without success. |
 | `stopped` | Its last run ended with a stop, the way `beehest status` shows it. The workflow chose the stop, so the row is not `failed`. It is not `ready` and not `done`, and the round starts no run for it. `beehest cancel` does not reach it, because the store records the stop as a finished run. The owner fixes the cause and runs `beehest run <item>`, which starts a new attempt. |
+| `delivered` | A pull request merged into `base` closes the issue by a closing keyword, and the row is not `running` or `done`. It replaces `ready`, `hold`, `failed` and `stopped`. It needs a `base`. |
 | `done` | Its last run succeeded, and no other row applies. |
 | `hold` | The tracker holds the item, or its pull request has the label that `hold` names. A held item with a succeeded run is `hold`, not `done`, so a landing that the round rejected is offered once. |
 | `ready` | Otherwise. A held item is never `ready`. |
 
 - A run that succeeded is offered again, with the state `ready` or `hold`, when its value holds `reason = "foreign"`, a `pr` number and a non-empty `findings` list, and `pr_state` shows that pull request as `MERGED`. The call reads the state of that number and does not look the pull request up again. A read that fails ends the step with an error.
+- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10 or 11 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10 and 11 need `own` logins, and without them the row stays `stopped`.
+- The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
+- Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
+- An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.
 - The rows sort by severity, then by item id as byte strings.
 - `pr` is the number of the lowest open pull request whose head branch is the item id, or 0.
 - A foreign record matches its keys whatever their case: `Reason`, `PR` and `Findings` read as `reason`, `pr` and `findings`.

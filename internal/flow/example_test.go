@@ -40,7 +40,7 @@ func exampleProject() model.Project {
 	return model.Project{
 		Name: testProject, Repo: "o/r", BaseBranch: "main",
 		Vars: with(roundVars(map[string]any{
-			"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout",
+			"base": "integration", "owner": "owner", "owner_email": "owner@example.com",
 			"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round", "steps": exampleSteps(),
 		}), map[string]any{"review_skill": exampleSkill}),
 	}
