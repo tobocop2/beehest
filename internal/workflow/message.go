@@ -109,7 +109,7 @@ func sendTargetRule(v starlark.Value) error {
 			return nil
 		}
 
-		return fmt.Errorf("to is %q: %s", text, model.BadItemSentence(id))
+		return fmt.Errorf("%s. %s", SendTargetHint, model.BadItemSentence(id))
 	}
 
 	return fmt.Errorf("to is %q. %s", text, SendTargetHint)

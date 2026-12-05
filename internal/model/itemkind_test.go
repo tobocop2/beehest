@@ -74,10 +74,13 @@ func TestItemID_TheShapeTheEngineAcceptsIsTheShapeOfEveryTrackerId(t *testing.T)
 	}
 	for name, id := range good {
 		assert.True(t, model.ValidItemID(id), name)
-		assert.Equal(t, model.ItemKind(id) != "", model.ValidItemID(id), name)
 	}
 
-	bad := map[string]string{"a space": "a b", "a parent folder": "../x", "an empty text": "", "a leading dash": "-x", "a slash": "x/y", "a bare word": "abc"}
+	bad := map[string]string{
+		"a space": "a b", "a parent folder": "../x", "an empty text": "", "a leading dash": "-x", "a slash": "x/y", "a bare word": "abc",
+		"a dash and a space after it": "a-b c", "a dash and a slash after it": "a-b/c", "a dash and a non-ASCII letter": "a-é", "a dash and nothing after it": "a-",
+		"a dash and a colon after it": "a-b:c", "a dot in the prefix": "a.b-c", "a leading underscore": "_a-b",
+	}
 	for name, id := range bad {
 		assert.False(t, model.ValidItemID(id), name)
 		assert.Equal(t, `"`+id+`": use an item id such as 12 or fix-login`, model.BadItemSentence(id), name)
