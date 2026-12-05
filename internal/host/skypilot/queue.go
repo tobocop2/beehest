@@ -35,7 +35,7 @@ type queueRecord struct {
 func decodeQueue(out string) (map[string][]queueRecord, error) {
 	var answer map[string][]queueRecord
 
-	body, found := objectOf(out)
+	_, body, found := valueOf(out, "{")
 	if !found || json.Unmarshal([]byte(body), &answer) != nil || !complete(answer) {
 		return nil, fmt.Errorf("%w: %q", errQueueAnswer, model.FirstLine(out))
 	}
@@ -43,16 +43,19 @@ func decodeQueue(out string) (map[string][]queueRecord, error) {
 	return answer, nil
 }
 
-// objectOf cuts the text of a cluster that is not up off the answer: the object starts at the first line that opens it.
-func objectOf(out string) (string, bool) {
+// valueOf cuts the answer in two: the lead is the text that SkyPilot prints before the answer, and the value starts at the first line that opens with open. When no line opens the value, the lead is empty and the value is the whole text.
+func valueOf(out, open string) (lead, value string, found bool) {
 	body := strings.TrimSpace(out)
-	if strings.HasPrefix(body, "{") {
-		return body, true
+	if strings.HasPrefix(body, open) {
+		return "", body, true
 	}
 
-	at := strings.Index(body, "\n{")
+	at := strings.Index(body, "\n"+open)
+	if at < 0 {
+		return "", body, false
+	}
 
-	return body[at+1:], at >= 0
+	return body[:at], body[at+1:], true
 }
 
 // complete reports whether every job of the answer has a number, a name and a status.
