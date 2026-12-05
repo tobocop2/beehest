@@ -59,7 +59,8 @@ func pendingPins(run string, records []dbos.StepInfo) []mergePin {
 			continue
 		}
 
-		if call, ended := strings.CutSuffix(name, tipSuffix); ended {
+		// An intent step of a member whose item id ends with the tip suffix is still an intent step.
+		if call, ended := strings.CutSuffix(name, tipSuffix); ended && !strings.Contains(name, intentSuffix) {
 			pins = withoutCall(pins, call)
 
 			continue
