@@ -819,6 +819,19 @@ func TestAgentStep_AStepThatAsksForItStillFailsOnARunThatExitedWithACode(t *test
 	require.ErrorContains(t, err, "boom", "only a timeout becomes a result")
 }
 
+func TestAgentStep_AStepThatAsksForItStillFailsOnACancelledOrNotStartedRun(t *testing.T) {
+	t.Parallel()
+
+	for _, outcome := range []agent.Outcome{agent.OutcomeCancelled, agent.OutcomeNotStarted} {
+		rig := newAgentRig(t)
+		rig.reply("", agent.Result{Outcome: outcome, ExitCode: -1, Note: "stopped by the operator"})
+
+		_, err := rig.run(t, agentFlow("inputs = {\"what\": \"the lint\"}, timeout_as_stop = True, "), writeTo)
+
+		require.ErrorContains(t, err, "ended as "+string(outcome), "a %s run is not a timeout, so the keyword does not turn it into a result", outcome)
+	}
+}
+
 func TestAgentStep_AFolderThatCannotBeFoundFailsTheStep(t *testing.T) {
 	t.Parallel()
 

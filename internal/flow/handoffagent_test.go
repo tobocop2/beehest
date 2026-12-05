@@ -283,7 +283,8 @@ func TestHandoff_ANoteStepThatTimesOutGetsTheFallbackNoteAndTheItemDoesNotFail(t
 
 		require.NoError(t, err, "a note step that ended as %s is a fallback and not a failure", outcome)
 		assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls(), outcome)
-		assert.Contains(t, rig.h.agents.seen()[2].Prompt, "The note step wrote no hand-off", outcome)
+		assert.Contains(t, rig.h.agents.seen()[2].Prompt, "The note step timed out before it wrote a hand-off", outcome)
+		assert.NotContains(t, rig.h.agents.seen()[2].Prompt, "wrote no hand-off", "the note says the timeout, not a blank note")
 		assert.Contains(t, rig.h.agents.seen()[2].Prompt, "the last words", outcome)
 	}
 }

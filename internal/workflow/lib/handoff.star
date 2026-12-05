@@ -43,14 +43,15 @@ def _started(name, percent, call, handoff, fresh):
     inputs["handoff"] = handoff
     return agent(name = name, max_context_percent = percent, inputs = inputs, **args)
 
-def _fallback(step):
-    """The note that the workflow builds from facts when the note step wrote none: the stop, the commit and the last words of the capped step."""
-    return "The note step wrote no hand-off, so this note holds the facts of the capped step.\nThe step stopped at the %s cap.\nThe commit of the item folder is %s.\nThe last words of the step:\n%s" % (step.stop, step.head_sha, _tail(step.text, HANDOFF_TAIL_SIZE))
+def _fallback(step, note):
+    """The note that the workflow builds from facts when the note step wrote none: why, the stop, the commit and the last words of the capped step."""
+    why = "The note step timed out before it wrote a hand-off" if note.stop == "timeout" else "The note step wrote no hand-off"
+    return "%s, so this note holds the facts of the capped step.\nThe step stopped at the %s cap.\nThe commit of the item folder is %s.\nThe last words of the step:\n%s" % (why, step.stop, step.head_sha, _tail(step.text, HANDOFF_TAIL_SIZE))
 
 def _note(step, name, count, limit, percent, call):
     """Runs the note step in the session of the capped step and returns the note for the replacement, with a line that says which hand-off it is.
 
-    The note step asks for a timeout as a result (timeout_as_stop), so a note step that times out has a stop and gets the fallback note.
+    The note step asks for a timeout as a result (timeout_as_stop), so a note step that times out has the stop "timeout" and gets the fallback note, which says that it timed out.
     """
     kept = {key: call[key] for key in NOTE_KEYS if key in call}
     kept["forbid_commands"] = kept.get("forbid_commands", []) + ["git-write"]
@@ -63,7 +64,7 @@ def _note(step, name, count, limit, percent, call):
         inputs = {"count": count, "limit": limit},
         **kept
     )
-    text = _fallback(step) if note.stop != "" or note.text.strip() == "" else note.text.strip()
+    text = _fallback(step, note) if note.stop != "" or note.text.strip() == "" else note.text.strip()
     return "Hand-off %d of %d: the capped step stopped at %d percent of the window.\n\n%s" % (count, limit, percent, _cut(text, HANDOFF_NOTE_SIZE))
 
 def _held(item, left, name, why):
