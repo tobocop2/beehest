@@ -208,3 +208,26 @@ func TestRun_AWriterThatFailsIsAnErrorOfTheWait(t *testing.T) {
 	require.ErrorIs(t, err, refused)
 	assert.ErrorContains(t, err, "wait for bwrap")
 }
+
+func TestBubblewrap_APlanWithADenyPatternIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dir := installed(t, fakeBwrap)
+	plan := sandbox.Plan{Write: []string{t.TempDir()}, DenyRead: []string{"/w/.env*"}}
+	command := sandbox.Command{Argv: []string{"true"}, Env: shell()}
+
+	child, err := bubblewrap.New(dir).Start(t.Context(), plan, 0, command)
+	require.ErrorContains(t, err, "bwrap cannot close a file that matches a deny pattern, so the step did not start")
+	assert.Nil(t, child)
+
+	code, err := bubblewrap.New(dir).Run(t.Context(), plan, 0, command)
+	require.ErrorContains(t, err, "bwrap cannot close a file")
+	assert.Zero(t, code)
+
+	assert.NoFileExists(t, filepath.Join(dir, "args"), "bubblewrap never ran")
+
+	plan.DenyRead = nil
+	child, err = bubblewrap.New(dir).Start(t.Context(), plan, 0, command)
+	require.NoError(t, err, "the same plan with no pattern starts")
+	require.NoError(t, child.Wait())
+}
