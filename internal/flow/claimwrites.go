@@ -70,9 +70,15 @@ func (w runWrites) Open(ctx context.Context, project, item string, req OpenReque
 	return opened, err
 }
 
-// Push pushes a head of the clone of the project to a branch.
+// Push pushes a head of the clone of the project to a branch. A pending merge that pins another head on the branch refuses the push.
 func (w runWrites) Push(ctx context.Context, project, item, branch, head, expect string) error {
-	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Forge.Push(c, project, item, branch, head, expect) })
+	return claimedCall(ctx, w.trusted, func(c context.Context) error {
+		if err := w.mayPush(branch, head); err != nil {
+			return err
+		}
+
+		return w.e.deps.Forge.Push(c, project, item, branch, head, expect)
+	})
 }
 
 // MarkReady marks the pull request of an item ready for review.

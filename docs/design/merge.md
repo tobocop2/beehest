@@ -158,6 +158,8 @@ The flow then waits with a durable sleep between recorded read steps: 30 seconds
 
 GitHub checks the expected head only when it enables the queued merge. It keeps the merge armed after a push by a user with write access. So each read compares the head with the gated head.
 
+The push step closes the gap between two reads. From the intent step of a member to the tip step of its merge call, the push step refuses a push of another head to the branch of that member. A push of the pinned head passes. A member that the call has not reached, and a `hand_off` call, pin nothing. The pin ends when the call ends, so an item that must push a fix waits for the call, pushes, and gates the new head again. The step reads the step records of the open runs and keeps no state of its own.
+
 | Read result | Outcome |
 |---|---|
 | A moved head, a closed pull request, a window that ends, or a failed last read | The run turns the queued merge off (`gh pr merge --disable-auto`) and refuses. A refusal that cannot turn it off says so. |
