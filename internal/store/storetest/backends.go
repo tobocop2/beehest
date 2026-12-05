@@ -22,8 +22,8 @@ const (
 	Postgres = "postgres"
 )
 
-// scratch is the part of testing.T that the makers of a scratch database use. A test of these makers passes a recorder.
-type scratch interface {
+// Scratch is the part of testing.T that the makers of a scratch database use. A test of these makers passes a recorder, and a script of the e2e harness passes its own.
+type Scratch interface {
 	Helper()
 	Skipf(format string, args ...any)
 	Fatalf(format string, args ...any)
@@ -48,6 +48,14 @@ func NewPostgres(t *testing.T) config.Database {
 	return databaseOn(t, config.ProcessEnv())
 }
 
+// NewPostgresFor returns a new empty database on the Postgres server, for a holder of Scratch that is not a testing.T, such as a script of the e2e harness.
+// The holder is stopped, with a line that names the variable, when no server is set.
+func NewPostgresFor(t Scratch) config.Database {
+	t.Helper()
+
+	return databaseOn(t, config.ProcessEnv())
+}
+
 // Exec runs one statement on the database as the role of its address, with no schema in the search path. It fails the test when the statement fails.
 func Exec(t *testing.T, database config.Database, statement string, args ...any) {
 	t.Helper()
@@ -56,7 +64,7 @@ func Exec(t *testing.T, database config.Database, statement string, args ...any)
 }
 
 // databaseOn makes a database on the server that env names and drops it when the test ends. It skips the test, with a line that names the variable, when env names no server.
-func databaseOn(t scratch, env map[string]string) config.Database {
+func databaseOn(t Scratch, env map[string]string) config.Database {
 	t.Helper()
 
 	server := parseServer(t, env[PostgresVariable])
@@ -74,7 +82,7 @@ func databaseOn(t scratch, env map[string]string) config.Database {
 }
 
 // parseServer reads the address of the server. An empty address skips the test, with a line that names the variable.
-func parseServer(t scratch, raw string) config.Database {
+func parseServer(t Scratch, raw string) config.Database {
 	t.Helper()
 
 	if raw == "" {
@@ -90,7 +98,7 @@ func parseServer(t scratch, raw string) config.Database {
 }
 
 // execOn runs the statement. The context of the test ends before its cleanups run, so the statement runs on a context that keeps going.
-func execOn(t scratch, database config.Database, statement string, args []any) {
+func execOn(t Scratch, database config.Database, statement string, args []any) {
 	t.Helper()
 
 	conn, err := pgx.ParseConfig(database.URL())
