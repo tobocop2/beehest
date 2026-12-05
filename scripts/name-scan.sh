@@ -103,10 +103,12 @@ EOF
 
 # --text reads the added bytes whatever the head says in .gitattributes (-diff, binary) or holds (a NUL byte).
 # --no-renames lists a renamed file as an added file, so the path rules and the content rules see it.
+# --diff-merges=first-parent gives a merge commit the diff against its first parent. Plain git log prints no diff for a merge, so a name added only by the resolution of a merge would pass.
+# --redact=100 changes only the matched text in the gitleaks log and report, which are temporary files. No test sees it. It keeps a name out of /var/tmp if a kill signal stops the step before its cleanup.
 # gitleaks reads a .gitleaksignore in its source folder, whatever --gitleaks-ignore-path says. So the source is an empty folder, and GIT_DIR names the repository.
 gitdir=$(git rev-parse --absolute-git-dir) || exit 1
 GIT_DIR=$gitdir gitleaks git --no-banner --config "$tmp/config.toml" --gitleaks-ignore-path "$tmp/empty" --ignore-gitleaks-allow --exit-code 0 --redact=100 \
-	--report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" --log-opts="--text --no-textconv --no-renames $mb..HEAD" "$tmp/empty" > "$tmp/gitleaks.log" 2>&1
+	--report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" --log-opts="--diff-merges=first-parent --text --no-textconv --no-renames $mb..HEAD" "$tmp/empty" > "$tmp/gitleaks.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "name-scan: gitleaks failed with code $rc"

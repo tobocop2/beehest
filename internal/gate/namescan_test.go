@@ -25,9 +25,11 @@ type nameScanRun struct {
 	list string
 	base string
 	bin  string
+	// locale is the value of LC_ALL. Empty means C.
+	locale string
 }
 
-// run starts scripts/name-scan.sh, and returns its combined output and exit code. The locale is C, the worst case for a text match.
+// run starts scripts/name-scan.sh, and returns its combined output and exit code. The locale is C unless the run names another.
 func (r nameScanRun) run(t *testing.T) (string, int) {
 	t.Helper()
 
@@ -36,10 +38,15 @@ func (r nameScanRun) run(t *testing.T) (string, int) {
 		bin = gitleaksFolder(t)
 	}
 
+	locale := r.locale
+	if locale == "" {
+		locale = "C"
+	}
+
 	tmp := t.TempDir()
 	step := exec.CommandContext(t.Context(), "sh", projectScript(t, "name-scan.sh"), r.list) //nolint:gosec // the script under test
 	step.Dir = r.repo
-	step.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + "/usr/bin:/bin", "HOME=" + t.TempDir(), "TMPDIR=" + tmp, "LC_ALL=C", "BEEHEST_BASE_SHA=" + r.base}
+	step.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + "/usr/bin:/bin", "HOME=" + t.TempDir(), "TMPDIR=" + tmp, "LC_ALL=" + locale, "BEEHEST_BASE_SHA=" + r.base}
 
 	out, err := step.CombinedOutput()
 
@@ -300,6 +307,40 @@ func TestNameScan_ANameOfFourBytesIsTakenAndANameOfThreeIsRefused(t *testing.T) 
 	out, code = nameScanRun{repo: repo, list: writeNameList(t, "abc\n"), base: tip}.run(t)
 	require.Equal(t, 1, code, out)
 	require.Contains(t, out, "line 1 of the list holds a name of fewer than 4 bytes")
+}
+
+func TestNameScan_ANameOfTwoCharactersAndSixBytesIsTakenInAUtf8Locale(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	commitFile(t, repo, "n.txt", "a 日本 b\n")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, "日本\n"), base: tip, locale: "C.UTF-8"}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ", "the length rule counts bytes, so 6 bytes pass in any locale")
+	require.NotContains(t, out, "fewer than 4 bytes")
+}
+
+func TestNameScan_ANameAddedOnlyByTheResolutionOfAMergeIsRefused(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
+	commitFile(t, repo, "s.txt", "side\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "n.txt"), []byte(bucketName+"\n"), 0o600))
+	runGit(t, repo, "add", "n.txt")
+	runGit(t, repo, "commit", "-q", "-m", "merge")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ")
+	require.Contains(t, out, "name-scan: 1 finding(s)")
+	require.NotContains(t, out, bucketName)
 }
 
 func TestNameScan_ANameOnTheLastLineOfAListWithNoFinalNewlineIsScanned(t *testing.T) {
