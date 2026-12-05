@@ -199,6 +199,7 @@ func TestLoadFolder_EveryArgumentNamesItsConstructor(t *testing.T) {
 	require.Equal(t, "agents", owners["trace_parent"])
 	require.Equal(t, "agents", owners["max_week_budget_usd"])
 	require.Equal(t, "agents", owners["context_window_tokens"])
+	require.Equal(t, "agents", owners["reap_leftovers"])
 
 	for key, owner := range owners {
 		t.Run(key, func(t *testing.T) {
