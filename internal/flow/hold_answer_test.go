@@ -188,3 +188,18 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, holdStatuses(w), "the resumed run does not hold the item a second time")
 	assert.Len(t, holdNotes(w), 1, "the replay of the resumed run posts no second hold message: the comment step of the first run is read back")
 }
+
+func TestHold_AWaitThatCannotSetTheStatusHoldEndsTheRunWithTheError(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	w.err = errFake
+	h.writer = w
+	engine := h.engine(t)
+
+	outcome := receive(t, startRun(t, engine, writeFlow(t, "def main(item):\n    wait(question = \"q\", choices = [\"a\"], holds = \"1\")\n    command(name = \"after\", run = [\"after\"])\n")))
+
+	require.ErrorContains(t, outcome.err, errFake.Error(), "the write of the status hold fails, so the wait does not open")
+	assert.Empty(t, h.commands.ranBy(testItem), "no step after the wait runs")
+}

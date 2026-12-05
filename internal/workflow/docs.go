@@ -62,6 +62,7 @@ choices: the closed set of texts that an answer may be.
 remind: the shares of the timeout, each above 0 and below 1, at which the wait reminds the people.
 name: the suffix of the name of the step in the record.
 schema: a JSON Schema that each answer must fit.
+holds: the id of the item that the wait puts on hold once it is open. It needs to, choices or schema.
 `
 	valueDocs = `
 sleep.duration: how long the run sleeps, as a duration text such as "90s". It is above zero.

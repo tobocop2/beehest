@@ -595,12 +595,9 @@ func (s *script) holdWhileOpen(plan waitPlan) error {
 		return nil
 	}
 
-	status, err := trackerstore.ParseStatus("hold")
-	if err != nil {
-		return err
-	}
+	status := trackerstore.StatusHold
 
-	_, err = s.write("item_status", plan.label+"-hold", func(ctx context.Context) (map[string]any, error) {
+	_, err := s.write("item_status", plan.label+"-hold", func(ctx context.Context) (map[string]any, error) {
 		return statusOutputs(plan.holds, string(status)), s.writes().SetStatus(ctx, s.in.Project, plan.holds, status)
 	})
 
