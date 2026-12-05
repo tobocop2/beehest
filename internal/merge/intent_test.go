@@ -189,12 +189,27 @@ func TestRun_AnIntentSkipsTheGuardsOfAnOpenPullRequest(t *testing.T) {
 	t.Parallel()
 
 	w := mergedWorld(t, intentTime.Add(time.Minute), map[string]any{"isDraft": true})
-	w.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 9, "baseRefName": "feat", "headRefName": "kid"})}
 	w.stacks[pr] = "stack-1"
 
 	result := w.run(replay())
 
 	assert.Equal(t, merge.Done, result.Stop, result.Lines)
+	assert.Empty(t, w.writes)
+}
+
+func TestRun_AnIntentSkipsTheGuardOfTheChildrenButReadsThemAfterTheMerge(t *testing.T) {
+	t.Parallel()
+
+	w := mergedWorld(t, intentTime.Add(time.Minute), map[string]any{"isDraft": true})
+	w.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 9, "baseRefName": "feat", "headRefName": "kid"})}
+	w.stacks[pr] = "stack-1"
+
+	result := w.run(replay())
+
+	assert.Equal(t, merge.Refused, result.Stop, result.Lines)
+	assert.Equal(t, merge.TreeProof, result.Reason)
+	assert.NotContains(t, all(result), "REFUSE", "the guard of the children does not run on a replay")
+	assert.Contains(t, firstOf(result.Refusal), "#9 still on the merged branch")
 	assert.Empty(t, w.writes)
 }
 

@@ -115,9 +115,15 @@ func (w runWrites) Integrate(ctx context.Context, project string, req roundinteg
 	return result, err
 }
 
-// Take writes through the claim of the run.
+// Take writes through the claim of the run. It refuses a pull request that another open run holds by a take.
 func (w runWrites) Take(ctx context.Context, project string, req TakeRequest) (result takeover.Result, err error) {
 	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		if refused, held := w.takeHeld(project, req); held {
+			result = refused
+
+			return nil
+		}
+
 		result, err = w.e.deps.Rounds.Take(c, project, req)
 
 		return err
@@ -318,7 +324,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 
 	var label string
 
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -379,7 +385,7 @@ func (s *script) prTake(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return nil, err
 	}
 
-	return s.durable(prTakeKind, label, s.takeWrite(req))
+	return s.durableWith(prTakeKind, label, map[string]any{prKeyword: 0}, s.takeWrite(req))
 }
 
 // takeOf reads the take that a pr_take call names.
@@ -419,7 +425,7 @@ func takeArguments(builtin string, pr int, step string) error {
 func (s *script) takeWrite(req TakeRequest) func(context.Context, string) (stepResult, error) {
 	return func(ctx context.Context, name string) (stepResult, error) {
 		result, err := s.writes().Take(ctx, s.in.Project, req)
-		recorded := stepResult{Outputs: map[string]any{codeField: result.Code, "lines": nonNil(result.Lines)}}
+		recorded := stepResult{Outputs: map[string]any{codeField: result.Code, "lines": nonNil(result.Lines), prKeyword: req.Request.PR}}
 
 		if result.Code != 0 {
 			recorded.Stopped = refusedStop(name, result.Lines)

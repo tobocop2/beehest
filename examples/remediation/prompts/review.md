@@ -252,7 +252,7 @@ thing not to redo; and these lines:
 The scope of this review: {{ .scope }}. A review of the diff of the last fix judges that diff and the findings it answers. A review of the diff of the implementer or of the whole pull request judges every commit since the base.
 The diff range of this review is `{{ .since }}...{{ .head }}`. Read the diff with `git diff {{ .since }}...{{ .head }}` and its commits with `git log {{ .since }}..{{ .head }}`.
 
-The commands that the workflow forbids in the latest run of the implementer or the fixer, one for each line, or nothing when there were none:
+The rules that the latest run of the implementer or the fixer broke, one for each line, or nothing when there were none:
 {{ .violations }}
 Report each one as a finding.
 

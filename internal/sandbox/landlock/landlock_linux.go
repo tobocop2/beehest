@@ -11,6 +11,9 @@
 // native one). The command then makes no unix socket at all. A machine where that filter cannot load makes Check fail, so the gate is refused
 // and never runs unconfined.
 //
+// A Landlock rule only adds access to a folder, so no rule can close a file inside a folder that the plan grants. A plan with DenyRead patterns instead
+// makes Start look for matching files before the helper starts, and Start refuses when one exists. A file that the command makes later stays open.
+//
 // Check runs a command that does nothing under the whole confinement in a throw-away child: the child loads the filter (below ABI 9) and applies the
 // Landlock configuration of the kernel, exactly as the helper does for a gate. A kernel or a container that refuses either makes Check fail, so the
 // gate is refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot
@@ -156,7 +159,16 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 }
 
 // Start starts the helper in its own process group and returns it without waiting. The helper becomes the command, so Wait gives the exit code of the command.
+// It refuses to start when a pattern of DenyRead is not one that the plan accepts, or when a file that matches one exists, because a Landlock rule cannot close it.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if err := plan.Check(); err != nil {
+		return nil, note("The step did not start. " + err.Error() + ". Correct the pattern, then run the step again.")
+	}
+
+	if err := refuseDenied(plan.DenyRead); err != nil {
+		return nil, err
+	}
+
 	child, raw, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
 	if err != nil {
 		return nil, err

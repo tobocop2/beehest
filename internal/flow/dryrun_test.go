@@ -40,7 +40,7 @@ var dryPipeline = WithEntry("pipeline")
 // dryRoundVars are the vars of the example project: the round settings, which every entry of the example reads, with the changes of the test, and the command of the mutation step.
 func dryRoundVars(change map[string]any) map[string]any {
 	settings := with(map[string]any{
-		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
+		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "merge": false,
 		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 	}, change)
 
@@ -1192,7 +1192,7 @@ func TestDryRun_AProjectWithNoReviewSkillInItsVarsReportsNoSkillAndTheExampleRef
 	var out bytes.Buffer
 
 	vars := with(roundVars(map[string]any{
-		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "source_checkout": "/own/checkout", "label": "beehest-round",
+		"base": "integration", "owner": "owner", "lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}})
 
 	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars))
@@ -1218,7 +1218,7 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 	var out bytes.Buffer
 
 	vars := with(roundVars(map[string]any{
-		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout", "merge": false,
+		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "merge": false,
 		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
 		"steps": map[string]any{"implement": map[string]any{"runner": "oc"}},
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill})

@@ -15,13 +15,14 @@ import (
 
 // fakeHostJobs counts the submits and the waits of host jobs. onAwait runs at the start of each wait, and its error fails the wait.
 type fakeHostJobs struct {
-	mu        sync.Mutex
-	submits   []string
-	requests  []CommandRequest
-	awaits    []model.JobID
-	onAwait   func(call int)
-	out       CommandOutput
-	submitErr error
+	mu            sync.Mutex
+	submits       []string
+	requests      []CommandRequest
+	awaits        []model.JobID
+	awaitRequests []CommandRequest
+	onAwait       func(call int)
+	out           CommandOutput
+	submitErr     error
 }
 
 func (f *fakeHostJobs) Submit(_ context.Context, request CommandRequest) (model.JobID, error) {
@@ -34,9 +35,10 @@ func (f *fakeHostJobs) Submit(_ context.Context, request CommandRequest) (model.
 	return model.JobID("job-1"), f.submitErr
 }
 
-func (f *fakeHostJobs) Await(_ context.Context, _ CommandRequest, job model.JobID) (CommandOutput, error) {
+func (f *fakeHostJobs) Await(_ context.Context, request CommandRequest, job model.JobID) (CommandOutput, error) {
 	f.mu.Lock()
 	f.awaits = append(f.awaits, job)
+	f.awaitRequests = append(f.awaitRequests, request)
 	call := len(f.awaits)
 	f.mu.Unlock()
 

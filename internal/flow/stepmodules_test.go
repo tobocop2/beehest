@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate10.host1.round9", applicationVersion("v1"))
-	assert.Equal(t, "v1+core22.agent19.tracker6.forge18.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge20.land16.gate10.host1.round9", applicationVersion("v1"))
+	assert.Equal(t, "v1+core22.agent19.tracker6.forge20.land16.gate7.host1.round9", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyTwo(t *testing.T) {

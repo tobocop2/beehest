@@ -161,7 +161,7 @@ func roundResultFields() map[string][]string {
 		roundLandName:        sync,
 		roundCutName:         {"lines"},
 		roundIntegrationName: {numberField, stateField},
-		prTakeName:           {"code", "lines"},
+		prTakeName:           {"code", "lines", "pr"},
 		roundPassName:        {"round", numberField, "id", "held", "seen", "acked", "posted", runsResult},
 		nextPassName:         {"id"},
 	}

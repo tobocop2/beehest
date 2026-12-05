@@ -137,12 +137,13 @@ func TestEveryWriteKeepsTheMessageOfTheForgeInItsRefusal(t *testing.T) {
 	t.Parallel()
 
 	writes := map[string]func(ctx context.Context, f forge.Activity) error{
-		"MergePR":       func(ctx context.Context, f forge.Activity) error { return f.MergePR(ctx, 4, tip) },
-		"CreateBranch":  func(ctx context.Context, f forge.Activity) error { return f.CreateBranch(ctx, "b", tip) },
-		"SetBase":       func(ctx context.Context, f forge.Activity) error { return f.SetBase(ctx, 4, "b") },
-		"PostComment":   func(ctx context.Context, f forge.Activity) error { return f.PostComment(ctx, 4, "x") },
-		"SetDraftTrue":  func(ctx context.Context, f forge.Activity) error { return f.SetDraft(ctx, 4, true) },
-		"SetDraftFalse": func(ctx context.Context, f forge.Activity) error { return f.SetDraft(ctx, 4, false) },
+		"MergePR":              func(ctx context.Context, f forge.Activity) error { return f.MergePR(ctx, 4, tip) },
+		"MergeAndDeleteBranch": func(ctx context.Context, f forge.Activity) error { return f.MergeAndDeleteBranch(ctx, 4, tip) },
+		"CreateBranch":         func(ctx context.Context, f forge.Activity) error { return f.CreateBranch(ctx, "b", tip) },
+		"SetBase":              func(ctx context.Context, f forge.Activity) error { return f.SetBase(ctx, 4, "b") },
+		"PostComment":          func(ctx context.Context, f forge.Activity) error { return f.PostComment(ctx, 4, "x") },
+		"SetDraftTrue":         func(ctx context.Context, f forge.Activity) error { return f.SetDraft(ctx, 4, true) },
+		"SetDraftFalse":        func(ctx context.Context, f forge.Activity) error { return f.SetDraft(ctx, 4, false) },
 	}
 
 	for name, write := range writes {

@@ -102,7 +102,7 @@ func TestCheck_LeavesAValueThatIsNotAWholeLiteralToTheRun(t *testing.T) {
 	got := checkText(t, "N = 0\n\ndef main(item):\n"+
 		"    agent(\"p\", \"m\", output_tries = N, outputs = [\"a\", N], allow_paths = [\"a\"] + [\"[\"], inputs = {N: 1}, timeout = N)\n"+
 		"    agent(\"p\", \"m\", outputs = [-N],inputs = {\"a\": N})\n"+
-		"    agent(\"p\", \"m\", output_tries = 5, protect_paths = [\"a\"], forbid_commands = [\"protected-path\"])\n"+
+		"    agent(\"p\", \"m\", output_tries = 5, allow_paths = [\"a\"])\n"+
 		"    command(run = [\"x\"], host = N, max_new_processes = 5)\n"+
 		"    command(run = [\"x\"], max_new_processes = 5)\n")
 

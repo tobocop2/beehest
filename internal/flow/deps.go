@@ -20,8 +20,6 @@ var errEmptyLogin = errors.New("no agent login for this step: add a runner to ru
 // AgentRequest asks for one agent run. Prompt is the rendered prompt of the agent step.
 // Started receives the pid of the agent process, which leads its own process group, as soon as it runs.
 // Resume is the session to continue, empty for a fresh session. Model, Timeout and IdleTimeout are zero when the step sets none.
-// Forbid lists the kinds of command that the step forbids. The result holds one line in Violations for each Bash call of the run that breaks one.
-// Protect lists the directories of the kind protected-path; a relative one starts at the folder of the step.
 type AgentRequest struct {
 	// Run is the id of the run that queued the step. Call is the name of the agent call, such as agent:fix#1. Both stay the same on a replay.
 	Run         string
@@ -34,8 +32,6 @@ type AgentRequest struct {
 	Model       string
 	Timeout     time.Duration
 	IdleTimeout time.Duration
-	Forbid      []model.FindingKind
-	Protect     []string
 	// MaxBudget is the most dollars that the run may spend, passed to the budget option of the agent CLI. 0 means the step sets no cap.
 	MaxBudget float64
 	// MaxContextPercent is the share of the context window, in percent, at which the run stops with the stop reason context. 0 means the step sets no limit.
@@ -328,6 +324,8 @@ type CommandRequest struct {
 	SlotClass string
 	// SlotCount is the count of SlotClass on the host. The engine sets it when it runs the call, and the host job takes a slot of that class and count.
 	SlotCount int
+	// Place is the place of the call in the queue of the engine (the lowest number runs first). The engine sets it when it runs the call, and the wait for the host job carries it to the disk guard. Zero means the place is not known.
+	Place uint
 	// Stdin is the text that the program reads. It is empty when the call sets none.
 	Stdin string
 	// Env is the whole environment of the program as NAME=value pairs. It is nil for a request that keeps the environment of the process.

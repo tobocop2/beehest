@@ -49,8 +49,6 @@ func TestExample_TheSweepStartsRightAfterTheImplementStepWithTheReviewSkillLoade
 	assert.Equal(t, implement.Login, sweep.Login, "the sweep runs on the login of the implement step")
 	assert.Equal(t, implement.Sandbox, sweep.Sandbox, "the sweep has the sandbox of the implement step")
 	assert.False(t, sweep.NoEdits, "the sweep may edit")
-	assert.Equal(t, implement.Forbid, sweep.Forbid)
-	assert.Equal(t, implement.Protect, sweep.Protect)
 }
 
 func TestExample_AProjectThatNamesAnotherSkillGetsItInTheSweepAndNoRefusalOnTheSkillCallsOfTheAgent(t *testing.T) {

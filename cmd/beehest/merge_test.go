@@ -162,6 +162,18 @@ func (f *shipForge) MergePR(_ context.Context, pr int, sha string) error {
 	return nil
 }
 
+// MergeAndDeleteBranch records the call and moves each child onto the base of the pull request, as the forge does when it deletes the branch.
+func (f *shipForge) MergeAndDeleteBranch(_ context.Context, pr int, sha string) error {
+	f.writes = append(f.writes, fmt.Sprintf("MergeAndDeleteBranch %d %s", pr, sha))
+
+	base := "integration"
+	for i := range f.children {
+		f.children[i].BaseRefName = &base
+	}
+
+	return nil
+}
+
 // pullOf decodes a pull request of the default shape with the keys of over replaced.
 func pullOf(t *testing.T, over map[string]any) model.PullRequest {
 	t.Helper()
@@ -543,7 +555,7 @@ func TestMerge_M19_C18_AHeadThatMovesBeforeTheMergeCallIsRefusedAndNothingIsMerg
 	assert.Empty(t, f.writes)
 }
 
-func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
+func TestMerge_C19_AChildOfThePullRequestMovesOntoTheBaseWithTheMergeThatDeletesTheBranch(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, nil)
@@ -551,9 +563,9 @@ func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 	require.NoError(t, err)
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, strings.Join(result.Lines, "\n"), "#5 is the base of #7")
-	assert.Empty(t, f.writes)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + gated}, f.writes, "the engine writes no SetBase")
+	assert.Equal(t, "integration", model.Deref(f.children[0].BaseRefName))
 }
 
 func TestMerge_ARepoThatIsNotTheRepositoryOfTheProjectIsRefusedAndNothingIsRead(t *testing.T) {

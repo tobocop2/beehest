@@ -148,6 +148,26 @@ func TestWait_AFailedBankKeepsTheUnitAndReturnsTheStateWithTheError(t *testing.T
 	assert.Equal(t, model.JobFailed, state)
 	assert.Zero(t, calledWith(m, "systemctl --user stop"))
 	assert.Zero(t, calledWith(m, "systemctl --user reset-failed"))
+	assert.True(t, m.Units[string(id)].Killed, "the processes of the unit are killed although the bank failed")
+}
+
+func TestWait_KillsEveryProcessOfTheUnitBeforeTheBank(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	h, bank, _ := newHost(t, m, config())
+
+	id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: hosttest.PassingCommand})
+	require.NoError(t, err)
+
+	_, err = h.Wait(t.Context(), id)
+
+	require.NoError(t, err)
+	require.Len(t, bank.calls, 1)
+
+	before := words(m)[:bank.calls[0]]
+	assert.Contains(t, before, "systemctl --user kill --kill-whom=all --signal=SIGKILL beehest-n1", "the kill runs before the bank")
+	assert.Equal(t, 1, calledWith(m, "systemctl --user kill"))
 }
 
 func TestWait_RefusesAnIdThatSubmitDidNotReturn(t *testing.T) {

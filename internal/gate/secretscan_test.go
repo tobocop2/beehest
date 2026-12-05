@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -106,7 +107,12 @@ func (s scannerStub) count(t *testing.T) int {
 func (s scannerStub) argv(t *testing.T) []string {
 	t.Helper()
 
-	return strings.Fields(readOrEmpty(t, s.args))
+	text := strings.TrimSuffix(readOrEmpty(t, s.args), "\n")
+	if text == "" {
+		return nil
+	}
+
+	return strings.Split(text, "\n")
 }
 
 // readOrEmpty reads a file of the test. A file that does not exist is an empty text.
@@ -293,7 +299,188 @@ func TestSecretScanScript_RunsTheScannerOverTheCommitsAfterTheMergeBase(t *testi
 
 	require.Zero(t, code, out)
 	require.Equal(t, 1, stub.count(t))
-	require.Equal(t, []string{"git", "--no-banner", "--log-opts=" + tip + "..HEAD", "."}, stub.argv(t))
+	tmpFolder := regexp.MustCompile(`^/.*/secret-scan\.[A-Za-z0-9]+/`)
+	argv := stub.argv(t)
+
+	for i, a := range argv {
+		argv[i] = tmpFolder.ReplaceAllString(a, "<tmp>/")
+	}
+
+	require.Equal(t, []string{
+		"git", "--no-banner", "--exit-code", "0", "--redact=100",
+		"--report-format", "template", "--report-template", "<tmp>/template.tpl", "--report-path", "<tmp>/report.txt",
+		"--log-opts=--diff-merges=separate --text " + tip + "..HEAD", ".",
+	}, argv)
+}
+
+func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	key := "aws_access_key_id = " + plantedKey() + "\n"
+
+	for _, c := range []struct {
+		name, attributes, attributesAt, keyAt string
+	}{
+		{"a root file that marks every file -diff", "* -diff\n", ".gitattributes", "leak.txt"},
+		{"a root file that marks *.txt binary", "*.txt binary\n", ".gitattributes", "leak.txt"},
+		{"a nested file in a folder nobody lists", "* -diff\n", "sub/.gitattributes", "sub/leak.txt"},
+		{"a nested binary mark for the key file", "*.env binary\n", "deep/er/.gitattributes", "deep/er/leak.env"},
+	} {
+		repo, tip := scanRepo(t, nil)
+
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(repo, c.attributesAt)), 0o750))
+		commitFile(t, repo, c.attributesAt, c.attributes)
+		commitFile(t, repo, c.keyAt, key)
+
+		out, code := scanScript(t, repo, tip, path)
+		require.Equal(t, 1, code, "%s: the planted key fails the scan: %s", c.name, out)
+	}
+
+	clean, cleanTip := scanRepo(t, nil)
+	commitFile(t, clean, ".gitattributes", "* -diff\n")
+	commitFile(t, clean, "notes.env", "greeting = hello\n")
+
+	out, code := scanScript(t, clean, cleanTip, path)
+	require.Zero(t, code, "the control: the same attribute file with no key passes: %s", out)
+}
+
+func TestSecretScanScript_PassesAKeyThatTheBaseAlreadyHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "oldleak.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Zero(t, code, "the control: before the merge, the key that only the base holds is not scanned: %s", out)
+
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+
+	out, code = scanScript(t, repo, tip, path)
+	require.Zero(t, code, "the merge brings no new key: the key is in the base, so the diff against the feature parent holds it and the diff against the base parent does not: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_FailsOnlyTheKeyThatTheResolutionAddsToAMergeOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "oldleak.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("aws_access_key_id = AKI"+"AQWXRTHBKMCDNPZ2L\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge the base with a resolution")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "the key that only the resolution adds fails the step: %s", out)
+	require.Contains(t, out, "resolved.env:1", "the step names the file of the new key")
+	require.NotContains(t, out, "oldleak.env", "the key that the base already holds is not a finding")
+	require.NotContains(t, out, "QWXRTHBKMCDNPZ2L", "the step never prints the key")
+	require.Contains(t, out, "1 finding(s)")
+}
+
+func TestSecretScanScript_FailsAPlantedKeyThatOnlyAMergeCommitHolds(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, tip := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "-b", "side")
+	commitFile(t, repo, "side.txt", "side\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "-s", "ours", "side")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("aws_access_key_id = "+plantedKey()+"\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge side with a resolution")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "a key that only the merge commit holds fails the scan: %s", out)
+
+	cleanRepo, cleanTip := scanRepo(t, nil)
+	runGit(t, cleanRepo, "checkout", "-q", "-b", "side")
+	commitFile(t, cleanRepo, "side.txt", "side\n")
+	runGit(t, cleanRepo, "checkout", "-q", "feature")
+	commitFile(t, cleanRepo, "feature.txt", "feature\n")
+	runGit(t, cleanRepo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+
+	out, code = scanScript(t, cleanRepo, cleanTip, path)
+	require.Zero(t, code, "the control: a merge with no key passes: %s", out)
+}
+
+// secondKey is a second key shape that gitleaks reads as a cloud access key.
+func secondKey() string {
+	return "AKI" + "AQWXRTHBKMCDNPZ2L"
+}
+
+// baseHoldingFile makes a repository whose main commits the file with the text after the branch point, and a feature branch with one commit. It returns the repository and the tip of main.
+func baseHoldingFile(t *testing.T, name, text string) (repo, tip string) {
+	t.Helper()
+
+	repo, _ = scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip = commitFile(t, repo, name, text)
+	runGit(t, repo, "checkout", "-q", "feature")
+
+	return repo, tip
+}
+
+func TestSecretScanScript_PassesTwoKeysOnOneLineThatTheBaseHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, tip := baseHoldingFile(t, "old.env", "a = "+plantedKey()+" b = "+secondKey()+"\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Zero(t, code, "two matches on one line of the base are the base's own findings: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_RefusesTwoKeysOnOneLineThatOnlyTheResolutionAddsAsOneFinding(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("a = "+plantedKey()+" b = "+secondKey()+"\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge the base with a resolution")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "two keys that only the resolution adds fail the step: %s", out)
+	require.Contains(t, out, "resolved.env:1")
+	require.Contains(t, out, "1 finding(s)", "the two matches of one line are one finding")
+}
+
+func TestSecretScanScript_RefusesTheKeyThatTheHeadAddedBeforeMergingTheBaseAndNotTheKeyOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+
+	repo, tip := baseHoldingFile(t, "old.env", "aws_access_key_id = "+plantedKey()+"\n")
+	commitFile(t, repo, "mine.env", "aws_access_key_id = "+secondKey()+"\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "the key of the head fails the step: %s", out)
+	require.Contains(t, out, "mine.env:1")
+	require.NotContains(t, out, "old.env")
+	require.Contains(t, out, "1 finding(s)", "the finding is counted at the commit of the head, once")
 }
 
 func TestSecretScanScript_ExitsWithTheCodeOfTheScanner(t *testing.T) {

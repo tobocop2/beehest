@@ -147,10 +147,17 @@ type waited struct {
 func startWait(t *testing.T, d *diskHost, guard host.Host, id model.JobID) <-chan waited {
 	t.Helper()
 
+	return startWaitAt(t, d, guard, id, 0)
+}
+
+// startWaitAt is startWait for a wait whose context carries the place, as the wait of the engine does. A place of zero carries none.
+func startWaitAt(t *testing.T, d *diskHost, guard host.Host, id model.JobID, place uint) <-chan waited {
+	t.Helper()
+
 	out := make(chan waited, 1)
 
 	go func() {
-		state, err := guard.Wait(t.Context(), id)
+		state, err := guard.Wait(host.WithPlace(t.Context(), place), id)
 		out <- waited{state, err}
 	}()
 
@@ -351,4 +358,182 @@ func TestDiskWatch_TwoWaitsThatEndInEitherOrderLeaveTheLastOneAsTheYoungest(t *t
 		assert.Equal(t, model.JobDiskFull, got.state, name)
 		assert.Equal(t, []model.JobID{tc.last}, d.cancels(), name)
 	}
+}
+
+// endOf reads the end of a wait, and fails the test when the job does not end soon, as when the guard stops another job.
+func endOf(t *testing.T, end <-chan waited) waited {
+	t.Helper()
+
+	select {
+	case got := <-end:
+		return got
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the job did not end", "the guard stopped another job")
+
+		return waited{}
+	}
+}
+
+// stoppedFirst waits for the first stop that the guard asks of the host, and requires that it names want. A wrong job fails the test here, with the two ids.
+func stoppedFirst(t *testing.T, d *diskHost, want model.JobID, why string) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for len(d.cancels()) == 0 {
+		require.True(t, time.Now().Before(deadline), "the guard stopped no job")
+		time.Sleep(time.Millisecond)
+	}
+
+	require.Equal(t, want, d.cancels()[0], why)
+}
+
+// submitPlaced submits one job through the guard and starts its wait with the place in the context of the wait.
+func submitPlaced(t *testing.T, d *diskHost, guard host.Host, place uint) (model.JobID, <-chan waited) {
+	t.Helper()
+
+	id, err := guard.Submit(t.Context(), model.JobSpec{Name: "job", Command: "true"})
+	require.NoError(t, err)
+
+	return id, startWaitAt(t, d, guard, id, place)
+}
+
+func TestFleet_ShedsTheLowestPlaceFirstAndTheYoungestOnATie(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	oldLow, oldLowEnd := submitPlaced(t, d, guard, 5)
+	_, urgentEnd := submitPlaced(t, d, guard, 1)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, oldLow, "the job with place 5 stops first although the job with place 1 started later")
+
+	got := endOf(t, oldLowEnd)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state, "the job with place 5 stops although the job with place 1 started later")
+	assert.Equal(t, []model.JobID{oldLow}, d.cancels(), "only the job with the lowest place stops")
+
+	d.finish("2")
+
+	got = <-urgentEnd
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobSucceeded, got.state)
+}
+
+func TestFleet_ShedsTheYoungestWhenTheLowestPlaceIsShared(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	_, firstEnd := submitPlaced(t, d, guard, 5)
+	second, secondEnd := submitPlaced(t, d, guard, 5)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, second, "two jobs with the same place: the one that started last stops first")
+
+	got := endOf(t, secondEnd)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{second}, d.cancels(), "two jobs with the same place: the one that started last stops")
+
+	d.finish("1")
+	<-firstEnd
+}
+
+func TestFleet_ShedsTheYoungestWhenNoPlaceIsKnown(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	_, firstEnd := submitPlaced(t, d, guard, 0)
+	second, secondEnd := submitPlaced(t, d, guard, 0)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, second, "jobs with no place stop the youngest first")
+
+	got := endOf(t, secondEnd)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{second}, d.cancels(), "jobs with no place stop the youngest first")
+
+	d.finish("1")
+	<-firstEnd
+}
+
+func TestFleet_ShedsAJobWithNoPlaceBeforeAJobWithAPlace(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	guard := newGuard(d)
+
+	unplaced, unplacedEnd := submitPlaced(t, d, guard, 0)
+	_, placedEnd := submitPlaced(t, d, guard, 6)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, unplaced, "a job with no known place stops before a job with place 6")
+
+	got := endOf(t, unplacedEnd)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{unplaced}, d.cancels(), "a job with no known place counts as the lowest place, even before place 6")
+
+	d.finish("2")
+	<-placedEnd
+}
+
+func TestFleet_AJobThatABeehestBeforeStartedKeepsThePlaceThatTheRestartGivesItsWait(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	d.addJob("1", "2") // the guard never submitted them: a restart waits for them again, with the place that the engine restores
+
+	guard := newGuard(d)
+	p0End := startWaitAt(t, d, guard, "1", 1)
+	p3End := startWaitAt(t, d, guard, "2", 5)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, "2", "after a restart a job of place 5 stops before a job of place 1, so the restart does not make every job unplaced")
+
+	got := endOf(t, p3End)
+	require.NoError(t, got.err)
+	assert.Equal(t, model.JobDiskFull, got.state)
+	assert.Equal(t, []model.JobID{"2"}, d.cancels(), "only the job of place 5 stops")
+
+	d.finish("1")
+	<-p0End
+}
+
+func TestFleet_TheEntryOfAPlaceLeavesWhenTheWaitReturns(t *testing.T) {
+	t.Parallel()
+
+	d := newDiskHost(60 * gb)
+	d.addJob("1", "2")
+
+	guard := newGuard(d)
+
+	first := startWaitAt(t, d, guard, "1", 1)
+	d.finish("1")
+	require.Equal(t, model.JobSucceeded, endOf(t, first).state)
+
+	// The same id waits again with no place, as a job that a restart finds again. A kept entry of place 1 would put it after the job of place 6.
+	again := startWaitAt(t, d, guard, "1", 0)
+	other := startWaitAt(t, d, guard, "2", 6)
+
+	d.setFree(10 * gb)
+
+	stoppedFirst(t, d, "1", "the job with no place stops first: the place of its first wait is gone")
+
+	require.Equal(t, model.JobDiskFull, endOf(t, again).state)
+
+	d.finish("2")
+	<-other
 }

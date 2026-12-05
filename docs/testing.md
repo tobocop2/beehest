@@ -12,9 +12,9 @@ The time of a test is the larger of its own time and the sum of its direct subte
 
 ## When the file is stale
 
-`make test` fails after the shards end when a test ran 30 seconds or more and has no line in the file. The message names the command `make test-times`.
+`make test` fails after the shards end when a listed flow test has no line in the file, whatever its time. The check reads no time of the run, so it gives the same answer at any load of the host. The message names the command `make test-times`.
 
-The pull request that adds the slow test fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
+The pull request that adds a flow test fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
 
 `make test` does not compare the time of a shard with its plan. A file that is out of date gives shards of unequal length, and the run takes longer. Run `make test-times` on a quiet host when the shards drift apart. The go test timeout (`GO_TEST_TIMEOUT` in the Makefile) is the one limit on the time of a shard.
 

@@ -842,6 +842,10 @@ type OpenRun struct {
 
 // OpenRun returns the open run of the item. It reads the store and launches nothing.
 func (c *Client) OpenRun(item string) (OpenRun, error) {
+	if err := checkItemID(item); err != nil {
+		return OpenRun{}, err
+	}
+
 	last, found, err := latestRun(c.store(), item)
 	if err != nil || !found || last.terminal() {
 		return OpenRun{}, err

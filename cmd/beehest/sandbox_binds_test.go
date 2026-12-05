@@ -57,11 +57,11 @@ func bindRun(t *testing.T, r *sandboxRig, binds []string, sandboxed bool) (agent
 	return result, started
 }
 
-func TestBoxOf_ALoopAtAPlaceThatTheCLIBindsStopsTheStepAndNamesThePath(t *testing.T) {
+func TestBoxOf_ALinkOfAnyKindAtAPlaceThatTheCLIBindsStopsTheStepAndNamesThePath(t *testing.T) {
 	t.Parallel()
 
 	for _, place := range claudeBinds() {
-		for form, plant := range topForms() {
+		for form, plant := range linkForms() {
 			t.Run(form+" "+place, func(t *testing.T) {
 				t.Parallel()
 
@@ -73,7 +73,7 @@ func TestBoxOf_ALoopAtAPlaceThatTheCLIBindsStopsTheStepAndNamesThePath(t *testin
 				assert.False(t, started, "the agent must not start")
 				assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
 				assert.Contains(t, result.Note, "The step did not start")
-				assert.Contains(t, result.Note, filepath.Join(r.work, place)+" is a link that loops")
+				assert.Contains(t, result.Note, filepath.Join(r.work, place)+" is a link.")
 			})
 		}
 	}
@@ -89,32 +89,15 @@ func TestBoxOf_ALoopAtTheParentOfABoundPlaceStopsTheStepWithOneNote(t *testing.T
 
 	assert.False(t, started)
 	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-	assert.Contains(t, result.Note, "is a link that loops")
+	assert.Contains(t, result.Note, filepath.Join(r.work, ".claude/hooks")+" is a link.")
 	assert.Equal(t, 1, strings.Count(result.Note, "The step did not start"))
 }
 
-func TestBoxOf_ALinkThatDoesNotLoopAtABoundPlaceLeavesTheStepFree(t *testing.T) {
+func TestBoxOf_APlaceThatTheCLIBindsAndIsNotALinkLeavesTheStepFree(t *testing.T) {
 	t.Parallel()
 
-	shapes := map[string]func(t *testing.T, path string){
-		"real folder": func(t *testing.T, path string) {
-			t.Helper()
-			require.NoError(t, os.Mkdir(path, 0o700))
-		},
-		"dangling link": func(t *testing.T, path string) {
-			t.Helper()
-			require.NoError(t, os.Symlink("missing-target", path))
-		},
-		"link to a file": func(t *testing.T, path string) {
-			t.Helper()
-			require.NoError(t, os.WriteFile(path+".target", nil, 0o600))
-			require.NoError(t, os.Symlink(filepath.Base(path)+".target", path))
-		},
-		"absent": func(t *testing.T, path string) { t.Helper() },
-	}
-
 	for _, place := range claudeBinds() {
-		for shape, plant := range shapes {
+		for shape, plant := range realForms() {
 			t.Run(shape+" "+place, func(t *testing.T) {
 				t.Parallel()
 
@@ -125,7 +108,7 @@ func TestBoxOf_ALinkThatDoesNotLoopAtABoundPlaceLeavesTheStepFree(t *testing.T) 
 
 				if place == ".git" {
 					// The clone check refuses a work folder whose .git is not a repository, with its own note.
-					assert.NotContains(t, result.Note, "is a link that loops")
+					assert.NotContains(t, result.Note, "is a link.")
 
 					return
 				}
@@ -137,36 +120,14 @@ func TestBoxOf_ALinkThatDoesNotLoopAtABoundPlaceLeavesTheStepFree(t *testing.T) 
 	}
 }
 
-func TestBoxOf_ALoopAtAPlaceOutsideTheBoundSixLeavesTheStepFree(t *testing.T) {
-	t.Parallel()
-
-	for _, place := range []string{".husky", ".githooks", "sub/.claude/hooks", "sub/.git/hooks"} {
-		for form, plant := range topForms() {
-			t.Run(form+" "+place, func(t *testing.T) {
-				t.Parallel()
-
-				r := newSandboxRig(t)
-				plant(t, placeAt(t, r.work, place))
-
-				result, started := bindRun(t, r, claudeBinds(), true)
-
-				assert.True(t, started, "the step starts, as it did before the check")
-				assert.Empty(t, result.Note)
-			})
-		}
-	}
-}
-
-func TestBoxOf_AnAdapterThatBindsNoPlaceLeavesALoopAtTheClaudeHooksFree(t *testing.T) {
+func TestBoxOf_AnAdapterThatBindsNoPlaceStillStopsForALinkAtTheClaudeHooks(t *testing.T) {
 	t.Parallel()
 
 	r := newSandboxRig(t)
-	topForms()["self"](t, placeAt(t, r.work, ".claude/hooks"))
+	path := placeAt(t, r.work, ".claude/hooks")
+	topForms()["self"](t, path)
 
-	result, started := bindRun(t, r, nil, true)
-
-	assert.True(t, started)
-	assert.Empty(t, result.Note)
+	assertRefusedAt(t, r, path)
 }
 
 func TestBoxOf_AStepWithNoSandboxStartsWithALoopAtABoundPlace(t *testing.T) {
@@ -187,12 +148,13 @@ func TestBoxOf_AStepWithNoSandboxStartsWithALoopAtABoundPlace(t *testing.T) {
 	}
 }
 
-func TestBoundLoopNote_AnAdapterThatIsNilBindsNoPlace(t *testing.T) {
+func TestBoundLinkNote_AnAdapterThatIsNilBindsNoPlace(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	topForms()["self"](t, placeAt(t, dir, ".git"))
 
-	assert.Empty(t, boundLoopNote(nil, dir))
-	assert.Contains(t, boundLoopNote(bindingAdapter{binds: claudeBinds()}, dir), filepath.Join(dir, ".git")+" is a link that loops")
+	assert.Empty(t, boundLinkNote(nil, dir))
+	assert.Contains(t, boundLinkNote(bindingAdapter{binds: claudeBinds()}, dir), filepath.Join(dir, ".git")+" is a link.")
+	assert.Empty(t, boundLinkNote(bindingAdapter{}, dir), "control: an adapter that binds no place has none to refuse")
 }

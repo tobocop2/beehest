@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tobocop2/beehest/internal/forge"
@@ -110,6 +111,42 @@ func fakeRoutes() map[string]http.HandlerFunc {
 	routes["PATCH "+apiRoot+"pulls/7"] = answer(http.StatusCreated, `{}`)
 	routes["POST "+apiRoot+"branches"] = answer(http.StatusCreated, `{}`)
 	routes["POST "+apiRoot+"pulls/7/merge"] = ok(`{}`)
+
+	return moveRoutes(routes)
+}
+
+// moveRoutes adds the pull requests of the child move to the routes. The merge of the parent that sends delete_branch_after_merge moves the child onto the base,
+// as an instance with RETARGET_CHILDREN_ON_MERGE does. A merge of the parent that does not send it moves nothing.
+func moveRoutes(routes map[string]http.HandlerFunc) map[string]http.HandlerFunc {
+	var moved atomic.Bool
+
+	child, stays, parent := strconv.Itoa(forgetest.ChildPull), strconv.Itoa(forgetest.StaysPull), strconv.Itoa(forgetest.ParentPull)
+
+	routes["GET "+apiRoot+"pulls/"+child] = func(w http.ResponseWriter, r *http.Request) {
+		base := forgetest.ParentBranch
+		if moved.Load() {
+			base = forgetest.SevenBase
+		}
+
+		jsonOf(pullObj(forgetest.ChildPull, "Child", "", forgetest.SevenReviewer, "child", base))(w, r)
+	}
+	routes["GET "+apiRoot+"pulls/"+stays] = jsonOf(pullObj(forgetest.StaysPull, "Stays", "", forgetest.SevenAssignee, "stays", forgetest.OtherBase))
+	routes["GET "+apiRoot+"pulls/"+child+"/reviews"] = jsonOf([]obj{})
+	routes["GET "+apiRoot+"pulls/"+stays+"/reviews"] = jsonOf([]obj{})
+	routes["POST "+apiRoot+"pulls/"+parent+"/merge"] = func(w http.ResponseWriter, r *http.Request) {
+		var body mergeBody
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+
+			return
+		}
+
+		if body.DeleteBranchAfterMerge {
+			moved.Store(true)
+		}
+
+		ok(`{}`)(w, r)
+	}
 
 	return routes
 }

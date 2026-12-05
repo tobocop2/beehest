@@ -1,4 +1,4 @@
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, forbid_commands: list = None, allow_paths: list = None, protect_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> dict:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> dict:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -9,14 +9,13 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         outputs: the names, or the JSON Schemas, of the fields that the agent writes to its output file.
         pin: a commit id. The step starts only when the head of the work tree equals it.
         resume: the session of an earlier agent step, such as impl.session.
-        forbid_commands: the kinds of command that the step may not run.
         allow_paths: the globs of the paths that the step may change.
-        protect_paths: the folders that the step may not change.
         output_tries: the number of tries to get a valid output file. It is 1 or more.
         edits: true when the step may change files. False makes the step read-only.
         label: free text that shows in the status line and the ledger. It never changes what the step does.
         timeout: a duration text such as "10m" that limits the whole run. No value sets no limit.
         idle_timeout: a duration text that limits the time with no output from the agent.
+        timeout_as_stop: true makes a run that timeout or idle_timeout ended a result with the stop "timeout". False makes it a failed step.
         max_budget_usd: the cap of the step in dollars. 0 means no cap.
         max_context_percent: the share of the context window from 0 to 100 at which the step stops. 0 means no limit.
         sandbox: the sandbox of the step, as sandbox(network = [...]) or None.
@@ -138,7 +137,7 @@ def host_up(host: str = None, name: str = None) -> dict:
     pass
 
 
-def integration_pull(base: str, into: str, pr: int = None, name: str = None) -> dict:
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> dict:
     pass
 
 

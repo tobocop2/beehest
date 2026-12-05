@@ -63,6 +63,26 @@ func TestCheck_AKeywordThatTheAPIRemovedIsRefusedByNameWithTheBuiltinThatTookIt(
 	}
 }
 
+func TestCheck_AKeywordOfTheRemovedCommandBlocklistIsRefusedByName(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"forbid_commands": `agent(prompt = "p", model = "m", forbid_commands = ["git-write"])`,
+		"protect_paths":   `agent(prompt = "p", model = "m", protect_paths = ["/x"])`,
+	}
+
+	for removed, call := range tests {
+		t.Run(removed, func(t *testing.T) {
+			t.Parallel()
+
+			got := checkText(t, "def main(item):\n    "+call+"\n")
+
+			require.Len(t, got, 1)
+			assert.Contains(t, got[0], "agent takes no argument "+removed)
+		})
+	}
+}
+
 func TestCheckWorkflow_PROpenRefusesIssueAndNamesBody(t *testing.T) {
 	t.Parallel()
 

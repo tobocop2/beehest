@@ -57,8 +57,8 @@ func OwnerOf(token string) (string, error) {
 
 // ItemOf returns item when it is an item id.
 func ItemOf(item string) (string, error) {
-	if model.ItemKind(item) == "" {
-		return "", refuse("claim: '%s' is not an item id", item)
+	if !model.ValidItemID(item) {
+		return "", refuse("claim: %s", model.BadItemSentence(item))
 	}
 
 	return item, nil

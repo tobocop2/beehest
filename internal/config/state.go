@@ -78,3 +78,13 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 
 	return nil
 }
+
+// StateInsideSource is the refusal for a state folder that lies inside the source folder of a project. It names XDG_STATE_HOME when that variable made the path.
+func StateInsideSource(state, source, project string, env map[string]string) error {
+	variable := stateDirVar
+	if env[stateDirVar] == "" && filepath.IsAbs(env[xdgStateVar]) {
+		variable = xdgStateVar
+	}
+
+	return refuse("the state folder %s is inside the source folder %s of project %s. Set %s to a folder outside the source folder.", state, source, project, variable)
+}

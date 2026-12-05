@@ -160,7 +160,7 @@ The severity is the field `severity` of the item (`P0` to `P3`, or `P?`). The ru
 
 #### Turn and budget stops
 
-When the agent CLI stops a run at `agents.max_turns` or `agents.max_budget_usd`, the step does not fail. Its output `stop` is `turns` or `budget`, and the workflow decides what follows. A run that reaches its context limit has the output `stop` `context` (see the next section).
+When the agent CLI stops a run at `agents.max_turns` or `agents.max_budget_usd`, the step does not fail. Its output `stop` is `turns` or `budget`, and the workflow decides what follows. A run that reaches its context limit has the output `stop` `context` (see the next section). A run that a timeout ended has the output `stop` `timeout` only when the call sets `timeout_as_stop = True` (see [agent-runs.md](agent-runs.md#time-limits-of-a-step)).
 
 #### Context stop
 

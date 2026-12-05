@@ -79,8 +79,8 @@ func TestPulls_PushRunsGitFromTheEngineWithTheLeaseAndNoHooks(t *testing.T) {
 	require.NoError(t, pushing(rig.pulls).Push(t.Context(), "p", pushItem, pushItem, next, rig.head))
 	assert.Equal(t, next, rig.remoteHead(t), "a push with the head of the last push as the lease lands")
 
-	// Control: a plain git push in the same tree runs the hook, which refuses it.
-	control := exec.CommandContext(t.Context(), "git", "push", "-q", "origin", "HEAD:refs/heads/control")
+	// Control: a git push in the same tree that names the hooks folder runs the hook, which refuses it. The config of the lane turns the hooks off for a plain push.
+	control := exec.CommandContext(t.Context(), "git", "-c", "core.hooksPath="+filepath.Dir(hook), "push", "-q", "origin", "HEAD:refs/heads/control") //nolint:gosec // the test runs git with its own arguments
 	control.Dir = rig.tree
 	require.Error(t, control.Run(), "the hook refuses a push that runs it")
 	assert.FileExists(t, ran)

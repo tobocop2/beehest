@@ -54,6 +54,15 @@ const (
 	NoAssigneesPull = 13
 )
 
+// The pull requests of the child move. ParentPull is open on SevenBase with ParentBranch as its head branch. ChildPull is open on ParentBranch, and StaysPull is open on OtherBase.
+// A merge of ParentPull that deletes its head branch must leave ChildPull on SevenBase and StaysPull on OtherBase.
+const (
+	ParentPull   = 15
+	ChildPull    = 16
+	StaysPull    = 17
+	ParentBranch = "parent"
+)
+
 // The open pull requests that the fake serves, with the base that each is on: OtherPull is on OtherBase. A list of HoleBase holds a pull request with no head branch,
 // which the typed list read reports as a *model.IncompletePull that names the branch, and still lists. SevenLabel is the one label of pull request 7.
 const (
@@ -148,6 +157,11 @@ type Fixture struct {
 	Reviewed []string
 	// Approver is the login of the one approving review of Pull. Empty means Author, as the fakes have it. A real instance refuses an approval by the author.
 	Approver string
+	// Parent is an open pull request on Base that no other check merges, with ParentBranch as its head branch and Tip as its head. Child is an open pull request on ParentBranch,
+	// and Stays is an open pull request on StaysBase. The suite merges Parent with the call that deletes its branch: Child must end on Base and Stays must stay on StaysBase.
+	// A fixture with no Parent runs no move check.
+	Parent, Child, Stays    int
+	ParentBranch, StaysBase string
 }
 
 // approver is the login of the one approving review of the pull request of the Fixture.
@@ -167,6 +181,7 @@ func Fake() Fixture {
 		Commits: SevenCommits, Files: SevenFiles, Comment: SevenComment, Inline: SevenInline, Check: SevenCheck, Run: SevenRun,
 		DefaultBranch: DefaultBranch, GoneBranch: GoneBranch, NewBranch: NewBranch, SearchUser: SearchUser, SearchSince: SearchSince,
 		Closing: SevenClosingRefs(), NoClosing: NoClosingPull, Open: []model.OpenPull{SevenOpen(), OtherOpen()}, EmptyBase: EmptyBase, CIWrite: model.CIWriteYes,
+		Parent: ParentPull, Child: ChildPull, Stays: StaysPull, ParentBranch: ParentBranch, StaysBase: OtherBase,
 	}
 }
 
@@ -516,7 +531,36 @@ func checkWrites(c check, target forge.Forge, fx Fixture) {
 	// The new branch is at the tip, so a pull request on it has no change that a real instance could merge. The base goes back before the merge.
 	c.noError(target.SetBase(ctx, fx.Pull, fx.Base), "SetBase back")
 	c.noError(target.SetBody(ctx, fx.Pull, "new body"), "SetBody")
+	c.noError(target.SetTitle(ctx, fx.Pull, "new title"), "SetTitle")
 	c.noError(target.MergePR(ctx, fx.Pull, fx.Tip), "MergePR")
+
+	checkMove(c, target, fx)
+}
+
+// checkMove merges the parent with the call that deletes its head branch. The forge must move the child onto the base and leave the other pull request where it was.
+// A call that succeeds and moves nothing, or moves another pull request, fails here.
+func checkMove(c check, target forge.Forge, fx Fixture) {
+	c.r.Helper()
+
+	if fx.Parent == 0 {
+		return
+	}
+
+	c.equal(baseOf(c, target, fx.Child), fx.ParentBranch, "base of the child before the merge")
+	c.equal(baseOf(c, target, fx.Stays), fx.StaysBase, "base of the other pull request before the merge")
+	c.noError(target.MergeAndDeleteBranch(context.Background(), fx.Parent, fx.Tip), "MergeAndDeleteBranch")
+	c.equal(baseOf(c, target, fx.Child), fx.Base, "base of the child after the merge that deletes its branch")
+	c.equal(baseOf(c, target, fx.Stays), fx.StaysBase, "base of the other pull request after the merge")
+}
+
+// baseOf is the base branch that the typed read gives for a pull request.
+func baseOf(c check, target forge.Forge, number int) string {
+	c.r.Helper()
+
+	facts, err := target.PullRead(context.Background(), number)
+	c.noError(err, "PullRead of a pull request of the move")
+
+	return facts.Base
 }
 
 func checkBranches(c check, target forge.Forge, fx Fixture) {
@@ -764,9 +808,11 @@ func newCalls(target forge.Forge) []call {
 func mergeCalls(target forge.Forge) []call {
 	return []call{
 		{"MergePR", func(ctx context.Context) error { return target.MergePR(ctx, Seven, SevenTip) }},
+		{"MergeAndDeleteBranch", func(ctx context.Context) error { return target.MergeAndDeleteBranch(ctx, Seven, SevenTip) }},
 		{"CreateBranch", func(ctx context.Context) error { return target.CreateBranch(ctx, NewBranch, SevenTip) }},
 		{"SetBase", func(ctx context.Context) error { return target.SetBase(ctx, Seven, NewBranch) }},
 		{"SetBody", func(ctx context.Context) error { return target.SetBody(ctx, Seven, "new body") }},
+		{"SetTitle", func(ctx context.Context) error { return target.SetTitle(ctx, Seven, "new title") }},
 		{"CanWriteCI", func(ctx context.Context) error { _, err := target.CanWriteCI(ctx); return err }},
 		{"Committers", func(ctx context.Context) error { _, err := target.Committers(ctx, Seven); return err }},
 	}
