@@ -129,20 +129,8 @@ func (m missingProgram) Error() string { return m.err.Error() }
 // Start starts the command under sandbox-exec in its own process group and returns it without waiting. sandbox-exec becomes the command, so Wait gives the
 // exit code of the command. A program that is not found is a missingProgram error.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
-	if len(cmd.Argv) == 0 {
-		return nil, errors.New("the sandbox plan has no command")
-	}
-
-	if err := plan.Check(); err != nil {
-		return nil, err
-	}
-
-	program, err := find(cmd.Argv[0], cmd.Env)
+	program, err := admit(plan, cmd)
 	if err != nil {
-		return nil, missingProgram{err}
-	}
-
-	if err := refuseShim(program, plan); err != nil {
 		return nil, err
 	}
 
@@ -152,6 +140,25 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, c
 	}
 
 	return child, nil
+}
+
+// admit returns the path of the program of cmd, or the error that stops the start: no command, a plan that is not valid, a program that the PATH of the command
+// does not hold (a missingProgram error), or an Apple shim that the plan cannot run.
+func admit(plan sandbox.Plan, cmd sandbox.Command) (string, error) {
+	if len(cmd.Argv) == 0 {
+		return "", errors.New("the sandbox plan has no command")
+	}
+
+	if err := plan.Check(); err != nil {
+		return "", err
+	}
+
+	program, err := find(cmd.Argv[0], cmd.Env)
+	if err != nil {
+		return "", missingProgram{err}
+	}
+
+	return program, refuseShim(program, plan)
 }
 
 // process makes the sandbox-exec process with args, in its own process group, with the environment, the working folder and the streams of cmd.
