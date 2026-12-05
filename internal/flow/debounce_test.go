@@ -266,17 +266,37 @@ func TestDebounce_AKeyThatAnotherRunHoldsIsReportedAndStartsNothing(t *testing.T
 	assert.Contains(t, err.Error(), "hold the start of item 12 for 2s")
 }
 
+// storeResolution is the step of the time that DBOS stores for a deadline.
+const storeResolution = time.Millisecond
+
+// bracket is the wall clock readings of the test just before a call and just after it.
+type bracket struct{ before, after time.Time }
+
+// requireStoredDeadlines checks the cap and the window that the store holds for a delayed run against the readings of the calls that set them.
+// DBOS reads the wall clock inside a call, so each stored time lies between the reading before the call and the reading after it, whatever the load.
+// The cap is set by the first call: it ends debounceHold windows after it. The window end is set by the latest call: it ends one window after it, or at the cap if that comes first.
+func requireStoredDeadlines(t *testing.T, row dbos.WorkflowStatus, first, latest bracket, window time.Duration) {
+	t.Helper()
+
+	hold := debounceHold * window
+	require.False(t, row.DebounceDeadline.IsZero(), "the run has no cap")
+	assert.WithinRange(t, row.DebounceDeadline, first.before.Add(hold-storeResolution), first.after.Add(hold+storeResolution), "the cap is not %s after the first start", hold)
+
+	soonest := first.before.Add(hold)
+	if end := latest.before.Add(window); end.Before(soonest) {
+		soonest = end
+	}
+
+	assert.WithinRange(t, row.DelayUntil, soonest.Add(-storeResolution), latest.after.Add(window+storeResolution), "the window is not %s after the latest start, or the cap", window)
+}
+
 func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing.T) {
 	t.Parallel()
 
 	// The delay of a delayed run and the cap are DBOS deadlines that DBOS reads from the wall clock when it takes a start, so no test clock can move them.
 	// The test decides on lower bounds that load cannot break: a run starts no earlier than its window or its cap says.
 	// A pass slower than the window may let the run start by its window. The start is then right, and the test has nothing to say.
-	const (
-		window = 500 * time.Millisecond
-		// storeResolution is the step of the time that DBOS stores for a deadline.
-		storeResolution = time.Millisecond
-	)
+	const window = 500 * time.Millisecond
 
 	h := newHarness(t)
 	h.engine(t)
@@ -291,7 +311,10 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	last := began
 	sent := ""
 
-	var seen time.Time
+	var (
+		seen        time.Time
+		first, call bracket
+	)
 
 	// Each pass is a later start in the window, and it goes only after the store shows the previous bounce: the delayed run holds the file of the previous start.
 	// The pass reads the store, so the stream needs no pause. The run must start although the stream goes on.
@@ -308,6 +331,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 		if sent != "" {
 			require.Len(t, runs, 1, replaceStates(runs))
 			require.Equal(t, sent, debounceFileOf(t, runs[0]), "the store shows the previous bounce")
+			requireStoredDeadlines(t, runs[0].Status, first, call, window)
 		}
 
 		sent = files[pass%len(files)]
@@ -315,7 +339,13 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 		last = time.Now()
 
 		_, err := client.debounce(in, 1)
+		call = bracket{before: last, after: time.Now()}
+
 		require.NoError(t, err)
+
+		if pass == 0 {
+			first = call
+		}
 	}
 
 	runs := replaceRuns(t, client, testItem)
