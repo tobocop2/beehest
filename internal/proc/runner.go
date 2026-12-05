@@ -126,9 +126,9 @@ func (r ExecRunner) execute(ctx context.Context, args []string) (done model.Comm
 		return model.CommandResult{ExitCode: ExitCapFailed, SetupErr: err}
 	}
 
-	defer func() { done.SetupErr = errors.Join(done.SetupErr, stop()) }()
-
 	if cmd.Err != nil {
+		_ = stop()
+
 		return model.CommandResult{ExitCode: exitNotFound, Stderr: r.Binary + ": command not found"}
 	}
 
@@ -139,7 +139,10 @@ func (r ExecRunner) execute(ctx context.Context, args []string) (done model.Comm
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
-	return r.run(ctx, cmd, &stdout, &stderr)
+	done = r.run(ctx, cmd, &stdout, &stderr)
+	done.SetupErr = errors.Join(done.SetupErr, stop())
+
+	return done
 }
 
 // result turns the end of a run of cmd, with the text it wrote, into a result.
