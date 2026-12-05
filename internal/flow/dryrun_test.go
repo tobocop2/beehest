@@ -1221,7 +1221,7 @@ func TestDryRun_AnImplementRunnerWithNoSkillLineIsRefusedAsARealRunRefusesIt(t *
 	vars := with(roundVars(map[string]any{
 		"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "merge": false,
 		"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round",
-		"steps": map[string]any{"implement": map[string]any{"runner": "oc"}},
+		"steps": map[string]any{"implement": map[string]any{"runner": "oc", "family": "other"}},
 	}), map[string]any{"mutation_command": []any{"sh", "scripts/mutation-pr.sh"}, "review_skill": exampleSkill})
 
 	err := DryRun(t.Context(), flowModules(), dryRoundFile, "12", nil, &out, dryPipeline, WithVars(vars), WithRunnerSkillLoads(map[string]bool{"oc": false}))

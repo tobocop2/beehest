@@ -282,10 +282,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `progress` | `key` | #589: new | 1: `examples/planner/workflow.star` |
 | `progress` | `name` | #589: new | 1: `examples/planner/workflow.star` |
 | `progress` | `runs` | #589: new | 1: `examples/planner/workflow.star` |
-| `publish` | `-` | #589: new, sets the value of a key of this run for a parent to read | 1: `examples/planner/workflow.star` |
-| `publish` | `key` | #589: new | 1: `examples/planner/workflow.star` |
-| `publish` | `name` | #589: new | 1: `examples/planner/workflow.star` |
-| `publish` | `value` | #589: new | 1: `examples/planner/workflow.star` |
+| `publish` | `-` | #589: new, sets the value of a key of this run for a parent to read | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
+| `publish` | `key` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
+| `publish` | `name` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
+| `publish` | `value` | #589: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `push` | `-` | #697: new, the engine pushes the head of a step to a branch with a lease | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `branch` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `expect` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |

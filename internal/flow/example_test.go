@@ -48,10 +48,11 @@ func exampleProject() model.Project {
 
 // exampleSteps is vars.round.steps of the example rig: the steps of the review loop on the models that the model-order assertions of the tests name.
 func exampleSteps() map[string]any {
-	model := func(name string) any { return map[string]any{"model": name} }
+	// The implement, fix and fix_late steps are one family, and the review and design steps are another.
+	model := func(name, family string) any { return map[string]any{"model": name, "family": family} }
 
 	return map[string]any{
-		"implement": model("sonnet"), "review": model("opus"), "fix": model("sonnet"), "fix_late": model("opus"), "design": model("opus"),
+		"implement": model("sonnet", "implementer"), "review": model("opus", "reviewer"), "fix": model("sonnet", "implementer"), "fix_late": model("opus", "implementer"), "design": model("opus", "reviewer"),
 	}
 }
 

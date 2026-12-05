@@ -25,6 +25,15 @@ STEP_DEFAULTS = {
     "settle": "sonnet",
 }
 
+# The family of a step that sets no model and no runner: the Claude Code tiers. The product keeps no table from a model name to a family, so a step that sets a model or a runner names its family.
+DEFAULT_FAMILY = "claude"
+
+# The reason that stands for the waiver of a pair of steps that both name no family, when the project states no waiver: the default steps are Claude Code tiers.
+DEFAULT_WAIVER = "Claude Code tiers: one family by design"
+
+# The steps that run on the implementer lane. A review step of the family of one of them is refused.
+IMPLEMENTER_STEPS = ["implement", "fix", "fix_late"]
+
 # The steps that review_fix takes. The other steps of STEP_DEFAULTS are agent calls of this file.
 LOOP_STEPS = ["implement", "review", "fix", "fix_late", "design"]
 
@@ -91,11 +100,12 @@ ROUND_KEYS = {
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
-    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
+    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
     "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
+    "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
 }
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
@@ -123,6 +133,7 @@ ROUND_DEFAULTS = {
     "void_reruns": VOID_RERUNS,
     "void_asks": VOID_ASKS,
     "escalate_after": FIX_ESCALATE_AFTER,
+    "review_family_waiver": "",
 }
 
 # The most that a limit takes.
@@ -200,14 +211,15 @@ def _round_numbers(got):
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
 def _step_entry(name, entry):
-    # One entry of vars.round.steps: a dict of a model (non-blank text) and a runner (text). Returns the entry with the default model of the step.
+    # One entry of vars.round.steps: a dict of a model (non-blank text), a runner (text) and a family (non-blank text). Returns the entry with the default model of the step.
+    # A step that sets a model or a runner names its family. A step that sets neither is of the default family.
     path = "steps." + name
     if type(entry) != "dict":
-        _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner or both, for example {\"model\": \"your-model\"}." % (entry, type(entry)))
+        _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner, a family or all of them, for example {\"model\": \"your-model\", \"family\": \"your-family\"}." % (entry, type(entry)))
 
     for field in entry:
-        if field not in ["model", "runner"]:
-            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner.")
+        if field not in ["model", "runner", "family"]:
+            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner, family.")
 
     model = entry.get("model", STEP_DEFAULTS[name])
     if type(model) != "string" or model.strip() == "":
@@ -217,22 +229,45 @@ def _step_entry(name, entry):
     if type(runner) != "string":
         _round_refuse(path + ".runner", "is %r, of type %s. Write the name of a runner, or an empty text for the pool." % (runner, type(runner)))
 
-    return {"model": model, "runner": runner}
+    family = entry.get("family", DEFAULT_FAMILY)
+    if "family" not in entry and ("model" in entry or "runner" in entry):
+        _round_refuse(path + ".family", "is missing. A step that sets a model or a runner names the family of its model, for example {\"family\": \"your-family\"}.")
+
+    if type(family) != "string" or family.strip() == "":
+        _round_refuse(path + ".family", "is %r. Write the name of the model family, or leave the key out for the default." % (family,))
+
+    # Families compare after trimming and case folding, so the entry keeps the folded text.
+    return {"model": model, "runner": runner, "family": family.strip().lower()}
 
 def _round_steps(block):
-    # Returns every step of STEP_DEFAULTS with its model and runner. A step that the project leaves out keeps its default model and the pool.
+    # Returns every step of STEP_DEFAULTS with its model, runner and family. A step that the project leaves out keeps its default model, the pool and the default family.
     for name in block:
         if name not in STEP_DEFAULTS:
             _round_refuse("steps." + name, "is not a step. The steps are: %s." % ", ".join(sorted(STEP_DEFAULTS)))
 
-    steps = {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": ""} for name in STEP_DEFAULTS}
+    return {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": "", "family": DEFAULT_FAMILY} for name in STEP_DEFAULTS}
 
-    # A review on the model of the implementer judges its own work with the same blind spots. One model for every step has no other model to take, so it is accepted.
-    models = {steps[name]["model"]: True for name in steps}
-    if len(models) > 1 and steps["review"]["model"] == steps["implement"]["model"]:
-        _round_refuse("steps.review.model", "is %r, the model of the implement step. Review on another model: set vars.round.steps.review.model or vars.round.steps.implement.model." % (steps["review"]["model"],))
+def _review_family(steps, given, waiver, stated):
+    # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
+    # `given` is the steps dict of the project. `stated` is true when the project writes a waiver that is not blank: a blank waiver is no waiver.
+    # Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
+    # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
+    used = False
+    for other in IMPLEMENTER_STEPS:
+        if steps["review"]["family"] != steps[other]["family"]:
+            continue
 
-    return steps
+        reason = waiver
+        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}):
+            reason = DEFAULT_WAIVER
+
+        if reason.strip() == "":
+            _round_refuse("steps.review.family", "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.family or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, other))
+
+        used = True
+
+    if stated and used:
+        publish("review_family_waiver", waiver, name = "review-family-waiver")
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]
@@ -299,7 +334,9 @@ def settings(project):
         _round_refuse("base_reds_file", "is %r, which leaves the folder of the project. Write a path from the folder of the round that stays in the project folder, such as ../base-reds.md, or an absolute path." % got["base_reds_file"])
 
     _round_numbers(got)
-    got["steps"] = _round_steps(got["steps"])
+    given = got["steps"]
+    got["steps"] = _round_steps(given)
+    _review_family(got["steps"], given, got["review_family_waiver"], got["review_family_waiver"].strip() != "")
     _round_lists(got)
     _round_lane(got)
     _round_selector(block, got)
