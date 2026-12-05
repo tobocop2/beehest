@@ -214,7 +214,7 @@ A new test must fail without the change. The step checks this on the merge base:
 
 The engine has no secret scan and names no scanner. A project that wants one lists a step, for example `"secret-scan": {"command": "sh scripts/secret-scan.sh", "timeout": "5m"}`. A project that lists none runs no scan.
 
-`scripts/secret-scan.sh` is the step of beehest. It reads `BEEHEST_BASE_SHA`. With an empty value (a sync head, a landing gate or a local gate) it exits 0 and runs no scanner. With a base commit that shares no history with the head it exits 1. Else it runs `gitleaks git --no-banner --log-opts=<merge base>..HEAD .`, which reads the diff of the candidate only, and it exits with the code of gitleaks. A failed scan fails the step, so it fails the gate.
+`scripts/secret-scan.sh` is the step of beehest, and `examples/config/projects/beehest.star` is the project file of beehest that lists it. It reads `BEEHEST_BASE_SHA`. With an empty value (a sync head, a landing gate or a local gate) it exits 0 and runs no scanner. With a base commit that shares no history with the head it exits 1. Else it runs `gitleaks git --no-banner --log-opts=<merge base>..HEAD .`, which reads the diff of the candidate only, and it exits with the code of gitleaks. A failed scan fails the step, so it fails the gate.
 
 The project lists `scripts/` in `gate_program`, so a head cannot change the script. The project also lists `.gitleaks.json`, `.gitleaks.toml` and `.gitleaksignore`, the files that gitleaks reads. gitleaks reads `.gitleaksignore` from the path that it scans. When `.gitleaks.toml` is there, gitleaks reads the first `.gitleaks.<ext>` in the extension order of viper v1.19.0, and `json` is the only extension before `toml`.
 
