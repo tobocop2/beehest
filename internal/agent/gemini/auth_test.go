@@ -116,9 +116,13 @@ func TestCarryLogin_AnOwnerFileThatCannotBeReadOrDecodedStopsTheStepAndNamesTheF
 	notJSON := t.TempDir()
 	writeSettings(t, notJSON, `{`)
 
+	wrongShape := t.TempDir()
+	writeSettings(t, wrongShape, `{"security":"none"}`)
+
 	for name, tc := range map[string]struct{ shared, why string }{
-		"a_folder_in_place_of_the_file": {shared: unreadable, why: "cannot be read"},
-		"a_file_that_is_not_json":       {shared: notJSON, why: "cannot be decoded"},
+		"a_folder_in_place_of_the_file":     {shared: unreadable, why: "cannot be read"},
+		"a_file_that_is_not_json":           {shared: notJSON, why: "cannot be decoded"},
+		"json_whose_security_is_not_an_obj": {shared: wrongShape, why: "cannot be decoded"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
