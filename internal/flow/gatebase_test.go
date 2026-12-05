@@ -7,35 +7,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const candidateGate = "g = gate(name = \"first\", base = \"main\")\ncommand(run = [\"show\", str(g.checks)])\n"
+const candidateGate = "g = gate(name = \"first\", base = \"main\")\ncommand(run = [\"show\", g.head])\n"
 
-func TestBeforeReview_ACandidateGateSubmitsTheBaseAndRecordsTheSecretScanOfItsChecks(t *testing.T) {
+func TestBeforeReview_ACandidateGateSubmitsTheBase(t *testing.T) {
 	t.Parallel()
 
-	checks := &GateChecks{Secrets: new(int)}
-	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass, Checks: checks}}, nil)
+	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, nil)
 
 	_, err := walkText(t, h, bodyFlow(candidateGate))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"main"}, h.gate.bases)
 	require.Len(t, h.commands.ran(), 1)
-	assert.Contains(t, h.commands.ran()[0], "secrets_rc")
+	assert.Contains(t, h.commands.ran()[0], gatedHead)
 }
 
-func TestBeforeReview_AGateWithNoBaseSubmitsNoBaseAndHasNoChecks(t *testing.T) {
+func TestBeforeReview_AGateWithNoBaseSubmitsNoBase(t *testing.T) {
 	t.Parallel()
 
 	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, nil)
 
-	_, err := walkText(t, h, bodyFlow("g = gate(name = \"first\")\ncommand(run = [\"show\", str(g.checks)])\n"))
+	_, err := walkText(t, h, bodyFlow("g = gate(name = \"first\")\ncommand(run = [\"show\", g.head])\n"))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{""}, h.gate.bases)
-	assert.NotContains(t, h.commands.ran()[0], "secrets_rc")
 }
 
-func TestBeforeReview_ACandidateGateReusesNoEarlierPassBecauseThePassHasNoChecks(t *testing.T) {
+func TestBeforeReview_ACandidateGateReusesNoEarlierPass(t *testing.T) {
 	t.Parallel()
 
 	status := &fakeGateStatuses{}

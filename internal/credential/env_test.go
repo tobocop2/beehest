@@ -42,7 +42,7 @@ func TestProbe_RefusesAForbiddenNameOrATokenValueAndPassesAnOrdinaryEnvironment(
 
 	require.NoError(t, credential.Probe([]string{"PATH=/bin", "HOME=/h"}, "tok-secret", ""))
 
-	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", "SSH_AUTH_SOCK"} {
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", "SSH_AUTH_SOCK", "BEEHEST_DATABASE_URL"} {
 		require.ErrorContains(t, credential.Probe([]string{"PATH=/bin", name + "="}), name)
 	}
 
