@@ -32,6 +32,7 @@ done
 read outside
 read shared
 echo "sandbox=${GEMINI_SANDBOX-unset}" >&2
+if [ "$TMPDIR" = "$(dirname "$GEMINI_CLI_HOME")" ]; then echo "tmpdir=plan-temp" >&2; else echo "tmpdir=other:$TMPDIR" >&2; fi
 echo "oauth=$(cat "$GEMINI_CLI_HOME/.gemini/oauth_creds.json" 2>/dev/null)" >&2
 echo "accounts=$(cat "$GEMINI_CLI_HOME/.gemini/google_accounts.json" 2>/dev/null)" >&2
 echo "settings=$(cat "$GEMINI_CLI_HOME/.gemini/settings.json" 2>/dev/null)" >&2
@@ -98,6 +99,7 @@ func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "the step starts: note=%s stderr=%s", got.result.Note, got.result.Stderr)
 	assert.Contains(t, got.result.Stderr, "sandbox=false\n", "the native sandbox of Gemini is off")
+	assert.Contains(t, got.result.Stderr, "tmpdir=plan-temp\n", "the temporary files of the CLI go to the temporary folder of the plan, the parent of its login folder")
 	assert.Contains(t, got.result.Stderr, "oauth="+geminiOAuthText+"\n", "the login file is copied into the login folder of the run")
 	assert.Contains(t, got.result.Stderr, "accounts="+geminiAccountsText+"\n", "the second login file is copied too")
 	assert.Contains(t, got.result.Stderr, "settings=\n", "the settings file of the operator is not copied")
