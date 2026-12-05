@@ -7,7 +7,8 @@
 # The version of gitleaks is GITLEAKS_VERSION of the Makefile. `make gitleaks-install` and `make setup` install it. This script holds no version.
 # The project lists the step in gate_steps ("secret-scan": {"command": "sh scripts/secret-scan.sh"}), and it lists scripts/ and the files that gitleaks reads
 # (.gitleaks.json, .gitleaks.toml, .gitleaksignore) in gate_program, so a head cannot change the scan that judges it.
-# The scan passes --text to git, so a .gitattributes file in any folder of the head cannot hide a key from it.
+# The scan passes --text to git, so a .gitattributes file in any folder of the head, or a NUL byte, cannot hide a key from it.
+# The scan runs gitleaks with an empty source folder, an empty ignore path and --ignore-gitleaks-allow, so a .gitleaksignore, a .gitleaks.toml or a gitleaks:allow comment of the head cannot allow a key.
 # The step prints its own lines (rule, file, line, commit). It never prints a matched line or the output of gitleaks for a finding.
 #
 # Environment:
@@ -30,8 +31,9 @@ fi
 
 tmp=$(mktemp -d "${TMPDIR:-/var/tmp}/secret-scan.XXXXXX") || exit 1
 # The folder holds only the files named here.
-trap 'rm -f "$tmp/template.tpl" "$tmp/report.txt" "$tmp/kept.txt" "$tmp/gitleaks.log"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/template.tpl" "$tmp/report.txt" "$tmp/kept.txt" "$tmp/gitleaks.log"; rmdir "$tmp/empty" "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
+mkdir "$tmp/empty"
 
 # One line for each finding: rule, commit, line number, start column, file. The file comes last, so a tab in it stays in the field.
 cat > "$tmp/template.tpl" << 'TPL'
@@ -42,8 +44,11 @@ TPL
 # --text reads every file as text, so no .gitattributes of the head (root or nested, "-diff" or "binary") hides a patch from the scanner.
 # --diff-merges=separate gives a merge commit one diff against each of its parents. Plain git log prints no diff for a merge, so a key that only a merge resolution holds would pass.
 # --redact=100 keeps the matched text out of the log, a temporary file that a kill signal can leave behind. The report template names no field that holds the match.
-gitleaks git --no-banner --exit-code 0 --redact=100 --report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" \
-	--log-opts="--diff-merges=separate --text $merge_base..HEAD" . > "$tmp/gitleaks.log" 2>&1
+# gitleaks reads a .gitleaksignore and a .gitleaks.toml in its source folder, whatever --gitleaks-ignore-path says. So the source is an empty folder, and GIT_DIR names the repository.
+# --ignore-gitleaks-allow stops a gitleaks:allow comment of the head from allowing a line.
+gitdir=$(git rev-parse --absolute-git-dir) || exit 1
+GIT_DIR=$gitdir gitleaks git --no-banner --gitleaks-ignore-path "$tmp/empty" --ignore-gitleaks-allow --exit-code 0 --redact=100 --report-format template --report-template "$tmp/template.tpl" --report-path "$tmp/report.txt" \
+	--log-opts="--diff-merges=separate --text $merge_base..HEAD" "$tmp/empty" > "$tmp/gitleaks.log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "secret-scan: gitleaks failed with code $rc"

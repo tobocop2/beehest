@@ -307,10 +307,50 @@ func TestSecretScanScript_RunsTheScannerOverTheCommitsAfterTheMergeBase(t *testi
 	}
 
 	require.Equal(t, []string{
-		"git", "--no-banner", "--exit-code", "0", "--redact=100",
+		"git", "--no-banner", "--gitleaks-ignore-path", "<tmp>/empty", "--ignore-gitleaks-allow", "--exit-code", "0", "--redact=100",
 		"--report-format", "template", "--report-template", "<tmp>/template.tpl", "--report-path", "<tmp>/report.txt",
-		"--log-opts=--diff-merges=separate --text " + tip + "..HEAD", ".",
+		"--log-opts=--diff-merges=separate --text " + tip + "..HEAD", "<tmp>/empty",
 	}, argv)
+}
+
+func TestSecretScanScript_FailsAPlantedKeyBesideANulByte(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, tip := scanRepo(t, nil)
+	commitFile(t, repo, "leak.txt", "aws_access_key_id = "+plantedKey()+"\x00tail\n")
+
+	out, code := scanScript(t, repo, tip, path)
+	require.Equal(t, 1, code, "a NUL byte beside the key does not hide it: %s", out)
+	require.Contains(t, out, "refused leak.txt:1 ")
+}
+
+func TestSecretScanScript_FailsAPlantedKeyThatTheHeadAllowsWithItsOwnIgnoreFileConfigOrComment(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	key := "aws_access_key_id = " + plantedKey()
+
+	ignoreRepo, ignoreTip := scanRepo(t, nil)
+	commit := commitFile(t, ignoreRepo, "leak.txt", key+"\n")
+	commitFile(t, ignoreRepo, ".gitleaksignore", commit+":leak.txt:aws-access-token:1\n")
+
+	configRepo, configTip := scanRepo(t, nil)
+	commitFile(t, configRepo, ".gitleaks.toml", "[allowlist]\nregexes = [\".*\"]\n")
+	commitFile(t, configRepo, "leak.txt", key+"\n")
+
+	commentRepo, commentTip := scanRepo(t, nil)
+	commitFile(t, commentRepo, "leak.txt", key+" gitleaks:allow\n")
+
+	for name, c := range map[string]struct{ repo, tip string }{
+		"a .gitleaksignore with the fingerprint of the key": {ignoreRepo, ignoreTip},
+		"a .gitleaks.toml that allows every line":           {configRepo, configTip},
+		"a gitleaks:allow comment on the line":              {commentRepo, commentTip},
+	} {
+		out, code := scanScript(t, c.repo, c.tip, path)
+		require.Equal(t, 1, code, "%s does not hide the key: %s", name, out)
+		require.Contains(t, out, "refused leak.txt:1 ")
+	}
 }
 
 func TestSecretScanScript_FailsAPlantedKeyThatAGitattributesFileOfTheHeadHides(t *testing.T) {
