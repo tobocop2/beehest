@@ -23,11 +23,12 @@ def followup(item):
 const foreignPull = 41
 
 // foreignFindings are the two findings that the foreign review recorded as open.
-const foreignFindings = `[{"id":"f-1","severity":"blocking","path":"a.go","text":"the retry never stops"},{"id":"f-2","severity":"should-fix","path":"b.go","text":"the log names the token"}]`
+const foreignFindings = `[{"id":"f-1","severity":"blocking","path":"a.go","text":"the retry never stops","class":"fix not proven"},{"id":"f-2","severity":"should-fix","path":"b.go","text":"the log names the token","class":"dead code"}]`
 
 // foreignIssue is the issue that the follow-up files for the pull request 41 of the repository o/r with foreignFindings: project|key|title|body|parent.
 const foreignIssue = testProject + "|foreign:o/r:41|Open review findings of the merged pull request #41|" +
-	"Pull request o/r#41 merged with open review findings. Open findings: 2. The review is on that pull request. Read the findings there.\n|"
+	"Pull request o/r#41 merged with open review findings. Open findings: 2. The review is on that pull request. Read the findings there.\n" +
+	"\n## fix not proven\n\n1\n\n## claimed clause not pinned\n\n0\n\n## dead code\n\n1\n\n## wrong output\n\n0\n\n## unpinned sibling\n\n0\n|"
 
 // foreignFakes are the fakes of a follow-up test: the forge, the tracker and the preflight reader.
 type foreignFakes struct {
@@ -155,7 +156,7 @@ func TestExampleForeign_AFindingWithAnAttributionLineReachesNoIssue(t *testing.T
 
 	rig, fakes, file := foreignRig(t, "MERGED")
 
-	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"nit","path":"a.go","text":"Co-Authored-By: Claude"}]`))
+	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"nit","path":"a.go","text":"Co-Authored-By: Claude","class":"wrong output"}]`))
 
 	require.NoError(t, err)
 	require.Len(t, fakes.writer.created, 1)
@@ -169,7 +170,7 @@ func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t 
 
 	rig, fakes, file := foreignRig(t, "MERGED")
 
-	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"blocking","path":"a.go","text":"`+marker+`"},{"id":"f-2","severity":"nit","path":"b.go","text":"`+marker+` again"}]`))
+	_, err := runFollowup(t, rig, file, recordedValue(`[{"id":"f-1","severity":"blocking","path":"a.go","text":"`+marker+`","class":"dead code"},{"id":"f-2","severity":"nit","path":"b.go","text":"`+marker+` again","class":"dead code"}]`))
 	require.NoError(t, err)
 	require.Len(t, fakes.writer.created, 1)
 
@@ -180,7 +181,47 @@ func TestExampleForeign_TheIssueBodyLinksThePullRequestAndCopiesNoFindingText(t 
 	assert.NotContains(t, body, "a.go", "the path of a finding is text of the review as well")
 }
 
-func TestExampleForeign_AReviewWithNoOpenFindingsFilesNothing(t *testing.T) {
+func TestExampleForeign_TheFollowUpBodyHoldsTheFiveHeadingsAndTheCountOfEachClass(t *testing.T) {
+	t.Parallel()
+
+	rig, fakes, file := foreignRig(t, "MERGED")
+
+	_, err := runFollowup(t, rig, file, recordedValue(`[`+
+		`{"id":"a","severity":"nit","path":"a.go","text":"MARK-one","class":"unpinned sibling"},`+
+		`{"id":"b","severity":"nit","path":"a.go","text":"MARK-two","class":"unpinned sibling"},`+
+		`{"id":"c","severity":"nit","path":"a.go","text":"MARK-three","class":"claimed clause not pinned"},`+
+		`{"id":"d","severity":"nit","path":"a.go","text":"MARK-four","class":"wrong output"}]`))
+	require.NoError(t, err)
+	require.Len(t, fakes.writer.created, 1)
+
+	body := strings.Split(fakes.writer.created[0], "|")[3]
+	assert.Contains(t, body, "\n## fix not proven\n\n0\n", "a heading with no finding holds the count 0")
+	assert.Contains(t, body, "\n## claimed clause not pinned\n\n1\n")
+	assert.Contains(t, body, "\n## dead code\n\n0\n")
+	assert.Contains(t, body, "\n## wrong output\n\n1\n")
+	assert.Contains(t, body, "\n## unpinned sibling\n\n2\n", "two findings of one class are counted under one heading")
+	assert.NotContains(t, body, "MARK", "the counts carry no finding text")
+}
+
+func TestExampleForeign_AFindingWithNoKnownClassFilesNoIssueAndRefusesTheRun(t *testing.T) {
+	t.Parallel()
+
+	for name, findings := range map[string]string{
+		"no class":      `[{"id":"a","severity":"nit","path":"a.go","text":"t"}]`,
+		"another class": `[{"id":"a","severity":"nit","path":"a.go","text":"t","class":"style"}]`,
+		"one of two":    `[{"id":"a","severity":"nit","path":"a.go","text":"t","class":"dead code"},{"id":"b","severity":"nit","path":"a.go","text":"t","class":""}]`,
+	} {
+		rig, fakes, file := foreignRig(t, "MERGED")
+
+		_, err := runFollowup(t, rig, file, recordedValue(findings))
+
+		require.Error(t, err, name)
+		assert.Contains(t, err.Error(), "one of: fix not proven, claimed clause not pinned, dead code, wrong output, unpinned sibling", name)
+		assert.Empty(t, fakes.writer.created, name)
+	}
+}
+
+func TestExampleForeign_AReviewWithNoFindingFilesNoIssue(t *testing.T) {
 	t.Parallel()
 
 	rig, fakes, file := foreignRig(t, "MERGED")

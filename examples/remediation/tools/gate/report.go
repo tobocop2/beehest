@@ -17,7 +17,10 @@ const (
 	sectionInputs   section = "Inputs"
 	sectionSiblings section = "Siblings"
 
-	newline       = "\n"
+	// sectionBeforeReview is a section of text, not a table. A report must hold it only when the caller asks for it.
+	sectionBeforeReview section = "Before review"
+
+	newline      = "\n"
 	blanks        = " \t"
 	minHeadLength = 7
 	headShown     = 12
@@ -159,6 +162,15 @@ func staleClaim(cells []string, head, where string) []string {
 
 // Report checks a lane report against the head commit. Every failure is one line.
 func Report(text, head string) ReportResult {
+	return check(text, head, reportSections())
+}
+
+// ReportBeforeReview checks a lane report as Report does, and also requires a `## Before review` section that holds at least one line of text.
+func ReportBeforeReview(text, head string) ReportResult {
+	return check(text, head, append(reportSections(), sectionBeforeReview))
+}
+
+func check(text, head string, required []section) ReportResult {
 	result := ReportResult{rows: map[section]int{}}
 	walk := reportWalk{seen: map[section]bool{}, nones: map[section]int{}, tableRows: map[section]int{}}
 	backgroundOK := false
@@ -168,7 +180,7 @@ func Report(text, head string) ReportResult {
 		result.Failures = append(result.Failures, walk.read(&result, line, head)...)
 	}
 
-	result.Failures = append(result.Failures, endFailures(walk.seen, result.rows, walk.nones)...)
+	result.Failures = append(result.Failures, endFailures(required, walk.seen, result.rows, walk.nones)...)
 	result.Failures = append(result.Failures, endToEndFailures(text)...)
 	if !backgroundOK {
 		result.Failures = append(result.Failures, `no line says "no background commands left". Stop every background command you started, by task id, then say so`)
@@ -193,6 +205,14 @@ func (w *reportWalk) read(result *ReportResult, line, head string) []string {
 		return nil
 	}
 
+	if w.current == sectionBeforeReview {
+		if strings.TrimSpace(line) != "" {
+			result.rows[w.current]++
+		}
+
+		return nil
+	}
+
 	if w.current == "" || !tableLine.MatchString(line) {
 		return nil
 	}
@@ -209,7 +229,7 @@ func (w *reportWalk) read(result *ReportResult, line, head string) []string {
 
 func headingSection(line string) section {
 	name := section(strings.Trim(line[len(headingPrefix):], blanks))
-	if columnsOf(name) > 0 {
+	if columnsOf(name) > 0 || name == sectionBeforeReview {
 		return name
 	}
 
@@ -258,13 +278,15 @@ func endToEndFailures(text string) []string {
 	return []string{`the report says "end to end" but has no line that names the real server and no line that names the real model, or the line has a negation. Add the lines that say what ran, or name what was fake and drop the term`}
 }
 
-func endFailures(seen map[section]bool, rows, nones map[section]int) []string {
+func endFailures(required []section, seen map[section]bool, rows, nones map[section]int) []string {
 	var failures []string
 
-	for _, name := range reportSections() {
+	for _, name := range required {
 		switch {
 		case !seen[name]:
 			failures = append(failures, fmt.Sprintf("no ## %s section", name))
+		case name == sectionBeforeReview && rows[name] == 0:
+			failures = append(failures, fmt.Sprintf("## %s is empty. Quote the last line of each check there", name))
 		case rows[name] == 0:
 			failures = append(failures, fmt.Sprintf(`## %s has no rows. A table with nothing to list has one "none: <reason>" row`, name))
 		case nones[name] > 0 && rows[name] > 1:

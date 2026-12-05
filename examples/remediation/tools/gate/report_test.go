@@ -187,3 +187,57 @@ func TestReport_ADifferentTermIsNotRefused(t *testing.T) {
 
 	assert.Empty(t, gate.Report(text, reportHead).Failures)
 }
+
+const probesLine = "- three probes: go test ./x/ -run TestProbes: ok  0.4s\n"
+
+func TestReport_ABeforeReviewSectionThatIsMissingOrEmptyIsRefusedWhenTheFlagIsSet(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"absent", goodReport, []string{"no ## Before review section"}},
+		{"empty", goodReport + "\n## Before review\n", []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"blank_lines_only", goodReport + "\n## Before review\n\n  \t\n\n", []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"ended_by_the_next_heading", goodReport + "\n## Before review\n\n## Notes\n" + probesLine, []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"filled", goodReport + "\n## Before review\n\n" + probesLine, nil},
+		{"filled_before_another_section", goodReport + "\n## Before review\n" + probesLine + "\n## Notes\n", nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, gate.ReportBeforeReview(tc.text, reportHead).Failures)
+		})
+	}
+}
+
+func TestReport_TheBeforeReviewFlagKeepsEveryOtherFailureAndTheSummary(t *testing.T) {
+	t.Parallel()
+
+	filled := goodReport + "\n## Before review\n" + probesLine
+	got := gate.ReportBeforeReview(filled, reportHead)
+
+	assert.Equal(t, gate.Report(goodReport, reportHead).Summary(reportHead), got.Summary(reportHead), "the summary counts the four tables only")
+
+	noHunks := strings.Replace(goodReport, "## Hunks", "## Notes", 1)
+
+	assert.Equal(t, []string{"no ## Hunks section"}, gate.ReportBeforeReview(noHunks+"\n## Before review\n"+probesLine, reportHead).Failures, "a missing table is reported with the section filled")
+	assert.Equal(t, []string{"no ## Hunks section", "no ## Before review section"}, gate.ReportBeforeReview(noHunks, reportHead).Failures, "both failures are reported, the tables first")
+}
+
+func TestReport_WithoutTheFlagAMissingBeforeReviewSectionPasses(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"absent": goodReport,
+		"empty":  goodReport + "\n## Before review\n",
+		"blank":  goodReport + "\n## Before review\n\n   \n",
+		"filled": goodReport + "\n## Before review\n" + probesLine,
+	} {
+		assert.Empty(t, gate.Report(text, reportHead).Failures, name)
+	}
+}

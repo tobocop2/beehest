@@ -53,7 +53,7 @@ func replyToReports(rig *agentRig, outputs ...CommandOutput) {
 
 // reportCall is the run line that the check of a lane report must have for the head.
 func reportCall(head string) []string {
-	return []string{"remedy", "report", "/dev/stdin", "--head", head}
+	return []string{"remedy", "report", "/dev/stdin", "--head", head, "--before-review"}
 }
 
 // agentIndex returns the place, among the agent requests of the rig, of the first request whose prompt holds the phrase. It is -1 for none.
@@ -121,6 +121,40 @@ func TestExample_ALaneReportWithAMissingTableIsSentBackBeforeTheFullReview(t *te
 	assert.Equal(t, reportCall(rig.heads[0]), runs[0].Run)
 	assert.Equal(t, reportCall(rig.heads[1]), runs[1].Run, "the second candidate is checked at the head of the fix")
 	assert.True(t, childOf(t, result).Approved)
+}
+
+func TestExample_AReportWithNoBeforeReviewSectionGoesBackToAFixRound(t *testing.T) {
+	t.Parallel()
+
+	base, file := exampleRig(t, func(int) string { return "approve" })
+	rig := newCommittingRig(t, base, implementMarker, fixMarker)
+
+	// The fake of the tool answers as the real one does: exit code 1 with the line that names the section, only when the call carries the flag.
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if len(request.Run) < 2 || request.Run[0] != "remedy" || request.Run[1] != "report" {
+			return answerMutationClean(request)
+		}
+
+		if slices.Contains(request.Run, "--before-review") && request.Stdin == cleanLaneReport("implement") {
+			return CommandOutput{RC: 1, Stdout: "no ## Before review section\n"}, nil
+		}
+
+		return CommandOutput{RC: 0}, nil
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err)
+
+	fixes := fixPrompts(rig.agentRig)
+	require.Len(t, fixes, 1, "the missing section sends the lane back once")
+	assert.Contains(t, fixes[0], "The report of the lane has a defect. Each line is one finding:\nno ## Before review section")
+
+	runs := reportRuns(rig.agentRig)
+	require.Len(t, runs, 2)
+
+	for _, run := range runs {
+		assert.Contains(t, run.Run, "--before-review", "the check of the implement lane and of the fix lane both carry the flag")
+	}
 }
 
 func TestExample_ACleanLaneReportAddsNoFixRoundAndNoReview(t *testing.T) {

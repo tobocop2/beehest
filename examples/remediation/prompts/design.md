@@ -9,6 +9,8 @@ Name what you found, or write that you found none.
 **Search for an earlier attempt at the same mechanism.** Use `git log -S` on its main symbol, and list the pull requests in every state that touch the topic.
 Read the closing comment of each closed pull request: it records the measurement that ended the attempt. Do not trust the commit messages of an unmerged branch.
 **Count the defects.** Say whether the findings are one flaw in the design or separate slips in a sound design.
+**A diagnosis is a hypothesis until its probe runs.** When a finding names a cause, run the probe of that cause before you judge the mechanism.
+A probe that refutes the cause sends the item back to diagnosis: name the refuted probe in the reason, so that the fix round starts from a new diagnosis and not from the refuted cause.
 
 ## The decision
 
