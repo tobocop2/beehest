@@ -3,8 +3,11 @@ package config
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -77,4 +80,53 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 	}
 
 	return nil
+}
+
+// CheckStateOutsideSource refuses a state folder that lies inside the source folder of a project. The lane clones and the trees of the items live under the state folder,
+// so an owner session in the source folder would be a parent of every tree. Links in both paths are resolved first, and a folder that only starts with the same name is not inside.
+func CheckStateOutsideSource(projects map[string]Project, state string, env map[string]string) error {
+	realState := resolvedPath(state, filepath.EvalSymlinks)
+
+	for _, name := range slices.Sorted(maps.Keys(projects)) {
+		source := projects[name].Source
+		if !filepath.IsAbs(source) {
+			continue
+		}
+
+		if isInside(realState, resolvedPath(source, filepath.EvalSymlinks)) {
+			return refuse("the state folder %s is inside the source folder %s of project %s. Set %s to a folder outside the source folder.", state, source, name, stateVarOf(env))
+		}
+	}
+
+	return nil
+}
+
+// stateVarOf names the variable that made the state folder path: XDG_STATE_HOME when it did, BEEHEST_STATE_DIR otherwise.
+func stateVarOf(env map[string]string) string {
+	if env[stateDirVar] == "" && filepath.IsAbs(env[xdgStateVar]) {
+		return xdgStateVar
+	}
+
+	return stateDirVar
+}
+
+// resolvedPath resolves the links of a path that may not exist yet: it resolves the nearest folder that exists and appends the rest. evalLinks resolves every link of a path.
+func resolvedPath(path string, evalLinks func(string) (string, error)) string {
+	if real, err := evalLinks(path); err == nil {
+		return real
+	}
+
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+
+	return filepath.Join(resolvedPath(parent, evalLinks), filepath.Base(path))
+}
+
+// isInside is true when path is folder or lies under it. Both paths are absolute and clean.
+func isInside(path, folder string) bool {
+	rel, err := filepath.Rel(folder, path)
+
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

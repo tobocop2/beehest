@@ -219,6 +219,10 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, err
 	}
 
+	if err = config.CheckStateOutsideSource(cfg.Projects, state, f.env); err != nil {
+		return cfg, flow.Options{}, err
+	}
+
 	opts, err := f.digestedOptions(cfg, state)
 
 	return cfg, opts, err
