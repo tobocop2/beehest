@@ -353,6 +353,20 @@ func TestDiskWatch_TwoWaitsThatEndInEitherOrderLeaveTheLastOneAsTheYoungest(t *t
 	}
 }
 
+// endOf reads the end of a wait, and fails the test when the job does not end soon, as when the guard stops another job.
+func endOf(t *testing.T, end <-chan waited) waited {
+	t.Helper()
+
+	select {
+	case got := <-end:
+		return got
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the job did not end", "the guard stopped another job")
+
+		return waited{}
+	}
+}
+
 // submitPlaced submits one job of the place through the guard and starts its wait.
 func submitPlaced(t *testing.T, d *diskHost, guard host.Host, place uint) (model.JobID, <-chan waited) {
 	t.Helper()
@@ -374,7 +388,7 @@ func TestFleet_ShedsTheLowestPlaceFirstAndTheYoungestOnATie(t *testing.T) {
 
 	d.setFree(10 * gb)
 
-	got := <-oldLowEnd
+	got := endOf(t, oldLowEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state, "the job with place 5 stops although the job with place 1 started later")
 	assert.Equal(t, []model.JobID{oldLow}, d.cancels(), "only the job with the lowest place stops")
@@ -397,7 +411,7 @@ func TestFleet_ShedsTheYoungestWhenTheLowestPlaceIsShared(t *testing.T) {
 
 	d.setFree(10 * gb)
 
-	got := <-secondEnd
+	got := endOf(t, secondEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state)
 	assert.Equal(t, []model.JobID{second}, d.cancels(), "two jobs with the same place: the one that started last stops")
@@ -417,7 +431,7 @@ func TestFleet_ShedsTheYoungestWhenNoPlaceIsKnown(t *testing.T) {
 
 	d.setFree(10 * gb)
 
-	got := <-secondEnd
+	got := endOf(t, secondEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state)
 	assert.Equal(t, []model.JobID{second}, d.cancels(), "jobs with no place stop the youngest first")
@@ -437,7 +451,7 @@ func TestFleet_ShedsAJobWithNoPlaceBeforeAJobWithAPlace(t *testing.T) {
 
 	d.setFree(10 * gb)
 
-	got := <-unplacedEnd
+	got := endOf(t, unplacedEnd)
 	require.NoError(t, got.err)
 	assert.Equal(t, model.JobDiskFull, got.state)
 	assert.Equal(t, []model.JobID{unplaced}, d.cancels(), "a job with no known place counts as the lowest place, even before place 6")
