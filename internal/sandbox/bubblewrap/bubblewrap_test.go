@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -207,4 +208,58 @@ func TestRun_AWriterThatFailsIsAnErrorOfTheWait(t *testing.T) {
 
 	require.ErrorIs(t, err, refused)
 	assert.ErrorContains(t, err, "wait for bwrap")
+}
+
+func TestBubblewrap_APlanWithADenyPatternIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dir := installed(t, fakeBwrap)
+	plan := sandbox.Plan{Write: []string{t.TempDir()}, DenyRead: []string{"/w/.env*"}}
+	command := sandbox.Command{Argv: []string{"true"}, Env: shell()}
+
+	child, err := bubblewrap.New(dir).Start(t.Context(), plan, 0, command)
+	require.ErrorContains(t, err, "bwrap cannot close a file that matches a deny pattern, so the step did not start")
+	assert.Nil(t, child)
+
+	code, err := bubblewrap.New(dir).Run(t.Context(), plan, 0, command)
+	require.ErrorContains(t, err, "bwrap cannot close a file")
+	assert.Zero(t, code)
+
+	assert.NoFileExists(t, filepath.Join(dir, "args"), "bubblewrap never ran")
+
+	plan.DenyRead = nil
+	child, err = bubblewrap.New(dir).Start(t.Context(), plan, 0, command)
+	require.NoError(t, err, "the same plan with no pattern starts")
+	require.NoError(t, child.Wait())
+}
+
+// TestRun_AShellWriteOutsideThePlanFailsAtTheWrite runs a real sh under the real bubblewrap. On Linux it never skips: a host with no working bubblewrap fails the test.
+func TestRun_AShellWriteOutsideThePlanFailsAtTheWrite(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on Linux only")
+	}
+
+	enforcer := bubblewrap.New("/usr/bin")
+	require.NoError(t, enforcer.Check())
+
+	outside, err := os.MkdirTemp("/var/tmp", "outside-the-plan-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+
+	inside := t.TempDir()
+	plan := sandbox.Plan{Write: []string{inside}}
+
+	var out bytes.Buffer
+
+	script := "echo ok > " + filepath.Join(inside, "in") + " && echo no > " + filepath.Join(outside, "out")
+
+	code, err := enforcer.Run(t.Context(), plan, 0, sandbox.Command{Argv: []string{"/bin/sh", "-c", script}, Env: shell(), Stdout: &out, Stderr: &out})
+
+	require.NoError(t, err)
+	assert.NotZero(t, code)
+	assert.Contains(t, out.String(), "Read-only file system")
+	assert.FileExists(t, filepath.Join(inside, "in"))
+	assert.NoFileExists(t, filepath.Join(outside, "out"))
 }

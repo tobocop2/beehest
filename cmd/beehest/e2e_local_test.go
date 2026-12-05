@@ -383,7 +383,7 @@ func cmdNoClaims(ts *testscript.TestScript, _ bool, args []string) {
 
 	ctx := context.Background()
 
-	store, err := local.Open(ctx, ts.Getenv("BEEHEST_STATE_DIR"), args[0], time.Now)
+	store, err := local.Open(ctx, config.Database{}, ts.Getenv("BEEHEST_STATE_DIR"), args[0], time.Now)
 	if err != nil {
 		ts.Fatalf("noclaims: %v", err)
 	}

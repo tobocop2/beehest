@@ -1,0 +1,4 @@
+{"Time":"2026-12-04T16:49:00.822434866Z","Action":"start","Package":"fxcap/longer"}
+{"Time":"2026-12-04T16:49:00.824707975Z","Action":"output","Package":"fxcap/longer","Output":"all tests PASS\n"}
+{"Time":"2026-12-04T16:49:00.825078366Z","Action":"output","Package":"fxcap/longer","Output":"FAIL\tfxcap/longer\t0.002s\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:00.825128486Z","Action":"fail","Package":"fxcap/longer","Elapsed":0.003}

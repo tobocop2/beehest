@@ -26,7 +26,7 @@ func stepShell(t *testing.T, script string) (string, string) {
 	runDir, tmp := filepath.Join(t.TempDir(), "run"), t.TempDir()
 	require.NoError(t, os.MkdirAll(runDir, 0o700))
 	envFile := filepath.Join(runDir, "sandbox-env.sh")
-	require.NoError(t, os.WriteFile(envFile, []byte(claude.New(nil).Sandbox(plan(), "", runDir, nil, nil).Files["sandbox-env.sh"]), 0o600))
+	require.NoError(t, os.WriteFile(envFile, []byte(claude.New(nil).Sandbox(plan(), runDir, nil, nil).Files["sandbox-env.sh"]), 0o600))
 
 	shell := exec.CommandContext(t.Context(), "sh", "-c", `. "$1" && `+script, "sh", envFile) //nolint:gosec // a test sources its own temporary file
 	shell.Env = []string{

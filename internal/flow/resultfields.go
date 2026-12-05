@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"cmp"
 	"encoding/json"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -14,9 +13,6 @@ const commitField = "commit"
 
 // unprovenField is the result field of landing_proof: each landed member that the forge cannot show on the base, with the reason.
 const unprovenField = "unproven"
-
-// revertField is the result field of gate that holds the verdict of the revert run.
-const revertField = "revert"
 
 // The outputs of each builtin that records a step, one function each. The fields of a function are the fields in workflow.ResultFields,
 // and a test compares them, so the check of a workflow file and the run read the same names.
@@ -47,24 +43,15 @@ func writeOutputs(run CommandOutput, attempts int, key string, skipped bool) map
 
 // gateOutputs records the fields of a GateResult. A gate with no step records an empty list, never a null.
 // required holds the names that the gate list of the project had when the gate ran. A merge reads them from this record, never from the config of the day.
-// checks is what the log of a candidate job gave. new_tests is the list of its new test names, and a gate with no checks records an empty list and a zero record.
 // host_loss is an empty dict and host_losses is 0 here. Only a gate whose host job was lost and proved unable to run fills them: host_losses then counts
 // the host losses of the item tree, this one included (recordLoss). step is empty here: the gate call that records the result fills it with its own step name (recordGate).
 // gateKeyField is the field of a recorded gate that holds the digest of its gate key. The result that a workflow reads leaves it out.
 const gateKeyField = "gate_key"
 
-func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string, checks *GateChecks) map[string]any {
-	recorded := GateChecks{}
-	if checks != nil {
-		recorded = *checks
-	}
-
-	recorded.NewTests, recorded.Failed = append([]string{}, recorded.NewTests...), append([]string{}, recorded.Failed...)
-	recorded.RevertPassed, recorded.Revert = append([]string{}, recorded.RevertPassed...), cmp.Or(recorded.Revert, model.RevertFail)
-
+func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
 	return map[string]any{
 		"passed": passed, "head": head, treeName: tree, "report": report, "steps": append([]GateStep{}, steps...), "required": append([]string{}, required...),
-		"checks": recorded, "new_tests": recorded.NewTests, revertField: string(recorded.Revert), hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
+		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
 	}
 }
 
@@ -172,7 +159,7 @@ func issueAssigneesOutputs(logins []string) map[string]any {
 func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"recorded": recorded} }
 
 // agentOutputs are the fields that every agent call returns. The outputs that the call declares come in addition.
-// stop is "turns", "budget" or "context" when a cap ended the run, and empty otherwise.
+// stop is "turns", "budget" or "context" when a cap ended the run, "timeout" when a timeout ended a call that sets timeout_as_stop, and empty otherwise.
 // cost_usd is the total cost in dollars that the agent CLI reported for the run, or 0 when it reported none.
 // cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, and false when the agent CLI reported the cost.
 // cost_unknown is true when the run used tokens of a model that has no price, so cost_usd holds no dollars for it.

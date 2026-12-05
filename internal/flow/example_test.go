@@ -40,7 +40,7 @@ func exampleProject() model.Project {
 	return model.Project{
 		Name: testProject, Repo: "o/r", BaseBranch: "main",
 		Vars: with(roundVars(map[string]any{
-			"base": "integration", "owner": "owner", "owner_email": "owner@example.com", "source_checkout": "/own/checkout",
+			"base": "integration", "owner": "owner", "owner_email": "owner@example.com",
 			"lane_cap": json.Number("3"), "fix_rounds": json.Number("5"), "label": "beehest-round", "steps": exampleSteps(),
 		}), map[string]any{"review_skill": exampleSkill}),
 	}
@@ -167,7 +167,6 @@ func exampleRigLimited(t *testing.T, verdicts, findings, mechanisms func(review 
 	rig.h.reader = &fakeReader{}
 	rig.h.preflight = &fakePreflight{}
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head, Tree: exampleTree}}
-	rig.h.gate.checks = cleanChecks()
 	rig.baseAt(t, "integration")
 	rig.h.forge.state = review.Standing{Number: testPull, Head: rig.head}
 

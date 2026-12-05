@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -417,6 +418,8 @@ type flowRig struct {
 	runner   *fakeRunner
 	steering *fakeSteering
 	engineOf func() error
+	// onEngine runs when the command asks for an engine, with the options it gave. A test uses it to make the fake engine hold the pool of the database, as the real engine does.
+	onEngine func(context.Context, flow.Options) error
 	clientOf func() error
 	options  flow.Options
 	// progress is the line that the fake engine writes to the terminal of the run.
@@ -451,24 +454,8 @@ func newRig(t *testing.T) *flowRig {
 
 func (rig *flowRig) factory() cli.Flow {
 	return cli.Flow{
-		Now: func() time.Time { return statusNow },
-		Engine: func(_ context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
-			rig.config, rig.options = cfg, opts
-			rig.engines++
-
-			if rig.progress != "" && opts.Progress != nil {
-				_, err := io.WriteString(opts.Progress, rig.progress)
-				if err != nil {
-					return nil, err
-				}
-			}
-
-			if rig.engineOf != nil {
-				return nil, rig.engineOf()
-			}
-
-			return rig.runner, nil
-		},
+		Now:    func() time.Time { return statusNow },
+		Engine: rig.engine,
 		Client: func(_ context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
 			rig.options = opts
 			if rig.clientOf != nil {
@@ -480,6 +467,31 @@ func (rig *flowRig) factory() cli.Flow {
 			return rig.steering, nil
 		},
 	}
+}
+
+// engine is the engine factory of the rig. It records the options, runs the hook of the test and writes the progress line before it gives the fake runner.
+func (rig *flowRig) engine(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
+	rig.config, rig.options = cfg, opts
+	rig.engines++
+
+	if rig.onEngine != nil {
+		if err := rig.onEngine(ctx, opts); err != nil {
+			return nil, err
+		}
+	}
+
+	if rig.progress != "" && opts.Progress != nil {
+		_, err := io.WriteString(opts.Progress, rig.progress)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if rig.engineOf != nil {
+		return nil, rig.engineOf()
+	}
+
+	return rig.runner, nil
 }
 
 func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, string) {
@@ -962,6 +974,64 @@ func TestOptions_TheCapsOfTheRunTheTreeAndTheWeekReachTheEngine(t *testing.T) {
 	assert.InDelta(t, 250.0, rig.options.MaxWeekBudget, 0)
 }
 
+func TestOptions_TheDatabaseAddressReachesTheEngineAndNoAddressLeavesSQLite(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.False(t, rig.options.Database.Postgres(), "no address keeps the SQLite files")
+
+	address := url.URL{Scheme: "postgres", User: url.UserPassword("user", "secret"), Host: "db.example:5432", Path: "/beehest"}
+	rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+	code, _, stderr = rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.True(t, rig.options.Database.Postgres())
+	assert.Equal(t, "db.example", rig.options.Database.Host())
+}
+
+func TestCommands_RefuseADatabaseAddressOfAnotherSchemeBeforeTheEngineStartsAndNeverPrintItsPassword(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range [][]string{{"run", "12"}, {"status"}, {"resume", "12"}, {"cancel", "12"}, {"answer", "12", "yes"}} {
+		t.Run(command[0], func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			address := url.URL{Scheme: "mysql", User: url.UserPassword("user", "secret"), Host: "db.example", Path: "/beehest"}
+			rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+			code, stdout, stderr := rig.execute(t.Context(), command...)
+
+			assert.Equal(t, 1, code)
+			assert.Contains(t, stderr, "BEEHEST_DATABASE_URL")
+			assert.NotContains(t, stdout+stderr, "secret")
+			assert.Zero(t, rig.engines, "the engine never starts")
+		})
+	}
+}
+
+func TestOptions_ThePostgresAddressOfTheEnvironmentReachesTheOptionsOfTheEngineAndNoAddressKeepsSQLite(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.False(t, rig.options.Database.Postgres(), "an unset variable keeps SQLite")
+
+	rig = newRig(t)
+	address := url.URL{Scheme: "postgres", User: url.UserPassword("user", "secret"), Host: "db.example:5432", Path: "/beehest"}
+	rig.env["BEEHEST_DATABASE_URL"] = address.String()
+
+	code, _, stderr = rig.execute(t.Context(), "run", "12")
+	require.Equal(t, 0, code, stderr)
+	assert.True(t, rig.options.Database.Postgres())
+	assert.Equal(t, "db.example", rig.options.Database.Host())
+}
+
 func TestOptions_PerLoginIsTheOneOfTheConfigByDefaultAndTheWrittenValueOtherwise(t *testing.T) {
 	t.Parallel()
 
@@ -1212,4 +1282,20 @@ func TestRun_RefusesABinaryWithNoStepModulesBeforeItChecksTheFile(t *testing.T) 
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
+}
+
+func TestOptions_AStateFolderInsideTheSourceFolderOfAProjectStopsTheEngineBeforeItStarts(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	state := filepath.Join(source, "a", "state")
+	rig.env[stateDirVariable] = state
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Equal(t, 0, rig.engines)
+	assert.Contains(t, stderr, "the state folder "+state+" is inside the source folder "+source+" of project p. Set BEEHEST_STATE_DIR to a folder outside the source folder.")
 }

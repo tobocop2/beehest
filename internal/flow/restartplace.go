@@ -21,7 +21,7 @@ func (e *Engine) refreshPlaces() error {
 		return nil
 	}
 
-	_, err = writePlaces(e.dir, false, places)
+	_, err = writePlaces(e.database, e.dir, false, places)
 
 	return err
 }

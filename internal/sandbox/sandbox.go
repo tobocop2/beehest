@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 // ErrUnavailable is wrapped by the error of an enforcer that cannot run here.
@@ -20,12 +22,18 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // A path outside Read and Write is closed. Network false closes every network connection; Network true opens only the allow-list proxy,
 // and the proxy lets through only Domains. A domain is a host name, or *.name for every subdomain of name.
 // Developer is the developer folder of Xcode or the Command Line Tools when Read holds it, or "" when no tool of Apple runs under the plan.
+// DenyRead lists absolute glob patterns ("*" inside a name, "**/" for any depth) of files that the command may not use, even inside a folder of Read or Write.
+// A backslash quotes the character after it, so QuoteGlob makes a folder safe to join to a pattern. Check refuses a pattern that the enforcers would read in
+// different ways, and an enforcer calls it before it starts the command.
+// Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a granted folder,
+// so it refuses to start the command when a file matches. An enforcer that cannot apply the field refuses the plan.
 type Plan struct {
 	Read      []string `json:"read"`
 	Write     []string `json:"write"`
 	Network   bool     `json:"network"`
 	Domains   []string `json:"domains"`
 	Developer string   `json:"developer"`
+	DenyRead  []string `json:"deny_read"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -149,7 +157,96 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead)
+}
+
+// ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.
+var ErrDenyPattern = errors.New("a deny pattern must start with /, must write each of ? [ and { with a backslash before it, and may use ** only as a whole folder name that is not the last")
+
+// QuoteGlob returns path with a backslash before each of its glob characters, so a deny pattern that holds it names that path and nothing else. A caller
+// that joins a folder to a deny pattern quotes the folder first.
+func QuoteGlob(path string) string {
+	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`, `{`, `\{`, `}`, `\}`).Replace(path)
+}
+
+// UnquoteGlob is the reverse of QuoteGlob: it removes each backslash that quotes the character after it.
+func UnquoteGlob(pattern string) string {
+	var b strings.Builder
+
+	for rest := pattern; rest != ""; {
+		if rest[0] == '\\' && len(rest) > 1 {
+			rest = rest[1:]
+		}
+
+		b.WriteByte(rest[0])
+
+		rest = rest[1:]
+	}
+
+	return b.String()
+}
+
+// Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way.
+func (p Plan) Check() error {
+	for _, pattern := range p.DenyRead {
+		if !plainPattern(pattern) {
+			return fmt.Errorf("%w: %s", ErrDenyPattern, pattern)
+		}
+	}
+
+	return nil
+}
+
+// SplitPattern splits an absolute pattern into the leading folder names that hold no glob character, as quoted text, and the rest of the pattern. The folder
+// is "" for the root, and the rest is "" when no segment of the pattern is a glob.
+func SplitPattern(pattern string) (folder, rest string) {
+	parts := strings.Split(pattern, "/")
+	fixed := 0
+
+	for fixed < len(parts) && QuoteGlob(UnquoteGlob(parts[fixed])) == parts[fixed] {
+		fixed++
+	}
+
+	return strings.Join(parts[:fixed], "/"), strings.Join(parts[fixed:], "/")
+}
+
+// plainPattern reports whether a deny pattern is absolute, is valid for doublestar, quotes every character that only one enforcer would read as a glob
+// character, uses ** as a whole folder name that is not the last, and holds no quoted backslash after its first glob segment. A search reads the names of the
+// plain folders as they are, and a quoted backslash in the rest would be read as two backslashes by one of the readers.
+func plainPattern(pattern string) bool {
+	if !strings.HasPrefix(pattern, "/") || !doublestar.ValidatePattern(pattern) || unquotedAny(pattern, "?[{") {
+		return false
+	}
+
+	_, rest := SplitPattern(pattern)
+
+	return wholeStars(pattern) && !strings.Contains(rest, `\\`)
+}
+
+// wholeStars reports whether ** appears in the pattern only as a whole folder name that is not the last segment.
+func wholeStars(pattern string) bool {
+	segments := strings.Split(pattern, "/")
+
+	for i, segment := range segments {
+		if strings.Contains(segment, "**") && (segment != "**" || i == len(segments)-1) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// unquotedAny reports whether pattern holds one of the characters in set that no backslash quotes.
+func unquotedAny(pattern, set string) bool {
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] == '\\' {
+			i++
+		} else if strings.IndexByte(set, pattern[i]) >= 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // SystemRead lists the folders that a program needs to start: the system programs, libraries and settings. They hold no credential of a person.

@@ -6,13 +6,26 @@ before:
   hooks:
     - go mod verify
 
+# Two builds and two archives, so that the cask takes the darwin archives only (a cask is macOS only) and the image takes the linux binaries only.
 builds:
-  - id: beehest
+  - id: beehest-darwin
     main: ./cmd/beehest
     binary: beehest
     env:
       - CGO_ENABLED=0
-    goos: [darwin, linux]
+    goos: [darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.version={{.Version}}
+  - id: beehest-linux
+    main: ./cmd/beehest
+    binary: beehest
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
     goarch: [amd64, arm64]
     flags:
       - -trimpath
@@ -21,19 +34,45 @@ builds:
       - -X main.version={{.Version}}
 
 archives:
-  - id: beehest
+  - id: darwin
+    ids: [beehest-darwin]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - id: linux
+    ids: [beehest-linux]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
   name_template: checksums.txt
 
+# BEEHEST_SKIP_RELEASE is set by the one-channel dispatch of the release workflow: the release exists already, so only the named channel runs.
 release:
   prerelease: auto
+  disable: '{{ eq (envOrDefault "BEEHEST_SKIP_RELEASE" "false") "true" }}'
+
+# goreleaser builds the image from the release binaries and pushes it. A snapshot builds it and loads it into the local docker without a push.
+# BEEHEST_LATEST is "true" only for the newest stable tag (scripts/release-channel.sh). Otherwise the tag is empty, and goreleaser drops an empty tag.
+dockers_v2:
+  - id: beehest
+    ids: [beehest-linux]
+    dockerfile: Dockerfile
+    images:
+      - ghcr.io/tobocop2/beehest
+    tags:
+      - "{{ .Version }}"
+      - '{{ if eq (envOrDefault "BEEHEST_LATEST" "false") "true" }}latest{{ end }}'
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.source: https://github.com/tobocop2/beehest
+      org.opencontainers.image.version: "{{ .Version }}"
 
 # The binary is not signed, so the cask removes its quarantine attribute.
 homebrew_casks:
   - name: beehest
+    ids: [darwin]
     repository:
       owner: tobocop2
       name: homebrew-tap
@@ -41,6 +80,9 @@ homebrew_casks:
       git:
         url: git@github.com:tobocop2/homebrew-tap.git
         private_key: "{{ .Env.HOMEBREW_TAP_SSH_KEY }}"
+    # An explicit URL, because goreleaser has no default one when the release stanza is disabled (the homebrew channel of the release workflow).
+    url:
+      template: "https://github.com/tobocop2/beehest/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
     binaries:
       - beehest
     hooks:

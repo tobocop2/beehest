@@ -26,18 +26,32 @@ var wipHead = regexp.MustCompile(`(?i)^(?:wip:|\[wip\])\s*`)
 
 // mergeBody is the body of the call that merges a pull request.
 type mergeBody struct {
-	Do           string `json:"Do"`
-	HeadCommitID string `json:"head_commit_id"`
+	Do                     string `json:"Do"`
+	HeadCommitID           string `json:"head_commit_id"`
+	DeleteBranchAfterMerge bool   `json:"delete_branch_after_merge,omitempty"`
 }
 
 // MergePR merges a pull request with a merge commit, only if its head is still sha, a full 40-character commit id.
 // The instance answers 409 when the head moved, and merges nothing.
 func (f *Forge) MergePR(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, mergeBody{Do: "merge", HeadCommitID: sha})
+}
+
+// MergeAndDeleteBranch merges a pull request as MergePR does, with delete_branch_after_merge set. Before the instance deletes the branch,
+// it moves each open child onto the base, when its setting RETARGET_CHILDREN_ON_MERGE is on and the head repository of the pull request is its base repository.
+// The instance selects the children by base repository and base branch, so a child from a fork moves too. A pull request with a head in a fork moves no child.
+func (f *Forge) MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, mergeBody{Do: "merge", HeadCommitID: sha, DeleteBranchAfterMerge: true})
+}
+
+// merge sends the merge call. It refuses a pin that is not a full commit id before any call.
+func (f *Forge) merge(ctx context.Context, pr int, body mergeBody) error {
+	sha := body.HeadCommitID
 	if !commitID.MatchString(sha) {
 		return forge.Refuse("cannot merge pull request %d without the full commit id of its head", pr)
 	}
 
-	_, err := f.call(ctx, methodPost, f.repoPath("pulls/"+strconv.Itoa(pr)+"/merge"), nil, mergeBody{Do: "merge", HeadCommitID: sha})
+	_, err := f.call(ctx, methodPost, f.repoPath("pulls/"+strconv.Itoa(pr)+"/merge"), nil, body)
 	if answered(err, statusConflict) {
 		return forge.Refusal(fmt.Sprintf("cannot merge pull request %d: its head is no longer %s", pr, sha), err)
 	}
@@ -137,6 +151,15 @@ func (f *Forge) SetBody(ctx context.Context, pr int, body string) error {
 	}
 
 	return f.edit(ctx, pr, map[string]string{fieldBody: body}, "cannot set the body of pull request "+strconv.Itoa(pr))
+}
+
+// SetTitle replaces the title of a pull request that the owner wrote: it is the only write of a title, so no caller can skip the author check.
+func (f *Forge) SetTitle(ctx context.Context, pr int, title string) error {
+	if err := f.requireAuthor(ctx, pr); err != nil {
+		return err
+	}
+
+	return f.edit(ctx, pr, map[string]string{fieldTitle: title}, "cannot set the title of pull request "+strconv.Itoa(pr))
 }
 
 // requireAuthor refuses unless the author of the pull request is the account of the token. An author or a login that cannot be read refuses too.

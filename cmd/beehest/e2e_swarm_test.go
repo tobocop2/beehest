@@ -382,6 +382,8 @@ func (swarmForgeAt) PRBody(context.Context, int) (string, error) { return "text"
 
 func (swarmForgeAt) SetBody(context.Context, int, string) error { return nil }
 
+func (swarmForgeAt) SetTitle(context.Context, int, string) error { return nil }
+
 func (swarmForgeAt) StackID(context.Context, int) (string, error) { return "", nil }
 
 func (swarmForgeAt) CanWriteCI(context.Context) (model.CIWrite, error) { return model.CIWriteNo, nil }

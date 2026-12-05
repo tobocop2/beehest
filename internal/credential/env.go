@@ -48,7 +48,7 @@ func RoleEnv(base map[string]string, pairs ...string) []string {
 
 // forbiddenNames lists the variables that an agent or a command step must never get.
 func forbiddenNames() []string {
-	return []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", model.SSHAgentVar}
+	return []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", model.SSHAgentVar, model.DatabaseVar}
 }
 
 // Probe checks an environment, as NAME=value pairs, that the engine builds for an agent or a command step. It refuses an environment that holds

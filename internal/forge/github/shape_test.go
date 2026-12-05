@@ -70,6 +70,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["PRView"] = func(c context.Context, f *github.Forge) { sink(f.PRView(c, 7, "title", "body")) }
 	d["PullRead"] = func(c context.Context, f *github.Forge) { sink(f.PullRead(c, 7)) }
 	d["OpenPulls"] = func(c context.Context, f *github.Forge) { sink(f.OpenPulls(c, "main")) }
+	d["MergedPulls"] = func(c context.Context, f *github.Forge) { sink(f.MergedPulls(c, "main")) }
 	d["BranchPulls"] = func(c context.Context, f *github.Forge) { sink(f.BranchPulls(c, "topic")) }
 	d["SearchPulls"] = func(c context.Context, f *github.Forge) { sink(f.SearchPulls(c, "#7")) }
 	d["Item"] = func(c context.Context, f *github.Forge) { sink(f.Item(c, 7)) }
@@ -111,6 +112,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CommitsAhead"] = func(c context.Context, f *github.Forge) { sink(f.CommitsAhead(c, "main", "topic")) }
 	d["MergeBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeBranch(c, "main", "topic")) }
 	d["MergePR"] = func(c context.Context, f *github.Forge) { sink(f.MergePR(c, 7, shapeSHA)) }
+	d["MergeAndDeleteBranch"] = func(c context.Context, f *github.Forge) { sink(f.MergeAndDeleteBranch(c, 7, shapeSHA)) }
 	d["AutoMergePR"] = func(c context.Context, f *github.Forge) { sink(f.AutoMergePR(c, 7, shapeSHA)) }
 	d["DisableAutoMergePR"] = func(c context.Context, f *github.Forge) { sink(f.DisableAutoMergePR(c, 7)) }
 	d["CanWriteCI"] = func(c context.Context, f *github.Forge) { sink(f.CanWriteCI(c)) }
@@ -118,6 +120,7 @@ func shapeDrivers() map[string]shapeDriver {
 	d["CreateBranch"] = func(c context.Context, f *github.Forge) { sink(f.CreateBranch(c, "topic", shapeSHA)) }
 	d["SetBase"] = func(c context.Context, f *github.Forge) { sink(f.SetBase(c, 7, "main")) }
 	d["SetBody"] = func(c context.Context, f *github.Forge) { sink(f.SetBody(c, 7, "text")) }
+	d["SetTitle"] = func(c context.Context, f *github.Forge) { sink(f.SetTitle(c, 7, "text")) }
 	d["OpenAlerts"] = func(c context.Context, f *github.Forge) { sink(f.OpenAlerts(c, 7, shapeSHA)) }
 	d["Probe"] = func(c context.Context, f *github.Forge) { sink(f.Probe(c, forge.AbilityAlerts)) }
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }

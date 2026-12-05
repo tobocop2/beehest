@@ -101,24 +101,7 @@ func TestRunner_PassesTheModelAndTheSessionToResumeAsFlags(t *testing.T) { //nol
 	assert.Equal(t, "-p --output-format stream-json --verbose --allowedTools Bash --permission-mode acceptEdits --model opus --resume sess-1"+attributionArgs, record(t, f.records, "args"))
 }
 
-func TestRunner_AGuardAddsTheHookArgumentsOfTheAdapterAndNoGuardAddsNone(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "")
-	f.spec.Guard = "beehest check command"
-
-	got := agent.Runner{}.Run(context.Background(), f.spec)
-
-	assert.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.Equal(t, `-p --output-format stream-json --verbose --allowedTools Bash --permission-mode acceptEdits --setting-sources  --settings `+
-		`{"attribution":{"commit":"","pr":"","sessionUrl":false},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"beehest check command","onFailure":"block"}]}]}}`,
-		record(t, f.records, "args"))
-
-	f.spec.Guard = ""
-	agent.Runner{}.Run(context.Background(), f.spec)
-
-	assert.Equal(t, "-p --output-format stream-json --verbose --allowedTools Bash --permission-mode acceptEdits"+attributionArgs, record(t, f.records, "args"))
-}
-
-func TestLaunch_AStepWithNoGuardAndNoSandboxStillOpensItsOutputFile(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestLaunch_AStepWithNoSandboxStillOpensItsOutputFile(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.Write = []string{"/state/outputs/7.review/output.json"}
 
@@ -128,7 +111,6 @@ func TestLaunch_AStepWithNoGuardAndNoSandboxStillOpensItsOutputFile(t *testing.T
 	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --add-dir /state/outputs/7.review --settings ")
 	assert.Contains(t, record(t, f.records, "args"), "Edit(//state/outputs/7.review/output.json)")
 	assert.Nil(t, f.spec.Sandbox)
-	assert.Empty(t, f.spec.Guard)
 }
 
 func TestRunner_AResumedStepThatDeclaresASkillGetsThePluginFolderOfAFirstLaunch(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -675,52 +657,4 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
-}
-
-// preflighted is an adapter whose profile refuses a step with a guard when its config folder is the given one.
-type preflighted struct {
-	agent.Adapter
-
-	seen   *string
-	reason string
-}
-
-func (a preflighted) Profile() agent.Profile {
-	profile := a.Adapter.Profile()
-	profile.Preflight = func(folder string) string {
-		*a.seen = folder
-
-		return a.reason
-	}
-
-	return profile
-}
-
-func TestRunner_AStepWithAGuardDoesNotStartWhenThePreflightOfTheProfileGivesAReason(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	cases := map[string]struct {
-		guard, reason string
-		outcome       agent.Outcome
-		called        bool
-	}{
-		"guard_and_reason_refuse_the_step":      {"beehest check command", "the config folder holds a hook", agent.OutcomeNotStarted, true},
-		"guard_and_no_reason_start_the_step":    {"beehest check command", "", agent.OutcomeExited, true},
-		"no_guard_starts_without_the_preflight": {"", "the config folder holds a hook", agent.OutcomeExited, false},
-	}
-
-	for name, c := range cases {
-		f := newFixture(t, "claude", claude.Name, "")
-
-		var folder string
-
-		f.spec.Adapter, f.spec.Guard = preflighted{Adapter: f.spec.Adapter, seen: &folder, reason: c.reason}, c.guard
-
-		got := agent.Runner{}.Run(context.Background(), f.spec)
-
-		assert.Equal(t, c.outcome, got.Outcome, name+": "+got.Note)
-		assert.Equal(t, c.called, folder == f.config, name)
-
-		if c.outcome == agent.OutcomeNotStarted {
-			assert.Equal(t, c.reason, got.Note, name)
-		}
-	}
 }

@@ -5,7 +5,7 @@
 # The Claude CLI then uses the login stored for that folder. Log in once with:
 #   CLAUDE_CONFIG_DIR=<config_dir> claude
 # This file calls three constructors: pool(), agents() and runner(). Each takes keyword arguments only.
-# Arguments of runner(): name (once each), agent (claude, codex or opencode), config_dir, keychain.
+# Arguments of runner(): name (once each), agent (claude, codex, gemini or opencode), config_dir, keychain.
 # keychain is optional. It names the macOS Keychain entry that holds a login token, for a machine
 # with no logged-in profile. Make the token with `CLAUDE_CONFIG_DIR=<config_dir> claude setup-token`
 # and store it with:
@@ -47,6 +47,8 @@ pool(
 # 0 keeps every finished run. The most is 36500. A failed or canceled run is never deleted.
 # trace_parent is true or false. The default is false. When true, each agent process gets one TRACEPARENT that names the run and the step, so the spans of one run share a trace id.
 # beehest exports no span and passes no exporter setting: the agent CLI exports its own spans.
+# reap_leftovers is true or false. The default is true. When true, a step that ends also stops the processes that it left behind, also those that left the process group with setsid.
+# Set it to false on a host with no systemd user manager: the step then keeps the kill of the process group only.
 # Call agents() once.
 agents(
     max_concurrent = 2,
@@ -62,6 +64,7 @@ agents(
     # review_lookback_days = 3,
     # retention_days = 7,
     # trace_parent = False,
+    # reap_leftovers = True,
 )
 
 runner(

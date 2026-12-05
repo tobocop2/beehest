@@ -58,7 +58,7 @@ func (g projectGate) withTools(path string) projectGate {
 func resolveGateTools(path string) (gate.Tools, error) {
 	var found []string
 
-	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}} {
+	for _, names := range [][]string{{model.ToolGit}, {"env"}, {"find"}, {"sort"}, {"readlink"}, {"cat"}, {"sha256sum", "shasum"}, {"tail"}} {
 		binary, err := proc.LookFirst(names, path)
 		if err != nil {
 			return gate.Tools{}, fmt.Errorf("find the tool %s for the gate program: %w", strings.Join(names, " or "), err)
@@ -67,7 +67,7 @@ func resolveGateTools(path string) (gate.Tools, error) {
 		found = append(found, binary)
 	}
 
-	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6]}, nil
+	return gate.Tools{Git: found[0], Env: found[1], Find: found[2], Sort: found[3], Readlink: found[4], Cat: found[5], Digest: found[6], Tail: found[7]}, nil
 }
 
 // anchor reads, once, the commit that the base branch names at the source of the project, and makes sure that the clone of the item holds it.
@@ -118,21 +118,7 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
 
-	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Checks: gateChecks(result.Checks)}, nil
-}
-
-// gateChecks gives the checks of a candidate gate to the engine. A gate with none gives nil.
-func gateChecks(checks *gate.Checks) *flow.GateChecks {
-	if checks == nil {
-		return nil
-	}
-
-	return &flow.GateChecks{
-		NewTests: checks.NewTests, Failed: checks.Failed, New: checks.New, FailedCount: checks.FailedCount,
-		Secrets: checks.Secrets, Complete: checks.Complete, Problem: checks.Problem,
-		Revert: checks.Revert, RevertPassed: checks.RevertPassed, RevertPassedCount: checks.RevertPassedCount, RevertCases: checks.RevertCases,
-		RevertRC: checks.RevertRC, RevertProblem: checks.RevertProblem,
-	}
+	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps)}, nil
 }
 
 // Submit starts the host job of the gate of the project and returns at once, so the engine can record the job before it waits.
@@ -169,7 +155,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 		}
 
 		if !g.sandbox.Applies(project, false) {
-			return g.programs.Shell(ctx, project, root, command, cmp.Or(g.timeout, gateTimeout), gate.ExitTimedOut)
+			return g.programs.Shell(ctx, project, root, command, cmp.Or(g.timeout, gateTimeout))
 		}
 
 		if err := g.programs.CheckDisk(ctx, project); err != nil {
@@ -192,7 +178,7 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
 		}
 
-		return g.programs.Shell(ctx, project, dir, command, cmp.Or(g.timeout, gateTimeout), gate.ExitTimedOut)
+		return g.programs.Shell(ctx, project, dir, command, cmp.Or(g.timeout, gateTimeout))
 	}
 }
 
@@ -234,7 +220,7 @@ func (g projectGate) Key(ctx context.Context, project, item, cluster, base, pinB
 func gateSteps(steps []gate.Step) []flow.GateStep {
 	out := make([]flow.GateStep, 0, len(steps))
 	for _, s := range steps {
-		out = append(out, flow.GateStep{Name: s.Name, Status: string(s.Status)})
+		out = append(out, flow.GateStep{Name: s.Name, Status: string(s.Status), RC: s.RC, Output: s.Output})
 	}
 
 	return out

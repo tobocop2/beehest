@@ -1,0 +1,23 @@
+{"Time":"2026-12-04T16:49:00.603244008Z","Action":"start","Package":"fxcap/intest"}
+{"Time":"2026-12-04T16:49:00.605872698Z","Action":"run","Package":"fxcap/intest","Test":"TestA"}
+{"Time":"2026-12-04T16:49:00.605924648Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"=== RUN   TestA\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:00.605952328Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"PASS\n"}
+{"Time":"2026-12-04T16:49:00.605963838Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"--- FAIL: TestA (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:00.608085138Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"panic: planned panic [recovered, repanicked]\n"}
+{"Time":"2026-12-04T16:49:00.608093928Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\n"}
+{"Time":"2026-12-04T16:49:00.608097598Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"goroutine 18 [running]:\n"}
+{"Time":"2026-12-04T16:49:00.608103568Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"testing.tRunner.func1.2({0x6b57a0, 0x564580})\n"}
+{"Time":"2026-12-04T16:49:00.608107118Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/usr/local/go/src/testing/testing.go:2125 +0x232\n"}
+{"Time":"2026-12-04T16:49:00.608111418Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"testing.tRunner.func1()\n"}
+{"Time":"2026-12-04T16:49:00.608114678Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/usr/local/go/src/testing/testing.go:2128 +0x329\n"}
+{"Time":"2026-12-04T16:49:00.608125658Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"panic({0x6b57a0?, 0x564580?})\n"}
+{"Time":"2026-12-04T16:49:00.608129138Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/usr/local/go/src/runtime/panic.go:859 +0x125\n"}
+{"Time":"2026-12-04T16:49:00.608133078Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"fxcap/intest.TestA(0x142dff9dc248?)\n"}
+{"Time":"2026-12-04T16:49:00.608139958Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/home/jobs/l1389c/fx/intest/intest_test.go:11 +0x58\n"}
+{"Time":"2026-12-04T16:49:00.608143148Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"testing.tRunner(0x142dff9dc248, 0x6d60a8)\n"}
+{"Time":"2026-12-04T16:49:00.608146628Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/usr/local/go/src/testing/testing.go:2195 +0xea\n"}
+{"Time":"2026-12-04T16:49:00.608150658Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"created by testing.(*T).Run in goroutine 1\n"}
+{"Time":"2026-12-04T16:49:00.608153738Z","Action":"output","Package":"fxcap/intest","Test":"TestA","Output":"\t/usr/local/go/src/testing/testing.go:2260 +0x4d4\n"}
+{"Time":"2026-12-04T16:49:00.608837198Z","Action":"fail","Package":"fxcap/intest","Test":"TestA","Elapsed":0}
+{"Time":"2026-12-04T16:49:00.608869778Z","Action":"output","Package":"fxcap/intest","Output":"FAIL\tfxcap/intest\t0.005s\n","OutputType":"frame"}
+{"Time":"2026-12-04T16:49:00.608883358Z","Action":"fail","Package":"fxcap/intest","Elapsed":0.006}

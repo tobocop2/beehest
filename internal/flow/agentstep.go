@@ -2,6 +2,7 @@ package flow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,11 +48,11 @@ type agentArgs struct {
 	maxBudget float64
 	// maxContext is the max_context_percent of the step: the share of the context window, in percent, at which the step stops with the stop reason context. 0 means no limit.
 	maxContext int
-	pin        string
-	forbid     []model.FindingKind
-	protect    []string
-	scope      scope
-	start      startMark
+	// timeoutAsStop is the timeout_as_stop of the step: true gives a run that a timeout ended as a result with the stop timeout, and false fails the step.
+	timeoutAsStop bool
+	pin           string
+	scope         scope
+	start         startMark
 	// plain is true when the project has no repository: the item folder is a plain folder, and no step reads git there.
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
@@ -86,8 +87,8 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
-		"resume": &a.resume, "skill": &a.skill, "forbid_commands": &raw.kinds, "allow_paths": &raw.allow, "protect_paths": &raw.protect, "output_tries": &a.tries,
-		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
+		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
+		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data,
 	})
 	if err == nil && a.model == "" {
@@ -103,10 +104,10 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 // agentRaw are the arguments of an agent call that need a check before they are used. name is the name keyword, the suffix of the step name.
 type agentRaw struct {
-	name, timeout, idle             string
-	inputs, outputs, kinds          starlark.Value
-	allow, protect, sandbox, budget starlark.Value
-	data                            starlark.Value
+	name, timeout, idle    string
+	inputs, outputs        starlark.Value
+	allow, sandbox, budget starlark.Value
+	data                   starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -166,48 +167,9 @@ func (a *agentArgs) lists(raw agentRaw) (err error) {
 		return err
 	}
 
-	if a.forbid, a.protect, err = forbidden(raw.kinds, raw.protect); err != nil {
-		return err
-	}
-
 	a.scope, err = readScope(raw.allow)
 
 	return err
-}
-
-// findingKinds reads the forbid_commands argument: a list of the names of finding kinds.
-func findingKinds(v starlark.Value) ([]model.FindingKind, error) {
-	return workflow.ListOfEach(v, func(item starlark.Value) (model.FindingKind, error) {
-		name, ok := starlark.AsString(item)
-		if !ok || !slices.Contains(workflow.ForbidKinds(), name) {
-			return "", fmt.Errorf("forbid_commands has the unknown kind %s. Use one of: %s", item, strings.Join(workflow.ForbidKinds(), ", "))
-		}
-
-		return model.FindingKind(name), nil
-	}, errors.New("forbid_commands must be a list of strings"))
-}
-
-// forbidden reads the forbid_commands argument and the protect_paths argument that goes with it.
-func forbidden(kinds, protect starlark.Value) ([]model.FindingKind, []string, error) {
-	forbid, err := findingKinds(kinds)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	paths, err := protectPaths(protect, forbid)
-
-	return forbid, paths, err
-}
-
-// protectPaths reads the protect_paths argument: the directories the kind protected-path guards. A relative path starts at the folder of the step.
-// The list and the kind go together: a kind that needs paths with none would pass every command, and paths with no kind would guard nothing.
-func protectPaths(v starlark.Value, forbid []model.FindingKind) ([]string, error) {
-	paths, err := workflow.Words("protect_paths", v)
-	if err != nil {
-		return nil, err
-	}
-
-	return paths, workflow.Protection(forbid, paths)
 }
 
 // outputFile is the path where the agent of a step writes its declared outputs: the one file of a folder of its own in the outputs folder of the state
@@ -438,8 +400,8 @@ func (a agentArgs) refusePlain(project string) error {
 func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInput {
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
-		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, Forbid: a.forbid, Protect: a.protect, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
-		NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
+		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
+		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
 }
@@ -545,7 +507,7 @@ func checkPin(ctx context.Context, tree proc.Runner, pin string) error {
 // attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again.
 func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, error) {
 	for try := 1; ; try++ {
-		done, err := s.attempt(name, a, in, try)
+		done, err := s.attempt(name, a, &in, try)
 		if err != nil || done.Note == "" {
 			return done, err
 		}
@@ -560,27 +522,34 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 // The removal is recorded, so a replay after the agent finished never removes the file again.
 // A run that a provider limit stopped is followed by a wait for the reset and a rerun inside the same try: a limit spends no output try and no lane.
 // Each phase looks at the caps first, because the limited run can have spent money before the limit stopped it.
-func (s *script) attempt(name string, a agentArgs, in PhaseInput, try int) (stepResult, error) {
+// The first try that reads the start of the tracked files leaves it in in, so each later try carries it and the end check compares with the start of the call.
+func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (stepResult, error) {
 	in.Severity, in.Call, in.Rerun = string(s.severity), name, try > 1
 
-	if err := s.clearOutput(name, a, in, try); err != nil {
+	if err := s.clearOutput(name, a, *in, try); err != nil {
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, in, try)
+	ended, err := s.runPastLimits(name, *in, try)
 	if err != nil {
 		return stepResult{}, err
+	}
+
+	if in.StartTracked == nil {
+		in.StartTracked = ended.StartTracked
 	}
 
 	return s.read(name, a, ended, try)
 }
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
+// A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
 func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, error) {
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
 		ended, err := s.runOnce(name, in)
+		base.StartTracked = cmp.Or(base.StartTracked, ended.StartTracked)
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
@@ -687,12 +656,12 @@ func dollars(amount float64) string {
 // A violation does not fail the step: the workflow reads `violations` and decides. A problem with the output file is the Note of the result,
 // so the caller can run the agent again.
 func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult, error) {
-	head, rewrote, violations, err := a.endState(ctx, ended.Violations)
+	head, rewrote, violations, err := a.endState(ctx, ended.Violations, ended.StartTracked.files())
 	if err != nil {
 		return stepResult{}, err
 	}
 
-	outputs := agentOutputs(ended.Text, ended.Session, ended.Transcript, head, strings.Join(violations, "\n"), capOf(ended.Outcome), ended.Spend, rewrote, a.startHead != "" && head != a.startHead, ended.Skills)
+	outputs := agentOutputs(ended.Text, ended.Session, ended.Transcript, head, strings.Join(violations, "\n"), agentStopOf(ended.Outcome, a.timeoutAsStop), ended.Spend, rewrote, a.startHead != "" && head != a.startHead, ended.Skills)
 
 	// A run that left a bad output file still cost money, so its outputs stay in the result and the run cap counts them.
 	if problem := a.refusedEdits(ended); problem != "" {
@@ -722,8 +691,12 @@ func (a agentArgs) readAll(ctx context.Context, outputs map[string]any, ended Ph
 	return stepResult{Outputs: outputs}, nil
 }
 
-// capOf names the cap that ended a run, or returns "" for a run that no cap ended.
-func capOf(outcome agent.Outcome) string {
+// agentStopOf names the stop of a run: the cap that ended it, or timeout for a run that a timeout ended when the step asks for it. It returns "" for any other run.
+func agentStopOf(outcome agent.Outcome, timeoutAsStop bool) string {
+	if timeoutAsStop && endedByTimeout(outcome) {
+		return string(agent.StopTimeout)
+	}
+
 	if outcome == agent.OutcomeTurnCap {
 		return string(agent.StopTurns)
 	}
@@ -964,14 +937,14 @@ func (a agentArgs) checkEnd(ctx context.Context) (head string, rewrote bool, err
 }
 
 // endState reads the folder after a run: its head, whether the run rewrote history, and the violations of the run with one more line
-// when a call with edits = False changed the folder.
-func (a agentArgs) endState(ctx context.Context, violations []string) (head string, rewrote bool, all []string, err error) {
+// when a call with edits = False changed the folder. start is the tracked files that differed from HEAD when the agent started.
+func (a agentArgs) endState(ctx context.Context, violations []string, start map[string]string) (head string, rewrote bool, all []string, err error) {
 	head, rewrote, err = a.checkEnd(ctx)
 	if err != nil {
 		return "", false, nil, err
 	}
 
-	changed, err := a.changedReadOnly(ctx, head)
+	changed, err := a.changedReadOnly(ctx, head, start)
 	if err != nil {
 		return "", false, nil, err
 	}
@@ -983,10 +956,12 @@ func (a agentArgs) endState(ctx context.Context, violations []string) (head stri
 	return head, rewrote, violations, nil
 }
 
-// changedReadOnly is true when a call with edits = False left the folder other than it found it: HEAD moved, or a tracked file differs from HEAD.
+// changedReadOnly is true when a call with edits = False left the folder other than it found it: HEAD moved, or the tracked files that differ from HEAD are
+// not the files that differed when the agent started (start, by content and mode). A file that differed before the call counts only when the call changed it further.
+// A file that the call changed back to HEAD counts too. A call with no start, such as a record made before the engine kept it, is compared with HEAD.
 // The permission mode refuses the file tools only, so a shell write passes it. Untracked files do not count: a reviewer may build tables there.
-// A plain folder, and a record made before the render step kept the start head, are not checked.
-func (a agentArgs) changedReadOnly(ctx context.Context, head string) (bool, error) {
+// A change of the index alone, with the content of each file as it was, is not read. A plain folder, and a record made before the render step kept the start head, are not checked.
+func (a agentArgs) changedReadOnly(ctx context.Context, head string, start map[string]string) (bool, error) {
 	if a.edits || a.plain || a.startHead == "" {
 		return false, nil
 	}
@@ -995,12 +970,12 @@ func (a agentArgs) changedReadOnly(ctx context.Context, head string) (bool, erro
 		return true, nil
 	}
 
-	out, err := git(ctx, a.git, "status", "--porcelain", "--untracked-files=no")
+	now, err := dirtyTracked(ctx, a.git)
 	if err != nil {
 		return false, fmt.Errorf("read the tracked changes of the item folder: %w", err)
 	}
 
-	return strings.TrimSpace(out) != "", nil
+	return !maps.Equal(now, start), nil
 }
 
 // rewroteHistory is true when the commit the agent started on is not in the history of the commit it ended on: the agent amended, squashed or reset.

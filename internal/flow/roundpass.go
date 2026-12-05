@@ -147,7 +147,7 @@ func (e *Engine) readPass(ctx context.Context, base, id string) (passRead, error
 		return passRead{}, err
 	}
 
-	open, err := e.ledger.OpenItems(ctx, base, read.Round)
+	open, err := e.ledger.RunningItems(ctx, base, read.Round)
 	for _, one := range open {
 		read.Runs = append(read.Runs, spawnedRun{Item: one.Item, Run: one.Run})
 	}

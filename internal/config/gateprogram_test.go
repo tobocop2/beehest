@@ -21,7 +21,7 @@ func refusedProgram(t *testing.T, line string) string {
 func TestLoadFolder_AValidGateProgramIsLoadedAndAnUnsetOrEmptyOneIsEmpty(t *testing.T) {
 	t.Parallel()
 
-	want := append(slices.Concat(secretScanNames(), makeNames(), golangciNames()), "scripts/", "tools/gate.cfg")
+	want := append(slices.Concat(makeNames(), golangciNames()), "scripts/", "tools/gate.cfg")
 	slices.Sort(want)
 
 	project, problems := loadProjectText(t, call(goodProject+`, gate_program = ["Makefile", "GNUmakefile", "scripts/", "tools/gate.cfg"]`))
@@ -206,37 +206,6 @@ func TestLoadFolder_AGateProgramNextToADirectoryOfALongerNameIsNotInsideIt(t *te
 
 	require.Empty(t, problems)
 	require.Subset(t, project.GateProgram, []string{"scripts/", "scripts-extra/", "scripts.sh"})
-}
-
-func TestLoadFolder_AGateProgramThatOverlapsATestPathsGlobIsRefusedAndNamesBoth(t *testing.T) {
-	t.Parallel()
-
-	message := refusedProgram(t, `test_paths = ["**/*_test.go"], gate_program = ["scripts/"]`)
-	require.Contains(t, message, `entry "scripts/" overlaps `+"`test_paths`"+` entry "**/*_test.go"`)
-
-	message = refusedProgram(t, `test_paths = ["tests/**"], gate_program = ["tests/helpers/"]`)
-	require.Contains(t, message, `entry "tests/helpers/" overlaps`)
-
-	message = refusedProgram(t, `test_paths = ["scripts/gate/x_test.go"], gate_program = ["scripts/"]`)
-	require.Contains(t, message, `entry "scripts/" overlaps`)
-
-	message = refusedProgram(t, `test_paths = ["tests/**"], gate_program = ["Makefile", "tests/"]`)
-	require.Contains(t, message, `entry "tests/" overlaps`)
-
-	message = refusedProgram(t, `test_paths = ["**/*_test.go"], gate_program = ["tools/check_test.go"]`)
-	require.Contains(t, message, `entry "tools/check_test.go" overlaps`)
-
-	message = refusedProgram(t, `test_paths = ["docs/**/*.md"], gate_program = ["docs/"]`)
-	require.Contains(t, message, `entry "docs/" overlaps`)
-}
-
-func TestLoadFolder_AGateProgramThatNoTestPathsGlobCanMatchIsLoaded(t *testing.T) {
-	t.Parallel()
-
-	project, problems := loadProjectText(t, call(goodProject+`, test_paths = ["tests/**", "pkg/*_test.go"], gate_program = ["Makefile", "scripts/", "tests-gate/", "pkg/gate/check.sh"]`))
-
-	require.Empty(t, problems)
-	require.Subset(t, project.GateProgram, []string{"Makefile", "scripts/", "tests-gate/", "pkg/gate/check.sh"})
 }
 
 func TestLoadFolder_AGateProgramNeedsARepository(t *testing.T) {

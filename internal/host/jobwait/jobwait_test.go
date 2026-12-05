@@ -1,9 +1,11 @@
 package jobwait_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -104,7 +106,7 @@ func engine(s jobwait.Scheduler, c *clock, bank func(context.Context) error, sl 
 }
 
 func limitedEngine(s jobwait.Scheduler, c *clock, bank func(context.Context) error, sl slot, stale time.Duration, limits jobwait.Limits) *jobwait.Engine {
-	return jobwait.New(s, sl.Release, jobwait.Clock{Poll: 10 * time.Second, Now: c.read, Sleep: c.sleep}, func(ctx context.Context, _ string) error { return bank(ctx) }, stale, limits)
+	return jobwait.New(s, sl.Release, nil, jobwait.Clock{Poll: 10 * time.Second, Now: c.read, Sleep: c.sleep}, func(ctx context.Context, _ string) error { return bank(ctx) }, stale, limits, nil)
 }
 
 func TestJob_StringHoldsTheFolderAndSplitFolderReadsItBack(t *testing.T) {
@@ -165,8 +167,8 @@ func TestWait_AJobWithAFolderBanksThatFolderWhenItEnds(t *testing.T) {
 	var banked []string
 
 	c := newClock()
-	e := jobwait.New(&scripted{reads: []reading{{state: model.JobSucceeded}}}, slot{}.Release, jobwait.Clock{Poll: 10 * time.Second, Now: c.read, Sleep: c.sleep},
-		func(_ context.Context, folder string) error { banked = append(banked, folder); return nil }, 0, jobwait.Limits{})
+	e := jobwait.New(&scripted{reads: []reading{{state: model.JobSucceeded}}}, slot{}.Release, nil, jobwait.Clock{Poll: 10 * time.Second, Now: c.read, Sleep: c.sleep},
+		func(_ context.Context, folder string) error { banked = append(banked, folder); return nil }, 0, jobwait.Limits{}, nil)
 
 	_, err := e.Wait(t.Context(), jobwait.Job{ID: "7", Nonce: "n", Folder: "/home/ci/a"})
 
@@ -234,7 +236,7 @@ func TestWait_AnEngineWithNoReleaseBanksAndEndsTheWait(t *testing.T) {
 	banked := 0
 	s := &scripted{reads: []reading{{state: model.JobSucceeded}}}
 	c := newClock()
-	e := jobwait.New(s, nil, jobwait.Clock{Poll: time.Second, Now: c.read, Sleep: c.sleep}, func(context.Context, string) error { banked++; return nil }, 0, jobwait.Limits{})
+	e := jobwait.New(s, nil, nil, jobwait.Clock{Poll: time.Second, Now: c.read, Sleep: c.sleep}, func(context.Context, string) error { banked++; return nil }, 0, jobwait.Limits{}, nil)
 
 	state, err := e.Wait(t.Context(), job)
 
@@ -436,4 +438,84 @@ func TestCancel_WaitsForTheFinalStateThenBanks(t *testing.T) {
 
 	require.NoError(t, engine(s, newClock(), noBank, slot{}, 0).Cancel(t.Context(), job))
 	assert.Equal(t, 1, s.stops)
+}
+
+var errReap = errors.New("the kill failed")
+
+// hookLog records the order of the hooks of an engine that has a reap, and the log that the engine writes.
+type hookLog struct {
+	order []string
+	out   bytes.Buffer
+}
+
+func (c *hookLog) engine(s jobwait.Scheduler, reap, bank error) *jobwait.Engine {
+	clk := newClock()
+
+	return jobwait.New(s,
+		func(context.Context, jobwait.Job) error { c.order = append(c.order, "release"); return nil },
+		func(context.Context, jobwait.Job) error { c.order = append(c.order, "reap"); return reap },
+		jobwait.Clock{Poll: 10 * time.Second, Now: clk.read, Sleep: clk.sleep},
+		func(context.Context, string) error { c.order = append(c.order, "bank"); return bank }, 0, jobwait.Limits{}, slog.New(slog.NewTextHandler(&c.out, nil)))
+}
+
+func TestWait_KillsTheProcessesOfTheJobThenBanksThenReleases(t *testing.T) {
+	t.Parallel()
+
+	var c hookLog
+
+	state, err := c.engine(&scripted{reads: []reading{{state: model.JobSucceeded}}}, nil, nil).Wait(t.Context(), job)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.JobSucceeded, state)
+	assert.Equal(t, []string{"reap", "bank", "release"}, c.order)
+}
+
+func TestWait_AFailedBankStillKillsTheProcessesAndReturnsBothErrors(t *testing.T) {
+	t.Parallel()
+
+	var c hookLog
+
+	state, err := c.engine(&scripted{reads: []reading{{state: model.JobFailed}}}, errReap, errBank).Wait(t.Context(), job)
+
+	require.ErrorIs(t, err, errBank)
+	require.ErrorIs(t, err, errReap)
+	assert.Equal(t, model.JobFailed, state)
+	assert.Equal(t, []string{"reap", "bank"}, c.order, "the kill ran before the bank, and no release ran")
+	assert.Empty(t, c.out.String(), "a kill that fails with the bank is reported in the error, not twice")
+}
+
+func TestWait_AFailedKillDoesNotFailTheWaitWhenTheBankWorksAndIsLogged(t *testing.T) {
+	t.Parallel()
+
+	var c hookLog
+
+	state, err := c.engine(&scripted{reads: []reading{{state: model.JobSucceeded}}}, errReap, nil).Wait(t.Context(), job)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.JobSucceeded, state)
+	assert.Equal(t, []string{"reap", "bank", "release"}, c.order)
+	assert.Contains(t, c.out.String(), "level=WARN", "the failed kill is reported")
+	assert.Contains(t, c.out.String(), "the processes of job 7 could not be killed: the kill failed", "the report names the job and the cause")
+}
+
+func TestWait_AKillThatWorksWritesNoWarning(t *testing.T) {
+	t.Parallel()
+
+	var c hookLog
+
+	_, err := c.engine(&scripted{reads: []reading{{state: model.JobSucceeded}}}, nil, nil).Wait(t.Context(), job)
+
+	require.NoError(t, err)
+	assert.Empty(t, c.out.String())
+}
+
+func TestCancel_KillsTheProcessesOfTheJobBeforeTheBank(t *testing.T) {
+	t.Parallel()
+
+	var c hookLog
+
+	s := &scripted{reads: []reading{{state: model.JobRunning, size: 1}, {state: model.JobCanceled}}}
+
+	require.NoError(t, c.engine(s, nil, nil).Cancel(t.Context(), job))
+	assert.Equal(t, []string{"reap", "bank", "release"}, c.order)
 }

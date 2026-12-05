@@ -11,11 +11,10 @@ project(
         "license-check": "make license-check",
         "format-check": "make format-check",
         "typecheck": "make typecheck",
-        "test": "make test",
+        "test": {"command": "make test", "report": "reports/*.xml"},  # the loader needs one step with a report: the JUnit glob of the step that runs the tests. Set the glob that the lilbee gate writes. Until then a local gate that exits 0 fails
         "test-presets": "make test-presets",
         "test-shell": "make test-shell",
     },
-    test_report = "reports/*.xml",  # the loader requires it; set the JUnit glob of the lilbee gate when the gate writes a report. Until then a local gate that exits 0 fails
     # The gate runs in the sandbox. These keys open what the Makefile of lilbee needs, and no more.
     # The uv folders are the defaults of uv on Linux and macOS: https://docs.astral.sh/uv/reference/storage/
     gate_network = ["pypi.org", "files.pythonhosted.org"],  # `make license-check` needs the network (Makefile line 13), and `uv run` in each recipe resolves packages from the index

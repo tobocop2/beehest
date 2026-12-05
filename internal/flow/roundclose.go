@@ -14,7 +14,7 @@ import (
 
 // OpenRound returns the number of the open round of the base in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound.
 func (c *Client) OpenRound(ctx context.Context, base string) (int, error) {
-	held, err := ledger.Open(ctx, c.dir)
+	held, err := ledger.Open(ctx, c.database, c.dir)
 	if err != nil {
 		return 0, fmt.Errorf("read the round of base %s: %w", base, err)
 	}
@@ -28,7 +28,7 @@ func (c *Client) OpenRound(ctx context.Context, base string) (int, error) {
 // marks each running pass canceled, gives each item the end state of its run, closes the round and returns its number. An item whose run is gone gets ledger.ItemCancelled.
 // The rows stay in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) CloseRound(ctx context.Context, base string) (int, error) {
-	held, err := ledger.Open(ctx, c.dir)
+	held, err := ledger.Open(ctx, c.database, c.dir)
 	if err != nil {
 		return 0, fmt.Errorf("close the round of base %s: %w", base, err)
 	}
@@ -66,7 +66,7 @@ func (c *Client) closeRound(ctx context.Context, held *ledger.Ledger, base strin
 // A run of this build, a run that ended with its ledger row, and no run are left alone.
 // The round stays open in the ledger. A base with no open round gives an error that wraps ledger.ErrNoRound, and nothing is stopped.
 func (c *Client) RestartRound(ctx context.Context, base string) error {
-	held, err := ledger.Open(ctx, c.dir)
+	held, err := ledger.Open(ctx, c.database, c.dir)
 	if err != nil {
 		return fmt.Errorf("restart the round of base %s: %w", base, err)
 	}

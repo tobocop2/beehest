@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
@@ -286,6 +287,29 @@ func TestGitexec_RefusesARepositorySettingOutsideTheAllowList(t *testing.T) { //
 	}
 }
 
+func TestGitexec_TheHooksFolderIsAllowedOnlyAsTheEmptyPlace(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
+	l := newEngineLayout(t)
+	run := func() int {
+		return gitexec.NewRepositories(l.repos).Runner(l.tree, 0).Run(t.Context(), []string{"status"}).ExitCode
+	}
+
+	plainGit(t, l.clone, "config", model.GitHooksKey, model.GitHooksValue)
+	assert.Zero(t, run(), "the empty place turns the hooks off")
+
+	plainGit(t, l.clone, "config", "core.hooksPath", l.root)
+	assert.Equal(t, 128, run(), "a folder that could hold a hook is refused")
+
+	plainGit(t, l.clone, "config", model.GitHooksKey, model.GitHooksValue+"x")
+	assert.Equal(t, 128, run(), "a value that only starts with the empty place is refused")
+
+	plainGit(t, l.clone, "config", "--unset", model.GitHooksKey)
+	plainGit(t, l.clone, "config", "--add", model.GitHooksKey, model.GitHooksValue)
+	plainGit(t, l.clone, "config", "--add", model.GitHooksKey, l.root)
+	assert.Equal(t, 128, run(), "a second value that names a folder is refused, whatever the first one is")
+}
+
 func TestGitexec_ARefusalNamesAWholeKeyWhoseSubsectionHoldsASpace(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
 	ownerGit(t)
 
@@ -418,4 +442,23 @@ func TestRunner_ARepositoryWhoseSettingsCannotBeReadRunsNoGit(t *testing.T) { //
 
 	assert.Contains(t, out.Stderr, "read the git settings of "+l.clone)
 	assert.NotZero(t, out.ExitCode)
+}
+
+func TestRunner_ACommitInAProjectCloneRunsNoHookThatTheCloneHolds(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
+	l := newEngineLayout(t)
+	hook := filepath.Join(l.marks, "hook")
+
+	require.NoError(t, exectest.Write(filepath.Join(l.clone, ".git", "hooks", "pre-commit"), "#!/bin/sh\n: > \""+hook+"\"\n"))
+	plainGit(t, l.clone, "config", "user.name", "t")
+	plainGit(t, l.clone, "config", "user.email", "t@example.test")
+
+	// A project clone holds no lane value, so only the setting that the builder puts in front of the call keeps the hook from running.
+	result := gitexec.NewRepositories(l.repos).Runner(l.clone, 0).Run(t.Context(), []string{"commit", "-q", "--allow-empty", "-m", "engine"})
+	require.Zero(t, result.ExitCode, result.Stderr)
+	assert.NoFileExists(t, hook, "the engine runs git with the hooks off")
+
+	plainGit(t, l.clone, "commit", "-q", "--allow-empty", "-m", "control")
+	assert.FileExists(t, hook, "control: git without the setting runs the hook, so the check can see it")
 }

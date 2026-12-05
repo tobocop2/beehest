@@ -17,7 +17,7 @@ func TestCheck_ReportsAFieldThatTheResultOfABuiltinDoesNotHave(t *testing.T) {
 		{"merge", `merge(name = "n", members = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of merge. It has: merged, rejected, deferred, rest, moved, reason, tip."},
 		{"hand_off", `hand_off(name = "n", prs = [struct(item = "1", head = "h", closes = [])], base = "b", repo = "r")`, "3:11 haed is not a field of the result of hand_off. It has: merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss, host_losses."},
 		{"command", `command(["a"])`, "3:11 haed is not a field of the result of command. It has: stdout, stderr, rc, attempts, error."},
-		{"gate", `gate()`, "3:11 haed is not a field of the result of gate. It has: passed, head, tree, report, steps, required, checks, new_tests, revert, host_loss, host_losses, step."},
+		{"gate", `gate()`, "3:11 haed is not a field of the result of gate. It has: passed, head, tree, report, steps, required, host_loss, host_losses, step."},
 		{"gather", `gather([])`, "3:11 haed is not a field of the result of gather. It has: results."},
 		{"item_comment", `item_comment("1", "t", "k")`, "3:11 haed is not a field of the result of item_comment. It has: id."},
 		{"item_create", `item_create("t", "k")`, "3:11 haed is not a field of the result of item_create. It has: id, created."},
@@ -203,7 +203,7 @@ func TestCheck_AFieldOfACallThatIsNotTheBuiltinIsLeftToTheRun(t *testing.T) {
 func TestResults_ListsTheBuiltinsWithFixedFields(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"agent", "base_tip", "cancel", "command", "earlier_calls", "earlier_reads", "facts", "first_of", "gate", "gather", "hand_off", "host_teardown", "host_up", "integration_pull", "issue_assignees", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "merge", "next_pass", "pr_closing", "pr_comment", "pr_history", "pr_list", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "preflight", "push", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write"}, workflow.Results())
+	assert.Equal(t, []string{"agent", "base_tip", "cancel", "command", "earlier_calls", "earlier_reads", "facts", "first_of", "gate", "gather", "hand_off", "host_teardown", "host_up", "integration_pull", "issue_assignees", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "merge", "next_pass", "pr_closing", "pr_comment", "pr_history", "pr_list", "pr_merged", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "preflight", "push", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write"}, workflow.Results())
 }
 
 func TestResultFields_ReturnACopyAndNoFieldsForAnotherName(t *testing.T) {

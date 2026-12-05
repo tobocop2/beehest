@@ -2,6 +2,7 @@ package gate
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -16,15 +17,41 @@ const (
 	StatusUnknown Status = "unknown"
 )
 
-// The names of the steps that a gate gives.
+// StepCommand is the name of the one step of a gate string. Its result is its exit code, or the state of its job on a build host.
+const StepCommand = "command"
+
 const (
-	// StepCommand is the gate command. Its result is its exit code, or the state of its job on a build host.
-	StepCommand = "command"
-	// StepTests is the test report of a project that sets test_report. Its result is read from the report files.
-	StepTests = "tests"
+	// logTail is the last bytes of a job log that a host adapter reads.
+	logTail = 16384
+
+	// fixedRoom is the part of logTail that holds the lines of a job that belong to no step: the outputs marker, the marker line of the head gate
+	// and the marker line of the clone.
+	fixedRoom = 256
+
+	// markerRoom is the room of the closing block that each step takes besides its output: two line ends, the marker line of the step with a name of the
+	// longest length, and a code of three digits.
+	markerRoom = len("\n\n"+stepMarker+" "+" rc=000\n") + model.MaxStepName
+
+	// NoCode is the exit code of a step that gave none: it did not run, or its marker line is missing.
+	NoCode = -1
 )
 
-// Plan is every value of a project that a gate reads after its job exists: the gate string, the gate list, the test report, the build host,
+// OutputLimit is the most bytes of output that each step of a gate of count steps keeps: the last bytes, so that every step keeps its code and its
+// output inside the logTail of a host job.
+func OutputLimit(count int) int {
+	return max((logTail-fixedRoom)/max(count, 1)-markerRoom, 0)
+}
+
+// lastBytes returns the last limit bytes of text, without a cut character at the start.
+func lastBytes(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+
+	return strings.ToValidUTF8(text[len(text)-limit:], "")
+}
+
+// Plan is every value of a project that a gate reads after its job exists: the gate string, the gate list, the report of the gate string, the build host,
 // and the result of the pin check (Pins). Submit reads them once, when the job text is made. A caller records the Plan with the job and passes it to Run,
 // so a run that starts again judges the job that it submitted and reads nothing from the project of the file now.
 // A Plan that Submit did not make has no Pins. Run then reads the pin file once, from the project of its request.
@@ -45,7 +72,7 @@ func PlanOf(project model.Project) Plan {
 	return Plan{Gate: project.Gate, Steps: slices.Clone(project.GateSteps), TestReport: project.TestReport, BuildHost: project.BuildHost}
 }
 
-// Required is the names of the steps that a merge needs when the plan holds a gate list: each spec, then the tests step. A gate string has no list, and asks for none.
+// Required is the names of the steps that a merge needs when the plan holds a gate list: each spec. A gate string has no list, and asks for none.
 func (p Plan) Required() []string {
 	if len(p.Steps) == 0 {
 		return nil
@@ -59,7 +86,7 @@ func (p Plan) Empty() bool {
 	return p.Gate == "" && len(p.Steps) == 0 && p.TestReport == "" && p.BuildHost == "" && p.Pins == nil
 }
 
-// apply gives the project the gate, the list, the test report and the build host of the plan. A plan that holds none of them (a job recorded before plans) leaves the project as it is.
+// apply gives the project the gate, the list, the report of the gate string and the build host of the plan. A plan that holds none of them (a job recorded before plans) leaves the project as it is.
 func (p Plan) apply(project model.Project) model.Project {
 	if p.Empty() {
 		return project
@@ -70,17 +97,16 @@ func (p Plan) apply(project model.Project) model.Project {
 	return project
 }
 
-// Specs is the gate list of the project: its gate_steps in order, or the one command of its gate string.
+// Specs is the gate list of the project: its gate_steps in order, or the one command of its gate string with the test_report of the project as its report.
 func Specs(project model.Project) []model.GateSpec {
 	if len(project.GateSteps) > 0 {
 		return project.GateSteps
 	}
 
-	return []model.GateSpec{{Name: StepCommand, Command: project.Gate}}
+	return []model.GateSpec{{Name: StepCommand, Command: project.Gate, Report: project.TestReport}}
 }
 
-// StepNames is the name of every step that a gate of the project gives: each spec, then the tests step when the project sets test_report.
-// A merge needs a pass for each of them.
+// StepNames is the name of every step that a gate of the project gives: each spec. A merge needs a pass for each of them.
 func StepNames(project model.Project) []string {
 	var names []string
 
@@ -88,15 +114,14 @@ func StepNames(project model.Project) []string {
 		names = append(names, spec.Name)
 	}
 
-	if project.TestReport != "" {
-		names = append(names, StepTests)
-	}
-
 	return names
 }
 
-// Step is one step of a gate and its result.
+// Step is one step of a gate and its result. RC is the exit code of the step, or NoCode. Output is the last bytes of what the step printed, at most
+// OutputLimit of the gate. A host gate keeps the output of a step only when its job failed.
 type Step struct {
 	Name   string
 	Status Status
+	RC     int
+	Output string
 }

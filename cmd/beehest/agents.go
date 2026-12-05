@@ -11,13 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/fstree"
@@ -29,9 +26,6 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
-// snippetRunes is the longest command text in one violation line.
-const snippetRunes = 160
-
 // The text that salts the hash of a run into a trace id and of a step into a span id, and the byte lengths that W3C Trace Context gives to the two ids.
 const (
 	traceSalt    = "beehest-trace:"
@@ -39,9 +33,6 @@ const (
 	traceIDBytes = 16
 	spanIDBytes  = 8
 )
-
-// maxViolationLines is the most violation lines that a run records. One more line says how many the run left out.
-const maxViolationLines = 20
 
 var (
 	errNoRunner  = errors.New("the runners file has no runner of this name")
@@ -63,8 +54,6 @@ type agents struct {
 	adapter  func(model.Agent) agent.Adapter
 	env      map[string]string
 	run      func(ctx context.Context, spec agent.Spec) agent.Result
-	// guard is the command line of `beehest check command`, without its flags. Empty means the agent runs with no hook, and the check after the run is the only one.
-	guard string
 	// maxTurns and maxBudget are agents.max_turns and agents.max_budget_usd. maxRunBudget is agents.max_run_budget_usd. 0 means no cap.
 	maxTurns     int
 	maxBudget    float64
@@ -115,7 +104,6 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		adapter:  table.agent,
 		env:      opts.Env,
 		run:      runnerIn(folders),
-		guard:    guardCommand(os.Executable),
 		home:     os.UserHomeDir,
 		identity: worktree.GitIdentity,
 		repos:    gitexec.NewRepositories(reposFolder(opts.StateDir)),
@@ -141,63 +129,14 @@ func moduleFiller(opts flow.Options) gomod.Filler {
 	return gomod.Filler{Root: filepath.Join(opts.StateDir, "gomodcache"), Path: opts.Env["PATH"]}
 }
 
-// guardCommand returns the shell command line that starts `beehest check command` from this binary, or "" when the path of the binary is unknown.
-func guardCommand(executable func() (string, error)) string {
-	path, err := executable()
-	if err != nil {
-		return ""
-	}
-
-	return model.ShellQuote(path) + " check command"
-}
-
-// protectionOf returns the protection of a request: its directories, absolute, a relative one taken from the folder of the step.
-func protectionOf(protect []string, dir string) shell.Protection {
-	dirs := make([]string, 0, len(protect))
-
-	for _, name := range protect {
-		if !filepath.IsAbs(name) {
-			name = filepath.Join(dir, name)
-		}
-
-		dirs = append(dirs, filepath.Clean(name))
-	}
-
-	return shell.Protection{Dirs: dirs, Base: dir}
-}
-
-// guardFor returns the hook command of a run that forbids kinds, or "" when the run forbids none or has no guard.
-// The command names the agent of the runner, so that it reads the hook format of that agent.
-func (a agents) guardFor(name model.Agent, forbid []model.FindingKind, protect shell.Protection) string {
-	if a.guard == "" || len(forbid) == 0 {
-		return ""
-	}
-
-	names := make([]string, 0, len(forbid))
-	for _, kind := range forbid {
-		names = append(names, string(kind))
-	}
-
-	words := []string{a.guard, "--agent", string(name), "--forbid", strings.Join(names, ",")}
-	for _, dir := range protect.Dirs {
-		words = append(words, "--protect", model.ShellQuote(dir))
-	}
-
-	if protect.Private {
-		words = append(words, "--visibility", string(model.VisibilityPrivate))
-	}
-
-	return strings.Join(words, " ")
-}
-
-func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, tap *sessionTap, guard string, box *agent.SandboxPlan, skills []string) agent.Spec {
+func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, tap *sessionTap, box *agent.SandboxPlan, skills []string) agent.Spec {
 	return agent.Spec{
 		Sandbox: box, Skills: skills,
 		Adapter: adapter, Runner: runner, Dir: dir, Prompt: request.Prompt, Env: a.env, Redact: request.Redact,
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
-		Log: tap, OnStart: request.Started, Guard: guard, NoEdits: request.NoEdits, Write: outputWrites(request),
+		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request),
 	}
 }
@@ -225,21 +164,6 @@ func lowerCap(global, step float64) float64 {
 	}
 
 	return min(global, step)
-}
-
-// noGuardNote returns the reason why a step that lists forbid_commands cannot start, or "" when the step can start.
-// A step that asks for forbidden commands to be refused does not start without its guard.
-func noGuardNote(adapter agent.Adapter, guard string, forbid []model.FindingKind) string {
-	switch {
-	case len(forbid) == 0:
-		return ""
-	case guard == "":
-		return "The step lists forbid_commands, but beehest cannot find the path of its own program to start the check of the commands. The step did not start."
-	case !adapter.Guard(guard, "", nil, nil).Hooked:
-		return "The step lists forbid_commands, but the agent CLI of the runner has no hook to refuse a command before it runs. The step did not start."
-	}
-
-	return ""
 }
 
 // Run starts the agent of the login in the worktree of the item and returns what it left: its session, its last message and the skills it called.
@@ -281,21 +205,20 @@ func reviewCheckoutOf(request flow.AgentRequest) worktree.Review {
 
 // runIn starts the agent of the runner in the folder of the item. The step does not start when its sandbox or its skills cannot be made, or when the disk is under its floor.
 func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string) (agent.Result, error) {
-	adapter, protect := a.adapter(runner.Agent), a.protection(request, dir)
-	guard := a.guardFor(runner.Agent, request.Forbid, protect)
+	adapter := a.adapter(runner.Agent)
 
-	ready, note := a.readyOf(ctx, request, runner, dir, adapter, guard)
+	ready, note := a.readyOf(ctx, request, runner, dir, adapter)
 	if note != "" {
 		return agent.Result{Outcome: agent.OutcomeNotStarted, Note: note}, nil
 	}
 
-	request, resumed := replayOf(request, ready.folder, dir, adapter)
+	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter)
 	tap := a.tapOf(adapter, request, ready.folder, dir)
 
-	spec := a.specOf(request, runner, dir, adapter, tap, guard, ready.box, ready.skills)
-	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, a.fillOf(request.Project, dir, ready.box), ready.enforcer
+	spec := a.specOf(request, runner, dir, adapter, tap, ready.box, ready.skills)
+	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, startOf(a.fillOf(request.Project, dir, ready.box), request.Prepared), ready.enforcer
 
-	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model), request.Forbid, protect)
+	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model))
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
 
 	return result, err
@@ -308,6 +231,25 @@ func (a agents) diskNote(ctx context.Context, project string) string {
 	}
 
 	return ""
+}
+
+// startOf returns the function that the runner calls just before the CLI starts: the fill, then prepared, so the engine reads the folder after the fill.
+// Either one may be nil.
+func startOf(fill func(context.Context) string, prepared func(context.Context)) func(context.Context) string {
+	if prepared == nil {
+		return fill
+	}
+
+	return func(ctx context.Context) string {
+		var note string
+		if fill != nil {
+			note = fill(ctx)
+		}
+
+		prepared(ctx)
+
+		return note
+	}
 }
 
 // fillOf returns the function that fills the Go module cache of a sandboxed step, or nil for a step with no cache. The runner calls it after every
@@ -335,13 +277,13 @@ type stepReady struct {
 
 // readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
 // The sandbox plan of a step that can start names the Go module cache of its project.
-func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, guard string) (stepReady, string) {
+func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter) (stepReady, string) {
 	folder, unknown := a.configFolder(runner, adapter)
 	if note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder)); note != "" {
 		return stepReady{}, note
 	}
 
-	box, note := a.boxOf(ctx, request, folder, dir, adapter, guard)
+	box, note := a.boxOf(ctx, request, folder, dir, adapter)
 	skills, missing := a.skillsOf(request, folder)
 	enforcer, unconfined := a.enforcerOf(request.Project, adapter, box)
 
@@ -373,15 +315,15 @@ func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, 
 }
 
 // replayOf returns the request to run for a start that follows a lost run, and whether it resumes the session of that run.
-// The session resumes when the CLI has a resume option and the transcript file of the session exists: the run then continues the session with the short prompt.
+// The session resumes when the CLI has a resume option and holds the session: the run then continues the session with the short prompt.
 // Otherwise the run starts as the request says, with the note after the prompt. A request that follows no lost run stays as it is.
-func replayOf(request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (flow.AgentRequest, bool) {
+func replayOf(ctx context.Context, env map[string]string, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (flow.AgentRequest, bool) {
 	lost := request.Lost
 	if lost == nil {
 		return request, false
 	}
 
-	if _, err := os.Stat(adapter.TranscriptPath(folder, dir, lost.Session)); err == nil && adapter.Profile().Resume != nil {
+	if holdsSession(ctx, env, adapter, folder, dir, lost.Session) {
 		request.Resume, request.Prompt = lost.Session, lost.Continue
 
 		return request, true
@@ -390,6 +332,22 @@ func replayOf(request flow.AgentRequest, folder, dir string, adapter agent.Adapt
 	request.Prompt += "\n\n" + lost.Note
 
 	return request, false
+}
+
+// holdsSession says whether the CLI of the adapter can resume the session: it has a resume option, and its Holds says yes or, with no Holds, the transcript file exists.
+func holdsSession(ctx context.Context, env map[string]string, adapter agent.Adapter, folder, dir, session string) bool {
+	profile := adapter.Profile()
+	if profile.Resume == nil {
+		return false
+	}
+
+	if profile.Holds != nil {
+		return profile.Holds(ctx, env, folder, dir, session)
+	}
+
+	_, err := os.Stat(adapter.TranscriptPath(folder, dir, session))
+
+	return err == nil
 }
 
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
@@ -422,17 +380,9 @@ func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest
 		"The step did not start. Add a price for the model, or set agents.max_run_budget_usd, agents.max_tree_budget_usd, agents.max_week_budget_usd and agents.max_budget_usd to 0.", name)
 }
 
-// protection returns the paths that the step must not change, and whether the project is private.
-func (a agents) protection(request flow.AgentRequest, dir string) shell.Protection {
-	protect := protectionOf(request.Protect, dir)
-	protect.Private = a.projects[request.Project].IsPrivate()
-
-	return protect
-}
-
-// boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its guard, its sandbox or a price to check its cost cap, returns the reason.
-func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, dir string, adapter agent.Adapter, guard string) (*agent.SandboxPlan, string) {
-	note := cmp.Or(a.unpricedCapNote(adapter, request), noGuardNote(adapter, guard, request.Forbid), a.outputNote(request, folder))
+// boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its sandbox or a price to check its cost cap, returns the reason.
+func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (*agent.SandboxPlan, string) {
+	note := cmp.Or(a.unpricedCapNote(adapter, request), a.outputNote(request, folder))
 	if note != "" {
 		return nil, note
 	}
@@ -441,8 +391,12 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 		return nil, ""
 	}
 
+	if note := boundLinkNote(adapter, dir); note != "" {
+		return nil, note
+	}
+
 	plan, note := a.sandboxPlan(ctx, request, folder, dir)
-	if note != "" {
+	if note = cmp.Or(note, planLinkNote(plan)); note != "" {
 		return nil, note
 	}
 
@@ -617,12 +571,12 @@ func limitNote(limit agent.Limit) string {
 // endOf returns the result of a run with what its output says about its end. A run that exited and that the provider refused for a reason that no wait
 // cures fails (deniedRun), even when a line before the refusal reported a limit. describe reads the end of any other run, so a run that timed out,
 // was canceled, did not start or ended at the budget cap keeps its outcome.
-func endOf(adapter agent.Adapter, folder, dir string, tap *sessionTap, result agent.Result, forbid []model.FindingKind, protect shell.Protection) (agent.Result, error) {
+func endOf(adapter agent.Adapter, folder, dir string, tap *sessionTap, result agent.Result) (agent.Result, error) {
 	if reason := tap.denial(); reason != "" && result.Outcome == agent.OutcomeExited {
 		return deniedRun(result, reason)
 	}
 
-	return describe(adapter, folder, dir, tap, result, forbid, protect)
+	return describe(adapter, folder, dir, tap, result)
 }
 
 // deniedRun fails a run that the provider refused for a reason that no wait cures. The reason is a note that comes after the note of the runner.
@@ -656,14 +610,14 @@ func sessionOf(adapter agent.Adapter, folder, dir string, tap *sessionTap, resul
 	return withSession(adapter, folder, dir, tap, result)
 }
 
-// describe adds the session, the transcript path, the last message, the skill calls and the violations of the forbidden kinds to the result of a run that exited with code 0,
+// describe adds the session, the transcript path, the last message, the skill calls and the denied calls to the result of a run that exited with code 0,
 // that the runner ended at the budget cap, or that a provider limit stopped.
-// It reads them from the output lines that the tap kept. The violations are the second line of defense: the hook of the run refuses a forbidden command before the call.
-func describe(adapter agent.Adapter, folder, dir string, tap *sessionTap, result agent.Result, forbid []model.FindingKind, protect shell.Protection) (agent.Result, error) {
+// It reads them from the output lines that the tap kept.
+func describe(adapter agent.Adapter, folder, dir string, tap *sessionTap, result agent.Result) (agent.Result, error) {
 	// The result line says whether a cap stopped the run. The CLI may exit with any code then, so the stop decides, not the exit code.
 	stop := tap.stopped()
 	// The runner ends a run as a budget cap when the dollars on the output pass the cap, or when a capped run reported none. The cap is an outcome: the run
-	// still produced a session, a message and commands, and the violations check must see them. The run may have been killed before it named a session.
+	// still produced a session and a message. The run may have been killed before it named a session.
 	// The context limit is an outcome of the runner in the same way, and the run may have been killed before it named a session.
 	budgetCap := result.Outcome == agent.OutcomeBudgetCap || result.Outcome == agent.OutcomeContextCap
 	// A provider limit is an outcome in the same way, whatever the exit code, and its error result is no failure of the agent.
@@ -676,10 +630,6 @@ func describe(adapter agent.Adapter, folder, dir string, tap *sessionTap, result
 	result, err := sessionOf(adapter, folder, dir, tap, result, stop, budgetCap || limited)
 	if err != nil {
 		return result, err
-	}
-
-	if len(forbid) > 0 {
-		result.Violations = violations(tap.shellCalls(), forbid, protect, notesOf(tap, result))
 	}
 
 	result.Denials = tap.deniedCalls()
@@ -695,66 +645,22 @@ func (t *sessionTap) deniedCalls() []agent.Denial {
 	return slices.Clone(t.denials)
 }
 
-// notesOf returns the violation lines that say the check did not see the whole run: the gaps in the output, and a guard that did not load.
-// A guard whose marker exists only after a shell call (GuardNeedsCall) is reported only for a run that made a call.
-func notesOf(tap *sessionTap, result agent.Result) []string {
-	notes := tap.incomplete()
-	if result.GuardMissing && (len(tap.shellCalls()) > 0 || !result.GuardNeedsCall) {
-		notes = append(notes, guardNotLoaded)
-	}
-
-	return notes
-}
-
-// violations scans each Bash call and returns one line for each hit of a listed kind: the kind, a colon and the command that matched.
-// The notes say that the check did not see the whole output. They always stay, and they count in the cap.
-// The hits and notes together fill at most maxViolationLines lines, and one line gives the number of hits left out.
-func violations(calls []string, forbid []model.FindingKind, protect shell.Protection, notes []string) []string {
-	var lines []string
-
-	for _, call := range calls {
-		for _, finding := range shell.ScanWith(call, forbid, protect) {
-			lines = append(lines, fmt.Sprintf("%s: %s", finding.Kind, snippet(finding.Text)))
-		}
-	}
-
-	room := max(maxViolationLines-len(notes), 0)
-
-	if left := len(lines) - room; left == 1 {
-		lines = append(lines[:room], "1 more violation is not shown")
-	} else if left > 1 {
-		lines = append(lines[:room], fmt.Sprintf("%d more violations are not shown", left))
-	}
-
-	return append(lines, notes...)
-}
-
-// snippet collapses the white space of a command to single spaces, so a hit stays on one line, and keeps its first runes.
-func snippet(text string) string {
-	collapsed := []rune(strings.Join(strings.FieldsFunc(text, unicode.IsSpace), " "))
-
-	return string(collapsed[:min(len(collapsed), snippetRunes)])
-}
-
-// sessionTap is the log of a run. It feeds each output line to the adapter and keeps the last session id and message it finds, and every shell call and skill call.
+// sessionTap is the log of a run. It feeds each output line to the adapter and keeps the last session id and message it finds, and every skill call.
 // The runner writes one whole line at a time, so no line is split across two writes.
 type sessionTap struct {
 	adapter agent.Adapter
 	mu      sync.Mutex
 	session string
 	text    string
-	shell   []agent.Call
 	skills  []agent.Call
-	refused map[string]bool
 	// succeeded holds the ids of the calls whose result reported no error.
 	succeeded map[string]bool
 	// denials are the tool calls that the permission check of the CLI refused, from the result line.
 	denials []agent.Denial
-	// dropped counts the lines that the runner cut for length. invalid counts the lines that the adapter cannot read. ended is true after the line that ends the run.
-	dropped, invalid int
-	ended            bool
-	stop             agent.Stop
-	failed           string
+	// ended is true after the line that ends the run.
+	ended  bool
+	stop   agent.Stop
+	failed string
 	// limit is the first provider limit that a line reported.
 	limit *agent.Limit
 	// denied is the first reason that a line gave for a refusal that no wait cures.
@@ -787,16 +693,8 @@ func (t *sessionTap) clean(text string) string {
 
 // newSessionTap returns a tap that estimates the cost of a run from the price table, and gives each new session id to named, when named is set.
 func newSessionTap(adapter agent.Adapter, prices agent.Prices, named func(session string)) *sessionTap {
-	return &sessionTap{adapter: adapter, refused: map[string]bool{}, succeeded: map[string]bool{}, prices: prices, named: named}
+	return &sessionTap{adapter: adapter, succeeded: map[string]bool{}, prices: prices, named: named}
 }
-
-// The violation lines that say the check did not see the whole output of the run.
-const (
-	lineTooLong     = "a line of the output was too long to check"
-	lineNotReadable = "the output of the run was not complete: it holds a line that is not valid JSON"
-	noResultLine    = "the output of the run was not complete: it has no result line"
-	guardNotLoaded  = "the command guard did not load, so the shell commands of the run were not checked before they ran"
-)
 
 func (t *sessionTap) Write(data []byte) (int, error) {
 	t.mu.Lock()
@@ -828,25 +726,14 @@ func (t *sessionTap) name(session string) {
 
 // see records the calls and the state of the stream that one line holds. The caller holds the lock.
 func (t *sessionTap) see(line string) {
-	if strings.TrimSpace(line) == agent.DroppedLine {
-		t.dropped++
-
-		return
-	}
-
 	seen := t.adapter.Calls(line)
-	t.shell, t.skills = append(t.shell, t.cleanCalls(seen.Shell)...), append(t.skills, t.cleanCalls(seen.Skills)...)
+	t.skills = append(t.skills, t.cleanCalls(seen.Skills)...)
 	t.speak(seen.Said)
 
-	mark(t.refused, seen.Refused)
 	mark(t.succeeded, seen.Succeeded)
 
 	t.addEnd(seen)
 	t.addCost(seen)
-
-	if seen.Invalid {
-		t.invalid++
-	}
 }
 
 // speak gives each message text and tool call of a line to the callback of the tap, when it has one. The caller holds the lock, so they arrive in the order of the lines.
@@ -909,44 +796,6 @@ func (t *sessionTap) addCost(seen agent.Seen) {
 	}
 
 	t.counted = t.counted || seen.Counted
-}
-
-// shellCalls returns the command of each shell call that ran. A call that the CLI refused before it ran is left out.
-func (t *sessionTap) shellCalls() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	var commands []string
-
-	for _, call := range t.shell {
-		if call.ID == "" || !t.refused[call.ID] {
-			commands = append(commands, call.Text)
-		}
-	}
-
-	return commands
-}
-
-// incomplete returns one line for each way in which the check did not see the whole output of the run.
-func (t *sessionTap) incomplete() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	var lines []string
-
-	if t.dropped > 0 {
-		lines = append(lines, lineTooLong)
-	}
-
-	if t.invalid > 0 {
-		lines = append(lines, lineNotReadable)
-	}
-
-	if !t.ended {
-		lines = append(lines, noResultLine)
-	}
-
-	return lines
 }
 
 // skillCalls returns the skill of each skill call whose result reported no error, so a skill that did not load is left out.

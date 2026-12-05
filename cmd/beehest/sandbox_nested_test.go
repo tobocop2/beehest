@@ -347,3 +347,106 @@ func TestNestedHooks_ATopLevelDependencyFolderThatIsALinkIsReadThroughTheLink(t 
 
 	assert.Equal(t, rooted(root, "node_modules/pkg/.git/hooks"), nestedHooks(root), "the package of a dependency folder that is a link at the top is listed under the link path")
 }
+
+// hookSites returns the five paths of a folder that the walk lists, relative to the folder.
+func hookSites() []string {
+	return []string{".husky", ".githooks", ".git/hooks", ".claude/hooks", ".claude/settings.json"}
+}
+
+// linkAt makes a link at the site below the folder, and the folder of the link when it is not there.
+func linkAt(t *testing.T, folder, site, target string) string {
+	t.Helper()
+
+	path := filepath.Join(folder, site)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.Symlink(target, path))
+
+	return path
+}
+
+func TestNestedHooks_ALinkThatLoopsIsListed(t *testing.T) {
+	t.Parallel()
+
+	for _, site := range hookSites() {
+		t.Run("self "+site, func(t *testing.T) {
+			t.Parallel()
+
+			root := nestedTree(t, "sub/")
+			path := linkAt(t, filepath.Join(root, "sub"), site, filepath.Base(site))
+
+			assert.Equal(t, []string{path}, nestedHooks(root), "a link to itself is listed, so the launch check finds it")
+		})
+
+		t.Run("pair "+site, func(t *testing.T) {
+			t.Parallel()
+
+			root := nestedTree(t, "sub/")
+			path := linkAt(t, filepath.Join(root, "sub"), site, ".b")
+			require.NoError(t, os.Symlink(filepath.Base(path), filepath.Join(filepath.Dir(path), ".b")))
+
+			assert.Equal(t, []string{path}, nestedHooks(root), "two links that point at each other are listed")
+		})
+	}
+}
+
+func TestNestedHooks_AClaudeFolderThatLoopsListsItsHooksPath(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "sub/")
+	require.NoError(t, os.Symlink(".claude", filepath.Join(root, "sub/.claude")))
+
+	assert.Equal(t, rooted(root, "sub/.claude/hooks"), nestedHooks(root), "a path below a link that loops is listed, so the launch check finds the link")
+}
+
+func TestNestedHooks_ALoopInADependencyHooksFolderIsListed(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "node_modules/pkg/.git/", "node_modules/good/.git/hooks/")
+	require.NoError(t, os.Symlink("hooks", filepath.Join(root, "node_modules/pkg/.git/hooks")))
+
+	assert.Equal(t, rooted(root, "node_modules/good/.git/hooks", "node_modules/pkg/.git/hooks"), nestedHooks(root), "the loop of one package and the hooks folder of the other package are listed")
+}
+
+func TestNestedHooks_ALinkThatDoesNotLoopStaysListedAtEverySite(t *testing.T) {
+	t.Parallel()
+
+	shapes := map[string]string{
+		"dangling with missing parents":  "missing/deep/er",
+		"link to a file":                 "file",
+		"link through a file":            "file/x",
+		"link into a folder of mode 000": "locked/x",
+	}
+
+	for name, target := range shapes {
+		for _, site := range hookSites() {
+			t.Run(name+" "+site, func(t *testing.T) {
+				t.Parallel()
+
+				root := nestedTree(t, "sub/file", "sub/locked/")
+				sub := filepath.Join(root, "sub")
+
+				if target == "locked/x" {
+					if os.Geteuid() == 0 {
+						t.Skip("the root user reads a folder of mode 000, so the link would not fail with EACCES")
+					}
+
+					require.NoError(t, os.Chmod(filepath.Join(sub, "locked"), 0)) // an empty folder is removed with the temporary tree whatever its mode
+				}
+
+				path := linkAt(t, sub, site, filepath.Join(sub, target))
+
+				assert.Equal(t, []string{path}, nestedHooks(root), "a link of any kind is listed")
+			})
+		}
+	}
+}
+
+func TestNestedHooks_ALoopLinkThatIsNotAHookPathChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	root := nestedTree(t, "sub/.husky/")
+	require.NoError(t, os.Symlink("loop", filepath.Join(root, "sub/loop")))
+	require.NoError(t, os.Symlink("../sub", filepath.Join(root, "sub/up")))
+
+	assert.Equal(t, rooted(root, "sub/.husky"), nestedHooks(root), "the walk lists the hook folder and does not enter or list the loop links")
+}

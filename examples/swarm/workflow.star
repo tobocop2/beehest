@@ -18,7 +18,6 @@ HOLD = "hold"
 TIERS = ["P0", "P1", "P2", "P3"]
 RESOLVES = 2
 MAX_PASSES = 900
-FORBIDDEN = ["bulk-staging", "git-bypass", "git-author"]
 MODEL = "sonnet"
 IDLE_TIMEOUT = "10m"
 SHORT_TIMEOUT = "1m"
@@ -42,7 +41,6 @@ def run_step(name, prompt, inputs):
         name = name,
         prompt = prompt,
         model = MODEL,
-        forbid_commands = FORBIDDEN,
         # The shell pushes the branch and opens the pull request, so it reaches the forge and nothing else.
         sandbox = sandbox(network = ["github.com", "api.github.com"]),
         inputs = inputs,

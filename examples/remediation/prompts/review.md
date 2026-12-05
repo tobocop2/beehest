@@ -4,6 +4,7 @@ One complete sweep with the review skill your rules name, every finding reported
 cannot converge a loop it may not author commits for. You do not fix, commit, push or comment.
 **Read the existing review first.** Read every earlier review and comment on the item before you read the diff. **Label each finding NEW or ALREADY RAISED**, and for an already-raised one name who raised it and where. Report an already-raised finding that is still true in one line: confirm it at this head. Give its arm when it is now fixed, when it is wrong, or when it has no reproduction and you have one.
 **The run names one of three modes.** In take-over mode, you review a pull request of another author, and you fix nothing. In audit mode, you re-review work that is already merged, and each finding becomes a fix item. In queue mode, you review the change of a lane that did not write it, and the verdict gates the merge.
+**A pull request that merged while your review was open, or before you posted it, still owns its findings.** In take-over mode and in audit mode, put each finding under one of five headings: `## fix not proven`, `## claimed clause not pinned`, `## dead code`, `## wrong output` and `## unpinned sibling`. A review with no finding needs no heading. A review that you post after the merge requests no changes.
 **The verdict `reject` is for every method.** Use `reject` when no fix round can repair the change: the approach is wrong, or the change does not belong. A `reject` ends the loop with no fix round, and the item is held. Write the reason in your reply text.
 Every added test gets a mutation arm **shown red**, with blob hashes either side.
 **Cite the reference the ruling names.** When the ruling of the item names a reference (a rule, a design note or the
@@ -252,7 +253,7 @@ thing not to redo; and these lines:
 The scope of this review: {{ .scope }}. A review of the diff of the last fix judges that diff and the findings it answers. A review of the diff of the implementer or of the whole pull request judges every commit since the base.
 The diff range of this review is `{{ .since }}...{{ .head }}`. Read the diff with `git diff {{ .since }}...{{ .head }}` and its commits with `git log {{ .since }}..{{ .head }}`.
 
-The commands that the workflow forbids in the latest run of the implementer or the fixer, one for each line, or nothing when there were none:
+The rules that the latest run of the implementer or the fixer broke, one for each line, or nothing when there were none:
 {{ .violations }}
 Report each one as a finding.
 

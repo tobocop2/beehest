@@ -19,7 +19,7 @@ import (
 
 // PhaseInput describes one agent phase of an item. Run is the id of the run that queued the phase.
 // Prompt is the rendered prompt, which is the whole brief. Resume is the session to continue.
-// Model, Timeout and IdleTimeout go to the agent as they are. Forbid lists the kinds of command that the step forbids.
+// Model, Timeout and IdleTimeout go to the agent as they are.
 type PhaseInput struct {
 	Run string `json:"run"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
@@ -40,15 +40,14 @@ type PhaseInput struct {
 	Timeout     time.Duration `json:"timeout,omitempty"`
 	IdleTimeout time.Duration `json:"idle_timeout,omitempty"`
 
-	Forbid []model.FindingKind `json:"forbid,omitempty"`
-	// Protect lists the directories of the kind protected-path. It is empty, and so left out of a recorded phase, for a step that does not use the kind.
-	Protect []string `json:"protect,omitempty"`
-
 	// MaxBudget is the max_budget_usd of the step. It is left out of a recorded phase for a step that sets none.
 	MaxBudget float64 `json:"max_budget_usd,omitempty"`
 
 	// MaxContextPercent is the max_context_percent of the step. It is left out of a recorded phase for a step that sets none.
 	MaxContextPercent int `json:"max_context_percent,omitempty"`
+
+	// TimeoutAsStop is the timeout_as_stop of the step: true ends a run that a timeout stopped as a result with the stop timeout. It is left out of a recorded phase for a step that does not ask.
+	TimeoutAsStop bool `json:"timeout_as_stop,omitempty"`
 
 	// NoEdits is true for a step with edits = False. Such a step runs on the review queue. It is left out of a recorded phase for a step that may edit, so a stored phase keeps its form.
 	NoEdits bool `json:"no_edits,omitempty"`
@@ -87,6 +86,10 @@ type PhaseInput struct {
 
 	// Base is the base branch of the round that spawned the run. A worktree that someone removed is cut there again. It is left out for any other run.
 	Base string `json:"base,omitempty"`
+
+	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
+	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
+	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -116,6 +119,9 @@ type PhaseOutput struct {
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
+	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
+	// It is left out of a recorded phase that read none.
+	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 }
 
 // phase waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
@@ -164,9 +170,18 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 	named, said, finish := e.watch(ctx, in)
 	defer finish()
 
-	result, err := e.deps.Agents.Run(agentCtx, e.agentRequest(ctx, holder, in, data, lost, named, said))
+	return e.runRequest(ctx, agentCtx, in, execution, lost, e.agentRequest(ctx, holder, in, data, lost, named, said))
+}
 
-	return e.finishAgent(ctx, in, execution, lost, result, err)
+// runRequest runs the agent for a request and judges the end of the phase. A call with edits = False also gets the start of the tracked files in its output.
+func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execution string, lost *LostRun, request AgentRequest) (PhaseOutput, error) {
+	start := e.trackStart(ctx, in, &request)
+	result, err := e.deps.Agents.Run(agentCtx, request)
+
+	out, err := e.finishAgent(ctx, in, execution, lost, result, err)
+	out.StartTracked = start()
+
+	return out, err
 }
 
 // prepareAgent writes the files of the call and the spend row of the execution that follows. It returns the data file and the id of the execution.
@@ -215,7 +230,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	return AgentRequest{
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Named: named, Said: said, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
-		Forbid: in.Forbid, Protect: in.Protect, MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
+		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
 	}
 }
@@ -494,9 +509,15 @@ func stopError(ctx context.Context) error {
 	return errors.Join(ctx.Err(), context.Cause(ctx))
 }
 
+// endedByTimeout is true for a run that the timeout or the idle_timeout of the step ended.
+func endedByTimeout(outcome agent.Outcome) bool {
+	return outcome == agent.OutcomeTimedOut || outcome == agent.OutcomeIdle
+}
+
 // phaseEnd turns a phase that did not exit with code 0 into an error that names the step.
 // A run that a cap stopped (turns or dollars) is not a failure: the output `stop` names the cap and the workflow decides what follows.
 // A run that a provider limit stopped is not a failure either: the item run waits for the reset and runs the call again, so the wait holds no slot of the queue.
+// A run that a timeout ended is not a failure either when the step asks with timeout_as_stop: the output `stop` is then `timeout`.
 // Only a limit that no wait ends fails the phase (see limitEnd). now is the wall clock at the end of the run.
 func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	if out.Outcome == agent.OutcomeLimited && out.Limit != nil {
@@ -504,6 +525,10 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome == agent.OutcomeTurnCap || out.Outcome == agent.OutcomeBudgetCap || out.Outcome == agent.OutcomeContextCap {
+		return nil
+	}
+
+	if in.TimeoutAsStop && endedByTimeout(out.Outcome) {
 		return nil
 	}
 

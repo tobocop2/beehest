@@ -2,6 +2,7 @@
 package model
 
 import (
+	"os"
 	"strings"
 	"time"
 )
@@ -34,12 +35,9 @@ type Project struct {
 	BaseBranch string
 	Gate       string
 	// GateSteps is the ordered gate list: one named command for each step. A project sets Gate or GateSteps, never both.
-	GateSteps  []GateSpec
+	GateSteps []GateSpec
+	// TestReport is the report glob of a gate string. A gate list sets Report on each step instead.
 	TestReport string
-	// TestCommand is the command that runs the test suite alone. The new-tests check runs it on the base commit. Empty means the project sets none.
-	TestCommand string
-	// TestPaths are the globs of the test files. The revert run copies the added and changed ones of the head onto the base commit.
-	TestPaths []string
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens. Empty means no notice.
 	Notify []string
 	// NotifyTimeout is the limit on the notify command. The config fills it, from one second to ten minutes. Zero (a profile built outside the config) means the default of 30 seconds.
@@ -85,6 +83,15 @@ func (p Project) HasRepository() bool { return p.Source != "" || p.Forge != "" }
 
 // ToolGit is the program that every project needs on the path. The tools of an adapter arrive with its registration.
 const ToolGit = "git"
+
+// GitHooksKey is the config key of the hooks folder of git.
+const GitHooksKey = "core.hooksPath"
+
+// GitHooksValue is the one value of GitHooksKey that turns the hooks off: the empty place.
+const GitHooksValue = os.DevNull
+
+// GitHooksOff is the setting that points the hooks folder of git at the empty place. A caller passes it after the -c flag of git.
+const GitHooksOff = GitHooksKey + "=" + GitHooksValue
 
 func joinNames[T ~string](items []T) string {
 	names := make([]string, len(items))

@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	// The driver registers itself under the name sqlite, as it does for the workflow store.
@@ -24,18 +26,31 @@ const (
 	primaryCodeMask = 0xff
 	// privateInfix joins the name of a file and a random text into the private name that a new file is made under.
 	privateInfix = ".new-"
+	// versionTableName is the table that holds the schema version of each store.
+	versionTableName = "beehest_schema"
+	// versionTable makes the table of the schema versions.
+	versionTable = `CREATE TABLE IF NOT EXISTS beehest_schema (store TEXT NOT NULL PRIMARY KEY, version BIGINT NOT NULL)`
+	// versionRead reads the schema version of a store.
+	versionRead = `SELECT version FROM beehest_schema WHERE store = $1`
+	// versionWrite records the schema version of a store.
+	versionWrite = `INSERT INTO beehest_schema (store, version) VALUES ($1, $2) ON CONFLICT (store) DO UPDATE SET version = excluded.version`
 )
 
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
-// Name is the file name in the folder. Schema is a list of statements that each run again on a file that has them, and that sets user_version to Version.
+// Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
+// Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
+// Postgres is a list of statements that run after Schema in Postgres only, and each may run again. A store that takes its order from a counter uses them to give the counter to the database, which is the one place that hands out a number to two writers at once.
 type SQLiteFile struct {
-	Name    string
-	Schema  string
-	Version int
-	Owned   []string
-	BusyMs  int
+	Name     string
+	Store    string
+	Schema   string
+	Postgres string
+	Upgrade  string
+	Version  int
+	Owned    []string
+	BusyMs   int
 }
 
 // OpenSQLite opens a SQLite file in dir and makes its tables when they are missing. The folder must exist.
@@ -191,66 +206,150 @@ func prepareSQLite(ctx context.Context, db *sql.DB, file SQLiteFile) error {
 		return err
 	}
 
-	err = checkSQLite(ctx, tx, file)
-	if err == nil {
-		_, err = tx.ExecContext(ctx, file.Schema)
-	}
-
-	if err != nil {
+	if err = migrate(ctx, tx, file); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 
 	return tx.Commit()
 }
 
-// checkSQLite refuses a file of a schema version that the build does not know, and a file of version 0 that holds a table that the schema does not name.
-func checkSQLite(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
-	var version int
+// migrate makes the table of the schema versions, brings the file to the version of the build, and records that version in the table and in the SQLite header.
+// The table is the version of record. The header copy is for an older build, which reads only the header: it refuses the file as one of a newer version.
+func migrate(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
+	_, err := tx.ExecContext(ctx, versionTable)
+	if err == nil {
+		err = bringUp(ctx, tx, file)
+	}
 
-	err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
-	if err == nil && version != 0 && version != file.Version {
-		err = fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.Name)
-	} else if err == nil && version == 0 {
+	header := headerVersion(file.Version)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, header)
+	}
+
+	if err == nil {
+		_, err = tx.ExecContext(ctx, versionWrite, file.Store, file.Version)
+	}
+
+	return err
+}
+
+// bringUp runs the statements that the version of the file needs. After an upgrade the file must hold only owned objects, so a file of another store is refused.
+func bringUp(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
+	statements, upgraded, err := statementsFor(ctx, tx, file)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, statements)
+	}
+
+	if err == nil && upgraded {
 		err = refuseForeign(ctx, tx, file)
 	}
 
 	return err
 }
 
-// upToDate reports whether the file has the version of the build and every owned table. It reads in one statement and takes no write lock.
-func upToDate(ctx context.Context, db *sql.DB, file SQLiteFile) (bool, error) {
-	var version, tables int
+// statementsFor returns the statements that bring the file to the version of the build, and whether they upgrade it.
+// A file with no row for its store holds its version in the SQLite header: 0 is a new file, which must hold no object of another owner, and Version-1 runs Upgrade first.
+func statementsFor(ctx context.Context, tx *sql.Tx, file SQLiteFile) (string, bool, error) {
+	var row sql.NullInt64
+	var header int64
 
-	list, args := ownedList(file.Owned)
-	query := `SELECT (SELECT user_version FROM pragma_user_version), (SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ` + list + `)`
+	err := tx.QueryRowContext(ctx, `SELECT (`+versionRead+`), (SELECT user_version FROM pragma_user_version)`, file.Store).Scan(&row, &header)
 
-	err := db.QueryRowContext(ctx, query, args...).Scan(&version, &tables)
-
-	return err == nil && version == file.Version && tables == len(file.Owned), err
-}
-
-// ownedList returns a parenthesized list of placeholders for the owned names, and the names as arguments. Owned must not be empty.
-func ownedList(owned []string) (string, []any) {
-	args := make([]any, len(owned))
-	for i, name := range owned {
-		args[i] = name
+	switch {
+	case err != nil:
+		return "", false, err
+	case row.Valid:
+		return file.Schema, false, checkRow(file, row.Int64)
+	case header == 0:
+		return file.Schema, false, refuseForeign(ctx, tx, file)
+	case header == int64(file.Version-1):
+		return file.Upgrade + file.Schema, true, nil
 	}
 
-	return `(?` + strings.Repeat(`, ?`, len(owned)-1) + `)`, args
+	return "", false, refuseHeader(file, header)
 }
 
-// foreignQuery returns the query for the first object that is not in owned, and its arguments. Owned must not be empty.
-func foreignQuery(owned []string) (string, []any) {
-	list, args := ownedList(owned)
+// headerVersion returns the statement that writes version into the SQLite header. PRAGMA takes no parameter, so the number is part of the text.
+func headerVersion(version int) string {
+	return "PRAGMA user_version = " + strconv.Itoa(version)
+}
 
-	return `SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ` + list + ` ORDER BY name LIMIT 1`, args
+// checkRow refuses a version row that is not the version of the build.
+func checkRow(file SQLiteFile, version int64) error {
+	if version != int64(file.Version) {
+		return refuseVersion(file, version)
+	}
+
+	return nil
+}
+
+// refuseHeader refuses a file with no version row whose SQLite header holds neither 0 nor the version before the build.
+// A lower version is a file of an older build. A build that writes a higher version also writes the version row, so that file is of another store or damaged.
+func refuseHeader(file SQLiteFile, header int64) error {
+	if header < int64(file.Version) {
+		return refuseVersion(file, header)
+	}
+
+	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s away, and beehest makes a new file",
+		file.Store, header, file.Name)
+}
+
+// refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
+func refuseVersion(file SQLiteFile, version int64) error {
+	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.Name)
+}
+
+// upToDate reports whether the file holds every owned table and the version of the build. It takes no write lock.
+func upToDate(ctx context.Context, db *sql.DB, file SQLiteFile) (bool, error) {
+	var tables, version int
+
+	owned := ownedNames(file)
+	list, args := InList(1, owned)
+	query := `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ` + list
+
+	err := db.QueryRowContext(ctx, query, args...).Scan(&tables)
+	if err != nil || tables < len(owned) {
+		return false, err
+	}
+
+	err = db.QueryRowContext(ctx, `SELECT COALESCE((`+versionRead+`), 0)`, file.Store).Scan(&version)
+
+	return err == nil && version == file.Version, err
+}
+
+// ownedNames returns the tables of the schema and the table of the schema versions.
+func ownedNames(file SQLiteFile) []string {
+	return slices.Concat(file.Owned, []string{versionTableName})
+}
+
+// InList returns a parenthesized list of one numbered placeholder for each value, from $first on, and the values as arguments. Values must not be empty.
+// SQLite and Postgres both read $N, so one query text serves both.
+func InList(first int, values []string) (string, []any) {
+	args := make([]any, len(values))
+	places := make([]string, len(values))
+
+	for i, value := range values {
+		args[i] = value
+		places[i] = "$" + strconv.Itoa(first+i)
+	}
+
+	return "(" + strings.Join(places, ", ") + ")", args
+}
+
+// foreignQuery returns the query for the first object that is not in owned and is not an index of an owned table, and its arguments. Owned must not be empty.
+// The two lists name the same placeholders, so the owned names are arguments once.
+func foreignQuery(owned []string) (string, []any) {
+	list, args := InList(1, owned)
+
+	return `SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ` + list +
+		` AND NOT (type = 'index' AND tbl_name IN ` + list + `) ORDER BY name LIMIT 1`, args
 }
 
 // refuseForeign refuses a file that holds an object that the schema does not name.
 func refuseForeign(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 	var foreign string
 
-	query, args := foreignQuery(file.Owned)
+	query, args := foreignQuery(ownedNames(file))
 
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&foreign)
 	if err == nil {

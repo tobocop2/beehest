@@ -15,6 +15,17 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+// statusOnly is the steps with no exit code and no output, so a test that reads the status of each step does not read what a step printed.
+func statusOnly(steps []Step) []Step {
+	out := make([]Step, 0, len(steps))
+
+	for _, s := range steps {
+		out = append(out, Step{Name: s.Name, Status: s.Status})
+	}
+
+	return out
+}
+
 // localCleanPath is the PATH of the engine at its start in these tests.
 const localCleanPath = "/usr/bin:/bin:/opt/homebrew/bin"
 
@@ -44,7 +55,7 @@ func localTools(t *testing.T) Tools {
 		return ""
 	}
 
-	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum")}
+	return Tools{Git: find("git"), Env: find("env"), Find: find("find"), Sort: find("sort"), Readlink: find("readlink"), Cat: find("cat"), Digest: find("sha256sum", "shasum"), Tail: find("tail")}
 }
 
 // localProgramGateOn is localProgramGate for a job that runs with the PATH jobPath and the given tools.
@@ -124,7 +135,7 @@ func TestRun_ALocalGateWithAGateProgramJudgesTheHeadWithTheGateProgramOfTheBase(
 
 			if rest, program := strings.CutPrefix(c.reason, "gate-program "); program {
 				assert.Contains(t, result.Report, rest)
-				assert.Contains(t, result.Steps, Step{Name: model.StepGateProgram, Status: StatusFail})
+				assert.Contains(t, result.Steps, Step{Name: model.StepGateProgram, Status: StatusFail, RC: NoCode})
 			} else {
 				assert.Contains(t, result.Report, c.reason)
 			}
@@ -199,14 +210,14 @@ func TestRun_ALocalGateWithAGateProgramReadsItsJobResultFromTheExitCodeAndTheLog
 		report  string
 		steps   []Step
 	}{
-		{name: "exit_zero_passes", project: programProjectOf(), passed: true, steps: []Step{{Name: StepCommand, Status: StatusPass}, {Name: StepTests, Status: StatusPass}}},
-		{name: "a_signal_gives_no_result", project: programProjectOf(), code: 137, report: "killed by a signal", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: StepTests, Status: StatusUnknown}}},
-		{name: "the_time_limit_gives_no_result", project: programProjectOf(), code: ExitTimedOut, report: "time limit", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: StepTests, Status: StatusUnknown}}},
-		{name: "a_refusal_line_names_the_step", project: programProjectOf(), code: 1, out: programMarker + " the head changed the gate program, paths Makefile\n", report: "paths Makefile", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: StepTests, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
-		{name: "a_refusal_report_holds_the_log_of_the_job", project: programProjectOf(), code: 1, out: "fatal: unable to access a file\n" + programMarker + " the base commit cannot be read\n", report: "fatal: unable to access a file", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: StepTests, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
-		{name: "a_marker_inside_a_word_is_no_refusal", project: programProjectOf(), code: 1, out: "x" + programMarker + " the head changed the gate program, paths Makefile\n", report: "xbeehest-gate-program", steps: []Step{{Name: StepCommand, Status: StatusFail}, {Name: StepTests, Status: StatusUnknown}}},
-		{name: "the_first_of_two_refusal_lines_gives_the_reason", project: programProjectOf(), code: 1, out: programMarker + " first reason\n" + programMarker + " second reason\n", report: "first reason", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: StepTests, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
-		{name: "a_failed_gate_string_fails_with_its_output", project: programProjectOf(), code: 2, out: "boom\n", report: "boom", steps: []Step{{Name: StepCommand, Status: StatusFail}, {Name: StepTests, Status: StatusUnknown}}},
+		{name: "exit_zero_passes", project: programProjectOf(), passed: true, steps: []Step{{Name: StepCommand, Status: StatusPass}}},
+		{name: "a_signal_gives_no_result", project: programProjectOf(), code: 137, report: "killed by a signal", steps: []Step{{Name: StepCommand, Status: StatusUnknown}}},
+		{name: "the_time_limit_gives_no_result", project: programProjectOf(), code: model.ExitTimedOut, report: "time limit", steps: []Step{{Name: StepCommand, Status: StatusUnknown}}},
+		{name: "a_refusal_line_names_the_step", project: programProjectOf(), code: 1, out: programMarker + " the head changed the gate program, paths Makefile\n", report: "paths Makefile", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
+		{name: "a_refusal_report_holds_the_log_of_the_job", project: programProjectOf(), code: 1, out: "fatal: unable to access a file\n" + programMarker + " the base commit cannot be read\n", report: "fatal: unable to access a file", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
+		{name: "a_marker_inside_a_word_is_no_refusal", project: programProjectOf(), code: 1, out: "x" + programMarker + " the head changed the gate program, paths Makefile\n", report: "xbeehest-gate-program", steps: []Step{{Name: StepCommand, Status: StatusUnknown}}},
+		{name: "the_first_of_two_refusal_lines_gives_the_reason", project: programProjectOf(), code: 1, out: programMarker + " first reason\n" + programMarker + " second reason\n", report: "first reason", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
+		{name: "a_failed_gate_string_fails_with_its_output", project: programProjectOf(), code: 2, out: "boom\n" + stepMarker + " command rc=2\n", report: "boom", steps: []Step{{Name: StepCommand, Status: StatusFail}}},
 		{name: "a_failed_list_reads_the_step_lines", project: steps, code: 1, out: stepMarker + " lint rc=0\n" + stepMarker + " unit rc=2\n", report: stepMarker, steps: []Step{{Name: "lint", Status: StatusPass}, {Name: "unit", Status: StatusFail}}},
 	}
 
@@ -220,7 +231,7 @@ func TestRun_ALocalGateWithAGateProgramReadsItsJobResultFromTheExitCodeAndTheLog
 			assert.Equal(t, c.passed, result.Passed)
 			assert.Equal(t, "head", result.Head)
 			assert.Contains(t, result.Report, c.report)
-			assert.Equal(t, c.steps, result.Steps)
+			assert.Equal(t, c.steps, statusOnly(result.Steps))
 		})
 	}
 }
@@ -233,4 +244,33 @@ func TestRun_ALocalGateWithAGateProgramEndsWithTheRunWhenAStoppedRunKilledTheJob
 
 	_, err := localVerdict(ctx, Request{Project: programProjectOf()}, "head", "", 143)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestProgramFirst_AToolThatIsNotAnAbsolutePathStopsTheJobBeforeAnyHeadCommand(t *testing.T) {
+	t.Parallel()
+
+	clean := localTools(t)
+	relativeTail, relativeCat := clean, clean
+	relativeTail.Tail = "tail"
+	relativeCat.Cat = "cat"
+
+	run := func(tools Tools) int {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", programFirst(tools)) //nolint:gosec // the job text under test
+		cmd.Env = []string{"PATH=" + localCleanPath, "HOME=" + t.TempDir()}
+
+		err := cmd.Run()
+		if err == nil {
+			return 0
+		}
+
+		var exit *exec.ExitError
+
+		require.ErrorAs(t, err, &exit)
+
+		return exit.ExitCode()
+	}
+
+	assert.Zero(t, run(clean), "control: every tool is an absolute path")
+	assert.NotZero(t, run(relativeCat), "control: a relative cat stops the job")
+	assert.NotZero(t, run(relativeTail), "a relative tail stops the job, as every other tool does")
 }

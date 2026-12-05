@@ -83,6 +83,8 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
+	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
+	fill func()
 }
 
 // sayAll gives each entry of said to the request, as the agent says it.
@@ -143,6 +145,7 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	a.mu.Unlock()
 
 	sayAll(request, said)
+	a.start(ctx, request)
 
 	select {
 	case <-hold:
@@ -162,6 +165,17 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	return agent.Result{Outcome: agent.OutcomeExited}, a.err
+}
+
+// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared.
+func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
+	if a.fill != nil {
+		a.fill()
+	}
+
+	if request.Prepared != nil {
+		request.Prepared(ctx)
+	}
 }
 
 // holdAtGate holds the agent until the test closes gate. It then says lastWords, and goes on until its context ends when there are any.
@@ -234,8 +248,6 @@ type fakeGate struct {
 	baseSHAs []string
 	// slots are the host limits that Submit was given, in order.
 	slots []model.Slot
-	// checks is the check record that Run gives a passed result with none, or nil for no record.
-	checks *GateChecks
 }
 
 // gatedOn lists the build hosts that the calls of the gate were given, in order.
@@ -397,7 +409,7 @@ func (g *fakeGate) Run(ctx context.Context, project, item, host string, job Gate
 
 		result, err := g.via.Run(ctx, project, item, host, job)
 
-		return g.withChecks(result), err
+		return result, err
 	}
 
 	index := min(g.calls, len(g.results)-1)
@@ -408,17 +420,7 @@ func (g *fakeGate) Run(ctx context.Context, project, item, host string, job Gate
 		result.Steps = commandStep(result.Passed)
 	}
 
-	return g.withChecks(result), g.err
-}
-
-// withChecks gives a passed result with no check record the record of the gate.
-func (g *fakeGate) withChecks(result GateResult) GateResult {
-	if g.checks != nil && result.Passed && result.Checks == nil {
-		checks := *g.checks
-		result.Checks = &checks
-	}
-
-	return result
+	return result, g.err
 }
 
 // commandStep is the one step that a real gate gives from the exit code of its command.

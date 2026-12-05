@@ -39,7 +39,7 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
 
 | Role | Adapters |
 |---|---|
-| Agents | [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), [OpenCode](https://opencode.ai) |
+| Agents | [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [OpenCode](https://opencode.ai) |
 | Forges: pull requests, reviews and merges | [GitHub](https://github.com), [Forgejo](https://forgejo.org) and [Gitea](https://about.gitea.com) |
 | Work trackers: where the jobs come from | GitHub issues, [beads](https://github.com/steveyegge/beads), [Jira](https://www.atlassian.com/software/jira), [Trello](https://trello.com), and a local store in the SQLite database file |
 | Build hosts: where steps run | [SSH](https://www.openssh.com), [Slurm](https://slurm.schedmd.com/), [SkyPilot](https://github.com/skypilot-org/skypilot) |
@@ -106,11 +106,12 @@ Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the 
 
 ## Quickstart
 
-You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai), logged in, and a git repository.
+You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository.
 
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux, with no package manager: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
+# or, on any platform with Docker: docker run --rm ghcr.io/tobocop2/beehest --version
 # or, with Nix on Linux and macOS: nix profile install github:tobocop2/beehest
 
 cd ~/work/myrepo                  # the top folder of your git repository
@@ -119,6 +120,7 @@ beehest init                      # writes the project file, workflow.star and p
 CONFIG="${BEEHEST_CONFIG:-$HOME/.config/beehest}"   # the folder that init wrote the project file into
 echo 'runner(name = "claude", agent = "claude", config_dir = "~/.claude")' > "$CONFIG/runners.star"   # one Claude runner, with the login folder of Claude Code
 # or, for Codex: runner(name = "codex", agent = "codex", config_dir = "~/.codex")   # the folder that holds the Codex login
+# or, for Gemini: runner(name = "gemini", agent = "gemini", config_dir = "~")   # the folder that holds .gemini, which holds the Gemini login
 # or, for OpenCode: runner(name = "opencode", agent = "opencode", config_dir = "~/.local/share")   # the data folder that holds the OpenCode login
 
 beehest check workflow --dry-run  # walk the workflow, no agent calls
@@ -159,9 +161,9 @@ You set the most time, turns and money a job may use. beehest stops the job at t
 One program and one SQLite database file. No server and no account to sign up for. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
 
 </details>
-<details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
+<details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, Gemini, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
 
-Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
+Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
 
 </details>
 <details><summary><strong>It asks you when a decision is yours</strong>: other jobs keep going</summary>
@@ -226,7 +228,7 @@ beehest grew out of months of running teams of AI agents on real backlogs. These
 
 beehest is under construction, and the workflow API changes without notice.
 
-- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code, Codex and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code, Codex, Gemini and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
 - **Next:** pi and Hermes as agents.
 - **Windows** comes last.
 
@@ -234,6 +236,7 @@ beehest is under construction, and the workflow API changes without notice.
 | --- | --- | --- |
 | Claude Code | yes | yes: [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md) |
 | Codex | yes | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
+| Gemini | yes | not yet |
 | OpenCode | yes | yes: [`docs/opencode-commands.md`](docs/opencode-commands.md) |
 
 ## Learn more

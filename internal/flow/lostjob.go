@@ -332,10 +332,10 @@ func voidOutputs(lost LostJob) map[string]any {
 
 	steps := make([]GateStep, len(names))
 	for i, name := range names {
-		steps[i] = GateStep{Name: name, Status: unknownStatus}
+		steps[i] = GateStep{Name: name, Status: unknownStatus, RC: gatepkg.NoCode}
 	}
 
-	outputs := gateOutputs(false, lost.Head, "", lossReport(lost), steps, lost.Required, nil)
+	outputs := gateOutputs(false, lost.Head, "", lossReport(lost), steps, lost.Required)
 	outputs[hostLossKey] = lossRecord(lost)
 
 	return outputs

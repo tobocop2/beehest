@@ -26,7 +26,7 @@ func hangingFirst(ran *[]string) gate.Shell {
 		if command == "make build" {
 			<-ctx.Done()
 
-			return "building\n", gate.ExitTimedOut
+			return "building\n", model.ExitTimedOut
 		}
 
 		return "ok\n", 0
@@ -44,13 +44,49 @@ func TestSteps_AStepThatRunsPastItsOwnTimeoutIsUnknownAndTheNextStepRuns(t *test
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"make build", "make test"}, ran)
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.False(t, result.Passed)
 	assert.Contains(t, result.Report, "the step build ran past its timeout of 20ms")
 	assert.Contains(t, result.Report, "(timeout)")
 }
 
-func TestSteps_AStepThatRunsPastItsTimeoutLeavesTheTestsStepUnknown(t *testing.T) {
+func TestSteps_AStepThatRunsPastItsOwnTimeoutKeepsTheCode124AndAStepThatPassedKeepsTheCodeZero(t *testing.T) {
+	t.Parallel()
+
+	var ran []string
+
+	g := gate.New(hangingFirst(&ran), (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
+
+	result, err := g.Run(context.Background(), gate.Request{Project: timeoutProject("local"), Dir: "/w"})
+
+	require.NoError(t, err)
+	require.Len(t, result.Steps, 2)
+	assert.Equal(t, 124, result.Steps[0].RC, "the code that `timeout` gives")
+	assert.Zero(t, result.Steps[1].RC)
+}
+
+func TestVerdict_AHostJobThatSucceededGivesEachStepTheCodeZeroAndAJobThatGaveNoResultGivesNoCode(t *testing.T) {
+	t.Parallel()
+
+	passed := hostListResult(t, model.JobSucceeded, "", nil)
+
+	require.NotEmpty(t, passed.Steps)
+
+	for _, s := range passed.Steps {
+		assert.Equal(t, gate.StatusPass, s.Status, s.Name)
+		assert.Zero(t, s.RC, s.Name)
+	}
+
+	void := hostListResult(t, model.JobDied, "", nil)
+
+	require.NotEmpty(t, void.Steps)
+
+	for _, s := range void.Steps {
+		assert.Equal(t, gate.NoCode, s.RC, s.Name)
+	}
+}
+
+func TestSteps_AStepThatRunsPastItsTimeoutIsUnknownWhateverTheTestReportSays(t *testing.T) {
 	t.Parallel()
 
 	var ran []string
@@ -63,7 +99,7 @@ func TestSteps_AStepThatRunsPastItsTimeoutLeavesTheTestsStepUnknown(t *testing.T
 	result, err := g.Run(context.Background(), gate.Request{Project: project, Dir: "/w"})
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass), step(gate.StepTests, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, brief(result.Steps))
 }
 
 func TestSteps_ALimitOfTheWholeGateStillStopsTheLaterStepsOfAListWithStepTimeouts(t *testing.T) {
@@ -74,7 +110,7 @@ func TestSteps_ALimitOfTheWholeGateStillStopsTheLaterStepsOfAListWithStepTimeout
 	shell := func(_ context.Context, _, command string) (string, int) {
 		ran = append(ran, command)
 
-		return "partial\n", gate.ExitTimedOut
+		return "partial\n", model.ExitTimedOut
 	}
 	g := gate.New(shell, (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
 
@@ -82,7 +118,7 @@ func TestSteps_ALimitOfTheWholeGateStillStopsTheLaterStepsOfAListWithStepTimeout
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"make build"}, ran)
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "ran past its time limit")
 }
 
@@ -125,7 +161,7 @@ func TestVerdict_AHostStepWithATimeoutThatTheMarkerGivesAs137IsUnknownWithTheRea
 	result, err := g.Run(context.Background(), hostRequest(timeoutProject("gpu-a")))
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "the step build ran past its timeout of 20ms")
 }
 
@@ -134,7 +170,7 @@ func TestVerdict_AHostStepWithNoTimeoutThatExits137IsAFailure(t *testing.T) {
 
 	result := hostListResult(t, model.JobFailed, "beehest-gate-step fmt rc=137\nbeehest-gate-step lint rc=0\nbeehest-gate-step test rc=0\n", nil)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, brief(result.Steps))
 }
 
 func TestSteps_WhenTheStepLimitAndTheLimitOfTheWholeGateBothFireTheGateStopsAndEveryStepIsUnknown(t *testing.T) {
@@ -151,7 +187,7 @@ func TestSteps_WhenTheStepLimitAndTheLimitOfTheWholeGateBothFireTheGateStopsAndE
 		<-ctx.Done()
 		<-whole.Done() // both deadlines have passed when the shell returns
 
-		return "building\n", gate.ExitTimedOut
+		return "building\n", model.ExitTimedOut
 	}
 	g := gate.New(shell, (&fakeTree{states: []gate.State{clean(headA)}}).read, nil)
 
@@ -159,7 +195,7 @@ func TestSteps_WhenTheStepLimitAndTheLimitOfTheWholeGateBothFireTheGateStopsAndE
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"make build"}, ran, "the later step does not run")
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "ran past its time limit")
 	assert.NotContains(t, result.Report, "(timeout)")
 }
@@ -174,7 +210,7 @@ func TestVerdict_AHostStepWithATimeoutThatTheMarkerGivesAs124IsUnknownWithTheRea
 	result, err := g.Run(context.Background(), hostRequest(timeoutProject("gpu-a")))
 
 	require.NoError(t, err)
-	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("build", gate.StatusUnknown), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "the step build ran past its timeout of 20ms")
 	assert.NotContains(t, result.Report, "the step test")
 }
@@ -184,7 +220,7 @@ func TestVerdict_AHostStepWithNoTimeoutThatExits124IsAFailure(t *testing.T) {
 
 	result := hostListResult(t, model.JobFailed, "beehest-gate-step fmt rc=124\nbeehest-gate-step lint rc=0\nbeehest-gate-step test rc=0\n", nil)
 
-	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, result.Steps)
+	assert.Equal(t, []gate.Step{step("fmt", gate.StatusFail), step("lint", gate.StatusPass), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.NotContains(t, result.Report, "timeout")
 }
 

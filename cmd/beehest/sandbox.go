@@ -43,10 +43,16 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 		return agent.SandboxPlan{}, note
 	}
 
+	denyWrite, denyWritePatterns := writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
+
 	return agent.SandboxPlan{
-		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile),
-		Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: slices.Concat(writeDenies(dir, closed, request.DataFile, request.NoEdits, a.repos), nestedHooks(dir)), DenyWritePatterns: hookPatterns(dir), Network: request.Sandbox.Network, Identity: identity,
+		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile), Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: denyWrite, DenyWritePatterns: denyWritePatterns, Network: request.Sandbox.Network, Identity: identity,
 	}, ""
+}
+
+// writeLists returns the exact write deny paths and the write deny patterns of a plan. Each place that exists is in a list, a link included.
+func writeLists(dir string, closed []string, dataFile string, noEdits bool, found gitexec.Repositories) ([]string, []string) {
+	return slices.Concat(writeDenies(dir, closed, dataFile, noEdits, found), nestedHooks(dir)), hookPatterns(dir)
 }
 
 // skillFile is the file that every skill folder holds.
@@ -280,6 +286,41 @@ func workNote(dir string, noEdits bool) string {
 	}
 
 	return globNote("The work folder "+dir, dir, "Move the work folder")
+}
+
+// boundLinkNote says why a sandboxed step cannot start when a place that the CLI of the adapter binds is a link, or returns "" when none is.
+func boundLinkNote(adapter agent.Adapter, dir string) string {
+	if adapter == nil {
+		return ""
+	}
+
+	places := adapter.Profile().Binds
+	paths := make([]string, len(places))
+
+	for i, place := range places {
+		paths[i] = filepath.Join(dir, place)
+	}
+
+	if link := firstLink(paths); link != "" {
+		return linkNote(link)
+	}
+
+	return ""
+}
+
+// planLinkNote says why a sandboxed step cannot start when a place that the plan denies for write is a link, or returns "" when none is.
+func planLinkNote(plan agent.SandboxPlan) string {
+	if link := firstLink(plan.DenyWrite, plan.DenyWritePatterns); link != "" {
+		return linkNote(link)
+	}
+
+	return ""
+}
+
+// linkNote says why a sandboxed step cannot start when a hook place of the work folder is a link.
+func linkNote(path string) string {
+	return fmt.Sprintf("The step did not start. %s is a link. A step could replace it with a folder that holds a hook, and git would run that hook later, outside the sandbox. "+
+		"Replace the link with a folder or remove it.", path)
 }
 
 // markClosed marks each refused edit of a run whose target a deny rule of the sandbox plan covers. A run with no plan has no deny rule.

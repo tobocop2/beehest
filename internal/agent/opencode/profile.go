@@ -9,6 +9,9 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
+// binary is the program that the profile runs.
+const binary = "opencode"
+
 // pinnedVersion is the OpenCode version that the recorded output in testdata comes from, and the oldest version that the adapter supports.
 const pinnedVersion = "1.19.5"
 
@@ -16,7 +19,7 @@ const pinnedVersion = "1.19.5"
 const firstUnsupported = "3.0.0"
 
 // privateServerFrom is the first OpenCode version that runs through a shared background service unless told otherwise. The flag --standalone gives the run
-// its own server, so the environment of the run (the login folder, the guard plugin) is the one that applies.
+// its own server, so the environment of the run (the login folder) is the one that applies.
 const privateServerFrom = "2.0.0"
 
 // stallNote names the likely cause of a run that printed nothing until its limit. With --format json, OpenCode prints no error for a model over its usage quota and retries.
@@ -31,7 +34,7 @@ func New() Adapter { return Adapter{} }
 // Profile returns the command line and the login variables of OpenCode.
 // The prompt arrives on stdin and no message argument follows "run". The profile never passes --auto: without it OpenCode rejects a permission request
 // in a run that cannot ask, so a path outside the work folder stays closed to the file tools. "bash" and "edit" need no approval.
-// A step with edits = False sets the permission "edit" to deny in OPENCODE_PERMISSION. The shell stays open, as for Claude; forbid_commands is the check.
+// A step with edits = False sets the permission "edit" to deny in OPENCODE_PERMISSION. The shell stays open, as for Claude; the sandbox confines it.
 // OpenCode has no sandbox of its own, and its permission rules do not bind its shell. A step with a sandbox runs the whole CLI under the enforcer of beehest (Confine),
 // so the shell has the limits of the plan.
 // The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner. A confined run neither reads nor writes that folder: the engine copies auth.json
@@ -40,12 +43,13 @@ func New() Adapter { return Adapter{} }
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
-		Binary:      "opencode",
+		Binary:      binary,
 		Args:        []string{"run", "--format", "json"},
 		NoEditEnv:   map[string]string{"OPENCODE_PERMISSION": `{"edit":"deny"}`},
 		ConfigVars:  []string{"XDG_DATA_HOME"},
 		ModelFlag:   "--model",
 		Resume:      func(id string) []string { return []string{"--session", id} },
+		Holds:       HoldsBy(binary),
 		StreamsCost: true,
 		Sandbox:     true,
 		Confine:     true,
@@ -54,14 +58,13 @@ func (Adapter) Profile() agent.Profile {
 		VersionArgs:     []agent.VersionArgs{{From: privateServerFrom, Args: []string{"--standalone"}}},
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
-		GuardPosixOnly:  true,
 		DefaultTimeout:  time.Hour,
 		StallNote:       stallNote,
 	}
 }
 
 // TranscriptPath returns <configDir>/opencode/session/<session>, a path that no file holds. OpenCode keeps every session in one database, so it has no file for
-// one session. The check before a resume finds no file, so a start after a lost run begins again with the note of the lost run and does not resume.
+// one session. The check before a resume is Holds, which asks OpenCode.
 func (Adapter) TranscriptPath(configDir, _, session string) string {
 	return filepath.Join(configDir, "opencode", "session", session)
 }

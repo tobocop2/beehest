@@ -53,7 +53,7 @@ func replyToReports(rig *agentRig, outputs ...CommandOutput) {
 
 // reportCall is the run line that the check of a lane report must have for the head.
 func reportCall(head string) []string {
-	return []string{"remedy", "report", "/dev/stdin", "--head", head}
+	return []string{"remedy", "report", "/dev/stdin", "--head", head, "--before-review"}
 }
 
 // agentIndex returns the place, among the agent requests of the rig, of the first request whose prompt holds the phrase. It is -1 for none.
@@ -121,6 +121,40 @@ func TestExample_ALaneReportWithAMissingTableIsSentBackBeforeTheFullReview(t *te
 	assert.Equal(t, reportCall(rig.heads[0]), runs[0].Run)
 	assert.Equal(t, reportCall(rig.heads[1]), runs[1].Run, "the second candidate is checked at the head of the fix")
 	assert.True(t, childOf(t, result).Approved)
+}
+
+func TestExample_AReportWithNoBeforeReviewSectionGoesBackToAFixRound(t *testing.T) {
+	t.Parallel()
+
+	base, file := exampleRig(t, func(int) string { return "approve" })
+	rig := newCommittingRig(t, base, implementMarker, fixMarker)
+
+	// The fake of the tool answers as the real one does: exit code 1 with the line that names the section, only when the call carries the flag.
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if len(request.Run) < 2 || request.Run[0] != "remedy" || request.Run[1] != "report" {
+			return answerMutationClean(request)
+		}
+
+		if slices.Contains(request.Run, "--before-review") && request.Stdin == cleanLaneReport("implement") {
+			return CommandOutput{RC: 1, Stdout: "no ## Before review section\n"}, nil
+		}
+
+		return CommandOutput{RC: 0}, nil
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err)
+
+	fixes := fixPrompts(rig.agentRig)
+	require.Len(t, fixes, 1, "the missing section sends the lane back once")
+	assert.Contains(t, fixes[0], "The report of the lane has a defect. Each line is one finding:\nno ## Before review section")
+
+	runs := reportRuns(rig.agentRig)
+	require.Len(t, runs, 2)
+
+	for _, run := range runs {
+		assert.Contains(t, run.Run, "--before-review", "the check of the implement lane and of the fix lane both carry the flag")
+	}
 }
 
 func TestExample_ACleanLaneReportAddsNoFixRoundAndNoReview(t *testing.T) {
@@ -309,6 +343,49 @@ func TestExample_ALaneWithNoUncausedRedFilesNoItem(t *testing.T) {
 
 	assert.Empty(t, writer.created, "an empty list from every lane makes no item")
 	assert.Len(t, approvals(rig.h.forge), 1)
+}
+
+// The round setting issue_headings is checked on the path of the lanes too: an uncaused entry whose body lacks a heading files nothing and the item gets no approval.
+func TestExample_AnUncausedEntryWhoseBodyLacksAHeadingOfTheTemplateFilesNothingAndRefusesTheApproval(t *testing.T) {
+	t.Parallel()
+
+	for _, lane := range []string{"implement", "fix"} {
+		t.Run(lane, func(t *testing.T) {
+			t.Parallel()
+
+			base, file := exampleRig(t, approveAfter(1))
+			base.setRound("issue_headings", []any{"## Problem", "## Solution"})
+			rig, writer := uncausedRig(t, base, map[string]string{lane: "[" + uncausedEntry("retry-loop") + "]"})
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.ErrorContains(t, err, `the body of the finding retry-loop has no line "## Solution"`)
+			assert.Empty(t, writer.created, "a body with no heading files nothing")
+			assert.Empty(t, approvals(rig.h.forge), "the refused filing leaves the item with no approval")
+		})
+	}
+}
+
+func TestExample_AnUncausedEntryWhoseBodyHoldsTheHeadingsOfTheTemplateIsFiledAndTheItemIsApproved(t *testing.T) {
+	t.Parallel()
+
+	withHeading := strings.Replace(uncausedEntry("retry-loop"), `## Problem\nIt is red.`, `## Problem\nIt is red.\n## Solution\nFix it.`, 1)
+
+	for _, lane := range []string{"implement", "fix"} {
+		t.Run(lane, func(t *testing.T) {
+			t.Parallel()
+
+			base, file := exampleRig(t, approveAfter(1))
+			base.setRound("issue_headings", []any{"## Problem", "## Solution"})
+			rig, writer := uncausedRig(t, base, map[string]string{lane: "[" + withHeading + "]"})
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			assert.Len(t, writer.created, 1, "the control files the item")
+			assert.Len(t, approvals(rig.h.forge), 1)
+		})
+	}
 }
 
 func TestExample_AnUncausedListWithABadEntryFilesNothingAndRefusesTheApproval(t *testing.T) {

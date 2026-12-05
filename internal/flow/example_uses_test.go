@@ -231,6 +231,21 @@ func TestExampleUses_ThePlanThatClosesAnIssueIsPostedInTheApprovalCommentWhenThe
 	assert.Contains(t, rig.h.forge.notes[0], "Closes #9")
 }
 
+func TestExampleUses_ThePlanWithAPhaseNumberIsRefusedInTheApprovalComment(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	withPlanText(rig, "Fix the retry.\n\nThis is Phase 2 of the plan.")
+	setRoundOf(&rig.project, "base", "main")
+	rig.baseAt(t, "main")
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.ErrorContains(t, err, "a line of the text matches the forbidden pattern")
+	assert.NotContains(t, err.Error(), "Phase 2", "the refusal never quotes the text")
+	assert.Empty(t, rig.h.forge.notes, "the comment with the phase number is not posted")
+}
+
 func TestExampleUses_ThePlanWithAnAttributionLineIsRefusedInTheApprovalComment(t *testing.T) {
 	t.Parallel()
 

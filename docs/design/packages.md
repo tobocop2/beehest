@@ -28,7 +28,7 @@ flowchart TD
 
     subgraph L2["Layer 2: round policy"]
         claim["claim<br/>claim policy"]
-        check["check/shell<br/>shell scan"]
+        check["check/shell<br/>CI step screen"]
         ci["ci · ci/githubactions<br/>gate steps from CI files"]
         policy["batch · gate · landing · pool · preflight · review · merge<br/>lane policy"]
     end
@@ -176,7 +176,7 @@ Every package imports `model`. `model` imports no beehest package.
 
 Only `proc` starts a process. `forge` and `agent` call it. `store` reaches it through the runner that the composition root passes in.
 
-`proc/gitexec` is the one place that names the git program. Every git call in a tree that beehest manages runs with `core.hooksPath` set to the null device, so a hook in the tree never runs as the owner. The name of the git program and the hooks setting sit in `proc/gitexec/internal/gitbin`, which only `proc/gitexec` and the packages below it import. Code outside that tree gets the local runner from `gitexec.New`, or a runner from `proc/gitexec/reach`, and no exported name of `gitexec` builds any other git runner. The compiler cannot refuse a string, so a runner built with a `"git"` literal, with `model.ToolGit` or with `exec.Command` still compiles. A source test in `gitexec` fails on the first two as a runner `Binary`, in `NewExecRunner`, in `GroupCommand` and in `exec.Command`, also when a variable or a constant of the same folder holds the name. Review catches any other route, such as a path from `proc.LookPath`. The copy of a head in `sandbox/gitreads` finds the path of git with `proc.LookPath`, because the sandbox needs the file path to build the read set of upload-pack. `reach` is the one place that builds a git runner that reaches a remote. Its runner type sits in `reach/internal/remote`, which no other package can import. `reach.Runner` picks the writer for a project with credentials and the owner for a project without.
+`proc/gitexec` is the one place that names the git program. Every git call in a tree that beehest manages runs with `core.hooksPath` set to the null device, so a hook in the tree never runs as the owner. The name of the git program sits in `proc/gitexec/internal/gitbin`, which only `proc/gitexec` and the packages below it import. The hooks setting is one constant of `model` (`GitHooksOff`), because the gate program of layer 2 writes it into a job and layer 2 does not import layer 1. Code outside that tree gets the local runner from `gitexec.New`, or a runner from `proc/gitexec/reach`, and no exported name of `gitexec` builds any other git runner. A caller that runs git through a runner of its own, such as the bank push of a host, builds its arguments with `gitexec.HooksOff`, so the hooks setting has one builder. The compiler cannot refuse a string, so a runner built with a `"git"` literal, with `model.ToolGit` or with `exec.Command` still compiles. A source test in `gitexec` fails on the first two as a runner `Binary`, in `NewExecRunner`, in `GroupCommand` and in `exec.Command`, also when a variable or a constant of the same folder holds the name. Review catches any other route, such as a path from `proc.LookPath`. The copy of a head in `sandbox/gitreads` finds the path of git with `proc.LookPath`, because the sandbox needs the file path to build the read set of upload-pack. `reach` is the one place that builds a git runner that reaches a remote. Its runner type sits in `reach/internal/remote`, which no other package can import. `reach.Runner` picks the writer for a project with credentials and the owner for a project without.
 
 ### File locks and whole-file writes
 
@@ -270,7 +270,7 @@ Both commands refuse a project whose tracker is not `local`. `beehest run <id>` 
 For a project with no forge and no `source`:
 
 - `base_branch` and `gate` are optional.
-- `test_report` is required only when `gate` is set.
+- `test_report` is required only when `gate` is set. With `gate_steps`, at least one step sets `report`, and the config refuses `test_report`.
 - `pin_file` is refused.
 - `gate_program` is refused.
 
@@ -286,7 +286,7 @@ No step reads git there:
 
 `beehest run` and `beehest check workflow --project <name>` refuse each such call for a project with no repository. `beehest run` refuses it before any step runs.
 
-A project with a source or a forge still needs `base_branch`, `gate` and `test_report`. Any other call that needs a forge gets the error "no forge" (`forge.ErrNoForge`).
+A project with a source or a forge still needs `base_branch`, and `gate` with `test_report` or `gate_steps` with a `report`. Any other call that needs a forge gets the error "no forge" (`forge.ErrNoForge`).
 
 ### Adapter names
 

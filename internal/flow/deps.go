@@ -20,8 +20,6 @@ var errEmptyLogin = errors.New("no agent login for this step: add a runner to ru
 // AgentRequest asks for one agent run. Prompt is the rendered prompt of the agent step.
 // Started receives the pid of the agent process, which leads its own process group, as soon as it runs.
 // Resume is the session to continue, empty for a fresh session. Model, Timeout and IdleTimeout are zero when the step sets none.
-// Forbid lists the kinds of command that the step forbids. The result holds one line in Violations for each Bash call of the run that breaks one.
-// Protect lists the directories of the kind protected-path; a relative one starts at the folder of the step.
 type AgentRequest struct {
 	// Run is the id of the run that queued the step. Call is the name of the agent call, such as agent:fix#1. Both stay the same on a replay.
 	Run         string
@@ -34,8 +32,6 @@ type AgentRequest struct {
 	Model       string
 	Timeout     time.Duration
 	IdleTimeout time.Duration
-	Forbid      []model.FindingKind
-	Protect     []string
 	// MaxBudget is the most dollars that the run may spend, passed to the budget option of the agent CLI. 0 means the step sets no cap.
 	MaxBudget float64
 	// MaxContextPercent is the share of the context window, in percent, at which the run stops with the stop reason context. 0 means the step sets no limit.
@@ -54,6 +50,9 @@ type AgentRequest struct {
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
+	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
+	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
+	Prepared func(ctx context.Context)
 	// Named receives each new session id of the agent at the output line that holds it, before the run ends. The engine saves the id at once,
 	// so a replay of a lost step can resume the session.
 	Named func(session string)
@@ -93,35 +92,15 @@ type GateResult struct {
 	Head   string     `json:"head"`
 	Tree   string     `json:"tree"`
 	Steps  []GateStep `json:"steps"`
-	// Checks is what the log of a candidate job that passed says. It is nil for a gate with no candidate job.
-	Checks *GateChecks `json:"checks,omitempty"`
 }
 
-// GateChecks is the new-tests check and the secret scan of a candidate gate, as the log of its host job gave them.
-// NewTests holds the names of the new tests, at most the cap of the job, and New is the full count. Failed holds one line for each new test that failed a check.
-// Secrets is the exit code of the secret scan, or nil when the log has no single line for it. Complete is false for a cut log. Problem says why a check could not run.
-type GateChecks struct {
-	NewTests    []string `json:"new_tests"`
-	Failed      []string `json:"failed"`
-	New         int      `json:"new"`
-	FailedCount int      `json:"failed_count"`
-	Secrets     *int     `json:"secrets_rc,omitempty"`
-	Complete    bool     `json:"complete"`
-	Problem     string   `json:"problem,omitempty"`
-	// Revert is the verdict of the revert run. RevertPassed names the new tests that passed or were skipped on the base code, capped, and RevertPassedCount counts them all.
-	// RevertCases is the number of test cases in the report of the run, RevertRC its exit code or nil, and RevertProblem says why the run proves nothing.
-	Revert            model.RevertVerdict `json:"revert"`
-	RevertPassed      []string            `json:"revert_passed"`
-	RevertPassedCount int                 `json:"revert_passed_count"`
-	RevertCases       int                 `json:"revert_cases"`
-	RevertRC          *int                `json:"revert_rc,omitempty"`
-	RevertProblem     string              `json:"revert_problem,omitempty"`
-}
-
-// GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown".
+// GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown". RC is the exit code of the step, or -1 when it gave none.
+// Output is the last bytes of what the step printed.
 type GateStep struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	RC     int    `json:"rc"`
+	Output string `json:"output"`
 }
 
 // agents runs one agent phase for a login. The context of Run ends when the run loses its claim, as well as when the phase is canceled or times out.
@@ -153,7 +132,7 @@ type GateJob struct {
 }
 
 // gate runs the gate of an item. Key reads the key of that gate and starts nothing.
-// Submit starts the host job and returns at once. A base names the base branch of a candidate head: the job then also runs the secret scan and the new-tests check.
+// Submit starts the host job and returns at once. A base names the base branch of a candidate head: the job then gives each step the base commit.
 // An empty base is a sync head or a landing gate, and the job runs the gate command only. Key and Submit read the pin file at the pinBase, else at the base, else at the base branch of the project.
 // A baseSHA is the base commit that Key read: Submit uses it and reads no tip. An empty baseSHA makes Submit read the tip itself.
 // A pinBase turns on no candidate check. Run then waits for that job and judges the result; given an empty GateJob it starts the job itself.
@@ -345,6 +324,8 @@ type CommandRequest struct {
 	SlotClass string
 	// SlotCount is the count of SlotClass on the host. The engine sets it when it runs the call, and the host job takes a slot of that class and count.
 	SlotCount int
+	// Place is the place of the call in the queue of the engine (the lowest number runs first). The engine sets it when it runs the call, and the wait for the host job carries it to the disk guard. Zero means the place is not known.
+	Place uint
 	// Stdin is the text that the program reads. It is empty when the call sets none.
 	Stdin string
 	// Env is the whole environment of the program as NAME=value pairs. It is nil for a request that keeps the environment of the process.

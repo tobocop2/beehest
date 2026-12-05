@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/tobocop2/beehest/internal/ci"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 	gateListSyntax = "beehest check " + gateListName + " [--steps <name>]... [--map <json>] <ci-file>..."
 	stepsFlag      = "steps"
 	mapFlag        = "map"
+	exitRefused    = 2
 )
 
 // The fixes end with a period, as the error text of the old tool did.
@@ -89,6 +91,10 @@ func runCheckGateList(cmd *cobra.Command, read ci.Reader, given gateListFlags, p
 
 // gateListLines reads the map and the files, derives the steps and gives the lines of the list.
 func gateListLines(read ci.Reader, given gateListFlags, paths []string) ([]string, error) {
+	if err := longStepName(given.steps); err != nil {
+		return nil, err
+	}
+
 	held, mapped, err := heldMap(given.maps)
 	if err != nil {
 		return nil, err
@@ -105,6 +111,17 @@ func gateListLines(read ci.Reader, given gateListFlags, paths []string) ([]strin
 	}
 
 	return holdLines(stepLines(derived), derived.Steps, given.steps, held, mapped)
+}
+
+// longStepName refuses a gate step name of --steps that is longer than a step name of gate_steps may be.
+func longStepName(steps []string) error {
+	for _, name := range steps {
+		if len(name) > model.MaxStepName {
+			return fmt.Errorf("--%s names the step %q of %d characters. A step name holds at most %d characters. Shorten the name in gate_steps", stepsFlag, name, len(name), model.MaxStepName)
+		}
+	}
+
+	return nil
 }
 
 // heldMap reads the one --map that is given, and reports whether one was given.

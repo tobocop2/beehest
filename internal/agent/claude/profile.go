@@ -40,10 +40,10 @@ func TokenFix(entry string) string {
 }
 
 // Profile returns the command line and the login variables of Claude Code.
-// Print mode cannot ask for permission, so a call that needs it is refused. "--allowedTools Bash" runs shell commands; the PreToolUse hook of Guard
-// stays the check for the forbidden kinds. "--permission-mode acceptEdits" (EditArgs, left out for a step with edits = False) accepts the file tools
+// Print mode cannot ask for permission, so a call that needs it is refused. "--allowedTools Bash" runs shell commands.
+// "--permission-mode acceptEdits" (EditArgs, left out for a step with edits = False) accepts the file tools
 // inside the work folder and refuses them outside it, except in a sandboxed run, where the CLI forces the mode default and the Edit allow rule of the
-// work folder opens the file tools (Sandbox). It does not fence Bash: a shell command can write outside the work folder unless forbid_commands refuses it.
+// work folder opens the file tools (Sandbox). It does not fence Bash: a shell command can write outside the work folder unless the sandbox confines it.
 // The prompt arrives on stdin, so the list after --allowedTools takes no prompt by mistake.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{ //nolint:gosec // the token variable name, not a credential
@@ -61,6 +61,7 @@ func (Adapter) Profile() agent.Profile {
 		Windows:    usageWindows(),
 		Sandbox:    true,
 		MinVersion: minSandboxVersion,
+		Binds:      []string{".git", ".git/hooks", ".claude", ".claude/hooks", ".claude/settings.json", ".claude/settings.local.json"},
 		Outer:      true,
 	}
 }
@@ -79,10 +80,9 @@ func noAttribution() *attribution { return &attribution{Commit: "", PR: "", Sess
 // noSettingSources is the flag that loads no user, project or local settings file, with an empty value.
 func noSettingSources() []string { return []string{"--setting-sources", ""} }
 
-// guardSettings is the settings of one run with no sandbox: the attribution, a PreToolUse hook on the Bash tool, and the allow rules of the output files.
-type guardSettings struct {
+// plainSettings is the settings of one run with no sandbox: the attribution and the allow rules of the output files.
+type plainSettings struct {
 	Attribution *attribution `json:"attribution,omitempty"`
-	Hooks       *hookEvents  `json:"hooks,omitempty"`
 	Permissions *allowOnly   `json:"permissions,omitempty"`
 }
 
@@ -91,35 +91,13 @@ type allowOnly struct {
 	Allow []string `json:"allow"`
 }
 
-type hookEvents struct {
-	PreToolUse []hookGroup `json:"PreToolUse"`
-}
-
-type hookGroup struct {
-	Matcher string        `json:"matcher"`
-	Hooks   []hookHandler `json:"hooks"`
-}
-
-type hookHandler struct {
-	Type      string `json:"type"`
-	Command   string `json:"command"`
-	OnFailure string `json:"onFailure"`
-}
-
-// Guard returns `--settings` with inline JSON that adds a PreToolUse hook with matcher Bash for this run, when command is not empty.
+// Plain returns `--settings` with inline JSON for a run with no sandbox.
 // The empty setting sources load no settings file of the runner, so no skill, hook or plugin of the runner loads; the --settings JSON is the whole
 // settings of the run. The model, the permission mode and the allowed tools reach the CLI as flags, and the login as the variables of the profile.
-// The hook gets the call as JSON on stdin and blocks the call when it exits with code 2.
-// "onFailure":"block" makes any other failure of the hook (cannot start, other exit code, timeout) block the call too. Claude Code v2.1.295 is the first version that knows the key.
 // Each file of write is opened to the file tools by the same rules and working directory as in the sandbox.
 // The skills reach the CLI as the plugin folder of the sandbox does, so a run with no sandbox loads them too. Every launch carries noAttribution in the same settings.
-func (Adapter) Guard(command, runDir string, write, skills []string) agent.Launch {
-	settings := guardSettings{Attribution: noAttribution()}
-
-	if command != "" {
-		hooks := guardHooks(command)
-		settings.Hooks = &hooks
-	}
+func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
+	settings := plainSettings{Attribution: noAttribution()}
 
 	if len(write) > 0 {
 		settings.Permissions = &allowOnly{Allow: outputRules(write)}
@@ -131,12 +109,7 @@ func (Adapter) Guard(command, runDir string, write, skills []string) agent.Launc
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings always encodes
 	args = append(args, "--settings", string(raw))
 
-	return agent.Launch{Args: args, Files: plugin.files, Copies: plugin.copies, Hooked: settings.Hooks != nil}
-}
-
-// guardHooks is the PreToolUse hook on the Bash tool that runs command.
-func guardHooks(command string) hookEvents {
-	return hookEvents{PreToolUse: []hookGroup{{Matcher: bashTool, Hooks: []hookHandler{{Type: "command", Command: command, OnFailure: "block"}}}}}
+	return agent.Launch{Args: args, Files: plugin.files, Copies: plugin.copies}
 }
 
 // streamLine is the part of a stream-json line that names the session and holds the last message.

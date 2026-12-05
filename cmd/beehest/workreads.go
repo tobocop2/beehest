@@ -130,3 +130,22 @@ func (q queueReads) OpenPulls(ctx context.Context, project, base string) ([]mode
 
 	return pulls, nil
 }
+
+// MergedPulls lists the pull requests merged into the base. A project with no forge, or a forge that cannot list them, has none. A failed read is an error.
+func (q queueReads) MergedPulls(ctx context.Context, project, base string) ([]model.MergedPull, error) {
+	reads, err := optionalSide[forge.MergedPullsRead](ctx, q.pulls, project, forge.AbilityMerged)
+	if errors.Is(err, forge.ErrNoForge) || errors.Is(err, forge.ErrNoCapability) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	merged, err := reads.MergedPulls(ctx, base)
+	if err != nil {
+		return nil, fmt.Errorf("list the merged pull requests of project %s: %w", project, err)
+	}
+
+	return merged, nil
+}

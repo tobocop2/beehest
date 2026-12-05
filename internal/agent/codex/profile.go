@@ -9,8 +9,11 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// pinnedVersion is the first Codex version that has the failure policy onFailure of a hook, and the version that the recorded output in testdata comes from.
+// pinnedVersion is the Codex version that the recorded output in testdata comes from, and the oldest version that the adapter supports.
 const pinnedVersion = "0.173.0"
+
+// shellTool is the name that Codex gives its shell tool.
+const shellTool = "Bash"
 
 // firstUnsupported is the first Codex version that the adapter refuses: it has no recording in testdata.
 const firstUnsupported = "0.174.0"
@@ -36,9 +39,7 @@ func (Adapter) Profile() agent.Profile {
 
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
-		GuardPosixOnly:  true,
 		DefaultTimeout:  time.Hour,
-		Preflight:       foreignHookProblem,
 	}
 }
 

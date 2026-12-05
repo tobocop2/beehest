@@ -14,7 +14,6 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
-	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // repositoryProject returns the project p with a source, so the engine keeps a clone of it and pins its git calls to the records of the clones.
@@ -76,7 +75,7 @@ func TestGateSandbox_AGateOfAProjectThatTheConfigDoesNotHoldDoesNotStartInAFolde
 
 	out, code := sandboxFor(t, fake, nil).Run(t.Context(), "ghost", repoWithCommit(t), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code, out)
+	assert.Equal(t, model.SandboxFailed, code, out)
 	assert.Nil(t, fake.argv, "the gate ran no code: a project the config does not hold counts as one with a repository")
 }
 
@@ -138,7 +137,7 @@ func TestGateSandbox_AGateOfAPlainProjectRefusesAWritePathInTheGlobalHooksFolder
 
 	out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
-	assert.Equal(t, gaterun.SandboxFailed, code)
+	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "overlaps the protected path")
 	assert.Nil(t, fake.argv, "the gate ran no code")
 }

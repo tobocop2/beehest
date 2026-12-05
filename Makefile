@@ -19,10 +19,9 @@ GO_TEST_TIMEOUT ?= 18m
 GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout $(GO_TEST_TIMEOUT) $(if $(GO_TEST_P),-p $(GO_TEST_P))
 # The flow package has about 1500 tests, and under the race detector the run of all of them takes far longer than one run can. "test" lists the tests
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
-# first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test needs no change
-# here and moves no other test. "test" fails when a test of FLOW_SLOW_SECONDS or more has no recorded time, or when the tests of one shard
-# take more than FLOW_MARGIN_PERCENT over the planned time of a shard in quiet seconds, the time of the shard divided by the load of the run; "test-times"
-# then writes FLOW_TIMES again from the reports of the last run.
+# first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test moves no other test.
+# "test" fails when a listed test has no recorded time, whatever its time, so the check gives the same answer at any load of the host;
+# "test-times" then writes FLOW_TIMES again from the reports of the last run. GO_TEST_TIMEOUT is the one limit on the time of a shard.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.
@@ -35,8 +34,6 @@ FLOW_PKG := ./internal/flow
 FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
-FLOW_SLOW_SECONDS := 30
-FLOW_MARGIN_PERCENT := 12
 FLOW_SHARD_COUNT := 12
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
@@ -68,11 +65,11 @@ GO_INSTALL_DIR = $(or $(shell go env GOBIN),$(firstword $(subst :, ,$(shell go e
 # GO_TOOL_AT succeeds when the binary that go install writes for $(1) was built from module $(2) at version $(3). make setup reinstalls a tool
 # when it fails. It reads the file in GO_INSTALL_DIR, not the first copy on PATH, so an older copy earlier on PATH does not force a reinstall.
 GO_TOOL_AT = go version -m "$(GO_INSTALL_DIR)/$(1)" 2>/dev/null | grep -Eq '^[[:space:]]+mod[[:space:]]+$(subst .,\.,$(2))[[:space:]]+$(subst .,\.,$(3))[[:space:]]'
-# Each run of "test" goes through gotestsum, which writes one JUnit file in REPORT_DIR (the glob reports/*.xml matches them all).
+# Each run of "test" goes through gotestsum, which writes one JUnit file (the glob reports/junit-*.xml matches them all) and one go test -json file (reports/json-*.json) in REPORT_DIR. "test" lists the json file of each run that it starts in reports/json-runs.txt, from the same variables that name the runs, before the first run starts; the new-tests step of the gate reads that list.
 REPORT_DIR := reports
 GOTESTSUM = gotestsum --format standard-quiet --junitfile $(REPORT_DIR)
 AI_RULEZ_VERSION := v5.9.2
-# The secret scan of the candidate gate job runs gitleaks. The "git" subcommand exists from 8.19 on.
+# scripts/secret-scan.sh, a step of the gate of this project, runs gitleaks. The "git" subcommand exists from 8.19 on.
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
 GREMLINS_VERSION := v0.6.0
@@ -83,7 +80,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-hook smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -117,20 +114,16 @@ build:  ## Build bin/beehest
 remedy:  ## Build bin/remedy, the tool of the remediation example (not part of the release)
 	go build -trimpath -o $(REMEDY) ./examples/remediation/tools/cmd/remedy
 
-# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive, keeps the library in the user cache and writes
-# the machine-local link file into the package. The file is ignored by git. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
+# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive and rewrites it in place on every run,
+# so the script runs setup once for each version, under a flock that scripts/lockrun.go holds, in a folder of its own, and publishes that folder with one symlink. No tree runs setup against a published folder. Each tree copies the machine-local link file into the package. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
 LITER_LLM_PKG := internal/agent/literllm
-liter-llm-native:  ## Download the liter-llm native library (sha256 checked) and write the machine-local link file into $(LITER_LLM_PKG)
-	scripts/liter-llm-native.sh
-	go run github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup -link static -dir $(LITER_LLM_PKG)
-	@# TEMPORARY WORKAROUND for an upstream bug: lib/native-static-libs.txt in the v2.8.0 release archive ends with the color reset ESC[0m. Setup copies it into the link file and cgo refuses it. Tracking issue: #1322. Delete the next line when a liter-llm release captures the native-static-libs output without color.
-	@perl -pi -e 's/\e\[0m//g' $(LITER_LLM_PKG)/liter-llm_cgo_link.go
-
+liter-llm-native:  ## Publish the liter-llm native library (sha256 checked) once for each version and write the machine-local link file into $(LITER_LLM_PKG)
+	scripts/liter-llm-native.sh $(LITER_LLM_PKG)
 goreleaser-install:  ## Install goreleaser $(GORELEASER_VERSION) into the Go bin folder
 	goreleaser --version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v?$(subst .,\.,$(patsubst v%,%,$(GORELEASER_VERSION)))[[:space:]]*$$' || go install github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION)
 
-release-snapshot:  ## Build release archives without publishing
-	goreleaser release --snapshot --clean --skip=publish
+release-snapshot:  ## Build release archives without publishing or building the image
+	goreleaser release --snapshot --clean --skip=publish,docker
 
 lint-version:  ## Fail unless golangci-lint is the version CI runs
 	@golangci-lint version | grep -q "version $(patsubst v%,%,$(GOLANGCI_LINT_VERSION)) " || { echo "golangci-lint $(GOLANGCI_LINT_VERSION) is required: run make setup"; exit 1; }
@@ -145,9 +138,10 @@ contract-tools-install:  ## Install dolt and bd 1.3.2 (linux amd64) into CONTRAC
 
 REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 
-test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd and claude, then run the live suite and print the count of tests and skips. Not part of check
+test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude and opencode, then run the live suite and print the count of tests and skips. Not part of check
 	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestRealOpenCode_' ./cmd/beehest/
 
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
@@ -184,11 +178,13 @@ vuln:  ## Fail on a known vulnerability the code can reach
 	GOTELEMETRY=off govulncheck ./...
 
 test:  ## Run the Go tests with the race detector and write coverage.out, the flow profiles and the JUnit reports in reports/
-	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml coverage.out coverage-flow-*.out test-*.log
-	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
+	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json $(REPORT_DIR)/json-runs.txt coverage.out coverage-flow-*.out test-*.log
+	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
+	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
-	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_TIMES) $(FLOW_MARGIN_PERCENT) $(FLOW_SLOW_SECONDS) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml))
+	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
+	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
 
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
 test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
@@ -198,13 +194,13 @@ test-times:  ## Write the recorded time of each flow test to scripts/flow-test-t
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
 .PHONY: test-run-other $(FLOW_RUN_TARGETS)
 test-run-other: liter-llm-native
-	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$') > test-other.log 2>&1; \
+	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml --jsonfile $(REPORT_DIR)/json-other.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$') > test-other.log 2>&1; \
 	rc=$$?; echo "== test-other.log"; cat test-other.log; exit $$rc
 
 $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ -s $(FLOW_LIST) ] || { echo "make test: no list of the flow tests in $(FLOW_LIST)" >&2; exit 1; }; \
 	names=$$(awk -v i=$* '$$2 == i { printf "%s%s", sep, $$1; sep = "|" }' $(FLOW_SHARD_FILE)); \
-	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-$*.xml -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-flow-$*.out -run "^($$names)\$$" $(FLOW_PKG) > test-flow-$*.log 2>&1; \
+	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-$*.xml --jsonfile $(REPORT_DIR)/json-flow-$*.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-flow-$*.out -run "^($$names)\$$" $(FLOW_PKG) > test-flow-$*.log 2>&1; \
 	rc=$$?; echo "== test-flow-$*.log"; cat test-flow-$*.log; exit $$rc
 
 test-examples:  ## Run the tests of the examples folder alone (a local loop; make test runs them too)
@@ -222,9 +218,6 @@ smoke: build remedy  ## Run the built binary: --version prints and exits 0, the 
 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
-
-smoke-hook: build  ## Run one step with the real claude CLI and check that the command hook blocks git add -A (costs an agent run; not part of check)
-	sh scripts/smoke-hook.sh
 
 smoke-sandbox: build  ## Run one step with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
 	sh scripts/smoke-sandbox.sh

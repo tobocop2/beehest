@@ -49,6 +49,17 @@ Remove the feature WHERE THE PRODUCT INVOKES IT, not inside the helper your test
 Phrase it as a sentence about the product: "the handler never applies the profile". **If the suite stays
 green, your tests do not cover your change**, however many you added. Run it, report the arm, and report it RED.
 
+## Before review
+
+Run each check below after your last commit and before you end your turn. Write the section `## Before review` in the report: a list of text, not a table, with one line for each check.
+In each line, quote the last line of each command that you ran. The run sends the lane back to a fix when the report has no such section, or when the section is empty.
+
+- **Plant three probes on every changed gate or rule.** Reverse the traversal or paint order, repeat the same token on a second line, and put the marker inside a word. Each probe gets a test that fails on the base, or a line in the report that says why the case cannot occur. Run the tests of the probes by name and quote the result line.
+- **A behavior test goes through the public entry point with the default config.** A helper that turns the feature off, a stub that replaces the real path, or a skip on a missing model does not test the claim. Remove the fix where the product invokes it, run the test, and quote the red result.
+- **A new test runs in CI with a count above zero.** List the tests with the features that CI uses, count the new ones, and quote the count. A skip on a missing model, fixture or feature fails this check. Commit every fixture that the test reads.
+- **Add no required field to an existing public struct or constructor.** Add an optional field or a new entry point, so that every existing struct literal and constructor call still compiles. Quote the diff search that lists the public structs and constructors the change touches.
+- **In Rust code, check for cancellation after every `.await` in new async code, before its result is used.** Run this check only when the diff changes a `.rs` file; for any other project, write that the diff has no `.rs` file. Quote the last line of `git diff <base>...HEAD | grep -n '\.await'`.
+
 ## Your context cap: a trigger, not a hard stop
 
 **Check your context size at every step boundary.** A step boundary is a commit, a job you have read, or a
@@ -211,6 +222,7 @@ Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Rep
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
 The run files one item for each id before the merge. An entry has the fields `id` (words in lower case joined by hyphens, the same for the same red), `title`, `body`, `found` (the commit and the exact command), `severity` (`P0` to `P3`) and `operator` (`true` when an operator hits it in normal use).
 The run refuses the whole list when one entry is bad, and it never files the same id twice.
+When the round sets `issue_headings`, write each heading of the issue template of the repository as a whole line of the `body`. An entry whose `body` lacks one is a bad entry.
 
 **The report carries four tables.** A report that lacks one goes back to you unread.
 

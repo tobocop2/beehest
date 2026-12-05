@@ -4,19 +4,24 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/credential"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/forge/forgejo"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
@@ -54,6 +59,8 @@ type adapters struct {
 	diskPoll time.Duration
 	// fleets holds the jobs of each build host, so the guards of one host see each other's jobs.
 	fleets *hostFleets
+	// runLog is the logger of the engine for the hosts that log. The engine start binds it.
+	runLog *runLog
 }
 
 // hostFleets is the fleet of each build host, by provider and cluster name.
@@ -122,9 +129,7 @@ func (a adapters) ciOf(name model.ForgeName) ciPolicy {
 // reportsUsage is true when the CLI reports the plan limits of a login, so the doctor checks them for a runner of the agent.
 type agentAdapter struct {
 	registration
-	build func() agent.Adapter
-	// hook reads the hook input of the CLI for the command guard.
-	hook         agent.HookDecoder
+	build        func() agent.Adapter
 	reportsUsage bool
 	configFix    func(string) string
 	tokenFix     func(string) string
@@ -163,30 +168,19 @@ const skyTimeout = 30 * time.Minute
 const stepAgent = claude.Name
 
 // agentEntries returns the agent entries. env is the environment of the caller, which the usage read of an agent passes to its CLI.
-// The codex and opencode entries have no doctor fix text.
+// The codex, gemini and opencode entries have no doctor fix text.
 func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 	return map[model.Agent]agentAdapter{
 		claude.Name: {
 			build:        func() agent.Adapter { return claude.New(env) },
-			hook:         claude.DecodeHook,
 			reportsUsage: true,
 			configFix:    claude.ConfigFix,
 			tokenFix:     claude.TokenFix,
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }, hook: codex.DecodeHook},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, hook: opencode.DecodeHook},
+		codex.Name:    {build: func() agent.Adapter { return codex.New() }},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }},
+		opencode.Name: {build: func() agent.Adapter { return opencode.New() }},
 	}
-}
-
-// hooks returns the hook reader of each agent, for the command guard.
-func (a adapters) hooks() map[model.Agent]agent.HookDecoder {
-	readers := make(map[model.Agent]agent.HookDecoder, len(a.agents))
-
-	for name, entry := range a.agents {
-		readers[name] = entry.hook
-	}
-
-	return readers
 }
 
 // beadsRegistration is what the beads tracker and the beads claim store share: the block they declare, the program they need and its version check.
@@ -208,11 +202,22 @@ const repoKey = "repo"
 // newAdapters returns the table. bd is the command line of beads, for the beads tracker and the claim store.
 // state returns the state folder, for the local tracker and the local claim store. env is the environment of the caller, for the usage read of the agents.
 func newAdapters(bd proc.Runner, state func() (string, error), env map[string]string) adapters {
+	return newAdaptersFor(bd, state, env, sync.OnceValues(func() (config.Database, error) { return config.DatabaseOf(env) }))
+}
+
+// databaseHeld returns the answer of a database that the caller parsed already.
+func databaseHeld(database config.Database) func() (config.Database, error) {
+	return func() (config.Database, error) { return database, nil }
+}
+
+// newAdaptersFor returns the table like newAdapters. database returns the one Database that the local tracker and the local claim store open, so they share its pool.
+// A caller that must not give the whole environment to the Trello loader and the usage read passes env nil.
+func newAdaptersFor(bd proc.Runner, state func() (string, error), env map[string]string, database func() (config.Database, error)) adapters {
 	roles := &writers{}
 
 	table := adapters{
-		trackers: trackerEntries(bd, state, roles, env),
-		claims:   claimsEntries(bd, state),
+		trackers: trackerEntries(bd, state, roles, env, database),
+		claims:   claimsEntries(bd, state, database),
 		forges:   forgeEntries(roles),
 		agents:   agentEntries(env),
 		bd:       bd,
@@ -220,10 +225,11 @@ func newAdapters(bd proc.Runner, state func() (string, error), env map[string]st
 		writers:  roles,
 		diskPoll: defaultDiskPoll,
 		fleets:   &hostFleets{hosts: map[string]*host.Fleet{}},
+		runLog:   &runLog{out: os.Stderr},
 	}
 
 	// A host that creates its machine clones the project for its set-up, so it asks the forge table for the clone URL.
-	table.hosts = hostEntries(table.forge)
+	table.hosts = hostEntries(table.forge, table.runLog, proc.NewExecRunner("ssh", ""))
 	// The start check asks the forge of each project with a writer whether its token can change CI.
 	roles.forges = table.forge
 
@@ -262,9 +268,9 @@ func forgejoEntry(roles *writers) forgeAdapter {
 }
 
 // trackerEntries returns the tracker entries. env is the environment of the caller, which the Trello tracker passes to the loader of its credential files.
-func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string) map[model.TrackerName]trackerAdapter {
+func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers, env map[string]string, database func() (config.Database, error)) map[model.TrackerName]trackerAdapter {
 	return map[model.TrackerName]trackerAdapter{
-		local.Tracker:  localTracker(state),
+		local.Tracker:  localTracker(state, database),
 		trello.Tracker: trelloTracker(env),
 		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
 		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
@@ -298,21 +304,21 @@ func newTrello(ctx context.Context, env map[string]string, project model.Project
 }
 
 // localTracker is the entry of the local tracker: it builds and lists over local.db, and a check opens no file.
-func localTracker(state func() (string, error)) trackerAdapter {
+func localTracker(state func() (string, error), database func() (config.Database, error)) trackerAdapter {
 	return trackerAdapter{
 		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
-			return openLocalTracker(ctx, state, project)
+			return openLocalTracker(ctx, state, database, project)
 		},
 		check: func(context.Context, model.Project) error { return nil },
 		items: func(ctx context.Context, project model.Project) (cli.ItemStore, error) {
-			return openLocalItems(ctx, state, project)
+			return openLocalItems(ctx, state, database, project)
 		},
 	}
 }
 
 // openLocalTracker opens local.db as the tracker of the project. A failed open gives a nil interface, not a nil pointer inside one.
-func openLocalTracker(ctx context.Context, state func() (string, error), project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
-	opened, err := openLocal(ctx, state, project)
+func openLocalTracker(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
+	opened, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return nil, err
 	}
@@ -321,8 +327,8 @@ func openLocalTracker(ctx context.Context, state func() (string, error), project
 }
 
 // openLocalItems opens local.db as the item list of the project. A failed open gives a nil interface, not a nil pointer inside one.
-func openLocalItems(ctx context.Context, state func() (string, error), project model.Project) (cli.ItemStore, error) { //nolint:ireturn // the opener returns the list through the interface of the command line
-	opened, err := openLocal(ctx, state, project)
+func openLocalItems(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (cli.ItemStore, error) { //nolint:ireturn // the opener returns the list through the interface of the command line
+	opened, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return nil, err
 	}
@@ -331,11 +337,11 @@ func openLocalItems(ctx context.Context, state func() (string, error), project m
 }
 
 // claimsEntries returns the claim store entries.
-func claimsEntries(bd proc.Runner, state func() (string, error)) map[model.ClaimsName]claimsAdapter {
+func claimsEntries(bd proc.Runner, state func() (string, error), database func() (config.Database, error)) map[model.ClaimsName]claimsAdapter {
 	return map[model.ClaimsName]claimsAdapter{
 		local.Claims: {
 			open: func(ctx context.Context, project model.Project) (claimStore, error) {
-				return openLocalClaims(ctx, state, project)
+				return openLocalClaims(ctx, state, database, project)
 			},
 			check: func(model.Project) error { return nil },
 		},
@@ -351,8 +357,8 @@ func claimsEntries(bd proc.Runner, state func() (string, error)) map[model.Claim
 	}
 }
 
-// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up.
-func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.HostProvider]hostAdapter {
+// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up. The ssh host runs over remote, with the logger of log and the extra options.
+func hostEntries(forges func(model.Project) (forge.Forge, error), log *runLog, remote proc.Runner, extra ...ssh.Option) map[model.HostProvider]hostAdapter {
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
@@ -361,8 +367,10 @@ func hostEntries(forges func(model.Project) (forge.Forge, error)) map[model.Host
 		},
 		ssh.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
-			build:        newSSHHost,
-			sentinels:    []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
+			build: func(project model.Project) (host.Host, error) {
+				return sshHostOn(project, remote, log.logger(), extra...)
+			},
+			sentinels: []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
@@ -415,8 +423,8 @@ func configEntries[K comparable, A any](table map[K]A, entry func(A) *config.Ent
 type trackerBuilder func(context.Context, model.Project) (store.Tracker, error)
 
 // openLocalClaims opens local.db in the state folder for the claim rows of the project.
-func openLocalClaims(ctx context.Context, state func() (string, error), project model.Project) (claimStore, error) {
-	rows, err := openLocal(ctx, state, project)
+func openLocalClaims(ctx context.Context, state func() (string, error), database func() (config.Database, error), project model.Project) (claimStore, error) {
+	rows, err := openLocal(ctx, state, database, project)
 	if err != nil {
 		return claimStore{}, err
 	}
@@ -434,14 +442,19 @@ func newBeadsClaims(bd proc.Runner, project model.Project) (claimStore, error) {
 	return claimStore{Rows: rows}, nil
 }
 
-// openLocal opens local.db in the state folder for the project.
-func openLocal(ctx context.Context, state func() (string, error), project model.Project) (*local.Store, error) {
+// openLocal opens the local store for the project: local.db in the state folder, or the database that BEEHEST_DATABASE_URL names.
+func openLocal(ctx context.Context, state func() (string, error), databaseOf func() (config.Database, error), project model.Project) (*local.Store, error) {
+	database, err := databaseOf()
+	if err != nil {
+		return nil, err
+	}
+
 	dir, err := state()
 	if err != nil {
 		return nil, err
 	}
 
-	return local.Open(ctx, dir, project.Name, time.Now)
+	return local.Open(ctx, database, dir, project.Name, time.Now)
 }
 
 // newSkyPilotHost builds the host of a SkyPilot cluster. A project with a set-up command gets a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
@@ -467,9 +480,36 @@ func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Fo
 	return h, nil
 }
 
-// newSSHHost builds the host of a machine that the owner provides. It runs no ssh: the first call to the machine is Up.
-func newSSHHost(project model.Project) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := ssh.New(project.BuildHost, *project.Host, proc.NewExecRunner("ssh", ""))
+// runLog is the logger of the engine run, for the adapters that log. Until an engine binds its logger, it gives a text logger on out.
+type runLog struct {
+	out   io.Writer
+	bound atomic.Pointer[slog.Logger]
+}
+
+// use binds the logger of the engine.
+func (r *runLog) use(log *slog.Logger) { r.bound.Store(log) }
+
+// logger returns the bound logger of the engine, or a text logger on out when no engine is bound.
+func (r *runLog) logger() *slog.Logger {
+	if bound := r.bound.Load(); bound != nil {
+		return bound
+	}
+
+	return slog.New(slog.NewTextHandler(r.out, nil))
+}
+
+// bindRunLog binds the logger of a built engine to the table, and returns the engine and the error as given.
+func (a adapters) bindRunLog(engine *flow.Engine, err error) (*flow.Engine, error) {
+	if err == nil {
+		a.runLog.use(engine.Logger())
+	}
+
+	return engine, err
+}
+
+// sshHostOn builds the host of a machine that the owner provides, over a runner of the ssh command line, with the log and the extra options. It runs no ssh: the first call to the machine is Up.
+func sshHostOn(project model.Project, runner proc.Runner, log *slog.Logger, extra ...ssh.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	h, err := ssh.New(project.BuildHost, *project.Host, runner, append([]ssh.Option{ssh.WithLogger(log)}, extra...)...)
 	if err != nil {
 		return nil, err
 	}

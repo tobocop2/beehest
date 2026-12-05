@@ -68,6 +68,8 @@ func (f *roundForge) BranchRef(context.Context, string) (string, bool, error) {
 
 func (f *roundForge) SetBody(context.Context, int, string) error { return f.err }
 
+func (f *roundForge) SetTitle(context.Context, int, string) error { return f.err }
+
 // roundPulls returns the pulls of the project p, which has the forge built.
 func roundPulls(built forge.Forge, label string) pulls {
 	return pulls{

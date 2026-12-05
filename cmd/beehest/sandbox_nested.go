@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // dependencyFolder is the name of a folder of installed packages.
@@ -148,11 +150,33 @@ func settingsIn(folder string) []string {
 	return out
 }
 
-// existing returns the path as a list of one when it exists, or none.
+// existing returns the path as a list of one when it exists or lies below a link that loops, or none.
 func existing(path string) []string {
-	if _, err := os.Lstat(path); err != nil {
+	if _, err := os.Lstat(path); err != nil && !errors.Is(err, syscall.ELOOP) {
 		return nil
 	}
 
 	return []string{path}
+}
+
+// firstLink returns the first path of the lists that is a link of any kind, or "" when none is.
+// A path below a link that loops counts as a link. A pattern with a glob character names no path and is not one.
+func firstLink(lists ...[]string) string {
+	for _, place := range slices.Concat(lists...) {
+		if isLink(place) {
+			return place
+		}
+	}
+
+	return ""
+}
+
+// isLink reports whether the path is a link, or lies below a link that loops.
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return errors.Is(err, syscall.ELOOP)
+	}
+
+	return info.Mode()&fs.ModeSymlink != 0
 }

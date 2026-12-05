@@ -33,7 +33,7 @@ func TestPins_AHostGateWithAPinFileIsVoidWhenTheHostToolIsAtAnotherVersion(t *te
 
 	require.NoError(t, err)
 	assert.False(t, result.Passed)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown), step(gate.StepTests, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "the tool gofake pins version 1.27, but the tool says: gofake version 1.26.0")
 	assert.Contains(t, result.Report, "Install the pinned version on gpu-a")
 }
@@ -52,7 +52,7 @@ func TestPins_AHostGateWithAPinFileAndNoTestReportIsVoidWhenTheHostToolIsAtAnoth
 
 	require.NoError(t, err)
 	assert.False(t, result.Passed)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 	assert.Contains(t, result.Report, "the gate did not run")
 	assert.Contains(t, result.Report, "Install the pinned version on gpu-a")
 }
@@ -68,7 +68,7 @@ func TestPins_AHostGateWithAPinFileThatCannotBeReadSubmitsNoJobAndIsVoid(t *test
 	require.NoError(t, err)
 	assert.False(t, result.Passed)
 	assert.Empty(t, remote.submitted)
-	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps)
+	assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps))
 }
 
 func hostGateOn(shell *fakeShell, remote *fakeRemote) gate.Gate {

@@ -24,6 +24,7 @@ var (
 	errWorkRoot  = errors.New("the head node gave a login folder that is not one absolute path")
 	// errLaunchChanged is the refusal of a Submit whose cluster was replaced while the job was placed: the job number could belong to the old or to the new cluster.
 	errLaunchChanged = errors.New("the cluster was replaced while the job was placed")
+	errNoLogPath     = errors.New("the sky queue lists no log for the job")
 )
 
 const (
@@ -45,13 +46,20 @@ const (
 	// The log of a sky job is a file, or a folder with the file run.log in it. A path that starts with ~/ is in the login folder.
 	runningShell = `if test -e "$1"; then echo ` + waitingLine + `; fi
 p=$2
-case "$p" in "~/"*) p="$HOME/${p#"~/"}" ;; esac
-if test -d "$p"; then p="$p/run.log"; fi
+` + logFileShell + `
 stat -c %s "$p" 2>/dev/null || echo -1`
 
-	// logTailLines is the number of lines that Log asks sky for, and logTailBytes is the most bytes that it returns, from the end.
-	logTailLines = "200"
+	// logFileShell turns the log path p of a sky job into the log file.
+	logFileShell = `case "$p" in "~/"*) p="$HOME/${p#"~/"}" ;; esac
+if test -d "$p"; then p="$p/run.log"; fi`
+
+	// logTailBytes is the most bytes that Log reads from the end of the log of a job, as the other host adapters do.
 	logTailBytes = 16384
+
+	// tailShell prints the last $2 bytes of the log file of the sky job with the log path $1.
+	tailShell = `p=$1
+` + logFileShell + `
+tail -c "$2" "$p"`
 )
 
 // nameChars is every character that a sky job name cannot hold.
@@ -139,19 +147,33 @@ func liveNamed(record queueRecord, name string) (bool, error) {
 
 // jobState reads the state of the job with the number, and the path of its log. A number that the queue does not list reads as died.
 func (h *Host) jobState(ctx context.Context, number string) (model.JobState, string, error) {
-	records, err := h.jobs(ctx)
+	record, listed, err := h.record(ctx, number)
 	if err != nil {
 		return model.JobUnknown, "", err
 	}
 
-	at := slices.IndexFunc(records, func(record queueRecord) bool { return strconv.FormatInt(*record.JobID, 10) == number })
-	if at < 0 {
+	if !listed {
 		return model.JobDied, "", nil
 	}
 
-	state, err := queueState(*records[at].Status)
+	state, err := queueState(*record.Status)
 
-	return state, records[at].LogPath, err
+	return state, record.LogPath, err
+}
+
+// record reads the queue and returns the record of the job with the number, and whether the queue lists it.
+func (h *Host) record(ctx context.Context, number string) (queueRecord, bool, error) {
+	records, err := h.jobs(ctx)
+	if err != nil {
+		return queueRecord{}, false, err
+	}
+
+	at := slices.IndexFunc(records, func(record queueRecord) bool { return strconv.FormatInt(*record.JobID, 10) == number })
+	if at < 0 {
+		return queueRecord{}, false, nil
+	}
+
+	return records[at], true, nil
 }
 
 // errNoCluster is the answer of sky for a cluster that it does not list.
@@ -518,18 +540,45 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", err
 	}
 
-	hash, number := launchAndNumber(job)
-
-	if err = h.sameLaunch(ctx, hash); err != nil {
-		return "", err
-	}
-
-	out, err := link.Run(ctx, h.sky, "sky logs", []string{"logs", h.cluster, number, "--no-follow", "--tail", logTailLines})
+	path, err := h.logPath(ctx, job)
 	if err != nil {
 		return "", err
 	}
 
-	return out[max(0, len(out)-logTailBytes):], nil
+	return h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", path, strconv.Itoa(logTailBytes))
+}
+
+// logPath returns the path of the log of a job on the head node, from the sky queue.
+func (h *Host) logPath(ctx context.Context, job jobwait.Job) (string, error) {
+	record, listed, err := h.launchRecord(ctx, job)
+	if err != nil {
+		return "", err
+	}
+
+	if !listed || record.LogPath == "" {
+		_, number := launchAndNumber(job)
+
+		return "", fmt.Errorf("%w: job %s of cluster %s", errNoLogPath, number, h.cluster)
+	}
+
+	return record.LogPath, nil
+}
+
+// launchRecord reads the queue record of a job, then checks the launch hash, so a cluster that came back between the two reads is seen.
+// A queue that cannot be read on a cluster that is gone or replaced gives an error that wraps host.ErrLost.
+func (h *Host) launchRecord(ctx context.Context, job jobwait.Job) (queueRecord, bool, error) {
+	hash, number := launchAndNumber(job)
+
+	record, listed, err := h.record(ctx, number)
+	if err != nil {
+		if lost := h.sameLaunch(ctx, hash); errors.Is(lost, host.ErrLost) {
+			err = fmt.Errorf("%w: %w", lost, err)
+		}
+
+		return queueRecord{}, false, err
+	}
+
+	return record, listed, h.sameLaunch(ctx, hash)
 }
 
 // Drain makes the host refuse new jobs: it writes a marker file in the login folder of the head node. Running jobs finish. SkyPilot has no node drain.

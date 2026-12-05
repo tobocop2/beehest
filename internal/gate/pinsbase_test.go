@@ -144,14 +144,14 @@ func TestSubmit_TheProbeSentToTheBuildHostHoldsTheVersionOfTheBaseCommit(t *test
 	assert.NotContains(t, remote.submitted[0].Command, "1.27.3")
 }
 
-func TestSubmit_TheJobOfACandidateHeadFindsTheMergeBaseAtTheSHAAndNeverAtTheRemoteBranch(t *testing.T) {
+func TestSubmit_TheJobOfACandidateHeadGivesItsStepsTheBaseAtTheSHAAndNeverAtTheRemoteBranch(t *testing.T) {
 	t.Parallel()
 
 	_, remote, err := submitAt(t, shaNew, "main")
 
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
-	assert.Contains(t, remote.submitted[0].Command, "git merge-base HEAD "+shaNew)
+	assert.Contains(t, remote.submitted[0].Command, "BEEHEST_BASE_SHA="+shaNew)
 	assert.NotContains(t, remote.submitted[0].Command, "origin/main")
 }
 
@@ -218,7 +218,7 @@ func TestRun_APlanStoredBeforeTheBaseCommitWasRecordedIsVoidAndNeverAMatch(t *te
 		if plan.BaseSHA == "" {
 			assert.False(t, result.Passed, name)
 			assert.Contains(t, result.Report, "no base commit for the pin file .tool-versions", name)
-			assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, result.Steps, name)
+			assert.Equal(t, []gate.Step{step(gate.StepCommand, gate.StatusUnknown)}, brief(result.Steps), name)
 		} else {
 			assert.NotContains(t, result.Report, "no base commit", name)
 		}
