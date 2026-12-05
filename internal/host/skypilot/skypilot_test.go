@@ -131,7 +131,7 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 		"warning_text_then_an_empty_list":     "WARNING: credentials expired\n[]",
 		"other_text_after_the_not_found_line": "Cluster(s) not found: lane-host.\nError: boom\n[]",
 		"two_list_lines_after_the_text":       "Cluster(s) not found: lane-host.\n[]\n" + upCluster,
-		"text_then_json_null":                "Cluster(s) not found: lane-host.\nnull",
+		"text_then_json_null":                 "Cluster(s) not found: lane-host.\nnull",
 		"json_null":                           "null",
 		"json_object":                         `{"name": "lane-host", "status": "UP"}`,
 		"record_without_key":                  `[{"name": "lane-host"}]`,
