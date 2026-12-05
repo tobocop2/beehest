@@ -3,6 +3,7 @@ package gemini_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -190,7 +191,7 @@ func TestGuard_TheHookWritesStartBeforeTheGuardAndDecidedAfterItForEveryEndOfThe
 			runDir := t.TempDir()
 			runShellHook(t, hookOf(t, gemini.New().Guard(guard, runDir, nil, nil)))
 
-			ledger, err := os.ReadFile(filepath.Join(runDir, "beehest-guard-ledger"))
+			ledger, err := fs.ReadFile(os.DirFS(runDir), "beehest-guard-ledger")
 			require.NoError(t, err)
 			assert.Equal(t, "start\ndecided\n", string(ledger))
 		})
@@ -203,7 +204,7 @@ func TestGuard_TheHookThatDiesInTheGuardLeavesStartWithNoDecided(t *testing.T) {
 	runDir := t.TempDir()
 	code, _, _ := runShellHook(t, hookOf(t, gemini.New().Guard("kill -9 $$", runDir, nil, nil)))
 
-	ledger, err := os.ReadFile(filepath.Join(runDir, "beehest-guard-ledger"))
+	ledger, err := fs.ReadFile(os.DirFS(runDir), "beehest-guard-ledger")
 	require.NoError(t, err)
 	assert.NotEqual(t, 0, code, "the shell of the hook ended by a signal")
 	assert.Equal(t, "start\n", string(ledger), "a hook that started and never decided is a dropped hook")

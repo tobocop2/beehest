@@ -39,7 +39,7 @@ func requireGemini(t *testing.T) string {
 	program, err := exec.LookPath("gemini")
 	require.NoError(t, err, "gemini is missing from PATH: install the pinned %s", pinnedGemini)
 
-	printed, err := exec.CommandContext(t.Context(), program, "--version").Output()
+	printed, err := exec.CommandContext(t.Context(), "gemini", "--version").Output()
 	require.NoError(t, err)
 	require.Equal(t, pinnedGemini, strings.TrimSpace(string(printed)), "gemini is not the pinned version")
 

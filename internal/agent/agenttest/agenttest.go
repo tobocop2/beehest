@@ -334,20 +334,25 @@ func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	write, skills := []string{outputFile}, []string{skillFolder}
 	guard := adapter.Guard("beehest check command", runDir, write, skills)
 
-	checkFiles(r, "guard", guard.Files)
-	checkFiles(r, "guard", guard.Copies)
-	checkFiles(r, "guard login folder", guard.LoginFiles)
+	checkLaunchFiles(r, "guard", guard)
 	checkOpens(r, "guard", guard, write)
 	checkOpens(r, "launch with no guard", adapter.Guard("", runDir, write, skills), write)
 
 	if adapter.Profile().Sandbox {
 		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, "beehest check command", runDir, write, skills)
 
-		checkFiles(r, "sandbox", box.Files)
-		checkFiles(r, "sandbox", box.Copies)
-		checkFiles(r, "sandbox login folder", box.LoginFiles)
+		checkLaunchFiles(r, "sandbox", box)
 		checkOpens(r, "sandbox", box, write)
 	}
+}
+
+// checkLaunchFiles checks the files, the copies and the login files of a launch.
+func checkLaunchFiles(r Reporter, source string, launch agent.Launch) {
+	r.Helper()
+
+	checkFiles(r, source, launch.Files)
+	checkFiles(r, source, launch.Copies)
+	checkFiles(r, source+" login folder", launch.LoginFiles)
 }
 
 // outputFile is the output file and skillFolder the skill folder that CheckLaunch gives to each launch.
