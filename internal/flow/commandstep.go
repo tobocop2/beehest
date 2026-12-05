@@ -473,7 +473,7 @@ func (e *Engine) startProjectGate(ctx context.Context, request CommandRequest, s
 		return start, err
 	}
 
-	start.Job, err = e.deps.Gate.Submit(withPlace(ctx, request.Place),request.Project, request.Item, request.BuildHost, request.Base, request.PinBase, start.Key.BaseSHA, slot)
+	start.Job, err = e.deps.Gate.Submit(withPlace(ctx, request.Place), request.Project, request.Item, request.BuildHost, request.Base, request.PinBase, start.Key.BaseSHA, slot)
 	start.Required = e.requiredOf(start.Job, request.Project)
 
 	return start, err

@@ -12,14 +12,14 @@ import (
 	"github.com/tobocop2/beehest/internal/review"
 )
 
-// placeGate sends the place that the host job of a gate carries to places, and holds the gate until the test lets it end.
-type placeGate struct {
+// queuedPlaceGate sends the place that the host job of a gate carries to places, and holds the gate until the test lets it end.
+type queuedPlaceGate struct {
 	supersedeGate
 
 	places chan uint
 }
 
-func (g placeGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ model.Slot) (GateJob, error) {
+func (g queuedPlaceGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ model.Slot) (GateJob, error) {
 	g.places <- host.Place(ctx)
 
 	return GateJob{ID: "job-place", Head: gatedHead}, nil
@@ -28,7 +28,7 @@ func (g placeGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ model.
 func TestJobPlace_TheHostJobOfAGateCarriesItsPlaceInTheQueue(t *testing.T) {
 	t.Parallel()
 
-	gated := placeGate{supersedeGate: newSupersedeGate(""), places: make(chan uint, 1)}
+	gated := queuedPlaceGate{supersedeGate: newSupersedeGate(""), places: make(chan uint, 1)}
 
 	h := newHarness(t)
 	h.forge.state = review.Standing{Number: testPull, Head: "A"}
