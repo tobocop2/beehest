@@ -36,3 +36,11 @@ func TestLogger_EnabledFollowsTheInnerLevel(t *testing.T) {
 	assert.False(t, handler.Enabled(context.Background(), slog.LevelDebug))
 	assert.True(t, handler.Enabled(context.Background(), slog.LevelInfo))
 }
+
+func TestEngine_LoggerReturnsTheLoggerOfTheEngine(t *testing.T) {
+	t.Parallel()
+
+	own := newLogger(&bytes.Buffer{}, runRedactor(nil))
+
+	assert.Same(t, own, (&Engine{logger: own}).Logger())
+}
