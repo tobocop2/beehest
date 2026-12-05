@@ -84,6 +84,8 @@ func (f *pullForge) CreatePR(context.Context, model.NewPull) (int, error) {
 
 func (f *pullForge) SetBody(context.Context, int, string) error { return nil }
 
+func (f *pullForge) SetTitle(context.Context, int, string) error { return nil }
+
 // BranchRef says the round branch is on the remote.
 func (f *pullForge) BranchRef(context.Context, string) (string, bool, error) {
 	return "tip", true, nil

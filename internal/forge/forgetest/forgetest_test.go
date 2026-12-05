@@ -423,6 +423,8 @@ func (m memForge) SetBase(context.Context, int, string) error { return m.fail() 
 
 func (m memForge) SetBody(context.Context, int, string) error { return m.fail() }
 
+func (m memForge) SetTitle(context.Context, int, string) error { return m.fail() }
+
 func (m memForge) CanWriteCI(context.Context) (model.CIWrite, error) {
 	return model.CIWriteYes, m.fail()
 }

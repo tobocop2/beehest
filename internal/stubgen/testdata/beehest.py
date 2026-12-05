@@ -139,7 +139,7 @@ def host_up(host: str = None, name: str = None) -> dict:
     pass
 
 
-def integration_pull(base: str, into: str, pr: int = None, name: str = None) -> dict:
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> dict:
     pass
 
 

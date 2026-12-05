@@ -155,6 +155,18 @@ func TestIntegrationPullStep_ReturnsTheNumberAndTheStateOfThePullRequest(t *test
 	assert.Equal(t, []string{"9"}, seenBy(t, h))
 }
 
+func TestIntegrationPullStep_PassesTheTitleTextToTheEngine(t *testing.T) {
+	t.Parallel()
+
+	spy := &spyRounds{integrate: roundintegration.Result{PR: 9, State: "OPEN"}}
+
+	h, _, _, err := runRound(t, spy, roundCall(`integration_pull(base = "integration", into = "main", pr = 4, title = "Round: {count} merged")`, "number"))
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Request{Base: "integration", Into: "main", PR: 4, Title: "Round: {count} merged"}, spy.integrReq)
+	assert.Equal(t, []string{"9"}, seenBy(t, h))
+}
+
 func TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations(t *testing.T) {
 	t.Parallel()
 

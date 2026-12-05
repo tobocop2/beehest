@@ -338,6 +338,26 @@ func TestSetBody_SendsTheBodyAsOneArgument(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot set the body of pull request 4")
 }
 
+func TestSetTitle_SendsTheTitleAsOneArgumentAndRefusesAnotherAuthor(t *testing.T) {
+	t.Parallel()
+
+	f, run := authored(t, "me")
+	title := "--admin round"
+
+	require.NoError(t, f.SetTitle(context.Background(), 4, title))
+	assert.True(t, run.Called("pr", "edit", "4", "--repo", repo, "--title", title))
+
+	run.PlanFail("HTTP 502", "pr", "edit")
+	err := f.SetTitle(context.Background(), 4, title)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot set the title of pull request 4")
+
+	other, otherRun := authored(t, "dev")
+	err = other.SetTitle(context.Background(), 4, "x")
+	requireNotAuthor(t, err)
+	assert.False(t, otherRun.Called("pr", "edit"))
+}
+
 func TestSetBody_WritesNothingOnAPullRequestOfAnotherAuthor(t *testing.T) {
 	t.Parallel()
 
