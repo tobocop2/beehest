@@ -111,8 +111,9 @@ func providerConfig(t *testing.T, url string, rules map[string]string) []byte {
 	return raw
 }
 
-// opencodeRun is what one run of the real OpenCode left: the result of the engine, the text of each tool answer and every request that the model got.
+// opencodeRun is what one run of the real OpenCode left: the work folder, the result of the engine, the text of each tool answer and every request that the model got.
 type opencodeRun struct {
+	work     string
 	result   agent.Result
 	tools    []string
 	requests string
@@ -176,7 +177,7 @@ func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string, dotenv [
 	result, err := rig.f.agents.Run(t.Context(), req)
 	require.NoError(t, err)
 
-	return opencodeRun{result: result, tools: scripted.toolTexts(), requests: scripted.seen()}
+	return opencodeRun{work: rig.work, result: result, tools: scripted.toolTexts(), requests: scripted.seen()}
 }
 
 // pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.
@@ -234,7 +235,7 @@ func TestRealOpenCode_AStepWithDotenvFilesInItsWorkFolderCannotReadThemUnderTheE
 		require.Equal(t, agent.OutcomeNotStarted, got.result.Outcome, got.describe())
 
 		for _, name := range dotenvNames {
-			assert.Contains(t, got.result.Note, string(filepath.Separator)+name+" (pattern", "the note names this file exactly, not a file whose name holds it\n"+got.describe())
+			assert.Contains(t, got.result.Note, filepath.Join(got.work, name)+" (pattern", "the note names the path of this file in the work folder, not a file in a folder whose name ends the same\n"+got.describe())
 		}
 
 		assert.Empty(t, got.tools, "OpenCode ran no tool: the step did not start\n"+got.describe())
