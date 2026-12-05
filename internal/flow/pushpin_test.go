@@ -179,6 +179,21 @@ func TestPushPin_AStoreThatFailsToReadStopsThePush(t *testing.T) {
 	require.ErrorContains(t, err, "list the open runs")
 }
 
+// A run with no merge step costs one read of its step names. The read of the outputs is the fourth read of the check, so a store that fails there does not touch such a run.
+func TestPushPin_ARunWithNoMergeStepIsReadOnceAndWithoutOutputs(t *testing.T) {
+	t.Parallel()
+
+	engine, id := holdSteps(t, heldStep{name: "push:p", out: struct{}{}})
+
+	// The control: the third read is the read of the names, and it fails the check.
+	_, err := pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 3}, engine.dir), "Feat", otherHead)
+	require.ErrorContains(t, err, "read the steps of "+id)
+
+	pin, err := pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 4}, engine.dir), "Feat", otherHead)
+	require.NoError(t, err)
+	assert.Empty(t, pin.head)
+}
+
 // pinHeld is a merger that stops the merge of one member until the test lets it go. Every other call goes to the merger of the rig.
 type pinHeld struct {
 	*landMerger
