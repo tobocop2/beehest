@@ -243,7 +243,8 @@ def _step_entry(name, entry):
     if type(family) != "string" or family.strip() == "":
         _round_refuse(path + ".family", "is %r. Write the name of the model family, or leave the key out for the default." % (family,))
 
-    return {"model": model, "runner": runner, "family": family}
+    # Families compare after trimming and case folding, so the entry keeps the folded text.
+    return {"model": model, "runner": runner, "family": family.strip().lower()}
 
 def _round_steps(block):
     # Returns every step of STEP_DEFAULTS with its model, runner and family. A step that the project leaves out keeps its default model, the pool and the default family.
@@ -255,7 +256,8 @@ def _round_steps(block):
 
 def _review_family(steps, given, waiver, stated):
     # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
-    # `given` is the steps dict of the project. Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
+    # `given` is the steps dict of the project. `stated` is true when the project writes a waiver that is not blank: a blank waiver is no waiver.
+    # Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
     # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
     used = False
     for other in IMPLEMENTER_STEPS:
@@ -344,7 +346,7 @@ def settings(project):
     _round_numbers(got)
     given = got["steps"]
     got["steps"] = _round_steps(given)
-    _review_family(got["steps"], given, got["review_family_waiver"], "review_family_waiver" in block)
+    _review_family(got["steps"], given, got["review_family_waiver"], got["review_family_waiver"].strip() != "")
     _round_lists(got)
     _round_lane(got)
     _round_selector(block, got)

@@ -76,6 +76,43 @@ func refusalOf(t *testing.T, vars map[string]any) string {
 	return err.Error()
 }
 
+// publishedWaiver runs settings(facts()) in a child run of the example file and returns what the parent reads from the key review_family_waiver of the child, as "<set>|<value>": "False|None" when the child published nothing.
+func publishedWaiver(t *testing.T, vars map[string]any) string {
+	t.Helper()
+
+	h := newHarness(t)
+	h.facts = func(project string) model.Project { return model.Project{Name: project, Vars: vars} }
+
+	text, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	require.NoError(t, err)
+
+	renamed := strings.Replace(string(text), "def main(item):", "def _unused_main(item):", 1)
+	require.NotEqual(t, string(text), renamed)
+
+	flow := renamed + `
+def worker(item):
+    settings(facts())
+
+def main(item):
+    runs = spawn(items = ["21"], entry = "worker", name = "fan")
+    gather(runs, name = "fan")
+    p = progress(runs, "review_family_waiver", name = "peek")[0]
+    fail("W=%s|%s" % (p.set, p.value))
+`
+	file := filepath.Join(t.TempDir(), "workflow.star")
+	require.NoError(t, os.WriteFile(file, []byte(flow), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
+
+	_, err = h.engine(t).RunFile(testItem, testProject, file, modeOff())
+	require.Error(t, err)
+
+	_, shown, found := strings.Cut(err.Error(), "W=")
+	require.True(t, found, err.Error())
+
+	line, _, _ := strings.Cut(shown, "\n")
+
+	return line
+}
+
 func TestRound_AMissingBaseIsRefusedByTheWorkflow(t *testing.T) {
 	t.Parallel()
 
