@@ -3,11 +3,8 @@ package config
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"syscall"
 )
 
@@ -82,50 +79,12 @@ func checkStateDir(dir string, info os.FileInfo, uid int) error {
 	return nil
 }
 
-// CheckStateOutsideSource refuses a state folder that lies inside the source folder of a project, after it resolves the links of both paths.
-func CheckStateOutsideSource(projects map[string]Project, state string, env map[string]string) error {
-	realState := resolvedPath(state, filepath.EvalSymlinks)
-
-	for _, name := range slices.Sorted(maps.Keys(projects)) {
-		source := projects[name].Source
-		if !filepath.IsAbs(source) {
-			continue
-		}
-
-		if isInside(realState, resolvedPath(source, filepath.EvalSymlinks)) {
-			return refuse("the state folder %s is inside the source folder %s of project %s. Set %s to a folder outside the source folder.", state, source, name, stateVarOf(env))
-		}
-	}
-
-	return nil
-}
-
-// stateVarOf names the variable that made the state folder path: XDG_STATE_HOME when it did, BEEHEST_STATE_DIR otherwise.
-func stateVarOf(env map[string]string) string {
+// StateInsideSource is the refusal for a state folder that lies inside the source folder of a project. It names XDG_STATE_HOME when that variable made the path.
+func StateInsideSource(state, source, project string, env map[string]string) error {
+	variable := stateDirVar
 	if env[stateDirVar] == "" && filepath.IsAbs(env[xdgStateVar]) {
-		return xdgStateVar
+		variable = xdgStateVar
 	}
 
-	return stateDirVar
-}
-
-// resolvedPath resolves the links of the nearest folder of a path that exists and appends the rest.
-func resolvedPath(path string, evalLinks func(string) (string, error)) string {
-	if real, err := evalLinks(path); err == nil {
-		return real
-	}
-
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path
-	}
-
-	return filepath.Join(resolvedPath(parent, evalLinks), filepath.Base(path))
-}
-
-// isInside is true when path is folder or lies under it. Both paths are absolute and clean.
-func isInside(path, folder string) bool {
-	rel, err := filepath.Rel(folder, path)
-
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return refuse("the state folder %s is inside the source folder %s of project %s. Set %s to a folder outside the source folder.", state, source, project, variable)
 }

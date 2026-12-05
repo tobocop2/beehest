@@ -231,7 +231,7 @@ func (f flowCommands) stateFolder(cfg config.Config) (string, error) {
 		return "", err
 	}
 
-	return state, config.CheckStateOutsideSource(cfg.Projects, state, f.env)
+	return state, checkStateOutsideSource(cfg.Projects, state, f.env)
 }
 
 // digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.

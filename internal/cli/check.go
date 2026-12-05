@@ -461,7 +461,7 @@ func stateProblems(cfg config.Config, env map[string]string) config.Problems {
 		return nil
 	}
 
-	if err = config.CheckStateOutsideSource(cfg.Projects, state, env); err != nil {
+	if err = checkStateOutsideSource(cfg.Projects, state, env); err != nil {
 		return config.Problems{err}
 	}
 

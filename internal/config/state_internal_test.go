@@ -44,25 +44,3 @@ func TestSpecUnpack_RefusesADestinationCountThatDoesNotMatchTheSpec(t *testing.T
 
 	require.EqualError(t, err, "host: the spec has 2 arguments and the code passed 1 destinations")
 }
-
-func TestResolvedPath_AFolderThatCannotBeResolvedStaysAsWritten(t *testing.T) {
-	t.Parallel()
-
-	failing := func(string) (string, error) { return "", fs.ErrNotExist }
-
-	require.Equal(t, "/a/b/c", resolvedPath("/a/b/c", failing))
-}
-
-func TestResolvedPath_ResolvesTheNearestFolderThatExistsAndKeepsTheRest(t *testing.T) {
-	t.Parallel()
-
-	onlyRoot := func(path string) (string, error) {
-		if path == "/a" {
-			return "/real", nil
-		}
-
-		return "", fs.ErrNotExist
-	}
-
-	require.Equal(t, "/real/b/c", resolvedPath("/a/b/c", onlyRoot))
-}

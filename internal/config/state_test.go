@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
-	"github.com/tobocop2/beehest/internal/model"
 )
 
 func TestStateDir(t *testing.T) { //nolint:paralleltest // sets HOME
@@ -176,127 +175,28 @@ func TestEnsureStateDir_RefusesAFolderItCannotCreate(t *testing.T) {
 	require.ErrorContains(t, err, "BEEHEST_STATE_DIR")
 }
 
-func projectAt(source string) config.Project {
-	return config.Project{Project: model.Project{Source: source}}
-}
-
-func TestCheckStateOutsideSource_RefusesAStateFolderInsideTheSourceFolder(t *testing.T) {
+func TestStateInsideSource_NamesTheVariableThatMadeThePath(t *testing.T) {
 	t.Parallel()
 
-	source := t.TempDir()
-	projects := map[string]config.Project{"alpha": projectAt(source)}
-
 	tests := []struct {
-		name  string
-		state string
+		name string
+		env  map[string]string
+		want string
 	}{
-		{"state_in_source", filepath.Join(source, "state")},
-		{"state_deep_in_source", filepath.Join(source, "a", "b", "state")},
-		{"state_is_the_source", source},
-		{"unclean_state_path", source + "/x/../state"},
+		{"override_wins", map[string]string{"BEEHEST_STATE_DIR": "/s", "XDG_STATE_HOME": "/x"}, "BEEHEST_STATE_DIR"},
+		{"xdg_state_home", map[string]string{"XDG_STATE_HOME": "/x"}, "XDG_STATE_HOME"},
+		{"relative_xdg_state_home_is_ignored", map[string]string{"XDG_STATE_HOME": "rel"}, "BEEHEST_STATE_DIR"},
+		{"default", map[string]string{}, "BEEHEST_STATE_DIR"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := config.CheckStateOutsideSource(projects, tc.state, map[string]string{"BEEHEST_STATE_DIR": tc.state})
+			err := config.StateInsideSource("/a/state", "/a", "alpha", tc.env)
 
 			require.ErrorIs(t, err, config.ErrRefused)
-			require.EqualError(t, err, "the state folder "+tc.state+" is inside the source folder "+source+" of project alpha. Set BEEHEST_STATE_DIR to a folder outside the source folder.")
+			require.EqualError(t, err, "the state folder /a/state is inside the source folder /a of project alpha. Set "+tc.want+" to a folder outside the source folder.")
 		})
 	}
-}
-
-func TestCheckStateOutsideSource_AcceptsAStateFolderOutsideTheSourceFolder(t *testing.T) {
-	t.Parallel()
-
-	parent := t.TempDir()
-	source := filepath.Join(parent, "src")
-	projects := map[string]config.Project{"alpha": projectAt(source), "beta": projectAt("https://example.test/o/n.git"), "gamma": projectAt("")}
-
-	tests := []struct {
-		name  string
-		state string
-	}{
-		{"sibling_folder", filepath.Join(parent, "state")},
-		{"name_that_starts_like_the_source", filepath.Join(parent, "src-x-state")},
-		{"parent_of_the_source", parent},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			require.NoError(t, config.CheckStateOutsideSource(projects, tc.state, map[string]string{}))
-		})
-	}
-
-	require.NoError(t, config.CheckStateOutsideSource(nil, source, map[string]string{}))
-}
-
-func TestCheckStateOutsideSource_ResolvesALinkInEitherPath(t *testing.T) {
-	t.Parallel()
-
-	base := t.TempDir()
-	source := filepath.Join(base, "src")
-	require.NoError(t, os.Mkdir(source, 0o700))
-	linkToSource := filepath.Join(base, "to-source")
-	require.NoError(t, os.Symlink(source, linkToSource))
-	elsewhere := filepath.Join(base, "elsewhere")
-	require.NoError(t, os.Mkdir(elsewhere, 0o700))
-	linkOut := filepath.Join(source, "out")
-	require.NoError(t, os.Symlink(elsewhere, linkOut))
-
-	t.Run("a_state_folder_reached_through_a_link_into_the_source", func(t *testing.T) {
-		t.Parallel()
-
-		err := config.CheckStateOutsideSource(map[string]config.Project{"alpha": projectAt(source)}, filepath.Join(linkToSource, "state"), map[string]string{})
-
-		require.ErrorIs(t, err, config.ErrRefused)
-		require.ErrorContains(t, err, "is inside the source folder")
-	})
-
-	t.Run("a_source_written_as_a_link", func(t *testing.T) {
-		t.Parallel()
-
-		err := config.CheckStateOutsideSource(map[string]config.Project{"alpha": projectAt(linkToSource)}, filepath.Join(source, "state"), map[string]string{})
-
-		require.ErrorIs(t, err, config.ErrRefused)
-	})
-
-	t.Run("a_link_inside_the_source_that_leads_out_of_it", func(t *testing.T) {
-		t.Parallel()
-
-		err := config.CheckStateOutsideSource(map[string]config.Project{"alpha": projectAt(source)}, filepath.Join(linkOut, "state"), map[string]string{})
-
-		require.NoError(t, err)
-	})
-}
-
-func TestCheckStateOutsideSource_NamesXDGStateHomeWhenThatVariableSetThePath(t *testing.T) {
-	t.Parallel()
-
-	source := t.TempDir()
-	projects := map[string]config.Project{"alpha": projectAt(source)}
-
-	err := config.CheckStateOutsideSource(projects, filepath.Join(source, "beehest"), map[string]string{"XDG_STATE_HOME": source})
-
-	require.ErrorContains(t, err, "Set XDG_STATE_HOME to a folder outside the source folder.")
-
-	err = config.CheckStateOutsideSource(projects, filepath.Join(source, "beehest"), map[string]string{"XDG_STATE_HOME": source, "BEEHEST_STATE_DIR": filepath.Join(source, "beehest")})
-
-	require.ErrorContains(t, err, "Set BEEHEST_STATE_DIR to a folder")
-}
-
-func TestCheckStateOutsideSource_NamesTheProjectWhoseSourceHoldsTheStateFolderWhenAnEarlierProjectDoesNot(t *testing.T) {
-	t.Parallel()
-
-	parent := t.TempDir()
-	inside := filepath.Join(parent, "second")
-	projects := map[string]config.Project{"alpha": projectAt(filepath.Join(parent, "first")), "beta": projectAt(inside)}
-
-	err := config.CheckStateOutsideSource(projects, filepath.Join(inside, "state"), map[string]string{})
-
-	require.ErrorContains(t, err, "of project beta.")
 }
