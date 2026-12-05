@@ -62,7 +62,7 @@ func TestRealPath_ADotDotInTheTargetOfALinkWhoseTargetDoesNotExistYetFoldsAfterT
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "src", "deep"), 0o700))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "work"), 0o700))
 	require.NoError(t, os.Symlink(filepath.Join(root, "src", "deep"), filepath.Join(root, "work", "hop")))
-	require.NoError(t, os.Symlink(filepath.Join("hop", "..", "later"), filepath.Join(root, "work", "dangling")))
+	require.NoError(t, os.Symlink("hop/../later", filepath.Join(root, "work", "dangling")))
 
 	assert.Equal(t, filepath.Join(root, "src", "later", "state"), shell.RealPath(filepath.Join(root, "work", "dangling", "state")))
 }
