@@ -189,6 +189,47 @@ func TestHold_AHeldRunThatTheOwnerCancelsLeavesTheStatusHoldAndEndsCancelled(t *
 	assert.Len(t, holdNotes(w), 1, "the replay of the resumed run posts no second hold message: the comment step of the first run is read back")
 }
 
+// statusAtWait answers every wait with the first choice and keeps the statuses that the writer had when each wait asked.
+type statusAtWait struct {
+	writer *fakeWriter
+	seen   [][]string
+}
+
+func (s *statusAtWait) Wait(string, bool) (heard, error) {
+	s.seen = append(s.seen, holdStatuses(s.writer))
+
+	return heard{answer: "a"}, nil
+}
+
+func (s *statusAtWait) Recv(string) (envelope, bool, error) { return envelope{}, true, nil }
+
+func TestWait_HoldsSetsTheStatusHoldOnABuildWithWaits(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	h.writer = w
+	crash := newCrash(t, h)
+	h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Run[0] == "boom" {
+			crash.after()
+		}
+
+		return CommandOutput{}, nil
+	}
+
+	waits := &statusAtWait{writer: w}
+	deps := h.deps()
+	deps.Waits = waits
+
+	crashAndResume(t, h, deps, "wait(question = \"q\", choices = [\"a\"], holds = \"1\", name = \"hw\")\ncommand(name = \"boom\", run = [\"boom\"])\n")
+
+	hold := testProject + "|1|hold"
+
+	assert.Equal(t, [][]string{{hold}}, waits.seen, "the writer got the status hold once before the wait returned, and the resume asked no second time")
+	assert.Equal(t, []string{hold}, holdStatuses(w), "the replay of the recorded wait sets no second status")
+}
+
 func TestHold_AWaitThatCannotSetTheStatusHoldEndsTheRunWithTheError(t *testing.T) {
 	t.Parallel()
 

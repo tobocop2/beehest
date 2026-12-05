@@ -455,12 +455,15 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
     decided[mechanism] = True
     return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
 
-def _with_held_violations(fix, held):
-    """The fix with the violations of the fixes that asked before it put in front of its own."""
-    fields = {name: getattr(fix, name) for name in dir(fix)}
-    fields["violations"] = "\n".join([text for text in held + [fix.violations] if text])
+# The fields that every agent result has. internal/workflow/results.go lists them in resultFields; the outputs that a call declares come in addition.
+AGENT_FIELDS = ["text", "session", "transcript", "head_sha", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body"]
 
-    return struct(**fields)
+def _with_held_violations(fix, held, outputs):
+    """The fix with the violations of the fixes that asked before it put in front of its own. It copies the fields of an agent result and the outputs that the call declared."""
+    violations = "\n".join([text for text in held + [fix.violations] if text])
+    fields = {name: getattr(fix, name) for name in AGENT_FIELDS + outputs}
+
+    return struct(violations = violations, **fields)
 
 def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane."""
@@ -520,7 +523,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         loop.lanes[-1] = fix
 
     if asks > 0:
-        fix = _with_held_violations(fix, held_violations)
+        fix = _with_held_violations(fix, held_violations, loop.fix_outputs + LEDGER_FIX_OUTPUTS)
         loop.lanes[-1] = fix
 
     _absorb_fix(loop, fix)
