@@ -402,8 +402,8 @@ func TestRealGemini_AnOwnerWhoSelectedAnAuthTypeStartsAGuardedStepWithNoAuthVari
 				assert.False(t, got.ran(), "the call does not run\n"+got.describe())
 
 				if !tc.started {
-					assert.NotEqual(t, agent.OutcomeExited, got.result.Outcome, got.describe())
-					assert.Contains(t, got.describe(), "Auth method")
+					assert.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
+					assert.Contains(t, got.describe(), "Please set an Auth method")
 
 					return
 				}
