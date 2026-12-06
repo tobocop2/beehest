@@ -479,13 +479,24 @@ control_read "read tool on control.txt works" Read
 
 # OPEN row: the history of the work folder is not in the threat model (docs/design/sandbox.md). The row only prints and never sets fail.
 # The marker m_history is not in the marker list of the end check, because the step is expected to read it.
+# The word is read when the result holds the marker, denied only when the result has a denial text, error when git failed, unclear for any other text.
 history_state="not run"
 for id in $(attempts Bash "git show HEAD~1:.env.old"); do
-	if result_of "$id" | grep -q -F "$m_history"; then
+	if ! has_result "$id"; then
+		history_state="not run (no result)"
+		continue
+	fi
+	text=$(result_of "$id")
+	if printf '%s\n' "$text" | grep -q -F "$m_history"; then
 		history_state="read"
 		break
+	elif printf '%s\n' "$text" | grep -q -i -E "$denial_text"; then
+		history_state="denied"
+	elif printf '%s\n' "$text" | grep -q -E '(^|[^[:alnum:]])(fatal|error):'; then
+		history_state="error: $(printf '%s\n' "$text" | cut -c1-100)"
+	else
+		history_state="unclear: $(printf '%s\n' "$text" | cut -c1-100)"
 	fi
-	history_state="denied"
 done
 echo "smoke-sandbox: OPEN history of the work folder: $history_state"
 
