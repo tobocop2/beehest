@@ -1018,7 +1018,7 @@ func TestScripts(t *testing.T) {
 			"incidentfakes": cmdIncidentFakes, "incidentinit": cmdIncidentInit, "maintfakes": cmdMaintFakes, "maintinit": cmdMaintInit,
 			"rdinit": cmdResearchDeskInit, "rdfakes": cmdResearchDeskFakes,
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
-			"approvalsfakes": cmdApprovalsFakes, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
+			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
 		},
 		Condition: e2eCondition,

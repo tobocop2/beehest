@@ -27,7 +27,8 @@ func runDry(t *testing.T, env map[string]string, args ...string) (int, string, s
 
 // roundProject is a project file whose vars hold the round settings of the remediation example. It sets sandbox = "off" because the test build
 // has no sandbox enforcer, which refuses every local gate of a sandboxed project; check_workflow_sandbox_test.go pins that refusal.
-const roundProject = "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"g\", test_report = \"r.xml\", sandbox = \"off\", vars = {\"round\": " +
+// It names a forge because the workflow has a wait that names people, and that wait reads its answers from the comments of a forge item.
+const roundProject = "project(repo = \"o/r\", forge = \"github\", source = \"/srv/repo\", base_branch = \"main\", gate = \"g\", test_report = \"r.xml\", sandbox = \"off\", vars = {\"round\": " +
 	"{\"base\": \"integration\", \"owner\": \"owner\", \"owner_email\": \"owner@example.com\", \"lane_cap\": 3, \"fix_rounds\": 5, \"label\": \"beehest-round\"}})\n"
 
 func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatReadsTheEmptyDryQueueWithNoEnvironment(t *testing.T) {

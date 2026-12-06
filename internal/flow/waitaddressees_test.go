@@ -13,7 +13,7 @@ import (
 )
 
 const quorumFlow = `def main(item):
-    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo", "cy"], quorum = 2, choices = ["yes", "no"])
+    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo", "cy"], via = 9, quorum = 2, choices = ["yes", "no"])
     if r.timed_out:
         fail("TIMED OUT")
     if sorted(r.answers.keys()) != ["ana", "cy"]:
@@ -24,13 +24,17 @@ const quorumFlow = `def main(item):
         fail("WRONG ANSWER " + r.answer)
 `
 
-// askedOf reads what status shows about the people a wait names.
+// askedOf reads what status shows about the people a wait names. It gives nil while the run has no row yet or its wait is not open, so a poll can call it.
 func askedOf(t *testing.T, client *Client) *Asked {
 	t.Helper()
 
 	infos, err := client.Status()
 	require.NoError(t, err)
-	require.Len(t, infos, 1)
+	require.LessOrEqual(t, len(infos), 1)
+
+	if len(infos) == 0 {
+		return nil
+	}
 
 	return infos[0].Asked
 }
@@ -116,7 +120,7 @@ func TestWait_ASecondAnswerOfOnePersonReplacesTheFirstAndCountsOnce(t *testing.T
 	harness := newHarness(t)
 	harness.oldBuild()
 	harness.flowIs(t, `def main(item):
-    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], quorum = 2)
+    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], via = 9, quorum = 2)
     if r.answers["ana"] != "second" or r.answers["bo"] != "ok":
         fail("WRONG " + str(r.answers))
 `)
@@ -193,7 +197,7 @@ func TestWait_ADeadlineEndsAQuorumThatNobodyReached(t *testing.T) {
 	h := newHarness(t)
 	h.oldBuild()
 	h.flowIs(t, `def main(item):
-    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], quorum = 2, timeout = "1h")
+    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], via = 9, quorum = 2, timeout = "1h")
     if not r.timed_out:
         fail("NOT TIMED OUT")
     if r.answer != "" or r.answers != {"ana": "yes"}:
@@ -351,8 +355,8 @@ func TestWait_AWaitWithPeopleOpensAndEndsInOneEvent(t *testing.T) {
 }
 
 const twoWaitsFlow = `def main(item):
-    wait(name = "one", question = "First?", to = ["ana"])
-    r = wait(name = "two", question = "Second?", to = ["ana"])
+    wait(name = "one", question = "First?", to = ["ana"], via = 9)
+    r = wait(name = "two", question = "Second?", to = ["ana"], via = 9)
     if r.answers != {"ana": "second"}:
         fail("WRONG " + str(r.answers))
 `
@@ -407,7 +411,7 @@ func TestStatus_AWaitThatNamesPeopleShowsItsDeadline(t *testing.T) {
 
 	harness := newHarness(t)
 	harness.oldBuild()
-	harness.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"Ship it?\", to = [\"ana\"], timeout = \"1h\")\n")
+	harness.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"Ship it?\", to = [\"ana\"], via = 9, timeout = \"1h\")\n")
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
 

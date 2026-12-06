@@ -83,7 +83,7 @@ func TestNotify_AWaitWithPeopleRunsTheCommandOnce(t *testing.T) {
 	h := newHarness(t)
 	h.oldBuild()
 	h.facts = notifyFacts(notifyProgram)
-	client, done := openedWait(t, h, "def main(item):\n    wait(name = \"ask\", question = \"Who?\", timeout = \"1h\", to = [\"alice\"])\n")
+	client, done := openedWait(t, h, "def main(item):\n    wait(name = \"ask\", question = \"Who?\", timeout = \"1h\", to = [\"alice\"], via = 9)\n")
 
 	require.NoError(t, client.Reply(testItem, Reply{From: "alice", Text: "me"}))
 	require.NoError(t, receive(t, done).err)
@@ -346,6 +346,7 @@ func TestNotify_AReminderOfAnOpenWaitSendsNoNotice(t *testing.T) {
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.facts = notifyFacts(notifyProgram)
 	h.flowIs(t, remindFlow)
 

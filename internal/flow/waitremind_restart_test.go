@@ -27,6 +27,7 @@ func TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne(t *test
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	deps := h.deps()
 	deps.Clock.Reading, deps.Clock.OwnerWait = clk.now, 10*time.Millisecond

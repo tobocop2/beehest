@@ -36,7 +36,7 @@ func TestCheck_ReportsAFieldThatTheResultOfABuiltinDoesNotHave(t *testing.T) {
 		{"pr_thread_resolve", `pr_thread_resolve(thread = "t")`, "3:11 haed is not a field of the result of pr_thread_resolve. It has: number, resolved, changed, error."},
 		{"pr_history", `pr_history()`, "3:11 haed is not a field of the result of pr_history. It has: pulls."},
 		{"spawn", `spawn(["1"])`, "3:11 haed is not a field of the result of spawn. It has: runs."},
-		{"wait", `wait()`, "3:11 haed is not a field of the result of wait. It has: answer, answers, timed_out."},
+		{"wait", `wait()`, "3:11 haed is not a field of the result of wait. It has: answer, answers, timed_out, verified."},
 	}
 
 	for _, tc := range cases {

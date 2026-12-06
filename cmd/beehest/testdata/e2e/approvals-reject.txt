@@ -12,6 +12,7 @@ isolate
 
 approvalsinit
 approvalsfakes
+forgefake
 approvalskeys ann lee sam pat
 subst home/.approval/config
 env HOME=$WORK/home

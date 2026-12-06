@@ -43,7 +43,7 @@ func TestCheck_WaitViaNeedsForgeReadsALoadedFileAndNamesIt(t *testing.T) {
 	t.Parallel()
 
 	file := folder(t, map[string]string{
-		"workflow.star": "load(\"ask.star\", \"ask\")\ndef main(item):\n    ask()\n",
+		"workflow.star": "load(\"//ask.star\", \"ask\")\ndef main(item):\n    ask()\n",
 		"ask.star":      "def ask():\n    wait(question = \"q\", to = [\"ana\"], via = 2)\n",
 	}, "workflow.star")
 
@@ -82,5 +82,6 @@ func TestCheck_WaitViaRefusesAnIntegerThatIsTooBigForTheKeyword(t *testing.T) {
 
 	require.False(t, unparsed)
 	require.NotEmpty(t, found)
-	assert.Contains(t, found[0].Text, "via must be the number of a pull request or issue")
+	assert.Contains(t, found[0].Text, `for parameter "via"`)
+	assert.Contains(t, found[0].Text, "out of range")
 }

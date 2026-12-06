@@ -100,8 +100,8 @@ func TestClient_ResumeOnThisBuildRefusesAnAddressedWaitWhenTheCoreModuleChanged(
 	t.Parallel()
 
 	forms := map[string]struct{ arguments, from, step string }{
-		"wait by id":                 {", to = [\"ana\"]", "ana", "wait:id"},
-		"wait with a deadline":       {", to = [\"ana\"], timeout = \"1h\"", "ana", "wait:deadline"},
+		"wait by id":                 {", to = [\"ana\"], via = 9", "ana", "wait:id"},
+		"wait with a deadline":       {", to = [\"ana\"], via = 9, timeout = \"1h\"", "ana", "wait:deadline"},
 		"plain wait with a deadline": {", timeout = \"1h\"", "", "wait:deadline"},
 	}
 

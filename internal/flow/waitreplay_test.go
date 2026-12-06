@@ -98,7 +98,7 @@ func TestWait_AResumeOfARunWhoseWaitTimedOutWaitsAgainUntilAFreshDeadline(t *tes
 func TestWait_AResumeOfARunWhoseWaitOfPeopleHeardNoVoiceWaitsAgainUntilAFreshDeadline(t *testing.T) {
 	t.Parallel()
 
-	answeredAfterAResume(t, `, to = ["ana", "bo"], quorum = 2`, Reply{From: "ana", Text: "go on"}, Reply{From: "bo", Text: "go on"})
+	answeredAfterAResume(t, `, to = ["ana", "bo"], via = 9, quorum = 2`, Reply{From: "ana", Text: "go on"}, Reply{From: "bo", Text: "go on"})
 }
 
 func TestWait_AResumeOfARunWhoseWaitWithChoicesGotNoAnswerWaitsAgainUntilAFreshDeadline(t *testing.T) {

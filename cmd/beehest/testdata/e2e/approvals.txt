@@ -13,6 +13,7 @@ isolate
 
 approvalsinit
 approvalsfakes
+forgefake
 approvalskeys ann lee lou luz sam pat outsider-mal
 subst home/.approval/config
 env HOME=$WORK/home

@@ -88,7 +88,7 @@ func TestRunSecrets_TheQuestionAndTheAnswerOfAWaitThatAsksPeopleHoldNeitherPlant
 	withRunSecrets(h)
 	h.facts = notifyFacts(notifyProgram)
 	client, done := openedWait(t, h, `def main(item):
-    heard = wait(name = "ask", question = "go with `+plantedAWS+`?", timeout = "1h", to = ["alice"])
+    heard = wait(name = "ask", question = "go with `+plantedAWS+`?", timeout = "1h", to = ["alice"], via = 9)
     command(name = "got", run = ["got", heard.answers["alice"]])
 `)
 

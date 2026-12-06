@@ -99,7 +99,7 @@ var goldenShapes = map[string][]string{
 		"sleep: slept",
 		"spawn: runs",
 		"stream: ended,entries,next",
-		"wait: answer,answers,timed_out",
+		"wait: answer,answers,timed_out,verified",
 		"write: attempts,key,rc,skipped,stderr,stdout",
 	},
 }

@@ -231,14 +231,15 @@ func TestWaitForge_TheEventShowsTheEndOfTheDeadlineAndTheViaItem(t *testing.T) {
 	require.NoError(t, receive(t, done).err)
 }
 
-// oldPeopleFlow is a file whose wait names ana and no item, as a file of a build before `via` has it.
-const oldPeopleFlow = "def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", to = [\"ana\"], timeout = \"1h\")\n    if r.answers != {\"ana\": \"yes\"}:\n        fail(\"WRONG \" + str(r.answers))\n"
+// oldPlainFlow is a wait with no people. A build before the patch records it, and the build with the patch replays it without a marker.
+// A wait that names people has no such record: its file needs `via`, and the run of a build before `via` refuses it.
+const oldPlainFlow ="def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", timeout = \"1h\")\n    if r.answer != \"yes\":\n        fail(\"WRONG \" + str(r.answer))\n"
 
 func TestPatch_WaitPeopleReplaysARunRecordedBeforeThePatch(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	file := writeFlow(t, oldPeopleFlow)
+	file := writeFlow(t, oldPlainFlow)
 
 	h.oldBuild()
 	interrupted(t, h, file)
@@ -249,8 +250,8 @@ func TestPatch_WaitPeopleReplaysARunRecordedBeforeThePatch(t *testing.T) {
 	client := h.client(t, testVersion)
 	done := runInBackground2(engine, file)
 
-	waitOn(t, waiting[struct{}]{what: "the open run to take the answer of ana", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
-		return struct{}{}, client.Reply(testItem, Reply{From: "ana", Text: "yes"}) == nil, nil
+	waitOn(t, waiting[struct{}]{what: "the open run to take the answer", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
 	}})
 
 	require.NoError(t, receive(t, done).err, "the run keeps the inbox that it recorded")
