@@ -30,7 +30,7 @@ fi
 cat > /dev/null
 `
 
-func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t *testing.T) {
 	cases := []struct {
 		name    string
 		kind    model.Agent
@@ -40,7 +40,7 @@ func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t 
 		{"opencode", opencode.Name, opencode.New()},
 	}
 
-	for _, c := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			enforcer, err := gitreads.ChooseEnforcer("")
 			if err == nil {
