@@ -430,6 +430,10 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
 	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
 
+	if project.Forge == "" {
+		calls = append(calls, checker.CheckWaitNeedsForge(file, project.Name)...)
+	}
+
 	if len(calls) == 0 {
 		return nil
 	}
@@ -1131,6 +1135,10 @@ func itemTail(info flow.RunInfo) string {
 // peopleTail says who a wait asks, how many of the quorum answered and who.
 func peopleTail(asked *flow.Asked) string {
 	text := fmt.Sprintf("asks %s, %d of %d answered", strings.Join(asked.From, ", "), len(asked.Heard), asked.Quorum)
+	if asked.Via != 0 {
+		text = fmt.Sprintf("asks %s by comment on #%d, %d of %d answered", strings.Join(asked.From, ", "), asked.Via, len(asked.Heard), asked.Quorum)
+	}
+
 	if len(asked.Heard) > 0 {
 		text += " (" + strings.Join(asked.Heard, ", ") + ")"
 	}
@@ -1388,10 +1396,11 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that names people takes an answer only from them. Add --as <name> to say who answers.\n" +
+	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
-	"beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
+	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +
 	"Narrow the runs with --project (the project of the run), --question (a text that the question holds) and --items (a list of item ids). A run must fit every selector that is set.\n" +
 	"Each run takes the answer as beehest answer <item> would send it, and keeps every refusal rule of that command: a run that refuses prints one line with the reason, and the other runs still take the answer. " +

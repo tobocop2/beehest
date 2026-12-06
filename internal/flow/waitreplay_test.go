@@ -98,7 +98,7 @@ func TestWait_AResumeOfARunWhoseWaitTimedOutWaitsAgainUntilAFreshDeadline(t *tes
 func TestWait_AResumeOfARunWhoseWaitOfPeopleHeardNoVoiceWaitsAgainUntilAFreshDeadline(t *testing.T) {
 	t.Parallel()
 
-	answeredAfterAResume(t, `, to = ["ana", "bo"], quorum = 2`, Reply{From: "ana", Text: "go on"}, Reply{From: "bo", Text: "go on"})
+	answeredAfterAResume(t, `, to = ["ana", "bo"], via = 9, quorum = 2`, Reply{From: "ana", Text: "go on"}, Reply{From: "bo", Text: "go on"})
 }
 
 func TestWait_AResumeOfARunWhoseWaitWithChoicesGotNoAnswerWaitsAgainUntilAFreshDeadline(t *testing.T) {
@@ -113,6 +113,7 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	t.Helper()
 
 	h := newHarness(t)
+	h.oldBuild()
 	// The agent step comes first, so the resume does not go back to the start mark of the run.
 	h.flowIs(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n"+
 		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"3s\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")

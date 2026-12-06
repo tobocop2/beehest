@@ -28,11 +28,11 @@ func TestWait_ArgumentsThatOnlyTheRunCanReadAreRefused(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ call, want string }{
-		"to empty":         {`to = none`, "to is an empty list"},
-		"choices empty":    {`to = ["a"], choices = none`, "choices is an empty list"},
-		"quorum zero":      {`to = ["a"], quorum = zero`, "quorum must be a whole number of 1 or more"},
+		"to empty":         {`to = none, via = 9`, "to is an empty list"},
+		"choices empty":    {`to = ["a"], via = 9, choices = none`, "choices is an empty list"},
+		"quorum zero":      {`to = ["a"], via = 9, quorum = zero`, "quorum must be a whole number of 1 or more"},
 		"quorum no people": {`quorum = two`, "quorum needs `to`"},
-		"quorum too big":   {`to = ["a"], quorum = two`, "quorum is 2, and `to` names 1 people"},
+		"quorum too big":   {`to = ["a"], via = 9, quorum = two`, "quorum is 2, and `to` names 1 people"},
 		"holds plain":      {`holds = "7"`, "holds needs `to`, `choices` or `schema`"},
 	}
 
@@ -101,7 +101,8 @@ func TestWait_AVoiceTheWaitRefusesIsDroppedAndAWindowWithNoVoiceReceivesAgain(t 
 	t.Parallel()
 
 	harness := newHarness(t)
-	harness.flowIs(t, "def main(item):\n    r = wait(name = \"ask\", question = \"Go?\", to = [\"ana\"])\n    if r.answers != {\"ana\": \"yes\"}:\n        fail(\"WRONG \" + str(r.answers))\n")
+	harness.oldBuild()
+	harness.flowIs(t, "def main(item):\n    r = wait(name = \"ask\", question = \"Go?\", to = [\"ana\"], via = 9)\n    if r.answers != {\"ana\": \"yes\"}:\n        fail(\"WRONG \" + str(r.answers))\n")
 	engine := launchedWith(t, harness, func(deps *Deps) { deps.Clock.OwnerWait = 20 * time.Millisecond })
 	client := harness.client(t, testVersion)
 

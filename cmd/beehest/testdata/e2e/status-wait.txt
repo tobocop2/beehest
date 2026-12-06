@@ -5,6 +5,7 @@ exec git init -q -b main origin
 exec git -C origin add readme.txt
 exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
 
+forgefake
 subst config/projects/local.star
 
 exec beehestreal item add local ship-it --title 'Ship it' --body-file body.txt
@@ -14,10 +15,10 @@ waitstatus 'answer by'
 # Nobody has answered yet; 48 hours is the deadline, so a little under two days is left.
 exec beehestreal status
 stdout 'item ship-it of local'
-stdout 'asks ana, bo, 0 of 2 answered; choices yes, no'
+stdout 'asks ana, bo by comment on #5, 0 of 2 answered; choices yes, no'
 stdout 'answer by [0-9TZ:-]+, 1d23h left'
 
-exec beehestreal answer ship-it --as ana yes
+cp ana.json comments.json
 
 # One of the two has answered, so the run still waits.
 waitstatus '1 of 2 answered (ana)'
@@ -31,7 +32,7 @@ stdout '"heard":\["ana"\]'
 stdout '"choices":\["yes","no"\]'
 stdout '"time_left_seconds":'
 
-exec beehestreal answer ship-it --as bo yes
+cp both.json comments.json
 wait
 
 exec beehestreal status
@@ -47,6 +48,8 @@ The source repository.
 Ship it.
 -- config/projects/local.star --
 project(
+    repo        = "o/n",
+    forge       = "github",
     source      = "@WORK@/origin",
     base_branch = "main",
     gate        = "true",
@@ -54,4 +57,8 @@ project(
 )
 -- flow/ask.star --
 def main(item):
-    wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], quorum = 2, choices = ["yes", "no"], timeout = "48h")
+    wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], via = 5, quorum = 2, choices = ["yes", "no"], timeout = "48h")
+-- ana.json --
+[{"id": 1, "user": {"login": "ana"}, "body": "yes"}]
+-- both.json --
+[{"id": 1, "user": {"login": "ana"}, "body": "yes"}, {"id": 2, "user": {"login": "bo"}, "body": "yes"}]

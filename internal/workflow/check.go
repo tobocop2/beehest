@@ -105,6 +105,8 @@ type graph struct {
 	skills []skillNeed
 	// parentReads are the item_read calls with the literal of = "parent".
 	parentReads []Diagnostic
+	// peopleWaits are the wait calls that set `to`.
+	peopleWaits []Diagnostic
 }
 
 // scan reads the workflow file and the files it loads, once each, with no run of code.
@@ -199,6 +201,7 @@ func (g *graph) collectCalls(name string, parsed *syntax.File) {
 	g.dynamic += dynamic
 	g.skills = append(g.skills, skillChecks(parsed)...)
 	g.parentReads = append(g.parentReads, parentReads(g.display(name), parsed)...)
+	g.peopleWaits = append(g.peopleWaits, peopleWaits(g.display(name), parsed)...)
 }
 
 // inspect checks the calls of a parsed file, and keeps the names that the workflow file binds.
@@ -356,6 +359,20 @@ func (c Checker) CheckNoRepository(file, project string) []Diagnostic {
 
 	for _, call := range c.scan(file).repositoryCalls {
 		call.Text = fmt.Sprintf("%s needs a repository, and project %s has no repository. Set `source` or `forge` in the project file, or remove the call.", call.Text, project)
+		found = append(found, call)
+	}
+
+	return found
+}
+
+// CheckWaitNeedsForge returns one diagnostic for each wait call that sets `to` in the workflow file and the files it loads.
+// A wait with people reads its answers from the comments of a forge item, and the engine refuses such a wait at run time in a project with no forge.
+// It runs no workflow code.
+func (c Checker) CheckWaitNeedsForge(file, project string) []Diagnostic {
+	var found []Diagnostic
+
+	for _, call := range c.scan(file).peopleWaits {
+		call.Text = fmt.Sprintf("wait names people in `to`, and they answer as comments on a forge item. Project %s has no forge. Set `forge` in the project file, or remove `to` and `via` from the call.", project)
 		found = append(found, call)
 	}
 

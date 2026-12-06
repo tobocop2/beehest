@@ -717,6 +717,14 @@ func (dryForge) History(context.Context, string, string) ([]model.PriorPull, err
 	return nil, nil
 }
 
+// Comments shows a conversation with no comment. A dry run takes the answer of a wait from its fixture and reads no comment.
+func (dryForge) Comments(context.Context, string, int) ([]model.Comment, error) {
+	return nil, nil
+}
+
+// Login shows the account that the dry run posts as.
+func (dryForge) Login(context.Context, string) (string, error) { return dryLogin, nil }
+
 // dryRounds shows every forge write of a round as done and writes nothing: the trunk is current, a landing lands, a cut is done, the integration pull request is the open dry-run
 // pull request and a take passes.
 type dryRounds struct{}

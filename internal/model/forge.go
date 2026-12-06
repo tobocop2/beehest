@@ -430,6 +430,8 @@ type Review struct {
 
 // Comment is an inline or conversation comment, as the REST API prints it. Nil Line means the API sent null.
 type Comment struct {
+	// ID is the number that the forge gives the comment. Comments of one item rise with it, so a larger id is a later comment.
+	ID           int64   `json:"id"`
 	User         Account `json:"user"`
 	Path         string  `json:"path"`
 	Line         *int    `json:"line"`

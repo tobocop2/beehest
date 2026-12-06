@@ -280,7 +280,14 @@ func deadlineFor(row dbos.WorkflowStatus, records []dbos.StepInfo, question stri
 }
 
 // takeDeadline sets the deadline of an open run: the end of its wait, else the wake time of its sleep. A finished run has none.
-func (p *RunProgress) takeDeadline(row dbos.WorkflowStatus, records []dbos.StepInfo, question string) {
+// A wait that reads comments shows its end in its ask event, and its sleeps are the pauses between two reads, so the run reads neither as a deadline.
+func (p *RunProgress) takeDeadline(row dbos.WorkflowStatus, records []dbos.StepInfo, question string, asked *Asked) {
+	if asked != nil && asked.Via != 0 {
+		p.Deadline = asked.End
+
+		return
+	}
+
 	p.Deadline = deadlineFor(row, records, question)
 
 	if p.Deadline.IsZero() && !(run{Status: row}).terminal() {

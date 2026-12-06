@@ -138,12 +138,13 @@ func TestUnresolvedThreads_AFieldMissingIsAnError(t *testing.T) {
 func TestComments_ReadTheConversationOfAPullRequestOrAnIssue(t *testing.T) {
 	t.Parallel()
 
-	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues/5/comments": jsonOf([]obj{{"user": obj{"login": "ann"}, "body": "hello", "created_at": "t"}})})
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues/5/comments": jsonOf([]obj{{"id": 31, "user": obj{"login": "ann"}, "body": "hello", "created_at": "t"}})})
 
 	got, err := f.Comments(t.Context(), 5)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "hello", got[0].Body)
+	assert.Equal(t, int64(31), got[0].ID, "the id of the comment is read from the answer")
 
 	_, err = f.Comments(t.Context(), 6)
 	require.Error(t, err)

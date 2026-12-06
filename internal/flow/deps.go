@@ -207,6 +207,7 @@ type beats interface {
 // Settle replaces the time of the durable sleep between two reads of a batch member whose mergeable state is UNKNOWN.
 // Queued replaces the time of the durable sleep between two reads of a pull request whose merge the forge holds.
 // Watch replaces the time of the durable sleep between two reads of a pull request that a hand-off of merge watches.
+// CommentsFirst replaces the time of the first durable sleep before a read of the comments that answer a wait with people. CommentsCap replaces the longest such sleep.
 // Draft replaces the limit of each member, and of the notice, when a hand-off that ends puts its pull requests back to draft.
 // CapWait replaces the least time of the durable sleep that waits for a usage cap to reset.
 // Overload replaces the first wait of the backoff after an overload of the provider.
@@ -235,6 +236,9 @@ type clock struct {
 	Queued    time.Duration
 	Watch     time.Duration
 	Draft     time.Duration
+	// CommentsFirst and CommentsCap pace the reads of the comments of a wait with people.
+	CommentsFirst time.Duration
+	CommentsCap   time.Duration
 	// JobStop replaces the longest time that a reopen of a held build job waits for the earlier run of the job to end.
 	JobStop time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.

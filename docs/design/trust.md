@@ -311,6 +311,20 @@ The `bd` lease stays for hand-run lanes as the `claims = "beads"` adapter. It is
 
 The engine has no text check of shell commands. An agent that runs `gh pr merge` has no credential, and the forge refuses a merge without the required statuses.
 
+## Who answered a wait
+
+A wait with `to` and no `via` takes its answers from the inbox of the run. The engine does not prove the name: anyone who can run `beehest answer` on the run can give any listed name.
+
+A wait with `to` and `via` takes its answers only from conversation comments on the item that `via` names. The engine reads each comment from the forge, with the login of its author, and counts it only when the login is in `to`. The result field `verified` records the login, the comment and the item. The inbox and `beehest answer` never count for such a wait.
+
+Limits of this proof:
+
+- It is as strong as the forge account of each person. Two people who share an account are one name.
+- A `to` that lists the login that beehest posts as is refused, because a comment of beehest could answer for a person.
+- A forge that cannot name the login that beehest posts as, such as an installation token of a GitHub App, makes the wait refuse.
+- An edited comment keeps its id, so the text that the wait counted stays. A comment that is deleted after the wait counted it stays counted.
+- A project with no forge refuses the wait.
+
 ## Owner steps
 
 Run these as the owner, in order. No step creates an account.

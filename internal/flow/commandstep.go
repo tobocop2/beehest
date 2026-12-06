@@ -572,12 +572,12 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 	var kw waitKeywords
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema, "holds": &plan.holds,
+		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema, "holds": &plan.holds, "via": &kw.via,
 	}); err != nil {
 		return waitPlan{}, err
 	}
 
-	if err := errors.Join(plan.ask(kw, gave(kwargs, "quorum")), plan.limit(kw, gave(kwargs, "timeout")), plan.reminders(kw, gave(kwargs, "timeout"))); err != nil {
+	if err := errors.Join(plan.ask(kw, gave(kwargs, "quorum")), plan.limit(kw, gave(kwargs, "timeout")), plan.reminders(kw, gave(kwargs, "timeout")), plan.forgeItem(kw.via, gave(kwargs, "via"))); err != nil {
 		return waitPlan{}, fmt.Errorf("wait: %w", err)
 	}
 
@@ -618,6 +618,17 @@ func (p *waitPlan) reminders(kw waitKeywords, timeoutGiven bool) error {
 	return workflow.CheckRemind(timeoutGiven, len(p.asked.From) > 0)
 }
 
+// forgeItem keeps the number that the call gave for via, and checks it. A call without the keyword names no item.
+func (p *waitPlan) forgeItem(via int, viaGiven bool) error {
+	if !viaGiven {
+		return nil
+	}
+
+	p.via = via
+
+	return workflow.CheckViaNumber(via)
+}
+
 // limit reads the deadline of a wait. A timeout that the call gives is a deadline above zero, even as an empty text. A call without the keyword has no deadline.
 func (p *waitPlan) limit(kw waitKeywords, timeoutGiven bool) error {
 	if !timeoutGiven {
@@ -638,6 +649,7 @@ type waitKeywords struct {
 	remind  starlark.Value
 	schema  starlark.Value
 	quorum  int
+	via     int
 }
 
 // gave reports whether the call sets a keyword, whatever its value.
@@ -706,14 +718,15 @@ func (s *script) wait(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 	}
 
 	return s.durableWith("wait", plan.label, waitZeros(), func(context.Context, string) (stepResult, error) {
-		return stepResult{Outputs: answerOutputs(got.answer, got.answers, got.timedOut)}, nil
+		return stepResult{Outputs: answerOutputs(got.answer, got.answers, got.verified, got.timedOut)}, nil
 	})
 }
 
 // hearAnswer takes the answer of a wait. A build with Waits asks it, after the record of the deadline, and asks no one; any other build listens for the owner.
+// A wait that names people or a forge item takes the route that the patch of the run allows.
 func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 	if s.e.deps.Waits == nil {
-		return s.listen(plan)
+		return s.hearPeople(plan)
 	}
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)

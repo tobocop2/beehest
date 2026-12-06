@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -99,10 +101,13 @@ func e2eFlow(dir, path string) cli.Flow {
 		Engine: func(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
 			files := e2eFiles{dir: dir}
 
-			engine, err := flow.NewEngine(ctx, withModules(opts), withBatch(flow.Deps{
+			deps := flow.Deps{
 				Agents: e2eAgents{dir: dir, path: path}, Gate: e2eGate{dir: dir}, Logins: e2eLogins{}, Commands: e2eCommands{dir: dir}, Slots: slotsOf(cfg.Projects), Facts: factsOf(cfg, newAdapters(nil, nil, nil)), SkillLine: skillLineOf(cfg.Runners, newAdapters(nil, nil, nil)),
-				Lifecycle: files, Forge: files, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
-			}, dir, cfg))
+				Lifecycle: files, Forge: e2eForge{files}, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
+			}
+			deps.Clock.CommentsFirst, deps.Clock.CommentsCap = e2eCommentsGap, e2eCommentsGap
+
+			engine, err := flow.NewEngine(ctx, withModules(opts), withBatch(deps, dir, cfg))
 			if err != nil {
 				return nil, err
 			}
@@ -170,6 +175,35 @@ func (e2eFiles) Up(context.Context, string, string, func(string) (int, error)) (
 
 // Teardown stops no host.
 func (e2eFiles) Teardown(context.Context, string, string) error { return nil }
+
+// e2eRunner is the login that the forge of the scripts posts as.
+const e2eRunner = "beehest-runner"
+
+// e2eCommentsGap is the time between two reads of the comments of a wait in the scripts.
+const e2eCommentsGap = 200 * time.Millisecond
+
+// e2eForge is the forge of the scripts. The comments of every item are the list in comments.json of the folder of the scripts, as the forge prints them. It posts as e2eRunner.
+// Its Comments reads a forge item, so it takes the place of the Comments of e2eFiles, which reads the comments of a tracker item.
+type e2eForge struct{ e2eFiles }
+
+// Comments gives the comments of comments.json, or none while the file is not there.
+func (f e2eForge) Comments(_ context.Context, _ string, _ int) ([]model.Comment, error) {
+	text, err := os.ReadFile(filepath.Join(f.dir, "comments.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []model.Comment
+
+	return rows, json.Unmarshal(text, &rows)
+}
+
+// Login gives the login that the scripts post as.
+func (e2eForge) Login(context.Context, string) (string, error) { return e2eRunner, nil }
 
 // e2eHosts is the host keeper of the scripts: the Ready of the lifecycle of e2eFiles has another meaning, so the host keeper answers its own.
 type e2eHosts struct{ e2eFiles }
@@ -984,7 +1018,7 @@ func TestScripts(t *testing.T) {
 			"incidentfakes": cmdIncidentFakes, "incidentinit": cmdIncidentInit, "maintfakes": cmdMaintFakes, "maintinit": cmdMaintInit,
 			"rdinit": cmdResearchDeskInit, "rdfakes": cmdResearchDeskFakes,
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
-			"approvalsfakes": cmdApprovalsFakes, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
+			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
 		},
 		Condition: e2eCondition,

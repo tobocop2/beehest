@@ -88,7 +88,7 @@ func resultFields() map[string][]string {
 		prMergedName:     {pullsResult},
 		runReadName:      {runsResult, "free"},
 		sleepName:        {"slept"},
-		waitName:         {"answer", "answers", "timed_out"},
+		waitName:         {"answer", "answers", "timed_out", "verified"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
 	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {

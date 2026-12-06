@@ -30,4 +30,6 @@ cp -R /path/to/beehest/plugins/codex/skills/* ~/.codex/skills/
 | Answer a wait | `$beehest-answer <item> <text>` | `beehest answer <item> '<text>'` |
 | Cancel a run | `$beehest-cancel <item>` | `beehest cancel <item>` |
 
+A wait that sets `via` takes its answers as comments on the forge, so `$beehest-answer` refuses it.
+
 Codex does not replace the arguments in the text of a skill. The skill tells the model that the arguments are the words after the call in the message. The file `agents/openai.yaml` of each skill sets `allow_implicit_invocation: false`, so the model does not start a command on its own.

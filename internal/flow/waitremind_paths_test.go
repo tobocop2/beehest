@@ -124,8 +124,8 @@ func TestWait_ARemindThatOnlyTheRunCanReadIsRefused(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ call, want string }{
-		"share above one":  {`to = ["a"], timeout = "1h", remind = big`, "remind"},
-		"no deadline":      {`to = ["a"], remind = ok`, "timeout"},
+		"share above one":  {`to = ["a"], via = 9, timeout = "1h", remind = big`, "remind"},
+		"no deadline":      {`to = ["a"], via = 9, remind = ok`, "timeout"},
 		"no people to ask": {`timeout = "1h", remind = ok`, "to"},
 	}
 

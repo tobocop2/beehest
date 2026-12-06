@@ -25,7 +25,7 @@ func (c *remindClock) now() time.Time { return time.UnixMilli(c.millis.Load()) }
 func (c *remindClock) advance(d time.Duration) { c.millis.Add(d.Milliseconds()) }
 
 const remindFlow = `def main(item):
-    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], timeout = "1h", remind = [0.5, 0.9])
+    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], via = 9, timeout = "1h", remind = [0.5, 0.9])
     if r.timed_out:
         fail("TIMED OUT")
     if r.answer != "yes":
@@ -33,7 +33,7 @@ const remindFlow = `def main(item):
 `
 
 const remindExpiryFlow = `def main(item):
-    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], timeout = "1h", remind = [0.5, 0.9])
+    r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], via = 9, timeout = "1h", remind = [0.5, 0.9])
     if not r.timed_out:
         fail("NOT TIMED OUT")
 `
@@ -72,6 +72,7 @@ func TestWaitRemind_StatusShowsTheNextReminderAndMovesItWhenOneIsSent(t *testing
 	start := time.Now()
 	clk := newRemindClock(start)
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)
@@ -102,6 +103,7 @@ func TestWaitRemind_ALateWakeSendsEachOwedReminderOnceInOrder(t *testing.T) {
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)
@@ -129,6 +131,7 @@ func TestWaitRemind_TheExpiryActsAfterTheOwedReminders(t *testing.T) {
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindExpiryFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)

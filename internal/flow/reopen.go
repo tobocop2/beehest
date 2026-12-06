@@ -171,13 +171,15 @@ func itemOfRun(id string) (item string, ok bool) {
 }
 
 // rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
-// of a failed receive, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
+// of a failed receive or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
 	case agentStepName:
 		return firstOpenStart(steps, failed.StepID)
 	case receiveStepName:
 		return waitStart(steps, failed.StepID)
+	case waitPollStep:
+		return pollStart(steps, failed.StepID)
 	default:
 		return beginOf(steps, failed)
 	}
@@ -188,6 +190,29 @@ func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 func waitStart(steps []dbos.StepInfo, failed int) int {
 	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepID == failed }) - 1
 	for at >= 0 && (steps[at].StepName == receiveStepName || steps[at].StepName == sleepStep) {
+		at--
+	}
+
+	if at >= 0 && steps[at].StepName == deadlineStep {
+		return steps[at].StepID
+	}
+
+	return failed
+}
+
+// setEventStep is the name that DBOS gives to the recorded write of an event.
+const setEventStep = "DBOS.setEvent"
+
+// pollStart returns the deadline step of the wait that reads comments, when the read that failed at step belongs to a wait that counted nothing and sent no reminder.
+// Only reads and their sleeps may lie between the two, and the ask event that follows the deadline: a later event shows a counted comment or a reminder, and keeps its reads.
+// Else the read keeps its own step.
+func pollStart(steps []dbos.StepInfo, failed int) int {
+	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepID == failed }) - 1
+	for at >= 0 && (steps[at].StepName == waitPollStep || steps[at].StepName == sleepStep) {
+		at--
+	}
+
+	if at >= 1 && steps[at].StepName == setEventStep && steps[at-1].StepName == deadlineStep {
 		at--
 	}
 

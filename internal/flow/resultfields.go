@@ -70,12 +70,17 @@ func deferredOutputs(host string) map[string]any {
 
 // answerOutputs records the answer of a wait. timed_out is true when the deadline of the wait passed first, and the answer is then empty.
 // answers holds the text of each person who answered, by name. It is an empty dict for a wait that names no people, never a null.
-func answerOutputs(answer string, answers map[string]string, timedOut bool) map[string]any {
+// verified holds, for each name that the engine read from the forge, the login, the comment and the item. It is an empty dict for an answer from the inbox.
+func answerOutputs(answer string, answers map[string]string, verified map[string]forgeProof, timedOut bool) map[string]any {
 	if answers == nil {
 		answers = map[string]string{}
 	}
 
-	return map[string]any{"answer": answer, "answers": answers, "timed_out": timedOut}
+	if verified == nil {
+		verified = map[string]forgeProof{}
+	}
+
+	return map[string]any{"answer": answer, "answers": answers, "verified": verified, "timed_out": timedOut}
 }
 
 func createOutputs(id string, created bool) map[string]any {

@@ -1,0 +1,20 @@
+# The check refuses a wait that names people and no forge item, and a wait that names a forge item and no people. Each message names the missing keyword and what to add.
+isolate
+
+! exec beehestreal check workflow to-only.star
+stderr 'wait: to needs `via`, the number of the pull request or issue whose comments answer\. Add via = 12 to the call, or leave to out'
+
+! exec beehestreal check workflow via-only.star
+stderr 'wait: via needs `to`, the people whose comments answer\. Add to = \[\.\.\.\] to the call, or leave via out'
+
+exec beehestreal check workflow pair.star
+
+-- to-only.star --
+def main(item):
+    wait(name = "ask", question = "Deploy?", to = ["owner"], choices = ["approve"], timeout = "5s")
+-- via-only.star --
+def main(item):
+    wait(name = "ask", question = "Deploy?", via = 12, timeout = "5s")
+-- pair.star --
+def main(item):
+    wait(name = "ask", question = "Deploy?", to = ["owner"], via = 12, choices = ["approve"], timeout = "5s")
