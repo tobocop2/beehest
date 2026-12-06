@@ -7,13 +7,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
 
@@ -190,4 +195,66 @@ func TestRunner_AVersionCallOfClaudeUnderBubblewrapCannotWriteTheHomeFolder(t *t
 
 	require.NotEqual(t, agent.OutcomeNotStarted, got.Outcome, "the version call ran under the enforcer and its output was read: "+got.Note)
 	assert.NoFileExists(t, confinedWrite, "the version call under the enforcer cannot write the home folder")
+}
+
+func TestRunner_TheVersionCallOfAConfinedCliWritesOnlyTheTempFolderAndTheRunFolderBesideTheSystemPaths(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confinedRanged(t)
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.Len(t, enforcer.plans, 2)
+
+	probe, step := enforcer.plans[0], enforcer.plans[1]
+	temp := filepath.Dir(enforcer.login)
+
+	require.Len(t, probe.Write, len(sandbox.SystemWrite())+2, "the system paths, the temp folder and the run folder, no other path: %q", probe.Write)
+	assert.Subset(t, probe.Write, sandbox.SystemWrite())
+	assert.Contains(t, probe.Write, temp, "the temp folder of the run, which holds the login folder, is writable")
+	assert.Contains(t, step.Write, temp)
+
+	var runDirs []string
+
+	for _, path := range probe.Write {
+		if strings.HasPrefix(filepath.Base(path), "beehest-run-") {
+			runDirs = append(runDirs, path)
+		}
+	}
+
+	require.Len(t, runDirs, 1, "the run folder is writable: %q", probe.Write)
+	assert.Contains(t, step.Write, runDirs[0])
+}
+
+func TestRunner_TheVersionCallOfAConfinedCliGetsTheEnvironmentOfTheStepAndNothingOfTheEngine(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	t.Setenv("BEEHEST_ENGINE_ONLY", "leak")
+
+	f, enforcer := confinedRanged(t)
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.Len(t, enforcer.calls, 2)
+
+	probe, step := enforcer.calls[0].Env, enforcer.calls[1].Env
+	assert.NotEmpty(t, probe, "the version call gets the allow-listed environment, not the one of the engine")
+	assert.Subset(t, step, probe, "and every variable of it is one that the step gets")
+	assert.NotContains(t, probe, "BEEHEST_ENGINE_ONLY=leak")
+	assert.Contains(t, probe, "PATH="+f.spec.Env["PATH"])
+}
+
+func TestRunner_AProcessThatTheVersionCallLeavesBehindIsKilledBeforeTheStepStarts(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confinedRanged(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.records, "versionleftover"), nil, 0o600))
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+
+	pid, err := strconv.Atoi(record(t, f.records, "versionpid"))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) }) //nolint:errcheck // the process may be gone already
+
+	assert.Eventually(t, func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }, 10*time.Second, 20*time.Millisecond,
+		"the process that the version call started in the background is still alive")
 }

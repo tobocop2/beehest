@@ -19,6 +19,7 @@ if [ "$1" = "--version" ]; then
   echo "$*" > "$here/versionargs"
   pwd > "$here/versioncwd"
   if [ -e "$here/versionwrite" ]; then echo wrote > "$(cat "$here/versionwrite")" 2>/dev/null; fi
+  if [ -e "$here/versionleftover" ]; then sleep 300 >/dev/null 2>&1 & echo $! > "$here/versionpid"; fi
   if [ -e "$here/versionfail" ]; then echo "no login" >&2; exit 3; fi
   cat "$here/version"
   exit 0

@@ -167,7 +167,7 @@ type Timer interface {
 
 // Runner starts agent CLIs. AfterFunc starts the idle timer and the total timer; the zero value uses time.AfterFunc.
 // Version reads the version of a CLI before a sandboxed run, and OS names the operating system. Their zero values run the CLI with --version and use this system.
-// A zero Version runs the CLI under the enforcer of its step, with no network, when the step has one. A Version that is set replaces the whole read.
+// A zero Version runs the CLI under the enforcer of its step, with a plan that has no network, when the step has one. An enforcer that ignores the network of its plan, as bubblewrap does, leaves it open. A Version that is set replaces the whole read.
 // Version gets the words that start the CLI (the prefix of the launch, then the CLI) and adds --version itself.
 // Temp is the folder in which a sandboxed run gets its own temporary folder; the zero value is /tmp.
 // Folders is the set of the temporary folders that this process made. The runners of one process share one. A runner with none keeps every folder of a live pid, this process included.
