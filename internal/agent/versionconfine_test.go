@@ -183,8 +183,8 @@ func TestRunner_AVersionCallOfEachConfinedAdapterCannotWriteTheHomeFolder(t *tes
 		}},
 	}
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, c := range cases { //nolint:paralleltest // t.Setenv in the fixture changes PATH for the process
+		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, c.binary, c.kind, "")
 			f.spec.Adapter = c.adapter
 			f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
