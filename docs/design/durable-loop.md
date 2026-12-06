@@ -723,6 +723,22 @@ Each run pins the build version that started it. `beehest status` lists every ru
 - A run that a `stop_on_rc` code ended is `stopped`, and the line names the step and the code.
 - A run that another version started shows as stranded and names that version. Every command except `beehest run` and `beehest serve` refuses to change a stranded run, and the refusal names `beehest resume <item> --on-this-build`. `beehest run` and `beehest serve` move an open run of another build when the modules agree, as the next section says.
 
+#### Where the build version comes from
+
+`beehest version` and `beehest --version` print the build version, and each run pins the same value. A build picks it in this order, and the first match wins:
+
+1. A release build gets the version from the linker flag (`-X main.version`). The value is used as it is.
+2. A source build uses the module version that the Go toolchain stamps into the binary. `go install` of a tag gives `v1.2.3`, and a build in a clone gives a pseudo-version. The leading `v` is dropped and each `+` becomes `-`, so `v1.2.3` prints `1.2.3` as a release does, and the value holds no `+`. The stored `<build>+<modules>` string then splits at its last `+` without a guess.
+3. If the toolchain stamps no version (`(devel)`), the build uses the commit from `vcs.revision`: `dev-` and the first 12 characters, with `-dirty` added when `vcs.modified` is `true`.
+4. With no build information or no commit (for example `-buildvcs=false`), the version is `dev`.
+
+A rebuild at another commit is another build. An open run that the old build started shows as stranded in `beehest status`. A dirty tree keeps one version across edits, and a build with no commit keeps `dev`. These effects follow:
+
+- `beehest answer`, `beehest cancel` and `beehest send` refuse until `beehest resume <item> --on-this-build` moves the run. `beehest run` and `beehest serve` move it when the module versions agree.
+- An open pass of a round that another build started is refused, and the refusal names `beehest round restart`. That command cancels the open pass and also cancels every open item run of the round that another build started. It leaves the runs of this build open.
+- A run that waits for its debounce window under another build is refused. `beehest cancel <item>` ends it, and then the start works.
+- A join (`beehest run` that hands the item to a live `beehest serve`) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
+
 #### Join of an open run of another build
 
 `beehest run <item>` and `beehest serve` join the open run of an item. When that run is stored under another build, they compare the module versions, as `beehest resume <item> --on-this-build` does, and not the whole build string. A new release with the same module versions needs no command: the run moves and the call joins it.

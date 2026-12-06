@@ -807,7 +807,7 @@ func TestStatus_ShowsEachRunWithItsQuestionOrItsVersion(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "item-1-r1\tdone\nitem-2-r1\trunning\tpaused: pick option a or b\n"+
-		"item-3-r1\trunning\tstranded: start beehest version v1 to finish it\n"+
+		"item-3-r1\trunning\tstranded: start the beehest build of version v1 to finish it\n"+
 		"item-4-r1\tdone\tsent back to draft: a review asks for changes\n"+
 		"item-5-r1\trunning\tmerge: owner_merge\n"+
 		"item-6-r1\tstopped\tstopped at check rc 2: refused\n"+

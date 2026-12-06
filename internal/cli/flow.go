@@ -1092,7 +1092,7 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 	case info.OlderSteps:
 		line += "\tstranded: made by an older step format. Start the beehest build that made it to finish it"
 	case info.Stranded:
-		line += fmt.Sprintf("\tstranded: start beehest version %s to finish it", info.Version)
+		line += fmt.Sprintf("\tstranded: start the beehest build of version %s to finish it", info.Version)
 	case info.Question != "":
 		line += "\tpaused: " + model.OneLine(info.Question) + askedTail(info.Asked)
 	default:

@@ -208,6 +208,10 @@ func TestSplitVersion_ReadsTheListOfModuleVersionsAndKeepsABuildTagThatLooksLike
 	build, steps = splitVersion("v1+star30")
 	assert.Equal(t, "v1", build)
 	assert.Equal(t, "star30", steps)
+
+	build, steps = splitVersion("dev-0123456789ab-dirty+core1.gate2")
+	assert.Equal(t, "dev-0123456789ab-dirty", build, "the build version of a source build holds no plus sign")
+	assert.Equal(t, "core1.gate2", steps)
 }
 
 func TestModulesUsed_AreTheModulesOfTheKindsThatTheStepsStartWith(t *testing.T) {
