@@ -418,7 +418,7 @@ func (s *script) render(ctx context.Context, a agentArgs) (string, []string, err
 		return "", nil, err
 	}
 
-	filled, skills, err := fill(string(text), templateData(a))
+	filled, skills, err := FillPrompt(string(text), templateData(a))
 	if err != nil {
 		return "", nil, fmt.Errorf("prompt file %s: %w", path, err)
 	}
@@ -470,8 +470,8 @@ func (s *script) promptFile(path string) (string, []byte, error) {
 	return path, text, nil
 }
 
-// fill executes a prompt template and returns the text with the skills that the template declares. A name that the data lacks is an error.
-func fill(text string, data map[string]any) (string, []string, error) {
+// FillPrompt executes a prompt template and returns the text with the skills that the template declares. A name that the data lacks is an error.
+func FillPrompt(text string, data map[string]any) (string, []string, error) {
 	var declared skillDeclarations
 
 	tmpl, err := template.New("prompt").Option("missingkey=error").Funcs(declared.funcs()).Parse(text)
