@@ -167,6 +167,10 @@ jobs:
           pattern: test-results-*
           merge-multiple: true
 
+      # The nested rows of the sandbox smoke run a real socat listener, and the runner image has no socat.
+      - name: Install socat
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends socat
+
       - name: Coverage gate, smoke
         run: make coverage smoke
         env:
