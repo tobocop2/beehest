@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // infoReaderOf gives a reader that reports the build info given.
@@ -127,15 +126,11 @@ func TestResolveVersion_NoRevisionGivesTheMarker(t *testing.T) {
 	}
 }
 
-func TestResolveVersion_ReadsTheBuildInfoOfTheTestBinary(t *testing.T) {
+func TestResolveVersion_ABuildInfoThatTheReaderDoesNotVouchForIsNotUsed(t *testing.T) {
 	t.Parallel()
 
-	info, ok := debug.ReadBuildInfo()
-	require.True(t, ok, "the toolchain stamps build info into every module-aware binary")
+	info := debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}, Settings: settingsOf("abcdef0123456789", "false")}
+	unvouched := func() (*debug.BuildInfo, bool) { return &info, false }
 
-	got := resolveVersion(unsetMarker, debug.ReadBuildInfo)
-
-	assert.Equal(t, resolveVersion(unsetMarker, infoReaderOf(*info)), got, "the real reader and a reader of the same info give one answer")
-	assert.NotContains(t, got, "+")
-	assert.NotEmpty(t, got)
+	assert.Equal(t, "dev", resolveVersion(unsetMarker, unvouched))
 }

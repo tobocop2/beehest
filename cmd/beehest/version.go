@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	// unsetMarker is the value of the version variable when no linker flag set it, and the version of a build that names no commit.
+	// unsetMarker is the version of a build that has no linker value and no commit.
 	unsetMarker = "dev"
 	// develVersion is the module version that the Go toolchain stamps when it knows no version.
 	develVersion = "(devel)"
@@ -18,7 +18,7 @@ const (
 	dirtySuffix     = "-dirty"
 )
 
-// resolveVersion gives the version of this build. A linker value wins, then the module version that the Go toolchain stamped, then the commit, then the unset marker.
+// resolveVersion gives the linker value, else the stamped module version, else the commit, else the unset marker.
 func resolveVersion(set string, read func() (*debug.BuildInfo, bool)) string {
 	if set != unsetMarker && set != "" {
 		return set
@@ -36,7 +36,7 @@ func resolveVersion(set string, read func() (*debug.BuildInfo, bool)) string {
 	return revisionVersion(info.Settings)
 }
 
-// cleanModuleVersion drops the leading v of a module version and replaces each plus sign, so the result holds no plus sign. A devel version gives an empty string.
+// cleanModuleVersion drops the leading v and each plus sign of a module version, and gives an empty string for a devel version.
 func cleanModuleVersion(v string) string {
 	if v == develVersion {
 		return ""
@@ -45,7 +45,7 @@ func cleanModuleVersion(v string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(v, "v"), "+", "-")
 }
 
-// revisionVersion names the commit of the build settings, with a suffix for a modified tree. It gives the unset marker when the settings name no commit.
+// revisionVersion names the commit of the build settings, with a suffix for a modified tree, and gives the unset marker when no commit is named.
 func revisionVersion(settings []debug.BuildSetting) string {
 	revision := settingValue(settings, revisionSetting)
 	if revision == "" {

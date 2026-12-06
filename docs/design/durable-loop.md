@@ -735,9 +735,9 @@ Each run pins the build version that started it. `beehest status` lists every ru
 A rebuild at another commit is another build. An open run that the old build started shows as stranded in `beehest status`. A dirty tree keeps one version across edits, and a build with no commit keeps `dev`. These effects follow:
 
 - `beehest answer`, `beehest cancel` and `beehest send` refuse until `beehest resume <item> --on-this-build` moves the run. `beehest run` and `beehest serve` move it when the module versions agree.
-- An open pass of a round that another build started is refused. `beehest round restart` ends the pass and starts it again, so the open pass is cancelled.
+- An open pass of a round that another build started is refused, and the refusal names `beehest round restart`. That command cancels the open pass and also cancels every open item run of the round that another build started. It leaves the runs of this build open.
 - A run that waits for its debounce window under another build is refused. `beehest cancel <item>` ends it, and then the start works.
-- A `beehest serve` that runs an older build makes the client commands of a newer build refuse, and the message says to restart `beehest serve`. Two builds at one commit, or two builds with no commit, agree.
+- A start (`beehest run`, and the watch of a run) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
 
 #### Join of an open run of another build
 
