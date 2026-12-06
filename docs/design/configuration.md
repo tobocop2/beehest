@@ -12,8 +12,9 @@ The config folder holds Starlark files that declare the agent limits, the runner
 | --- | --- |
 | `runners.star` | `agents(...)`, `pool(...)` and one `runner(...)` for each login |
 | `projects/<name>.star` | `project(...)` once, and a `host(...)` value for a project with a build host |
+| `stubs/` | The generated editor stubs of the builtins. It holds no setting, and the loader does not read it. |
 
-Each file is Starlark with the step limit of the workflow files. The limits and the runner of a step are keys of its block in the workflow file.
+Each `.star` file is Starlark with the step limit of the workflow files. The limits and the runner of a step are keys of its block in the workflow file.
 
 ### `agents(...)`
 
@@ -146,6 +147,8 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 | `--base-branch` | The local branch that `git symbolic-ref HEAD` names, so a branch with no commit yet counts. A detached HEAD, or a HEAD that names a remote ref, needs the flag. |
 | `--gate` | `make check` |
 | `--test-report` | `reports/*.xml` |
+
+`init` also writes the editor stubs of the builtins into `stubs/` of the config folder. They are generated: `init` and each start of `beehest run` or `beehest serve` replace a stub that differs from the stubs of the binary, and a hand edit is lost. A `stubs/` folder of an earlier `init` never makes `init` refuse. If the folder cannot be written, `init` exits non-zero and names the files that it already wrote. At an engine start the same failure prints one line to stderr and the run goes on. A config folder under version control shows a diff after an upgrade. `beehest workflow stubs --out <folder>` writes the stubs elsewhere.
 
 `init` checks every target before it writes. If any target exists, it names each one, exits non-zero and writes nothing. It has no flag to replace a file, and a symbolic link at a target counts as a file. A `prompts` folder or a `projects` folder that is a symbolic link is followed, because the user made the link. If a write fails, it names the files that it already wrote and does not remove them. It writes no `runners.star`, makes no commit and stages nothing.
 

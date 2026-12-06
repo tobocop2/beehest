@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/stubgen"
 )
 
 const (
@@ -59,7 +60,7 @@ func runInit(t *testing.T, env map[string]string, args ...string) (int, string, 
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(context.Background(), append([]string{"init"}, args...), cli.BuildInfo{Registry: registry(), Version: "x"}, env, &stdout, &stderr)
+	code := cli.Execute(context.Background(), append([]string{"init"}, args...), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -110,7 +111,7 @@ func TestInit_WritesTheProjectFileIntoBeehestConfigAndNowhereElse(t *testing.T) 
 	code, _, stderr := runInit(t, map[string]string{"BEEHEST_CONFIG": confDir})
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{initProject}, filesBelow(t, confDir))
+	assert.Equal(t, configFiles(), filesBelow(t, confDir))
 	assert.Empty(t, filesBelow(t, home), "init writes nothing below the home folder")
 
 	wantRepo := append([]string{initWorkflow}, initPrompts...)
@@ -400,7 +401,7 @@ func TestInit_ConfigFlagWinsOverTheVariable(t *testing.T) { //nolint:paralleltes
 	code, _, stderr := runInit(t, map[string]string{"BEEHEST_CONFIG": variableDir}, "--config", flagDir)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, []string{initProject}, filesBelow(t, flagDir))
+	assert.Equal(t, configFiles(), filesBelow(t, flagDir))
 	assert.NoDirExists(t, variableDir)
 }
 
@@ -590,4 +591,86 @@ func TestInit_HelpExitsZero(t *testing.T) {
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, stdout, "--base-branch")
+}
+
+// stubFiles lists the stub files below the config folder, as paths relative to it.
+func stubFiles() []string {
+	return []string{filepath.Join(stubgen.FolderName, stubgen.BuiltinsFile), filepath.Join(stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile))}
+}
+
+// configFiles lists the files that init writes into the config folder: the project file and the stubs.
+func configFiles() []string {
+	files := append([]string{initProject}, stubFiles()...)
+	sort.Strings(files)
+
+	return files
+}
+
+func TestInit_WritesTheStubsIntoTheStubsFolderOfTheConfigFolder(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := filepath.Join(t.TempDir(), "conf")
+	initRepo(t, "main")
+
+	code, stdout, stderr := runInit(t, map[string]string{}, "--config", confDir)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, configFiles(), filesBelow(t, confDir))
+	assert.Equal(t, 1, strings.Count(stdout, "Wrote:"), "one list names every file that init wrote")
+
+	for _, stub := range stubFiles() {
+		assert.Contains(t, stdout, filepath.Join(confDir, stub))
+	}
+}
+
+func TestInit_TheStubsEqualTheGoldenCopy(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := t.TempDir()
+	initRepo(t, "main")
+
+	code, _, stderr := runInit(t, map[string]string{}, "--config", confDir)
+	require.Equal(t, 0, code, stderr)
+
+	for _, name := range []string{stubgen.BuiltinsFile, filepath.FromSlash(stubgen.JSONFile)} {
+		assert.Equal(t, readText(t, filepath.Join(goldenStubs, name)), readText(t, filepath.Join(confDir, stubgen.FolderName, name)), name)
+	}
+}
+
+func TestInit_AStubsFolderOfAnEarlierInitDoesNotRefuseAndIsRefreshed(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := t.TempDir()
+	repo := initRepo(t, "main")
+	stub := filepath.Join(confDir, stubgen.FolderName, stubgen.BuiltinsFile)
+	writeConfig(t, filepath.Dir(stub), filepath.Base(stub), "old\n")
+
+	code, stdout, stderr := runInit(t, map[string]string{}, "--config", confDir)
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, readText(t, filepath.Join(goldenStubs, stubgen.BuiltinsFile)), readText(t, stub), "the stale stub is replaced")
+	assert.Contains(t, stdout, stub)
+	assert.FileExists(t, filepath.Join(confDir, initProject))
+	assert.FileExists(t, filepath.Join(repo, initWorkflow))
+}
+
+func TestInit_ARefusedInitWritesNoStubs(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := t.TempDir()
+	repo := initRepo(t, "main")
+	writeConfig(t, repo, initWorkflow, "mine\n")
+
+	code, _, stderr := runInit(t, map[string]string{}, "--config", confDir)
+
+	require.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, "no file was written")
+	assert.NoDirExists(t, filepath.Join(confDir, stubgen.FolderName))
+	assert.Empty(t, filesBelow(t, confDir))
+}
+
+func TestInit_ReportsAStubsFolderThatCannotBeWritten(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := t.TempDir()
+	repo := initRepo(t, "main")
+	require.NoError(t, os.Symlink(filepath.Join(confDir, "missing", "target"), filepath.Join(confDir, stubgen.FolderName)))
+
+	code, _, stderr := runInit(t, map[string]string{}, "--config", confDir)
+
+	require.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, "make the folder")
+	assert.Contains(t, stderr, "already written")
+	assert.Contains(t, stderr, filepath.Join(confDir, initProject))
+	assert.Contains(t, stderr, filepath.Join(repo, initWorkflow))
 }

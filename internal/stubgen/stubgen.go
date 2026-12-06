@@ -2,7 +2,9 @@
 package stubgen
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,8 @@ import (
 )
 
 const (
+	// FolderName is the folder of the config folder that holds the stubs.
+	FolderName = "stubs"
 	// BuiltinsFile is the stub file of the builtins of the step modules.
 	BuiltinsFile = "beehest.py"
 	// JSONFile is the stub file of the json module of Starlark.
@@ -52,10 +56,45 @@ func Render(modules []step.Module) ([]File, error) {
 	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
 }
 
+// Sync writes the stubs of the modules under dir. It writes only a file that is missing or that holds other bytes, and it returns the paths that it wrote.
+// A failure returns the paths that it wrote before it failed.
+func Sync(dir string, modules []step.Module) ([]string, error) {
+	files, err := Render(modules)
+	if err != nil {
+		return nil, err
+	}
+
+	var written []string
+
+	for _, file := range files {
+		path := pathOf(dir, file)
+
+		current, err := os.ReadFile(path) //nolint:gosec // the path is the stub folder of the config folder and a fixed name of this package
+		if err == nil && string(current) == file.Text {
+			continue
+		}
+
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return written, fmt.Errorf("read %s: %w", path, err)
+		}
+
+		if err := Write(dir, []File{file}); err != nil {
+			return written, err
+		}
+
+		written = append(written, path)
+	}
+
+	return written, nil
+}
+
+// pathOf is the path of a stub file under dir.
+func pathOf(dir string, file File) string { return filepath.Join(dir, filepath.FromSlash(file.Path)) }
+
 // Write writes the files under dir and makes the folders that they need.
 func Write(dir string, files []File) error {
 	for _, file := range files {
-		path := filepath.Join(dir, filepath.FromSlash(file.Path))
+		path := pathOf(dir, file)
 
 		if err := os.MkdirAll(filepath.Dir(path), folderMode); err != nil {
 			return fmt.Errorf("make the folder of %s: %w", path, err)

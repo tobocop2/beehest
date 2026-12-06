@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/stubgen"
 )
 
 // The serve tests send a real signal to the test process, and every running serve command receives it. So they do not run in parallel.
@@ -444,4 +446,57 @@ func TestServe_TheHelpSaysTheEngineAppliesTheReviewPollAndStartsEachSentenceWith
 	assert.Equal(t, 0, code)
 	assert.Contains(t, stdout, "applies the review poll and waits. A beehest run on the same state folder")
 	assert.NotContains(t, stdout, "project schedules")
+}
+
+// stopServe sends SIGTERM to the process and returns the result of the serve command.
+func stopServe(t *testing.T, done <-chan serveResult) serveResult {
+	t.Helper()
+
+	signalSelf(t, syscall.SIGTERM)
+
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(serveWait):
+		t.Fatal("serve did not end after SIGTERM")
+	}
+
+	return serveResult{}
+}
+
+func TestServe_ReplacesStaleStubsBeforeTheEngineStarts(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	rig := newRig(t)
+	rig.runner.launched = make(chan struct{})
+	stub := staleStub(t, rig)
+
+	var atEngine string
+
+	rig.onEngine = func(context.Context, flow.Options) error {
+		atEngine = readText(t, stub)
+
+		return nil
+	}
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	got := stopServe(t, done)
+
+	assert.Equal(t, 0, got.code, got.stderr)
+	assert.Equal(t, binaryStub(t), atEngine, "the stub is replaced before the engine opens")
+	assert.FileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
+	assert.NotContains(t, got.stderr, "not refreshed")
+}
+
+func TestServe_AStubsFolderThatCannotBeWrittenWarnsAndTheEngineStarts(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	rig := newRig(t)
+	rig.runner.launched = make(chan struct{})
+	folder := blockedStubsFolder(t, rig)
+
+	done := startServe(t, rig)
+	waitFor(t, rig.runner.launched, "Launch")
+	got := stopServe(t, done)
+
+	assert.Equal(t, 0, got.code, got.stderr)
+	assert.Contains(t, got.stderr, "the editor stubs in "+folder+" are not refreshed")
+	assert.Equal(t, 1, rig.engines, "the engine opens after the warning")
 }

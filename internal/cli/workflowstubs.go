@@ -18,7 +18,8 @@ const (
 		"A Starlark language server reads the stubs to complete names and keywords and to show the doc of each builtin and keyword. " +
 		"The stubs come from the builtins of this binary, so they match the check of a workflow file. " +
 		"Point the server at the folder, for example `starlark-lsp start --builtin-paths <folder>`. " +
-		"A file of the folder that the stubs name is replaced."
+		"A file of the folder that the stubs name is replaced. " +
+		"`beehest init` and the start of an engine already keep a copy of the stubs in the stubs folder of the config folder."
 )
 
 func newWorkflowCommand(modules []step.Module) *cobra.Command {
