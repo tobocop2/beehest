@@ -891,8 +891,10 @@ func TestSecretScanScript_RefusesAMergeResolutionKeyWhenTheHeadAddsAGitleaksToml
 			text:   key + "\n",
 		},
 		"a .gitleaksignore with the fingerprint of the key": {
-			text:  key + "\n",
-			after: func(repo, merge string) { commitFile(t, repo, ".gitleaksignore", merge+":resolved.env:aws-access-token:1\n") },
+			text: key + "\n",
+			after: func(repo, merge string) {
+				commitFile(t, repo, ".gitleaksignore", merge+":resolved.env:aws-access-token:1\n")
+			},
 		},
 		"a gitleaks:allow comment on the line": {text: key + " gitleaks:allow\n"},
 	} {
