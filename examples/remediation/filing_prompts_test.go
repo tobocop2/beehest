@@ -1,13 +1,11 @@
 package remediation_test
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
-	"text/template"
 
 	"github.com/stretchr/testify/require"
 )
@@ -54,12 +52,6 @@ func TestPrompts_HoldTheRulesOfTheFilingStepAndTheTextOfAChange(t *testing.T) {
 func renderWithRound(t *testing.T, name string, round map[string]any) string {
 	t.Helper()
 
-	raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-	require.NoError(t, err)
-
-	tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-	require.NoError(t, err)
-
 	given := facts()
 	if round != nil {
 		vars, ok := given["vars"].(map[string]any)
@@ -68,11 +60,7 @@ func renderWithRound(t *testing.T, name string, round map[string]any) string {
 		vars["round"] = round
 	}
 
-	var out bytes.Buffer
-
-	require.NoError(t, tmpl.Execute(&out, promptData(given)), name)
-
-	return out.String()
+	return fillPrompt(t, name, promptData(given))
 }
 
 // ownHeadings are the headings that the implement and fix prompts name in backticks in their own text. Any other heading in backticks comes from the round.
@@ -81,6 +69,25 @@ var ownHeadings = map[string]bool{
 }
 
 var headingInBackticks = regexp.MustCompile("`(## [^`\n]+)`")
+
+// laneHeadings are the headings that the implement and fix prompts write at the start of a line in their own text, in order.
+var laneHeadings = []string{
+	"## Acceptance: the script decides, before the code and after it", "## When the item needs the owner", "## Before you write",
+	"## Before you report: run the call-site arm on your OWN tests", "## Before review", "## Your context cap: a trigger, not a hard stop", "## The gate",
+	"## Evidence rules that are not optional", "## Precedence and duplicates", "## Shell commands and background jobs", "## Compiled code",
+	"## Merging two branches", "## Brief rules", "## Merge rules", "## Lane boundaries", "## Skills", "## Project rules", "## Facts of the project",
+	"## Report", "## Lane layout", "## The item",
+}
+
+// ownBareHeadings pins the bare headings of each prompt. A bare heading outside the pin is written into the prompt, so no round setting can own it.
+var ownBareHeadings = map[string][]string{implement: laneHeadings, fix: laneHeadings}
+
+var bareHeading = regexp.MustCompile(`(?m)^#{1,6} .+$`)
+
+// bareHeadings returns, in order, each line of the text that is a heading.
+func bareHeadings(text string) []string {
+	return bareHeading.FindAllString(text, -1)
+}
 
 // roundHeadings returns, in order, the headings in backticks that the text names and that the prompt does not own.
 func roundHeadings(text string) []string {
@@ -132,6 +139,33 @@ func TestPrompts_TheImplementAndFixPromptsSayNothingOfIssueHeadingsWhenTheRoundL
 			require.NotContains(t, text, "issue_headings", "prompts/%s.md names the setting for %s", name, why)
 			require.Empty(t, roundHeadings(text), "prompts/%s.md names a heading for %s", name, why)
 			require.NotContains(t, text, "twice.\n\n\n", "prompts/%s.md adds a blank line for %s", name, why)
+			require.Equal(t, ownBareHeadings[name], bareHeadings(text), "prompts/%s.md holds a bare heading beyond its own for %s", name, why)
 		}
 	}
+}
+
+func TestPrompts_TheImplementAndFixPromptsHoldNoBareHeadingBeyondTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	list := []any{"## Alpha", "## Problem"}
+
+	for _, name := range []string{implement, fix} {
+		for _, round := range []map[string]any{nil, {"issue_headings": list}} {
+			bare := bareHeadings(renderWithRound(t, name, round))
+
+			require.Equal(t, ownBareHeadings[name], bare, "prompts/%s.md holds a bare heading beyond its own", name)
+
+			for _, heading := range list {
+				require.NotContains(t, bare, heading, "prompts/%s.md writes a heading of the round as a bare line", name)
+			}
+		}
+	}
+}
+
+func TestPrompts_ABareHeadingOfTheRoundInAPromptIsFound(t *testing.T) {
+	t.Parallel()
+
+	text := "intro\n## Alpha\nA heading in `## Beta` backticks, an indented\n  ## Gamma line and a #hashtag stay out.\n###### Deep\n"
+
+	require.Equal(t, []string{"## Alpha", "###### Deep"}, bareHeadings(text))
 }

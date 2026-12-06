@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -75,7 +76,7 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 	opts.Mode = flow.ModeServe
 	opts.Progress = cmd.ErrOrStderr()
 
-	engine, err := f.startEngine(cfg, opts)
+	engine, err := f.startEngine(cmd.ErrOrStderr(), cfg, opts)
 	if err != nil {
 		release()
 
@@ -86,7 +87,7 @@ func (f flowCommands) launchServing(cmd *cobra.Command, flag string) (Runner, fu
 }
 
 // startEngine opens the engine and launches it. A lock held by another engine gets the text for serve.
-func (f flowCommands) startEngine(cfg config.Config, opts flow.Options) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
+func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow.Options) (Runner, error) { //nolint:ireturn // the engine factory returns the Runner interface
 	engine, err := f.factory.Engine(f.ctx, cfg, opts)
 	if errors.Is(err, flow.ErrStateBusy) {
 		return nil, errServeBusy
@@ -95,6 +96,8 @@ func (f flowCommands) startEngine(cfg config.Config, opts flow.Options) (Runner,
 	if err != nil {
 		return nil, err
 	}
+
+	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
 		return nil, errors.Join(err, engine.Shutdown())

@@ -408,3 +408,31 @@ func TestSandbox_PassesEachReadFolderAsAWorkingDirectoryByTheAddDirFlag(t *testi
 	none, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
 	assert.NotContains(t, none, "--add-dir", "a plan with no read folder passes no flag")
 }
+
+func TestSettingsOf_ClaudeKeepsDenyingTheExampleFiles(t *testing.T) {
+	t.Parallel()
+
+	p := plan()
+	p.DenyPatterns = []string{"/work/tree/.env*", "/work/tree/**/.env*"}
+	p.DenyPatternsExcept = []string{".env.example", ".env.dist"}
+
+	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	raw := args[len(args)-1]
+
+	var settings struct {
+		Sandbox struct {
+			Filesystem struct{ DenyRead, DenyWrite []string }
+		}
+		Permissions struct{ Deny []string }
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(raw), &settings))
+
+	for _, list := range [][]string{settings.Sandbox.Filesystem.DenyRead, settings.Sandbox.Filesystem.DenyWrite} {
+		assert.Contains(t, list, "/work/tree/.env*", "the deny pattern still closes the example files")
+	}
+
+	assert.Contains(t, settings.Permissions.Deny, "Read(//work/tree/**/.env*)")
+	assert.NotContains(t, raw, "env.example", "the settings do not read the exception list, so they name no example file")
+	assert.NotContains(t, raw, "env.dist")
+}

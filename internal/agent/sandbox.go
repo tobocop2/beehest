@@ -19,7 +19,8 @@ import (
 // Work is the work folder, GitDirs the shared git directories that a linked work tree needs, and Read the extra paths the shell may read.
 // Deny lists the credential paths: the adapter denies them for read and write, and for the file tools. Network lists the domains the shell may reach.
 // DenyPatterns lists absolute glob patterns that the adapter denies in the same way, so that the CLI matches them when a file is used and
-// a file that does not exist yet is covered too. DenyWrite lists absolute paths that stay readable but that the adapter denies for write, in the
+// a file that does not exist yet is covered too. DenyPatternsExcept lists whole file names, in any case: an enforcer that cannot close a single file need not
+// count a regular file with one of these names as a match of DenyPatterns, and an enforcer may keep every match closed. DenyWrite lists absolute paths that stay readable but that the adapter denies for write, in the
 // sandbox and in the file tools. DenyWritePatterns lists absolute glob patterns that stay readable and that the adapter denies for write in the same
 // way as DenyWrite, so that the CLI matches them when a file is used and a path that does not exist yet is covered too.
 // ReadDirs lists the folders outside the work folder that the run may read, as working directories that the adapter passes to the CLI. An allow rule does not open a path to the file tools when
@@ -29,19 +30,20 @@ import (
 // Temp is the short temporary folder of the run, which the runner makes before the launch and removes after it.
 // ModuleCache is the Go module cache that the engine filled for the project, which the shell reads with no network and never writes, or "" for none.
 type SandboxPlan struct {
-	Edits             bool
-	Temp              string
-	Work              string
-	ModuleCache       string
-	GitDirs           []string
-	Read              []string
-	ReadDirs          []string
-	Deny              []string
-	DenyPatterns      []string
-	DenyWrite         []string
-	DenyWritePatterns []string
-	Network           []string
-	Identity          GitIdentity
+	Edits              bool
+	Temp               string
+	Work               string
+	ModuleCache        string
+	GitDirs            []string
+	Read               []string
+	ReadDirs           []string
+	Deny               []string
+	DenyPatterns       []string
+	DenyPatternsExcept []string
+	DenyWrite          []string
+	DenyWritePatterns  []string
+	Network            []string
+	Identity           GitIdentity
 }
 
 // LoginFolder returns the login folder of a confined run: a folder in the temporary folder of the plan, where the runner copies the login files of the profile.

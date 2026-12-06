@@ -386,3 +386,47 @@ func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoDenyList(t *testing.T) {
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Empty(t, enforcer.plan.DenyRead)
 }
+
+func TestConfinePlan_CarriesTheDenyExceptionsToTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatternsExcept = []string{".env.example", ".env.dist"}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, []string{".env.example", ".env.dist"}, enforcer.plan.DenyReadExcept, "the names that the enforcer may let through reach it with the deny patterns")
+	assert.Equal(t, f.spec.Sandbox.DenyPatterns, enforcer.plan.DenyRead)
+}
+
+func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoExceptionList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatternsExcept = []string{".env.example"}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.plan.DenyRead)
+	assert.Empty(t, enforcer.plan.DenyReadExcept, "an exception list with no deny list would be a dead field")
+}
+
+func TestConfinePlan_NetworkIsOnOnlyWhenTheStepHasADomain(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, tc := range []struct {
+		name    string
+		domains []string
+		network bool
+	}{
+		{"no domain", nil, false},
+		{"one domain", []string{"api.example.org"}, true},
+	} {
+		f, enforcer := confined(t, "")
+		f.spec.Sandbox.Network = tc.domains
+
+		got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+		require.Equal(t, agent.OutcomeExited, got.Outcome, tc.name+": "+got.Note)
+		assert.Equal(t, tc.network, enforcer.plan.Network, tc.name)
+		assert.Equal(t, tc.domains, enforcer.plan.Domains, tc.name)
+	}
+}

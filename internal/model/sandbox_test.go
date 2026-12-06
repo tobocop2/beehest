@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -108,4 +109,25 @@ func TestCheckSandboxRead_RefusesTheFileSystemTheHomeFolderAndCredentials(t *tes
 
 	require.NoError(t, model.CheckSandboxRead([]string{"/opt/tools", "~/sdk", "~/.config/other", "/srv/environment"}))
 	require.NoError(t, model.CheckSandboxRead(nil))
+}
+
+func TestEnvOpenNames_AreEnvNamesAndPlainNames(t *testing.T) {
+	t.Parallel()
+
+	names := model.EnvOpenNames()
+	require.NotEmpty(t, names)
+
+	for _, name := range names {
+		assert.Equal(t, name, strings.ToLower(name), "a name is written in lower case, and the match ignores case")
+		assert.Equal(t, name, model.EnvPart(name), "the name starts with the credential file prefix, so a deny pattern names it")
+		assert.NotEqual(t, model.EnvPrefix, name, "the secret file .env is never open")
+		assert.NotContains(t, name, "/")
+		assert.False(t, strings.ContainsAny(name, `\*?[]{}`), "the name holds no glob character")
+	}
+}
+
+func TestEnvOpenNames_ListTheNamesTheOwnerChose(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{".env.example", ".env.sample", ".env.template", ".env.dist"}, model.EnvOpenNames())
 }

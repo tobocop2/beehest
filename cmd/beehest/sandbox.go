@@ -46,7 +46,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 	denyWrite, denyWritePatterns := writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
 
 	return agent.SandboxPlan{
-		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile), Deny: deny, DenyPatterns: envPatterns(dir), DenyWrite: denyWrite, DenyWritePatterns: denyWritePatterns, Network: request.Sandbox.Network, Identity: identity,
+		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile), Deny: deny, DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), DenyWrite: denyWrite, DenyWritePatterns: denyWritePatterns, Network: request.Sandbox.Network, Identity: identity,
 	}, ""
 }
 

@@ -1,18 +1,18 @@
 package remediation_test
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
-	"text/template"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/syntax"
+
+	"github.com/tobocop2/beehest/internal/flow"
 )
 
 // ghAsk matches a sentence that names a gh command or the forge tool. sentence cuts a text into sentences.
@@ -98,16 +98,12 @@ func ghAsks(t *testing.T, path string) []string {
 	raw, err := fs.ReadFile(os.DirFS("."), path)
 	require.NoError(t, err)
 
-	tmpl, err := template.New(path).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-	require.NoError(t, err)
-
-	var out bytes.Buffer
-
-	require.NoError(t, tmpl.Execute(&out, promptData(facts())), path)
+	filled, _, err := flow.FillPrompt(string(raw), promptData(facts()))
+	require.NoError(t, err, path)
 
 	var asks []string
 
-	for _, s := range sentence.FindAllString(out.String(), -1) {
+	for _, s := range sentence.FindAllString(filled, -1) {
 		if ghAsk.MatchString(s) && !forbids(s) {
 			asks = append(asks, s)
 		}
