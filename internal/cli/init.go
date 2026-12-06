@@ -95,16 +95,9 @@ func runInit(ctx context.Context, out io.Writer, env map[string]string, modules 
 		return err
 	}
 
-	written, err := createFiles(files)
+	written, err := writeInit(files, filepath.Join(folder, stubgen.FolderName), modules)
 	if err != nil {
 		return err
-	}
-
-	stubs, err := stubgen.Sync(filepath.Join(folder, stubgen.FolderName), modules)
-	written = append(written, stubs...)
-
-	if err != nil {
-		return alreadyWritten(err, written)
 	}
 
 	_, err = fmt.Fprintf(out, "Wrote:\n  %s\nThe gate is %q. Set it with --%s, or edit the project file, to the command that tests the repository.\n",
@@ -255,6 +248,23 @@ func createFiles(files []initFile) ([]string, error) {
 		}
 
 		written = append(written, file.path)
+	}
+
+	return written, nil
+}
+
+// writeInit creates the files, then brings the stubs folder up to date. It returns the paths that it wrote, stubs included.
+func writeInit(files []initFile, stubsFolder string, modules []step.Module) ([]string, error) {
+	written, err := createFiles(files)
+	if err != nil {
+		return nil, err
+	}
+
+	stubs, err := stubgen.Sync(stubsFolder, modules)
+	written = append(written, stubs...)
+
+	if err != nil {
+		return nil, alreadyWritten(err, written)
 	}
 
 	return written, nil

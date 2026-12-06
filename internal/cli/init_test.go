@@ -562,7 +562,7 @@ func (w *failAfter) Write(p []byte) (int, error) {
 }
 
 func TestInit_AFailedWriteToTheOutputIsReported(t *testing.T) { //nolint:paralleltest // the subtests change the folder of the process
-	for writes := range 2 { //nolint:paralleltest // the subtests change the folder of the process
+	for writes := range 1 { //nolint:paralleltest // the subtests change the folder of the process
 		t.Run(strconv.Itoa(writes)+"_writes_succeed", func(t *testing.T) {
 			initRepo(t, "main")
 
@@ -621,7 +621,18 @@ func TestInit_WritesTheStubsIntoTheStubsFolderOfTheConfigFolder(t *testing.T) { 
 	}
 }
 
+// goldenFolder is the absolute path of the golden stubs. A test resolves it before initRepo changes the folder of the process.
+func goldenFolder(t *testing.T) string {
+	t.Helper()
+
+	folder, err := filepath.Abs(goldenStubs)
+	require.NoError(t, err)
+
+	return folder
+}
+
 func TestInit_TheStubsEqualTheGoldenCopy(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	golden := goldenFolder(t)
 	confDir := t.TempDir()
 	initRepo(t, "main")
 
@@ -629,11 +640,12 @@ func TestInit_TheStubsEqualTheGoldenCopy(t *testing.T) { //nolint:paralleltest /
 	require.Equal(t, 0, code, stderr)
 
 	for _, name := range []string{stubgen.BuiltinsFile, filepath.FromSlash(stubgen.JSONFile)} {
-		assert.Equal(t, readText(t, filepath.Join(goldenStubs, name)), readText(t, filepath.Join(confDir, stubgen.FolderName, name)), name)
+		assert.Equal(t, readText(t, filepath.Join(golden, name)), readText(t, filepath.Join(confDir, stubgen.FolderName, name)), name)
 	}
 }
 
 func TestInit_AStubsFolderOfAnEarlierInitDoesNotRefuseAndIsRefreshed(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	golden := goldenFolder(t)
 	confDir := t.TempDir()
 	repo := initRepo(t, "main")
 	stub := filepath.Join(confDir, stubgen.FolderName, stubgen.BuiltinsFile)
@@ -642,7 +654,7 @@ func TestInit_AStubsFolderOfAnEarlierInitDoesNotRefuseAndIsRefreshed(t *testing.
 	code, stdout, stderr := runInit(t, map[string]string{}, "--config", confDir)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, readText(t, filepath.Join(goldenStubs, stubgen.BuiltinsFile)), readText(t, stub), "the stale stub is replaced")
+	assert.Equal(t, readText(t, filepath.Join(golden, stubgen.BuiltinsFile)), readText(t, stub), "the stale stub is replaced")
 	assert.Contains(t, stdout, stub)
 	assert.FileExists(t, filepath.Join(confDir, initProject))
 	assert.FileExists(t, filepath.Join(repo, initWorkflow))

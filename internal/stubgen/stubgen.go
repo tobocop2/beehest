@@ -67,25 +67,33 @@ func Sync(dir string, modules []step.Module) ([]string, error) {
 	var written []string
 
 	for _, file := range files {
-		path := pathOf(dir, file)
-
-		current, err := os.ReadFile(path) //nolint:gosec // the path is the stub folder of the config folder and a fixed name of this package
-		if err == nil && string(current) == file.Text {
-			continue
-		}
-
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return written, fmt.Errorf("read %s: %w", path, err)
-		}
-
-		if err := Write(dir, []File{file}); err != nil {
+		wrote, err := syncFile(dir, file)
+		if err != nil {
 			return written, err
 		}
 
-		written = append(written, path)
+		if wrote {
+			written = append(written, pathOf(dir, file))
+		}
 	}
 
 	return written, nil
+}
+
+// syncFile writes one stub file when it is missing or holds other bytes, and reports whether it wrote.
+func syncFile(dir string, file File) (bool, error) {
+	path := pathOf(dir, file)
+
+	current, err := os.ReadFile(path) //nolint:gosec // the path is the stub folder of the config folder and a fixed name of this package
+	if err == nil && string(current) == file.Text {
+		return false, nil
+	}
+
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	return true, Write(dir, []File{file})
 }
 
 // pathOf is the path of a stub file under dir.
