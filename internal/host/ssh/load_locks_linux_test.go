@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/host/ssh"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // lockKey returns the MAJOR:MINOR:INODE text that /proc/locks prints for a file, with the Linux split of the device number.
@@ -23,6 +24,24 @@ func lockKey(st *syscall.Stat_t) string {
 	minor := (dev & 0xff) | (dev >> 12 &^ 0xff)
 
 	return fmt.Sprintf("%02x:%02x:%d", major, minor, uint64(st.Ino))
+}
+
+// readUntilHeld reads the load of the host until the probe finds as many held slots as want, and returns that read.
+func readUntilHeld(t *testing.T, h *ssh.Host, want int) model.HostLoad {
+	t.Helper()
+
+	var (
+		got model.HostLoad
+		err error
+	)
+
+	eventually(t, "the probe finds the held slots", func() bool {
+		got, err = h.ReadLoad(t.Context())
+
+		return err == nil && len(got.Held) == want
+	})
+
+	return got
 }
 
 func TestReadLoad_APosixLockOnASlotFileIsNotAHeldSlot(t *testing.T) {
