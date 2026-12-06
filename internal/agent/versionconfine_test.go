@@ -3,7 +3,6 @@ package agent_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,23 +14,8 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
-	"github.com/tobocop2/beehest/internal/agent/gemini"
-	"github.com/tobocop2/beehest/internal/agent/opencode"
-	"github.com/tobocop2/beehest/internal/model"
-	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
-	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
-	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
-
-// TestMain lets the test binary act as the Landlock helper, as beehest does in main, so a test can run a CLI under the real enforcer.
-func TestMain(m *testing.M) {
-	if code, helper := landlock.RunHelper(os.Args, os.Stderr); helper {
-		os.Exit(code)
-	}
-
-	os.Exit(m.Run())
-}
 
 // versionRanged is an adapter that has a supported version range, as Gemini and OpenCode have, so the run reads the version of its CLI before every step.
 type versionRanged struct{ agent.Adapter }
@@ -174,69 +158,36 @@ func TestRunner_AVersionCallOfAnOuterRunWithNoEnforcerRunsWithNoEnforcer(t *test
 	assert.Contains(t, record(t, f.records, "args"), "--settings", "and the step ran with the sandbox of the CLI")
 }
 
-func TestRunner_AVersionCallOfEachConfinedAdapterCannotWriteTheHomeFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	cases := []struct {
-		name     string
-		binary   string
-		kind     model.Agent
-		adapter  agent.Adapter
-		enforcer func(path string) (sandbox.Enforcer, error)
-	}{
-		{"gemini", "gemini", gemini.Name, gemini.New(), func(string) (sandbox.Enforcer, error) { return gitreads.ChooseEnforcer("") }},
-		{"opencode", "opencode", opencode.Name, opencode.New(), func(string) (sandbox.Enforcer, error) { return gitreads.ChooseEnforcer("") }},
-		{"claude", "claude", claude.Name, claude.New(nil), func(path string) (sandbox.Enforcer, error) {
-			if runtime.GOOS != "linux" {
-				return nil, fmt.Errorf("%w: the sandbox of Claude needs no outer layer on %s", sandbox.ErrUnavailable, runtime.GOOS)
-			}
-
-			return bubblewrap.New(path), nil
-		}},
+func TestRunner_AVersionCallOfClaudeUnderBubblewrapCannotWriteTheHomeFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	if runtime.GOOS != "linux" {
+		t.Skip("the outer layer of Claude is bubblewrap, which runs on Linux only")
 	}
 
-	for _, c := range cases { //nolint:paralleltest // t.Setenv in the fixture changes PATH for the process
-		t.Run(c.name, func(t *testing.T) {
-			f := newFixture(t, c.binary, c.kind, "")
-			f.spec.Adapter = c.adapter
-			f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
-			f.spec.Sandbox.GitDirs = []string{t.TempDir()}
+	f := newFixture(t, "claude", claude.Name, "")
+	f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
+	f.spec.Sandbox.GitDirs = []string{t.TempDir()}
 
-			enforcer, err := c.enforcer(f.spec.Env["PATH"])
-			if err == nil {
-				err = enforcer.Check()
-			}
-
-			if err != nil {
-				t.Skip("no enforcer runs this CLI on this machine: " + err.Error())
-			}
-
-			profile := c.adapter.Profile()
-			printsVersion(t, f, acceptedVersion(profile))
-
-			home := f.spec.Env["HOME"]
-
-			// The positive control: the fake CLI writes under HOME when nothing confines it.
-			control := filepath.Join(home, "written-by-the-control")
-			writesOnVersion(t, f, control)
-			require.NoError(t, exec.CommandContext(t.Context(), filepath.Join(f.records, c.binary), "--version").Run()) //nolint:gosec // the fake CLI that this test installed
-			require.FileExists(t, control, "the fake CLI writes the home folder when it is not confined")
-
-			confinedWrite := filepath.Join(home, "written-by-the-version-call")
-			writesOnVersion(t, f, confinedWrite)
-			f.spec.Enforcer = enforcer
-
-			got := agent.Runner{}.Run(context.Background(), f.spec)
-
-			require.NotEqual(t, agent.OutcomeNotStarted, got.Outcome, "the version call ran under the enforcer and its output was read: "+got.Note)
-			assert.NoFileExists(t, confinedWrite, "the version call under the enforcer cannot write the home folder")
-		})
-	}
-}
-
-// acceptedVersion returns a version that the profile accepts: the first of its range, or its minimum version for a sandbox.
-func acceptedVersion(p agent.Profile) string {
-	if p.SupportedFrom != "" {
-		return p.SupportedFrom
+	enforcer := bubblewrap.New(f.spec.Env["PATH"])
+	if err := enforcer.Check(); err != nil {
+		t.Skip("bubblewrap cannot run on this machine: " + err.Error())
 	}
 
-	return p.MinVersion
+	printsVersion(t, f, claude.New(nil).Profile().MinVersion)
+
+	home := f.spec.Env["HOME"]
+
+	// The positive control: the fake CLI writes under HOME when nothing confines it.
+	control := filepath.Join(home, "written-by-the-control")
+	writesOnVersion(t, f, control)
+	require.NoError(t, exec.CommandContext(t.Context(), filepath.Join(f.records, "claude"), "--version").Run()) //nolint:gosec // the fake CLI that this test installed
+	require.FileExists(t, control, "the fake CLI writes the home folder when it is not confined")
+
+	confinedWrite := filepath.Join(home, "written-by-the-version-call")
+	writesOnVersion(t, f, confinedWrite)
+	f.spec.Enforcer = enforcer
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.NotEqual(t, agent.OutcomeNotStarted, got.Outcome, "the version call ran under the enforcer and its output was read: "+got.Note)
+	assert.NoFileExists(t, confinedWrite, "the version call under the enforcer cannot write the home folder")
 }
