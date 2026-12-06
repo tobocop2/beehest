@@ -28,7 +28,7 @@ func TestWait_ArgumentsThatOnlyTheRunCanReadAreRefused(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ call, want string }{
-		"to empty":         {`to = none, via = 9`,"to is an empty list"},
+		"to empty":         {`to = none, via = 9`, "to is an empty list"},
 		"choices empty":    {`to = ["a"], via = 9, choices = none`, "choices is an empty list"},
 		"quorum zero":      {`to = ["a"], via = 9, quorum = zero`, "quorum must be a whole number of 1 or more"},
 		"quorum no people": {`quorum = two`, "quorum needs `to`"},

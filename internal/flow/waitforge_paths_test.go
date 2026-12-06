@@ -233,7 +233,7 @@ func TestWaitForge_TheEventShowsTheEndOfTheDeadlineAndTheViaItem(t *testing.T) {
 
 // oldPlainFlow is a wait with no people. A build before the patch records it, and the build with the patch replays it without a marker.
 // A wait that names people has no such record: its file needs `via`, and the run of a build before `via` refuses it.
-const oldPlainFlow ="def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", timeout = \"1h\")\n    if r.answer != \"yes\":\n        fail(\"WRONG \" + str(r.answer))\n"
+const oldPlainFlow = "def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", timeout = \"1h\")\n    if r.answer != \"yes\":\n        fail(\"WRONG \" + str(r.answer))\n"
 
 func TestPatch_WaitPeopleReplaysARunRecordedBeforeThePatch(t *testing.T) {
 	t.Parallel()
