@@ -135,3 +135,21 @@ func TestCheckWorkflow_RefusesABinaryWithNoStepModules(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
 }
+
+func TestCheckWorkflow_RefusesATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := t.TempDir()
+	temp := filepath.Join(source, "tmp")
+	writeConfig(t, dir, "workflow.star", lintAndFixFile)
+	writeConfig(t, dir, "projects/p.star", localSourceProject(source))
+
+	var stdout, stderr bytes.Buffer
+
+	args := []string{"check", "workflow", "--config", dir, "--project", "p", filepath.Join(dir, "workflow.star")}
+	code := cli.Execute(context.Background(), args, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{"TMPDIR": temp}, &stdout, &stderr)
+
+	require.Equal(t, 2, code, stderr.String())
+	require.Equal(t, "the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n", stderr.String())
+}

@@ -134,6 +134,10 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 		return fix(problems.Error() + " Fix the file, or create it.")
 	}}}
 
+	checks = append(checks, check{"temporary folder outside the sources", func() error {
+		return checkTempOutsideSource(cfg.Projects, env)
+	}})
+
 	checks = append(checks, toolChecks(ctx, env, doctor, requiredTools(cfg))...)
 
 	for _, runner := range cfg.Runners {

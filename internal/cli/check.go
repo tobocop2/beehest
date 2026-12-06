@@ -286,6 +286,10 @@ func (p projectCheck) find(stderr io.Writer, env map[string]string) (config.Proj
 	}
 
 	cfg, problems := config.LoadFolder(dir, env, p.registry)
+	if len(problems) == 0 {
+		problems = problemOf(checkTempOutsideSource(cfg.Projects, env))
+	}
+
 	if found, ok := cfg.Projects[p.project]; len(problems) == 0 && ok {
 		found.RunnerSkillLoads = p.runnerSkillLoads(cfg.Runners)
 
@@ -449,7 +453,16 @@ func configProblems(ctx context.Context, dir string, env map[string]string, adap
 		return cfg, problems
 	}
 
-	return cfg, append(stateProblems(cfg, env), adapterProblems(ctx, cfg, adapters)...)
+	return cfg, slices.Concat(stateProblems(cfg, env), problemOf(checkTempOutsideSource(cfg.Projects, env)), adapterProblems(ctx, cfg, adapters))
+}
+
+// problemOf is the problems of one refusal: none when err is nil.
+func problemOf(err error) config.Problems {
+	if err != nil {
+		return config.Problems{err}
+	}
+
+	return nil
 }
 
 // stateProblems reports a state folder inside the source folder of a project.

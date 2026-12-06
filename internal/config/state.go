@@ -88,3 +88,8 @@ func StateInsideSource(state, source, project string, env map[string]string) err
 
 	return refuse("the state folder %s is inside the source folder %s of project %s. Set %s to a folder outside the source folder.", state, source, project, variable)
 }
+
+// TempInsideSource is the refusal for a temporary folder that lies inside the source folder of a project.
+func TempInsideSource(temp, source, project string) error {
+	return refuse("the temporary folder %s is inside the source folder %s of project %s. Set TMPDIR to a folder outside the source folder.", temp, source, project)
+}

@@ -154,3 +154,99 @@ func TestCheckStateOutsideSource_OnAFileSystemThatFoldsCaseRefusesTheSameFolderI
 
 	require.ErrorIs(t, checkStateOutsideSource(projectsAt(source), filepath.Join(base, "SRC", "state"), map[string]string{}), config.ErrRefused)
 }
+
+func tempEnv(dir string) map[string]string { return map[string]string{"TMPDIR": dir} }
+
+func TestCheckTempOutsideSource_RefusesATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+
+	tests := []struct {
+		name string
+		temp string
+	}{
+		{"temp_in_source", filepath.Join(source, "tmp")},
+		{"temp_deep_in_source", filepath.Join(source, "a", "b", "tmp")},
+		{"temp_is_the_source", source},
+		{"unclean_temp_path", source + "/x/../tmp"},
+		{"trailing_slash", filepath.Join(source, "tmp") + "/"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := checkTempOutsideSource(projectsAt(source), tempEnv(tc.temp))
+
+			require.ErrorIs(t, err, config.ErrRefused)
+			require.EqualError(t, err, "the temporary folder "+filepath.Clean(tc.temp)+" is inside the source folder "+source+" of project alpha. Set TMPDIR to a folder outside the source folder.")
+		})
+	}
+}
+
+func TestCheckTempOutsideSource_AcceptsATempFolderOutsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	source := filepath.Join(parent, "src")
+	projects := projectsAt(source, "https://example.test/o/n.git", "")
+
+	for _, temp := range []string{filepath.Join(parent, "tmp"), filepath.Join(parent, "src-x"), parent} {
+		require.NoError(t, checkTempOutsideSource(projects, tempEnv(temp)), temp)
+	}
+
+	require.NoError(t, checkTempOutsideSource(nil, tempEnv(source)))
+}
+
+func TestCheckTempOutsideSource_NamesTheProjectWhoseSourceHoldsTheTempFolder(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	inside := filepath.Join(parent, "second")
+
+	err := checkTempOutsideSource(projectsAt(filepath.Join(parent, "first"), inside), tempEnv(filepath.Join(inside, "tmp")))
+
+	require.ErrorContains(t, err, "of project beta.")
+}
+
+func TestCheckTempOutsideSource_ResolvesALinkAndARelativeTempFolder(t *testing.T) {
+	base := t.TempDir()
+	source := filepath.Join(base, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(source, "deep"), 0o700))
+	toSource := filepath.Join(base, "to-source")
+	require.NoError(t, os.Symlink(source, toSource))
+
+	require.ErrorIs(t, checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(toSource, "tmp"))), config.ErrRefused, "a link into the source")
+	require.ErrorIs(t, checkTempOutsideSource(projectsAt(toSource), tempEnv(filepath.Join(source, "tmp"))), config.ErrRefused, "a source written as a link")
+
+	t.Chdir(source)
+	require.ErrorIs(t, checkTempOutsideSource(projectsAt(source), tempEnv("deep")), config.ErrRefused, "a relative folder under the working folder")
+
+	t.Chdir(base)
+	require.NoError(t, checkTempOutsideSource(projectsAt(source), tempEnv("elsewhere")), "a relative folder beside the source")
+}
+
+func TestTempFolder_AnEmptyTMPDIRIsTheDefaultFolder(t *testing.T) {
+	source := t.TempDir()
+	t.Chdir(source)
+
+	for name, env := range map[string]map[string]string{"empty": tempEnv(""), "unset": {}} {
+		temp, err := tempFolder(env)
+
+		require.NoError(t, err, name)
+		require.Equal(t, "/tmp", temp, name)
+		require.NoError(t, checkTempOutsideSource(projectsAt(source), env), name)
+	}
+}
+
+func TestTempFolder_ARelativeTMPDIRFailsWhenTheWorkingFolderIsGone(t *testing.T) {
+	gone := t.TempDir()
+	t.Chdir(gone)
+	require.NoError(t, os.Remove(gone))
+
+	_, err := tempFolder(tempEnv("rel"))
+
+	require.Error(t, err)
+	require.Error(t, checkTempOutsideSource(projectsAt(t.TempDir()), tempEnv("rel")))
+}

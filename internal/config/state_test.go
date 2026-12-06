@@ -200,3 +200,12 @@ func TestStateInsideSource_NamesTheVariableThatMadeThePath(t *testing.T) {
 		})
 	}
 }
+
+func TestTempInsideSource_NamesTMPDIRAndTheFix(t *testing.T) {
+	t.Parallel()
+
+	err := config.TempInsideSource("/a/tmp", "/a", "alpha")
+
+	require.ErrorIs(t, err, config.ErrRefused)
+	require.EqualError(t, err, "the temporary folder /a/tmp is inside the source folder /a of project alpha. Set TMPDIR to a folder outside the source folder.")
+}

@@ -151,7 +151,7 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 
 ### `beehest check config`
 
-`beehest check config` loads the folder and prints one line for each problem, with the file path. It also runs the workflow check on each workflow file, and reports it together with any adapter problem. It exits 2 when it finds any problem.
+`beehest check config` loads the folder and prints one line for each problem, with the file path. It also runs the workflow check on each workflow file, and reports it together with any adapter problem. It exits 2 when it finds any problem. It also reports a state folder or a temporary folder (`TMPDIR`, else `/tmp`) that lies inside the `source` folder of a project. `beehest check workflow --project <name>` reports the temporary folder in the same way.
 
 ### Environment
 
