@@ -737,7 +737,7 @@ A rebuild at another commit is another build. An open run that the old build sta
 - `beehest answer`, `beehest cancel` and `beehest send` refuse until `beehest resume <item> --on-this-build` moves the run. `beehest run` and `beehest serve` move it when the module versions agree.
 - An open pass of a round that another build started is refused, and the refusal names `beehest round restart`. That command cancels the open pass and also cancels every open item run of the round that another build started. It leaves the runs of this build open.
 - A run that waits for its debounce window under another build is refused. `beehest cancel <item>` ends it, and then the start works.
-- A start (`beehest run`, and the watch of a run) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
+- A join (`beehest run` that hands the item to a live `beehest serve`) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
 
 #### Join of an open run of another build
 
