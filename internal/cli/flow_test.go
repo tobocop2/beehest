@@ -54,9 +54,15 @@ type fakeRunner struct {
 	launched, started, slow chan struct{}
 	// shutdownErr is what Shutdown returns.
 	shutdownErr error
+	// onLaunch runs at the start of Launch.
+	onLaunch func()
 }
 
 func (r *fakeRunner) Launch() error {
+	if r.onLaunch != nil {
+		r.onLaunch()
+	}
+
 	if r.launched != nil {
 		close(r.launched)
 	}

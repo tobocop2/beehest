@@ -620,12 +620,12 @@ func joinNotice(stderr io.Writer, item string) flow.RunOption {
 
 // runOnEngine opens the engine, runs the item on it and shuts it down.
 func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
-	refreshStubs(stderr, f.modules, cfg.Dir)
-
 	engine, err := f.factory.Engine(f.ctx, cfg, opts)
 	if err != nil {
 		return err
 	}
+
+	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
 		return errors.Join(err, engine.Shutdown())

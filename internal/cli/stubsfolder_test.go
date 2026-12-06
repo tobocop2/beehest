@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,19 +48,15 @@ func TestRun_ReplacesStaleStubsBeforeTheEngineStarts(t *testing.T) {
 	rig := newRig(t)
 	stub := staleStub(t, rig)
 
-	var atEngine string
+	var atLaunch string
 
-	rig.onEngine = func(context.Context, flow.Options) error {
-		atEngine = readText(t, stub)
-
-		return nil
-	}
+	rig.runner.onLaunch = func() { atLaunch = readText(t, stub) }
 
 	code, stdout, stderr := rig.execute(t.Context(), "run", "12")
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "item 12 finished\n", stdout)
-	assert.Equal(t, binaryStub(t), atEngine, "the stub is replaced before the engine opens")
+	assert.Equal(t, binaryStub(t), atLaunch, "the stub is replaced before the engine launches")
 	assert.FileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
 	assert.NotContains(t, stderr, "not refreshed")
 }
@@ -94,6 +89,49 @@ func TestRun_JoiningARunningEngineWritesNoStubs(t *testing.T) {
 	assert.Zero(t, rig.engines, "a joined run builds no engine")
 	assert.Equal(t, "old\n", readText(t, stub), "a joined run leaves the stub as it is")
 	assert.NoFileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
+}
+
+func TestRun_ACommandThatLosesTheStateFolderRaceWritesNoStubs(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.engineOf = func() error { return flow.ErrStateBusy }
+	stub := staleStub(t, rig)
+
+	code, stdout, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item 12 finished\n", stdout)
+	assert.Equal(t, 1, rig.engines, "the command asked for its own engine and lost the folder")
+	assert.Equal(t, "old\n", readText(t, stub), "a command that joins after the lost race leaves the stub as it is")
+	assert.NoFileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
+}
+
+func TestRound_ContinueAndRestartReplaceStaleStubsBeforeTheEngineStarts(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"round", "continue", roundTestBase, "p", "--workflow", ""},
+		{"round", "restart", roundTestBase, "p", "--workflow", ""},
+	} {
+		t.Run(args[1], func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.steering.round = 1
+			stub := staleStub(t, rig)
+			args[len(args)-1] = rig.file
+
+			var atLaunch string
+
+			rig.runner.onLaunch = func() { atLaunch = readText(t, stub) }
+
+			code, _, stderr := rig.execute(t.Context(), args...)
+
+			require.Equal(t, 0, code, stderr)
+			assert.Equal(t, binaryStub(t), atLaunch, "the stub is replaced before the engine launches")
+		})
+	}
 }
 
 func TestRun_ACommandThatOnlyReadsWritesNoStubs(t *testing.T) {

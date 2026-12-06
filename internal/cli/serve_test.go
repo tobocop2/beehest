@@ -469,22 +469,33 @@ func TestServe_ReplacesStaleStubsBeforeTheEngineStarts(t *testing.T) { //nolint:
 	rig.runner.launched = make(chan struct{})
 	stub := staleStub(t, rig)
 
-	var atEngine string
+	var atLaunch string
 
-	rig.onEngine = func(context.Context, flow.Options) error {
-		atEngine = readText(t, stub)
-
-		return nil
-	}
+	rig.runner.onLaunch = func() { atLaunch = readText(t, stub) }
 
 	done := startServe(t, rig)
 	waitFor(t, rig.runner.launched, "Launch")
 	got := stopServe(t, done)
 
 	assert.Equal(t, 0, got.code, got.stderr)
-	assert.Equal(t, binaryStub(t), atEngine, "the stub is replaced before the engine opens")
+	assert.Equal(t, binaryStub(t), atLaunch, "the stub is replaced before the engine launches")
 	assert.FileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
 	assert.NotContains(t, got.stderr, "not refreshed")
+}
+
+func TestServe_AFolderThatAnotherEngineOwnsWritesNoStubs(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.engineOf = func() error { return flow.ErrStateBusy }
+	stub := staleStub(t, rig)
+
+	code, _, stderr := rig.execute(t.Context(), "serve")
+
+	require.Equal(t, 1, code)
+	assert.Contains(t, stderr, "another beehest engine owns this state folder")
+	assert.Equal(t, "old\n", readText(t, stub), "a refused serve leaves the stub as it is")
+	assert.NoFileExists(t, filepath.Join(rig.dir, stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile)))
 }
 
 func TestServe_AStubsFolderThatCannotBeWrittenWarnsAndTheEngineStarts(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
