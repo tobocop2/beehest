@@ -126,7 +126,7 @@ func TestProbeScope_AFolderWithNoUserBusFailsWithTheFix(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 
-	err := proc.ProbeScope(t.Context())
+	err := proc.ProbeScope()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "agents.reap_leftovers = False", "the error names the key that turns the scope off")
 }

@@ -233,7 +233,7 @@ func TestNew_TheExecRunnerCarriesTheReapSetting(t *testing.T) {
 	cfg.Agents.ReapLeftovers = true
 
 	spec := proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Minute, Only: []string{"A=1"}, MaxNewProcesses: 3}
-	got, ok := New(cfg, Wiring{Scope: func(context.Context) error { return nil }}).Exec(spec).(proc.ExecRunner)
+	got, ok := New(cfg, Wiring{Scope: func() error { return nil }}).Exec(spec).(proc.ExecRunner)
 	require.True(t, ok, "a command step runs the ExecRunner it is given")
 
 	want := spec
@@ -249,7 +249,7 @@ func TestNew_TheExecRunnerKeepsReapOffWhenTheSettingIsOff(t *testing.T) {
 
 	spec := proc.ExecRunner{Binary: "sh", Reap: true}
 	probed := 0
-	scope := func(context.Context) error {
+	scope := func() error {
 		probed++
 
 		return nil
@@ -261,24 +261,23 @@ func TestNew_TheExecRunnerKeepsReapOffWhenTheSettingIsOff(t *testing.T) {
 	assert.Zero(t, probed, "with the setting off no scope is tested")
 }
 
-func TestNew_AHostWithNoUserScopeKeepsTheProcessGroupKillAndWarnsOnce(t *testing.T) { //nolint:paralleltest // the test replaces the default logger
+func TestNew_AHostWithNoUserScopeKeepsTheProcessGroupKillAndWarnsOnce(t *testing.T) {
+	t.Parallel()
+
 	var logged strings.Builder
 
-	previous := slog.Default()
-
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logger := slog.New(slog.NewTextHandler(&logged, nil))
 
 	cfg := config.Config{}
 	cfg.Agents.ReapLeftovers = true
 
 	probed := 0
-	scope := func(context.Context) error {
+	scope := func() error {
 		probed++
 
 		return errFake
 	}
-	programs := New(cfg, Wiring{Scope: scope})
+	programs := New(cfg, Wiring{Scope: scope, Log: func() *slog.Logger { return logger }})
 
 	for range 2 {
 		got, ok := programs.Exec(proc.ExecRunner{Binary: "sh"}).(proc.ExecRunner)

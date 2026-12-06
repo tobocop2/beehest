@@ -78,5 +78,5 @@ func sandboxOf(box gaterun.Sandbox) program.Sandbox {
 
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
-	return program.Wiring{Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Host: table.host}
+	return program.Wiring{Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Host: table.host, Log: table.runLog.logger}
 }
