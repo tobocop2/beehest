@@ -48,13 +48,14 @@ func CheckVia(hasPeople, hasVia bool) error {
 	return nil
 }
 
-// viaRule is the rule of the via keyword. The unpack check has refused a value that is not an int, and a number that is not an int64 has no exact value:
-// both read as a number outside the range, which CheckViaNumber refuses.
+// viaRule is the rule of the via keyword. The unpack check has refused a value that is not an int or does not fit an int64 before this rule runs.
+// If one still arrives, the number stays 0, which CheckViaNumber refuses, and the error of the read is part of the refusal.
 func viaRule(v starlark.Value) error {
-	count, _ := v.(starlark.Int)
-	n, _ := count.Int64()
+	var n int64
 
-	return CheckViaNumber(int(min(n, maxVia)))
+	err := starlark.AsInt(v, &n)
+
+	return errors.Join(err, CheckViaNumber(int(min(n, maxVia))))
 }
 
 // Remind reads the reminders of a wait: a list of shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice.
