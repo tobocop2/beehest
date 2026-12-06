@@ -205,7 +205,7 @@ A step with `sandbox = None` in a project with the sandbox on is refused by `bee
 
 The engine also refuses such a step at the agent call, before it picks a login. The refusal fails the run, and `beehest resume` refuses it again. To go on, set `sandbox = "off"` in the project, run `beehest cancel <item>`, then run `beehest run <item>`. Every run stores its sandbox mode, on or off, when it starts. Only a run recorded before the mode was stored has none, and it runs with the mode off.
 
-The step fails closed: no sandbox capability, Windows, a CLI below the minimum version or an unreadable version ends the step `not-started`. No adapter falls back to an unsandboxed run. One exception is open: the version check of a CLI that has no sandbox form (Gemini, OpenCode) runs outside the enforcer before each sandboxed step (#1514).
+The step fails closed: no sandbox capability, Windows, a CLI below the minimum version or an unreadable version ends the step `not-started`. No adapter falls back to an unsandboxed run. The version call of a CLI that the enforcer confines (Gemini, OpenCode, and Claude when the step names an outer enforcer) runs under the enforcer of the step, with the write paths of the step reduced to the temporary folder and the run folder. For Gemini and OpenCode, Landlock and Seatbelt also close the network for the call. Bubblewrap, the outer enforcer of Claude, closes writes only and leaves the network open for the call, as it does for the step. A version call that the enforcer cannot start ends the step `not-started`.
 
 A step with no sandbox has no command control. The engine reads no text of a shell command, so the sandbox is the only layer that confines the shell. A step on a runner with no sandbox (Codex) has the same limit.
 
