@@ -103,7 +103,7 @@ The engine owns the credential list:
 
 A step cannot remove an entry. `sandbox_deny` adds to the list.
 
-Every file whose name starts with `.env` is denied, at any depth of the work folder and whether or not it exists when the step starts. The patterns are `<work>/.env*` and `<work>/**/.env*`. The sandbox and the file-tool rules both take the patterns. The CLI matches them when a file is used, so the plan does not walk the tree.
+Every file whose name starts with `.env` is denied, at any depth of the work folder and whether or not it exists when the step starts. The deny covers the files of the tree. It does not cover the content of a file that a commit stores (see [The history of the work folder](#the-history-of-the-work-folder)). The patterns are `<work>/.env*` and `<work>/**/.env*`. The sandbox and the file-tool rules both take the patterns. The CLI matches them when a file is used, so the plan does not walk the tree.
 
 An agent that runs under the enforcer of beehest, such as OpenCode, has no CLI that matches the patterns. The runner gives the patterns to the enforcer as the deny list of the plan. Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a folder that it grants, so it does not start the step when a matching file exists, and the note names the files. A file that the step makes after the start holds nothing of the owner, and Landlock does not look for it. Bubblewrap refuses a plan that carries the list.
 
@@ -456,6 +456,21 @@ The state folder and the temporary folder (`TMPDIR` when it is not empty, else `
 A step with `edits = False` runs in a fresh checkout of the head of the item, made like the disposable copy of a gate and discarded when the step ends. The folder of the checkout is `<temp>/beehest-review-<uid>/<project>/<item>/<step>`. A rerun of the step discards the old folder and makes the checkout at the same path, so a resumed session finds its working directory. The sandbox denies the write of that folder, so a write of the shell fails at the write. The checkout is a linked worktree of the lane of the item, so the sandbox also denies the write of the `refs` folder and of the `packed-refs` file of the lane: the shell cannot move a branch, a tag or any other ref of the item under review. The case `make smoke-sandbox` shows the write denial with the real CLI.
 
 A step with `edits = False` and no sandbox runs in the same checkout with the write bits removed from every file and folder. The shell can change the mode back, so the mode keeps out a careless write and does not isolate. The result of the step carries a note that says so: isolation needs the sandbox.
+
+### The history of the work folder
+
+The history of the work folder is not in the threat model of the sandbox. The deny of `.env*` covers the files of the tree. It does not cover the content of a file that a commit stores.
+
+A shell in the step can read the content of any file in any commit of the work folder with `git show <rev>:<path>`. The file rules of Claude Code do not see that call. This covers a `.env` file that a later commit removed. It also covers a `.env` file that `HEAD` tracks: the file in the tree is denied, and `git show HEAD:.env` is not.
+
+The engine cannot grant a part of an object store. A commit needs the object store, so the step must read it. The object store of the work folder holds the content of every file that any commit stored, pushed or not. A push copies that content to the remote.
+
+The engine does not close the object store, does not rewrite the history and does not scan the history. `make smoke-sandbox` prints an `OPEN` line for this limit and never fails on it.
+
+The owner has two actions:
+
+- If any commit stored a `.env` file, rotate the secret that it holds.
+- Keep a local `.env` file untracked. An untracked file never enters the object store, and the deny covers it.
 
 ### Listed domains
 
