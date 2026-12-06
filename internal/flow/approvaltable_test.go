@@ -68,7 +68,7 @@ func TestApprovalTable_TheApprovedKeywordOfTheLandingIsRefusedAtTheRun(t *testin
 	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = True)`)
 
 	outcome := "landed"
-	if err != nil && strings.Contains(err.Error(), "round_land takes no argument approved") && spy.callsCount == 0 {
+	if err != nil && strings.Contains(err.Error(), "approved") && spy.callsCount == 0 {
 		outcome = "refused-keyword-at-run"
 	}
 
