@@ -31,6 +31,7 @@ func TestWaitForge_AFailureOfTheStoreEndsEachStageOfTheWaitWithThatFailure(t *te
 
 	_, err := run.hearPeople(plan)
 	require.Error(t, err, "the patch of the wait cannot be recorded")
+	assert.NotContains(t, err.Error(), "before `via`", "a failed patch is the failure of the store, and not an older record that names a forge item")
 
 	_, err = run.openMark(&plan)
 	require.Error(t, err, "the id of the wait cannot be recorded")
