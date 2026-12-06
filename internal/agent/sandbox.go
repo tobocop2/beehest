@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // SandboxPlan is what an adapter needs to confine the shell of one run. Every path is absolute, except that an adapter may write the home folder as "~/".
@@ -214,6 +216,57 @@ func runVersion(ctx context.Context, command, env []string) (string, error) {
 	}
 
 	return result.Stdout, nil
+}
+
+// versionReader returns the reader that the runner sets, or when it sets none, the reader that runs the CLI under the enforcer of the step when the run has one, else as it is.
+// The enforcer of the step is the one that confinedBy picks, so no CLI runs for the version outside the confinement that its step has.
+func versionReader(set versionOf, spec Spec, p Profile, program, runDir string) versionOf {
+	if set != nil {
+		return set
+	}
+
+	c, confined := confinedBy(spec, p, program, runDir)
+	if !confined {
+		return runVersion
+	}
+
+	c.plan = versionPlan(c.plan, spec.Sandbox.Temp, runDir)
+
+	return func(ctx context.Context, command, env []string) (string, error) {
+		return confinedVersion(ctx, c, spec.Dir, command, env)
+	}
+}
+
+// versionPlan returns the plan of the read of the version: the read paths and the deny list of the plan of the step, no network, and the system write paths,
+// the temporary folder and the run folder as the only write paths. The read of the version needs no more.
+func versionPlan(plan sandbox.Plan, temp, runDir string) sandbox.Plan {
+	plan.Network, plan.Domains = false, nil
+	plan.Write = slices.Concat(sandbox.SystemWrite(), []string{temp, runDir})
+
+	return plan
+}
+
+// confinedVersion starts the command with --version in dir under the confinement c and returns what it prints. The login folder of the run is the one of the step, so a file
+// that the CLI writes there for --version stays for the step.
+func confinedVersion(ctx context.Context, c confinement, dir string, command, env []string) (string, error) {
+	cmd := proc.GroupCommand(ctx, command[0], append(slices.Clone(command[1:]), "--version"), dir)
+	cmd.Env = env
+
+	var stdout, stderr bytes.Buffer
+
+	child, stop, err := c.start(ctx, cmd, &stdout, &stderr)
+	if err == nil {
+		err = waitFor(child, nil)
+	}
+
+	killLeftovers(child)
+	stop()
+
+	if err != nil {
+		return "", fmt.Errorf("%s --version: %w: %s", strings.Join(command, " "), err, cmp.Or(strings.TrimSpace(stderr.String()), "nothing on stderr"))
+	}
+
+	return stdout.String(), nil
 }
 
 // hostOS is the operating system of this process.

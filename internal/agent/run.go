@@ -167,6 +167,7 @@ type Timer interface {
 
 // Runner starts agent CLIs. AfterFunc starts the idle timer and the total timer; the zero value uses time.AfterFunc.
 // Version reads the version of a CLI before a sandboxed run, and OS names the operating system. Their zero values run the CLI with --version and use this system.
+// A zero Version runs the CLI under the enforcer of its step, with no network, when the step has one. A Version that is set replaces the whole read.
 // Version gets the words that start the CLI (the prefix of the launch, then the CLI) and adds --version itself.
 // Temp is the folder in which a sandboxed run gets its own temporary folder; the zero value is /tmp.
 // Folders is the set of the temporary folders that this process made. The runners of one process share one. A runner with none keeps every folder of a live pid, this process included.
@@ -197,7 +198,7 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total}, r.version(), tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
 }
 
 // stalled adds the StallNote of the profile to a run that a total or idle limit ended.
@@ -216,15 +217,6 @@ func (r Runner) after() func(time.Duration, func()) Timer {
 	}
 
 	return func(d time.Duration, fire func()) Timer { return time.AfterFunc(d, fire) }
-}
-
-// version returns the function that reads the version of the CLI, or runVersion when the runner sets none.
-func (r Runner) version() versionOf {
-	if r.Version != nil {
-		return r.Version
-	}
-
-	return runVersion
 }
 
 func prepare(spec Spec, goos string) (Profile, string) {
@@ -355,7 +347,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	env := envFor(spec, p, launch.Env, loginOf(spec, p, launch, runDir))
 
-	problem, printed := versionProblem(ctx, spec, p, words, env, version)
+	problem, printed := versionProblem(ctx, spec, p, words, env, versionReader(version, spec, p, words[0], runDir))
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}

@@ -49,9 +49,13 @@ func (openCodeLike) Sandbox(plan agent.SandboxPlan, runDir string, write, skills
 
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
 type startingEnforcer struct {
-	plan     sandbox.Plan
-	port     int
-	cmd      sandbox.Command
+	plan sandbox.Plan
+	port int
+	cmd  sandbox.Command
+	// calls and plans hold every start in order: the call that reads the version, then the call of the step.
+	calls    []sandbox.Command
+	plans    []sandbox.Plan
+	ports    []int
 	startErr error
 	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
 	login, seeded string
@@ -67,6 +71,7 @@ func (*startingEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command
 
 func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
 	e.plan, e.port, e.cmd = plan, port, cmd
+	e.calls, e.plans, e.ports = append(e.calls, cmd), append(e.plans, plan), append(e.ports, port)
 
 	var configHome string
 

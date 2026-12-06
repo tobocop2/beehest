@@ -26,18 +26,32 @@ func startPlain(_ context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*ex
 	return cmd, func() {}, cmd.Start()
 }
 
-// startOf returns the function that starts the command of the run: the whole CLI runs under the enforcer of the spec when the spec has a sandbox and the
-// profile has no sandbox of its own, or has one that needs an outer layer and the spec names the enforcer of that layer. Every other run starts as it is.
-// A launch with LoginFiles gets its login folder filled before the start, unless the confined start fills it.
-func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, launch Launch) starter {
+// confinedBy returns the confinement under which the whole CLI of the run starts, and false when the CLI starts as it is. The CLI runs under the enforcer of the spec
+// when the spec has a sandbox and the profile has no sandbox of its own, or has one that needs an outer layer and the spec names the enforcer of that layer.
+// The step and the read of the version of the CLI both start through it, so the two cannot run under different enforcers.
+func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool) {
 	switch {
 	case spec.Sandbox != nil && p.Confine:
-		return confinement{
-			enforcer: spec.Enforcer, plan: confinePlan(spec, cmd.Path, runDir),
-			login: loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles},
-		}.start
+		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, program, runDir)}, true
 	case spec.Sandbox != nil && p.Outer && spec.Enforcer != nil:
-		return withLogin(launch, p, spec, runDir, confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, cmd.Path, runDir)}.start)
+		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, program, runDir)}, true
+	}
+
+	return confinement{}, false
+}
+
+// startOf returns the function that starts the command of the run: under the confinement of confinedBy when the run has one, else as it is.
+// A launch with LoginFiles gets its login folder filled before the start, unless the confined start fills it.
+func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, launch Launch) starter {
+	c, confined := confinedBy(spec, p, cmd.Path, runDir)
+
+	switch {
+	case confined && p.Confine:
+		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles}
+
+		return c.start
+	case confined:
+		return withLogin(launch, p, spec, runDir, c.start)
 	}
 
 	return withLogin(launch, p, spec, runDir, startPlain)
