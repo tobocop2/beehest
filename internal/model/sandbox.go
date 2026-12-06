@@ -104,6 +104,12 @@ func ClosedNames() []string {
 	return []string{".git", ".claude", ".husky", ".githooks"}
 }
 
+// EnvOpenNames lists the whole file names, in any case, of the example files that start with the credential file prefix and that hold no secret. A regular
+// file with one of these names does not stop a step from starting under an enforcer that cannot close a single file inside a folder that the step may read.
+func EnvOpenNames() []string {
+	return []string{".env.example", ".env.sample", ".env.template", ".env.dist"}
+}
+
 // parts splits a path into its names, without empty names, "." and the home mark.
 func parts(path string) []string {
 	var out []string

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,13 +28,17 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // different ways, and an enforcer calls it before it starts the command.
 // Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a granted folder,
 // so it refuses to start the command when a file matches. An enforcer that cannot apply the field refuses the plan.
+// DenyReadExcept lists whole file names, in ASCII case only, with no "/" and no glob character. Landlock does not count a regular file with one link and one of
+// these names as a match of DenyRead, so the command can start. A symbolic link, a file with a second hard link or another file that is not regular still counts. The other enforcers do not read the field and keep
+// every match closed: an enforcer may close more than the list lets through, and never less.
 type Plan struct {
-	Read      []string `json:"read"`
-	Write     []string `json:"write"`
-	Network   bool     `json:"network"`
-	Domains   []string `json:"domains"`
-	Developer string   `json:"developer"`
-	DenyRead  []string `json:"deny_read"`
+	Read           []string `json:"read"`
+	Write          []string `json:"write"`
+	Network        bool     `json:"network"`
+	Domains        []string `json:"domains"`
+	Developer      string   `json:"developer"`
+	DenyRead       []string `json:"deny_read"`
+	DenyReadExcept []string `json:"deny_read_except"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -157,7 +162,7 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.
@@ -186,7 +191,34 @@ func UnquoteGlob(pattern string) string {
 	return b.String()
 }
 
-// Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way.
+// EqualASCIIFold reports whether two names are the same when the letters A to Z are read as a to z. No other character folds: strings.EqualFold folds U+017F to s
+// and U+212A to k, so it would let a name that only looks like an open name through.
+func EqualASCIIFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for i := range len(a) {
+		if asciiLower(a[i]) != asciiLower(b[i]) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// asciiLower returns the byte with A to Z turned into a to z.
+func asciiLower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+
+	return c
+}
+
+// Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way, or when an entry of
+// DenyReadExcept is not a plain file name: an empty entry, one with "/" or one with a glob character. An entry is also refused when it is the whole text before
+// the "*" that ends a deny pattern, such as ".env" for ".env*": that name is the credential file itself and not an example.
 func (p Plan) Check() error {
 	for _, pattern := range p.DenyRead {
 		if !plainPattern(pattern) {
@@ -194,7 +226,24 @@ func (p Plan) Check() error {
 		}
 	}
 
+	for _, name := range p.DenyReadExcept {
+		if name == "" || strings.Contains(name, "/") || QuoteGlob(name) != name {
+			return fmt.Errorf("%w: the exception %q is not a plain file name", ErrDenyPattern, name)
+		}
+
+		if slices.ContainsFunc(p.DenyRead, func(pattern string) bool { return namesItself(pattern, name) }) {
+			return fmt.Errorf("%w: the exception %q is the file that a deny pattern exists to close, not an example", ErrDenyPattern, name)
+		}
+	}
+
 	return nil
+}
+
+// namesItself reports whether the last name of the pattern is the name followed by "*", in ASCII case only.
+func namesItself(pattern, name string) bool {
+	last := pattern[strings.LastIndex(pattern, "/")+1:]
+
+	return strings.HasSuffix(last, "*") && EqualASCIIFold(strings.TrimSuffix(last, "*"), name)
 }
 
 // SplitPattern splits an absolute pattern into the leading folder names that hold no glob character, as quoted text, and the rest of the pattern. The folder

@@ -186,7 +186,7 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	t.Parallel()
 
 	line := Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, Domains: []string{"d.example"}}.Describe("fake")
-	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: []}`, line)
+	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: [], deny_read_except: []}`, line)
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")
@@ -251,6 +251,27 @@ func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
 	assert.Contains(t, line, `deny_read: ["/w/.env*" "/w/**/.env*"]`)
 }
 
+func TestPlan_DescribeShowsTheDenyExceptions(t *testing.T) {
+	t.Parallel()
+
+	line := Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".env.dist"}}.Describe("fake")
+
+	assert.Contains(t, line, `deny_read: ["/w/.env*"], deny_read_except: [".env.example" ".env.dist"]}`)
+}
+
+func TestPlan_CheckRefusesAnExceptionThatIsNotAPlainName(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".ENV.Dist"}}.Check())
+
+	for _, name := range []string{"", "a/.env.example", "/.env.example", ".env.*", ".env.exampl?", ".env.[a]", ".env.{a,b}", `.env\x`} {
+		err := Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", name}}.Check()
+
+		require.ErrorIs(t, err, ErrDenyPattern, name)
+		assert.ErrorContains(t, err, "is not a plain file name", name)
+	}
+}
+
 func TestAllowed_MatchesExactHostsAndWildcardSubdomainsOnly(t *testing.T) {
 	t.Parallel()
 
@@ -303,4 +324,33 @@ func TestChoose_AutoTakesTheFirstThatCanRunAndANamedOneMustRun(t *testing.T) {
 	_, err = Choose(map[string]Enforcer{"a": stub{name: "a", err: down}}, []string{"a"}, "auto")
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.ErrorContains(t, err, "down")
+}
+
+func TestPlan_CheckRefusesAnExceptionThatIsTheFileTheDenyPatternExistsToClose(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{".env", ".ENV", ".Env"} {
+		err := Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*"}, DenyReadExcept: []string{".env.example", name}}.Check()
+
+		require.ErrorIs(t, err, ErrDenyPattern, name)
+		require.ErrorContains(t, err, "not an example", name)
+	}
+
+	require.NoError(t, Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".envrc"}}.Check(), "a longer name is still an example")
+	require.NoError(t, Plan{DenyRead: []string{"/w/secrets/key.pem", "/w/.env"}, DenyReadExcept: []string{".env", "key"}}.Check(), "a pattern with no star closes only its own file")
+	require.NoError(t, Plan{DenyReadExcept: []string{".env"}}.Check(), "with no pattern, nothing is closed that the name could open")
+}
+
+func TestEqualASCIIFold_FoldsOnlyTheLettersOfASCII(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, EqualASCIIFold(".env.Example", ".ENV.example"))
+	assert.True(t, EqualASCIIFold("A", "a"), "the first capital folds")
+	assert.True(t, EqualASCIIFold("z", "Z"), "the last capital folds")
+	assert.False(t, EqualASCIIFold(".env.sample", ".env.sampl"), "a different length")
+	assert.False(t, EqualASCIIFold(".env.sample", ".env.samplf"), "a different letter")
+	assert.False(t, EqualASCIIFold(".env.\xC5\xBFample", ".env.sample"), "U+017F folds to s in Unicode only")
+	assert.False(t, EqualASCIIFold(".env.\xE2\x84\xAA", ".env.k"), "U+212A folds to k in Unicode only")
+	assert.False(t, EqualASCIIFold("@", "`"), "the characters next to A and a do not fold")
+	assert.False(t, EqualASCIIFold("[", "{"), "the characters next to Z and z do not fold")
 }

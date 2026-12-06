@@ -50,7 +50,8 @@ const (
 )
 
 // loadScript reads the load, the waiting jobs and the held slots of the host with the state folder and the work root as arguments, and changes nothing.
-// A slot is keyed by the device of its mount and its inode, as /proc/locks prints them, and a read that cannot decide fails with a line that names the tool.
+// A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
+// A slot file that cannot be probed stops the read with a line that names flock.
 const loadScript = `d=$1
 proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
@@ -58,35 +59,38 @@ refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
 mine=$(awk -v k="$2" '$1 == "lock:" && $3 == "FLOCK" && $7 == k { n++ } END { print n + 0 }' "$proc"/"$1"/fdinfo/* 2>/dev/null)
-test "$mine" -ge "$4" || return 1
+test "$mine" -ge 1 || return 1
 for fd in $fds; do test "$proc/$1/fd/$fd" -ef "$3" && return 1; done
 return 0
+}
+holder() {
+dev=$(findmnt -nr -o MAJ:MIN -T "$1" 2>/dev/null) || return 0
+case $dev in [0-9]*:[0-9]*) ;; *) return 0 ;; esac
+case $dev in *[!0-9:]*|*:*:*) return 0 ;; esac
+ino=$(stat -c %i "$1" 2>/dev/null) || return 0
+case $ino in ''|*[!0-9]*) return 0 ;; esac
+key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
+for p in $(printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k { print $5 }'); do
+refuted "$p" "$key" "$1" && continue
+echo "$p $(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)"
+return 0
+done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
-locks=$(cat /proc/locks) || die proc-locks "cannot be read"
+locks=$(cat /proc/locks 2>/dev/null)
 for dir in "$d"/slots/*/; do
 test -d "$dir" || continue
 class=$(basename "$dir")
 for f in "$dir"*.lock; do
 test -e "$f" || continue
-dev=$(findmnt -nr -o MAJ:MIN -T "$f"); rc=$?
-test $rc -eq 0 || die findmnt "exit $rc"
-case $dev in [0-9]*:[0-9]*) ;; *) die findmnt "no MAJ:MIN" ;; esac
-case $dev in *[!0-9:]*|*:*:*) die findmnt "no MAJ:MIN" ;; esac
-awk -v d="$dev" '$3 == d { f = 1 } END { exit !f }' /proc/self/mountinfo || die findmnt "device $dev matches no mount"
-ino=$(stat -c %i "$f"); rc=$?
-test $rc -eq 0 || die stat "exit $rc"
-case $ino in ''|*[!0-9]*) die stat "no number" ;; esac
-key=$(printf '%02x:%02x:%s' "${dev%:*}" "${dev#*:}" "$ino")
-lock=$(basename "$f" .lock)
-printf '%s\n' "$locks" | awk -v k="$key" '$2 == "FLOCK" && $6 == k && !dup[$0]++ { n[$5]++ } END { for (p in n) print p, n[p] }' | while read -r p n; do
-refuted "$p" "$key" "$f" "$n" && continue
-unit=$(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)
-echo "` + heldTag + ` $class $lock $p $unit"
-done
+{ flock -n -E 200 7; } 7<"$f"; rc=$?
+test $rc -eq 0 && continue
+test $rc -eq 200 || die flock "exit $rc"
+who=$(holder "$f")
+echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0}"
 done
 done
 echo ` + diskTag + `

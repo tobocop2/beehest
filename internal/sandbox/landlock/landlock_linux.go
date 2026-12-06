@@ -160,12 +160,13 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 
 // Start starts the helper in its own process group and returns it without waiting. The helper becomes the command, so Wait gives the exit code of the command.
 // It refuses to start when a pattern of DenyRead is not one that the plan accepts, or when a file that matches one exists, because a Landlock rule cannot close it.
+// A regular file whose whole name is in DenyReadExcept does not count.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
 	if err := plan.Check(); err != nil {
 		return nil, note("The step did not start. " + err.Error() + ". Correct the pattern, then run the step again.")
 	}
 
-	if err := refuseDenied(plan.DenyRead); err != nil {
+	if err := refuseDenied(plan.DenyRead, plan.DenyReadExcept); err != nil {
 		return nil, err
 	}
 

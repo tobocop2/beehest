@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 func TestSandboxPlan_AnAllowWritePatternThatMatchesACredentialPathIsRefused(t *testing.T) {
@@ -114,4 +115,22 @@ func TestSandboxPlan_HooksAndAgentSettingsAreDeniedForWriteByPatternAtAnyDepth(t
 
 	assert.NotContains(t, got, filepath.Join(r.work, "**", ".claude"), "the CLI keeps its state in .claude")
 	assert.NotContains(t, r.f.spec.Sandbox.DenyPatterns, filepath.Join(r.work, "**", ".husky"), "hooks stay readable")
+}
+
+func TestSandboxPlan_TheOpenNamesAreOnThePlanAndThePatternsStayTheSame(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+
+	req := request()
+	req.Sandbox = &model.Sandbox{}
+
+	_, err := r.f.agents.Run(t.Context(), req)
+	require.NoError(t, err)
+
+	got := r.f.spec.Sandbox
+
+	assert.Equal(t, model.EnvOpenNames(), got.DenyPatternsExcept, "the runner puts the one list of open names on the plan")
+	assert.Equal(t, []string{filepath.Join(r.work, ".env*"), filepath.Join(r.work, "**", ".env*")}, got.DenyPatterns, "the deny patterns still name every .env file")
+	require.NoError(t, sandbox.Plan{DenyRead: got.DenyPatterns, DenyReadExcept: got.DenyPatternsExcept}.Check(), "the enforcers accept the plan that the runner builds")
 }

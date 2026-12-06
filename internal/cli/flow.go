@@ -625,6 +625,8 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 		return err
 	}
 
+	refreshStubs(stderr, f.modules, cfg.Dir)
+
 	if err := engine.Launch(); err != nil {
 		return errors.Join(err, engine.Shutdown())
 	}
