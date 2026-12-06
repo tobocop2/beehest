@@ -501,7 +501,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 | `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
-A wait with `to` and `via` takes no answer from `beehest answer`. See "Answers from the forge" below. For a wait with `to` and no `via`, a person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
+A wait with `to` and `via` takes no answer from `beehest answer`. See "Answers from the forge" below. A new start refuses a file with `to` and no `via`. Only an open run of a build before `via` still has such a wait, and a person answers it with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 
 - A name that `to` does not list.
 - A missing name when `to` is set.
@@ -542,6 +542,7 @@ The wait reads the comments on a schedule that costs few calls. The first read c
 - A vote that arrives after the quorum or the deadline, before the run clears the wait, is accepted and not counted.
 - A restart replays each recorded answer and reads the deadline from one recorded step, so the count is the same.
 - If a wait with `via` failed at a read and counted nothing and sent no reminder, `beehest resume` reopens it at its deadline step and records a new deadline.
+- If a wait with `via` timed out and the run failed at a later step, `beehest resume` replays the recorded wait. The result is `timed_out` again at once, and the wait reads no comment, so a comment written after the deadline never counts. To ask again, start the item with `beehest run`.
 - A record from before `answers` existed reads it as an empty dict.
 
 **Reminders.** When a share of `remind` falls due, the engine records one step (`wait:remind-1`, `wait:remind-2`). It moves the sent count and the next moment in the same ask event that people read with `beehest status`. A wake that comes late sends each owed reminder once, in order, before the wait ends on its deadline. A restart repeats none, because each look at the clock is a recorded step.
