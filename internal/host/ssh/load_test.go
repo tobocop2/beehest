@@ -354,24 +354,6 @@ func holdLock(t *testing.T, lockFile string) {
 	})
 }
 
-// readUntilHeld reads the load of the host until the probe finds as many held slots as want, and returns that read.
-func readUntilHeld(t *testing.T, h *ssh.Host, want int) model.HostLoad {
-	t.Helper()
-
-	var (
-		got model.HostLoad
-		err error
-	)
-
-	eventually(t, "the probe finds the held slots", func() bool {
-		got, err = h.ReadLoad(t.Context())
-
-		return err == nil && len(got.Held) == want
-	})
-
-	return got
-}
-
 func TestReadLoad_TheRealScriptReportsTheHeldSlotAndTheFreeSlotOfARealFolder(t *testing.T) {
 	t.Parallel()
 
