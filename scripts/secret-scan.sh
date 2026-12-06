@@ -66,14 +66,21 @@ run_scan "--diff-merges=separate --text $merge_base..HEAD" "$tmp/report.txt"
 found=0
 : > "$tmp/kept.txt"
 : > "$tmp/first.txt"
-if [ -s "$tmp/report.txt" ]; then
+# gitleaks writes a report file of one empty line when it finds nothing, so only a line with text is a finding.
+if [ -f "$tmp/report.txt" ] && grep -q . "$tmp/report.txt"; then
 	merges=$(git rev-list --merges -n 1 "$merge_base..HEAD") || {
 		echo "secret-scan: git could not list the merge commits of the range"
 		exit 1
 	}
 	if [ -n "$merges" ]; then
 		# The diff of each merge against its first parent alone. gitleaks gives no field that tells the parents apart, so the count below needs it.
+		rm -f "$tmp/first.txt"
 		run_scan "--merges --diff-merges=first-parent --text $merge_base..HEAD" "$tmp/first.txt"
+		# gitleaks writes the report file even when the patch has no finding, so a missing file is a scan that did not run.
+		if [ ! -f "$tmp/first.txt" ]; then
+			echo "secret-scan: the second scan wrote no report"
+			exit 1
+		fi
 		# The diff against the first parent is one of the diffs of the first scan, so each record of it is also in the first report.
 		if [ -n "$(grep -vxF -f "$tmp/report.txt" "$tmp/first.txt")" ]; then
 			echo "secret-scan: the two scans disagree"

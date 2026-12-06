@@ -156,9 +156,15 @@ func scanScript(t *testing.T, repo, baseSHA, path string) (string, int) {
 
 	step := exec.CommandContext(t.Context(), "sh", projectScript(t, "secret-scan.sh")) //nolint:gosec // the script under test
 	step.Dir = repo
-	step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+baseSHA, "PATH="+path)
+	tmp := t.TempDir()
+	step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+baseSHA, "PATH="+path, "TMPDIR="+tmp)
 
 	out, err := step.CombinedOutput()
+
+	left, readErr := os.ReadDir(tmp)
+	require.NoError(t, readErr)
+	require.Empty(t, left, "the step removes its temporary folder")
+
 	if err == nil {
 		return string(out), 0
 	}
@@ -818,6 +824,59 @@ func TestSecretScanScript_FailsWhenGitCannotListTheMergesOfTheRange(t *testing.T
 	require.Contains(t, out, "git could not list the merge commits")
 	require.Contains(t, out, "forced failure", "the error of git is not hidden")
 	require.Equal(t, 1, stub.count(t), "no second scan runs")
+}
+
+func TestSecretScanScript_FailsWhenTheSecondScanExitsZeroAndWritesNoReport(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	record := mergeRecord(runGit(t, repo, "rev-parse", "HEAD"))
+	stub := newReportStub(t, []string{record + record}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, "a scan that ran writes a report file, so a missing file is a scan that did not run: %s", out)
+	require.Contains(t, out, "the second scan wrote no report")
+	require.NotContains(t, out, "finding(s)")
+	require.Equal(t, 2, stub.count(t))
+}
+
+func TestSecretScanScript_ARangeWithAMergeAndNoFindingRunsTheScannerOnce(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	stub := newReportStub(t, []string{"\n"}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Zero(t, code, out)
+	require.Contains(t, out, "0 finding(s)")
+	require.Equal(t, 1, stub.count(t), "gitleaks writes one empty line when it finds nothing, and that is no finding")
+}
+
+func TestSecretScanScript_PassesAKeyOnceThatOnlySomeParentsHoldInAMergeOfThreeParents(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "old.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side1")
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base and a side", "main", "side1")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := scanScript(t, repo, tip, path)
+
+	require.Zero(t, code, "the key is in two of the three patches: the base does not add it, so it is not new in the merge: %s", out)
+	require.Contains(t, out, "0 finding(s)")
 }
 
 // threeParentRepo makes a head with two side branches. It returns the repository and the tip of main.
