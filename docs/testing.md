@@ -1,6 +1,6 @@
 # Tests of the beehest repository
 
-`make test` runs the tests of `internal/flow` in 12 shards, one `go test` run for each shard, and the other packages in one more run. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
+`make test` runs the tests of `internal/flow` in 15 shards, one `go test` run for each shard, and the other packages in one more run. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
 ## How the shards are filled
 
@@ -16,7 +16,7 @@ The time of a test is the larger of its own time and the sum of its direct subte
 
 The pull request that adds a flow test fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
 
-`make test` does not compare the time of a shard with its plan. A file that is out of date gives shards of unequal length, and the run takes longer. Run `make test-times` on a quiet host when the shards drift apart. The go test timeout (`GO_TEST_TIMEOUT` in the Makefile) is the one limit on the time of a shard.
+`make test` does not compare the time of a shard with its plan. A file that is out of date gives shards of unequal length, and the run takes longer. Record the times from a CI run, not from a quiet host: the CI runner has the limit, and some tests run far faster on a quiet host than on the runner. Download the artifacts `test-results-*` of one full CI run, copy the `junit-flow-*.xml` files into `reports/`, and run `make test-times` with the `test-flow-list.log` of a `make test` run. Plan each shard to 880 seconds or less, so that a shard that runs 20 percent over its plan still ends under the limit of 1080 seconds. When the plan of a shard is above 880 seconds, raise `FLOW_SHARD_COUNT` and the slices of the CI matrix. The go test timeout (`GO_TEST_TIMEOUT` in the Makefile) is the one limit on the time of a shard.
 
 ## A shard that did not finish
 
