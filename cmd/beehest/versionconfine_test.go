@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,8 +104,8 @@ func (r versionRun) unconfined(t *testing.T) {
 	require.NoError(t, exec.CommandContext(t.Context(), r.program, "--version").Run()) //nolint:gosec // the fake CLI that this test installed
 }
 
-func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t *testing.T) {
-	for _, c := range versionAdapters() {
+func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, c := range versionAdapters() { //nolint:paralleltest // t.Setenv changes PATH for the process
 		t.Run(c.name, func(t *testing.T) {
 			run := newVersionRun(t, c.name, c.kind, c.adapter)
 
@@ -125,15 +126,15 @@ func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotWriteTheHomeFolder(t 
 	}
 }
 
-func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotConnectToTheNetwork(t *testing.T) {
-	for _, c := range versionAdapters() {
+func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotConnectToTheNetwork(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, c := range versionAdapters() { //nolint:paralleltest // t.Setenv changes PATH for the process
 		t.Run(c.name, func(t *testing.T) {
 			run := newVersionRun(t, c.name, c.kind, c.adapter)
 
 			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = listener.Close() }) //nolint:errcheck // the listener of a test
+			t.Cleanup(func() { _ = listener.Close() })
 
 			var accepted atomic.Int32
 
@@ -146,11 +147,12 @@ func TestRealEnforcer_AVersionCallOfGeminiAndOpenCodeCannotConnectToTheNetwork(t
 
 					accepted.Add(1)
 
-					_ = conn.Close() //nolint:errcheck // the connection of a test
+					_ = conn.Close()
 				}
 			}()
 
-			run.ask(t, "versionconnect", listener.Addr().String())
+			// The /dev/tcp path of bash is host/port.
+			run.ask(t, "versionconnect", strings.Replace(listener.Addr().String(), ":", "/", 1))
 
 			// The positive control: the fake CLI connects when nothing confines it.
 			run.unconfined(t)

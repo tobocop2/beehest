@@ -225,7 +225,7 @@ func TestRunner_TheVersionCallOfAConfinedCliWritesOnlyTheTempFolderAndTheRunFold
 	assert.Contains(t, step.Write, runDirs[0])
 }
 
-func TestRunner_TheVersionCallOfAConfinedCliGetsTheEnvironmentOfTheStepAndNothingOfTheEngine(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_TheVersionCallOfAConfinedCliGetsTheEnvironmentOfTheStepAndNothingOfTheEngine(t *testing.T) {
 	t.Setenv("BEEHEST_ENGINE_ONLY", "leak")
 
 	f, enforcer := confinedRanged(t)
