@@ -34,6 +34,9 @@ BRIEF_TIMEOUT = "10m"
 
 # The item is one request: {"doc": "msa-acme", "kind": "contract", "author": "ann"}. One run follows it to its end.
 def main(item):
+    # The extension question needs the issue that holds its answers. A run that lacks it would fail at the first expiry, so it stops here.
+    if ESCALATION_ITEM < 1:
+        fail("set APPROVALS_ESCALATION_ITEM to the number of the issue or pull request whose comments answer the extension question")
     request = parse_request(item)
     open_request(item, request)
     memory = struct(seen = "", reminded = 0, done = False)

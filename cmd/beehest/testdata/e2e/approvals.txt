@@ -20,6 +20,7 @@ env HOME=$WORK/home
 env APPROVALS_DIR=$WORK/ops
 env APPROVALS_WINDOW_SECONDS=300
 env APPROVAL_POLL=1
+env APPROVALS_ESCALATION_ITEM=7
 
 exec beehestreal check workflow ops/workflow.star
 ! stdout .

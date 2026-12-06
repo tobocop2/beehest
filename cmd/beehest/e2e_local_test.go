@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/store/local"
 )
 
@@ -58,13 +59,27 @@ func e2eReal() {
 	env := config.ProcessEnv()
 	idle := func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }
 	factory := flowFactoryFrom(func(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {
-		return newEngineReading(ctx, cfg, opts, idle)
+		return newEngineQuickPoll(ctx, cfg, opts, idle)
 	})
 	e2eRecordRun(os.Args[1:])
 
 	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, e2eVersion, factory), env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
+}
+
+// newEngineQuickPoll is newEngineReading with a short gap between two reads of the comments of a wait, so a script that answers by comment needs no minute of waiting.
+// The real binary has no such setting, because the gap is a schedule of the design and not a key of the configuration.
+func newEngineQuickPoll(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader) (*flow.Engine, error) {
+	table := engineAdapters(opts)
+	if err := table.writers.start(ctx, cfg, opts); err != nil {
+		return nil, err
+	}
+
+	deps := depsOn(cfg, opts, loginsReading(cfg, read), table)
+	deps.Clock.CommentsFirst, deps.Clock.CommentsCap = e2eCommentsGap, e2eCommentsGap
+
+	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), deps))
 }
 
 // cmdExample is "example <path> [<to>]": it copies examples/<path> of the repository to <to> (default <path>) in the work folder.

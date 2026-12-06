@@ -22,7 +22,7 @@ A document needs sign-off from several roles. One item is one request. The run f
 
 ## The extension question and the wait
 
-The extension question is a wait with `to` (the people in `escalate_to`), `via` (the issue or pull request that holds the answers), `quorum` (`extend_quorum` of them), `remind` (at half of its window) and `choices` (`extend`, `cancel`). Set `APPROVALS_ESCALATION_ITEM` to the number of that issue. The project file needs a `forge`. Each person answers with a comment on the issue: the text `extend` or `cancel`. The extension needs `extend_quorum` answers, and one answer of `cancel` stops it. The wait counts a comment only when the forge says that a person in `escalate_to` wrote it, so the ledger row of the extension names the logins that the forge gave. The inbox and `beehest answer` never count for this wait.
+The extension question is a wait with `to` (the people in `escalate_to`), `via` (the issue or pull request that holds the answers), `quorum` (`extend_quorum` of them), `remind` (at half of its window) and `choices` (`extend`, `cancel`). Set `APPROVALS_ESCALATION_ITEM` to the number of that issue. A run stops at its start while it is unset. The project file needs a `forge`. Each person answers with a comment on the issue: the text `extend` or `cancel`. The extension needs `extend_quorum` answers, and one answer of `cancel` stops it. The wait counts a comment only when the forge says that a person in `escalate_to` wrote it, so the ledger row of the extension names the logins that the forge gave. The inbox and `beehest answer` never count for this wait.
 
 The sign-offs stay signed files. A signature proves more than a login does, and the rounds that poll the inbox stay.
 

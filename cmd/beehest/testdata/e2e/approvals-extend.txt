@@ -33,7 +33,9 @@ waitstatus 'asks rita, raj by comment on #7, 0 of 2 answered'
 # A comment of a login that is not listed, a text that is not a choice, and a send of the answer command count for nothing.
 cp ignored.json comments.json
 ! exec beehestreal answer req-1 --as rita extend
-exec sleep 2
+
+# The run reads the comments again three times, and counts none of them.
+exec sh -c 'n=$(wc -l < comments.reads | tr -d " "); i=0; while [ "$(wc -l < comments.reads | tr -d " ")" -lt "$((n + 3))" ] && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; test "$(wc -l < comments.reads | tr -d " ")" -ge "$((n + 3))"'
 exec beehestreal status
 stdout 'asks rita, raj by comment on #7, 0 of 2 answered'
 
