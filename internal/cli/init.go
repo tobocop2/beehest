@@ -16,6 +16,8 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/stubgen"
 )
 
 const (
@@ -41,7 +43,8 @@ var projectNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
 
 const initLong = "Write the files that a project needs, in the current folder, which must be the top folder of a git repository. " +
 	"The project file goes into the config folder as projects/<name>.star. The workflow file " + defaultWorkflowFile + " and the folder prompts go into the repository. " +
-	"The command refuses when any of these files exists, and then it writes nothing."
+	"The command refuses when any of these files exists, and then it writes nothing. " +
+	"The command also writes the editor stubs of the builtins into the config folder, as stubs/. The stubs are generated: init and each engine start replace them."
 
 // initOptions are the flags of init.
 type initOptions struct {
@@ -58,7 +61,7 @@ type initFile struct {
 	data []byte
 }
 
-func newInitCommand(ctx context.Context, env map[string]string) *cobra.Command {
+func newInitCommand(ctx context.Context, env map[string]string, modules []step.Module) *cobra.Command {
 	var opts initOptions
 
 	command := &cobra.Command{
@@ -67,7 +70,7 @@ func newInitCommand(ctx context.Context, env map[string]string) *cobra.Command {
 		Long:  initLong,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runInit(ctx, cmd.OutOrStdout(), env, opts)
+			return runInit(ctx, cmd.OutOrStdout(), env, modules, opts)
 		},
 	}
 	flags := command.Flags()
@@ -80,10 +83,10 @@ func newInitCommand(ctx context.Context, env map[string]string) *cobra.Command {
 	return command
 }
 
-func runInit(ctx context.Context, out io.Writer, env map[string]string, opts initOptions) error {
+func runInit(ctx context.Context, out io.Writer, env map[string]string, modules []step.Module, opts initOptions) error {
 	repo, _ := os.Getwd() //nolint:errcheck // a folder that cannot be read leaves repo empty, and git then refuses it as no top folder of a repository
 
-	files, err := planInit(ctx, env, opts, repo)
+	files, folder, err := planInit(ctx, env, opts, repo)
 	if err != nil {
 		return err
 	}
@@ -92,33 +95,35 @@ func runInit(ctx context.Context, out io.Writer, env map[string]string, opts ini
 		return err
 	}
 
-	if err := createFiles(out, files); err != nil {
+	written, err := writeInit(files, filepath.Join(folder, stubgen.FolderName), modules)
+	if err != nil {
 		return err
 	}
 
-	_, err = fmt.Fprintf(out, "The gate is %q. Set it with --%s, or edit the project file, to the command that tests the repository.\n", opts.gate, initGateFlag)
+	_, err = fmt.Fprintf(out, "Wrote:\n  %s\nThe gate is %q. Set it with --%s, or edit the project file, to the command that tests the repository.\n",
+		strings.Join(written, "\n  "), opts.gate, initGateFlag)
 
 	return err
 }
 
-// planInit returns the files that init creates, after it checks every input.
-func planInit(ctx context.Context, env map[string]string, opts initOptions, repo string) ([]initFile, error) {
+// planInit returns the files that init creates and the config folder, after it checks every input.
+func planInit(ctx context.Context, env map[string]string, opts initOptions, repo string) ([]initFile, string, error) {
 	name, err := checkInputs(ctx, opts, repo)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	branch, err := baseBranch(ctx, repo, opts.branch)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	folder, err := config.FolderPath(env, opts.folder)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	return initTargets(filepath.Join(folder, "projects", name+".star"), projectFile(repo, branch, opts), repo), nil
+	return initTargets(filepath.Join(folder, "projects", name+".star"), projectFile(repo, branch, opts), repo), folder, nil
 }
 
 // checkInputs refuses a folder that is not the top folder of a repository, an unusable name and an empty gate or test report. It returns the project name.
@@ -233,26 +238,45 @@ func refuseExisting(files []initFile) error {
 	return nil
 }
 
-// createFiles writes each file, never over an existing one, and says which files it wrote. A failure names the files already written; nothing is rolled back.
-func createFiles(out io.Writer, files []initFile) error {
+// createFiles writes each file, never over an existing one, and returns the paths that it wrote. A failure names the files already written; nothing is rolled back.
+func createFiles(files []initFile) ([]string, error) {
 	var written []string
 
 	for _, file := range files {
-		err := createFile(file)
-		if err != nil && len(written) > 0 {
-			return fmt.Errorf("%w. These files are already written: %s", err, strings.Join(written, ", "))
-		}
-
-		if err != nil {
-			return err
+		if err := createFile(file); err != nil {
+			return nil, alreadyWritten(err, written)
 		}
 
 		written = append(written, file.path)
 	}
 
-	_, err := fmt.Fprintf(out, "Wrote:\n  %s\n", strings.Join(written, "\n  "))
+	return written, nil
+}
 
-	return err
+// writeInit creates the files, then brings the stubs folder up to date. It returns the paths that it wrote, stubs included.
+func writeInit(files []initFile, stubsFolder string, modules []step.Module) ([]string, error) {
+	written, err := createFiles(files)
+	if err != nil {
+		return nil, err
+	}
+
+	stubs, err := stubgen.Sync(stubsFolder, modules)
+	written = append(written, stubs...)
+
+	if err != nil {
+		return nil, alreadyWritten(err, written)
+	}
+
+	return written, nil
+}
+
+// alreadyWritten adds the files that init has already written to the error that stops it. It returns the error as it is when init wrote no file.
+func alreadyWritten(err error, written []string) error {
+	if len(written) == 0 {
+		return err
+	}
+
+	return fmt.Errorf("%w. These files are already written: %s", err, strings.Join(written, ", "))
 }
 
 // createFile makes the folders of a file, then creates the file with O_EXCL so it never replaces one. Folders and files are private to the user.
