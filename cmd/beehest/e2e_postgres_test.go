@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,13 +26,38 @@ const (
 	e2eQueryLimit        = 30 * time.Second
 )
 
-// e2eCondition answers the conditions of a script that testscript does not know: "postgres" is true when BEEHEST_TEST_POSTGRES names a server.
-func e2eCondition(name string) (bool, error) {
-	if name != e2ePostgresCondition {
-		return false, &unknownCondition{name}
+const (
+	e2eUserManagerCondition = "usermanager"
+	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
+	e2eHostSystemdRun       = "/usr/bin/systemd-run"
+)
+
+// hostRuntimeDir is the runtime folder of the user that runs the tests, where the user bus lives.
+func hostRuntimeDir() string {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return dir
 	}
 
-	return config.ProcessEnv()[storetest.PostgresVariable] != "", nil
+	return filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
+}
+
+// e2eCondition answers the conditions of a script that testscript does not know.
+// "postgres" is true when BEEHEST_TEST_POSTGRES names a server. "usermanager" is true when systemd-run and the user bus of the test user exist.
+func e2eCondition(name string) (bool, error) {
+	switch name {
+	case e2ePostgresCondition:
+		return config.ProcessEnv()[storetest.PostgresVariable] != "", nil
+	case e2eUserManagerCondition:
+		if _, err := os.Stat(e2eHostSystemdRun); err != nil {
+			return false, nil //nolint:nilerr // a machine with no systemd-run has no user manager
+		}
+
+		info, err := os.Stat(filepath.Join(hostRuntimeDir(), "bus"))
+
+		return err == nil && info.Mode().Type() == os.ModeSocket, nil
+	default:
+		return false, &unknownCondition{name}
+	}
 }
 
 // unknownCondition is the refusal of a condition that no script may use.
