@@ -971,6 +971,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
 - An agent run and a gate command in the sandbox take no cap.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. A command step with `host` or `sandbox` takes no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -978,7 +979,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 | --- | --- | --- |
 | Mechanism | The program runs in a transient systemd user scope with `TasksMax` set to the cap plus one. | The per-user limit: the process count of the user at the start plus `max_new_processes`. A helper that the engine starts from its own binary sets it with the `setrlimit` system call. |
 | What counts | The kernel counts the tasks of that control group alone. Other programs of the user do not use the cap, and the cap is exact. | There is no counter for one tree. The cap is shared with the other programs of the user. A user with root rights has no cap. |
-| Cancel or timeout | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group only, so a child that called `setsid` can survive. |
+| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group only, so a child that called `setsid` can survive. |
 | Failure to set the cap | The step fails with "max_new_processes needs a systemd user manager", and the program does not start. | The step fails with "could not set max_new_processes" or "could not count the user's processes", and the cause. |
 
 On Linux, the scope needs a systemd user manager with the pids controller. The error says which cause it saw:

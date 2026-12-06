@@ -43,7 +43,11 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
 
-		Exec: func(spec proc.ExecRunner) proc.Runner { return spec },
+		Exec: func(spec proc.ExecRunner) proc.Runner {
+			spec.Reap = cfg.Agents.ReapLeftovers
+
+			return spec
+		},
 
 		Hosts: func(project, cluster string) (host.Host, error) {
 			return BuildHostOf(cfg, wiring.Host, project, cluster)

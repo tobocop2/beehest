@@ -223,3 +223,30 @@ func initRepo(t *testing.T, dir string) {
 	require.NoError(t, result.SetupErr)
 	require.Zero(t, result.ExitCode, result.Stderr)
 }
+
+func TestNew_TheExecRunnerCarriesTheReapSetting(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{}
+	cfg.Agents.ReapLeftovers = true
+
+	spec := proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Minute, Only: []string{"A=1"}, MaxNewProcesses: 3}
+	got, ok := New(cfg, Wiring{}).Exec(spec).(proc.ExecRunner)
+	require.True(t, ok, "a command step runs the ExecRunner it is given")
+
+	want := spec
+	want.Reap = true
+	assert.Equal(t, want, got, "the setting turns Reap on and leaves every other field of the spec as it was")
+}
+
+func TestNew_TheExecRunnerKeepsReapOffWhenTheSettingIsOff(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{}
+	cfg.Agents.ReapLeftovers = false
+
+	spec := proc.ExecRunner{Binary: "sh", Reap: true}
+	got, ok := New(cfg, Wiring{}).Exec(spec).(proc.ExecRunner)
+	require.True(t, ok, "a command step runs the ExecRunner it is given")
+	assert.False(t, got.Reap, "with the setting off the step keeps the process group kill only")
+}
