@@ -157,6 +157,7 @@ func TestWait_AnAnswerFromANamedPersonThatHoldsASecretArrivesRedacted(t *testing
 	t.Parallel()
 
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, "def main(item):\n    r = wait(name = \"ask\", question = \"Token?\", to = [\"ana\"])\n    if r.answers[\"ana\"] != \"use [redacted] now\":\n        fail(\"GOT \" + str(r.answers))\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)

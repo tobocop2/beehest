@@ -72,6 +72,7 @@ func TestWaitRemind_StatusShowsTheNextReminderAndMovesItWhenOneIsSent(t *testing
 	start := time.Now()
 	clk := newRemindClock(start)
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)
@@ -102,6 +103,7 @@ func TestWaitRemind_ALateWakeSendsEachOwedReminderOnceInOrder(t *testing.T) {
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)
@@ -129,6 +131,7 @@ func TestWaitRemind_TheExpiryActsAfterTheOwedReminders(t *testing.T) {
 
 	clk := newRemindClock(time.Now())
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, remindExpiryFlow)
 	engine := remindEngine(t, h, clk)
 	client := h.client(t, testVersion)

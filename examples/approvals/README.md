@@ -22,9 +22,9 @@ A document needs sign-off from several roles. One item is one request. The run f
 
 ## The extension question and the wait
 
-The extension question is a wait with `to` (the people in `escalate_to`), `quorum` (`extend_quorum` of them), `remind` (at half of its window) and `choices` (`extend`, `cancel`). Each person answers with `beehest answer <item> --as rita extend`. The extension needs `extend_quorum` answers, and one answer of `cancel` stops it. The wait refuses a stranger. The ledger row of the extension names the person. The engine does not prove the name: anyone who can run `beehest answer` can give a listed name. The sign-offs stay signed files, because a wait proves no name.
+The extension question is a wait with `to` (the people in `escalate_to`), `via` (the issue or pull request that holds the answers), `quorum` (`extend_quorum` of them), `remind` (at half of its window) and `choices` (`extend`, `cancel`). Set `APPROVALS_ESCALATION_ITEM` to the number of that issue. The project file needs a `forge`. Each person answers with a comment on the issue: the text `extend` or `cancel`. The extension needs `extend_quorum` answers, and one answer of `cancel` stops it. The wait counts a comment only when the forge says that a person in `escalate_to` wrote it, so the ledger row of the extension names the logins that the forge gave. The inbox and `beehest answer` never count for this wait.
 
-The sign-offs do not use a wait with `quorum`. A quorum wait counts names that the engine does not prove, so it would add a weaker second path next to the signed inbox. The rounds that poll the inbox stay.
+The sign-offs stay signed files. A signature proves more than a login does, and the rounds that poll the inbox stay.
 
 ## Files
 

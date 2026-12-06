@@ -1,7 +1,7 @@
 set -eu
 # Give a request more time. Usage: extend.sh <req> <seconds> <who> <reason>
 # The new deadline is the time now plus the seconds. One extension only: a second call is refused with exit 3.
-# The ledger row records who decided. In the workflow, <who> is the name in the answer to the addressed wait (the engine does not prove it).
+# The ledger row records who decided. In the workflow, <who> holds the names in the answer to the wait with via. The forge proved each name.
 . "$(dirname "$0")/lib.sh"
 [ $# -eq 4 ] || die "usage: extend.sh <req> <seconds> <who> <reason>"
 safe req "$1"; safe who "$3"

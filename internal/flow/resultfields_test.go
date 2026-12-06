@@ -74,7 +74,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"recv":            keysOf(recvOutputs(envelope{}, false)),
 		"send":            keysOf(sendOutputs("")),
 		"sleep":           keysOf(sleepOutputs(0)),
-		"wait":            keysOf(answerOutputs("", nil, false)),
+		"wait":            keysOf(answerOutputs("", nil, nil, false)),
 		"write":           keysOf(writeOutputs(CommandOutput{}, 1, "", false)),
 
 		"pr_feedback":       keysOf(prFeedbackOutputs(PullFeedback{}, feedbackFilter{}, false)),

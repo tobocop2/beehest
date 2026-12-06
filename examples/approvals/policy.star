@@ -16,6 +16,10 @@
 MIN_WINDOW_SECONDS = 60
 WINDOW_OVERRIDE = int(env("APPROVALS_WINDOW_SECONDS", "0"))
 
+# The extension question is answered as comments on one issue or pull request of the forge of the project. APPROVALS_ESCALATION_ITEM is its number.
+# The people in escalate_to answer there with the text extend or cancel. The engine reads each comment and the login of its author, so it proves the name.
+ESCALATION_ITEM = int(env("APPROVALS_ESCALATION_ITEM", "0"))
+
 def hours(count):
     if WINDOW_OVERRIDE != 0 and WINDOW_OVERRIDE < MIN_WINDOW_SECONDS:
         fail("APPROVALS_WINDOW_SECONDS must be at least %d" % MIN_WINDOW_SECONDS)

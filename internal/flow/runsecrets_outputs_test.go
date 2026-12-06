@@ -84,6 +84,7 @@ func TestRunSecrets_TheQuestionAndTheAnswerOfAWaitThatAsksPeopleHoldNeitherPlant
 	t.Parallel()
 
 	h := newHarness(t)
+	h.oldBuild()
 	withRunSecrets(h)
 	h.facts = notifyFacts(notifyProgram)
 	client, done := openedWait(t, h, `def main(item):

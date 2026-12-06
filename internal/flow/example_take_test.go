@@ -68,14 +68,14 @@ func TestExampleTake_TheCopyStartsWithTheExampleFile(t *testing.T) {
 	assert.Equal(t, string(example)+takeEntry, string(copied), "the copy is the example file and the take entry after it, and nothing else")
 }
 
-// answerTheGrace sends the answer of the author to the grace question, once the question names its people.
+// answerTheGrace writes the answer of the author as a comment on the pull request 7, once the question names its people. The wait opens, and records its mark, before the question shows.
 func answerTheGrace(t *testing.T, rig *agentRig, text string) {
 	t.Helper()
 
 	client := rig.h.client(t, testVersion)
 	waitOn(t, ownerAsks(t, rig.h))
 	waitOn(t, waiting[struct{}]{what: "the question to name its people", run: runOfClient(t, client), read: func() (struct{}, bool, error) { return struct{}{}, askedOf(t, client) != nil, nil }})
-	require.NoError(t, client.Reply(testItem, Reply{From: "alice", Text: text}))
+	rig.h.forge.say(7, "alice", text)
 }
 
 // graceOverEngine launches an engine whose clock moves one hour at each reading, so the wait of the grace period of the example (one hour) is over at its second reading.

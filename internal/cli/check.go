@@ -369,6 +369,10 @@ func (p projectCheck) refusedCalls(found config.Project, file string) []workflow
 	calls = append(calls, p.checker.CheckSandboxNone(file, p.project, found.RunSandboxMode())...)
 	calls = append(calls, refusedParentReads(p.checker, p.registry, found, file)...)
 
+	if found.Forge == "" {
+		calls = append(calls, p.checker.CheckWaitNeedsForge(file, p.project)...)
+	}
+
 	if reason := p.refusal.reason(found, true); reason != "" {
 		calls = append(calls, p.checker.CheckSandboxedGates(file, p.project, reason, p.refusal.reason(found, false) != "")...)
 	}

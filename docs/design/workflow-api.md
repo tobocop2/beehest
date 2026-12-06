@@ -362,7 +362,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
 | `wait` | `timeout` | unchanged | 7: `examples/approvals/workflow.star`, `examples/incident/workflow.star` and 5 more |
-| `wait` | `to` | unchanged | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
+| `wait` | `to` | #1520: needs `via`, and answers are read from the forge | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
+| `wait` | `via` | #1520: new | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
 | `write` | `-` | unchanged | 2: `examples/desk/workflow.star`, `examples/remediation/workflow.star` |
 | `write` | `backoff` | #594: new, as on `command` | 1: `examples/desk/workflow.star` |
 | `write` | `env` | unchanged | 1: `examples/remediation/workflow.star` |

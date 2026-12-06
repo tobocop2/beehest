@@ -67,4 +67,9 @@ type forge interface {
 	Push(ctx context.Context, project, item, branch, head, expect string) error
 	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
 	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
+	// Comments reads every conversation comment of the pull request or issue number, in rising id, with the login that the forge gives each author.
+	// A failed read is an error, never an empty answer. A project with no forge is an error that matches forge.ErrNoForge.
+	Comments(ctx context.Context, project string, number int) ([]model.Comment, error)
+	// Login reads the login that the forge posts as for the project, the account of the engine. A forge that cannot tell it is an error, and so is a project with no forge.
+	Login(ctx context.Context, project string) (string, error)
 }

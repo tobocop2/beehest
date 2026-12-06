@@ -861,7 +861,7 @@ func (h *harness) deps() Deps {
 	deps := Deps{
 		Agents: h.agents, Gate: h.gate, Logins: h.logins, Lifecycle: h.life, Forge: h.forge, Trees: h.trees, Beats: h.beats, Commands: h.commands, Rounds: fakeRounds{commands: h.commands}, Items: h.items, Writer: h.writer, Reader: h.reader, ReaderTrackers: h.readers,
 		Kept:  []error{errFake},
-		Clock: clock{Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
+		Clock: clock{Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), CommentsFirst: cmp.Or(h.sleep, time.Millisecond), CommentsCap: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
 	}
 	if h.rounds != nil {
 		deps.Rounds = h.rounds
@@ -1583,6 +1583,68 @@ type fakeForge struct {
 	resolveErr     error
 	resolveChanged bool
 	resolveNumber  int
+	// talk holds the conversation comments of each item number, in the order they were written. talkErr fails every read of them, and talkReads counts the reads.
+	talk      map[int][]model.Comment
+	talkErr   error
+	talkReads int
+	// talkAt holds the moment of each read of the conversation comments.
+	talkAt []time.Time
+	nextID int64
+	// runner is the login that Login gives. It is testRunner when empty.
+	runner string
+}
+
+// talkRead is the number of reads of the conversation comments so far.
+func (f *fakeForge) talkRead() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.talkReads
+}
+
+// failTalk makes every later read of the conversation comments return err. A nil err makes the reads work again.
+func (f *fakeForge) failTalk(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.talkErr = err
+}
+
+// testRunner is the login that the fake forge posts as.
+const testRunner = "beehest-bot"
+
+// Comments gives the conversation of the item number. A set talkErr fails the read.
+func (f *fakeForge) Comments(_ context.Context, _ string, number int) ([]model.Comment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.talkReads++
+	f.talkAt = append(f.talkAt, time.Now())
+
+	return slices.Clone(f.talk[number]), f.talkErr
+}
+
+// Login gives the login that the fake forge posts as.
+func (f *fakeForge) Login(context.Context, string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return cmp.Or(f.runner, testRunner), nil
+}
+
+// say adds a comment of login to the conversation of the item number, and returns the id that the forge gave it.
+func (f *fakeForge) say(number int, login, text string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.talk == nil {
+		f.talk = map[int][]model.Comment{}
+	}
+
+	f.nextID++
+	f.talk[number] = append(f.talk[number], model.Comment{ID: f.nextID, User: model.Account{Login: login}, Body: text})
+
+	return f.nextID
 }
 
 // Feedback records the call as project|item|pr and answers with feedback.

@@ -955,6 +955,7 @@ def take_over(item, pr, author, project, round_settings):
         name = "take-grace",
         timeout = GRACE_HOURS + "h",
         to = [author],
+        via = int(pr),
         choices = ["KEEP", "RELEASE"],
     )
 

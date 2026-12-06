@@ -113,6 +113,7 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	t.Helper()
 
 	h := newHarness(t)
+	h.oldBuild()
 	// The agent step comes first, so the resume does not go back to the start mark of the run.
 	h.flowIs(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n"+
 		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"3s\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")

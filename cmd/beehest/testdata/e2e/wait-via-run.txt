@@ -1,0 +1,27 @@
+# The run refuses a wait that names people and no forge item, with the sentence that tells the author what to add. No process can answer such a wait with beehest answer --as.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+
+exec beehestreal item add local ship-one --title 'One' --body-file body.txt
+! exec beehestreal run ship-one local --workflow flow/approve.star
+stderr 'wait: to needs `via`, the number of the pull request or issue whose comments answer\. Add via = 12 to the call, or leave to out'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Deploy it.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/approve.star --
+def main(item):
+    wait(name = "approve-prod", question = "Deploy to production?", to = ["owner"], choices = ["approve"], timeout = "5s")

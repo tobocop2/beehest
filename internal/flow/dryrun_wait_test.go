@@ -14,7 +14,7 @@ func TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline(t *testing.T) {
 
 	cases := map[string]string{
 		"plain":     `wait(name = "ask", question = "Go?", timeout = "1s")`,
-		"reminders": `wait(name = "ask", question = "Go?", to = ["ana"], timeout = "1s", remind = [0.5])`,
+		"reminders": `wait(name = "ask", question = "Go?", to = ["ana"], via = 1, timeout = "1s", remind = [0.5])`,
 	}
 
 	for name, call := range cases {

@@ -39,6 +39,7 @@ func TestWait_AQuorumOfNamedPeopleEndsTheWait(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, quorumFlow)
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
@@ -70,6 +71,7 @@ func TestWait_AnAnswerFromSomeoneNotNamedIsRefused(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, quorumFlow)
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
@@ -91,6 +93,7 @@ func TestWait_AnAnswerOutsideTheChoicesIsRefused(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, quorumFlow)
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
@@ -111,6 +114,7 @@ func TestWait_ASecondAnswerOfOnePersonReplacesTheFirstAndCountsOnce(t *testing.T
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, `def main(item):
     r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], quorum = 2)
     if r.answers["ana"] != "second" or r.answers["bo"] != "ok":
@@ -187,6 +191,7 @@ func TestWait_ADeadlineEndsAQuorumThatNobodyReached(t *testing.T) {
 	// The wait has a deadline of one hour. The test records the answer, stops the engine, and moves the recorded deadline into the past,
 	// the way the resume tests do, so no wall-clock limit decides the order of the answer and the deadline.
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, `def main(item):
     r = wait(name = "ask", question = "Ship it?", to = ["ana", "bo"], quorum = 2, timeout = "1h")
     if not r.timed_out:
@@ -237,6 +242,7 @@ func TestWait_AReplayCountsTheSameAnswers(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, quorumFlow)
 
 	stopCtx, stop := context.WithCancel(t.Context())
@@ -356,6 +362,7 @@ func TestWait_ALateVoiceOfAnEarlierWaitIsNotCounted(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
+	h.oldBuild()
 	h.flowIs(t, twoWaitsFlow)
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
@@ -399,6 +406,7 @@ func TestStatus_AWaitThatNamesPeopleShowsItsDeadline(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"Ship it?\", to = [\"ana\"], timeout = \"1h\")\n")
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)

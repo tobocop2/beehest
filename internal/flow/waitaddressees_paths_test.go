@@ -101,6 +101,7 @@ func TestWait_AVoiceTheWaitRefusesIsDroppedAndAWindowWithNoVoiceReceivesAgain(t 
 	t.Parallel()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, "def main(item):\n    r = wait(name = \"ask\", question = \"Go?\", to = [\"ana\"])\n    if r.answers != {\"ana\": \"yes\"}:\n        fail(\"WRONG \" + str(r.answers))\n")
 	engine := launchedWith(t, harness, func(deps *Deps) { deps.Clock.OwnerWait = 20 * time.Millisecond })
 	client := harness.client(t, testVersion)

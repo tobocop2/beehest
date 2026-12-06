@@ -34,26 +34,30 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"send to an item with a bad id", `send(to = "item:not an item", topic = "t", value = 1)`, `send: Give "parent", "item:<id>" with the id of an item, or a run that spawn returned. "not an item": use an item id such as 12 or fix-login`},
 		{"wait timeout negative", `wait(question = "q", timeout = "-5s")`, `wait: timeout is "-5s", which must be above zero`},
 		{"wait timeout empty", `wait(question = "q", timeout = "")`, `wait: timeout is "", which must be above zero`},
-		{"wait to empty", `wait(question = "q", to = [])`, "to is an empty list"},
-		{"wait to element", `wait(question = "q", to = [1])`, "to must hold strings only"},
-		{"wait to twice", `wait(question = "q", to = ["a", "a"])`, `to holds "a" twice`},
-		{"wait to blank", `wait(question = "q", to = [""])`, `to holds "", which is empty`},
-		{"wait remind zero", `wait(question = "q", to = ["a"], timeout = "1h", remind = [0])`, "wait: remind holds 0, which is not a share of the window"},
-		{"wait remind one", `wait(question = "q", to = ["a"], timeout = "1h", remind = [0.5, 1.0])`, "remind holds 1.0, which is not a share of the window"},
-		{"wait remind percent", `wait(question = "q", to = ["a"], timeout = "1h", remind = [50])`, "remind holds 50, which is not a share of the window"},
-		{"wait remind text", `wait(question = "q", to = ["a"], timeout = "1h", remind = ["half"])`, `remind holds "half", which is not a share of the window`},
-		{"wait remind order", `wait(question = "q", to = ["a"], timeout = "1h", remind = [0.9, 0.5])`, "remind holds 0.5 after 0.9. List the shares from the smallest to the largest"},
-		{"wait remind twice", `wait(question = "q", to = ["a"], timeout = "1h", remind = [0.5, 0.5])`, "remind holds 0.5 twice"},
-		{"wait remind empty", `wait(question = "q", to = ["a"], timeout = "1h", remind = [])`, "remind is an empty list"},
-		{"wait remind not a list", `wait(question = "q", to = ["a"], timeout = "1h", remind = "half")`, "remind must be a list, not a text"},
-		{"wait remind without timeout", `wait(question = "q", to = ["a"], remind = [0.5])`, "wait: remind needs `timeout`, the window that the shares divide"},
+		{"wait to empty", `wait(question = "q", via = 1, to = [])`, "to is an empty list"},
+		{"wait to element", `wait(question = "q", via = 1, to = [1])`, "to must hold strings only"},
+		{"wait to twice", `wait(question = "q", via = 1, to = ["a", "a"])`, `to holds "a" twice`},
+		{"wait to blank", `wait(question = "q", via = 1, to = [""])`, `to holds "", which is empty`},
+		{"wait remind zero", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [0])`, "wait: remind holds 0, which is not a share of the window"},
+		{"wait remind one", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [0.5, 1.0])`, "remind holds 1.0, which is not a share of the window"},
+		{"wait remind percent", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [50])`, "remind holds 50, which is not a share of the window"},
+		{"wait remind text", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = ["half"])`, `remind holds "half", which is not a share of the window`},
+		{"wait remind order", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [0.9, 0.5])`, "remind holds 0.5 after 0.9. List the shares from the smallest to the largest"},
+		{"wait remind twice", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [0.5, 0.5])`, "remind holds 0.5 twice"},
+		{"wait remind empty", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = [])`, "remind is an empty list"},
+		{"wait remind not a list", `wait(question = "q", via = 1, to = ["a"], timeout = "1h", remind = "half")`, "remind must be a list, not a text"},
+		{"wait remind without timeout", `wait(question = "q", via = 1, to = ["a"], remind = [0.5])`, "wait: remind needs `timeout`, the window that the shares divide"},
+		{"wait to without via", `wait(question = "q", to = ["a"])`, "wait: to needs `via`, the number of the pull request or issue whose comments answer"},
+		{"wait via without to", `wait(question = "q", via = 12)`, "wait: via needs `to`, the people whose comments answer"},
+		{"wait via zero", `wait(question = "q", via = 0, to = ["a"])`, "via must be the number of a pull request or issue"},
+		{"wait via text", `wait(question = "q", via = "12", to = ["a"])`, "via must be an int, not a text"},
 		{"wait remind without to", `wait(question = "q", timeout = "1h", remind = [0.5])`, "wait: remind needs `to`, the people who get the reminders"},
 		{"wait choices empty", `wait(question = "q", choices = [])`, "choices is an empty list"},
 		{"wait choices twice", `wait(question = "q", choices = ["y", "y"])`, `choices holds "y" twice`},
-		{"wait quorum zero", `wait(question = "q", to = ["a"], quorum = 0)`, "wait: quorum must be a whole number of 1 or more"},
-		{"wait quorum text", `wait(question = "q", to = ["a"], quorum = "2")`, "quorum must be an int, not a text"},
+		{"wait quorum zero", `wait(question = "q", via = 1, to = ["a"], quorum = 0)`, "wait: quorum must be a whole number of 1 or more"},
+		{"wait quorum text", `wait(question = "q", via = 1, to = ["a"], quorum = "2")`, "quorum must be an int, not a text"},
 		{"wait quorum without to", `wait(question = "q", quorum = 2)`, "wait: quorum needs `to`"},
-		{"wait quorum above to", `wait(question = "q", to = ["a", "b"], quorum = 3)`, "wait: quorum is 3, and `to` names 2 people"},
+		{"wait quorum above to", `wait(question = "q", via = 1, to = ["a", "b"], quorum = 3)`, "wait: quorum is 3, and `to` names 2 people"},
 		{"stop_on_rc zero", `command(run = ["x"], stop_on_rc = [0])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
 		{"stop_on_rc text", `command(run = ["x"], stop_on_rc = ["2"])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
 		{"stop_on_rc large", `command(run = ["x"], stop_on_rc = [256])`, "command: stop_on_rc must hold whole numbers from 1 to 255"},
@@ -145,11 +149,11 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 		"    agent(\"p\", \"m\", data = None)\n"+
 		"    command(run = [\"x\"], stop_on_rc = [1, 255], max_new_processes = 5, timeout = \"\")\n"+
 		"    wait(question = \"q\", timeout = \"48h\")\n"+
-		"    wait(question = \"q\", to = [\"a\", \"b\"], quorum = 2, choices = [\"yes\", \"no\"], timeout = \"1h\")\n"+
+		"    wait(question = \"q\", via = 7, to = [\"a\", \"b\"], quorum = 2, choices = [\"yes\", \"no\"], timeout = \"1h\")\n"+
 		"    wait(question = \"q\", choices = [\"yes\"])\n"+
-		"    wait(question = \"q\", to = [\"a\"], timeout = \"1h\", remind = [0.5, 0.9])\n"+
-		"    wait(question = \"q\", to = who, timeout = D, remind = (0.25,))\n"+
-		"    wait(question = \"q\", to = who, quorum = 3)\n"+
+		"    wait(question = \"q\", via = 7, to = [\"a\"], timeout = \"1h\", remind = [0.5, 0.9])\n"+
+		"    wait(question = \"q\", via = 7, to = who, timeout = D, remind = (0.25,))\n"+
+		"    wait(question = \"q\", via = 7, to = who, quorum = 3)\n"+
 		"    command(run = [\"x\"], host = \"h\")\n"+
 		"    command(run = [\"x\"], max_new_processes = 5, host = \"\")\n"+
 		"    command(run = [\"x\"], host = \"h\", slots = \"mutation\")\n"+

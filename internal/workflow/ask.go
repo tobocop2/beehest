@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -19,7 +20,47 @@ const (
 	choicesKeyword = "choices"
 	remindKeyword  = "remind"
 	holdsKeyword   = "holds"
+	// viaKeyword names the pull request or issue whose comments answer a wait with people.
+	viaKeyword = "via"
 )
+
+// maxVia keeps the number of a forge item inside the range that every forge reads.
+const maxVia = 1 << 31
+
+// CheckViaNumber refuses a number of a forge item that is not a whole number of 1 or more.
+func CheckViaNumber(n int) error {
+	if n < 1 || n >= maxVia {
+		return errors.New("via must be the number of a pull request or issue, a whole number of 1 or more")
+	}
+
+	return nil
+}
+
+// CheckVia refuses a wait that sets one of `to` and `via` without the other: the people who answer and the item whose comments they answer on go together.
+func CheckVia(hasPeople, hasVia bool) error {
+	switch {
+	case hasPeople && !hasVia:
+		return errors.New("to needs `via`, the number of the pull request or issue whose comments answer. Add via = 12 to the call, or leave to out")
+	case hasVia && !hasPeople:
+		return errors.New("via needs `to`, the people whose comments answer. Add to = [...] to the call, or leave via out")
+	}
+
+	return nil
+}
+
+func viaRule(v starlark.Value) error {
+	count, ok := v.(starlark.Int)
+	if !ok {
+		return CheckViaNumber(0)
+	}
+
+	n, ok := count.Int64()
+	if !ok {
+		return CheckViaNumber(0)
+	}
+
+	return CheckViaNumber(int(min(n, maxVia)))
+}
 
 // Remind reads the reminders of a wait: a list of shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice.
 func Remind(v starlark.Value) ([]float64, error) {
@@ -148,6 +189,7 @@ func waitParams() []Param {
 		opt("question", KindText), ruled("timeout", KindText, deadlineRule("timeout")),
 		ruled(fromKeyword, KindList, fromRule), ruled(quorumKeyword, KindInt, quorumRule), ruled(choicesKeyword, KindList, choicesRule),
 		ruled(remindKeyword, KindList, remindRule), opt(nameKeyword, KindText), ruled(schemaKeyword, KindAny, schemaRule), opt(holdsKeyword, KindText),
+		ruled(viaKeyword, KindInt, viaRule),
 	}
 }
 
@@ -181,7 +223,7 @@ func (g *graph) asking(call *syntax.CallExpr, params []Param) {
 		return slices.IndexFunc(params, func(p Param) bool { return p.Name == name })
 	}
 
-	g.reminding(call, index)
+	g.pairing(call, index)
 
 	arg := argument(call, quorumKeyword, index(quorumKeyword))
 	quorum, ok := literalQuorum(arg)
@@ -196,6 +238,23 @@ func (g *graph) asking(call *syntax.CallExpr, params []Param) {
 
 	if err := CheckQuorum(quorum, from); err != nil {
 		g.report(placeOf(syntax.Start(arg)), waitName+": "+err.Error()+".")
+	}
+}
+
+// pairing checks the keywords of a wait that need another keyword beside them: remind and via.
+func (g *graph) pairing(call *syntax.CallExpr, index func(string) int) {
+	g.reminding(call, index)
+	g.forging(call, index)
+}
+
+// forging checks that a wait sets `to` and `via` together. The check reads only whether the keywords are there.
+func (g *graph) forging(call *syntax.CallExpr, index func(string) int) {
+	people := argument(call, fromKeyword, index(fromKeyword))
+	item := argument(call, viaKeyword, index(viaKeyword))
+
+	if err := CheckVia(people != nil, item != nil); err != nil {
+		at := cmp.Or(people, item)
+		g.report(placeOf(syntax.Start(at)), waitName+": "+err.Error()+".")
 	}
 }
 

@@ -328,7 +328,7 @@ func (m memForge) Overlap(context.Context, model.OverlapRequest) (model.Overlap,
 }
 
 func (m memForge) Comments(context.Context, int) ([]model.Comment, error) {
-	return []model.Comment{{Body: forgetest.SevenComment}}, m.fail()
+	return []model.Comment{{ID: 1, Body: forgetest.SevenComment}}, m.fail()
 }
 
 func (m memForge) ReviewComments(context.Context, int) ([]model.Comment, error) {

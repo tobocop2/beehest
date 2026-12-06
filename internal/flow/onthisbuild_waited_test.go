@@ -29,6 +29,7 @@ func waitedRun(t *testing.T, flowText, from string) *harness {
 	t.Helper()
 
 	harness := newHarness(t)
+	harness.oldBuild()
 	harness.flowIs(t, flowText)
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)

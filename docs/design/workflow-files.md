@@ -1428,7 +1428,7 @@ The flow:
 - `workflow.star` waits for a change in the ledger. The deadline is the `timeout` of a `wait`, so a restart keeps it.
 - A sign-off is a message signed with `ssh-keygen -Y sign` (`scripts/sign.sh`). `scripts/intake.sh` verifies it against `allowed_signers` and refuses the rest. A delegation is a signed message too.
 - `scripts/tally.sh` and `scripts/tally.jq` read the ledger and give the state: satisfied roles, veto, stale sign-offs and the deadline. A sign-off on an old hash is stale, and the request asks again.
-- The extension question is a wait with `to` (the `escalate_to` people) and `choices`, so the ledger row of the extension names the person. The engine does not prove the name, so the sign-offs stay signed files.
+- The extension question is a wait with `to` (the `escalate_to` people), `via` (the issue that holds the answers) and `choices`, so the ledger row of the extension names the login that the forge gave. The sign-offs stay signed files.
 
 The ledger:
 

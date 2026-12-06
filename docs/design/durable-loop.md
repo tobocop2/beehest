@@ -499,8 +499,9 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
 | `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
+| `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
-A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
+A wait with `to` and `via` takes no answer from `beehest answer`. See "Answers from the forge" below. For a wait with `to` and no `via`, a person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 
 - A name that `to` does not list.
 - A missing name when `to` is set.
@@ -508,7 +509,25 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A text that is not in `choices`.
 - A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
-The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
+For an answer from the inbox, the engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name. A wait with `via` proves the name from the forge, as the next section says.
+
+**Answers from the forge.** A wait with `to` and `via` counts an answer only when the engine read it from the forge. The answer is a conversation comment on the item that `via` names, and these rules hold:
+
+- The login of the author is in `to`. The engine compares the two with no regard for case, and the answer is recorded under the name that `to` lists.
+- The comment has an id above the open mark. The wait records the newest comment of the item in the step `wait:mark` when it opens, so a comment that exists before the wait never counts.
+- The trimmed text of the comment fits `choices` and `schema`. A comment of a listed login that does not fit is ignored.
+- The wait ignores the inbox. `beehest answer` and an inbox message of the answer topic count for nothing, and `beehest answer` refuses the run with the item and the people to use.
+- The result field `verified` holds, for each counted name, the `login` that the forge gave, the `comment` id and the `via` item.
+- A second comment of a listed person with a higher id replaces the first. An edited comment keeps its id, so the text that the wait counted stays. A comment that is deleted after the wait counted it stays counted.
+- The text of a counted comment passes the redactor before it enters the record.
+
+The wait refuses these before it opens, with no step recorded after `wait:mark`: a `to` that lists the login that beehest posts as, because a comment of beehest could then answer for a person; a project with no forge; and a forge that cannot name that login, such as an installation token of a GitHub App. `beehest check workflow` refuses the pair rule and a wait with `to` in a project with no forge. The run refuses the pair rule too.
+
+The proof is as strong as the forge account of each person. The engine reads the login, and one account that two people share is one name. A run that recorded its wait before the keyword `via` existed keeps the inbox, and a file that sets `via` for it is refused with the text "start the item again".
+
+The wait reads the comments on a schedule that costs few calls. The first read comes 60 seconds after the wait opens. Each later gap is twice the one before, up to 900 seconds. That is 7 reads in the first hour and 4 reads in each hour after. Each read is one durable sleep and one recorded step, `wait:poll`. A read that fails records the failure and leaves the wait open. A wait with no `timeout` adds two durable rows for each read, for ever. Reminders use the time of the read, so a reminder is as late as one gap.
+
+`beehest status` shows the deadline of the wait from its ask event, `answer by`, and not the wake time of the sleep. The wait opens with these steps: `DBOS.patch-wait-people-by-forge`, `wait:id`, `wait:mark`, the ask event, the hold, `wait:notify`, `wait:deadline` (with a `timeout`), and then for each read `DBOS.sleep` and `wait:poll`. A reminder is a `wait:remind-N` step as before.
 
 **Where answers arrive.** An answer is a message of the reserved topic `beehest.answer` on the inbox of the run, the same inbox that `recv` reads. A `wait` takes the oldest answer of its own. An answer that comes while a `recv` waits for another topic stays in the buffer of the run until a `wait` reads it. A wait with no `to` ignores an answer that names a wait.
 
@@ -522,6 +541,7 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - With `timeout`, a quorum that was not reached gives `timed_out` true, an empty `answer`, and the `answers` received so far.
 - A vote that arrives after the quorum or the deadline, before the run clears the wait, is accepted and not counted.
 - A restart replays each recorded answer and reads the deadline from one recorded step, so the count is the same.
+- If a wait with `via` failed at a read and counted nothing and sent no reminder, `beehest resume` reopens it at its deadline step and records a new deadline.
 - A record from before `answers` existed reads it as an empty dict.
 
 **Reminders.** When a share of `remind` falls due, the engine records one step (`wait:remind-1`, `wait:remind-2`). It moves the sent count and the next moment in the same ask event that people read with `beehest status`. A wake that comes late sends each owed reminder once, in order, before the wait ends on its deadline. A restart repeats none, because each look at the clock is a recorded step.
@@ -531,6 +551,8 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - An empty or repeated `to` or `choices`.
 - A quorum below 1.
 - A quorum above the number of names, where `to` is a literal.
+- `to` with no `via`, and `via` with no `to`.
+- A wait with `to` in a project that has no forge.
 
 `beehest check workflow` and the run refuse:
 

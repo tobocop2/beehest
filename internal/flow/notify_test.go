@@ -81,6 +81,7 @@ func TestNotify_AWaitWithPeopleRunsTheCommandOnce(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
+	h.oldBuild()
 	h.facts = notifyFacts(notifyProgram)
 	client, done := openedWait(t, h, "def main(item):\n    wait(name = \"ask\", question = \"Who?\", timeout = \"1h\", to = [\"alice\"])\n")
 

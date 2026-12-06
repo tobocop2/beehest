@@ -38,6 +38,8 @@ OPENCODE_CONFIG_DIR=/path/to/beehest/plugins/opencode opencode
 | Answer a wait | `/beehest-answer <item> <text>` | `beehest answer <item> '<text>'` |
 | Cancel a run | `/beehest-cancel <item>` | `beehest cancel <item>` |
 
+A wait that sets `via` takes its answers as comments on the forge, so `/beehest-answer` refuses it.
+
 The name of each command has the prefix `beehest-` because a colon in a file name is not portable. The text of each command is the text of the Claude Code command, with the slash commands renamed.
 
 ## Permissions
