@@ -75,6 +75,44 @@ func TestReviewThreads_OldSideConversationsOfOneFileAreSeparateThreads(t *testin
 	assert.Equal(t, 9, threads[1].Line)
 }
 
+func TestReviewThreads_TheRootIsTheFirstCommentByTimeEvenWhenItsIdIsTheHigherOne(t *testing.T) {
+	t.Parallel()
+
+	f := reviewServer(t, []obj{review(1, "ann", "COMMENT", "t")}, map[string][]obj{"1": {
+		codeNote(3, "a.go", 5, nil, "2026-01-02T00:00:00Z", "reply with the lower id", nil),
+		codeNote(8, "a.go", 5, nil, "2026-01-01T00:00:00Z", "root with the higher id", bob),
+		codeNote(22, "b.go", 1, nil, "2026-01-01T00:00:00Z", "same time, higher id", nil),
+		codeNote(21, "b.go", 1, nil, "2026-01-01T00:00:00Z", "same time, lower id", nil),
+	}})
+
+	threads, err := f.ReviewThreads(t.Context(), 5)
+	require.NoError(t, err)
+	require.Len(t, threads, 2)
+	assert.Equal(t, "8", threads[0].ID, "the earlier time decides, not the lower id")
+	assert.Equal(t, []string{"root with the higher id", "reply with the lower id"}, textsOf(threads[0]))
+	assert.True(t, threads[0].Resolved, "the resolver of the root decides")
+	assert.Equal(t, "21", threads[1].ID, "the id decides among comments of one time")
+}
+
+func TestReviewThreads_ACommentWithNeitherPositionIsAFileLevelThreadOfLineZero(t *testing.T) {
+	t.Parallel()
+
+	f := reviewServer(t, []obj{review(1, "ann", "COMMENT", "t")}, map[string][]obj{"1": {
+		codeNote(1, "a.go", nil, nil, "2026-01-01T00:00:00Z", "file level", nil),
+		codeNote(2, "a.go", 5, nil, "2026-01-01T00:00:01Z", "line five", nil),
+		codeNote(3, "a.go", nil, nil, "2026-01-01T00:00:02Z", "file level reply", nil),
+		codeNote(4, "a.go", 0, 0, "2026-01-01T00:00:03Z", "zero positions", nil),
+	}})
+
+	threads, err := f.ReviewThreads(t.Context(), 5)
+	require.NoError(t, err)
+	require.Len(t, threads, 2, "the file-level comments of one file join one thread, and the line five comment stays apart")
+	assert.Equal(t, []string{"file level", "file level reply", "zero positions"}, textsOf(threads[0]))
+	assert.Equal(t, 0, threads[0].Line)
+	assert.Equal(t, "a.go", threads[0].Path)
+	assert.Equal(t, 5, threads[1].Line)
+}
+
 func TestReviewThreads_ANewSideAndAnOldSideCommentOfTheSameNumberAreSeparateThreads(t *testing.T) {
 	t.Parallel()
 

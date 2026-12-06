@@ -242,21 +242,26 @@ func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewTh
 // maxThreads is the most threads that one read gives. A pull request with more is refused, never cut.
 const maxThreads = 100
 
-// threadKey is the conversation of the instance: the code comments of one review, one path, one side and one line.
+// threadKey is the conversation of the instance: the code comments of one review, one path, one side and one line. The side is the field that holds the line: newLine for the new side, oldLine for the old side.
 type threadKey struct {
-	review int64
-	path   string
-	old    bool
-	line   int
+	review  int64
+	path    string
+	newLine int
+	oldLine int
+}
+
+// line is the line of the conversation on its side.
+func (k threadKey) line() int {
+	return cmp.Or(k.newLine, k.oldLine)
 }
 
 // key is the conversation that the comment belongs to. The old side is the side of a comment with no line on the new side.
 func (c codeComment) key() threadKey {
 	if line := positive(c.Position); line > 0 {
-		return threadKey{review: c.review, path: c.Path, line: line}
+		return threadKey{review: c.review, path: c.Path, newLine: line}
 	}
 
-	return threadKey{review: c.review, path: c.Path, old: positive(c.OriginalPosition) > 0, line: positive(c.OriginalPosition)}
+	return threadKey{review: c.review, path: c.Path, oldLine: positive(c.OriginalPosition)}
 }
 
 // positive is the number, or 0 for a null.
@@ -361,7 +366,7 @@ func threadOf(key threadKey, group []codeComment) (model.Thread, error) {
 		return model.Thread{}, err
 	}
 
-	thread := model.Thread{ID: strconv.FormatInt(rows[0].ID, 10), Resolved: rows[0].Resolver.Login != "", Path: key.path, Line: key.line}
+	thread := model.Thread{ID: strconv.FormatInt(rows[0].ID, 10), Resolved: rows[0].Resolver.Login != "", Path: key.path, Line: key.line()}
 
 	for _, row := range rows {
 		thread.Comments = append(thread.Comments, model.ThreadNote{Author: row.User.Login, Bot: model.IsBotLogin(row.User.Login), Text: row.Body, URL: row.HTMLURL, CreatedAt: row.CreatedAt})

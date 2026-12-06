@@ -115,6 +115,38 @@ func TestPRFeedback_TheDefaultsKeepTheUnresolvedThreadsOfEveryAuthorAndTheKeywor
 	assert.Equal(t, []string{testProject + "|" + testItem + "|9"}, f.feedbackAsked, "the keyword pr names the pull request to read")
 }
 
+// emptyThreadFlow reads the feedback with the keywords and passes the count of threads, the count omitted, and the id, author, bot mark, foreign mark and comment count of each thread to the command seen.
+func emptyThreadFlow(keywords string) string {
+	return `def main(item):
+    r = pr_feedback(` + keywords + `)
+    command(name = "seen", run = ["seen", str(len(r.threads)), str(r.omitted)] + [x["id"] + ":" + x["author"] + ":" + str(x["bot"]) + ":" + str(x["foreign"]) + ":" + str(len(x["comments"])) for x in r.threads])
+`
+}
+
+func TestPRFeedback_AThreadWithNoCommentsIsKeptWithAnEmptyRowWhenNoListNamesAnAuthor(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.feedback = PullFeedback{Number: 7, Threads: []model.Thread{{ID: "t0"}}}
+
+	_, err := walkText(t, h, emptyThreadFlow(`name = "fb"`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1", "0", "t0::False:False:0"}, seenBy(t, h), "a thread with no comment has no author, is no bot and holds an empty comment list")
+}
+
+func TestPRFeedback_AThreadWithNoCommentsHasNoListedAuthorAndIsDropped(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.feedback = PullFeedback{Number: 7, Threads: []model.Thread{{ID: "t0"}}}
+
+	_, err := walkText(t, h, emptyThreadFlow(`name = "fb", authors = ["alice"]`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"0", "1"}, seenBy(t, h), "a list of authors drops a thread with no comment, and omitted counts it")
+}
+
 func TestPRFeedback_AnItemWithNoPullRequestGivesFoundFalseAndEmptyLists(t *testing.T) {
 	t.Parallel()
 
