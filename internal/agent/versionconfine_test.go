@@ -21,7 +21,17 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
+	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
+
+// TestMain lets the test binary act as the Landlock helper, as beehest does in main, so a test can run a CLI under the real enforcer.
+func TestMain(m *testing.M) {
+	if code, helper := landlock.RunHelper(os.Args, os.Stderr); helper {
+		os.Exit(code)
+	}
+
+	os.Exit(m.Run())
+}
 
 // versionRanged is an adapter that has a supported version range, as Gemini and OpenCode have, so the run reads the version of its CLI before every step.
 type versionRanged struct{ agent.Adapter }
@@ -119,7 +129,7 @@ func TestRunner_AVersionCallThatTheEnforcerCannotStartEndsNotStartedAndRunsNoCod
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "cannot read the version of claude (claude --version: the sandbox helper cannot start: nothing on stderr)")
+	assert.Contains(t, got.Note, "cannot read the version of claude ("+filepath.Join(f.records, "claude")+" --version: the sandbox helper cannot start: nothing on stderr)")
 	assert.Len(t, enforcer.calls, 1, "the enforcer got the version call and no step")
 	assert.NoFileExists(t, filepath.Join(f.records, "versionargs"), "the CLI never ran for the version outside the enforcer")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "and the step never ran")
