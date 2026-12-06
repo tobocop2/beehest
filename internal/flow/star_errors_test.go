@@ -417,8 +417,10 @@ func TestToGo_ANumberOfAPromptKeepsAnIntegerBeyondInt64AsDigits(t *testing.T) {
 func TestFillPrompt_RefusesASkillNameThatIsNoFolderName(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := FillPrompt(`{{ skill .name }}`, map[string]any{"name": ""})
-	require.Error(t, err)
+	for _, bad := range []string{"", "a/b", ".."} {
+		_, _, err := FillPrompt(`{{ skill .name }}`, map[string]any{"name": bad})
+		require.Error(t, err, "the name %q", bad)
+	}
 
 	got, skills, err := FillPrompt(`{{ skill .name }}`, map[string]any{"name": "review"})
 	require.NoError(t, err)
