@@ -34,7 +34,7 @@ const (
 
 // hostRuntimeDir is the runtime folder of the user that runs the tests, where the user bus lives.
 func hostRuntimeDir() string {
-	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+	if dir := config.ProcessEnv()["XDG_RUNTIME_DIR"]; dir != "" {
 		return dir
 	}
 
