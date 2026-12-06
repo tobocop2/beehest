@@ -186,7 +186,7 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	t.Parallel()
 
 	line := Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, Domains: []string{"d.example"}}.Describe("fake")
-	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: []}`, line)
+	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, domains: ["d.example"], deny_read: [], deny_read_except: []}`, line)
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")
@@ -249,6 +249,27 @@ func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
 	line := Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*"}}.Describe("fake")
 
 	assert.Contains(t, line, `deny_read: ["/w/.env*" "/w/**/.env*"]`)
+}
+
+func TestPlan_DescribeShowsTheDenyExceptions(t *testing.T) {
+	t.Parallel()
+
+	line := Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".env.dist"}}.Describe("fake")
+
+	assert.Contains(t, line, `deny_read: ["/w/.env*"], deny_read_except: [".env.example" ".env.dist"]}`)
+}
+
+func TestPlan_CheckRefusesAnExceptionThatIsNotAPlainName(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".ENV.Dist"}}.Check())
+
+	for _, name := range []string{"", "a/.env.example", "/.env.example", ".env.*", ".env.exampl?", ".env.[a]", ".env.{a,b}", `.env\x`} {
+		err := Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", name}}.Check()
+
+		require.ErrorIs(t, err, ErrDenyPattern, name)
+		assert.ErrorContains(t, err, "is not a plain file name", name)
+	}
 }
 
 func TestAllowed_MatchesExactHostsAndWildcardSubdomainsOnly(t *testing.T) {

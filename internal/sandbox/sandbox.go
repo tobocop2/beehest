@@ -27,13 +27,17 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // different ways, and an enforcer calls it before it starts the command.
 // Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a granted folder,
 // so it refuses to start the command when a file matches. An enforcer that cannot apply the field refuses the plan.
+// DenyReadExcept lists whole file names, in any case, with no "/" and no glob character. Landlock does not count a regular file with one of these names as a
+// match of DenyRead, so the command can start. A link or another file that is not regular still counts. The other enforcers do not read the field and keep
+// every match closed: an enforcer may close more than the list lets through, and never less.
 type Plan struct {
-	Read      []string `json:"read"`
-	Write     []string `json:"write"`
-	Network   bool     `json:"network"`
-	Domains   []string `json:"domains"`
-	Developer string   `json:"developer"`
-	DenyRead  []string `json:"deny_read"`
+	Read           []string `json:"read"`
+	Write          []string `json:"write"`
+	Network        bool     `json:"network"`
+	Domains        []string `json:"domains"`
+	Developer      string   `json:"developer"`
+	DenyRead       []string `json:"deny_read"`
+	DenyReadExcept []string `json:"deny_read_except"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -157,7 +161,7 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.
@@ -186,11 +190,18 @@ func UnquoteGlob(pattern string) string {
 	return b.String()
 }
 
-// Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way.
+// Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way, or when an entry of
+// DenyReadExcept is not a plain file name: an empty entry, one with "/" or one with a glob character.
 func (p Plan) Check() error {
 	for _, pattern := range p.DenyRead {
 		if !plainPattern(pattern) {
 			return fmt.Errorf("%w: %s", ErrDenyPattern, pattern)
+		}
+	}
+
+	for _, name := range p.DenyReadExcept {
+		if name == "" || strings.Contains(name, "/") || QuoteGlob(name) != name {
+			return fmt.Errorf("%w: the exception %q is not a plain file name", ErrDenyPattern, name)
 		}
 	}
 
