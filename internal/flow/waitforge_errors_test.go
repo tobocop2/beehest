@@ -62,3 +62,16 @@ func TestWaitForge_AFailureToShowACountedAnswerEndsTheRead(t *testing.T) {
 	assert.Equal(t, "yes", count.answers["ana"], "the answer is counted before it is shown")
 	assert.Equal(t, 5, int(count.verified["ana"].Comment))
 }
+
+func TestWaitForge_AFailureToRecordAnOwedReminderEndsTheRead(t *testing.T) {
+	t.Parallel()
+
+	run, _ := outsideRun(t)
+	end := time.Now()
+	asked := Asked{From: []string{"ana"}}
+
+	err := run.remindOwed(end.UnixMilli(), remindersOf(end, time.Hour, []float64{0.5}), &asked)
+
+	require.Error(t, err, "the step of the reminder cannot be recorded")
+	assert.Zero(t, asked.Reminded, "a reminder that was not recorded is not counted as sent")
+}
