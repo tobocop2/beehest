@@ -1305,3 +1305,48 @@ func TestOptions_AStateFolderInsideTheSourceFolderOfAProjectStopsTheEngineBefore
 	assert.Equal(t, 0, rig.engines)
 	assert.Contains(t, stderr, "the state folder "+state+" is inside the source folder "+source+" of project p. Set BEEHEST_STATE_DIR to a folder outside the source folder.")
 }
+
+func TestFlowOptions_RefuseATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	temp := filepath.Join(source, "tmp")
+	rig.env["TMPDIR"] = temp
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Equal(t, 0, rig.engines)
+	assert.Contains(t, stderr, "the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.")
+}
+
+func TestFlowOptions_RefuseTheStateFolderBeforeTheTempFolderWhenBothLieInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	rig.env[stateDirVariable] = filepath.Join(source, "state")
+	rig.env["TMPDIR"] = filepath.Join(source, "tmp")
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, "the state folder ")
+	assert.NotContains(t, stderr, "the temporary folder")
+}
+
+func TestFlowOptions_AcceptAnEmptyTMPDIRInsideASourceFolder(t *testing.T) {
+	rig := newRig(t)
+	source := t.TempDir()
+	rig.env["TMPDIR"] = ""
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+	t.Chdir(source)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, 1, rig.engines)
+}

@@ -153,9 +153,10 @@ The checks are a table of a name and a function that returns an error, the fix, 
 The checks run in this order:
 
 1. The config folder loads.
-2. `git`, `bd` and `gh` are on the path.
-3. The bd version is new enough. This check runs only when `bd` is on the path. A version error with no text is still a failure.
-4. For each Claude runner with a `config_dir`:
+2. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
+3. `git`, `bd` and `gh` are on the path.
+4. The bd version is new enough. This check runs only when `bd` is on the path. A version error with no text is still a failure.
+5. For each Claude runner with a `config_dir`:
    - the folder exists,
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.

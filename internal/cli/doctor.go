@@ -126,14 +126,7 @@ func report(stdout io.Writer, item check) bool {
 func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, registry config.Adapters, dir string) []check {
 	cfg, problems := config.LoadFolder(dir, env, registry)
 
-	checks := []check{{"config readable", func() error {
-		if len(problems) == 0 {
-			return nil
-		}
-
-		return fix(problems.Error() + " Fix the file, or create it.")
-	}}}
-
+	checks := configChecks(cfg, problems, env)
 	checks = append(checks, toolChecks(ctx, env, doctor, requiredTools(cfg))...)
 
 	for _, runner := range cfg.Runners {
@@ -141,6 +134,22 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 	}
 
 	return checks
+}
+
+// configChecks returns the checks of the config: that it loads, and that the temporary folder lies outside every source folder.
+func configChecks(cfg config.Config, problems config.Problems, env map[string]string) []check {
+	return []check{
+		{"config readable", func() error {
+			if len(problems) == 0 {
+				return nil
+			}
+
+			return fix(problems.Error() + " Fix the file, or create it.")
+		}},
+		{"temporary folder outside the sources", func() error {
+			return checkTempOutsideSource(cfg.Projects, env)
+		}},
+	}
 }
 
 // runnerChecks returns the checks of the login of one runner.

@@ -414,3 +414,35 @@ func TestCheckConfig_LeavesARelativeStateFolderToTheCommandsThatOpenIt(t *testin
 
 	require.Equal(t, 0, code, stderr)
 }
+
+func TestCheckConfig_ReportsATempFolderInsideTheSourceFolderAfterTheStateFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := t.TempDir()
+	writeConfig(t, dir, "runners.star", validRunners)
+	writeConfig(t, dir, "projects/p.star", localSourceProject(source))
+	state := filepath.Join(source, "state")
+	temp := filepath.Join(source, "tmp")
+
+	code, _, stderr := runCheckConfig(t, map[string]string{"BEEHEST_STATE_DIR": state, "TMPDIR": temp}, "--config", dir)
+
+	require.Equal(t, 2, code)
+	require.Equal(t, "the state folder "+state+" is inside the source folder "+source+" of project p. Set BEEHEST_STATE_DIR to a folder outside the source folder.\n"+
+		"the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n", stderr)
+}
+
+func TestCheckConfig_ReportsATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := t.TempDir()
+	writeConfig(t, dir, "runners.star", validRunners)
+	writeConfig(t, dir, "projects/p.star", localSourceProject(source))
+	temp := filepath.Join(source, "tmp")
+
+	code, _, stderr := runCheckConfig(t, map[string]string{"BEEHEST_STATE_DIR": t.TempDir() + "/state", "TMPDIR": temp}, "--config", dir)
+
+	require.Equal(t, 2, code)
+	require.Equal(t, "the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n", stderr)
+}
