@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"golang.org/x/sys/unix"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -28,9 +29,9 @@ type hit struct{ path, pattern string }
 
 // refuseDenied returns a note when a file matches a pattern, and nil when none does. The patterns were checked by the plan. Landlock rules only add access to
 // a folder and cannot take a file away from it, so the one safe answer is not to start. A folder that cannot be listed refuses the start as well. A file that
-// the command makes after it started is not looked for.
-func refuseDenied(patterns []string) error {
-	hits, err := hitsOf(patterns)
+// the command makes after it started is not looked for. A file that is open by the except list is not a hit.
+func refuseDenied(patterns, except []string) error {
+	hits, err := hitsOf(patterns, except)
 	if err != nil || len(hits) == 0 {
 		return err
 	}
@@ -38,8 +39,8 @@ func refuseDenied(patterns []string) error {
 	return foundNote(hits)
 }
 
-// hitsOf returns the files that the patterns name, each file once with the first pattern that names it.
-func hitsOf(patterns []string) ([]hit, error) {
+// hitsOf returns the files that the patterns name and that are not open, each file once with the first pattern that names it.
+func hitsOf(patterns, except []string) ([]hit, error) {
 	var hits []hit
 
 	for _, pattern := range patterns {
@@ -49,13 +50,27 @@ func hitsOf(patterns []string) ([]hit, error) {
 		}
 
 		for _, path := range paths {
-			if !slices.ContainsFunc(hits, func(h hit) bool { return h.path == path }) {
+			if !openFile(path, except) && !slices.ContainsFunc(hits, func(h hit) bool { return h.path == path }) {
 				hits = append(hits, hit{path, pattern})
 			}
 		}
 	}
 
 	return hits, nil
+}
+
+// openFile reports whether a file is a regular file with one link whose whole name is in the except list, in ASCII case only. A link, a pipe, a device or a file with
+// a second hard link is not open, because a link can point to a secret.
+func openFile(path string, except []string) bool {
+	if !slices.ContainsFunc(except, func(name string) bool { return sandbox.EqualASCIIFold(name, filepath.Base(path)) }) {
+		return false
+	}
+
+	var st unix.Stat_t
+
+	err := unix.Lstat(path, &st)
+
+	return err == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1
 }
 
 // matching returns the paths of the files that match the pattern. The search does not follow a link below the folder of the pattern, and it follows one in
