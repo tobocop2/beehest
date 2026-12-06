@@ -37,9 +37,7 @@ func refuseTempInside(projects map[string]config.Project, env map[string]string,
 		return err
 	}
 
-	return refuseInside(projects, temp, foldsCase, func(realTemp, source, name string) error {
-		return config.TempInsideSource(realTemp, source, name)
-	})
+	return refuseInside(projects, temp, foldsCase, config.TempInsideSource)
 }
 
 // tempFolder is the absolute temporary folder of env: TMPDIR when it is not empty, else /tmp. A relative TMPDIR is joined to the working folder.
