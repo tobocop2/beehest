@@ -56,8 +56,7 @@ func Render(modules []step.Module) ([]File, error) {
 	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
 }
 
-// Sync writes the stubs of the modules under dir. It writes only a file that is missing or that holds other bytes, and it returns the paths that it wrote.
-// A failure returns the paths that it wrote before it failed.
+// Sync writes the stubs of the modules under dir, only where a file is missing or holds other bytes, and returns the paths that it wrote, also after a failure.
 func Sync(dir string, modules []step.Module) ([]string, error) {
 	files, err := Render(modules)
 	if err != nil {
