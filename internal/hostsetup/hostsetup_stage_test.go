@@ -76,6 +76,19 @@ func TestHostSetupRoot_InstallsTheToolsTheGuardAndLingerBeforeItReportsDone(t *t
 	assert.NotContains(t, log, "systemd-run", "the root stage starts no job")
 }
 
+func TestHostSetupRoot_InstallsTheThreeToolsTheSandboxSmokeNeeds(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	out, err := h.rootSetup()
+	require.NoError(t, err, out)
+
+	log := h.read(h.log)
+	for _, pkg := range []string{"jq", "socat", "bubblewrap"} {
+		assert.Regexp(t, `\napt-get install [^\n]* `+pkg+`( [^\n]*)?\n`, log, "the sandbox smoke needs %s, and the root stage installs it with the other apt packages", pkg)
+	}
+}
+
 // adminGroupWrites makes a folder of the clone writable by its group, and runs the root stage as the admin builder whose primary group
 // that is. It returns the gid. The case sets what the fake getent prints.
 func (h *fakeHost) adminGroupWrites(t *testing.T) string {
