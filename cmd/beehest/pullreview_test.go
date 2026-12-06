@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -189,4 +190,114 @@ func TestPullsReview_AFailedReadPostsNothing(t *testing.T) {
 
 	_, err = reviewsOver(noPull).Review(t.Context(), "unknown", "bb-1", 0, reviewOf(reviewedHead))
 	require.ErrorIs(t, err, errUnknownProject)
+}
+
+// threadForge is a reviewForge that reads review threads and resolves them.
+type threadForge struct {
+	reviewForge
+
+	threads    []model.Thread
+	threadsErr error
+	resolveErr error
+	changed    bool
+	resolved   []string
+}
+
+func (f *threadForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return f.threads, f.threadsErr
+}
+
+func (f *threadForge) ResolveThread(_ context.Context, pr int, thread string) (bool, error) {
+	f.resolved = append(f.resolved, fmt.Sprintf("%d|%s", pr, thread))
+
+	return f.changed, f.resolveErr
+}
+
+func TestPullsFeedback_ReadsTheThreadsAndTheReviewsOfThePullRequestOfTheItemOrOfAGivenNumber(t *testing.T) {
+	t.Parallel()
+
+	body := "text"
+	f := &threadForge{reviewForge: reviewForge{number: 12, reviews: []model.Review{{Body: &body}}}, threads: []model.Thread{{ID: "t1"}}}
+
+	got, err := reviewsOver(f).Feedback(t.Context(), "p", "bb-1", 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, flow.PullFeedback{Number: 12, Threads: f.threads, Reviews: f.reviews}, got)
+
+	got, err = reviewsOver(f).Feedback(t.Context(), "p", "bb-1", 30)
+
+	require.NoError(t, err)
+	assert.Equal(t, 30, got.Number, "a given number is read with no lookup of the item")
+}
+
+func TestPullsFeedback_AnItemWithNoPullRequestGivesNumberZeroAndNoError(t *testing.T) {
+	t.Parallel()
+
+	got, err := reviewsOver(&threadForge{}).Feedback(t.Context(), "p", "bb-1", 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, flow.PullFeedback{}, got)
+}
+
+func TestPullsFeedback_AFailedReadIsAnErrorAndNeverAnEmptyAnswer(t *testing.T) {
+	t.Parallel()
+
+	_, err := reviewsOver(&threadForge{reviewForge: reviewForge{number: 12}, threadsErr: errFake}).Feedback(t.Context(), "p", "bb-1", 0)
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "read the review threads of pull request 12")
+
+	_, err = reviewsOver(&threadForge{reviewForge: reviewForge{number: 12, reviewsErr: errFake}}).Feedback(t.Context(), "p", "bb-1", 0)
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "read the reviews of pull request 12")
+
+	_, err = reviewsOver(&threadForge{}).Feedback(t.Context(), "unknown", "bb-1", 0)
+	require.ErrorIs(t, err, errUnknownProject)
+
+	_, err = reviewsOver(&threadForge{}).Feedback(t.Context(), "unknown", "bb-1", 5)
+	require.ErrorIs(t, err, errUnknownProject)
+}
+
+func TestPullsResolveThread_ResolvesTheThreadOnThePullRequestOfTheItemOrOfAGivenNumber(t *testing.T) {
+	t.Parallel()
+
+	f := &threadForge{reviewForge: reviewForge{number: 12}, changed: true}
+
+	number, changed, err := reviewsOver(f).ResolveThread(t.Context(), "p", "bb-1", 0, "t1")
+
+	require.NoError(t, err)
+	assert.Equal(t, 12, number)
+	assert.True(t, changed)
+
+	number, _, err = reviewsOver(f).ResolveThread(t.Context(), "p", "bb-1", 30, "t2")
+
+	require.NoError(t, err)
+	assert.Equal(t, 30, number)
+	assert.Equal(t, []string{"12|t1", "30|t2"}, f.resolved)
+}
+
+func TestPullsResolveThread_ARefusalIsAnErrorAndAnItemWithNoPullRequestIsRefused(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := reviewsOver(&threadForge{reviewForge: reviewForge{number: 12}, resolveErr: errFake}).ResolveThread(t.Context(), "p", "bb-1", 0, "t1")
+	require.ErrorIs(t, err, errFake)
+
+	noPull := &threadForge{}
+	_, _, err = reviewsOver(noPull).ResolveThread(t.Context(), "p", "bb-1", 0, "t1")
+	require.ErrorIs(t, err, forge.ErrNoPull)
+	assert.Empty(t, noPull.resolved)
+
+	_, _, err = reviewsOver(noPull).ResolveThread(t.Context(), "unknown", "bb-1", 0, "t1")
+	require.ErrorIs(t, err, errUnknownProject)
+}
+
+func TestPullsResolveThread_AForgeWithoutTheAbilityRefusesBeforeAnyRead(t *testing.T) {
+	t.Parallel()
+
+	f := &reading{}
+
+	_, _, err := reviewsOver(f).ResolveThread(t.Context(), "p", "bb-1", 0, "t1")
+
+	require.ErrorIs(t, err, forge.ErrNoCapability)
+	require.ErrorContains(t, err, "resolving review threads")
+	assert.Zero(t, f.reads, "no read comes before the check of the ability")
 }

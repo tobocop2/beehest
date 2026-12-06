@@ -1574,6 +1574,41 @@ type fakeForge struct {
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
 	historyErr   error
 	historyAsked []string
+	// feedback is what Feedback answers; feedbackErr fails it. feedbackAsked holds each Feedback call as project|item|pr.
+	feedback      PullFeedback
+	feedbackErr   error
+	feedbackAsked []string
+	// resolved holds each ResolveThread call as project|item|pr|thread. resolveErr fails it. resolveChanged is what it answers as changed, and resolveNumber as the number.
+	resolved       []string
+	resolveErr     error
+	resolveChanged bool
+	resolveNumber  int
+}
+
+// Feedback records the call as project|item|pr and answers with feedback.
+func (f *fakeForge) Feedback(_ context.Context, project, item string, pr int) (PullFeedback, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.feedbackAsked = append(f.feedbackAsked, fmt.Sprintf("%s|%s|%d", project, item, pr))
+
+	return f.feedback, f.feedbackErr
+}
+
+// ResolveThread records the call as project|item|pr|thread and answers with resolveNumber and resolveChanged.
+func (f *fakeForge) ResolveThread(_ context.Context, project, item string, pr int, thread string) (int, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	call := fmt.Sprintf("%s|%s|%d|%s", project, item, pr, thread)
+	again := slices.Contains(f.resolved, call)
+	f.resolved = append(f.resolved, call)
+
+	if f.resolveErr != nil {
+		return 0, false, f.resolveErr
+	}
+
+	return f.resolveNumber, f.resolveChanged && !again, nil
 }
 
 // Push records the call.

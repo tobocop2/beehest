@@ -55,6 +55,7 @@ func stepWrites() []stepWrite {
 		{"pr_comment", `pr_comment(text = "hello", key = "k", name = "c")`, func(h *harness, _ *fakeWriter) []string { return h.forge.notes }},
 		{"pr_review", reviewWriteCall, func(h *harness, _ *fakeWriter) []string { return h.forge.reviewed }},
 		{"pr_open", `pr_open(title = "t", base = "main", name = "o")`, func(h *harness, _ *fakeWriter) []string { return h.forge.opened }},
+		{"pr_thread_resolve", `pr_thread_resolve(thread = "t1", name = "tr")`, func(h *harness, _ *fakeWriter) []string { return h.forge.resolved }},
 		{"item_create", `item_create(title = "t", key = "k", name = "i")`, func(_ *harness, w *fakeWriter) []string { return w.created }},
 		{"item_status", `item_status(id = "n-1", status = "closed", name = "s")`, func(_ *harness, w *fakeWriter) []string { return w.statuses }},
 		{"item_comment", `item_comment(id = "n-1", text = "hello", key = "k", name = "c")`, func(_ *harness, w *fakeWriter) []string { return w.notes }},
@@ -629,6 +630,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 
 			return err
 		}, forgeCount(&h.forge.opened)},
+		{"pr_thread_resolve", func(ctx context.Context, w runWrites) error {
+			_, _, err := w.ResolveThread(ctx, testProject, testItem, 0, "t1")
+
+			return err
+		}, forgeCount(&h.forge.resolved)},
 		{"push", func(ctx context.Context, w runWrites) error {
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},

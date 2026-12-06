@@ -83,6 +83,8 @@ func shapeDrivers() map[string]shapeDriver {
 	d["PRChecks"] = func(c context.Context, f *github.Forge) { sink(f.PRChecks(c, 7)) }
 	d["OpenChangeRequests"] = func(c context.Context, f *github.Forge) { sink(f.OpenChangeRequests(c, 7)) }
 	d["UnresolvedThreads"] = func(c context.Context, f *github.Forge) { sink(f.UnresolvedThreads(c, 7)) }
+	d["ReviewThreads"] = func(c context.Context, f *github.Forge) { sink(f.ReviewThreads(c, 7)) }
+	d["ResolveThread"] = func(c context.Context, f *github.Forge) { sink(f.ResolveThread(c, 7, "thread")) }
 	d["ClosingRefs"] = func(c context.Context, f *github.Forge) { sink(f.ClosingRefs(c, 7)) }
 	d["StackID"] = func(c context.Context, f *github.Forge) { sink(f.StackID(c, 7)) }
 	d["Association"] = func(c context.Context, f *github.Forge) { sink(f.Association(c, 7)) }

@@ -301,6 +301,10 @@ func (swarmForgeAt) UnresolvedThreads(context.Context, int) ([]model.ReviewThrea
 	return nil, nil
 }
 
+func (swarmForgeAt) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 // CreatePR finds the number of the pushed branch of the pull request, and with the file open-on-create it first makes the branch a pull request.
 // It records the base that the call asked for in the file opened-<number> of the forge folder, so a script can check it. The pull request itself keeps the base of the file base.
 func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, error) {

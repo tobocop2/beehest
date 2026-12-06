@@ -241,7 +241,7 @@ func openedTitles(run foreignWriteRun) []string {
 }
 
 // writerCalls are the builtins and the library function that write under the credential of the owner.
-var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item"}
+var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item", "pr_thread_resolve"}
 
 // auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
 // The site is the function that holds the call, the writer, and the start of the name of the step.
@@ -408,7 +408,11 @@ func TestExampleForeign_EveryWriteCallOfTheExampleIsOneThatWasAudited(t *testing
 	// The library function hold_item writes the note for the owner. Its one comment is the one that the scenarios of the hold notes run.
 	want = append(want, "hold_item.item_comment()")
 
+	// The library function resolve_answered resolves a thread. The call writes no text, so nothing of an agent or of a foreign account reaches the forge.
+	want = append(want, "resolve_answered.pr_thread_resolve()")
+
 	got := append(writeSites(t, example), writeSites(t, filepath.Join("..", "workflow", "lib", "hold.star"))...)
+	got = append(got, writeSites(t, filepath.Join("..", "workflow", "lib", "threads.star"))...)
 
 	assert.ElementsMatch(t, want, got, "a call of a writer that is not in auditedWriteSites has not been judged for a foreign item, and a writer that the file names with no call hides its calls")
 }

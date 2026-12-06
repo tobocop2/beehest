@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -310,6 +311,77 @@ func (f *Forge) SetTitle(ctx context.Context, pr int, title string) error {
 	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, "--title", title})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot set the title of pull request %d", pr)
+	}
+
+	return nil
+}
+
+// resolveMutation resolves one review thread by its node id. The answer holds the thread with its state.
+const resolveMutation = "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{id isResolved}}}"
+
+// resolveAnswer is the answer of the mutation.
+type resolveAnswer struct {
+	Data *struct {
+		Resolved *struct {
+			Thread *struct {
+				ID         string `json:"id"`
+				IsResolved bool   `json:"isResolved"`
+			} `json:"thread"`
+		} `json:"resolveReviewThread"`
+	} `json:"data"`
+}
+
+// ResolveThread resolves the review thread of a pull request that has the id. It reads the threads first, so an id that is no thread of the pull request writes nothing,
+// and a thread that is resolved already gives changed false and writes nothing. The answer must name the thread as resolved.
+func (f *Forge) ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error) {
+	open, err := f.openThread(ctx, pr, thread)
+	if err != nil || !open {
+		return false, err
+	}
+
+	if err := f.resolveOnForge(ctx, pr, thread); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// resolveOnForge sends the resolve of the thread and checks that the answer shows the thread as resolved.
+func (f *Forge) resolveOnForge(ctx context.Context, pr int, thread string) error {
+	base := fmt.Sprintf("cannot resolve thread %s of pull request %d", thread, pr)
+
+	done := f.run.Run(ctx, []string{argAPI, argGraphQL, flagRaw, "t=" + thread, flagRaw, "query=" + resolveMutation})
+	if done.ExitCode != 0 {
+		return refused(done, "%s", base)
+	}
+
+	answer, err := model.Decode[resolveAnswer](cmdGraphQL, done.Stdout)
+	if err != nil {
+		return forge.Refusal(base, err)
+	}
+
+	return answer.check(thread, base)
+}
+
+// openThread reads the threads of the pull request and reports whether the thread is open. A thread that the pull request lacks is a refusal.
+func (f *Forge) openThread(ctx context.Context, pr int, thread string) (bool, error) {
+	threads, err := f.ReviewThreads(ctx, pr)
+	if err != nil {
+		return false, err
+	}
+
+	index := slices.IndexFunc(threads, func(known model.Thread) bool { return known.ID == thread })
+	if index < 0 {
+		return false, forge.Refuse("pull request %d has no review thread %s", pr, thread)
+	}
+
+	return !threads[index].Resolved, nil
+}
+
+// check refuses an answer that does not name the thread as resolved.
+func (a resolveAnswer) check(thread, base string) error {
+	if a.Data == nil || a.Data.Resolved == nil || a.Data.Resolved.Thread == nil || a.Data.Resolved.Thread.ID != thread || !a.Data.Resolved.Thread.IsResolved {
+		return forge.Refuse("%s: the answer does not show the thread as resolved", base)
 	}
 
 	return nil

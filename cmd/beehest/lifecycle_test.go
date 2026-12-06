@@ -132,6 +132,10 @@ func (*pullForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread,
 	return nil, nil
 }
 
+func (*pullForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 func (f *pullForge) SetDraft(_ context.Context, pr int, draft bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

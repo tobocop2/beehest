@@ -106,6 +106,10 @@ func (*shipForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread,
 	return nil, nil
 }
 
+func (*shipForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 func (*shipForge) StackID(context.Context, int) (string, error) { return "", nil }
 
 func (*shipForge) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }

@@ -147,6 +147,13 @@ func (f *crashForge) Comment(ctx context.Context, project, item string, pr int, 
 	return number, err
 }
 
+func (f *crashForge) ResolveThread(ctx context.Context, project, item string, pr int, thread string) (int, bool, error) {
+	number, changed, err := f.forge.ResolveThread(ctx, project, item, pr, thread)
+	f.stop("resolve")
+
+	return number, changed, err
+}
+
 func (f *crashForge) Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error) {
 	opened, err := f.forge.Open(ctx, project, item, req)
 	f.stop("open")

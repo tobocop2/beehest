@@ -69,6 +69,9 @@ func ReviewEventWords() []string {
 	return words
 }
 
+// ThreadStates lists the values of the state argument of a pr_feedback call.
+func ThreadStates() []string { return []string{"unresolved", "resolved", "all"} }
+
 // EnvAssignments reads the env dict of a command or write call as NAME=value pairs, sorted by name. An absent dict is empty.
 func EnvAssignments(v starlark.Value) ([]string, error) {
 	dict, ok := Optional[*starlark.Dict](v)

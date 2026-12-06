@@ -388,6 +388,9 @@ func TestEngine_NamesTheMutationLogOnlyInTheMutationModule(t *testing.T) {
 // compositionRoot is the one file outside the mutation module that names it: it builds the module list.
 const compositionRoot = "../../cmd/beehest/flow.go"
 
+// graphQLWrites is the file of the GitHub adapter whose GraphQL text needs the keyword mutation: that word names a write call of the forge there, and no mutation run.
+const graphQLWrites = "../../internal/forge/github/writes.go"
+
 func TestEngine_NamesNoMutationWordOutsideTheModuleAndTheCompositionRoot(t *testing.T) {
 	t.Parallel()
 
@@ -395,7 +398,7 @@ func TestEngine_NamesNoMutationWordOutsideTheModuleAndTheCompositionRoot(t *test
 	assert.Greater(t, len(paths), 100, "the walk reads the Go files of the engine and of the commands")
 
 	for _, path := range paths {
-		if strings.HasPrefix(path, mutationModuleFolder) || path == compositionRoot {
+		if strings.HasPrefix(path, mutationModuleFolder) || path == compositionRoot || path == graphQLWrites {
 			continue
 		}
 

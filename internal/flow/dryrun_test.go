@@ -135,6 +135,19 @@ func TestDryRun_TheWritesToAPullRequestAndAnItemAreShownAndChangeNothing(t *test
 	assert.Contains(t, out.String(), "item_create:i#1")
 }
 
+func TestDryRun_PRFeedbackReadsNothingAndPRThreadResolveWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "def main(item):\n    r = pr_feedback(name = \"fb\")\n    w = pr_thread_resolve(thread = \"t1\", name = \"tr\")\n    if r.found or len(r.threads) != 0 or not w.resolved or not w.changed:\n        fail(\"the dry run showed a pull request with threads, or no resolve\")\n    command(run = [\"seen\"], name = \"seen\")\n"
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+
+	assert.Contains(t, out.String(), "pr_feedback:fb#1")
+	assert.Contains(t, out.String(), "pr_thread_resolve:tr#1")
+	assert.Contains(t, out.String(), "command:seen#1", "the run passed the check: found is false with no thread, and the resolve is shown as done")
+}
+
 func TestDryRun_APushIsShownAndReturnsTheHeadWithNoPush(t *testing.T) {
 	t.Parallel()
 

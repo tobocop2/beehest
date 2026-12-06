@@ -990,3 +990,11 @@ func TestScripts(t *testing.T) {
 		Condition: e2eCondition,
 	})
 }
+
+func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedback, error) {
+	return flow.PullFeedback{}, nil
+}
+
+func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
+	return 0, false, nil
+}
