@@ -153,11 +153,8 @@ func pullRequest(entry starlark.Value) (PullRequest, error) {
 // readFields reads the fields own_draft, closes, kept and closing of a member struct. The first wrong field is the error.
 // A member with the field approved is refused: an approval is a recorded event that the merge reads, and no field says it.
 func (m *PullRequest) readFields(pr *starlarkstruct.Struct) (err error) {
-	fields := starlark.StringDict{}
-	pr.ToStringDict(fields)
-
-	if _, held := fields[removedApprovedField]; held {
-		return errApprovedRemoved
+	if err = refuseApproved(pr); err != nil {
+		return err
 	}
 
 	if m.OwnDraft, err = prOwnDraft(pr); err != nil {
@@ -175,6 +172,18 @@ func (m *PullRequest) readFields(pr *starlarkstruct.Struct) (err error) {
 	m.Closing, err = prIssues(pr, closingField)
 
 	return err
+}
+
+// refuseApproved is the refusal of a member that holds the field approved, whatever its value.
+func refuseApproved(pr *starlarkstruct.Struct) error {
+	fields := starlark.StringDict{}
+	pr.ToStringDict(fields)
+
+	if _, held := fields[removedApprovedField]; held {
+		return errApprovedRemoved
+	}
+
+	return nil
 }
 
 // prIssues reads an optional field of a member struct that lists issues as text: "#12" or "owner/repo#12". A member that leaves the field out, or gives a value that only the run knows, has none (nil).

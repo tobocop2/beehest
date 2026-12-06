@@ -27,9 +27,9 @@ const (
 	roundIntegrationKind = "integration_pull"
 	prTakeKind           = "pr_take"
 
-	trunkKeyword    = "trunk"
-	prKeyword       = "pr"
-	baseTipKeyword  = "base_tip"
+	trunkKeyword   = "trunk"
+	prKeyword      = "pr"
+	baseTipKeyword = "base_tip"
 
 	// refusedRC is the exit code of a refusal of a round tool, which ends the item.
 	refusedRC = 2

@@ -29,7 +29,7 @@ var memberCases = []struct {
 	{"a parenthesized list", `([struct(item = 1, head = "h")])`, "prs[0]: `item` of a member of `prs` must be text that is not empty"},
 	{"item is missing", `[struct(head = "h")]`, "prs[0]: a member of `prs` has no `item`"},
 	{"a computed item does not hide the refusal of approved", `[struct(item = name, head = "h", approved = "x")]`, "prs[0]: `approved` is not a field of a member of `prs`"},
-	{"a computed approved is refused as well", `[struct(item = "i", head = "", approved = name)]`, "prs[0]: `approved` is not a field of a member of `prs`"},
+	{"a computed approved is refused as well", `[struct(item = "i", head = "h", approved = name)]`, "prs[0]: `approved` is not a field of a member of `prs`"},
 	{"a literal member that is not a struct", `[struct(item = "i", head = "h", closes = []), 1]`, "prs[1]: the member has the type int, not struct"},
 	{"a dict member", `[{"item": "i", "head": "h"}]`, "prs[0]: the member has the type dict, not struct"},
 	{"a dict member with a computed value", `[{"item": name}]`, "prs[0]: the member has the type dict, not struct"},

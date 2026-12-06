@@ -33,6 +33,10 @@ func (f *postedForge) ReadStatuses(context.Context, string, string) ([]model.Pos
 	return nil, nil
 }
 
+func (f *postedForge) Protection(context.Context, string) (model.Protection, error) {
+	return model.Protection{}, nil
+}
+
 func (f *postedForge) PRView(context.Context, int, ...string) (model.PullRequest, error) {
 	return f.view, f.failure("PRView")
 }

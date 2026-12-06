@@ -415,7 +415,7 @@ func TestRoundLandStep_TheApprovedKeywordIsRefused(t *testing.T) {
 
 	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = True)`)
 
-	require.ErrorContains(t, err, "round_land takes no argument approved")
+	require.ErrorContains(t, err, "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\")")
 	assert.Zero(t, spy.callsCount)
 }
 

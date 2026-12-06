@@ -456,7 +456,6 @@ func (p pulls) judged(ctx context.Context, project, item, head string, settings 
 	}
 
 	built, number, err := p.target(ctx, project, item, settings.Repo)
-
 	if result, wrong := repoRefusal(err); wrong {
 		return result, nil
 	}

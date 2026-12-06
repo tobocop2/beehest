@@ -288,9 +288,9 @@ func TestMerge_ACallThatTheBuildOrTheArgumentsCannotServeFailsWithAFix(t *testin
 		"member without head": {body: func(r *batchRig) string {
 			return bad(r, `[struct(item = "1")]`)
 		}, want: "has no `head`"},
-		"member with approved that is not a bool": {body: func(r *batchRig) string {
+		"member with the removed field approved": {body: func(r *batchRig) string {
 			return bad(r, member(r, `, approved = "yes"`))
-		}, want: "`approved` of a member of `prs` must be a bool, not string"},
+		}, want: "`approved` is not a field of a member of `prs`"},
 		"computed empty base": {body: func(r *batchRig) string {
 			return `merge(members = ` + member(r, "") + `, base = "" + "", repo = "o/r", name = "b")`
 		}, want: "base must not be empty"},

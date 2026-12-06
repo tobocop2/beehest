@@ -23,29 +23,29 @@ func tableRoutes() map[string]tableRoute {
 	dismissed.State = model.ReviewDismissed
 
 	return map[string]tableRoute{
-		"none":                     {},
-		"agent_verdict":            {},
-		"answer_ok":                {answered: []string{"ann"}},
-		"answer_no_to":             {},
-		"answer_unverified":        {},
-		"answer_wrong_head":        {},
-		"answer_timeout":           {},
-		"answer_by_own_login":      {answered: []string{"ME"}},
-		"answer_by_runner":         {answered: []string{"Bee-1"}},
-		"answer_by_author":         {answered: []string{"DEV"}},
-		"rv_owner_github":          {reviews: []model.Review{reviewBy("ann", model.AssociationOwner)}},
-		"rv_member_github":         {reviews: []model.Review{reviewBy("ann", model.AssociationMember)}},
-		"rv_collab_github":         {reviews: []model.Review{reviewBy("ann", model.AssociationCollaborator)}},
-		"rv_contributor_github":    {reviews: []model.Review{reviewBy("eve", model.AssociationContributor)}},
-		"rv_firsttimer_github":     {reviews: []model.Review{reviewBy("eve", model.AssociationFirstTimer)}},
-		"rv_none_github":           {reviews: []model.Review{reviewBy("eve", model.AssociationNone)}},
-		"rv_empty_github":          {reviews: []model.Review{reviewBy("eve", "")}},
-		"rv_author":                {reviews: []model.Review{reviewBy("Dev", model.AssociationMember)}},
-		"rv_committer":             {reviews: []model.Review{reviewBy("Web-Flow", model.AssociationMember)}, committers: []model.Committer{{Login: "web-flow"}}},
-		"rv_own_login":             {reviews: []model.Review{reviewBy("ME", model.AssociationOwner)}},
-		"rv_runner":                {reviews: []model.Review{reviewBy("bee-1", model.AssociationCollaborator)}},
-		"rv_stale_head":            {reviews: []model.Review{stale}},
-		"rv_dismissed":             {reviews: []model.Review{dismissed}},
+		"none":                  {},
+		"agent_verdict":         {},
+		"answer_ok":             {answered: []string{"ann"}},
+		"answer_no_to":          {},
+		"answer_unverified":     {},
+		"answer_wrong_head":     {},
+		"answer_timeout":        {},
+		"answer_by_own_login":   {answered: []string{"ME"}},
+		"answer_by_runner":      {answered: []string{"Bee-1"}},
+		"answer_by_author":      {answered: []string{"DEV"}},
+		"rv_owner_github":       {reviews: []model.Review{reviewBy("ann", model.AssociationOwner)}},
+		"rv_member_github":      {reviews: []model.Review{reviewBy("ann", model.AssociationMember)}},
+		"rv_collab_github":      {reviews: []model.Review{reviewBy("ann", model.AssociationCollaborator)}},
+		"rv_contributor_github": {reviews: []model.Review{reviewBy("eve", model.AssociationContributor)}},
+		"rv_firsttimer_github":  {reviews: []model.Review{reviewBy("eve", model.AssociationFirstTimer)}},
+		"rv_none_github":        {reviews: []model.Review{reviewBy("eve", model.AssociationNone)}},
+		"rv_empty_github":       {reviews: []model.Review{reviewBy("eve", "")}},
+		"rv_author":             {reviews: []model.Review{reviewBy("Dev", model.AssociationMember)}},
+		"rv_committer":          {reviews: []model.Review{reviewBy("Web-Flow", model.AssociationMember)}, committers: []model.Committer{{Login: "web-flow"}}},
+		"rv_own_login":          {reviews: []model.Review{reviewBy("ME", model.AssociationOwner)}},
+		"rv_runner":             {reviews: []model.Review{reviewBy("bee-1", model.AssociationCollaborator)}},
+		"rv_stale_head":         {reviews: []model.Review{stale}},
+		"rv_dismissed":          {reviews: []model.Review{dismissed}},
 	}
 }
 
@@ -60,8 +60,10 @@ func tableOutcome(result merge.Result, post *poster) string {
 		return "merge+no_review_status"
 	case result.Stop == merge.OwnWork:
 		return "refuse-OwnWork"
-	case strings.Contains(text, "could not be read") || strings.Contains(text, "cannot be checked"):
+	case strings.Contains(text, "could not be read"):
 		return "refuse-reviews-unreadable"
+	case strings.Contains(text, "Get the head reviewed"):
+		return "refuse-approval-of-another-head"
 	}
 
 	return "other:" + string(result.Reason) + ":" + text

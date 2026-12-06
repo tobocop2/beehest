@@ -35,13 +35,9 @@ func posting(project model.Project, built forge.Forge, statuses []model.CommitSt
 // Post sets each status as the writer role, and beehest/review on the approved head when the merge found an approval.
 // A project with no writer role posts none, and neither does a forge that cannot post one: the answer says why.
 func (s statusPost) Post(ctx context.Context, found merge.Approval) (string, error) {
-	if !s.project.HasWriter() {
-		return noWriterNote, nil
-	}
-
-	poster, ok := s.forge.(forge.Statuses)
-	if !ok {
-		return noStatusNote, nil
+	poster, note := s.poster()
+	if poster == nil {
+		return note, nil
 	}
 
 	for _, status := range s.with(found) {
@@ -51,6 +47,20 @@ func (s statusPost) Post(ctx context.Context, found merge.Approval) (string, err
 	}
 
 	return "", nil
+}
+
+// poster is the forge as a poster of statuses, or nil with the note that says why it posts none.
+func (s statusPost) poster() (forge.Statuses, string) { //nolint:ireturn // the forge is held as its interface
+	if !s.project.HasWriter() {
+		return nil, noWriterNote
+	}
+
+	poster, ok := s.forge.(forge.Statuses)
+	if !ok {
+		return nil, noStatusNote
+	}
+
+	return poster, ""
 }
 
 // with lists the statuses to post: the ones of the merge, and the review status on the head of the approval when there is one.
@@ -84,6 +94,10 @@ type landPost struct {
 
 // Post finds the approval and posts the statuses. A read that fails is an error, so the landing stops before the ready mark.
 func (l landPost) Post(ctx context.Context) (string, error) {
+	if poster, note := l.post.poster(); poster == nil {
+		return note, nil
+	}
+
 	found, err := l.find(ctx)
 	if err != nil {
 		return "", err

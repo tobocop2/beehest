@@ -296,6 +296,15 @@ func TestUnpack_RefusesADestinationOfAnotherTypeThanTheKindOfItsKeyword(t *testi
 	require.ErrorContains(t, agent(map[string]any{"inputs": &text}), want)
 }
 
+func TestCheck_RoundLandRefusesTheApprovedKeywordWithTheSentenceThatNamesTheWait(t *testing.T) {
+	t.Parallel()
+
+	got := checkText(t, "def main(item):\n    g = gate(name = \"g\")\n    round_land(pr = 7, head = \"h\", base_tip = \"t\", gate = g, approved = True)\n")
+
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0], "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\")")
+}
+
 func TestCheck_MergeTakesNoKeywordOfTheOldSingleMerge(t *testing.T) {
 	t.Parallel()
 

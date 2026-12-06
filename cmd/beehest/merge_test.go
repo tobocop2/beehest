@@ -40,7 +40,9 @@ type shipForge struct {
 	committers []model.Committer
 	// reviews are the reviews the forge reports. Nil means none.
 	reviews []model.Review
-	writes  []string
+	// reviewsErr fails the read of the reviews.
+	reviewsErr error
+	writes     []string
 	// tipTree is the tree of the tip of the base after the merge.
 	tipTree string
 	// readied is true after a SetDraft call marked the pull request ready.
@@ -114,7 +116,9 @@ func (*shipForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
 
 func (*shipForge) StackID(context.Context, int) (string, error) { return "", nil }
 
-func (f *shipForge) Reviews(context.Context, int) ([]model.Review, error) { return f.reviews, nil }
+func (f *shipForge) Reviews(context.Context, int) ([]model.Review, error) {
+	return f.reviews, f.reviewsErr
+}
 
 func (*shipForge) Compare(context.Context, string, string) (model.Comparison, error) {
 	return model.Comparison{Status: "ahead", AheadBy: 1}, nil

@@ -32,6 +32,7 @@ type rule struct {
 
 const (
 	mergeProof = "TestRun_AReadThatFailsRefusesTheMerge"
+	landProof  = "TestLandPost_AReadThatFailsStopsTheLandingBeforeAnyPost"
 	batchProof = "TestProve_AReadThatFailsLeavesTheMemberUnprovenNeverLanded"
 
 	dryWaitHeld = "only the dry run sets this source, and its refusals have their own tests (TestDryRun_AWaitPastTheEndOfItsListIsRefused, TestDryRun_AWaitWithNoDeadlineAndNoEntryIsRefused); a real run reads no such source"
@@ -64,6 +65,9 @@ var rules = map[string]rule{
 	"internal/merge.Reads.BranchRef":          {Proof: mergeProof, Needle: "BranchRef"},
 	"internal/merge.Closings.ClosingRefs":     {Proof: mergeProof, Needle: "closing references"},
 	"internal/merge.Approvals.Reviews":        {Proof: mergeProof, Needle: "Reviews"},
+	"cmd/beehest.approvalReads.PRView":        {Proof: landProof, Needle: "PRView"},
+	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
+	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
 	"internal/merge.Protections.Protection":   {Proof: "TestRun_AFailedReadOfTheProtectionDefersAProjectWithCredentials", Needle: "err"},
 	"internal/merge.Ancestry.Compare":         {Proof: "TestRun_AnAncestryThatCannotBeReadFailsTheItem", Needle: "ancestryErr"},
 	"internal/forge.Ancestry.Compare":         {NotHeld: ancestryHeld},

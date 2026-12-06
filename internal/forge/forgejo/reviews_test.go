@@ -70,7 +70,7 @@ func TestReviews_AnApprovingReviewCarriesTheAssociationOfItsReviewerAndNoOtherRe
 			review(5, "mem", "APPROVED", "2026-01-05T00:00:00Z"),
 			review(6, "col", "COMMENT", "2026-01-06T00:00:00Z"),
 		}),
-		"GET /api/v1/orgs/owner/members/mem": answer(http.StatusNoContent, ``),
+		"GET /api/v1/orgs/owner/members/mem":   answer(http.StatusNoContent, ``),
 		"GET " + apiRoot + "collaborators/col": answer(http.StatusNoContent, ``),
 	})
 
@@ -101,7 +101,7 @@ func TestReviews_AFailedReadOfTheAssociationIsAnErrorAndNeverNone(t *testing.T) 
 	t.Parallel()
 
 	_, f := serve(t, map[string]http.HandlerFunc{
-		"GET " + apiRoot + "pulls/5/reviews":   jsonOf([]obj{review(1, "boom", "APPROVED", "2026-01-01T00:00:00Z")}),
+		"GET " + apiRoot + "pulls/5/reviews":  jsonOf([]obj{review(1, "boom", "APPROVED", "2026-01-01T00:00:00Z")}),
 		"GET /api/v1/orgs/owner/members/boom": answer(http.StatusInternalServerError, `{}`),
 	})
 
