@@ -337,7 +337,7 @@ func TestCheck_MergeNeedsTheNameKeywordAndAcceptsAMergeOfOnePullRequest(t *testi
 	require.NotEmpty(t, got)
 	assert.Contains(t, got[0], "merge needs the `name` keyword")
 
-	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", approved = True, closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
+	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
 	assert.Empty(t, checkText(t, one), "a merge of one pull request is a merge")
 }
 

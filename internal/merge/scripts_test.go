@@ -19,7 +19,7 @@ func ownedPull() map[string]any {
 	return map[string]any{"commits": []any{commitJSON(meMail, "linked", "fix", "")}}
 }
 
-func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsMerged(t *testing.T) {
+func TestScript_M13_OwnWorkWithoutAnApprovalIsRefusedWithNoWriteAndWithAnAnswerIsMerged(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t).set(t, ownedPull())
@@ -29,7 +29,7 @@ func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsM
 	assert.Empty(t, w.writes, "no write call for refused own work")
 
 	approved := request()
-	approved.Approved = true
+	approved.Answered = []string{"ann"}
 	w = newWorld(t).set(t, ownedPull())
 	result := w.run(approved)
 
@@ -37,12 +37,12 @@ func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsM
 	assert.Len(t, merges(w), 1)
 }
 
-func TestScript_M13_ApprovedLiftsOnlyTheOwnWorkRule(t *testing.T) {
+func TestScript_M13_AnApprovalLiftsOnlyTheOwnWorkRule(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t).set(t, map[string]any{"commits": []any{commitJSON(meMail, "", "x", "Generated with [Claude Code]")}})
 	req := request()
-	req.Approved = true
+	req.Answered = []string{"ann"}
 	result := w.run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
@@ -138,7 +138,7 @@ func TestScript_R07_M12_M06_AChangeRequestAnOpenThreadAndAMissingCheckEachRefuse
 	t.Parallel()
 
 	approved := request()
-	approved.Approved = true
+	approved.Answered = []string{"ann"}
 
 	for name, arrange := range map[string]func(*world){
 		"a change request": func(w *world) { w.requests = []model.ChangeRequest{{Login: "rev", Commit: sha}} },

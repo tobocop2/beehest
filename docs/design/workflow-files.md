@@ -685,11 +685,11 @@ A run that `spawn` started reads the hold of its item in the tracker again befor
 
 ### `merge`
 
-`merge(members, base, repo, gate, hold, own, forbid_text, name)` lands a gated union: a list of `struct(item, head, approved, own_draft, closes, kept, closing)` in landing order, with no item twice. A call with one member merges one pull request. The batch of a round, which folds the members, gates the union once and splits a red union, is the library function `batch_merge` (see "The batch library" below). A forge with a native merge queue needs no `merge`.
+`merge(members, base, repo, gate, hold, own, forbid_text, name)` lands a gated union: a list of `struct(item, head, own_draft, closes, kept, closing)` in landing order, with no item twice. A call with one member merges one pull request. The batch of a round, which folds the members, gates the union once and splits a red union, is the library function `batch_merge` (see "The batch library" below). A forge with a native merge queue needs no `merge`.
 
 A call that passes `prs`, `gate_run` or `integration` fails the check and the run. The error names the keyword and the library: `load("@beehest//batch.star", "batch_merge")`.
 
-`approved` is an optional bool of each member, and a member that leaves it out is not approved. It applies to that member only: a pull request of an `own` identity merges only when its own member sets `approved = True`. The call has no `approved` of its own, so the approval of one member never reaches another. A value that is not a bool fails the call and names the field.
+A member has no `approved` field. A member that holds it fails the call, and the error names the wait to use. A pull request of an `own` identity merges only on a recorded approval of its own head: the answer of a person to `wait(name = "approve-<item>", to = [...], via = <pr>, choices = ["approve <head>"])`, or an approving review of the head by the owner, a member or a collaborator in the forge. The call has no approval of its own, so the approval of one member never reaches another.
 
 `closes` is a required list of issue numbers of each member: the issues that its pull request must close. Each number is 1 or more, and none repeats. Write `closes = []` for a member that closes nothing. A member with no `closes`, or a value that is not such a list, fails the call and the check. The merge guard refuses the member when the forge lists other issues (see Closing references in the merge design).
 
@@ -697,7 +697,7 @@ A call that passes `prs`, `gate_run` or `integration` fails the check and the ru
 
 `own_draft` is an optional int of each member: the number of the draft that the run opened for it. The pull request of a member stays a draft until the merge marks it ready, and the guards of the merge run before that step. The draft guard passes only when the pull request has the number `own_draft`, and the ready step then marks it ready after the guards, as it does for any draft. A member that leaves it out, or a draft with another number, is refused as before. `merge` has no `allow_ready` of its own. The value follows the same rule as `own_draft` of `preflight`: the check and the run refuse zero, a negative number and any other type, and the error names the member. `hand_off` reads no `own_draft`: the call marks each pull request ready itself.
 
-`beehest check workflow` reads each `struct(...)` member of a `members` list, and of the `prs` list of `hand_off`, with the parser that the run uses, so a wrong field is a problem before the run. The error names the member and the field, for example ``members[1]: `approved` of a member of `prs` must be a bool, not string``, and is the same text that the run gives. The check reads the first wrong field of a member. A member that is a literal but not a struct, such as `1`, a dict or a list, is refused. A list, a dict or a struct that a field or a member holds counts as that type, whatever it contains. A value that only the run knows, such as a variable or a call, is left to the run: the check skips that field or that member and still reads the other fields. A file that defines its own `struct` is not read as the builtin.
+`beehest check workflow` reads each `struct(...)` member of a `members` list, and of the `prs` list of `hand_off`, with the parser that the run uses, so a wrong field is a problem before the run. The error names the member and the field, for example ``members[1]: `item` of a member of `prs` must be text that is not empty``, and is the same text that the run gives. The check reads the first wrong field of a member. A member that is a literal but not a struct, such as `1`, a dict or a list, is refused. A list, a dict or a struct that a field or a member holds counts as that type, whatever it contains. A value that only the run knows, such as a variable or a call, is left to the run: the check skips that field or that member and still reads the other fields. A file that defines its own `struct` is not read as the builtin.
 
 It returns `merged`, `rejected`, `deferred`, `rest`, `moved`, `reason` and `tip`.
 
@@ -713,7 +713,7 @@ With `gate`, the call lands the union that the gate saw, and nothing else:
 - `gate` is the result of a `gate` call of this run. The engine never trusts the value that the workflow passes. It reads the record of that gate step. A made-up value, a gate of another run, a gate call after the merge, and a gate with a step that is not a pass post no status and merge nothing, and the call fails with the reason.
 - The step `merge:<name>.plan` reads the base tip and folds the member heads onto it in the given order with git, without a working copy. A conflict, or a fold whose last tree is not the tree of the gate, merges nothing and posts nothing, and the call returns `moved`.
 - For each member in order, the step `merge:<name>.intent#<item>` reads the tip and records the pull request as OPEN before the merge. If the tip does not have the tree of the fold before that member, the call stops: the member and the rest are deferred with the reason "the base moved while the batch ran; run the batch again". A resume after a crash counts a merge that the forge already made as done.
-- Each member merges through the guards of the merge package, pinned to its head and to the tree of its prefix. Right before the merge call, the engine posts `beehest/gate` and, for an approved member, `beehest/review` on the head of the member.
+- Each member merges through the guards of the merge package, pinned to its head and to the tree of its prefix. Right before the merge call, the engine posts `beehest/gate` and, for a member whose head has an approval that the merge read, `beehest/review` on the head of the member.
 - A refused member is rejected and stops the loop; the members after it come back in `rest`. A transient refusal, or a mergeable state that is still unknown after three reads (`merge:<name>.poll#<item>`), defers the member and the rest. A tree proof that stops ends the run with an error.
 - The step `merge:<name>.tip` records the tip after the call.
 
@@ -790,13 +790,13 @@ A `gate` result has two fields for a host job that was lost. See "The wait for a
 - The library `review_fix.star` reruns a void gate with a host cause as `candidate-gate-host-<k>` at no cost to the item, and stops the loop at `HOST_LOSS_LIMIT` (5). Its result carries `host_losses` and `host_lost`. See "The host loss limit" in [durable-loop.md](durable-loop.md).
 
 
-#### `own` and `approved`
+#### `own` and the approval
 
-Nobody merges their own work, and our pull requests merge only on a verdict that another step gave.
+Nobody merges their own work, and our pull requests merge only on an approval that a person gave and that the merge read itself.
 
-- A pull request of an `own` identity merges only when `approved` is true.
-- If `approved` is not set, the step refuses our own pull requests.
-- A pull request of any other author does not depend on `approved`.
+- A pull request of an `own` identity merges only when a person answered `approve <head>` to the wait `approve-<item>`, or the owner, a member or a collaborator approved the head in the forge.
+- With neither, the step refuses our own pull requests.
+- A pull request of any other author does not need an approval of the owner, but it gets `beehest/review` when one exists.
 - A standing changes-requested review of another person blocks the merge in every case.
 - The review step must not be the step that wrote the code. Nothing checks this, because the file does not say which step wrote the head.
 

@@ -50,9 +50,26 @@ func (r roundWrites) Land(ctx context.Context, project string, req roundsync.Lan
 		return roundsync.Result{}, err
 	}
 
-	req.Post = posting(r.pulls.projects[project].Project, opened.Forge, req.Statuses)
+	if len(req.Statuses) > 0 {
+		if req.Post, err = r.landing(ctx, project, opened.Forge, req); err != nil {
+			return roundsync.Result{}, err
+		}
+	}
 
 	return roundsync.Land(ctx, built, req)
+}
+
+// landing is the poster of a landing. It looks for an approval of the head after the guards of the landing.
+// The runners of the config and the login of the writer role may not approve.
+func (r roundWrites) landing(ctx context.Context, project string, built forge.Forge, req roundsync.LandRequest) (landPost, error) {
+	writer, err := writerLogin(ctx, built)
+	if err != nil {
+		return landPost{}, err
+	}
+
+	post := statusPost{project: r.pulls.projects[project].Project, forge: built, statuses: req.Statuses}
+
+	return landPost{post: post, reads: built, pr: req.PR, head: req.Head, answers: req.Answered, own: append([]string{writer}, r.pulls.runners...)}, nil
 }
 
 // Cut makes the next round branch and moves the open pull requests to it.

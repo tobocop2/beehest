@@ -162,7 +162,7 @@ func (h batchHost) Post(ctx context.Context, project, item, repo string, statuse
 		return "", err
 	}
 
-	return statusPost{project: h.pulls.projects[project].Project, forge: built.Forge, statuses: statuses}.Post(ctx)
+	return statusPost{project: h.pulls.projects[project].Project, forge: built.Forge, statuses: statuses}.Post(ctx, merge.Approval{})
 }
 
 // closedPull is the standing of an item that has no open or merged pull request: closed when the forge lists a closed one, else the error of the lookup.

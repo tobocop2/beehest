@@ -38,7 +38,9 @@ type shipForge struct {
 	children []model.PullRequest
 	// committers are the committers the forge reports. Nil means one unnamed committer, as the pull request has one commit.
 	committers []model.Committer
-	writes     []string
+	// reviews are the reviews the forge reports. Nil means none.
+	reviews []model.Review
+	writes  []string
 	// tipTree is the tree of the tip of the base after the merge.
 	tipTree string
 	// readied is true after a SetDraft call marked the pull request ready.
@@ -112,7 +114,7 @@ func (*shipForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
 
 func (*shipForge) StackID(context.Context, int) (string, error) { return "", nil }
 
-func (*shipForge) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }
+func (f *shipForge) Reviews(context.Context, int) ([]model.Review, error) { return f.reviews, nil }
 
 func (*shipForge) Compare(context.Context, string, string) (model.Comparison, error) {
 	return model.Comparison{Status: "ahead", AheadBy: 1}, nil
@@ -477,7 +479,7 @@ func TestOpened_ALogOfTheForgeIsPassedThrough(t *testing.T) {
 	assert.Equal(t, "log text", text)
 }
 
-func TestMerge_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteCall(t *testing.T) {
+func TestMerge_M13_OwnWorkWithoutAnApprovalIsRefusedWithNoWriteCall(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
@@ -489,17 +491,43 @@ func TestMerge_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteCall(t *testing.T) 
 	assert.Empty(t, f.writes)
 }
 
-func TestMerge_M13_OwnWorkWithApprovedIsMergedAtThePin(t *testing.T) {
+func TestMerge_M13_OwnWorkWithTheAnswerOfAPersonIsMergedAtThePin(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
-	settings.Approved = true
+	settings.Answered = []string{"ann"}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 
 	require.NoError(t, err)
 	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
 	assert.Equal(t, []string{"MergePR 5 " + gated}, f.writes)
+}
+
+func TestMerge_M13_OwnWorkWithATrustedReviewOfTheHeadIsMergedAtThePin(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
+	f.reviews = []model.Review{{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: gated, AuthorAssociation: model.AssociationMember}}
+
+	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{"MergePR 5 " + gated}, f.writes)
+}
+
+func TestMerge_M13_OwnWorkWithAReviewOfAStrangerIsRefusedWithNoWriteCall(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
+	f.reviews = []model.Review{{User: model.Account{Login: "eve"}, State: model.ReviewApproved, CommitID: gated, AuthorAssociation: model.AssociationContributor}}
+
+	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.OwnWork, result.Stop)
+	assert.Empty(t, f.writes)
 }
 
 func TestMerge_ARunnerOfTheConfigIsAnOwnIdentity(t *testing.T) {

@@ -145,24 +145,33 @@ func TestMerge_ARefusedMemberIsRejectedWithEveryLineOfTheRefusal(t *testing.T) {
 	assert.NotContains(t, rig.reportLine(t), "OK: x", "a line of a guard that passed is not the cause")
 }
 
-func TestMerge_EachMemberMergesWithItsOwnApproval(t *testing.T) {
+func TestMerge_AMemberWithNoAnswerOfAPersonReachesTheMergeWithNoAnsweredLogin(t *testing.T) {
 	t.Parallel()
 
 	rig := newBatchRig(t)
 	rig.foldOf("1", "3")
-	members := `[struct(item = "1", head = "` + rig.heads["1"] + `", approved = True, closes = []), struct(item = "3", head = "` + rig.heads["3"] + `", closes = [])]`
+	members := `[struct(item = "1", head = "` + rig.heads["1"] + `", closes = []), struct(item = "3", head = "` + rig.heads["3"] + `", closes = [])]`
 
 	_, err := rig.walk(t, rig.membersCall(members, ""))
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"1", "3"}, rig.merger.landed())
 
-	approved := map[string]bool{}
-	for i, item := range rig.merger.landed() {
-		approved[item] = rig.merger.given[i].Approved
+	for _, settings := range rig.merger.given {
+		assert.Empty(t, settings.Answered)
 	}
+}
 
-	assert.Equal(t, map[string]bool{"1": true, "3": false}, approved, "the approval of member 1 reaches only the merge of member 1")
+func TestMerge_AMemberWithTheApprovedFieldIsRefusedBeforeAnyRead(t *testing.T) {
+	t.Parallel()
+
+	rig := newBatchRig(t)
+	members := `[struct(item = "1", head = "` + rig.heads["1"] + `", approved = True, closes = [])]`
+
+	_, err := rig.walk(t, rig.membersCall(members, ""))
+
+	require.ErrorContains(t, err, "`approved` is not a field of a member of `prs`")
+	assert.Empty(t, rig.merger.given)
 }
 
 func TestMerge_AnOwnMemberWithNoApprovalIsRefusedAsOwnWork(t *testing.T) {
@@ -185,7 +194,7 @@ func TestMerge_AnOwnMemberWithNoApprovalIsRefusedAsOwnWork(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, rig.reportLine(t), "1:", "member 1 is rejected")
-	assert.Contains(t, rig.reportLine(t), "The owner merges it in the forge")
+	assert.Contains(t, rig.reportLine(t), "does not merge its own work without an approval")
 	assert.Equal(t, 1, merger.askedCount(), "the merge guard saw the member once")
 	assert.Empty(t, world.writes, "a refused member has had no write on the forge")
 	assert.Equal(t, "README", rig.mainFiles(t), "nothing landed")

@@ -32,7 +32,7 @@ func (a *attempt) post() *refusal {
 		return nil
 	}
 
-	skipped, err := a.req.Post.Post(a.ctx)
+	skipped, err := a.req.Post.Post(a.ctx, a.approval)
 	if err != nil {
 		return transient(fmt.Sprintf("REFUSE: the commit statuses of #%d could not be posted", a.req.PR)).detailed(err.Error())
 	}

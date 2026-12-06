@@ -271,7 +271,12 @@ func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, exp
 		return out, nil
 	}
 
-	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses))
+	answered, err := b.s.approvedByAnswer(approveWaitPrefix+m.Item, m.Head)
+	if err != nil {
+		return memberOutcome{}, err
+	}
+
+	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses, answered))
 }
 
 // recordedIntent is the intent step of the member.
@@ -281,11 +286,11 @@ func (b *batchBase) recordedIntent(m workflow.PullRequest, expect string) (inten
 	}, dbos.WithStepMaxRetries(stepRetries))
 }
 
-// memberSettings are the settings of the merge of one member. The approval, the tree, the intent, the kept issues, the closed issues and the statuses are facts about this
+// memberSettings are the settings of the merge of one member. The answers, the tree, the intent, the kept issues, the closed issues and the statuses are facts about this
 // member only, so the call settings never carry them.
-func (b *batchBase) memberSettings(m workflow.PullRequest, prefixTree string, intent *merge.Intent, statuses []model.CommitStatus) MergeSettings {
+func (b *batchBase) memberSettings(m workflow.PullRequest, prefixTree string, intent *merge.Intent, statuses []model.CommitStatus, answered []string) MergeSettings {
 	settings := b.call.settings
-	settings.GatedTree, settings.Intent, settings.Approved, settings.Kept, settings.Closing = prefixTree, intent, m.Approved, m.Kept, m.Closing
+	settings.GatedTree, settings.Intent, settings.Answered, settings.Kept, settings.Closing = prefixTree, intent, answered, m.Kept, m.Closing
 	settings.OwnDraft, settings.Statuses, settings.Closes = m.OwnDraft, statuses, m.Closes
 
 	return settings

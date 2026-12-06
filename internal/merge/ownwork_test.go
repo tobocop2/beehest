@@ -207,7 +207,7 @@ func TestOwnWork_ACommitterThatIsOursCountsLikeAnAuthor(t *testing.T) {
 		assert.Empty(t, w.writes, name)
 
 		approved := request()
-		approved.Approved = true
+		approved.Answered = []string{"ann"}
 		w = newWorld(t)
 		w.committers = []model.Committer{committer}
 

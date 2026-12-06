@@ -124,19 +124,14 @@ func (r *gateRecord) failure(m workflow.PullRequest) model.CommitStatus {
 	return model.CommitStatus{SHA: m.Head, Context: model.ContextGate, State: model.StatusFailure, Description: "The gate failed on the union commit " + r.Head + "."}
 }
 
-// statuses lists the statuses of a member of a union whose gate passed: beehest/gate on its head, and beehest/review on its head when a review approved it.
+// statuses lists the statuses of a member of a union whose gate passed: beehest/gate on its head. The merge adds beehest/review when it reads an approval.
 // A status stands for the head it names, so a later push to the member leaves its new head with none. A call with no gate has no record and posts none.
 func (r *gateRecord) statuses(m workflow.PullRequest) []model.CommitStatus {
 	if r == nil {
 		return nil
 	}
 
-	var statuses []model.CommitStatus
-	if m.Approved {
-		statuses = append(statuses, model.CommitStatus{SHA: m.Head, Context: model.ContextReview, State: model.StatusSuccess, Description: "The review approved this head."})
-	}
-
-	return append(statuses, model.CommitStatus{SHA: m.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: "The gate passed on the union commit " + r.Head + "."})
+	return []model.CommitStatus{{SHA: m.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: "The gate passed on the union commit " + r.Head + "."}}
 }
 
 // unionPlan is the record of the plan step of a union: the base tip that the fold started on, the tree after each member in order, and why the fold stopped, if it did.

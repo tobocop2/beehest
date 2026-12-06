@@ -13,7 +13,7 @@ import (
 var errNoMerger = &absentError{message: "this engine has no merger. Use a build that sets a merger", step: "merge the pull requests"}
 
 // MergeSettings are the values of a merge call. A value that the call leaves out is empty.
-// Logins and Emails are the identities of `own`. Approved is true when another step accepted the head.
+// Logins and Emails are the identities of `own`. Answered are the logins that answered `approve <head>` to the approval wait of the member, as the forge showed them.
 type MergeSettings struct {
 	Repo       string
 	Base       string
@@ -21,7 +21,7 @@ type MergeSettings struct {
 	Logins     []string
 	Emails     []string
 	ForbidText []string
-	Approved   bool
+	Answered   []string
 	// OwnDraft is the number of the draft that the run opened for the member. The draft guard of the merge accepts that pull request.
 	OwnDraft int
 	// Closes are the issues that the pull request must close, and no others. Empty means it closes none.

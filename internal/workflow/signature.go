@@ -517,7 +517,7 @@ func roundSignatures() map[string][]Param {
 
 	return map[string][]Param{
 		roundSyncName:        {filled("base"), filled("trunk"), label},
-		roundLandName:        {req("pr", KindInt), filled("head"), filled("base_tip"), {Name: gateName, Kind: KindAny, AsValue: true}, opt(approvedField, KindBool), label},
+		roundLandName:        {req("pr", KindInt), filled("head"), filled("base_tip"), {Name: gateName, Kind: KindAny, AsValue: true}, label},
 		roundCutName:         {filled("old"), filled("new"), req("pr", KindInt), filled("trunk"), label},
 		roundIntegrationName: {filled("base"), filled("into"), opt("pr", KindInt), opt("title", KindText), label},
 		prTakeName:           {req("pr", KindInt), filled("me"), filled("idle"), filled("grace"), {Name: "step", Kind: KindText, Required: true, Values: TakeSteps()}, label},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -15,6 +16,16 @@ func (p pulls) Comments(ctx context.Context, project string, number int) ([]mode
 	}
 
 	return built.Comments(ctx, number)
+}
+
+// writerLogin reads the login that the forge posts as, or an empty text for a forge that cannot tell it. The login is an own login: it may not approve.
+func writerLogin(ctx context.Context, built forge.Forge) (string, error) {
+	reader, ok := built.(loginReader)
+	if !ok {
+		return "", nil
+	}
+
+	return reader.Login(ctx)
 }
 
 // Login reads the login that the forge of the project posts as, the account of the engine. A forge that cannot tell it is an error, so no wait reads its comments.

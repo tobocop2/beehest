@@ -103,7 +103,7 @@ func TestPullRequests_ClosesIsTheListOfTheIssuesTheMemberMustClose(t *testing.T)
 	}
 }
 
-func TestPullRequests_ApprovedIsABoolThatDefaultsToFalse(t *testing.T) {
+func TestPullRequests_ApprovedIsNotAFieldOfAMember(t *testing.T) {
 	t.Parallel()
 
 	member := func(extra starlark.StringDict) starlark.Value {
@@ -114,14 +114,14 @@ func TestPullRequests_ApprovedIsABoolThatDefaultsToFalse(t *testing.T) {
 	}
 
 	cases := []struct {
-		name         string
-		extra        starlark.StringDict
-		wantApproved bool
-		wantErr      string
+		name    string
+		extra   starlark.StringDict
+		wantErr string
 	}{
-		{"absent is not approved", nil, false, ""},
-		{"a bool true is approved", starlark.StringDict{"approved": starlark.True}, true, ""},
-		{"a non-bool is refused", starlark.StringDict{"approved": starlark.String("yes")}, false, "`approved` of a member of `prs` must be a bool, not string. Use approved = True or approved = False"},
+		{"absent is a member", nil, ""},
+		{"a bool true is refused", starlark.StringDict{"approved": starlark.True}, "`approved` is not a field of a member of `prs`"},
+		{"a bool false is refused", starlark.StringDict{"approved": starlark.False}, "`approved` is not a field of a member of `prs`"},
+		{"a text is refused", starlark.StringDict{"approved": starlark.String("yes")}, "`approved` is not a field of a member of `prs`"},
 	}
 
 	for _, tc := range cases {
@@ -131,12 +131,13 @@ func TestPullRequests_ApprovedIsABoolThatDefaultsToFalse(t *testing.T) {
 			got, err := workflow.PullRequests(member(tc.extra))
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
+				require.ErrorContains(t, err, `wait(name = "approve-<item>"`)
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, []workflow.PullRequest{{Item: "i", Head: "h", Approved: tc.wantApproved}}, got)
+			assert.Equal(t, []workflow.PullRequest{{Item: "i", Head: "h"}}, got)
 		})
 	}
 }

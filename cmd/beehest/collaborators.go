@@ -465,10 +465,23 @@ func (p pulls) judged(ctx context.Context, project, item, head string, settings 
 		return merge.Result{}, err
 	}
 
-	req := p.request(found, number, head, settings, rules)
-	req.Post = posting(found.Project, built.Forge, settings.Statuses)
+	req, err := p.posted(ctx, p.request(found, number, head, settings, rules), found.Project, built.Forge, settings.Statuses)
+	if err != nil {
+		return merge.Result{}, err
+	}
 
 	return judge(ctx, built, req), nil
+}
+
+// posted gives the request its poster and the login of the writer role, which may not approve.
+func (p pulls) posted(ctx context.Context, req merge.Request, project model.Project, built forge.Forge, statuses []model.CommitStatus) (merge.Request, error) {
+	req.Post = posting(project, built, statuses)
+
+	var err error
+
+	req.Writer, err = writerLogin(ctx, built)
+
+	return req, err
 }
 
 // Preflight judges the pull request of the item. A closed pull request counts, so a close is a stop and not a missing pull request.
@@ -653,7 +666,7 @@ func (p pulls) request(project config.Project, number int, head string, settings
 	return merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing,
 		PR: number, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: p.runners,
-		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
+		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Answered: settings.Answered, OwnDraft: settings.OwnDraft,
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
 		CIPaths: p.ciOf(project.Forge).paths, CIFix: p.ciOf(project.Forge).fix,
