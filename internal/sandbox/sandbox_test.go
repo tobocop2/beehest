@@ -333,7 +333,7 @@ func TestPlan_CheckRefusesAnExceptionThatIsTheFileTheDenyPatternExistsToClose(t 
 		err := Plan{DenyRead: []string{"/w/.env*", "/w/**/.env*"}, DenyReadExcept: []string{".env.example", name}}.Check()
 
 		require.ErrorIs(t, err, ErrDenyPattern, name)
-		assert.ErrorContains(t, err, "not an example", name)
+		require.ErrorContains(t, err, "not an example", name)
 	}
 
 	require.NoError(t, Plan{DenyRead: []string{"/w/.env*"}, DenyReadExcept: []string{".env.example", ".envrc"}}.Check(), "a longer name is still an example")
@@ -345,6 +345,8 @@ func TestEqualASCIIFold_FoldsOnlyTheLettersOfASCII(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, EqualASCIIFold(".env.Example", ".ENV.example"))
+	assert.True(t, EqualASCIIFold("A", "a"), "the first capital folds")
+	assert.True(t, EqualASCIIFold("z", "Z"), "the last capital folds")
 	assert.False(t, EqualASCIIFold(".env.sample", ".env.sampl"), "a different length")
 	assert.False(t, EqualASCIIFold(".env.sample", ".env.samplf"), "a different letter")
 	assert.False(t, EqualASCIIFold(".env.\xC5\xBFample", ".env.sample"), "U+017F folds to s in Unicode only")
