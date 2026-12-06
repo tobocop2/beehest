@@ -60,7 +60,7 @@ type ExecRunner struct {
 }
 
 // ExitCapFailed is the exit code of a call whose process cap could not be set. The command did not start.
-// The result holds the cause in SetupErr. The exit code alone does not tell this failure from a command that exits with 125.
+// The result holds the cause in SetupErr. On Linux, a call whose context ended during the setup reads as 130 or 124, not 125. Off Linux, a failure text from the cap helper reads as 125 also then. The exit code alone does not tell this failure from a command that exits with 125.
 const ExitCapFailed = 125
 
 // NewExecRunner returns a runner for the binary in dir that stops a call after DefaultTimeout.
@@ -71,7 +71,7 @@ func NewExecRunner(binary, dir string) ExecRunner {
 // Run starts the binary in its own process group. A canceled call reads as exit code 130, a timeout as 124 and a binary that cannot start as 127.
 func (r ExecRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	if code, note := interrupted(ctx); note != "" {
-		return model.CommandResult{ExitCode: code, Stderr: r.Binary + ": " + note, TimedOut: code == exitTimeout}
+		return r.interruptedResult(code, note)
 	}
 
 	if r.Timeout > 0 {
@@ -123,11 +123,20 @@ func KillGroup(cmd *exec.Cmd) error {
 func (r ExecRunner) execute(ctx context.Context, args []string) (done model.CommandResult) {
 	cmd, stop, err := r.command(ctx, args)
 	if err != nil {
+		if code, note := interrupted(ctx); note != "" {
+			return r.interruptedSetup(code, note, err)
+		}
+
 		return model.CommandResult{ExitCode: ExitCapFailed, SetupErr: err}
 	}
 
 	defer func() { done.SetupErr = errors.Join(done.SetupErr, stop()) }()
 
+	return r.runCommand(ctx, cmd)
+}
+
+// runCommand runs a command that was set up. A binary that is not found reads as exit code 127.
+func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.CommandResult {
 	if cmd.Err != nil {
 		return model.CommandResult{ExitCode: exitNotFound, Stderr: r.Binary + ": command not found"}
 	}
@@ -210,6 +219,19 @@ func (r ExecRunner) resolved() (string, error) {
 	}
 
 	return path, nil
+}
+
+// interruptedResult returns the result of a call whose context is over, from the code and the note of interrupted. A timeout sets TimedOut.
+func (r ExecRunner) interruptedResult(code int, note string) model.CommandResult {
+	return model.CommandResult{ExitCode: code, Stderr: r.Binary + ": " + note, TimedOut: code == exitTimeout}
+}
+
+// interruptedSetup returns the interrupted result of a call whose setup failed with err. SetupErr holds err.
+func (r ExecRunner) interruptedSetup(code int, note string, err error) model.CommandResult {
+	over := r.interruptedResult(code, note)
+	over.SetupErr = err
+
+	return over
 }
 
 // interrupted reports a context that is over: exit code 124 with the note "timed out" or 130 with the note for a canceled call.
