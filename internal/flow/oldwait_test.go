@@ -10,7 +10,7 @@ import (
 )
 
 // oldWait is the wait of the build before the patch for people: it takes every answer from the inbox of the run and reads no comment, whatever the call names in via.
-func (s *script) oldWait(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+func (s *script) oldWait(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	plan, err := waitArgs(b, args, kwargs)
 	if err != nil {
 		return nil, err

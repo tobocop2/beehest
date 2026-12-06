@@ -27,6 +27,8 @@ const (
 	commentsFirst = time.Minute
 	// commentsCap is the longest time between two reads of the comments of a wait.
 	commentsCap = 15 * time.Minute
+	// commentsGrowth is the factor of the time between two reads of the comments of a wait.
+	commentsGrowth = 2
 )
 
 // errWaitNoForge is returned when a wait with people runs where no forge can read comments.
@@ -246,7 +248,7 @@ func (s *script) pollForge(plan waitPlan, mark int64, times schedule, asked *Ask
 			return true, nil
 		}
 
-		gap = min(gap*2, cmp.Or(s.e.deps.Clock.CommentsCap, commentsCap))
+		gap = min(gap*commentsGrowth, cmp.Or(s.e.deps.Clock.CommentsCap, commentsCap))
 	}
 
 	return false, nil
