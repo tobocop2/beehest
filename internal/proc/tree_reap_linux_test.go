@@ -68,6 +68,22 @@ func (f scopeFakes) scopeUnit(t *testing.T) string {
 	return found[1]
 }
 
+// cancelWhenStepRuns calls cancel once the fake systemd-run logs the run of the step. The probe line holds no unit, so the cancel never lands in the probe.
+func (f scopeFakes) cancelWhenStepRuns(cancel context.CancelFunc) {
+	go func() {
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			if data, err := os.ReadFile(f.runLog); err == nil && strings.Contains(string(data), "--unit=") {
+				break
+			}
+
+			time.Sleep(20 * time.Millisecond)
+		}
+
+		cancel()
+	}()
+}
+
 // killLine is the call that stops the scope of a unit.
 func killLine(unit string) string {
 	return "--user kill --kill-whom=all --signal=SIGKILL " + unit + ".scope"
@@ -104,11 +120,25 @@ func TestExecRunner_AReapedStepStopsItsScopeWhenItExits(t *testing.T) {
 	}
 }
 
+// lateDeadline is a context that reports an exceeded deadline once its parent is canceled, so a test picks the moment of the deadline.
+type lateDeadline struct{ context.Context }
+
+func (d lateDeadline) Err() error {
+	if d.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+
+	return nil
+}
+
 func TestExecRunner_AReapedStepStopsItsScopeAfterATimeout(t *testing.T) {
 	t.Parallel()
 
 	fakes := newScopeFakes(t)
-	done := fakes.runner(proc.ExecRunner{Binary: "sleep", Reap: true, Timeout: 300 * time.Millisecond}).Run(t.Context(), []string{"5"})
+	running, cancel := context.WithCancel(t.Context())
+	fakes.cancelWhenStepRuns(cancel)
+
+	done := fakes.runner(proc.ExecRunner{Binary: "sleep", Reap: true}).Run(lateDeadline{running}, []string{"30"})
 
 	assert.Equal(t, 124, done.ExitCode)
 	assert.True(t, done.TimedOut)
@@ -120,7 +150,7 @@ func TestExecRunner_AReapedStepStopsItsScopeAfterACancel(t *testing.T) {
 
 	fakes := newScopeFakes(t)
 	running, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(300*time.Millisecond, cancel)
+	fakes.cancelWhenStepRuns(cancel)
 
 	done := fakes.runner(proc.ExecRunner{Binary: "sleep", Reap: true}).Run(running, []string{"5"})
 
@@ -334,7 +364,7 @@ func TestExecRunner_ACanceledStepWhoseScopeStopFailsStillKillsItsProcessGroup(t 
 	require.NoError(t, exectest.Write(fakes.ctl, "#!/bin/sh\necho 'Failed to kill: Access denied' >&2\nexit 1\n"))
 
 	running, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(300*time.Millisecond, cancel)
+	fakes.cancelWhenStepRuns(cancel)
 
 	start := time.Now()
 	done := proc.WithCgroupDir(fakes.runner(proc.ExecRunner{Binary: "sleep", MaxNewProcesses: 5}), t.TempDir()).Run(running, []string{"30"})
@@ -353,7 +383,15 @@ func TestExecRunner_ACanceledStepWhoseScopeStopFailsKillsAGrandchildInItsProcess
 	require.NoError(t, exectest.Write(fakes.ctl, "#!/bin/sh\necho 'Failed to kill: Access denied' >&2\nexit 1\n"))
 
 	running, cancel := context.WithCancel(t.Context())
-	time.AfterFunc(300*time.Millisecond, cancel)
+
+	go func() {
+		deadline := time.Now().Add(20 * time.Second)
+		for len(markedPids(running, mark)) < 2 && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+
+		cancel()
+	}()
 
 	script := "sh -c 'sleep 60; : " + mark + "' & wait"
 	done := proc.WithCgroupDir(fakes.runner(proc.ExecRunner{Binary: "sh", MaxNewProcesses: 5}), t.TempDir()).Run(running, []string{"-c", script})

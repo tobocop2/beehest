@@ -168,5 +168,8 @@ The runner starts each command in its own process group with a timeout. It repor
 | Exit code | Meaning |
 |---|---|
 | 124 | A deadline |
+| 125 | A setup failure: the command did not start |
 | 127 | A missing command |
 | 130 | A cancel |
+
+On Linux, the runner reports a call whose context ends during the setup as 130 or 124, not 125. This is the result of the runner. The command line reports a failed setup from its error before it reads the exit code.
