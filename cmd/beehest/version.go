@@ -47,25 +47,26 @@ func cleanModuleVersion(v string) string {
 
 // revisionVersion names the commit of the build settings, with a suffix for a modified tree. It gives the unset marker when the settings name no commit.
 func revisionVersion(settings []debug.BuildSetting) string {
-	var revision, modified string
-
-	for _, s := range settings {
-		switch s.Key {
-		case revisionSetting:
-			revision = s.Value
-		case modifiedSetting:
-			modified = s.Value
-		}
-	}
-
+	revision := settingValue(settings, revisionSetting)
 	if revision == "" {
 		return unsetMarker
 	}
 
 	named := unsetMarker + "-" + revision[:min(len(revision), revisionLength)]
-	if modified == "true" {
+	if settingValue(settings, modifiedSetting) == "true" {
 		named += dirtySuffix
 	}
 
 	return named
+}
+
+// settingValue gives the value of the build setting with the key given, or an empty string when the settings hold no such key.
+func settingValue(settings []debug.BuildSetting, key string) string {
+	for _, s := range settings {
+		if s.Key == key {
+			return s.Value
+		}
+	}
+
+	return ""
 }
