@@ -347,7 +347,7 @@ func TestMakefile_AFlowShardRunsTheTestsThatTheAssignmentGivesIt(t *testing.T) {
 
 	got, err := os.ReadFile(args) //nolint:gosec // G304: the path is in the temporary folder of this test
 	require.NoError(t, err)
-	assert.Contains(t, string(got), "-run ^(TestA|TestC)$ ./internal/flow", "shard 3 runs the tests that the assignment names for it, not the tests of every twelfth line")
+	assert.Contains(t, string(got), "-run ^(TestA|TestC)$ ./internal/flow", "shard 3 runs the tests that the assignment names for it, not the tests of every fifteenth line")
 }
 
 func TestMakefile_CoverageNamesEachMissingFlowProfileAndStopsBeforeTheGate(t *testing.T) {
@@ -358,7 +358,7 @@ func TestMakefile_CoverageNamesEachMissingFlowProfileAndStopsBeforeTheGate(t *te
 	writeTool(t, tools, "go-test-coverage", "#!/bin/sh\ntouch "+ran+"\n")
 
 	for _, folder := range []string{dir, whole} {
-		for s := 1; s <= 12; s++ {
+		for s := 1; s <= 15; s++ {
 			if folder == dir && s == 4 {
 				continue
 			}
@@ -386,7 +386,7 @@ func TestMakefile_CoverageNamesEachMissingFlowProfileAndStopsBeforeTheGate(t *te
 	assert.FileExists(t, ran, "with every profile there, the coverage gate runs")
 }
 
-// flowTestRun runs "make test" for the 12 flow shards (the job 2 of 2) over four listed tests, each of which the fake gotestsum reports
+// flowTestRun runs "make test" for the 15 flow shards (the job 2 of 2) over four listed tests, each of which the fake gotestsum reports
 // at <seconds> seconds, except TestD at FAKE_SECONDS_D when <env> sets it. times is the text of the times file. It returns the folder of
 // the run, the output and the error.
 func flowTestRun(t *testing.T, times, seconds string, env ...string) (string, string, error) {
@@ -501,7 +501,7 @@ func TestMakefile_TestTimesWritesTheTimesFileFromTheReportsOfTheLastRun(t *testi
 	t.Parallel()
 
 	dir := t.TempDir()
-	flowReports(t, dir, 12)
+	flowReports(t, dir, 15)
 
 	timesFile := filepath.Join(t.TempDir(), "times")
 	out, err := flowMake(t, dir, t.TempDir(), nil, "test-times", "FLOW_TIMES="+timesFile)
@@ -514,13 +514,13 @@ func TestMakefile_TestTimesNamesTheReportOfAShardThatDidNotFinish(t *testing.T) 
 	t.Parallel()
 
 	dir := t.TempDir()
-	flowReports(t, dir, 11)
+	flowReports(t, dir, 14)
 
 	timesFile := filepath.Join(t.TempDir(), "times")
 	out, err := flowMake(t, dir, t.TempDir(), nil, "test-times", "FLOW_TIMES="+timesFile)
 
 	require.Error(t, err)
-	assert.Contains(t, out, "reports/junit-flow-12.xml")
+	assert.Contains(t, out, "reports/junit-flow-15.xml")
 	assert.NoFileExists(t, timesFile)
 }
 
