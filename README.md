@@ -113,6 +113,8 @@ brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux, with no package manager: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
 # or, on any platform with Docker: docker run --rm ghcr.io/tobocop2/beehest --version
 
+beehest version                   # the version of this build
+
 cd ~/work/myrepo                  # the top folder of your git repository
 beehest init                      # writes the project file, workflow.star and prompts/
 
