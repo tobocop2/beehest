@@ -111,7 +111,7 @@ func TestPrompts_TheFactsOfTheProjectReachTheText(t *testing.T) {
 		out := fillPrompt(t, name, promptData(facts()))
 
 		for _, fact := range want {
-			require.Contains(t, out, fact,"prompts/%s.md does not put the fact %q in the text", name, fact)
+			require.Contains(t, out, fact, "prompts/%s.md does not put the fact %q in the text", name, fact)
 		}
 	}
 }
@@ -132,7 +132,7 @@ func TestPrompts_EveryPromptShowsTheGateThatRunsForAStringAndForAList(t *testing
 			out := fillPrompt(t, name, promptData(data))
 
 			require.Contains(t, out, line, "prompts/%s.md does not show the gate %q", name, gate)
-			require.NotContains(t, out, "The gate is ``","prompts/%s.md shows an empty gate", name)
+			require.NotContains(t, out, "The gate is ``", "prompts/%s.md shows an empty gate", name)
 		}
 	}
 }
