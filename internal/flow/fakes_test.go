@@ -1590,8 +1590,9 @@ type fakeForge struct {
 	// talkAt holds the moment of each read of the conversation comments.
 	talkAt []time.Time
 	nextID int64
-	// runner is the login that Login gives. It is testRunner when empty.
-	runner string
+	// runner is the login that Login gives. It is testRunner when empty. A set loginErr fails Login.
+	runner   string
+	loginErr error
 }
 
 // talkRead is the number of reads of the conversation comments so far.
@@ -1628,6 +1629,10 @@ func (f *fakeForge) Comments(_ context.Context, _ string, number int) ([]model.C
 func (f *fakeForge) Login(context.Context, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.loginErr != nil {
+		return "", f.loginErr
+	}
 
 	return cmp.Or(f.runner, testRunner), nil
 }

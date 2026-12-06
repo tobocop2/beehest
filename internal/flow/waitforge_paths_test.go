@@ -354,3 +354,29 @@ func TestWaitForge_AViaThatIsNotTheNumberOfAnItemIsRefusedAtTheCall(t *testing.T
 
 	require.ErrorContains(t, outcome.err, "via must be the number of a pull request or issue")
 }
+
+func TestWaitForge_AFailedReadOfTheCommentsWhenTheWaitOpensFailsTheWait(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.forge.talkErr = errFake
+	h.flowIs(t, viaFlow(`False`))
+
+	outcome := receive(t, runInBackground(h.engine(t), testItem))
+
+	require.ErrorContains(t, outcome.err, "cannot open its wait")
+	assert.ErrorContains(t, outcome.err, "read the comments of #7", "the wait does not take the failed read for an empty conversation")
+}
+
+func TestWaitForge_AFailedReadOfTheLoginWhenTheWaitOpensFailsTheWait(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.forge.loginErr = errFake
+	h.flowIs(t, viaFlow(`False`))
+
+	outcome := receive(t, runInBackground(h.engine(t), testItem))
+
+	require.ErrorContains(t, outcome.err, "cannot open its wait")
+	assert.ErrorContains(t, outcome.err, "read the login that beehest posts as", "the wait does not take the failed read for a login that no `to` lists")
+}
