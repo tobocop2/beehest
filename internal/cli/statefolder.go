@@ -2,6 +2,7 @@ package cli
 
 import (
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -26,24 +27,39 @@ func refuseStateInside(projects map[string]config.Project, state string, env map
 
 // checkTempOutsideSource refuses the temporary folder of env when it lies inside the source folder of a project.
 func checkTempOutsideSource(projects map[string]config.Project, env map[string]string) error {
+	return refuseTempInside(projects, env, shell.FoldsCase)
+}
+
+// refuseTempInside is checkTempOutsideSource with the judgement of case folding passed in.
+func refuseTempInside(projects map[string]config.Project, env map[string]string, foldsCase func(string) bool) error {
 	temp, err := tempFolder(env)
 	if err != nil {
 		return err
 	}
 
-	return refuseInside(projects, temp, shell.FoldsCase, func(source, name string) error {
-		return config.TempInsideSource(temp, source, name)
+	return refuseInside(projects, temp, foldsCase, func(source, name string) error {
+		return config.TempInsideSource(shell.RealPath(temp), source, name)
 	})
 }
 
-// tempFolder is the absolute temporary folder of env: TMPDIR when it is not empty, else /tmp. A relative TMPDIR is made absolute against the working folder.
+// tempFolder is the absolute temporary folder of env: TMPDIR when it is not empty, else /tmp. A relative TMPDIR is joined to the working folder.
+// The path is not cleaned, so a .. after a link still reaches shell.RealPath, which reads it as the OS does.
 func tempFolder(env map[string]string) (string, error) {
 	dir := env["TMPDIR"]
-	if dir == "" {
+
+	switch {
+	case dir == "":
 		return defaultTempFolder, nil
+	case filepath.IsAbs(dir):
+		return dir, nil
 	}
 
-	return filepath.Abs(dir)
+	work, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+
+	return work + string(filepath.Separator) + dir, nil
 }
 
 // refuseInside returns the refusal of the first project, in name order, whose source folder holds folder after both paths resolve their links.

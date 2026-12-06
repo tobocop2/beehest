@@ -250,3 +250,47 @@ func TestTempFolder_ARelativeTMPDIRFailsWhenTheWorkingFolderIsGone(t *testing.T)
 	require.Error(t, err)
 	require.Error(t, checkTempOutsideSource(projectsAt(t.TempDir()), tempEnv("rel")))
 }
+
+func TestRefuseTempInside_ACaseFoldingFileSystemMakesTheSameFolderInWhateverCase(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	projects := projectsAt(filepath.Join(base, "src"))
+	env := tempEnv(filepath.Join(base, "SRC", "tmp"))
+
+	require.ErrorIs(t, refuseTempInside(projects, env, alwaysFolds), config.ErrRefused)
+	require.NoError(t, refuseTempInside(projects, env, neverFolds))
+}
+
+func TestCheckTempOutsideSource_OnAFileSystemThatFoldsCaseRefusesTheSameFolderInOtherCase(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	source := filepath.Join(base, "src")
+	require.NoError(t, os.Mkdir(source, 0o700))
+
+	if !shell.FoldsCase(source) {
+		t.Skip("this file system tells case apart: the case folding of the check runs on a file system that folds case, such as the default one on macOS")
+	}
+
+	require.ErrorIs(t, checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC", "tmp"))), config.ErrRefused)
+}
+
+func TestCheckTempOutsideSource_ReadsADotDotAfterALinkAsTheOSDoes(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	source := filepath.Join(base, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(source, "deep"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "far", "sub"), 0o700))
+	intoSource := filepath.Join(base, "into-source")
+	require.NoError(t, os.Symlink(filepath.Join(source, "deep"), intoSource))
+	outOfSource := filepath.Join(source, "out-of-source")
+	require.NoError(t, os.Symlink(filepath.Join(base, "far", "sub"), outOfSource))
+
+	err := checkTempOutsideSource(projectsAt(source), tempEnv(intoSource+"/../tmp"))
+
+	require.ErrorIs(t, err, config.ErrRefused, "the parent of the link target is the source folder")
+	require.ErrorContains(t, err, "the temporary folder "+filepath.Join(source, "tmp")+" is inside")
+	require.NoError(t, checkTempOutsideSource(projectsAt(source), tempEnv(outOfSource+"/../tmp")), "the parent of the link target lies outside the source folder")
+}
