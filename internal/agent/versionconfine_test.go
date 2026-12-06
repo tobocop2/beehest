@@ -23,10 +23,10 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
-// ranged is an adapter that has a supported version range, as Gemini and OpenCode have, so the run reads the version of its CLI before every step.
-type ranged struct{ agent.Adapter }
+// versionRanged is an adapter that has a supported version range, as Gemini and OpenCode have, so the run reads the version of its CLI before every step.
+type versionRanged struct{ agent.Adapter }
 
-func (a ranged) Profile() agent.Profile {
+func (a versionRanged) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
 	profile.SupportedFrom, profile.SupportedBefore = "2.0.0", "3.0.0"
 
@@ -52,7 +52,7 @@ func confinedRanged(t *testing.T) (*fixture, *startingEnforcer) {
 	t.Helper()
 
 	f, enforcer := confined(t, "")
-	f.spec.Adapter = ranged{f.spec.Adapter}
+	f.spec.Adapter = versionRanged{f.spec.Adapter}
 	printsVersion(t, f, "claude 2.1.316")
 
 	return f, enforcer
@@ -140,7 +140,7 @@ func TestRunner_AVersionCallThatExitsWithAnErrorEndsNotStartedWithItsStderr(t *t
 
 func TestRunner_AVersionCallOfARunWithNoSandboxRunsWithNoEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
-	f.spec.Adapter = ranged{f.spec.Adapter}
+	f.spec.Adapter = versionRanged{f.spec.Adapter}
 	enforcer := &startingEnforcer{}
 	f.spec.Enforcer = enforcer
 	printsVersion(t, f, "claude 2.1.316")
