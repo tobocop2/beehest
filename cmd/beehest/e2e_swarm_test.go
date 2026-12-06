@@ -399,7 +399,7 @@ func (swarmForgeAt) DefaultBranch(context.Context) (string, error) { return "mai
 // Reviews reports no review, unless the file approver of the forge folder names a login: that member then approves the head of every pull request.
 // The scripts stand for the repository of the owner and the agent is the owner, so own work lands only when a script holds such a file.
 func (f swarmForgeAt) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
-	login, err := os.ReadFile(f.path("approver")) //nolint:gosec // G304: a test reads a file of the folder of its own script
+	login, err := os.ReadFile(f.path("approver"))
 	if err != nil {
 		return nil, nil //nolint:nilerr // no file means no approver
 	}
