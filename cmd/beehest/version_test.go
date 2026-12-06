@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// readerOf gives a reader that reports the build info given.
-func readerOf(info debug.BuildInfo) func() (*debug.BuildInfo, bool) {
+// infoReaderOf gives a reader that reports the build info given.
+func infoReaderOf(info debug.BuildInfo) func() (*debug.BuildInfo, bool) {
 	return func() (*debug.BuildInfo, bool) { return &info, true }
 }
 
@@ -41,7 +41,7 @@ func TestResolveVersion_AReleaseBuildKeepsTheVersionThatTheLinkerSet(t *testing.
 func TestResolveVersion_ALinkerValueThatIsEmptyIsNotAVersion(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "dev", resolveVersion("", readerOf(debug.BuildInfo{})))
+	assert.Equal(t, "dev", resolveVersion("", infoReaderOf(debug.BuildInfo{})))
 }
 
 func TestResolveVersion_ATaggedInstallDropsTheLeadingV(t *testing.T) {
@@ -49,8 +49,8 @@ func TestResolveVersion_ATaggedInstallDropsTheLeadingV(t *testing.T) {
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "v1.2.3"}, Settings: settingsOf("abcdef0123456789", "false")}
 
-	assert.Equal(t, "1.2.3", resolveVersion(unsetMarker, readerOf(info)), "the stamped version wins over the commit")
-	assert.Equal(t, "1.2.3", resolveVersion("", readerOf(info)))
+	assert.Equal(t, "1.2.3", resolveVersion(unsetMarker, infoReaderOf(info)), "the stamped version wins over the commit")
+	assert.Equal(t, "1.2.3", resolveVersion("", infoReaderOf(info)))
 }
 
 func TestResolveVersion_AStampedVersionThatIsOnlyAVFallsBackToTheCommit(t *testing.T) {
@@ -58,7 +58,7 @@ func TestResolveVersion_AStampedVersionThatIsOnlyAVFallsBackToTheCommit(t *testi
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "v"}, Settings: settingsOf("abcdef0123456789", "false")}
 
-	assert.Equal(t, "dev-abcdef012345", resolveVersion(unsetMarker, readerOf(info)))
+	assert.Equal(t, "dev-abcdef012345", resolveVersion(unsetMarker, infoReaderOf(info)))
 }
 
 func TestResolveVersion_APseudoVersionHasNoPlusSign(t *testing.T) {
@@ -66,10 +66,10 @@ func TestResolveVersion_APseudoVersionHasNoPlusSign(t *testing.T) {
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "v0.0.0-20261206120000-abcdef123456+dirty"}}
 
-	assert.Equal(t, "0.0.0-20261206120000-abcdef123456-dirty", resolveVersion(unsetMarker, readerOf(info)))
+	assert.Equal(t, "0.0.0-20261206120000-abcdef123456-dirty", resolveVersion(unsetMarker, infoReaderOf(info)))
 
 	info.Main.Version = "v1.2.4-0.20261206120000-abcdef123456+meta+more"
-	assert.Equal(t, "1.2.4-0.20261206120000-abcdef123456-meta-more", resolveVersion(unsetMarker, readerOf(info)), "every plus sign is replaced")
+	assert.Equal(t, "1.2.4-0.20261206120000-abcdef123456-meta-more", resolveVersion(unsetMarker, infoReaderOf(info)), "every plus sign is replaced")
 }
 
 func TestResolveVersion_ADevelBuildNamesTheRevision(t *testing.T) {
@@ -77,10 +77,10 @@ func TestResolveVersion_ADevelBuildNamesTheRevision(t *testing.T) {
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: settingsOf("0123456789abcdef0123456789abcdef01234567", "false")}
 
-	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, readerOf(info)), "the first 12 characters of the revision, and no suffix for a clean tree")
+	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, infoReaderOf(info)), "the first 12 characters of the revision, and no suffix for a clean tree")
 
 	info.Main.Version = ""
-	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, readerOf(info)), "a module version that is empty is not a version")
+	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, infoReaderOf(info)), "a module version that is empty is not a version")
 }
 
 func TestResolveVersion_AModifiedTreeAddsDirty(t *testing.T) {
@@ -88,7 +88,7 @@ func TestResolveVersion_AModifiedTreeAddsDirty(t *testing.T) {
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: settingsOf("0123456789abcdef", "true")}
 
-	assert.Equal(t, "dev-0123456789ab-dirty", resolveVersion(unsetMarker, readerOf(info)))
+	assert.Equal(t, "dev-0123456789ab-dirty", resolveVersion(unsetMarker, infoReaderOf(info)))
 }
 
 func TestResolveVersion_AShortRevisionIsKeptWhole(t *testing.T) {
@@ -96,10 +96,10 @@ func TestResolveVersion_AShortRevisionIsKeptWhole(t *testing.T) {
 
 	info := debug.BuildInfo{Main: debug.Module{Version: "(devel)"}, Settings: settingsOf("abc123", "false")}
 
-	assert.Equal(t, "dev-abc123", resolveVersion(unsetMarker, readerOf(info)))
+	assert.Equal(t, "dev-abc123", resolveVersion(unsetMarker, infoReaderOf(info)))
 
 	info.Settings = settingsOf("0123456789ab", "false")
-	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, readerOf(info)), "a revision of exactly 12 characters")
+	assert.Equal(t, "dev-0123456789ab", resolveVersion(unsetMarker, infoReaderOf(info)), "a revision of exactly 12 characters")
 }
 
 func TestResolveVersion_NoBuildInfoGivesTheMarker(t *testing.T) {
@@ -122,7 +122,7 @@ func TestResolveVersion_NoRevisionGivesTheMarker(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, "dev", resolveVersion(unsetMarker, readerOf(info)))
+			assert.Equal(t, "dev", resolveVersion(unsetMarker, infoReaderOf(info)))
 		})
 	}
 }
@@ -135,7 +135,7 @@ func TestResolveVersion_ReadsTheBuildInfoOfTheTestBinary(t *testing.T) {
 
 	got := resolveVersion(unsetMarker, debug.ReadBuildInfo)
 
-	assert.Equal(t, resolveVersion(unsetMarker, readerOf(*info)), got, "the real reader and a reader of the same info give one answer")
+	assert.Equal(t, resolveVersion(unsetMarker, infoReaderOf(*info)), got, "the real reader and a reader of the same info give one answer")
 	assert.NotContains(t, got, "+")
 	assert.NotEmpty(t, got)
 }
