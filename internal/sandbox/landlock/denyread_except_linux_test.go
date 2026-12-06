@@ -120,3 +120,42 @@ func TestLandlock_TheExceptionListDoesNotHideAFileOfAPatternThatIsNotAnEnvPatter
 
 	assert.ErrorContains(t, err, work+"/secrets/key.pem", "a file whose name is not on the list stays a hit")
 }
+
+func TestLandlock_AHardLinkNamedLikeAnExceptionStillRefuses(t *testing.T) {
+	t.Parallel()
+
+	secret := t.TempDir()
+	touch(t, secret, ".env")
+
+	work := t.TempDir()
+	touch(t, work, ".env.sample", ".env.dist")
+	require.NoError(t, os.Link(filepath.Join(secret, ".env"), filepath.Join(work, ".env.example")))
+	require.NoError(t, os.Link(filepath.Join(work, ".env.dist"), filepath.Join(work, ".env.template")))
+
+	_, err := New().Start(t.Context(), exceptPlan(work), 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+
+	require.EqualError(t, err, "The work folder holds 3 files that a deny pattern names: "+named(work, ".env.dist", false)+", "+named(work, ".env.example", false)+", "+
+		named(work, ".env.template", false)+"."+refusalTail, "a second hard link to a secret, and both names of a file with two links, stay closed; the file with one link does not count")
+}
+
+func TestLandlock_ANameWithALetterThatOnlyFoldsInUnicodeStillRefuses(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, except string }{
+		{".env.\xC5\xBFample", ".env.sample"},
+		{".env.\xE2\x84\xAA", ".env.k"},
+	} {
+		work := t.TempDir()
+		touch(t, work, tc.name)
+		plan := sandbox.Plan{DenyRead: denyPatterns(work), DenyReadExcept: []string{tc.except}}
+
+		_, err := New().Start(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Dir: work})
+
+		require.EqualError(t, err, "The work folder holds one file that a deny pattern names: "+named(work, tc.name, false)+"."+refusalTail, tc.name)
+	}
+
+	work := t.TempDir()
+	touch(t, work, ".env.K")
+
+	startsWith(t, sandbox.Plan{DenyRead: denyPatterns(work), DenyReadExcept: []string{".env.k"}}, work)
+}

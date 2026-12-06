@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"golang.org/x/sys/unix"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -58,16 +59,18 @@ func hitsOf(patterns, except []string) ([]hit, error) {
 	return hits, nil
 }
 
-// openFile reports whether a file is a regular file whose whole name is in the except list, in any case. A link, a pipe or a device is not open, because a link
-// can point to a secret.
+// openFile reports whether a file is a regular file with one link whose whole name is in the except list, in ASCII case only. A link, a pipe, a device or a file with
+// a second hard link is not open, because a link can point to a secret.
 func openFile(path string, except []string) bool {
-	if !slices.ContainsFunc(except, func(name string) bool { return strings.EqualFold(name, filepath.Base(path)) }) {
+	if !slices.ContainsFunc(except, func(name string) bool { return sandbox.EqualASCIIFold(name, filepath.Base(path)) }) {
 		return false
 	}
 
-	info, err := os.Lstat(path)
+	var st unix.Stat_t
 
-	return err == nil && info.Mode().IsRegular()
+	err := unix.Lstat(path, &st)
+
+	return err == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1
 }
 
 // matching returns the paths of the files that match the pattern. The search does not follow a link below the folder of the pattern, and it follows one in
