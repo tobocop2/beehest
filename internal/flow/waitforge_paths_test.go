@@ -231,15 +231,16 @@ func TestWaitForge_TheEventShowsTheEndOfTheDeadlineAndTheViaItem(t *testing.T) {
 	require.NoError(t, receive(t, done).err)
 }
 
-// oldPlainFlow is a wait with no people. A build before the patch records it, and the build with the patch replays it without a marker.
-// A wait that names people has no such record: its file needs `via`, and the run of a build before `via` refuses it.
-const oldPlainFlow = "def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", timeout = \"1h\")\n    if r.answer != \"yes\":\n        fail(\"WRONG \" + str(r.answer))\n"
+// oldPeopleFlow is a wait that names bo and sets no `via`. The keyword `to` goes through a dict, so the check of the file does not see it, as a file of an open run of the build before `via`
+// recorded it: the check refuses such a file at a new start, but recovery of an open run opens the pinned file and checks nothing.
+const oldPeopleFlow = "def main(item):\n    r = wait(name = \"ask\", question = \"Ship it?\", timeout = \"1h\", **{\"to\": [\"bo\"]})\n    if r.answers != {\"bo\": \"yes\"} or r.verified != {}:\n        fail(\"WRONG \" + str(r.answers) + str(r.verified))\n"
 
+// The build with the patch finishes an open wait of the older build on the inbox of the run. A replay that read the forge for it would move the run onto a record that has no mark.
 func TestPatch_WaitPeopleReplaysARunRecordedBeforeThePatch(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	file := writeFlow(t, oldPlainFlow)
+	file := writeFlow(t, oldPeopleFlow)
 
 	h.oldBuild()
 	interrupted(t, h, file)
@@ -250,8 +251,8 @@ func TestPatch_WaitPeopleReplaysARunRecordedBeforeThePatch(t *testing.T) {
 	client := h.client(t, testVersion)
 	done := runInBackground2(engine, file)
 
-	waitOn(t, waiting[struct{}]{what: "the open run to take the answer", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
-		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
+	waitOn(t, waiting[struct{}]{what: "the open run to take the answer of bo", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		return struct{}{}, client.Reply(testItem, Reply{From: "bo", Text: "yes"}) == nil, nil
 	}})
 
 	require.NoError(t, receive(t, done).err, "the run keeps the inbox that it recorded")

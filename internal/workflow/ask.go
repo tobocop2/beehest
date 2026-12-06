@@ -48,16 +48,11 @@ func CheckVia(hasPeople, hasVia bool) error {
 	return nil
 }
 
+// viaRule is the rule of the via keyword. The unpack check has refused a value that is not an int, and a number that is not an int64 has no exact value:
+// both read as a number outside the range, which CheckViaNumber refuses.
 func viaRule(v starlark.Value) error {
-	count, ok := v.(starlark.Int)
-	if !ok {
-		return CheckViaNumber(0)
-	}
-
-	n, ok := count.Int64()
-	if !ok {
-		return CheckViaNumber(0)
-	}
+	count, _ := v.(starlark.Int)
+	n, _ := count.Int64()
 
 	return CheckViaNumber(int(min(n, maxVia)))
 }

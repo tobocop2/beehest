@@ -200,11 +200,13 @@ func (s *script) askForge(plan waitPlan, mark int64, count *tally) (bool, error)
 	asked := plan.asked
 	asked.Question, asked.Wait, asked.Via = s.e.redact(plan.question), plan.id, plan.via
 
-	if err := s.openWait(plan, asked); err != nil {
-		return false, err
+	var times schedule
+
+	err := s.openWait(plan, asked)
+	if err == nil {
+		times, err = s.endAsk(plan, &asked)
 	}
 
-	times, err := s.endAsk(plan, &asked)
 	if err != nil {
 		return false, err
 	}
@@ -232,15 +234,15 @@ func (s *script) endAsk(plan waitPlan, asked *Asked) (schedule, error) {
 // pollForge reads the comments in rounds: a durable sleep, then one recorded read. The sleep doubles from commentsFirst to commentsCap.
 // A reminder or the deadline shortens one sleep. The last read happens at the deadline and counts what the forge shows then.
 func (s *script) pollForge(plan waitPlan, mark int64, times schedule, asked *Asked, count *tally) (bool, error) {
-	gap := cmp.Or(s.e.deps.Clock.CommentsFirst, commentsFirst)
+	gap := s.e.firstGap()
 
 	for !count.enough(*asked) {
 		read, err := s.readAfter(*asked, mark, times, gap)
-		if err != nil {
-			return false, err
+		if err == nil {
+			err = s.takeRead(read, plan, times, asked, count)
 		}
 
-		if err = s.takeRead(read, plan, times, asked, count); err != nil {
+		if err != nil {
 			return false, err
 		}
 
@@ -248,10 +250,18 @@ func (s *script) pollForge(plan waitPlan, mark int64, times schedule, asked *Ask
 			return true, nil
 		}
 
-		gap = min(gap*commentsGrowth, cmp.Or(s.e.deps.Clock.CommentsCap, commentsCap))
+		gap = s.e.nextGap(gap)
 	}
 
 	return false, nil
+}
+
+// firstGap is the time from the open of a wait to its first read of the comments.
+func (e *Engine) firstGap() time.Duration { return cmp.Or(e.deps.Clock.CommentsFirst, commentsFirst) }
+
+// nextGap is the time to the read after one that followed a gap: the gap doubles, up to the cap.
+func (e *Engine) nextGap(gap time.Duration) time.Duration {
+	return min(gap*commentsGrowth, cmp.Or(e.deps.Clock.CommentsCap, commentsCap))
 }
 
 // endedAt reports whether a read at the moment, in milliseconds, is at or after the end of a wait. A wait with no timeout never ends.

@@ -54,7 +54,9 @@ var goldenRecorded = map[string]string{
 	"core22.agent19.tracker6.forge19.land16.gate10.host1.round9": "f56f4f0be714a8409392ca68dd62fab237df117b0eb9aa1345eebc2ae5638008",
 	"core22.agent19.tracker6.forge20.land16.gate10.host1.round9": "f56f4f0be714a8409392ca68dd62fab237df117b0eb9aa1345eebc2ae5638008",
 
-	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "f15f18d88e1c8e5c25cbf4d9f962a59e0854bb1c498f059a9dc7187dcc9f484c",
+	// The wait result gained the field `verified`, so the shape list changed under core22 and the entry is rewritten, not bumped. An older record reads the field empty
+	// through waitZeros, as it read `answers` when that field was added, and a bump of core would strand every open run that is waiting.
+	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "2379c0933683c095e0ab2c2e2c03e09980bb79068bbe93f745be143b1c2cf58a",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

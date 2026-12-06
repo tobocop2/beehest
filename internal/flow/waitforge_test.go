@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -219,7 +220,45 @@ func TestWaitForge_PollsOnTheScheduleOfTheDesign(t *testing.T) {
 	assert.GreaterOrEqual(t, gaps[0], 20*time.Millisecond, "the first read waits the first gap")
 	assert.GreaterOrEqual(t, gaps[1], 40*time.Millisecond, "the gap doubles")
 	assert.GreaterOrEqual(t, gaps[2], 60*time.Millisecond, "the gap reaches the cap")
-	assert.Less(t, gaps[5], 200*time.Millisecond, "the gap stops at the cap, and does not keep doubling")
+}
+
+// The schedule is a sum of gaps, so the test counts reads on the gaps and reads no clock: the run sleeps each gap on a durable sleep, and a sleep never ends early.
+func TestWaitForge_ReadsSevenTimesInTheFirstHourAndFourAnHourAfter(t *testing.T) {
+	t.Parallel()
+
+	e := &Engine{}
+
+	var (
+		at    time.Duration
+		reads []time.Duration
+	)
+
+	for gap := e.firstGap(); at+gap <= 7*24*time.Hour; gap = e.nextGap(gap) {
+		at += gap
+		reads = append(reads, at)
+	}
+
+	within := func(from, to time.Duration) int {
+		return len(slices.DeleteFunc(slices.Clone(reads), func(r time.Duration) bool { return r <= from || r > to }))
+	}
+
+	assert.Equal(t, []time.Duration{time.Minute, 3 * time.Minute, 7 * time.Minute, 15 * time.Minute, 30 * time.Minute, 45 * time.Minute, 60 * time.Minute}, reads[:7])
+	assert.Equal(t, 7, within(0, time.Hour), "seven reads in the first hour")
+	assert.Equal(t, 4, within(time.Hour, 2*time.Hour), "four reads an hour after")
+	assert.Equal(t, 4, within(10*time.Hour, 11*time.Hour))
+	assert.Len(t, reads, 675, "reads in seven days")
+}
+
+func TestWaitForge_TheGapDoublesUpToTheCapOfTheClock(t *testing.T) {
+	t.Parallel()
+
+	e := &Engine{}
+	e.deps.Clock.CommentsFirst, e.deps.Clock.CommentsCap = 20*time.Millisecond, 60*time.Millisecond
+
+	assert.Equal(t, 20*time.Millisecond, e.firstGap())
+	assert.Equal(t, 40*time.Millisecond, e.nextGap(20*time.Millisecond))
+	assert.Equal(t, 60*time.Millisecond, e.nextGap(40*time.Millisecond))
+	assert.Equal(t, 60*time.Millisecond, e.nextGap(60*time.Millisecond))
 }
 
 func TestWaitForge_StatusShowsTheDeadlineAndNotThePollWake(t *testing.T) {
