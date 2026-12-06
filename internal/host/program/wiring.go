@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/config"
@@ -32,10 +34,14 @@ type Wiring struct {
 	Sandbox Sandbox
 	// Host builds the host that the build host of a project names.
 	Host func(project model.Project) (host.Host, error)
+	// Scope starts a test scope on first use of a command step when agents.reap_leftovers is on. Nil means the probe of the proc package.
+	Scope func(ctx context.Context) error
 }
 
 // New runs command steps in the worktree of the item, or on the host of the project.
 func New(cfg config.Config, wiring Wiring) Programs {
+	reaping := sync.OnceValue(func() bool { return reapAvailable(cfg.Agents.ReapLeftovers, wiring.Scope) })
+
 	return Programs{
 		Trees:   wiring.Trees,
 		Disk:    wiring.Disk,
@@ -44,7 +50,7 @@ func New(cfg config.Config, wiring Wiring) Programs {
 		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
 
 		Exec: func(spec proc.ExecRunner) proc.Runner {
-			spec.Reap = cfg.Agents.ReapLeftovers
+			spec.Reap = reaping()
 
 			return spec
 		},
@@ -55,6 +61,26 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Declared: func(project, cluster string) (string, error) { return DeclaredHostOf(cfg, project, cluster) },
 	}
+}
+
+// reapAvailable tells whether a command step stops its leftovers: the setting is on and a systemd user scope starts.
+// A host where no scope starts keeps the kill of the process group and logs one warning, so that an upgrade does not stop a step that ran before.
+func reapAvailable(enabled bool, probe func(context.Context) error) bool {
+	if !enabled {
+		return false
+	}
+
+	if probe == nil {
+		probe = proc.ProbeScope
+	}
+
+	if err := probe(context.Background()); err != nil {
+		slog.Warn("agents.reap_leftovers is on, but no systemd user scope starts, so command steps keep the kill of the process group only", "cause", err)
+
+		return false
+	}
+
+	return true
 }
 
 // LocalRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,

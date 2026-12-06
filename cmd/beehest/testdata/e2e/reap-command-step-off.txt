@@ -3,7 +3,7 @@
 [!exec:/usr/bin/setsid] skip 'the script needs /usr/bin/setsid'
 [!usermanager] skip 'the script needs systemd-run and the user bus'
 isolate
-env PATH=$WORK/bin:/usr/bin:/bin:$PATH
+env PATH=$WORK/bin:$HOST_SYSTEMD_RUN_DIR:/usr/bin:/bin:$PATH
 env XDG_RUNTIME_DIR=$HOST_XDG_RUNTIME_DIR
 env DBUS_SESSION_BUS_ADDRESS=unix:path=$HOST_XDG_RUNTIME_DIR/bus
 env BEEHEST_AGENTS_REAP_LEFTOVERS=false

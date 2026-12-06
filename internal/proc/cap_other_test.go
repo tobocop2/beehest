@@ -206,3 +206,9 @@ func TestExecRunner_AProgramCannotWriteToTheSetupPipe(t *testing.T) { //nolint:p
 	require.NoError(t, done.SetupErr)
 	assert.Equal(t, "out\n", done.Stdout)
 }
+
+func TestProbeScope_ASystemWithNoScopeHasNothingToStart(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, proc.ProbeScope(t.Context()))
+}

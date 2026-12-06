@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,8 +30,18 @@ const (
 const (
 	e2eUserManagerCondition = "usermanager"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
-	e2eHostSystemdRun       = "/usr/bin/systemd-run"
+	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
+
+// systemdRunDir is the folder of the systemd-run that the PATH of the test names, the one that the product starts. It is empty when there is none.
+func systemdRunDir() string {
+	found, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return ""
+	}
+
+	return filepath.Dir(found)
+}
 
 // hostRuntimeDir is the runtime folder of the user that runs the tests, where the user bus lives.
 func hostRuntimeDir() string {
@@ -48,8 +59,8 @@ func e2eCondition(name string) (bool, error) {
 	case e2ePostgresCondition:
 		return config.ProcessEnv()[storetest.PostgresVariable] != "", nil
 	case e2eUserManagerCondition:
-		if _, err := os.Stat(e2eHostSystemdRun); err != nil {
-			return false, nil //nolint:nilerr // a machine with no systemd-run has no user manager
+		if systemdRunDir() == "" {
+			return false, nil
 		}
 
 		info, err := os.Stat(filepath.Join(hostRuntimeDir(), "bus"))
