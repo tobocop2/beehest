@@ -48,8 +48,6 @@ func TestProfile_HasNoSandboxPlanNoCostCapNoSkillLineAndTheRangeOfTheFirstReleas
 	assert.Nil(t, p.SkillLine)
 	assert.Equal(t, "0.173.0", p.SupportedFrom)
 	assert.Equal(t, "0.174.0", p.SupportedBefore)
-	assert.True(t, p.GuardPosixOnly)
-	assert.NotNil(t, p.Preflight)
 	assert.Positive(t, p.DefaultTimeout)
 }
 

@@ -114,7 +114,7 @@ func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{TokenReadable: readableTokens, ToolVersions: bdVersion(currentBd)}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   temporary folder outside the sources\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
 }
 
 const localProjectFile = "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"
@@ -130,7 +130,7 @@ func TestDoctor_AProjectWithNoBeadsAndNoGithubNeedsOnlyGit(t *testing.T) {
 	code, out := runDoctor(t, m, cli.Doctor{ToolVersions: bdVersion(func(context.Context) error { return errors.New("never asked") })}, m.env())
 
 	require.Equal(t, 0, code)
-	require.Equal(t, "ok   config readable\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+	require.Equal(t, "ok   config readable\nok   temporary folder outside the sources\nok   git on the path\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
 }
 
 func TestDoctor_GitIsRequiredEvenWhenTheConfigHasNoProject(t *testing.T) {
@@ -430,4 +430,21 @@ func TestDoctor_AnAgentWithNoFixTextGetsTheGenericFix(t *testing.T) {
 	require.Empty(t, errText)
 	require.Contains(t, out, "FAIL config_dir of a exists\n     fix: Log in to the claude CLI in "+m.login+".\n")
 	require.Contains(t, out, "FAIL token of a readable\n     fix: Store the token of the claude CLI in the Keychain entry beehest-a.\n")
+}
+
+func TestDoctor_RefusesATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	m := newMachine(t)
+	source := t.TempDir()
+	temp := filepath.Join(source, "tmp")
+	writeConfig(t, m.config, "projects/p.star", localSourceProject(source))
+	env := m.env()
+	env["TMPDIR"] = temp
+
+	code, out := runDoctor(t, m, cli.Doctor{}, env)
+
+	require.Equal(t, 1, code)
+	require.Contains(t, out, "ok   config readable\nFAIL temporary folder outside the sources\n     fix: the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.\n")
+	require.Contains(t, out, "ok   git on the path\n", "the other checks still run")
 }

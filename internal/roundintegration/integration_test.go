@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,7 +32,8 @@ type world struct {
 	bodies                 []string
 	failView, failFind     error
 	failMerged, failCreate error
-	failBody               error
+	failBody, failTitle    error
+	titles, order          []string
 	nextPR                 int
 	viewedWith             []string
 
@@ -67,8 +69,20 @@ func (w *world) CreatePR(_ context.Context, req model.NewPull) (int, error) {
 
 func (w *world) SetBody(_ context.Context, _ int, body string) error {
 	w.bodies = append(w.bodies, body)
+	w.order = append(w.order, "body")
 
 	return w.failBody
+}
+
+func (w *world) SetTitle(_ context.Context, _ int, title string) error {
+	if w.failTitle != nil {
+		return w.failTitle
+	}
+
+	w.titles = append(w.titles, title)
+	w.order = append(w.order, "title")
+
+	return nil
 }
 
 func (w *world) BranchRef(context.Context, string) (string, bool, error) {
@@ -414,4 +428,224 @@ func TestBody_ManySyncsAreNumberedOnOneLine(t *testing.T) {
 	merged := []model.PullRequest{item(4, "s", "sync/"+round+"/a"), item(6, "s", "sync/"+round+"/b")}
 
 	assert.Contains(t, roundintegration.Body(round, trunk, merged), "## Syncs with the trunk (2 pull requests)\n\n#4, #6")
+}
+
+// titled is a pull request that is open with the title and the body that it has now.
+func titled(number int, title, body string) model.PullRequest {
+	return model.PullRequest{Number: number, State: text("OPEN"), Title: title, Body: body}
+}
+
+func titledRequest() roundintegration.Request {
+	req := request()
+	req.Title = "Round s1: {count} merged"
+
+	return req
+}
+
+func syncPull(number int) model.PullRequest {
+	return item(number, "merge the trunk", "sync/"+round+"/"+strconv.Itoa(number))
+}
+
+func TestRun_WritesTheBodyThenTheTitleWithTheCountOfItemsAndNoSync(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Round s1: 1 merged", "old")}, merged: []model.PullRequest{item(7, "Fix it", "12"), item(8, "Fix more", "13"), syncPull(9)}}
+
+	got, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, roundintegration.Result{PR: 5, State: "OPEN"}, got)
+	assert.Equal(t, []string{"body", "title"}, w.order)
+	assert.Equal(t, []string{"Round s1: 2 merged"}, w.titles)
+	assert.Contains(t, w.listed[0][len(w.listed[0])-1], "title", "the lookup asks for the title now")
+}
+
+func TestRun_WritesNoTitleWhenTheTitleIsAlreadyTheCount(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Round s1: 1 merged", "")}, merged: []model.PullRequest{item(7, "Fix it", "12")}}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Empty(t, w.titles)
+}
+
+func TestRun_WritesTheLowerCountWhenAMemberLeftTheMergedList(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Round s1: 3 merged", "old")}, merged: []model.PullRequest{item(7, "Fix it", "12"), item(8, "Fix more", "13")}}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Round s1: 2 merged"}, w.titles)
+}
+
+func TestRun_OverwritesATitleThatSomebodyEditedByHand(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "My own words", "old")}, merged: []model.PullRequest{item(7, "Fix it", "12")}}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Round s1: 1 merged"}, w.titles)
+}
+
+func TestRun_CountsAPullRequestThatRevertsAnotherAsOneMergedPullRequest(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Round s1: 1 merged", "old")}, merged: []model.PullRequest{item(7, "Fix it", "12"), item(8, `Revert "Fix it"`, "revert-12")}}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Round s1: 2 merged"}, w.titles)
+}
+
+func TestRun_WritesNoTitleAndAsksForNoTitleWhenTheRequestHasNoTitleText(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Integration round s1", "")}, merged: []model.PullRequest{item(7, "Fix it", "12")}}
+
+	_, err := roundintegration.Run(t.Context(), w, request())
+
+	require.NoError(t, err)
+	assert.Empty(t, w.titles)
+	assert.NotContains(t, w.listed[0], "number,state,body,title")
+
+	byNumber := &world{view: titled(0, "Integration round s1", "")}
+	req := request()
+	req.PR = 9
+
+	_, err = roundintegration.Run(t.Context(), byNumber, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"number", "state", "body"}, byNumber.viewedWith)
+	assert.Empty(t, byNumber.titles)
+}
+
+func TestRun_AsksForTheTitleOfAGivenNumberWhenTheRequestHasTitleText(t *testing.T) {
+	t.Parallel()
+
+	w := &world{view: titled(0, "old", "")}
+	req := titledRequest()
+	req.PR = 9
+
+	_, err := roundintegration.Run(t.Context(), w, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"number", "state", "body", "title"}, w.viewedWith)
+	assert.Equal(t, []string{"Round s1: 0 merged"}, w.titles, "no pull request merged yet is a count of 0")
+}
+
+func TestRun_OpensThePullRequestWithTheTitleOfTheMembersThatMerged(t *testing.T) {
+	t.Parallel()
+
+	empty := &world{nextPR: 8}
+	three := &world{nextPR: 8, merged: []model.PullRequest{item(7, "a", "1"), item(8, "b", "2"), item(9, "c", "3"), syncPull(10)}}
+
+	for _, w := range []*world{empty, three} {
+		_, err := roundintegration.Run(t.Context(), w, titledRequest())
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, "Round s1: 0 merged", empty.created[0].Title)
+	assert.Equal(t, "Round s1: 3 merged", three.created[0].Title)
+	assert.Empty(t, three.titles, "the title is made at the opening, not written after it")
+}
+
+func TestRun_AnotherPlaceholderIsRefusedBeforeAnyReadOrWrite(t *testing.T) {
+	t.Parallel()
+
+	for _, bad := range []string{"Round {name}", "{count} of {total}", "{}"} {
+		w := &world{found: []model.PullRequest{titled(5, "old", "")}}
+		req := request()
+		req.Title = bad
+
+		_, err := roundintegration.Run(t.Context(), w, req)
+
+		require.Error(t, err, bad)
+		assert.Contains(t, err.Error(), "{count}", "the error names the placeholder that is allowed")
+		assert.Empty(t, w.listed, bad)
+		assert.Empty(t, w.created, bad)
+		assert.Empty(t, w.order, bad)
+	}
+}
+
+func TestRun_AStrayBraceAndAnyNumberOfCountPlaceholdersAreAllowed(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "old", "")}, merged: []model.PullRequest{item(7, "a", "1")}}
+	req := request()
+	req.Title = "{count} of {count} { open"
+
+	_, err := roundintegration.Run(t.Context(), w, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1 of 1 { open"}, w.titles)
+}
+
+func TestRun_AFailedTitleWriteIsAnErrorAndTheNextRunCountsAgain(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "Round s1: 0 merged", "")}, merged: []model.PullRequest{item(7, "a", "1")}, failTitle: errForge}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.ErrorIs(t, err, errForge)
+
+	w.failTitle = nil
+	w.merged = append(w.merged, item(8, "b", "2"))
+
+	_, err = roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Round s1: 2 merged"}, w.titles)
+}
+
+func TestRun_ARefusalOfANotOwnPullRequestReachesTheCaller(t *testing.T) {
+	t.Parallel()
+
+	refusal := &model.NotAuthorError{Reason: "its author is someone else"}
+	w := &world{found: []model.PullRequest{titled(5, "old", "")}, failTitle: refusal}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	var got *model.NotAuthorError
+
+	require.ErrorAs(t, err, &got)
+}
+
+func TestRun_AFailedBodyWriteWritesNoTitle(t *testing.T) {
+	t.Parallel()
+
+	w := &world{found: []model.PullRequest{titled(5, "old", "old body")}, failBody: errForge}
+
+	_, err := roundintegration.Run(t.Context(), w, titledRequest())
+
+	require.ErrorIs(t, err, errForge)
+	assert.Empty(t, w.titles)
+}
+
+func TestRun_AMergedPullRequestAndAFullListKeepTheTitle(t *testing.T) {
+	t.Parallel()
+
+	closed := &world{found: []model.PullRequest{pull(4, "MERGED")}}
+
+	_, err := roundintegration.Run(t.Context(), closed, titledRequest())
+
+	require.NoError(t, err)
+	assert.Empty(t, closed.titles)
+
+	full := &world{found: []model.PullRequest{titled(5, "old", "")}}
+	for n := range 100 {
+		full.merged = append(full.merged, item(n+1, "x", "1"))
+	}
+
+	_, err = roundintegration.Run(t.Context(), full, titledRequest())
+
+	require.ErrorIs(t, err, roundintegration.ErrFullList)
+	assert.Empty(t, full.titles)
 }

@@ -54,9 +54,15 @@ type fakeRunner struct {
 	launched, started, slow chan struct{}
 	// shutdownErr is what Shutdown returns.
 	shutdownErr error
+	// onLaunch runs at the start of Launch.
+	onLaunch func()
 }
 
 func (r *fakeRunner) Launch() error {
+	if r.onLaunch != nil {
+		r.onLaunch()
+	}
+
 	if r.launched != nil {
 		close(r.launched)
 	}
@@ -418,6 +424,8 @@ type flowRig struct {
 	runner   *fakeRunner
 	steering *fakeSteering
 	engineOf func() error
+	// onEngine runs when the command asks for an engine, with the options it gave. A test uses it to make the fake engine hold the pool of the database, as the real engine does.
+	onEngine func(context.Context, flow.Options) error
 	clientOf func() error
 	options  flow.Options
 	// progress is the line that the fake engine writes to the terminal of the run.
@@ -452,24 +460,8 @@ func newRig(t *testing.T) *flowRig {
 
 func (rig *flowRig) factory() cli.Flow {
 	return cli.Flow{
-		Now: func() time.Time { return statusNow },
-		Engine: func(_ context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
-			rig.config, rig.options = cfg, opts
-			rig.engines++
-
-			if rig.progress != "" && opts.Progress != nil {
-				_, err := io.WriteString(opts.Progress, rig.progress)
-				if err != nil {
-					return nil, err
-				}
-			}
-
-			if rig.engineOf != nil {
-				return nil, rig.engineOf()
-			}
-
-			return rig.runner, nil
-		},
+		Now:    func() time.Time { return statusNow },
+		Engine: rig.engine,
 		Client: func(_ context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
 			rig.options = opts
 			if rig.clientOf != nil {
@@ -481,6 +473,31 @@ func (rig *flowRig) factory() cli.Flow {
 			return rig.steering, nil
 		},
 	}
+}
+
+// engine is the engine factory of the rig. It records the options, runs the hook of the test and writes the progress line before it gives the fake runner.
+func (rig *flowRig) engine(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
+	rig.config, rig.options = cfg, opts
+	rig.engines++
+
+	if rig.onEngine != nil {
+		if err := rig.onEngine(ctx, opts); err != nil {
+			return nil, err
+		}
+	}
+
+	if rig.progress != "" && opts.Progress != nil {
+		_, err := io.WriteString(opts.Progress, rig.progress)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if rig.engineOf != nil {
+		return nil, rig.engineOf()
+	}
+
+	return rig.runner, nil
 }
 
 func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, string) {
@@ -1271,4 +1288,65 @@ func TestRun_RefusesABinaryWithNoStepModulesBeforeItChecksTheFile(t *testing.T) 
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr.String(), "the composition root passed no step modules")
+}
+
+func TestOptions_AStateFolderInsideTheSourceFolderOfAProjectStopsTheEngineBeforeItStarts(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	state := filepath.Join(source, "a", "state")
+	rig.env[stateDirVariable] = state
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Equal(t, 0, rig.engines)
+	assert.Contains(t, stderr, "the state folder "+state+" is inside the source folder "+source+" of project p. Set BEEHEST_STATE_DIR to a folder outside the source folder.")
+}
+
+func TestFlowOptions_RefuseATempFolderInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	temp := filepath.Join(source, "tmp")
+	rig.env["TMPDIR"] = temp
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Equal(t, 0, rig.engines)
+	assert.Contains(t, stderr, "the temporary folder "+temp+" is inside the source folder "+source+" of project p. Set TMPDIR to a folder outside the source folder.")
+}
+
+func TestFlowOptions_RefuseTheStateFolderBeforeTheTempFolderWhenBothLieInsideTheSourceFolder(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	source := t.TempDir()
+	rig.env[stateDirVariable] = filepath.Join(source, "state")
+	rig.env["TMPDIR"] = filepath.Join(source, "tmp")
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, "the state folder ")
+	assert.NotContains(t, stderr, "the temporary folder")
+}
+
+func TestFlowOptions_AcceptAnEmptyTMPDIRInsideASourceFolder(t *testing.T) {
+	rig := newRig(t)
+	source := t.TempDir()
+	rig.env["TMPDIR"] = ""
+	writeConfig(t, rig.dir, "projects/p.star", localSourceProject(source))
+	t.Chdir(source)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, 1, rig.engines)
 }

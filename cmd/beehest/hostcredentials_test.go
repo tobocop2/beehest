@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/skypilot"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // checkedHost is a build host with a credential check that records the cluster it checks, and refuses the cluster named refused.
@@ -96,7 +98,7 @@ func TestAdapters_CheckRefusesAHostDeclaredNoneWhoseProviderHasNoCredentialCheck
 func TestAdapters_EachHostProviderOfTheTableHasACredentialCheckOrRefusesTheKeyAtLoad(t *testing.T) {
 	t.Parallel()
 
-	for name, entry := range hostEntries(nil) {
+	for name, entry := range hostEntries(nil, &runLog{out: io.Discard}, proc.NewExecRunner("ssh", "")) {
 		project := projectOnTwoClusters(model.HostCredentialsNone)
 		project.Host.Provider, project.Host.IdleMinutes, project.Host.MaxRun = name, 60, time.Hour
 

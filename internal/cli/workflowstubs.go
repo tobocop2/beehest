@@ -18,7 +18,8 @@ const (
 		"A Starlark language server reads the stubs to complete names and keywords and to show the doc of each builtin and keyword. " +
 		"The stubs come from the builtins of this binary, so they match the check of a workflow file. " +
 		"Point the server at the folder, for example `starlark-lsp start --builtin-paths <folder>`. " +
-		"A file of the folder that the stubs name is replaced."
+		"A file of the folder that the stubs name is replaced. " +
+		"`beehest init` and the start of an engine already keep a copy of the stubs in the stubs folder of the config folder."
 )
 
 func newWorkflowCommand(modules []step.Module) *cobra.Command {
@@ -46,6 +47,18 @@ func newWorkflowStubsCommand(modules []step.Module) *cobra.Command {
 	command.Flags().StringVar(&out, outFlag, "", "the folder that receives the stubs")
 
 	return command
+}
+
+// noArgs refuses an argument with exit code 2.
+func noArgs(cmd *cobra.Command, args []string) error {
+	if cobra.NoArgs(cmd, args) != nil {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "the command takes no argument")
+
+		return &ExitError{Code: exitRefused}
+	}
+
+	return nil
 }
 
 // writeStubs writes the stubs of the modules under out and prints the path of each file.

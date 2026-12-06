@@ -43,21 +43,15 @@ func writeOutputs(run CommandOutput, attempts int, key string, skipped bool) map
 
 // gateOutputs records the fields of a GateResult. A gate with no step records an empty list, never a null.
 // required holds the names that the gate list of the project had when the gate ran. A merge reads them from this record, never from the config of the day.
-// checks is the secret scan that the log of a candidate job gave, and a gate with no checks records a zero record.
 // host_loss is an empty dict and host_losses is 0 here. Only a gate whose host job was lost and proved unable to run fills them: host_losses then counts
 // the host losses of the item tree, this one included (recordLoss). step is empty here: the gate call that records the result fills it with its own step name (recordGate).
 // gateKeyField is the field of a recorded gate that holds the digest of its gate key. The result that a workflow reads leaves it out.
 const gateKeyField = "gate_key"
 
-func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string, checks *GateChecks) map[string]any {
-	recorded := GateChecks{}
-	if checks != nil {
-		recorded = *checks
-	}
-
+func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
 	return map[string]any{
 		"passed": passed, "head": head, treeName: tree, "report": report, "steps": append([]GateStep{}, steps...), "required": append([]string{}, required...),
-		"checks": recorded, hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
+		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
 	}
 }
 
@@ -102,6 +96,12 @@ func prCommentOutputs(number int, failure string) map[string]any {
 // prReviewOutputs are the fields of pr_review: the number of the pull request that was reviewed, and the cause of a post that failed with failure "return".
 func prReviewOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
+}
+
+// prThreadResolveOutputs are the fields of pr_thread_resolve: the number of the pull request, whether the thread is resolved after the call,
+// whether this call resolved it, and the cause of a resolve that failed with failure "return".
+func prThreadResolveOutputs(number int, resolved, changed bool, failure string) map[string]any {
+	return map[string]any{numberField: number, "resolved": resolved, "changed": changed, errorField: failure}
 }
 
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).
@@ -165,7 +165,7 @@ func issueAssigneesOutputs(logins []string) map[string]any {
 func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"recorded": recorded} }
 
 // agentOutputs are the fields that every agent call returns. The outputs that the call declares come in addition.
-// stop is "turns", "budget" or "context" when a cap ended the run, and empty otherwise.
+// stop is "turns", "budget" or "context" when a cap ended the run, "timeout" when a timeout ended a call that sets timeout_as_stop, and empty otherwise.
 // cost_usd is the total cost in dollars that the agent CLI reported for the run, or 0 when it reported none.
 // cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, and false when the agent CLI reported the cost.
 // cost_unknown is true when the run used tokens of a model that has no price, so cost_usd holds no dollars for it.
@@ -317,4 +317,63 @@ type agentFields struct {
 	Stop       string `json:"stop"`
 	Rewrote    bool   `json:"rewrote"`
 	Committed  bool   `json:"committed"`
+}
+
+// prFeedbackOutputs are the fields of pr_feedback. A pull request that was not found has number 0 and found false, and every list is empty and never null.
+// omitted counts the threads that the filter dropped, and unresolved counts the unresolved threads of the whole pull request, which is the number that the merge counts.
+// When withhold is true, a foreign comment and a foreign review have no text.
+func prFeedbackOutputs(feedback PullFeedback, filter feedbackFilter, withhold bool) map[string]any {
+	threads, open := []feedbackThread{}, 0
+
+	for _, thread := range feedback.Threads {
+		if !thread.Resolved {
+			open++
+		}
+
+		if filter.keeps(thread) {
+			threads = append(threads, threadRow(thread, withhold))
+		}
+	}
+
+	return map[string]any{
+		foundField: feedback.Number != 0, numberField: feedback.Number, threadsField: threads, reviewsField: reviewRows(feedback.Reviews, withhold),
+		omittedField: len(feedback.Threads) - len(threads), unresolvedField: open,
+	}
+}
+
+// reviewRows are the rows of the reviews, in the order that the forge gave them. The list is never null.
+func reviewRows(reviews []model.Review, withhold bool) []feedbackReview {
+	rows := make([]feedbackReview, len(reviews))
+	for i, review := range reviews {
+		rows[i] = reviewRow(review, withhold)
+	}
+
+	return rows
+}
+
+// threadRow is the row of a thread. The first comment gives the author, the link and the marks of the thread.
+func threadRow(thread model.Thread, withhold bool) feedbackThread {
+	row := feedbackThread{ID: thread.ID, Resolved: thread.Resolved, Path: thread.Path, Line: thread.Line, More: thread.More, Comments: make([]feedbackRow, len(thread.Comments))}
+
+	for i, note := range thread.Comments {
+		row.Comments[i] = feedbackRow{
+			Author: note.Author, Bot: note.Bot, Foreign: note.Association.Foreign(), Text: unlessWithheld(note.Text, withhold && note.Association.Foreign()), URL: note.URL, CreatedAt: note.CreatedAt,
+		}
+	}
+
+	if len(row.Comments) > 0 {
+		row.Author, row.Bot, row.Foreign, row.URL = row.Comments[0].Author, row.Comments[0].Bot, row.Comments[0].Foreign, row.Comments[0].URL
+	}
+
+	return row
+}
+
+// reviewRow is the row of a review. A review with no text, as the API sends null, has an empty text.
+func reviewRow(review model.Review, withhold bool) feedbackReview {
+	foreign := review.AuthorAssociation.Foreign()
+
+	return feedbackReview{
+		Author: review.User.Login, Bot: model.IsBotLogin(review.User.Login), Foreign: foreign, State: string(review.State), Commit: review.CommitID,
+		Text: unlessWithheld(model.Deref(review.Body), withhold && foreign), SubmittedAt: model.Deref(review.SubmittedAt),
+	}
 }

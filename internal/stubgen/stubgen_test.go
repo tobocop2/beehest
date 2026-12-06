@@ -271,3 +271,111 @@ func TestWrite_FailsWhenAFolderStandsWhereTheFileBelongs(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "write ")
 }
+
+func syncModules() []step.Module { return moduleOf(step.Builtin{Name: "ask", Doc: "Ask a question."}) }
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+
+	text, err := os.ReadFile(path) //nolint:gosec // a test reads a file below its own temporary folder
+	require.NoError(t, err)
+
+	return string(text)
+}
+
+func TestSync_WritesEveryFileIntoAnEmptyFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), stubgen.FolderName)
+	want, err := stubgen.Render(syncModules())
+	require.NoError(t, err)
+
+	written, err := stubgen.Sync(dir, syncModules())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{filepath.Join(dir, stubgen.BuiltinsFile), filepath.Join(dir, filepath.FromSlash(stubgen.JSONFile))}, written)
+
+	for _, file := range want {
+		assert.Equal(t, file.Text, readFile(t, filepath.Join(dir, filepath.FromSlash(file.Path))))
+	}
+}
+
+func TestSync_ReplacesAFileThatDiffers(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	_, err := stubgen.Sync(dir, syncModules())
+	require.NoError(t, err)
+
+	builtins := filepath.Join(dir, stubgen.BuiltinsFile)
+	jsonStub := filepath.Join(dir, filepath.FromSlash(stubgen.JSONFile))
+	keep := readFile(t, jsonStub)
+	require.NoError(t, os.WriteFile(builtins, []byte("old"), 0o600))
+
+	written, err := stubgen.Sync(dir, syncModules())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{builtins}, written, "only the file that differs is written")
+	assert.Equal(t, builtinsText(t, syncModules()), readFile(t, builtins))
+	assert.Equal(t, keep, readFile(t, jsonStub))
+}
+
+func TestSync_WritesNothingWhenTheFolderIsUpToDate(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	_, err := stubgen.Sync(dir, syncModules())
+	require.NoError(t, err)
+
+	before, err := os.Stat(filepath.Join(dir, stubgen.BuiltinsFile))
+	require.NoError(t, err)
+
+	written, err := stubgen.Sync(dir, syncModules())
+
+	require.NoError(t, err)
+	assert.Empty(t, written)
+
+	after, err := os.Stat(filepath.Join(dir, stubgen.BuiltinsFile))
+	require.NoError(t, err)
+	assert.True(t, os.SameFile(before, after), "an up to date file is not swapped for a new one")
+}
+
+func TestSync_FailsForModulesThatClash(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	clash := []step.Module{{Name: "a", Builtins: []step.Builtin{{Name: "ask"}}}, {Name: "b", Builtins: []step.Builtin{{Name: "ask"}}}}
+
+	written, err := stubgen.Sync(dir, clash)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "clash")
+	assert.Empty(t, written)
+	assert.NoFileExists(t, filepath.Join(dir, stubgen.BuiltinsFile))
+}
+
+func TestSync_FailsWhenAStubCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, stubgen.BuiltinsFile), 0o750))
+
+	written, err := stubgen.Sync(dir, syncModules())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read ")
+	assert.Empty(t, written)
+}
+
+func TestSync_FailsWhenTheFolderCannotBeMade(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(dir, "missing", "target"), filepath.Join(dir, "json")))
+
+	written, err := stubgen.Sync(dir, syncModules())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "make the folder of")
+	assert.Equal(t, []string{filepath.Join(dir, stubgen.BuiltinsFile)}, written, "the file that was written before the failure is named")
+}

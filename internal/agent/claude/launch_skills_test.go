@@ -15,21 +15,20 @@ const reviewSkillFolder = "/home/o/login/skills/review"
 func TestLaunch_AStepWithNoSandboxGetsThePluginFolderOfItsSkills(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Guard("", "/run", nil, []string{reviewSkillFolder})
+	launch := claude.New(nil).Plain("/run", nil, []string{reviewSkillFolder})
 
 	assert.Equal(t, []string{"--setting-sources", "", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin", "--settings", attributionSettings}, launch.Args, "the plugin folder is a working directory, so the Read tool reads the files of a skill")
 	assert.Equal(t, map[string]string{"skills-plugin/skills/review": reviewSkillFolder}, launch.Copies)
 	assert.Contains(t, launch.Files["skills-plugin/.claude-plugin/plugin.json"], `"name":"beehest-skills"`)
 }
 
-func TestLaunch_AGuardedStepWithOutputFileAndSkillsKeepsTheHookTheRulesAndThePlugin(t *testing.T) {
+func TestLaunch_AStepWithOutputFileAndSkillsKeepsTheRulesAndThePlugin(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Guard("/bin/beehest check command", "/run", []string{outputFile}, []string{reviewSkillFolder})
+	launch := claude.New(nil).Plain("/run", []string{outputFile}, []string{reviewSkillFolder})
 	flags, settings := settingsOf(t, launch.Args)
 
 	assert.Equal(t, []string{"--setting-sources", "", "--add-dir", "/state/outputs/7.review", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags)
-	assert.Contains(t, settings, "hooks")
 	assert.Contains(t, settings, "permissions")
 	assert.Len(t, launch.Copies, 1)
 }
@@ -37,7 +36,7 @@ func TestLaunch_AGuardedStepWithOutputFileAndSkillsKeepsTheHookTheRulesAndThePlu
 func TestLaunch_APlainStepWithNoSkillsGetsNoPluginFolder(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Guard("g", "/run", nil, nil)
+	launch := claude.New(nil).Plain("/run", nil, nil)
 
 	assert.NotContains(t, launch.Args, "--plugin-dir")
 	assert.Empty(t, launch.Copies)
@@ -48,10 +47,9 @@ func TestLaunch_EveryStepWithNoSandboxEmptiesTheSettingSourcesAndCarriesItsSetti
 	t.Parallel()
 
 	for name, launch := range map[string]agent.Launch{
-		"plain":  claude.New(nil).Guard("", "/run", nil, nil),
-		"hooked": claude.New(nil).Guard("/bin/beehest check command", "/run", nil, nil),
-		"output": claude.New(nil).Guard("", "/run", []string{outputFile}, nil),
-		"skills": claude.New(nil).Guard("", "/run", nil, []string{reviewSkillFolder}),
+		"plain":  claude.New(nil).Plain("/run", nil, nil),
+		"output": claude.New(nil).Plain("/run", []string{outputFile}, nil),
+		"skills": claude.New(nil).Plain("/run", nil, []string{reviewSkillFolder}),
 	} {
 		flags, settings := settingsOf(t, launch.Args)
 
@@ -60,7 +58,7 @@ func TestLaunch_EveryStepWithNoSandboxEmptiesTheSettingSourcesAndCarriesItsSetti
 		assert.Equal(t, 1, countOf(launch.Args, "--settings"), name)
 
 		for key := range settings {
-			assert.Contains(t, []string{"attribution", "hooks", "permissions"}, key, name+": the settings carry only what the engine resolves")
+			assert.Contains(t, []string{"attribution", "permissions"}, key, name+": the settings carry only what the engine resolves")
 		}
 	}
 }

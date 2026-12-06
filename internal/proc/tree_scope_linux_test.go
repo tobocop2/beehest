@@ -83,6 +83,7 @@ func TestExecRunner_AFailedScopeWithARuntimeDirNamesLingerAndSaysTheDirIsSet(t *
 
 	require.ErrorContains(t, done.SetupErr, "XDG_RUNTIME_DIR is set to /run/user/4242")
 	require.ErrorContains(t, done.SetupErr, "loginctl enable-linger")
+	assert.Equal(t, proc.ExitCapFailed, done.ExitCode, "a setup failure with a live context stays exit code 125")
 }
 
 func TestExecRunner_AScopeProbeThatTheCallEndsSaysTheCallEndedAndNotLinger(t *testing.T) {
@@ -97,6 +98,47 @@ func TestExecRunner_AScopeProbeThatTheCallEndsSaysTheCallEndedAndNotLinger(t *te
 
 	require.ErrorIs(t, done.SetupErr, context.DeadlineExceeded)
 	assert.NotContains(t, done.SetupErr.Error(), "enable-linger")
+	assert.Equal(t, 124, done.ExitCode)
+	assert.True(t, done.TimedOut)
+}
+
+// slowProbeRunner returns a runner whose fake systemd-run sleeps, so the scope probe is still running when the context ends.
+func slowProbeRunner(t *testing.T, timeout time.Duration) proc.ExecRunner {
+	t.Helper()
+
+	dir := t.TempDir()
+	slow := filepath.Join(dir, "systemd-run")
+	require.NoError(t, exectest.Write(slow, "#!/bin/sh\nexec sleep 5\n"))
+
+	return proc.WithScopeTools(proc.ExecRunner{Binary: "sh", Dir: dir, Timeout: timeout, MaxNewProcesses: 5}, slow, "", "")
+}
+
+func TestExecRunner_ACancelDuringTheScopeProbeReadsAsExitCode130(t *testing.T) {
+	t.Parallel()
+
+	runner := slowProbeRunner(t, time.Minute)
+	running, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(300*time.Millisecond, cancel)
+
+	done := runner.Run(running, []string{"-c", "true"})
+
+	assert.Equal(t, 130, done.ExitCode)
+	assert.False(t, done.TimedOut)
+	assert.Equal(t, "sh: cancelled", done.Stderr) //nolint:misspell // the note text is part of the contract with the coordinator
+	require.ErrorIs(t, done.SetupErr, context.Canceled)
+}
+
+func TestExecRunner_ATimeoutDuringTheScopeProbeReadsAsExitCode124(t *testing.T) {
+	t.Parallel()
+
+	runner := slowProbeRunner(t, 300*time.Millisecond)
+
+	done := runner.Run(t.Context(), []string{"-c", "true"})
+
+	assert.Equal(t, 124, done.ExitCode)
+	assert.True(t, done.TimedOut)
+	assert.Equal(t, "sh: timed out", done.Stderr)
+	require.ErrorIs(t, done.SetupErr, context.DeadlineExceeded)
 }
 
 func TestExecRunner_TheScopeCapIsTheCapPlusTheCommand(t *testing.T) {

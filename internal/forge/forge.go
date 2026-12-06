@@ -11,6 +11,7 @@ import (
 // A failed command is an error. Only BranchRef tells a missing branch (found false, no error) from a failure.
 type Forge interface {
 	PullReads
+	OverlapReads
 	PullFactsRead
 	OpenPullsRead
 	HistoryReads
@@ -68,6 +69,26 @@ type Reviewer interface {
 	PostReview(ctx context.Context, review model.NewReview) error
 }
 
+// OpenThreads is the open part of the threads, as the rows that the merge check reads. It is the one projection that every forge uses for UnresolvedThreads, so the merge counts what the workflow reads.
+func OpenThreads(threads []model.Thread) []model.ReviewThread {
+	open := []model.ReviewThread{}
+
+	for _, thread := range threads {
+		if !thread.Resolved {
+			open = append(open, thread.Review())
+		}
+	}
+
+	return open
+}
+
+// ThreadResolver is the optional write side of a forge that resolves a review thread. A forge that lacks it cannot be used by pr_thread_resolve.
+// ResolveThread resolves the thread of the pull request with the id that ReviewThreads gave. A thread that is no thread of the pull request is a refusal and writes nothing.
+// A thread that is already resolved writes nothing and gives changed false. A pull request that ReviewThreads refuses, such as one with more than 100 threads, refuses the resolve too.
+type ThreadResolver interface {
+	ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error)
+}
+
 // AssigneeReads is the optional side of a forge that reads who holds an issue. A forge that lacks it cannot serve the assignee watch of preflight.
 // IssueAssignees returns the logins that hold the issue. An empty repo is the repository of the forge, and any other repo is read on that repository. A failed read is an error, never an empty list.
 type AssigneeReads interface {
@@ -118,6 +139,14 @@ type OpenPullsRead interface {
 	OpenPulls(ctx context.Context, base string) ([]model.OpenPull, error)
 }
 
+// MergedPullsRead lists the newest MergedPullsLimit pull requests merged into a base, each with its closing issues. A failed read is an error, never a shorter list.
+type MergedPullsRead interface {
+	MergedPulls(ctx context.Context, base string) ([]model.MergedPull, error)
+}
+
+// MergedPullsLimit is the most merged pull requests that MergedPulls reads.
+const MergedPullsLimit = 500
+
 // HistoryReads list the pull requests of an item in every state, each with its number, title, body, state, head and base branch, merge and close time, and the association of its author.
 // BranchPulls lists those whose head is the branch. SearchPulls lists those that the search words of the forge find. A failed read, or a list that the forge cuts short, is an error.
 type HistoryReads interface {
@@ -125,7 +154,7 @@ type HistoryReads interface {
 	SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error)
 }
 
-// PullReads are the reads of one pull request: its reviews, body, fields, checks, threads and overlap.
+// PullReads are the reads of one pull request: its reviews, body, fields, checks and threads. ReviewThreads gives every thread with its comments, and UnresolvedThreads gives the open ones as the merge check reads them, which is OpenThreads of ReviewThreads.
 type PullReads interface {
 	Reviews(ctx context.Context, pr int) ([]model.Review, error)
 	PRBody(ctx context.Context, pr int) (string, error)
@@ -133,24 +162,32 @@ type PullReads interface {
 	PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error)
 	PRChecks(ctx context.Context, pr int) ([]model.Check, error)
 	OpenChangeRequests(ctx context.Context, pr int) ([]model.ChangeRequest, error)
-	UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error)
 	StackID(ctx context.Context, pr int) (string, error)
 	ExistingReview(ctx context.Context, pr int) ([]string, error)
+	ReviewThreads(ctx context.Context, pr int) ([]model.Thread, error)
+	UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error)
+}
+
+// OverlapReads is the read of the pull requests that change the same files as a given change.
+type OverlapReads interface {
 	Overlap(ctx context.Context, req model.OverlapRequest) (model.Overlap, error)
 }
 
 // Activity is what is said on a pull request and what is done to it. Every method but the two reads changes the forge.
 // MergePR merges only if the head of the pull request is still sha, a full 40-character commit id. A shorter pin is refused.
-// CreateBranch makes a branch at sha and fails if the branch exists. SetBase retargets a pull request. SetBody replaces its body, but only on a pull request that the owner wrote: any other author, and an author that cannot be read, is a model.NotAuthorError.
+// MergeAndDeleteBranch merges pinned to sha and deletes the head branch, so the forge moves each open child onto the base. The merge can land when the call returns an error.
+// CreateBranch makes a branch at sha and fails if the branch exists. SetBase retargets a pull request. SetBody replaces its body and SetTitle replaces its title, but only on a pull request that the owner wrote: any other author, and an author that cannot be read, is a model.NotAuthorError.
 type Activity interface {
 	Comments(ctx context.Context, number int) ([]model.Comment, error)
 	ReviewComments(ctx context.Context, pr int) ([]model.Comment, error)
 	PostComment(ctx context.Context, pr int, body string) error
 	SetDraft(ctx context.Context, pr int, draft bool) error
 	MergePR(ctx context.Context, pr int, sha string) error
+	MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error
 	CreateBranch(ctx context.Context, branch, sha string) error
 	SetBase(ctx context.Context, pr int, base string) error
 	SetBody(ctx context.Context, pr int, body string) error
+	SetTitle(ctx context.Context, pr int, title string) error
 }
 
 // Lookup finds items and branches: a search, the default branch and the tip of a branch.

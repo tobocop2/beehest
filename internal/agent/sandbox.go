@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -13,13 +14,15 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // SandboxPlan is what an adapter needs to confine the shell of one run. Every path is absolute, except that an adapter may write the home folder as "~/".
 // Work is the work folder, GitDirs the shared git directories that a linked work tree needs, and Read the extra paths the shell may read.
 // Deny lists the credential paths: the adapter denies them for read and write, and for the file tools. Network lists the domains the shell may reach.
 // DenyPatterns lists absolute glob patterns that the adapter denies in the same way, so that the CLI matches them when a file is used and
-// a file that does not exist yet is covered too. DenyWrite lists absolute paths that stay readable but that the adapter denies for write, in the
+// a file that does not exist yet is covered too. DenyPatternsExcept lists whole file names, in any case: an enforcer that cannot close a single file need not
+// count a regular file with one of these names as a match of DenyPatterns, and an enforcer may keep every match closed. DenyWrite lists absolute paths that stay readable but that the adapter denies for write, in the
 // sandbox and in the file tools. DenyWritePatterns lists absolute glob patterns that stay readable and that the adapter denies for write in the same
 // way as DenyWrite, so that the CLI matches them when a file is used and a path that does not exist yet is covered too.
 // ReadDirs lists the folders outside the work folder that the run may read, as working directories that the adapter passes to the CLI. An allow rule does not open a path to the file tools when
@@ -29,19 +32,20 @@ import (
 // Temp is the short temporary folder of the run, which the runner makes before the launch and removes after it.
 // ModuleCache is the Go module cache that the engine filled for the project, which the shell reads with no network and never writes, or "" for none.
 type SandboxPlan struct {
-	Edits             bool
-	Temp              string
-	Work              string
-	ModuleCache       string
-	GitDirs           []string
-	Read              []string
-	ReadDirs          []string
-	Deny              []string
-	DenyPatterns      []string
-	DenyWrite         []string
-	DenyWritePatterns []string
-	Network           []string
-	Identity          GitIdentity
+	Edits              bool
+	Temp               string
+	Work               string
+	ModuleCache        string
+	GitDirs            []string
+	Read               []string
+	ReadDirs           []string
+	Deny               []string
+	DenyPatterns       []string
+	DenyPatternsExcept []string
+	DenyWrite          []string
+	DenyWritePatterns  []string
+	Network            []string
+	Identity           GitIdentity
 }
 
 // LoginFolder returns the login folder of a confined run: a folder in the temporary folder of the plan, where the runner copies the login files of the profile.
@@ -78,15 +82,6 @@ func sandboxProblem(spec Spec, p Profile, goos string) string {
 	return ""
 }
 
-// guardProblem says why a run with a guard cannot start on this system, or returns "" when it can.
-func guardProblem(spec Spec, p Profile, goos string) string {
-	if spec.Guard != "" && p.GuardPosixOnly && goos == "windows" {
-		return p.Binary + " checks commands with a POSIX shell, so a step with forbid_commands does not start on Windows. Remove forbid_commands from the step, or run it on Linux or macOS."
-	}
-
-	return ""
-}
-
 // versionNeed is one reason to read the version of the CLI: the oldest version that the reason needs, what stops when the version is not enough, and how
 // the step author turns the reason off.
 type versionNeed struct{ least, subject, stop, off string }
@@ -108,7 +103,7 @@ func rangeText(p Profile) string {
 }
 
 // versionProblem runs the CLI with --version and says why the run cannot start, or returns "" when the version is in the supported range of the profile and
-// new enough for the sandbox. A CLI that ignores a sandbox setting or a hook it does not know runs with no sandbox or no guard and exits with code 0, and a
+// new enough for the sandbox. A CLI that ignores a sandbox setting it does not know runs with no sandbox and exits with code 0, and a
 // CLI of a line that the adapter has no recording of can print a shape that the adapter reads wrong, so an old, new or unreadable version stops the run.
 // It also returns what the CLI printed, which is "" when the version was not read.
 func versionProblem(ctx context.Context, spec Spec, p Profile, command, env []string, version versionOf) (string, string) {
@@ -124,29 +119,13 @@ func versionProblem(ctx context.Context, spec Spec, p Profile, command, env []st
 		return unreadable(p, err, needs, ranged), ""
 	}
 
-	problems := []string{rangeProblem(p, out), guardVersionProblem(spec, p, out)}
+	problems := []string{rangeProblem(p, out)}
 
 	for _, need := range needs {
 		problems = append(problems, versionText(p, out, need))
 	}
 
 	return cmp.Or(problems...), out
-}
-
-// guardVersionProblem says why a step with a guard does not start on the version that the CLI printed, or returns "" when the step has no guard, the profile
-// names no version from which the guard fails, or the version is below it.
-func guardVersionProblem(spec Spec, p Profile, out string) string {
-	found := versionNumber.FindStringSubmatch(out)
-	if spec.Guard == "" || p.GuardBefore == "" || found == nil {
-		return ""
-	}
-
-	if semver.Compare(semverOf(found), "v"+p.GuardBefore) < 0 {
-		return ""
-	}
-
-	return fmt.Sprintf("%s is at version %s.%s.%s, and the guard of forbid_commands does not work from version %s on, so a step with forbid_commands is not started. Remove forbid_commands from the step, or install a version below %s.",
-		p.Binary, found[1], found[2], found[3], p.GuardBefore, p.GuardBefore)
 }
 
 // versionArgs returns the arguments of the entries of Profile.VersionArgs that the version in out reaches. It returns none when out holds no version.
@@ -239,6 +218,57 @@ func runVersion(ctx context.Context, command, env []string) (string, error) {
 	}
 
 	return result.Stdout, nil
+}
+
+// versionReader returns the reader that the runner sets, or when it sets none, the reader that runs the CLI under the enforcer of the step when the run has one, else as it is.
+// The enforcer of the step is the one that confinedBy picks, so no CLI runs for the version outside the confinement that its step has.
+func versionReader(set versionOf, spec Spec, p Profile, program, runDir string) versionOf {
+	if set != nil {
+		return set
+	}
+
+	c, confined := confinedBy(spec, p, program, runDir)
+	if !confined {
+		return runVersion
+	}
+
+	c.plan = versionPlan(c.plan, spec.Sandbox.Temp, runDir)
+
+	return func(ctx context.Context, command, env []string) (string, error) {
+		return confinedVersion(ctx, c, spec.Dir, command, env)
+	}
+}
+
+// versionPlan returns the plan of the read of the version: the read paths and the deny list of the plan of the step, no network, and the system write paths,
+// the temporary folder and the run folder as the only write paths. The read of the version needs no more.
+func versionPlan(plan sandbox.Plan, temp, runDir string) sandbox.Plan {
+	plan.Network, plan.Domains = false, nil
+	plan.Write = slices.Concat(sandbox.SystemWrite(), []string{temp, runDir})
+
+	return plan
+}
+
+// confinedVersion starts the command with --version in dir under the confinement c and returns what it prints. The login folder of the run is the one of the step, so a file
+// that the CLI writes there for --version stays for the step.
+func confinedVersion(ctx context.Context, c confinement, dir string, command, env []string) (string, error) {
+	cmd := proc.GroupCommand(ctx, command[0], append(slices.Clone(command[1:]), "--version"), dir)
+	cmd.Env = env
+
+	var stdout, stderr bytes.Buffer
+
+	child, stop, err := c.start(ctx, cmd, &stdout, &stderr)
+	if err == nil {
+		err = waitFor(child, nil)
+	}
+
+	killLeftovers(child)
+	stop()
+
+	if err != nil {
+		return "", fmt.Errorf("%s --version: %w: %s", strings.Join(command, " "), err, cmp.Or(strings.TrimSpace(stderr.String()), "nothing on stderr"))
+	}
+
+	return stdout.String(), nil
 }
 
 // hostOS is the operating system of this process.

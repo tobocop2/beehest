@@ -79,6 +79,8 @@ func (f *openForge) SetBody(_ context.Context, pr int, body string) error {
 	return f.failed("SetBody")
 }
 
+func (f *openForge) SetTitle(context.Context, int, string) error { return f.failed("SetTitle") }
+
 func (f *openForge) StackID(_ context.Context, pr int) (string, error) {
 	key := "StackID:" + strconv.Itoa(pr)
 	if len(f.linked) > 0 {

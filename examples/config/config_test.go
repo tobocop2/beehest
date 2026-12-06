@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -49,7 +50,7 @@ func TestLoadFolder_TheExampleConfigLoads(t *testing.T) {
 	}, cfg.Runners)
 	require.Equal(t, config.Pool{"five_hour": 90, "seven_day": 95}, cfg.Pools["claude"])
 	require.Equal(t, 2, cfg.Agents.MaxConcurrent)
-	require.ElementsMatch(t, []string{"example", "lilbee"}, slices.Collect(maps.Keys(cfg.Projects)))
+	require.ElementsMatch(t, []string{"beehest", "example", "lilbee"}, slices.Collect(maps.Keys(cfg.Projects)))
 	require.Equal(t, model.Project{Name: "example", Repo: "your-org/your-repo", Tracker: "github", Claims: "beads", Forge: "github", Blocks: map[string]*model.Block{"beads": model.NewBlock(filepath.Join(".", "projects", "example.star")+":12:18", []model.BlockEntry{model.TextEntry("prefix", "proj")})}, Tools: []string{"git", "bd", "gh"}, BaseBranch: "main", Gate: "make check", TestReport: "reports/*.xml", BuildHost: "local", PRLabel: "made-by-beehest", MaxSpawnDepth: config.DefaultMaxSpawnDepth, NotifyTimeout: config.DefaultNotifyTimeout, Sandbox: model.SandboxOn},
 		cfg.Projects["example"].Project)
 }
@@ -99,10 +100,40 @@ func TestLoadFolder_TheLilbeeGateRunsEachMakeCheckStepAndOpensWhatTheSandboxNeed
 	require.Equal(t, []string{"~/.cache/uv"}, lilbee.GateAllowWrite)
 }
 
+func TestLoadFolder_TheBeehestProjectListsTheSecretScanStepAndGuardsItsFiles(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	cfg, problems := config.LoadFolder(".", nil, registry())
+	require.Empty(t, problems)
+
+	beehest, ok := cfg.Projects["beehest"]
+	require.True(t, ok, "projects/beehest.star loads as the project beehest")
+
+	names := make([]string, 0, len(beehest.GateSteps))
+	scan := model.GateSpec{}
+
+	for _, spec := range beehest.GateSteps {
+		names = append(names, spec.Name)
+
+		if spec.Name == "secret-scan" {
+			scan = spec
+		}
+	}
+
+	require.Equal(t, []string{"check", "secret-scan"}, names)
+	require.Equal(t, "export PATH=$HOME/go/bin:$PATH && sh scripts/secret-scan.sh", scan.Command)
+	require.Empty(t, scan.Report)
+	require.Equal(t, 5*time.Minute, scan.Timeout)
+	require.Subset(t, beehest.GateProgram, []string{"scripts/", ".go-test-coverage.yml", ".gitleaks.json", ".gitleaks.toml", ".gitleaksignore"})
+
+	_, err := os.Stat(filepath.Join("..", "..", "scripts", "secret-scan.sh"))
+	require.NoError(t, err, "the step runs a script that the repository holds")
+}
+
 func TestLoadFolder_TheExampleHoldsNoPlaceholderOrOwnerPath(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"runners.star", "projects/example.star", "projects/lilbee.star"} {
+	for _, name := range []string{"runners.star", "projects/example.star", "projects/lilbee.star", "projects/beehest.star"} {
 		text, err := fs.ReadFile(os.DirFS("."), name)
 		require.NoError(t, err)
 		require.NotContains(t, string(text), "decided in step")

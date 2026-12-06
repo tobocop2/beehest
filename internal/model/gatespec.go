@@ -2,11 +2,9 @@ package model
 
 import "time"
 
-// The names of the steps that the job of a candidate head still writes for itself, until the secret scan is a step of the project. A gate list may not use them:
-// the log of the job names a step by its name.
+// The names of the steps that the engine writes for itself. A gate list may not use them: the log of the job names a step by its name.
 const (
 	StepHeadGate = "head-gate"
-	StepSecrets  = "secret-scan"
 	// StepGateProgram is the step that the engine adds when the gate refuses a head that changed the gate program.
 	StepGateProgram = "gate-program"
 )

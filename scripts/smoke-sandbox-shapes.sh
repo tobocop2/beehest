@@ -62,6 +62,8 @@
 set -u
 
 command -v jq >/dev/null 2>&1 || { echo "smoke-sandbox-shapes: jq is not on the path"; exit 1; }
+# The nested rows run the real socat listener.
+command -v socat >/dev/null 2>&1 || { echo "smoke-sandbox-shapes: socat is not on the path"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 SCRIPT=$here/smoke-sandbox.sh
 T=$(mktemp -d)

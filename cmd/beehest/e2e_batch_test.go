@@ -191,6 +191,10 @@ func (fileForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread, 
 	return nil, nil
 }
 
+func (fileForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 func (fileForge) StackID(context.Context, int) (string, error) { return "", nil }
 
 func (fileForge) CanWriteCI(context.Context) (model.CIWrite, error) { return model.CIWriteNo, nil }

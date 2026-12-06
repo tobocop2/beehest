@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/model"
 )
 
 // withCountSequence makes the plan write the count plan and the nth review write reviews[n-1]. A review past the list repeats its last count.
@@ -59,7 +58,6 @@ func TestLaneLayout_EveryReviewIsAFreshReadOnlySessionAndNoFixLaneResumesOne(t *
 
 			assert.Empty(t, request.Resume, "a review never resumes a session")
 			assert.True(t, request.NoEdits, "a review cannot edit")
-			assert.Contains(t, request.Forbid, model.FindingGitWrite, "a review cannot commit or push")
 		case strings.Contains(request.Prompt, "This is round"):
 			fixes++
 

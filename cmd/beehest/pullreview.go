@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/tobocop2/beehest/internal/flow"
@@ -71,4 +72,66 @@ func headStill(ctx context.Context, built forge.Forge, number int, head string) 
 	}
 
 	return nil
+}
+
+// Feedback reads the review threads and the reviews of the pull request pr of the project, or of the pull request of the item when pr is 0.
+// An item with no pull request gives Number 0 and no rows. A failed read is an error.
+func (p pulls) Feedback(ctx context.Context, project, item string, pr int) (flow.PullFeedback, error) {
+	built, number, err := p.feedbackNumber(ctx, project, item, pr)
+	if err != nil || number == 0 {
+		return flow.PullFeedback{}, err
+	}
+
+	threads, err := built.ReviewThreads(ctx, number)
+	if err != nil {
+		return flow.PullFeedback{}, fmt.Errorf("read the review threads of pull request %d: %w", number, err)
+	}
+
+	reviews, err := built.Reviews(ctx, number)
+	if err != nil {
+		return flow.PullFeedback{}, fmt.Errorf("read the reviews of pull request %d: %w", number, err)
+	}
+
+	return flow.PullFeedback{Number: number, Threads: threads, Reviews: reviews}, nil
+}
+
+// feedbackNumber returns the forge and pr, or the number of the pull request of the item when pr is 0. An item with no pull request gives number 0 and no error.
+func (p pulls) feedbackNumber(ctx context.Context, project, item string, pr int) (opened, int, error) {
+	if pr > 0 {
+		built, err := p.forgeOf(project)
+
+		return built, pr, err
+	}
+
+	built, number, err := p.find(ctx, project, item)
+	if errors.Is(err, forge.ErrNoPull) {
+		return built, 0, nil
+	}
+
+	return built, number, err
+}
+
+// ResolveThread resolves the review thread of the pull request pr of the project, or of the pull request of the item when pr is 0, and returns the number of the pull request.
+// The check of the ability comes first, before any read. A forge that cannot resolve a thread is an error that matches forge.ErrNoCapability.
+func (p pulls) ResolveThread(ctx context.Context, project, item string, pr int, thread string) (int, bool, error) {
+	built, err := p.forgeOf(project)
+	if err != nil {
+		return 0, false, err
+	}
+
+	resolver, err := sideOf[forge.ThreadResolver](ctx, built.Forge, forge.AbilityThreadResolve)
+	if err != nil {
+		return 0, false, err
+	}
+
+	number := pr
+	if number == 0 {
+		if _, number, err = p.numberOf(ctx, built, item); err != nil {
+			return 0, false, err
+		}
+	}
+
+	changed, err := resolver.ResolveThread(ctx, number, thread)
+
+	return number, changed, err
 }

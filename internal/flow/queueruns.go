@@ -21,13 +21,14 @@ const (
 )
 
 // runView is the last run of one item. State is none, running, failed, stopped or done. Value is the JSON value that the last run of a done item returned.
-// StopStep and StopReason name the step that ended a stopped run and the start of what it printed.
+// StopStep and StopReason name the step that ended a stopped run and the start of what it printed. StopCode is the exit code of that stop.
 type runView struct {
 	Item       string
 	State      string
 	Value      json.RawMessage
 	StopStep   string
 	StopReason string
+	StopCode   int
 
 	last run
 }
@@ -47,6 +48,16 @@ func (e *Engine) pullsOf(ctx context.Context, project, base string) ([]model.Ope
 	pulls, err := e.deps.Queue.OpenPulls(ctx, project, base)
 	if err != nil {
 		return nil, fmt.Errorf("read the open pull requests of project %s: %w", project, err)
+	}
+
+	return pulls, nil
+}
+
+// mergedOf reads the newest pull requests merged into the base of the project. An error names the base.
+func (e *Engine) mergedOf(ctx context.Context, project, base string) ([]model.MergedPull, error) {
+	pulls, err := e.deps.Queue.MergedPulls(ctx, project, base)
+	if err != nil {
+		return nil, fmt.Errorf("read the pull requests merged into %s for project %s: %w", base, project, err)
 	}
 
 	return pulls, nil
@@ -132,7 +143,7 @@ func (v *runView) settle() error {
 	}
 
 	if state == runStopped {
-		v.State, v.StopStep, v.StopReason = queueStopped, result.Stopped.Step, model.Clip(result.Stopped.Output, StoppedOutputLimit, "…")
+		v.State, v.StopStep, v.StopReason, v.StopCode = queueStopped, result.Stopped.Step, model.Clip(result.Stopped.Output, StoppedOutputLimit, "…"), result.Stopped.RC
 
 		return nil
 	}

@@ -18,6 +18,7 @@ const (
 	quorumKeyword  = "quorum"
 	choicesKeyword = "choices"
 	remindKeyword  = "remind"
+	holdsKeyword   = "holds"
 )
 
 // Remind reads the reminders of a wait: a list of shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice.
@@ -146,7 +147,7 @@ func waitParams() []Param {
 	return []Param{
 		opt("question", KindText), ruled("timeout", KindText, deadlineRule("timeout")),
 		ruled(fromKeyword, KindList, fromRule), ruled(quorumKeyword, KindInt, quorumRule), ruled(choicesKeyword, KindList, choicesRule),
-		ruled(remindKeyword, KindList, remindRule), opt(nameKeyword, KindText), ruled(schemaKeyword, KindAny, schemaRule),
+		ruled(remindKeyword, KindList, remindRule), opt(nameKeyword, KindText), ruled(schemaKeyword, KindAny, schemaRule), opt(holdsKeyword, KindText),
 	}
 }
 

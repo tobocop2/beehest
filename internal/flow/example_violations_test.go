@@ -42,7 +42,7 @@ func TestExample_AnImplementStepOnARunnerWithNoSkillLineIsRefusedBeforeAnyAgentS
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	rig.project.RunnerSkillLoads = map[string]bool{"oc": false}
-	rig.setRound("steps", map[string]any{"implement": map[string]any{"runner": "oc"}})
+	rig.setRound("steps", map[string]any{"implement": map[string]any{"runner": "oc", "family": "other"}})
 
 	_, err := runPipeline(rig.h.engine(t), file)
 

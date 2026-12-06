@@ -14,7 +14,7 @@ This part describes the tracker backends and their writes, the claim policy, the
 |---|---|---|
 | `store/beads` | `bd --json` | The CLI is the contract |
 | `store/github` | GitHub issues through `gh` | The CLI is the contract. It holds no lease |
-| `store/local` | SQLite | It starts no program |
+| `store/local` | SQLite, or Postgres when `BEEHEST_DATABASE_URL` is set | It starts no program |
 | `store/jira` | Jira Cloud REST API version 2 over `net/http` | It holds no lease. Jira Cloud only |
 | `store/trello` | The REST API of Trello over `net/http` | A card is an item. The key and token go in the `Authorization` header and never in a URL or an error. A card has no parent link, so the store has no `Parent` method |
 
@@ -83,7 +83,7 @@ It declares the small `Rows` interface it needs and does not import `store`. Bea
 
 A project with `claims = "beads"` keeps its claims in beads, whatever tracker the project uses. Beads has native claim leases and works across machines. GitHub labels have no write that tests the old value, and no lease. For these projects, bd grants, renews and ends the lease.
 
-A project with `claims = "local"` (the default) keeps its claim rows in `local.db` and needs no `bd`.
+A project with `claims = "local"` (the default) keeps its claim rows in `local.db` (on Postgres, in the schema `beehest`) and needs no `bd`.
 
 ### Lease operations
 
@@ -135,9 +135,11 @@ The test starts its own dolt server on a free port, refuses ports 3306 and 3307,
 
 ### Writes
 
-The writes are `PostComment`, `SetDraft`, `MergePR`, `CreateBranch`, `SetBase` and `SetBody`.
+The writes are `PostComment`, `SetDraft`, `MergePR`, `MergeAndDeleteBranch`, `CreateBranch`, `SetBase`, `SetBody` and `SetTitle`. `SetTitle` has the same author check as `SetBody`.
 
 `MergePR` runs `gh pr merge --merge --match-head-commit`. It refuses a pin that is not a full commit id before `gh` runs.
+
+`MergeAndDeleteBranch` runs the same call with `--delete-branch`. The call names the repository with `--repo`, so `gh` deletes the branch on the remote only. GitHub then moves each open child onto the base. The Forgejo adapter sends `delete_branch_after_merge` in the merge body, and the instance moves the children inside the merge call.
 
 `CanWriteCI` reads the `scopes` of the active account in `gh auth status --active --hostname github.com --json hosts`: `yes` when they hold `workflow` in any case, `no` when they do not, and `unknown` when the account has no scopes, as for a fine-grained token. A failed exit, JSON that does not parse, no active account on github.com and a login in a state other than `success` are errors.
 
@@ -166,5 +168,8 @@ The runner starts each command in its own process group with a timeout. It repor
 | Exit code | Meaning |
 |---|---|
 | 124 | A deadline |
+| 125 | A setup failure: the command did not start |
 | 127 | A missing command |
 | 130 | A cancel |
+
+On Linux, the runner reports a call whose context ends during the setup as 130 or 124, not 125. This is the result of the runner. The command line reports a failed setup from its error before it reads the exit code.

@@ -30,7 +30,6 @@ ESCALATE_ROLE = "@escalate"
 AUTHOR_ROLE = "@author"
 BRIEF_MODEL = "sonnet"
 BRIEF_TIMEOUT = "10m"
-BRIEF_FORBIDDEN = ["config-read", "opaque-command", "git-write", "delete-text"]
 
 # The item is one request: {"doc": "msa-acme", "kind": "contract", "author": "ann"}. One run follows it to its end.
 def main(item):
@@ -132,7 +131,6 @@ def brief(request, state, change):
         prompt = "prompts/brief.md",
         model = BRIEF_MODEL,
         edits = False,
-        forbid_commands = BRIEF_FORBIDDEN,
         sandbox = sandbox(),
         inputs = inputs,
         outputs = ["summary"],

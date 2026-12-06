@@ -11,7 +11,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ci"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -56,12 +55,12 @@ func (f GateRefusal) reason(project config.Project, program bool) string {
 	return ""
 }
 
-func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader, hooks map[model.Agent]agent.HookDecoder) *cobra.Command {
+func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "Check files and settings before a round uses them",
 	}
-	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal), newCheckCommandCommand(hooks))
+	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal))
 
 	if gateList != nil {
 		check.AddCommand(newCheckGateListCommand(gateList))
@@ -286,7 +285,7 @@ func (p projectCheck) find(stderr io.Writer, env map[string]string) (config.Proj
 		return config.Project{}, err
 	}
 
-	cfg, problems := config.LoadFolder(dir, env, p.registry)
+	cfg, problems := loadTempChecked(dir, env, p.registry)
 	if found, ok := cfg.Projects[p.project]; len(problems) == 0 && ok {
 		found.RunnerSkillLoads = p.runnerSkillLoads(cfg.Runners)
 
@@ -450,7 +449,41 @@ func configProblems(ctx context.Context, dir string, env map[string]string, adap
 		return cfg, problems
 	}
 
-	return cfg, adapterProblems(ctx, cfg, adapters)
+	return cfg, slices.Concat(stateProblems(cfg, env), problemOf(checkTempOutsideSource(cfg.Projects, env)), adapterProblems(ctx, cfg, adapters))
+}
+
+// loadTempChecked loads the config folder. If the load reports no problem, it refuses a temporary folder inside a source folder.
+func loadTempChecked(dir string, env map[string]string, registry config.Adapters) (config.Config, config.Problems) {
+	cfg, problems := config.LoadFolder(dir, env, registry)
+	if len(problems) == 0 {
+		problems = problemOf(checkTempOutsideSource(cfg.Projects, env))
+	}
+
+	return cfg, problems
+}
+
+// problemOf is the problems of one refusal: none when err is nil.
+func problemOf(err error) config.Problems {
+	if err != nil {
+		return config.Problems{err}
+	}
+
+	return nil
+}
+
+// stateProblems reports a state folder inside the source folder of a project.
+func stateProblems(cfg config.Config, env map[string]string) config.Problems {
+	state, err := config.StateDir(env)
+	if err != nil {
+		// The commands that open the state folder refuse a path that does not resolve.
+		return nil
+	}
+
+	if err = checkStateOutsideSource(cfg.Projects, state, env); err != nil {
+		return config.Problems{err}
+	}
+
+	return nil
 }
 
 // unknownProject is the refusal for a project name that the config does not hold.

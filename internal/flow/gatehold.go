@@ -136,6 +136,10 @@ func (g openGate) jobID() string {
 
 // openGateOf reads the one open gate of an item, with its build job.
 func (c *Client) openGateOf(item string) (openGate, error) {
+	if err := checkItemID(item); err != nil {
+		return openGate{}, err
+	}
+
 	found, ok, err := c.readGate(item)
 
 	switch {
@@ -189,7 +193,7 @@ func (c *Client) setPriorities(place uint, ids ...string) (bool, error) {
 		places[id] = placeWrite{place: place}
 	}
 
-	return writePlaces(c.dir, true, places)
+	return writePlaces(c.database, c.dir, true, places)
 }
 
 // currentPlace is the place that the gate of ctx has in the store now. A person can change it while the gate waits, so the build job of the gate takes the current one.

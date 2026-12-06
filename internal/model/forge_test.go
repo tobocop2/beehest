@@ -182,3 +182,38 @@ func TestReviewEvents_ListsTheThreeEventsOfAReviewInOrder(t *testing.T) {
 
 	assert.Equal(t, []model.ReviewEvent{"approve", "request_changes", "comment"}, model.ReviewEvents())
 }
+
+func TestThread_ReviewKeepsTheLocatorAndTheFirstCommentWithNoText(t *testing.T) {
+	t.Parallel()
+
+	row := model.Thread{
+		ID: "t1", Path: "a.go", Line: 12,
+		Comments: []model.ThreadNote{{Author: "alice", URL: "u1", Text: "SECRET"}, {Author: "bob", URL: "u2"}},
+	}.Review()
+
+	require.NotNil(t, row.Path)
+	assert.Equal(t, "a.go", *row.Path)
+	require.NotNil(t, row.Line)
+	assert.Equal(t, 12, *row.Line)
+	assert.Equal(t, &model.ThreadComment{Author: model.Account{Login: "alice"}, URL: "u1"}, row.First, "the first comment decides, and no comment text goes into the row")
+}
+
+func TestThread_ReviewKeepsNullForWhatTheForgeDoesNotName(t *testing.T) {
+	t.Parallel()
+
+	row := model.Thread{ID: "t1"}.Review()
+
+	assert.Nil(t, row.Path)
+	assert.Nil(t, row.Line)
+	assert.Nil(t, row.First)
+}
+
+func TestLogin_ABotSuffixMarksABotAndTheKeyIgnoresCaseAndTheSuffix(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, model.IsBotLogin("coderabbitai[bot]"))
+	assert.False(t, model.IsBotLogin("coderabbitai"))
+	assert.False(t, model.IsBotLogin("[bot]x"))
+	assert.Equal(t, "coderabbitai", model.LoginKey("CodeRabbitAI[bot]"))
+	assert.Equal(t, "alice-h", model.LoginKey("Alice-H"))
+}

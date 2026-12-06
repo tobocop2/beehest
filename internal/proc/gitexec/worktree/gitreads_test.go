@@ -77,6 +77,9 @@ func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) { //nolint
 
 	r.set(t, "core.hooksPath", "/opt/hooks")
 	assert.Equal(t, "/opt/hooks", hooks())
+
+	r.set(t, model.GitHooksKey, model.GitHooksValue)
+	assert.Empty(t, hooks(), "the empty place holds no hook, so it is no folder to close")
 }
 
 func TestHooksPath_RefusesAFolderWhoseGitConfigCannotBeRead(t *testing.T) {

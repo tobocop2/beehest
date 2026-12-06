@@ -144,3 +144,136 @@ func TestReport_SummaryCutsAHeadByCharacters(t *testing.T) {
 
 	assert.Contains(t, gate.Report(goodReport, reportHead).Summary("héad"), "OK at héad (")
 }
+
+func TestReport_TheTermEndToEndWithNoRealServerLineIsRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"spaces":                    goodReport + "The fix is proven end to end.\n",
+		"hyphens":                   goodReport + "The fix is proven End-To-End.\n",
+		"two spaces":                goodReport + "The fix is proven end  to  end.\n",
+		"a line wrap":               goodReport + "The fix is proven end to\nend.\n",
+		"a real server only":        goodReport + "End to end: a real server answered.\n",
+		"a real model only":         goodReport + "End to end: a real model answered.\n",
+		"a negated real server":     goodReport + "End to end: no real server was used.\nThe real model read the diff.\n",
+		"a fake server, not a real": goodReport + "End to end: the fake server, not a real server.\nThe real model read the diff.\n",
+		"a negated real model":      goodReport + "End to end: a real server answered.\nWe did not use a real model.\n",
+		"a contraction":             goodReport + "End to end: a real server answered.\nThe run didn't reach a real model.\n",
+	} {
+		failures := gate.Report(text, reportHead).Failures
+
+		assert.Len(t, failures, 1, name)
+		assert.Contains(t, failures[0], `"end to end"`, name)
+	}
+
+	control := goodReport + "End to end: a real server answered.\nThe real model read the diff.\n"
+
+	assert.Empty(t, gate.Report(control, reportHead).Failures, "both lines let the term stand")
+	assert.Empty(t, gate.Report(goodReport+"End to end with a real server and a real model.\n", reportHead).Failures, "one line may hold both")
+	assert.Empty(t, gate.Report(goodReport+"Proven end  to\nend.\nA real server answered, not a fake one.\nThe real model read the diff.\n", reportHead).Failures, "a wrapped term with the two lines stands, and a negation after the words does not refuse the line")
+}
+
+// The check reads a negation only before the words and in the same sentence, and the docs say so. Four forms pass by choice, and two kinds of known false refusal stay as they behave.
+func TestReport_OnlyANegationBeforeTheWordsInTheSameSentenceCounts(t *testing.T) {
+	t.Parallel()
+
+	const modelLine = "The real model read the diff.\n"
+
+	const serverLine = "A real server answered.\n"
+
+	for name, text := range map[string]string{
+		"a negation after the real server":               goodReport + "End to end.\nThe real server was not reachable.\n" + modelLine,
+		"a negation after the real model":                goodReport + "End to end.\n" + serverLine + "A real model: never used.\n",
+		"a negation in an earlier sentence, server line": goodReport + "End to end.\nNo mocks. A real server answered.\n" + modelLine,
+		"a negation in an earlier sentence, model line":  goodReport + "End to end.\n" + serverLine + "No mocks. A real model answered.\n",
+	} {
+		assert.Empty(t, gate.Report(text, reportHead).Failures, name+" passes by choice: the rule reads only the words before, in the same sentence")
+	}
+
+	for name, text := range map[string]string{
+		"no-op, the hyphen ends the word":       goodReport + "End to end.\nThe no-op run used a real server.\n" + modelLine,
+		"a negation earlier in the same clause": goodReport + "End to end.\nWith no mocks, a real server answered.\n" + modelLine,
+		"a negation earlier on the model line":  goodReport + "End to end.\n" + serverLine + "With no mocks, a real model answered.\n",
+	} {
+		failures := gate.Report(text, reportHead).Failures
+
+		assert.Len(t, failures, 1, name+" is refused today, a known false refusal")
+		assert.Contains(t, failures[0], `"end to end"`, name)
+	}
+}
+
+// The short form e2e is not the term: the check reads only the words end to end, and the docs say so.
+func TestReport_TheShortFormE2EIsNotReadAsTheTerm(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, gate.Report(goodReport+"The fix is proven by the e2e tests.\n", reportHead).Failures)
+}
+
+func TestReport_ADifferentTermIsNotRefused(t *testing.T) {
+	t.Parallel()
+
+	text := goodReport + "The run used a real host against a fake server named fakeforge.\nThe fix is proven by an integration test.\nA trend line shows the extender.\n"
+
+	assert.Empty(t, gate.Report(text, reportHead).Failures)
+}
+
+const probesLine = "- three probes: go test ./x/ -run TestProbes: ok  0.4s\n"
+
+func TestReport_ABeforeReviewSectionThatIsMissingOrEmptyIsRefusedWhenTheFlagIsSet(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"absent", goodReport, []string{"no ## Before review section"}},
+		{"empty", goodReport + "\n## Before review\n", []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"blank_lines_only", goodReport + "\n## Before review\n\n  \t\n\n", []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"ended_by_the_next_heading", goodReport + "\n## Before review\n\n## Notes\n" + probesLine, []string{"## Before review is empty. Quote the last line of each check there"}},
+		{"filled", goodReport + "\n## Before review\n\n" + probesLine, nil},
+		{"filled_before_another_section", goodReport + "\n## Before review\n" + probesLine + "\n## Notes\n", nil},
+		// The heading is a whole line `## Before review`, spelled as the four table sections are: another case or depth is not the section.
+		{"lowercase_heading", goodReport + "\n## before review\n" + probesLine, []string{"no ## Before review section"}},
+		{"three_hash_heading", goodReport + "\n### Before review\n" + probesLine, []string{"no ## Before review section"}},
+		{"table_only", goodReport + "\n## Before review\n| Check | Result |\n|---|---|\n| probes | ok |\n", nil},
+		{"before_the_tables", "# Report\n\n## Before review\n" + probesLine + "\n" + strings.TrimPrefix(goodReport, "# Report\n\n"), nil},
+		{"repeated_empty_then_filled", goodReport + "\n## Before review\n\n## Notes\n\n## Before review\n" + probesLine, nil},
+		{"repeated_filled_then_empty", goodReport + "\n## Before review\n" + probesLine + "\n## Notes\n\n## Before review\n\n", nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, gate.ReportBeforeReview(tc.text, reportHead).Failures)
+		})
+	}
+}
+
+func TestReport_TheBeforeReviewFlagKeepsEveryOtherFailureAndTheSummary(t *testing.T) {
+	t.Parallel()
+
+	filled := goodReport + "\n## Before review\n" + probesLine
+	got := gate.ReportBeforeReview(filled, reportHead)
+
+	assert.Equal(t, gate.Report(goodReport, reportHead).Summary(reportHead), got.Summary(reportHead), "the summary counts the four tables only")
+
+	noHunks := strings.Replace(goodReport, "## Hunks", "## Notes", 1)
+
+	assert.Equal(t, []string{"no ## Hunks section"}, gate.ReportBeforeReview(noHunks+"\n## Before review\n"+probesLine, reportHead).Failures, "a missing table is reported with the section filled")
+	assert.Equal(t, []string{"no ## Hunks section", "no ## Before review section"}, gate.ReportBeforeReview(noHunks, reportHead).Failures, "both failures are reported, the tables first")
+}
+
+func TestReport_WithoutTheFlagAMissingBeforeReviewSectionPasses(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"absent": goodReport,
+		"empty":  goodReport + "\n## Before review\n",
+		"blank":  goodReport + "\n## Before review\n\n   \n",
+		"filled": goodReport + "\n## Before review\n" + probesLine,
+	} {
+		assert.Empty(t, gate.Report(text, reportHead).Failures, name)
+	}
+}

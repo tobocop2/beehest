@@ -317,6 +317,13 @@ type OpenPull struct {
 	Association Association
 }
 
+// MergedPull is a pull request merged into Base. Closing holds the issues it closes by keyword: "#12" for its repository, "owner/repo#12" for another.
+type MergedPull struct {
+	Number  int
+	Base    string
+	Closing []IssueRef
+}
+
 // Open is the typed read of a pull request of a list: a field the list lacks is empty.
 func (p PullRequest) Open() OpenPull {
 	open := OpenPull{
@@ -417,6 +424,8 @@ type Review struct {
 	SubmittedAt *string     `json:"submitted_at"`
 	CommitID    string      `json:"commit_id"`
 	Body        *string     `json:"body"`
+	// AuthorAssociation is how the reviewer stands to the repository. A review with none counts as foreign.
+	AuthorAssociation Association `json:"author_association"`
 }
 
 // Comment is an inline or conversation comment, as the REST API prints it. Nil Line means the API sent null.
@@ -443,6 +452,54 @@ type ReviewThread struct {
 	Line  *int
 	First *ThreadComment
 }
+
+// ThreadNote is one comment of a review thread, with its text. Bot is true for a bot account. Association is how the author stands to the repository, and empty counts as foreign.
+type ThreadNote struct {
+	Author      string
+	Bot         bool
+	Association Association
+	Text        string
+	URL         string
+	CreatedAt   string
+}
+
+// Thread is one review thread with its comments, the first one first. ID is the id that the forge resolves it by. Path is empty and Line is 0 when the forge names none.
+// More is true when the thread holds more comments than the forge sent.
+type Thread struct {
+	ID       string
+	Resolved bool
+	Path     string
+	Line     int
+	More     bool
+	Comments []ThreadNote
+}
+
+// Review projects the thread to the row that the merge check reads: the locator and the first comment, with no text. A thread with no path or no line keeps null for it.
+func (t Thread) Review() ReviewThread {
+	row := ReviewThread{}
+	if t.Path != "" {
+		row.Path = &t.Path
+	}
+
+	if t.Line != 0 {
+		row.Line = &t.Line
+	}
+
+	if len(t.Comments) > 0 {
+		row.First = &ThreadComment{Author: Account{Login: t.Comments[0].Author}, URL: t.Comments[0].URL}
+	}
+
+	return row
+}
+
+// botSuffix ends the login of a bot account on both forges.
+const botSuffix = "[bot]"
+
+// IsBotLogin reports whether the login ends in [bot].
+func IsBotLogin(login string) bool { return strings.HasSuffix(login, botSuffix) }
+
+// LoginKey is the login without case and without a trailing [bot], so one name matches a bot on every read.
+func LoginKey(login string) string { return strings.ToLower(strings.TrimSuffix(login, botSuffix)) }
 
 const nullWord = "null"
 

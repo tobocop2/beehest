@@ -21,6 +21,10 @@ const (
 	unsafeClone = "can be written by a user other than root and the admin"
 )
 
+// jobUID is the user id that the fake id, chown and useradd give the job user. The fakes in testdata/fakes hold the same number.
+// It must differ from the user id of the test: a GitHub runner is user 1001, and a job user with that id owns the folders of the test.
+const jobUID = "59001"
+
 // rootGroups are the groups that give root, by the group name that a Debian or Ubuntu host uses.
 var rootGroups = []string{"root", "sudo", "admin", "wheel", "google-sudoers", "docker", "lxd", "disk", "shadow", "staff"}
 
@@ -70,6 +74,19 @@ func TestHostSetupRoot_InstallsTheToolsTheGuardAndLingerBeforeItReportsDone(t *t
 	assert.Contains(t, out, "metadata root=200\n", "root keeps the token: the idle watchdog runs as root")
 	assert.NotContains(t, log, "\nmake ", "the root stage runs no code of the clone")
 	assert.NotContains(t, log, "systemd-run", "the root stage starts no job")
+}
+
+func TestHostSetupRoot_InstallsTheThreeToolsTheSandboxSmokeNeeds(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHost(t)
+	out, err := h.rootSetup()
+	require.NoError(t, err, out)
+
+	log := h.read(h.log)
+	for _, pkg := range []string{"jq", "socat", "bubblewrap"} {
+		assert.Regexp(t, `\napt-get install [^\n]* `+pkg+`( [^\n]*)?\n`, log, "the sandbox smoke needs %s, and the root stage installs it with the other apt packages", pkg)
+	}
 }
 
 // adminGroupWrites makes a folder of the clone writable by its group, and runs the root stage as the admin builder whose primary group
@@ -741,7 +758,7 @@ func TestHostSetupRoot_MakesAMissingWorkRootForTheJobUser(t *testing.T) {
 	info, err := h.root.Stat(h.rel(workRoot))
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
-	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the job user owns the folder")
+	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), jobUID+" "+workRoot+"\n", "the job user owns the folder")
 }
 
 func TestHostSetupRoot_MakesTheWorkRootAfterTheJobUser(t *testing.T) {
@@ -868,7 +885,7 @@ func TestHostSetupRoot_MakesTheJobUserBeforeItJudgesTheOwnerOfAnExistingWorkRoot
 		parent, workRoot := h.jobsFolder()
 		require.NoError(t, h.root.MkdirAll(h.rel(workRoot), 0o755))
 		h.owns("0", parent)
-		h.owns("1001", workRoot)
+		h.owns(jobUID, workRoot)
 
 		out, err := h.rootSetupAt(workRoot)
 		require.NoError(t, err, out)
@@ -986,7 +1003,7 @@ func TestHostSetupRoot_MakesAMissingWorkRootUnderAStickyParent(t *testing.T) {
 			assert.Greater(t, strings.Index(log, "\n"+mkdir), strings.Index(log, "\nuseradd "), "the owner must exist before the folder is made")
 			assert.Greater(t, strings.Index(log, "\n"+chown), strings.Index(log, "\n"+mkdir), "the folder is made before it is given away")
 			assert.NotContains(t, log, "install -d -m 0755 -o", "install -d accepts a folder that a user plants at the name and gives it to the job user")
-			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the job user owns the folder")
+			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), jobUID+" "+workRoot+"\n", "the job user owns the folder")
 		})
 	}
 }
@@ -1103,7 +1120,7 @@ func TestHostSetupRoot_RemovesTheWorkRootItMadeWhenTheChownFails(t *testing.T) {
 			out, err = h.rootSetupAt(workRoot)
 			require.NoError(t, err, out)
 			assert.Equal(t, rootDone, lastLine(out))
-			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n", "the next run makes the folder for the job user")
+			assert.Contains(t, h.read(filepath.Join(h.state, "owners")), jobUID+" "+workRoot+"\n", "the next run makes the folder for the job user")
 		})
 	}
 }
@@ -1188,7 +1205,7 @@ func TestHostSetupRoot_NeverRemovesAWorkRootThatExistedBeforeTheRun(t *testing.T
 		ok                   bool
 	}{
 		{name: "owned_by_root", owner: "0", message: "is not owned by the job user " + jobUser},
-		{name: "owned_by_the_job_user", owner: "1001", ok: true},
+		{name: "owned_by_the_job_user", owner: jobUID, ok: true},
 	}
 
 	for _, tc := range cases {
@@ -1248,7 +1265,7 @@ func TestHostSetupRoot_KeepsTheWorkRootWhenALaterStepFails(t *testing.T) {
 
 	_, err = h.root.Stat(h.rel(workRoot))
 	require.NoError(t, err, "the folder of the job user stays when a later step fails")
-	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), "1001 "+workRoot+"\n")
+	assert.Contains(t, h.read(filepath.Join(h.state, "owners")), jobUID+" "+workRoot+"\n")
 	assertNoRemoveCall(t, h.read(h.log), true)
 }
 
@@ -1314,7 +1331,7 @@ func TestHostSetupRoot_LeavesAWorkRootUnderTheJobHomeToTheJobStage(t *testing.T)
 	h := newFakeHost(t)
 	home := filepath.Join(h.sysroot, "home/jobhome")
 	require.NoError(t, h.root.MkdirAll(h.rel(home), 0o755))
-	h.owns("1001", home)
+	h.owns(jobUID, home)
 	workRoot := filepath.Join(home, "work")
 
 	out, err := h.rootSetupAt(workRoot)
@@ -1377,7 +1394,7 @@ func TestHostSetup_TheRootStageThenTheJobStageNeedNoManualStep(t *testing.T) {
 		t.Parallel()
 
 		h := newFakeHost(t)
-		h.userFolder("1001")
+		h.userFolder(jobUID)
 		parent, workRoot := h.jobsFolder()
 		h.owns("0", parent)
 
@@ -1385,7 +1402,7 @@ func TestHostSetup_TheRootStageThenTheJobStageNeedNoManualStep(t *testing.T) {
 		require.NoError(t, err, out)
 
 		h.write(h.log, "")
-		out, err = h.run([]string{"FAKE_LOGIN_UID=1001"}, "--work-root", workRoot, "--watchdog", watchdogUnit)
+		out, err = h.run([]string{"FAKE_LOGIN_UID=" + jobUID}, "--work-root", workRoot, "--watchdog", watchdogUnit)
 		require.NoError(t, err, out)
 		assert.Equal(t, done, lastLine(out))
 		assert.Empty(t, rootActions(h.read(h.log)), "the job stage still uses no sudo")
@@ -1395,17 +1412,17 @@ func TestHostSetup_TheRootStageThenTheJobStageNeedNoManualStep(t *testing.T) {
 		t.Parallel()
 
 		h := newFakeHost(t)
-		h.userFolder("1001")
+		h.userFolder(jobUID)
 		home := filepath.Join(h.sysroot, "home/jobhome")
 		require.NoError(t, h.root.MkdirAll(h.rel(home), 0o755))
-		h.owns("1001", home)
+		h.owns(jobUID, home)
 		workRoot := filepath.Join(home, "work")
 
 		out, err := h.rootSetupAt(workRoot)
 		require.NoError(t, err, out)
 
 		h.write(h.log, "")
-		out, err = h.run([]string{"FAKE_LOGIN_UID=1001"}, "--work-root", workRoot, "--watchdog", watchdogUnit)
+		out, err = h.run([]string{"FAKE_LOGIN_UID=" + jobUID}, "--work-root", workRoot, "--watchdog", watchdogUnit)
 		require.NoError(t, err, out)
 		assert.Equal(t, done, lastLine(out))
 		assert.Contains(t, h.read(h.log), "mkdir -m 0755 -- "+workRoot+"\n", "the job stage makes the folder")

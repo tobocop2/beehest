@@ -76,7 +76,7 @@ func CheckBare(ctx context.Context, dir string, timeout time.Duration) error {
 // checkConfig lists the keys of the config file in the folder from and refuses the ones outside the allow list. name is the repository in the messages.
 func checkConfig(ctx context.Context, config, from, name string, timeout time.Duration) error {
 	listing := start(New(from, timeout).ExecRunner, false).
-		Run(ctx, []string{configCommand, "--file", config, "--list", "--name-only", "--null", "--no-includes"})
+		Run(ctx, []string{configCommand, "--file", config, "--list", "--null", "--no-includes"})
 
 	if listing.ExitCode != 0 {
 		return fmt.Errorf("read the git settings of %s: %s", name, strings.TrimSpace(listing.Stderr))
@@ -89,13 +89,14 @@ func checkConfig(ctx context.Context, config, from, name string, timeout time.Du
 	return nil
 }
 
-// outsideKeys returns each key of a listing that is not on the allow list, once. Each key of the listing ends with a NUL byte, because a subsection
-// can hold a space.
+// outsideKeys returns each key of a listing that is not on the allow list, once. Each entry of the listing is a key, a newline and the value, and ends with a
+// NUL byte, because a subsection can hold a space and a value can hold a newline.
 func outsideKeys(listing string) []string {
 	var outside []string
 
-	for key := range strings.FieldsFuncSeq(listing, func(r rune) bool { return r == 0 }) {
-		if !allowed(key) && !slices.Contains(outside, key) {
+	for entry := range strings.FieldsFuncSeq(listing, func(r rune) bool { return r == 0 }) {
+		key, value, _ := strings.Cut(entry, "\n")
+		if !allowed(key, value) && !slices.Contains(outside, key) {
 			outside = append(outside, key)
 		}
 	}
@@ -103,14 +104,24 @@ func outsideKeys(listing string) []string {
 	return outside
 }
 
-// allowed reports whether git clone, git worktree add or a local identity writes key. Every other setting is refused.
-func allowed(key string) bool {
+// allowed reports whether git clone, git worktree add, a local identity or the engine writes key with value. Every other setting is refused. The hooks
+// folder is allowed only as the empty place that model.GitHooksValue names, so a setting cannot name a folder that holds a hook.
+func allowed(key, value string) bool {
+	if key == strings.ToLower(model.GitHooksKey) {
+		return value == model.GitHooksValue
+	}
+
 	switch key {
 	case "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase", "core.precomposeunicode",
 		"core.symlinks", "extensions.objectformat", "extensions.refstorage", "extensions.relativeworktrees", "user.name", "user.email":
 		return true
 	}
 
+	return allowedSubsection(key)
+}
+
+// allowedSubsection reports whether key names a remote or branch setting that git clone and git worktree add write.
+func allowedSubsection(key string) bool {
 	section, rest, _ := strings.Cut(key, ".")
 	cut := strings.LastIndex(rest, ".")
 

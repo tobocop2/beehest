@@ -14,12 +14,13 @@ import (
 
 // These tests cover the steps and the limits of the review loop: the library takes them as arguments, and the example reads them from vars.round.
 
-// stepsOf builds vars.round.steps from a list of step, model and runner. An empty model leaves the key out, and an empty runner too.
+// projectSteps builds vars.round.steps from a list of step, model and runner. An empty model leaves the key out, and an empty runner too. Each step names a family of its own.
 func projectSteps(entries ...[3]string) map[string]any {
 	steps := map[string]any{}
 
 	for _, entry := range entries {
-		step := map[string]any{}
+		// Each step is a family of its own, so the steps never share a family unless a test sets one.
+		step := map[string]any{"family": "family-" + entry[0]}
 
 		if entry[1] != "" {
 			step["model"] = entry[1]
@@ -106,7 +107,7 @@ func TestReviewFix_AReviewOnTheRunnerOpencodeWithNoUsageReachesTheAgentCall(t *t
 
 	steps := map[string]any{}
 	for _, step := range []string{"plan", "implement", "review", "fix", "design"} {
-		steps[step] = map[string]any{"runner": "opencode"}
+		steps[step] = map[string]any{"runner": "opencode", "family": "family-" + step}
 	}
 
 	rig.setRound("steps", steps)
@@ -206,7 +207,7 @@ func TestRunners_AProjectWithNoStepsRunsEveryStepOnItsDefaultModelAndThePool(t *
 		"plan": "opus", "implement": "sonnet", "review": "opus", "fix": "sonnet", "fix_late": "opus", "design": "opus",
 		"take_review": "opus", "sync_review": "opus", "sync_resolve": "opus", "queue_audit": "sonnet", "settle": "sonnet",
 	} {
-		assert.Contains(t, shown, `"`+step+`": {"model": "`+model+`", "runner": ""}`, step)
+		assert.Contains(t, shown, `"`+step+`": {"model": "`+model+`", "runner": "", "family": "claude"}`, step)
 	}
 
 	// The run: the plan, the implement step, the loop and the settle step read the defaults. take_review, sync_review and sync_resolve do the same in their tests.
@@ -326,30 +327,6 @@ func TestReviewFix_ALibraryCallWithNoModelForAStepIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "no entry for the design step")
 }
 
-func TestRunners_AReviewerOnTheModelOfTheImplementerItReviewsIsRefused(t *testing.T) {
-	t.Parallel()
-
-	for name, test := range map[string]struct {
-		steps map[string]any
-		want  string
-	}{
-		"the review model is the default model of the implement step": {projectSteps([3]string{"review", "sonnet", ""}), "vars.round.steps.review.model is \"sonnet\", the model of the implement step"},
-		"the implement model moves to the default review model":       {projectSteps([3]string{"implement", "opus", ""}), "vars.round.steps.review.model is \"opus\""},
-		"both steps on a third model":                                 {projectSteps([3]string{"implement", "m3", ""}, [3]string{"review", "m3", ""}), "vars.round.steps.review.model is \"m3\""},
-	} {
-		assert.Contains(t, refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": test.steps}))), test.want, name)
-	}
-
-	// One model for every step has no other model to take, so it is accepted.
-	solo := map[string]any{}
-	for _, step := range []string{"plan", "implement", "review", "fix", "fix_late", "design", "take_review", "sync_review", "sync_resolve", "queue_audit", "settle"} {
-		solo[step] = map[string]any{"model": "solo"}
-	}
-
-	_, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": solo})))
-	require.NoError(t, err)
-}
-
 func TestRunners_TheStepsOfTheProjectFileAreCheckedWithTheKeyAndTheFix(t *testing.T) {
 	t.Parallel()
 
@@ -358,11 +335,11 @@ func TestRunners_TheStepsOfTheProjectFileAreCheckedWithTheKeyAndTheFix(t *testin
 		want  string
 	}{
 		"an unknown step":    {map[string]any{"revue": map[string]any{"model": "m"}}, "vars.round.steps.revue is not a step. The steps are: "},
-		"an unknown field":   {map[string]any{"review": map[string]any{"mdl": "m"}}, "vars.round.steps.review.mdl is not a step field. The fields are: model, runner."},
+		"an unknown field":   {map[string]any{"review": map[string]any{"mdl": "m"}}, "vars.round.steps.review.mdl is not a step field. The fields are: model, runner, family."},
 		"a number as model":  {map[string]any{"review": map[string]any{"model": json.Number("3")}}, "vars.round.steps.review.model is"},
 		"a blank model":      {map[string]any{"review": map[string]any{"model": " "}}, "vars.round.steps.review.model is \" \". Write the name of a model"},
 		"a number as runner": {map[string]any{"review": map[string]any{"runner": json.Number("3")}}, "vars.round.steps.review.runner is"},
-		"steps of a number":  {json.Number("3"), "for example {\"review\": {\"model\": \"your-model\"}}."},
+		"steps of a number":  {json.Number("3"), "for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}."},
 		"an entry of text":   {map[string]any{"review": "m1"}, "vars.round.steps.review is \"m1\", of type string"},
 	} {
 		assert.Contains(t, refusalOf(t, roundVars(with(roundSettings(), map[string]any{"steps": test.steps}))), test.want, name)
@@ -375,9 +352,9 @@ func TestRunners_TheStepsGiveEveryStepItsDefaultModelAndThePool(t *testing.T) {
 	shown, err := settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": projectSteps([3]string{"review", "m1", "oc"})})))
 	require.NoError(t, err)
 
-	assert.Contains(t, shown, `"review": {"model": "m1", "runner": "oc"}`, "the step the project names")
-	assert.Contains(t, shown, `"implement": {"model": "sonnet", "runner": ""}`, "a step the project leaves out keeps its default model and the pool")
-	assert.Contains(t, shown, `"queue_audit": {"model": "sonnet", "runner": ""}`)
+	assert.Contains(t, shown, `"review": {"model": "m1", "runner": "oc", "family": "family-review"}`, "the step the project names")
+	assert.Contains(t, shown, `"implement": {"model": "sonnet", "runner": "", "family": "claude"}`, "a step the project leaves out keeps its default model, the pool and the default family")
+	assert.Contains(t, shown, `"queue_audit": {"model": "sonnet", "runner": "", "family": "claude"}`)
 }
 
 func TestRunners_TheLimitsOfTheLoopAreWholeNumbersInTheirRange(t *testing.T) {

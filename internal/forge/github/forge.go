@@ -21,6 +21,7 @@ const (
 	argView        = "view"
 	argRepo        = "--repo"
 	argBody        = "--body"
+	argEdit        = "edit"
 	argJSON        = "--json"
 	argLimit       = "--limit"
 	argPaginate    = "--paginate"

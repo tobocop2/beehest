@@ -73,10 +73,10 @@ func LoginEnv(base map[string]string, p Profile, dir string) []string {
 	return buildEnv(base, p, dir, "")
 }
 
-// envFor returns the environment of one run: the allowlisted names, the login folder and the token.
+// envFor returns the environment of one run: the allowlisted names, the login folder (login, from loginOf) and the token.
 // A sandboxed run gets no proxy variable, and sets the git variables of its plan: no config file of the owner, and the commit identity.
 // The variables of the launch come after the allow-list, and the trace parent of the spec and the export variables that go with it after those, so a launch cannot change them. The variables that turn editing off (NoEditEnv) come after those. The git variables of a sandboxed run, the login folder and the token come after them, so a launch cannot change those.
-func envFor(spec Spec, p Profile, launch map[string]string) []string {
+func envFor(spec Spec, p Profile, launch map[string]string, login string) []string {
 	env := allowed(spec.Env)
 
 	if spec.Sandbox != nil {
@@ -96,16 +96,7 @@ func envFor(spec Spec, p Profile, launch map[string]string) []string {
 		maps.Copy(env, spec.Sandbox.GitEnv())
 	}
 
-	return list(env, p, configDirOf(spec, p), spec.Token)
-}
-
-// configDirOf returns the config folder of the runner, or for a confined run the login folder of the run. A runner with no config folder keeps none.
-func configDirOf(spec Spec, p Profile) string {
-	if spec.Runner.ConfigDir != "" && spec.Sandbox != nil && p.Confine {
-		return loginFolder(spec)
-	}
-
-	return spec.Runner.ConfigDir
+	return list(env, p, login, spec.Token)
 }
 
 // setTrace sets in env the trace parent of the run and each name of exportNames that base holds with a value. An empty trace parent leaves env as it is:

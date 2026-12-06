@@ -80,7 +80,7 @@ func TestSendToItem_AnIdOfALiteralTargetThatIsNotAnItemIdIsRefusedBeforeTheRunSt
 
 	_, err := newHarness(t).engine(t).RunFile(testItem, testProject, sendFlow(t, "item:not an item"), modeOff())
 
-	require.ErrorContains(t, err, `to is "item:not an item"`)
+	require.ErrorContains(t, err, `"not an item": use an item id such as 12 or fix-login`)
 	require.NotErrorIs(t, err, ErrBadItem)
 }
 

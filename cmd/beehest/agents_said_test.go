@@ -53,7 +53,6 @@ func TestSessionTap_RemovesAJSONEscapedSecretFromTheTextTheCallsAndWhatItSays(t 
 	_, text := tap.found()
 
 	assert.Equal(t, "the key is [redacted]", text)
-	assert.Equal(t, []string{"login [redacted]"}, tap.shellCalls())
 	assert.Equal(t, []agent.Said{{Text: "the key is [redacted]"}, {Call: true, Text: "Bash: login [redacted]"}}, said)
 }
 
@@ -121,7 +120,7 @@ func TestSessionTap_WithNoSayCallbackReadsTheSameLines(t *testing.T) {
 
 	_, err := tap.Write([]byte(assistantLine + "\n"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{"ls"}, tap.shellCalls())
+	assert.Empty(t, tap.skillCalls())
 }
 
 // sayingAdapter reads the lines "say=<text>" and "do=<call>" as what the agent said.

@@ -43,20 +43,16 @@ func stepsRepo(t *testing.T) (repo, head, tip string) {
 	return repo, git("rev-parse", "HEAD"), tip
 }
 
-// stepsJob runs the job text of a gate in a real shell, with a stub gitleaks that exits 0. base and baseSHA are empty for a sync head or a landing gate.
+// stepsJob runs the job text of a gate in a real shell. base and baseSHA are empty for a sync head or a landing gate.
 // The job exits with a code that the tests do not read: they read the log.
 func stepsJob(t *testing.T, project model.Project, repo, head, base, baseSHA string) string {
 	t.Helper()
 
 	root := t.TempDir()
-	bin := filepath.Join(root, "bin")
+	path := "/usr/bin:/bin"
 
-	require.NoError(t, os.MkdirAll(bin, 0o750))
-	require.NoError(t, exectest.Write(filepath.Join(bin, "gitleaks"), "#!/bin/sh\nexit 0\n"))
-
-	path := bin + string(os.PathListSeparator) + "/usr/bin:/bin"
 	if found, err := exec.LookPath("flock"); err == nil {
-		path = bin + string(os.PathListSeparator) + filepath.Dir(found) + ":/usr/bin:/bin"
+		path = filepath.Dir(found) + ":/usr/bin:/bin"
 	}
 
 	command := hostCommand(project, nil, repo, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
@@ -111,7 +107,7 @@ func TestGate_NoStepNameIsReserved(t *testing.T) {
 	t.Parallel()
 
 	repo, head, tip := stepsRepo(t)
-	names := []string{"tests", "base-suite", "revert-run"}
+	names := []string{"tests", "base-suite", "revert-run", "secret-scan"}
 
 	for label, base := range map[string]string{"a candidate head": "main", "a landing gate": ""} {
 		ran := t.TempDir()

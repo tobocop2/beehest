@@ -13,7 +13,7 @@
 
 You write the process as a workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses. beehest runs your agents through it step by step: the agents do the work, and your workflow decides what runs next, what gets reviewed, and when to stop and ask you.
 
-- **One program, no server.** The Starlark interpreter, SQLite and the durable engine are built in, in one small executable under 100 MB.
+- **One program, no server.** The Starlark interpreter, SQLite and the durable engine are built in, in one small executable under 100 MB. The state is in SQLite by default. To keep it in Postgres, set `BEEHEST_DATABASE_URL` to a `postgres://` address.
 - **Nothing else to install** but the agent CLI you already use, plus git for code workflows.
 - **Built for coding loops, not limited to them.** See the [examples](#examples).
 
@@ -29,7 +29,7 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-908caa?style=flat-square&labelColor=191724" alt="Platforms">
   <a href="https://github.com/bazelbuild/starlark"><img src="https://img.shields.io/badge/workflows-Starlark-c4a7e7?style=flat-square&labelColor=191724" alt="Workflows in Starlark"></a>
-  <a href="https://www.dbos.dev/"><img src="https://img.shields.io/badge/durable-DBOS%20%2B%20SQLite-31748f?style=flat-square&labelColor=191724" alt="Durable on DBOS and SQLite"></a>
+  <a href="https://www.dbos.dev/"><img src="https://img.shields.io/badge/durable-DBOS%20%2B%20SQLite%20%7C%20Postgres-31748f?style=flat-square&labelColor=191724" alt="Durable on DBOS, with SQLite or Postgres"></a>
   <a href="https://claude.ai/code"><img src="https://img.shields.io/badge/agent-Claude%20Code-ebbcba?logo=claude&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: Claude Code"></a>
   <a href="https://github.com/openai/codex"><img src="https://img.shields.io/badge/agent-Codex-ebbcba?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZWJiY2JhIiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNCA2bDYgNi02IDZNMTIgMTloOCIvPjwvc3ZnPgo%3D&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: Codex"></a>
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
@@ -41,7 +41,7 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
 |---|---|
 | Agents | [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [OpenCode](https://opencode.ai) |
 | Forges: pull requests, reviews and merges | [GitHub](https://github.com), [Forgejo](https://forgejo.org) and [Gitea](https://about.gitea.com) |
-| Work trackers: where the jobs come from | GitHub issues, [beads](https://github.com/steveyegge/beads), [Jira](https://www.atlassian.com/software/jira), [Trello](https://trello.com), and a local store in the SQLite database file |
+| Work trackers: where the jobs come from | GitHub issues, [beads](https://github.com/steveyegge/beads), [Jira](https://www.atlassian.com/software/jira), [Trello](https://trello.com), and a local store in the SQLite files of the state folder, or in Postgres |
 | Build hosts: where steps run | [SSH](https://www.openssh.com), [Slurm](https://slurm.schedmd.com/), [SkyPilot](https://github.com/skypilot-org/skypilot) |
 
 A workflow needs an adapter when it names one. Each adapter uses its own tool or API, and a code workflow also uses `git`.
@@ -111,6 +111,7 @@ You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/opena
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux, with no package manager: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
+# or, on any platform with Docker: docker run --rm ghcr.io/tobocop2/beehest --version
 
 cd ~/work/myrepo                  # the top folder of your git repository
 beehest init                      # writes the project file, workflow.star and prompts/
@@ -126,7 +127,7 @@ beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login             # no --workflow: run reads workflow.star in this folder
 ```
 
-`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. It never replaces a file: if one of them exists, it names the file and writes nothing. Set the gate to the test command of your repository with `--gate`, or edit the project file. Run `beehest init --help` for the other flags.
+`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. It never replaces a file: if one of them exists, it names the file and writes nothing. Set the gate to the test command of your repository with `--gate`, or edit the project file. It also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated, and `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes. Run `beehest init --help` for the other flags.
 
 The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
 
@@ -156,7 +157,7 @@ You set the most time, turns and money a job may use. beehest stops the job at t
 </details>
 <details><summary><strong>It runs on your own machine</strong>: no server, no account</summary>
 
-One program and one SQLite database file. No server and no account to sign up for. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
+One program and the SQLite files of the state folder. No server and no account to sign up for. To keep the state in a Postgres database that you run, set `BEEHEST_DATABASE_URL`. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
 
 </details>
 <details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, Gemini, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>

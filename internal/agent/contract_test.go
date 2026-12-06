@@ -55,7 +55,6 @@ func TestRunner_ALaunchCannotUndoTheNoEditVariables(t *testing.T) { //nolint:par
 	}
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.Adapter = launchAdapter{Adapter: editAdapter{claude.New(nil)}, launch: launch}
-	f.spec.Guard = "beehest check command"
 	f.spec.NoEdits = true
 
 	agent.Runner{}.Run(context.Background(), f.spec)

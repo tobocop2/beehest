@@ -35,8 +35,6 @@ type Param struct {
 	Kind     Kind
 	Required bool
 	Values   []string
-	// Each is the closed set of the literal text elements of a list keyword. The check reads each literal element and leaves a list or an element that is not a literal to the run.
-	Each []string
 	// Rule is the validation that the run applies to the value of the keyword. The check applies it to a value that is a literal, and the run applies
 	// it to the value it got, so one function owns the rule. It is nil for a keyword with no rule beyond its kind.
 	Rule func(starlark.Value) error
@@ -69,30 +67,6 @@ const ItemsKeyword = "items"
 
 // ItemTargets lists the values of the of argument of an item_read call: the item of the run, or its parent.
 func ItemTargets() []string { return []string{"self", "parent"} }
-
-// ForbidKinds lists the values that an element of the forbid_commands argument takes: the names of the finding kinds.
-// The check and the run both read it.
-func ForbidKinds() []string { return model.FindingKindNames() }
-
-// Protection is the rule that ties forbid_commands to protect_paths: a kind that needs paths takes at least one, paths need such a kind, and an
-// empty path is always wrong. The run applies it to the values it read, and the check applies it to literals, so this function owns the rule.
-func Protection(kinds []model.FindingKind, paths []string) error {
-	if slices.Contains(paths, "") {
-		return errors.New("protect_paths holds an empty path, which would name the folder of the step. Give a path")
-	}
-
-	for _, kind := range kinds {
-		if kind.NeedsPaths() && len(paths) == 0 {
-			return fmt.Errorf("forbid_commands lists %s, so protect_paths must list at least one directory", kind)
-		}
-	}
-
-	if len(paths) > 0 && !slices.ContainsFunc(kinds, model.FindingKind.NeedsPaths) {
-		return fmt.Errorf("protect_paths is set, but forbid_commands lists no kind that uses it. Add %q to forbid_commands", model.FindingProtected)
-	}
-
-	return nil
-}
 
 func req(name string, kind Kind) Param { return Param{Name: name, Kind: kind, Required: true} }
 
@@ -352,10 +326,9 @@ func agentParams() []Param {
 	return []Param{
 		req("prompt", KindText), req("model", KindText), opt("runner", KindText), ruled("inputs", KindDict, inputsRule), orDict(ruled(outputsKeyword, KindList, outputsRule)),
 		opt("pin", KindText), opt("resume", KindText),
-		{Name: "forbid_commands", Kind: KindList, Each: ForbidKinds()},
-		ruled("allow_paths", KindList, allowRule), words("protect_paths"), ruled("output_tries", KindInt, triesRule),
+		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
-		ruled("idle_timeout", KindText, durationRule("idle_timeout")), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
+		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
 		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule),
 	}
 }
@@ -499,7 +472,10 @@ func readSignatures() map[string][]Param {
 		itemStopName:       {filled("step"), req("code", KindInt), filled("reason"), opt("id", KindText), opt(nameKeyword, KindText)},
 		itemListName:       {opt("label", KindText), opt(nameKeyword, KindText)},
 		prListName:         {opt("base", KindText), opt(nameKeyword, KindText)},
+		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
+
+		prFeedbackName: {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
 	}
 }
 
@@ -518,6 +494,8 @@ func itemSignatures() map[string][]Param {
 		prOpenName:     {filled("title"), filled("base"), opt("body", KindText), opt("parent", KindText), forbidText(), label},
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
 		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
+
+		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 	}
 }
 
@@ -541,7 +519,7 @@ func roundSignatures() map[string][]Param {
 		roundSyncName:        {filled("base"), filled("trunk"), label},
 		roundLandName:        {req("pr", KindInt), filled("head"), filled("base_tip"), {Name: gateName, Kind: KindAny, AsValue: true}, opt(approvedField, KindBool), label},
 		roundCutName:         {filled("old"), filled("new"), req("pr", KindInt), filled("trunk"), label},
-		roundIntegrationName: {filled("base"), filled("into"), opt("pr", KindInt), label},
+		roundIntegrationName: {filled("base"), filled("into"), opt("pr", KindInt), opt("title", KindText), label},
 		prTakeName:           {req("pr", KindInt), filled("me"), filled("idle"), filled("grace"), {Name: "step", Kind: KindText, Required: true, Values: TakeSteps()}, label},
 	}
 }
@@ -695,8 +673,6 @@ func (g *graph) signature(call *syntax.CallExpr, builtin string, params []Param)
 // pairs checks the rules of a call that tie two keywords together.
 func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 	switch builtin {
-	case agentName:
-		g.protection(call, params)
 	case commandName:
 		g.commandPairs(call, params)
 	case writeName:
@@ -833,55 +809,11 @@ func (g *graph) missing(call *syntax.CallExpr, builtin string, param Param) {
 	}
 }
 
-// protection checks the two rules of the run that tie forbid_commands to protect_paths: a kind that needs paths takes at least one, and paths
-// need such a kind. An empty path is always wrong. Both rules need both sides to be absent or list literals of text literals, and every kind to be
-// a known one (the check of each kind reports the rest). Any other value is left to the run.
-func (g *graph) protection(call *syntax.CallExpr, params []Param) {
-	pathsArg := paramArg(call, params, "protect_paths")
-	paths, pathsKnown := textList(pathsArg)
-
-	if hasEmptyText(pathsArg) {
-		g.reportRule(call, Protection(nil, []string{""}))
-
-		return
-	}
-
-	kinds, kindsKnown := textList(paramArg(call, params, "forbid_commands"))
-	if pathsKnown && kindsKnown {
-		g.pair(call, kinds, paths)
-	}
-}
-
-// pair reports a list of kinds and a list of paths that do not go together. A list with an unknown kind is left to the check of each kind.
-func (g *graph) pair(call *syntax.CallExpr, kinds, paths []string) {
-	if slices.ContainsFunc(kinds, func(kind string) bool { return !slices.Contains(ForbidKinds(), kind) }) {
-		return
-	}
-
-	found := make([]model.FindingKind, len(kinds))
-	for i, kind := range kinds {
-		found[i] = model.FindingKind(kind)
-	}
-
-	g.reportRule(call, Protection(found, paths))
-}
-
 // reportRule reports the error of a rule that the run owns, at the call, with a full stop. It reports nothing for a nil error.
 func (g *graph) reportRule(call *syntax.CallExpr, err error) {
 	if err != nil {
 		g.report(placeOf(call.Lparen), err.Error()+".")
 	}
-}
-
-// hasEmptyText reports whether a list literal has a member that is an empty text literal.
-func hasEmptyText(value syntax.Expr) bool {
-	items, isList := members(value)
-
-	return isList && slices.ContainsFunc(items, func(item syntax.Expr) bool {
-		text, isText := literal(item)
-
-		return isText && text == ""
-	})
 }
 
 // textList returns the text of the members of a list literal whose members are all text literals. An absent argument is an empty list. ok is false
@@ -927,7 +859,6 @@ func (g *graph) value(builtin string, value syntax.Expr, param Param) {
 		return
 	}
 
-	g.each(value, param)
 	g.rule(builtin, value, param)
 }
 
@@ -1116,25 +1047,6 @@ func literalEntries(e *syntax.DictExpr) *starlark.Dict {
 	}
 
 	return dict
-}
-
-// each checks the literal elements of a list literal against the closed set of its keyword. An element that is not a literal is left to the run.
-func (g *graph) each(value syntax.Expr, param Param) {
-	if param.Each == nil {
-		return
-	}
-
-	items, _ := members(value) // the kind of the value is a list, so it is a list or a tuple
-
-	for _, item := range items {
-		if kindOf(item) == KindAny {
-			continue
-		}
-
-		if text, _ := literal(item); kindOf(item) != KindText || !slices.Contains(param.Each, text) {
-			g.report(placeOf(syntax.Start(item)), fmt.Sprintf("%s has the unknown kind %s. Use one of: %s.", param.Name, rawText(item), strings.Join(param.Each, ", ")))
-		}
-	}
 }
 
 // withArticle puts "a" or "an" before the name of a kind.

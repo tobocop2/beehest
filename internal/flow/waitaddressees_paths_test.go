@@ -33,6 +33,7 @@ func TestWait_ArgumentsThatOnlyTheRunCanReadAreRefused(t *testing.T) {
 		"quorum zero":      {`to = ["a"], quorum = zero`, "quorum must be a whole number of 1 or more"},
 		"quorum no people": {`quorum = two`, "quorum needs `to`"},
 		"quorum too big":   {`to = ["a"], quorum = two`, "quorum is 2, and `to` names 1 people"},
+		"holds plain":      {`holds = "7"`, "holds needs `to`, `choices` or `schema`"},
 	}
 
 	for name, tc := range cases {

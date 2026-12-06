@@ -43,15 +43,19 @@ func (openCodeLike) Profile() agent.Profile {
 	return profile
 }
 
-func (openCodeLike) Sandbox(plan agent.SandboxPlan, guard, runDir string, write, skills []string) agent.Launch {
-	return opencode.New().Sandbox(plan, guard, runDir, write, skills)
+func (openCodeLike) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
+	return opencode.New().Sandbox(plan, runDir, write, skills)
 }
 
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
 type startingEnforcer struct {
-	plan     sandbox.Plan
-	port     int
-	cmd      sandbox.Command
+	plan sandbox.Plan
+	port int
+	cmd  sandbox.Command
+	// calls and plans hold every start in order: the call that reads the version, then the call of the step.
+	calls    []sandbox.Command
+	plans    []sandbox.Plan
+	ports    []int
 	startErr error
 	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
 	login, seeded string
@@ -67,6 +71,7 @@ func (*startingEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command
 
 func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
 	e.plan, e.port, e.cmd = plan, port, cmd
+	e.calls, e.plans, e.ports = append(e.calls, cmd), append(e.plans, plan), append(e.ports, port)
 
 	var configHome string
 
@@ -349,4 +354,84 @@ func TestRunner_AnOuterLayerThatCannotStartEndsTheRunNotStartedAndRunsNoCode(t *
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "bwrap is not installed")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI never ran outside the outer layer")
+}
+
+func TestRunner_AConfinedRunWithLoginFilesGetsThemInTheLoginFolderOfTheRunAfterTheSeedCopy(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.Adapter = launchAdapter{Adapter: f.spec.Adapter, seed: []string{"settings.json"}, launch: func(string) agent.Launch {
+		return agent.Launch{LoginFiles: map[string]string{"settings.json": "hook-settings"}}
+	}}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, "hook-settings", enforcer.seeded, "the file of the launch is written after the copy of the seed, so it wins")
+	assert.Equal(t, "login", filepath.Base(enforcer.login))
+	assert.Contains(t, enforcer.plan.Write, filepath.Dir(enforcer.login), "the confined run keeps its login folder in the temporary folder of the plan, and no second folder is made")
+}
+
+func TestRunner_AConfinedRunGivesTheEnforcerTheDenyPatternsOfThePlanAsItsDenyList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	patterns := []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatterns = patterns
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, patterns, enforcer.plan.DenyRead, "the .env files of the work folder reach the enforcer, which closes them or refuses to start")
+	assert.Equal(t, []string{"api.example.org"}, enforcer.plan.Domains, "the other fields of the plan are the same as with no deny list")
+}
+
+func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoDenyList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.plan.DenyRead)
+}
+
+func TestConfinePlan_CarriesTheDenyExceptionsToTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatternsExcept = []string{".env.example", ".env.dist"}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, []string{".env.example", ".env.dist"}, enforcer.plan.DenyReadExcept, "the names that the enforcer may let through reach it with the deny patterns")
+	assert.Equal(t, f.spec.Sandbox.DenyPatterns, enforcer.plan.DenyRead)
+}
+
+func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoExceptionList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := outerBoxed(t)
+	f.spec.Sandbox.DenyPatterns = []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
+	f.spec.Sandbox.DenyPatternsExcept = []string{".env.example"}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, enforcer.plan.DenyRead)
+	assert.Empty(t, enforcer.plan.DenyReadExcept, "an exception list with no deny list would be a dead field")
+}
+
+func TestConfinePlan_NetworkIsOnOnlyWhenTheStepHasADomain(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for _, tc := range []struct {
+		name    string
+		domains []string
+		network bool
+	}{
+		{"no domain", nil, false},
+		{"one domain", []string{"api.example.org"}, true},
+	} {
+		f, enforcer := confined(t, "")
+		f.spec.Sandbox.Network = tc.domains
+
+		got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+		require.Equal(t, agent.OutcomeExited, got.Outcome, tc.name+": "+got.Note)
+		assert.Equal(t, tc.network, enforcer.plan.Network, tc.name)
+		assert.Equal(t, tc.domains, enforcer.plan.Domains, tc.name)
+	}
 }

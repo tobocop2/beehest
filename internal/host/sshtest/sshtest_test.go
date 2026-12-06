@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // call runs the words on the machine as the link does: options, "--", the target, then each word quoted.
@@ -238,6 +239,11 @@ func TestMachine_PlannedReadsSizesAndStops(t *testing.T) {
 
 	m.NoStop = true
 	assert.Equal(t, 1, call(m, "systemctl", "--user", "stop", "r").ExitCode)
+
+	assert.False(t, m.Units["r"].Killed)
+	assert.Equal(t, 0, call(m, append([]string{"systemctl"}, proc.KillArgs("r")...)...).ExitCode)
+	assert.True(t, m.Units["r"].Killed, "the kill reaches the unit")
+	assert.Equal(t, 5, call(m, append([]string{"systemctl"}, proc.KillArgs("nosuch")...)...).ExitCode, "a unit that is not loaded has nothing to kill")
 
 	m.Units["v"] = &sshtest.Unit{Vanished: true}
 	assert.Contains(t, observe(m, "v"), "not-found")

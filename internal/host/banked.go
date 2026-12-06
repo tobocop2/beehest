@@ -9,6 +9,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 const (
@@ -215,7 +216,7 @@ func pushRepo(ctx context.Context, git proc.Runner, budget time.Duration, repo s
 	for _, item := range missing {
 		spec := item.Commit + ":" + bankedRefSpace + item.Commit[:min(shortCommit, len(item.Commit))]
 
-		if result := git.Run(repoCtx, []string{"-C", repo, "push", "--", private, spec}); result.ExitCode != 0 {
+		if result := git.Run(repoCtx, gitexec.HooksOff([]string{"-C", repo, "push", "--", private, spec})); result.ExitCode != 0 {
 			return fmt.Errorf("%w: push of %s from %s failed: %s", ErrUnbanked, item.Ref, repo, pushFailure(ctx, repoCtx, budget, result))
 		}
 	}

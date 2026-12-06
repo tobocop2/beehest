@@ -89,3 +89,18 @@ func TestError_ShowsTheMessageOfTheForgeAfterItsOwnMessage(t *testing.T) {
 	err.Detail = "head branch was modified"
 	require.EqualError(t, err, "cannot merge pull request 4: head branch was modified")
 }
+
+func TestOpenThreads_KeepsTheUnresolvedThreadsAsTheRowsOfTheMergeCheck(t *testing.T) {
+	t.Parallel()
+
+	open := forge.OpenThreads([]model.Thread{
+		{ID: "t1", Path: "a.go", Line: 3, Comments: []model.ThreadNote{{Author: "alice", URL: "u1"}}},
+		{ID: "t2", Resolved: true, Path: "b.go", Line: 4},
+		{ID: "t3"},
+	})
+
+	require.Len(t, open, 2, "the resolved thread is not an open thread")
+	require.Equal(t, "a.go:3 alice u1", open[0].Where())
+	require.Equal(t, "null:null null null", open[1].Where())
+	require.NotNil(t, forge.OpenThreads(nil), "no thread gives an empty list and never null")
+}

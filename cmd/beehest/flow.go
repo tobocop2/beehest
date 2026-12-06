@@ -174,12 +174,16 @@ func stateFolder(dir string) func() (string, error) {
 
 // newEngine builds the engine of the run command.
 func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {
-	table := engineAdapters(opts)
+	return newEngineWith(ctx, cfg, opts, engineAdapters(opts))
+}
+
+// newEngineWith builds the engine of the run command over a table of adapters. A test passes a table with one adapter replaced.
+func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, table adapters) (*flow.Engine, error) {
 	if err := table.writers.start(ctx, cfg, opts); err != nil {
 		return nil, err
 	}
 
-	return flow.NewEngine(ctx, withModules(opts), newDeps(cfg, opts, table))
+	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), newDeps(cfg, opts, table)))
 }
 
 // stepModules lists the step modules that the engine runs.
@@ -215,7 +219,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 		return nil, err
 	}
 
-	return flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table))
+	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table)))
 }
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.

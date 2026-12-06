@@ -163,6 +163,42 @@ func (f flowCommands) add(root *cobra.Command) {
 	}
 }
 
+// databaseCloseWait is the longest that a command waits for the pool of the database to close at its end.
+// A connection that a stuck shutdown of the library keeps would hold the close for ever. The process ends right after, and the server drops the connection then.
+const databaseCloseWait = 10 * time.Second
+
+// closeDatabase closes the pool of the database when the command that parsed the options ends. The command owns the pool: a client or an engine never closes it,
+// so one command can open a client, close it and open an engine on the same options.
+func closeDatabase(database config.Database) {
+	closeWithin(databaseCloseWait, database.Close)
+}
+
+// ownedOptions is options for a command that owns the pool of the database. The release function closes the pool, and the command calls it when it ends.
+// A failed call returns no release: the options hold no open pool.
+func (f flowCommands) ownedOptions(stderr io.Writer, flag string) (config.Config, flow.Options, func(), error) {
+	cfg, opts, err := f.options(stderr, flag)
+	if err != nil {
+		return cfg, opts, nil, err
+	}
+
+	return cfg, opts, func() { closeDatabase(opts.Database) }, nil
+}
+
+// closeWithin runs closing and returns when it returns or after the wait, whichever comes first.
+func closeWithin(wait time.Duration, closing func()) {
+	done := make(chan struct{})
+
+	go func() {
+		closing()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
+}
+
 // options loads and validates the config folder, then builds the options of the engine and the client.
 // Every command passes here, so each refuses the same unusable settings.
 func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flow.Options, error) {
@@ -178,7 +214,7 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
-	state, err := config.StateDir(f.env)
+	state, err := f.stateFolder(cfg)
 	if err != nil {
 		return cfg, flow.Options{}, err
 	}
@@ -186,6 +222,20 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 	opts, err := f.digestedOptions(cfg, state)
 
 	return cfg, opts, err
+}
+
+// stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.
+func (f flowCommands) stateFolder(cfg config.Config) (string, error) {
+	state, err := config.StateDir(f.env)
+	if err != nil {
+		return "", err
+	}
+
+	if err = checkStateOutsideSource(cfg.Projects, state, f.env); err != nil {
+		return "", err
+	}
+
+	return state, checkTempOutsideSource(cfg.Projects, f.env)
 }
 
 // digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.
@@ -242,8 +292,8 @@ func itemArgs(_ *cobra.Command, args []string) error {
 
 // itemID refuses an item id that the grammar of an item does not accept.
 func itemID(id string) error {
-	if model.ItemKind(id) == "" {
-		return fmt.Errorf("%w %q: use an item id such as 12 or fix-login", flow.ErrBadItem, id)
+	if !model.ValidItemID(id) {
+		return fmt.Errorf("%w %s", flow.ErrBadItem, model.BadItemSentence(id))
 	}
 
 	return nil
@@ -333,6 +383,8 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 	if err != nil {
 		return err
 	}
+
+	defer closeDatabase(opts.Database)
 
 	project, err := f.target(cfg, args)
 	if err != nil {
@@ -576,6 +628,8 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 	if err != nil {
 		return err
 	}
+
+	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
 		return errors.Join(err, engine.Shutdown())
@@ -1162,10 +1216,12 @@ func stoppedNote(stopped *flow.Stopped) string {
 
 // withClient opens the client over the validated config, runs fn and closes the client.
 func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steering) error) error {
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return err
 	}
+
+	defer release()
 
 	opts.Progress = cmd.ErrOrStderr()
 

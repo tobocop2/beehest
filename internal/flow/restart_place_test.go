@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -18,8 +19,14 @@ import (
 func blockedProject(t *testing.T) (*harness, Deps, *Engine, string) {
 	t.Helper()
 
+	return blockedProjectOn(t, newHarness(t))
+}
+
+// blockedProjectOn is blockedProject on a harness that the test made, so the test can set the database of the state first.
+func blockedProjectOn(t *testing.T, h *harness) (*harness, Deps, *Engine, string) {
+	t.Helper()
+
 	jobs := newSlotJobs("blocker")
-	h := newHarness(t)
 	h.commands.before = jobs.hold
 	deps := h.deps()
 	engine := engineOn(t, h, deps)
@@ -95,7 +102,7 @@ func TestWritePlaces_APlaceWhoseMarkCannotBeWrittenIsNotStored(t *testing.T) {
 
 	gate := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12"}, priorityNormal)
 
-	_, err := writePlaces(engine.dir, true, nil)
+	_, err := writePlaces(engine.database, engine.dir, true, nil)
 	require.NoError(t, err, "the first write makes the table of marks")
 
 	db, err := sql.Open("sqlite", filepath.Join(engine.dir, databaseFile)+"?_pragma=busy_timeout(30000)")
@@ -106,7 +113,7 @@ func TestWritePlaces_APlaceWhoseMarkCannotBeWrittenIsNotStored(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER refuse_mark BEFORE INSERT ON beehest_manual_place BEGIN SELECT RAISE(ABORT, 'no mark'); END`)
 	require.NoError(t, err)
 
-	moved, err := writePlaces(engine.dir, true, map[string]placeWrite{gate: {place: priorityP0}})
+	moved, err := writePlaces(engine.database, engine.dir, true, map[string]placeWrite{gate: {place: priorityP0}})
 
 	require.ErrorContains(t, err, "mark the place as set by a person")
 	assert.False(t, moved)
@@ -120,7 +127,7 @@ func TestWritePlaces_AStoreThatIsClosedRefusesTheWriteOfAPlace(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	moved, err := writePlace(db, true, "run", placeWrite{place: priorityP0})
+	moved, err := writePlace(db, workflowTable(config.Database{}), true, "run", placeWrite{place: priorityP0})
 
 	require.ErrorContains(t, err, "begin the write of the place")
 	assert.False(t, moved)
@@ -131,7 +138,7 @@ func TestWritePlaces_AGateThatStartedKeepsItsPlace(t *testing.T) {
 
 	_, _, engine, blocker := blockedProject(t)
 
-	moved, err := writePlaces(engine.dir, false, map[string]placeWrite{blocker: {place: priorityP0}})
+	moved, err := writePlaces(engine.database, engine.dir, false, map[string]placeWrite{blocker: {place: priorityP0}})
 
 	require.NoError(t, err)
 	assert.False(t, moved, "a run that does not wait is not moved")
@@ -147,11 +154,11 @@ func TestWritePlaces_ABuildJobUnderAGateThatAPersonMarkedKeepsItsPlace(t *testin
 	job := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "13"}, priorityNormal)
 	free := queuedGate(t, engine, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "14"}, priorityNormal)
 
-	moved, err := writePlaces(engine.dir, true, map[string]placeWrite{gate: {place: priorityP0}, "": {place: priorityP0}})
+	moved, err := writePlaces(engine.database, engine.dir, true, map[string]placeWrite{gate: {place: priorityP0}, "": {place: priorityP0}})
 	require.NoError(t, err)
 	assert.True(t, moved)
 
-	_, err = writePlaces(engine.dir, false, map[string]placeWrite{
+	_, err = writePlaces(engine.database, engine.dir, false, map[string]placeWrite{
 		job:  {place: priorityPersonWaits, parent: gate},
 		free: {place: priorityPersonWaits},
 	})

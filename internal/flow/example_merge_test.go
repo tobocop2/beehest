@@ -221,6 +221,26 @@ func (w *landWorld) BranchRef(ctx context.Context, branch string) (string, bool,
 func (w *landWorld) MergePR(ctx context.Context, pr int, sha string) error {
 	w.write(fmt.Sprintf("MergePR %d %s", pr, sha))
 
+	return w.land(ctx, pr, sha)
+}
+
+// MergeAndDeleteBranch merges as MergePR does, records its own call, and moves each child onto the base, as the forge does when it deletes the head branch.
+func (w *landWorld) MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error {
+	w.write(fmt.Sprintf("MergeAndDeleteBranch %d %s", pr, sha))
+
+	if err := w.land(ctx, pr, sha); err != nil {
+		return err
+	}
+
+	for i := range w.children {
+		w.children[i].BaseRefName = w.pull.BaseRefName
+	}
+
+	return nil
+}
+
+// land merges the head into main with a merge commit.
+func (w *landWorld) land(ctx context.Context, pr int, sha string) error {
 	tip, err := w.git(ctx, "rev-parse", "refs/heads/main")
 	if err != nil {
 		return err
@@ -379,14 +399,6 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		"own work lands, because its member carries the approval of its review": {
 			over: map[string]any{"author": map[string]any{"login": shipOwner}},
 		},
-		"a pull request with a child is refused": {
-			setup: func(w *landWorld) {
-				branch := "1"
-				w.children = []model.PullRequest{{Number: shipChild}}
-				w.children[0].BaseRefName = &branch
-			},
-			refusal: "--allow-orphans",
-		},
 		"a pull request with the hold label is refused": {
 			over:    map[string]any{"labels": []any{map[string]any{"name": "Hold"}}},
 			refusal: "has the label hold",
@@ -477,6 +489,25 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 			}
 		})
 	}
+}
+
+// A member that is the base of an open pull request lands through the merge call that deletes its branch, and the forge moves the child onto the base.
+func TestExampleMerge_AMemberWithAChildLandsThroughTheMergeThatDeletesItsBranch(t *testing.T) {
+	t.Parallel()
+
+	rig, forge := landingRound(t, nil)
+	one, three := forge.worlds["1"], forge.worlds["3"]
+	branch := "1"
+	one.children = []model.PullRequest{{Number: shipChild, BaseRefName: &branch}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{fmt.Sprintf("MergeAndDeleteBranch %d %s", testPull, rig.heads["1"])}, one.writes, "item 1 lands at its pin with the delete of its branch")
+	assert.Equal(t, []string{fmt.Sprintf("MergePR %d %s", testPull, rig.heads["3"])}, three.writes, "item 3 has no child and lands with the plain merge call")
+	assert.Equal(t, "main", model.Deref(one.children[0].BaseRefName), "the child ends on the base of the merged pull request")
+	assert.Equal(t, "README\none.txt\nthree.txt", rig.mainFiles(t), "main holds the merges of both items")
+	assert.Empty(t, heldOf(rig.writer))
 }
 
 // A deferral writes no row, so a pass that only deferred must not start the next pass at once: the round offers the rows once in each pass that a child ended in, and then waits for the owner.
@@ -570,6 +601,25 @@ func TestExampleMerge_AnAttributionLineHoldsTheItemWithEveryLineOfTheRefusalAndT
 	assert.Contains(t, notes[0], fmt.Sprintf("REFUSE: forbidden text on #%d. Offending lines:", testPull), "the comment holds the cause line of the refusal")
 	assert.Contains(t, notes[0], "line 3 matches pattern 4 of forbid_text", "the comment holds the line that names the hit")
 	assert.NotContains(t, notes[0], "Generated with", "the comment never quotes the forbidden text")
+}
+
+// The ban on "Phase N" is the fifth pattern of forbid_text. A body line that holds a phase number holds the item, and the line of the refusal names the pattern, never the text.
+func TestExampleMerge_AnItemWhoseBodyNamesAPhaseHoldsAndTheOtherItemLands(t *testing.T) {
+	t.Parallel()
+
+	rig, forge := landingRound(t, map[string]any{"body": "a\nb\nThis is Phase 2 of the plan"})
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Empty(t, forge.worlds["1"].writes, "a refused merge writes nothing")
+	assert.Equal(t, "README\nthree.txt", rig.mainFiles(t), "item 3 lands and item 1 does not")
+	assert.Equal(t, []string{testProject + "|1|hold"}, heldOf(rig.writer))
+
+	notes := notesWithKey(rig.writer, "rejected")
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "line 3 matches pattern 5 of forbid_text")
+	assert.NotContains(t, notes[0], "Phase 2", "the comment never quotes the forbidden text")
 }
 
 // threadGH is a scripted gh. It answers the review thread query with threads whose first comment holds the marker in the text fields

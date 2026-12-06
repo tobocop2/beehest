@@ -154,7 +154,7 @@ func WithDiskFloor(h Host, floorGB int) Host { //nolint:ireturn // the wrapper i
 // WithDiskWait is WithDiskFloor with a wait: a job under the floor reads the disk again every poll, for at most wait, and starts when the space is back.
 // A job still under the floor when the wait ends is refused with ErrDiskLow. A reading that cannot be read is refused at once, because waiting does not fix it.
 // A wait of zero or less does not wait before the start.
-// While a job runs, the guard reads the disk every poll and stops the youngest job of the fleet when the host is under the floor; see Wait.
+// While a job runs, the guard reads the disk every poll and stops the job of the fleet with the lowest place in the queue (the youngest on a tie) when the host is under the floor; see Wait.
 // Guards of one host share one fleet. A poll of zero or less does not watch the disk.
 func WithDiskWait(h Host, floorGB int, wait, poll time.Duration, fleet *Fleet) Host { //nolint:ireturn // the wrapper is a Host of any provider
 	return keepTeardown(floored{Host: h, floorGB: floorGB, wait: wait, poll: poll, fleet: fleet}, h)

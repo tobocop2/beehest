@@ -71,7 +71,7 @@ jobs:
       - name: Agent rules
         run: make governance-verify
 
-  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so four jobs run them. The slice of a job
+  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so six jobs run them. The slice of a job
   # (make GO_TEST_SLICE) is its share of the go test runs. Each run starts when its job starts to test, and it ends at the go test timeout of
   # 18 minutes (GO_TEST_TIMEOUT) at the latest. The job limit of 35 minutes is that timeout plus 17 minutes for the setup and the build, so
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ["1/4", "2/4", "3/4", "4/4"]
+        slice: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
     # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
     services:
       postgres:
@@ -140,7 +140,7 @@ jobs:
             reports/junit-*.xml
           if-no-files-found: error
 
-  # The check that the pull request needs. It merges the profiles of the four jobs and runs the coverage gate and the smoke test.
+  # The check that the pull request needs. It merges the profiles of the six jobs and runs the coverage gate and the smoke test.
   test:
     needs: test-shards
     if: always()
@@ -166,6 +166,10 @@ jobs:
         with:
           pattern: test-results-*
           merge-multiple: true
+
+      # The nested rows of the sandbox smoke run a real socat listener, and the runner image has no socat.
+      - name: Install socat
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends socat
 
       - name: Coverage gate, smoke
         run: make coverage smoke

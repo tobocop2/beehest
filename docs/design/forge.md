@@ -25,6 +25,10 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | check logs | `Logs` | A failed check shows no log. |
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
+| resolving review threads | `ThreadResolver` | The step `pr_thread_resolve` refuses with `ErrNoCapability`. `pr_feedback` still reads the threads. |
+| merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
+
+`ReviewThreads` reads the review threads of a pull request with every comment. `UnresolvedThreads` is the open part of that read, so the merge check and `pr_feedback` count the same threads. Each backend reads at most 100 threads. A pull request with more than 100 threads is refused, never cut: the read fails, and so does `pr_thread_resolve` on that pull request, because it checks the id against the same read. A thread of more than 100 comments holds the first 100 and has `More` true. The read is not refused for it. A thread that the forge gives no path has an empty path. A thread that the forge gives no line, such as an outdated thread, has line 0.
 
 An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.
 
@@ -52,6 +56,8 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | author association | `authorAssociation` | not read | derived: owner, organization member, collaborator, none |
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
+| resolving review threads | `resolveReviewThread` mutation | not built | `POST pulls/comments/{id}/resolve` |
+| merged pull requests | GraphQL list of the merged pull requests of a base | not built | not built |
 
 The GitHub and the Forgejo backends exist. The GitLab column records the intended mapping.
 
@@ -67,10 +73,13 @@ forgejo(url = "https://git.example")
 
 The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
 
-The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees and posting reviews. It lacks security alerts, native stacks, syncing a branch, queued merges and check logs. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
+The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees, posting reviews and resolving review threads. It lacks security alerts, native stacks, syncing a branch, queued merges, check logs and merged pull requests. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
 
 How the backend fills the gaps of the instance:
 
+- A review thread is a conversation of the instance: the code comments with one review, one path, one side and one line. The side and the line come from `position` (new side) or from `original_position` (old side), because the instance prints one of them. The first comment by time and then by id is the root. The id of the thread is the id of the root. A conversation is resolved when its root has a resolver. A reply never has one. A comment with no resolver field is a refusal, because the instance then does not say which comments are resolved.
+- `pr_thread_resolve` posts to `pulls/comments/{id}/resolve` with the id of the root. The instance answers 200 with the root comment. The backend accepts only an answer whose comment id is the id of the thread and whose resolver is set. Any other answer is a refusal that names the answer.
+- A 403 is a refusal: the account has no permission to resolve the conversation. A 422 is a refusal: the comment is no code comment. Neither is `ErrNoCapability`. A 404 or a 405 is `ErrNoCapability` when the thread still exists, because then the instance lacks the route.
 - A draft is a title that starts with `WIP:` or `[WIP]`, in any letter case. `SetDraft` adds or takes off the prefix `WIP: `.
 - A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
 - The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.

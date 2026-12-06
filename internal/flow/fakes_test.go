@@ -248,8 +248,6 @@ type fakeGate struct {
 	baseSHAs []string
 	// slots are the host limits that Submit was given, in order.
 	slots []model.Slot
-	// checks is the check record that Run gives a passed result with none, or nil for no record.
-	checks *GateChecks
 }
 
 // gatedOn lists the build hosts that the calls of the gate were given, in order.
@@ -411,7 +409,7 @@ func (g *fakeGate) Run(ctx context.Context, project, item, host string, job Gate
 
 		result, err := g.via.Run(ctx, project, item, host, job)
 
-		return g.withChecks(result), err
+		return result, err
 	}
 
 	index := min(g.calls, len(g.results)-1)
@@ -422,17 +420,7 @@ func (g *fakeGate) Run(ctx context.Context, project, item, host string, job Gate
 		result.Steps = commandStep(result.Passed)
 	}
 
-	return g.withChecks(result), g.err
-}
-
-// withChecks gives a passed result with no check record the record of the gate.
-func (g *fakeGate) withChecks(result GateResult) GateResult {
-	if g.checks != nil && result.Passed && result.Checks == nil {
-		checks := *g.checks
-		result.Checks = &checks
-	}
-
-	return result
+	return result, g.err
 }
 
 // commandStep is the one step that a real gate gives from the exit code of its command.
@@ -1586,6 +1574,41 @@ type fakeForge struct {
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
 	historyErr   error
 	historyAsked []string
+	// feedback is what Feedback answers; feedbackErr fails it. feedbackAsked holds each Feedback call as project|item|pr.
+	feedback      PullFeedback
+	feedbackErr   error
+	feedbackAsked []string
+	// resolved holds each ResolveThread call as project|item|pr|thread. resolveErr fails it. resolveChanged is what it answers as changed, and resolveNumber as the number.
+	resolved       []string
+	resolveErr     error
+	resolveChanged bool
+	resolveNumber  int
+}
+
+// Feedback records the call as project|item|pr and answers with feedback.
+func (f *fakeForge) Feedback(_ context.Context, project, item string, pr int) (PullFeedback, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.feedbackAsked = append(f.feedbackAsked, fmt.Sprintf("%s|%s|%d", project, item, pr))
+
+	return f.feedback, f.feedbackErr
+}
+
+// ResolveThread records the call as project|item|pr|thread and answers with resolveNumber and resolveChanged.
+func (f *fakeForge) ResolveThread(_ context.Context, project, item string, pr int, thread string) (int, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	call := fmt.Sprintf("%s|%s|%d|%s", project, item, pr, thread)
+	again := slices.Contains(f.resolved, call)
+	f.resolved = append(f.resolved, call)
+
+	if f.resolveErr != nil {
+		return 0, false, f.resolveErr
+	}
+
+	return f.resolveNumber, f.resolveChanged && !again, nil
 }
 
 // Push records the call.
