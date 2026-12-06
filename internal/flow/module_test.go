@@ -104,7 +104,7 @@ func TestStepModule_GuardsTheBuiltinsThatReadGitOrAForge(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]string{
-		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "preflight": "", "push": "",
+		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_feedback": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "pr_thread_resolve": "", "preflight": "", "push": "",
 		"round_cut": "", "round_land": "", "round_sync": "",
 	}, guarded)
 }

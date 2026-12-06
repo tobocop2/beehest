@@ -474,6 +474,8 @@ func readSignatures() map[string][]Param {
 		prListName:         {opt("base", KindText), opt(nameKeyword, KindText)},
 		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
+
+		prFeedbackName: {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
 	}
 }
 
@@ -492,6 +494,8 @@ func itemSignatures() map[string][]Param {
 		prOpenName:     {filled("title"), filled("base"), opt("body", KindText), opt("parent", KindText), forbidText(), label},
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
 		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
+
+		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 	}
 }
 

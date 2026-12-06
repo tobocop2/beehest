@@ -840,3 +840,13 @@ func (dryPreflight) IssueAuthor(context.Context, string, string) (model.Authored
 
 // SameItem keys items as their text: the dry run reads no tracker.
 func (dryPreflight) SameItem(_, a, b string) (bool, error) { return a == b, nil }
+
+// Feedback shows an item with no pull request, so the review has no thread and no review.
+func (dryForge) Feedback(context.Context, string, string, int) (PullFeedback, error) {
+	return PullFeedback{}, nil
+}
+
+// ResolveThread shows a thread as resolved by this call on the dry-run pull request and writes nothing.
+func (dryForge) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
+	return dryPull, true, nil
+}

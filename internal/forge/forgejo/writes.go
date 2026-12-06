@@ -395,3 +395,90 @@ func (f *Forge) standing(ctx context.Context, login string) (model.Association, 
 
 	return model.AssociationNone, nil
 }
+
+// statusForbidden, statusNoMethod and statusUnprocessable are the answers of the resolve route that need a name, beside statusNotFound.
+const (
+	statusForbidden     = 403
+	statusNoMethod      = 405
+	statusUnprocessable = 422
+)
+
+// resolveAnswer is the answer of the resolve route: the root comment of the conversation, with the account that resolved it.
+type resolveAnswer struct {
+	ID       int64         `json:"id"`
+	Resolver resolverField `json:"resolver"`
+}
+
+// ResolveThread resolves the conversation of a pull request whose root comment has the id thread. It reads the threads first, so an id that is no thread of the pull request writes nothing,
+// and a thread that is resolved already gives changed false and writes nothing. The answer must name the root comment as the thread and carry a resolver.
+// A 403 and a 422 are refusals that name the cause. A 404 or 405 is no capability only when the thread still exists, which means the instance has no route.
+func (f *Forge) ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error) {
+	open, err := f.openThread(ctx, pr, thread)
+	if err != nil || !open {
+		return false, err
+	}
+
+	answer, err := f.call(ctx, methodPost, f.repoPath("pulls/comments/"+thread+"/resolve"), nil, nil)
+	if err != nil {
+		return false, f.resolveRefusal(ctx, pr, thread, err)
+	}
+
+	if err := checkResolved(answer, thread); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// openThread reads the threads of the pull request and reports whether the thread is open. A thread that the pull request lacks is a refusal.
+func (f *Forge) openThread(ctx context.Context, pr int, thread string) (bool, error) {
+	threads, err := f.ReviewThreads(ctx, pr)
+	if err != nil {
+		return false, err
+	}
+
+	for _, known := range threads {
+		if known.ID == thread {
+			return !known.Resolved, nil
+		}
+	}
+
+	return false, forge.Refuse("pull request %d has no review thread %s", pr, thread)
+}
+
+// resolveRefusal maps the failure of the resolve route to a refusal that names the cause.
+func (f *Forge) resolveRefusal(ctx context.Context, pr int, thread string, err error) error {
+	switch {
+	case answered(err, statusForbidden):
+		return forge.Refusal("cannot resolve thread "+thread+" of pull request "+strconv.Itoa(pr)+": the account has no permission to resolve it", err)
+	case answered(err, statusUnprocessable):
+		return forge.Refusal("cannot resolve thread "+thread+" of pull request "+strconv.Itoa(pr)+": the comment is no code comment", err)
+	case answered(err, statusNotFound), answered(err, statusNoMethod):
+		return f.routeAbsent(ctx, pr, thread, err)
+	}
+
+	return refuseWrite(err, "cannot resolve thread "+thread+" of pull request "+strconv.Itoa(pr))
+}
+
+// routeAbsent tells a missing route from a thread that is gone: the route is absent only when a second read still shows the thread.
+func (f *Forge) routeAbsent(ctx context.Context, pr int, thread string, err error) error {
+	if _, again := f.openThread(ctx, pr, thread); again != nil {
+		return forge.Refusal("cannot resolve thread "+thread+" of pull request "+strconv.Itoa(pr)+": the thread no longer exists", again)
+	}
+
+	return forge.NoCapability(forge.AbilityThreadResolve, "the instance has no route to resolve a conversation: "+err.Error())
+}
+
+// checkResolved refuses an answer that does not name the thread as its comment or has no resolver.
+func checkResolved(answer reply, thread string) error {
+	var root resolveAnswer
+	if err := decodeAnswer(answer, "the answer of the resolve route", &root); err != nil {
+		return err
+	}
+
+	if strconv.FormatInt(root.ID, 10) != thread || root.Resolver.Login == "" {
+		return forge.Refuse("the instance answered the resolve of thread %s with comment %d and resolver %q; the thread is not known to be resolved", thread, root.ID, root.Resolver.Login)
+	}
+
+	return nil
+}

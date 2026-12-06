@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -407,6 +407,34 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A write that the forge refuses ends the item with the error as its lines and the code 2, as a refusal of the tool does. The loss of the claim and the end of the run are not answers of the forge: they fail the run.
 - A call checks its arguments before any write. `round_land`, `round_cut` and `pr_take` take a `pr` above 0. `round_cut` takes an `old` that is not empty and a `new` that ends in a Roman numeral after a dash. `pr_take` takes a `step` of `apply` or `take`. Each refusal names the argument.
 - A build with no round writer fails the call. A forge that lacks the write that a step needs ends the item with an error that names the write. A dry run shows each write as done and writes nothing.
+
+#### `pr_feedback`
+
+`pr_feedback(name, pr, authors, bots, state)` reads the review threads and the reviews of the pull request `pr` of the project, or of the pull request of the item when `pr` is left out or is 0. It returns `found`, `number`, `threads`, `reviews`, `omitted` and `unresolved`. Every list is empty, never null.
+
+- A thread has `id`, `resolved`, `path`, `line`, `url`, `author`, `bot`, `foreign`, `more` and `comments`. `author`, `bot`, `foreign` and `url` are those of the first comment. A comment has `author`, `bot`, `foreign`, `text`, `url` and `created_at`. Pass `id` to `pr_thread_resolve`.
+- A thread that the forge gives no path has `path` empty. A thread that the forge gives no line, such as an outdated thread or a comment on a file, has `line` 0: the line is 0 when the forge names no line.
+- A thread of more than 100 comments holds the first 100, and `more` is true. The read is not refused for it.
+- A review has `author`, `bot`, `foreign`, `state`, `commit`, `text` and `submitted_at`. A review with no text has an empty `text`.
+- `state` is `"unresolved"` (the default), `"resolved"` or `"all"`. `authors` is a list of logins. The call compares a login without letter case and without a trailing `[bot]`, so one name works for threads and for reviews.
+- A thread stays when its `state` matches and its first comment passes the author rule. With `authors` empty, every author passes. With `authors` set, only a listed login passes. With `bots` false, a bot login is dropped unless `authors` lists it. `bots` is true by default, because the merge counts the threads of a bot.
+- `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request. It is the number that the merge counts.
+- `bot` is true when the forge types the author as a bot, or when the login ends in `[bot]`. Forgejo has no bot type, so only the suffix counts there.
+- When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run every row from Forgejo has no text.
+- A pull request with more than 100 threads is refused, never cut. A forge that fails the read fails the step. An item with no pull request gives `found` false and empty lists.
+- The read is a recorded step, so a resumed run replays the first answer. A dry run reads nothing and returns `found` false.
+
+#### `pr_thread_resolve`
+
+`pr_thread_resolve(thread, name, pr, failure)` resolves one review thread of the pull request `pr` of the project, or of the pull request of the item when `pr` is left out or is 0. `thread` is an `id` that `pr_feedback` gave. It returns `number`, `resolved`, `changed` and `error`.
+
+- The step resolves the thread under the credential of the runner. A thread that is already resolved gives `resolved` true and `changed` false, and the step writes nothing.
+- An id that is no thread of the pull request is refused, and the step writes nothing.
+- `resolved` is the state of the thread after the call. `changed` says what this call wrote. After a crash between the write and the record of the step, the thread is read resolved on the replay, and `changed` is false: the step cannot tell its own write from the write of a person. Use `resolved` as the truth.
+- With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- A forge without the ability `resolving review threads` fails the step with `ErrNoCapability`. `pr_feedback` still works there.
+- A run with no trusted claim writes nothing, as for `pr_comment`. A dry run shows the thread as resolved and writes nothing.
+- The read is a recorded step, so a resumed run returns the first answer and writes once.
 
 #### `pr_history`
 

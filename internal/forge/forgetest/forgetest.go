@@ -770,6 +770,7 @@ func readCalls(target forge.Forge) []call {
 		{"PRChecks", func(ctx context.Context) error { _, err := target.PRChecks(ctx, Seven); return err }},
 		{"OpenChangeRequests", func(ctx context.Context) error { _, err := target.OpenChangeRequests(ctx, Seven); return err }},
 		{"UnresolvedThreads", func(ctx context.Context) error { _, err := target.UnresolvedThreads(ctx, Seven); return err }},
+		{"ReviewThreads", func(ctx context.Context) error { _, err := target.ReviewThreads(ctx, Seven); return err }},
 		{"StackID", func(ctx context.Context) error { _, err := target.StackID(ctx, Seven); return err }},
 		{"ExistingReview", func(ctx context.Context) error { _, err := target.ExistingReview(ctx, Seven); return err }},
 	}
@@ -1072,5 +1073,158 @@ func CheckMergedFails(r Reporter, target forge.MergedPullsRead) {
 func mergedCalls(target forge.MergedPullsRead) []call {
 	return []call{
 		{"MergedPulls", func(ctx context.Context) error { _, err := target.MergedPulls(ctx, SevenBase); return err }},
+	}
+}
+
+// What the fake behind a ThreadTarget serves on pull request Seven: the open thread ThreadOpen, with a comment and one reply, and the resolved thread ThreadDone with one comment.
+// Both are on ThreadPath. ThreadGone is the id of no thread. ManyThreadsPull is a pull request with more threads than one read gives.
+const (
+	ThreadOpen      = "101"
+	ThreadDone      = "102"
+	ThreadGone      = "999"
+	ThreadPath      = "a.go"
+	ThreadLine      = 12
+	ThreadOpenText  = "please rename this"
+	ThreadReplyText = "renamed"
+	ThreadDoneText  = "old remark"
+	ManyThreadsPull = 18
+)
+
+// ThreadTarget is a forge that reads the review threads of a pull request and resolves them.
+type ThreadTarget interface {
+	forge.PullReads
+	forge.ThreadResolver
+}
+
+func threadIDs(threads []model.Thread) []string {
+	return pick(threads, func(thread model.Thread) string { return thread.ID })
+}
+
+func noteTexts(notes []model.ThreadNote) []string {
+	return pick(notes, func(note model.ThreadNote) string { return note.Text })
+}
+
+// threadNamed returns the thread with the id, and false when the list holds none.
+func threadNamed(threads []model.Thread, id string) (model.Thread, bool) {
+	index := slices.IndexFunc(threads, func(thread model.Thread) bool { return thread.ID == id })
+	if index < 0 {
+		return model.Thread{}, false
+	}
+
+	return threads[index], true
+}
+
+// CheckThreadReads runs the read rules of ReviewThreads on a fake that serves the two threads of the constants above: the ids in order, the state, the place,
+// and every comment of a thread in order with its text.
+func CheckThreadReads(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	c := check{r: r}
+
+	threads, err := target.ReviewThreads(context.Background(), Seven)
+	c.noError(err, "ReviewThreads")
+	c.equal(threadIDs(threads), []string{ThreadOpen, ThreadDone}, "thread ids")
+
+	open, _ := threadNamed(threads, ThreadOpen)
+	c.equal(open.Resolved, false, "the open thread is resolved")
+	c.equal(open.Path, ThreadPath, "path of the open thread")
+	c.equal(open.Line, ThreadLine, "line of the open thread")
+	c.equal(open.More, false, "the open thread has more comments")
+	c.equal(noteTexts(open.Comments), []string{ThreadOpenText, ThreadReplyText}, "comments of the open thread")
+
+	done, _ := threadNamed(threads, ThreadDone)
+	c.equal(done.Resolved, true, "the resolved thread is resolved")
+	c.equal(noteTexts(done.Comments), []string{ThreadDoneText}, "comments of the resolved thread")
+}
+
+// CheckThreadProjection checks that UnresolvedThreads is the open part of ReviewThreads: the rows of the threads that are not resolved, in order, and no other.
+func CheckThreadProjection(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	threads, err := target.ReviewThreads(ctx, Seven)
+	c.noError(err, "ReviewThreads")
+
+	open, err := target.UnresolvedThreads(ctx, Seven)
+	c.noError(err, "UnresolvedThreads")
+	c.equal(len(open), 1, "the number of unresolved threads")
+	where := func(row model.ReviewThread) string { return row.Where() }
+	c.equal(pick(open, where), pick(forge.OpenThreads(threads), where), "unresolved threads")
+}
+
+// CheckThreadResolve resolves the open thread twice. The first call gives changed true and the second changed false, and the read shows the thread as resolved.
+// A thread that is resolved already gives changed false.
+func CheckThreadResolve(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	changed, err := target.ResolveThread(ctx, Seven, ThreadOpen)
+	c.noError(err, "ResolveThread of the open thread")
+	c.equal(changed, true, "the first resolve changed the thread")
+
+	changed, err = target.ResolveThread(ctx, Seven, ThreadOpen)
+	c.noError(err, "second ResolveThread of the open thread")
+	c.equal(changed, false, "the second resolve changed the thread")
+
+	c.equal(threadResolved(c, target), true, "the thread is resolved after the call")
+
+	changed, err = target.ResolveThread(ctx, Seven, ThreadDone)
+	c.noError(err, "ResolveThread of the resolved thread")
+	c.equal(changed, false, "the resolve of a resolved thread changed it")
+}
+
+// threadResolved reads the threads of pull request seven and reports whether the open thread of the fixture is resolved.
+func threadResolved(c check, target ThreadTarget) bool {
+	threads, err := target.ReviewThreads(context.Background(), Seven)
+	c.noError(err, "ReviewThreads after the call")
+
+	open, _ := threadNamed(threads, ThreadOpen)
+
+	return open.Resolved
+}
+
+// CheckThreadUnknown checks that an id that is no thread of the pull request is refused, and that the refusal writes nothing.
+func CheckThreadUnknown(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	_, err := target.ResolveThread(ctx, Seven, ThreadGone)
+	c.isError(err, "ResolveThread of an id that is no thread")
+
+	threads, err := target.ReviewThreads(ctx, Seven)
+	c.noError(err, "ReviewThreads after the refusal")
+
+	open, _ := threadNamed(threads, ThreadOpen)
+	c.equal(open.Resolved, false, "the refusal resolved a thread")
+}
+
+// CheckThreadsMany checks that a pull request with more threads than one read gives is refused by the read and by the resolve, never cut.
+func CheckThreadsMany(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	_, err := target.ReviewThreads(ctx, ManyThreadsPull)
+	c.isError(err, "ReviewThreads of a pull request with more than 100 threads")
+
+	changed, err := target.ResolveThread(ctx, ManyThreadsPull, ThreadOpen)
+	c.isError(err, "ResolveThread on a pull request with more than 100 threads")
+	c.equal(changed, false, "a refused resolve changed a thread")
+}
+
+// CheckThreadsFail runs both thread methods on a forge whose commands all fail. Each must return an error and never a guess.
+func CheckThreadsFail(r Reporter, target ThreadTarget) {
+	r.Helper()
+
+	check{r: r}.allFail(threadCalls(target))
+}
+
+func threadCalls(target ThreadTarget) []call {
+	return []call{
+		{"ReviewThreads", func(ctx context.Context) error { _, err := target.ReviewThreads(ctx, Seven); return err }},
+		{"ResolveThread", func(ctx context.Context) error { _, err := target.ResolveThread(ctx, Seven, ThreadOpen); return err }},
 	}
 }

@@ -28,6 +28,8 @@ func holders() map[forge.Ability]any {
 		forge.AbilityAlerts:      struct{ forge.AlertReads }{},
 		forge.AbilityReviews:     struct{ forge.Reviewer }{},
 		forge.AbilityMerged:      struct{ forge.MergedPullsRead }{},
+
+		forge.AbilityThreadResolve: struct{ forge.ThreadResolver }{},
 	}
 }
 

@@ -315,6 +315,10 @@ func (m memForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread,
 	return nil, m.fail()
 }
 
+func (m memForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, m.fail()
+}
+
 func (m memForge) StackID(context.Context, int) (string, error) { return "", m.fail() }
 
 func (m memForge) ExistingReview(context.Context, int) ([]string, error) { return nil, m.fail() }
@@ -904,4 +908,199 @@ func TestFixture_FactsFollowTheFixtureAndNotTheConstants(t *testing.T) {
 	assert.Equal(t, fx.Tip, facts.Head)
 	assert.Equal(t, []model.IssueLink{{Number: 44}}, facts.Links)
 	assert.Equal(t, forgetest.SevenFacts(), forgetest.Fake().Facts())
+}
+
+// memThreads serves the thread rules. bug names the one fault that it has, and an empty bug is a right forge: down fails every call, noThreads serves none,
+// dropsReply leaves the reply out of the open thread, projectsAll lists the resolved thread as open, alwaysChanged reports each resolve as a change,
+// acceptsUnknown resolves an id that is no thread, and acceptsMany reads a pull request with more than 100 threads.
+type memThreads struct {
+	bug      string
+	resolved *bool
+}
+
+func newThreads(bug string) memThreads { return memThreads{bug: bug, resolved: new(bool)} }
+
+func (m memThreads) ReviewThreads(_ context.Context, pr int) ([]model.Thread, error) {
+	switch {
+	case m.bug == "down":
+		return nil, errDown
+	case m.bug == "noThreads":
+		return []model.Thread{}, nil
+	case pr == forgetest.ManyThreadsPull && m.bug != "acceptsMany":
+		return nil, errors.New("more than 100 threads")
+	}
+
+	open := model.Thread{
+		ID: forgetest.ThreadOpen, Resolved: *m.resolved, Path: forgetest.ThreadPath, Line: forgetest.ThreadLine,
+		Comments: []model.ThreadNote{{Text: forgetest.ThreadOpenText}, {Text: forgetest.ThreadReplyText}},
+	}
+	if m.bug == "dropsReply" {
+		open.Comments = open.Comments[:1]
+	}
+
+	done := model.Thread{ID: forgetest.ThreadDone, Resolved: true, Comments: []model.ThreadNote{{Text: forgetest.ThreadDoneText}}}
+
+	return []model.Thread{open, done}, nil
+}
+
+func (m memThreads) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
+	threads, err := m.ReviewThreads(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	if m.bug == "projectsAll" {
+		for i := range threads {
+			threads[i].Resolved = false
+		}
+	}
+
+	return forge.OpenThreads(threads), nil
+}
+
+func (m memThreads) ResolveThread(ctx context.Context, pr int, thread string) (bool, error) {
+	threads, err := m.ReviewThreads(ctx, pr)
+	if err != nil {
+		return false, err
+	}
+
+	if _, known := threadWithID(threads, thread); !known && m.bug != "acceptsUnknown" {
+		return false, errors.New("no such thread")
+	}
+
+	if thread != forgetest.ThreadOpen {
+		return false, nil
+	}
+
+	was := *m.resolved
+	*m.resolved = true
+
+	return !was || m.bug == "alwaysChanged", nil
+}
+
+func threadWithID(threads []model.Thread, id string) (model.Thread, bool) {
+	for _, thread := range threads {
+		if thread.ID == id {
+			return thread, true
+		}
+	}
+
+	return model.Thread{}, false
+}
+
+// Further methods of forge.PullReads that the thread rules never call.
+func (memThreads) Reviews(context.Context, int) ([]model.Review, error) { return nil, errDown }
+
+func (memThreads) PRBody(context.Context, int) (string, error) { return "", errDown }
+
+func (memThreads) PRView(context.Context, int, ...string) (model.PullRequest, error) {
+	return model.PullRequest{}, errDown
+}
+
+func (memThreads) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
+	return nil, errDown
+}
+
+func (memThreads) PRChecks(context.Context, int) ([]model.Check, error) { return nil, errDown }
+
+func (memThreads) OpenChangeRequests(context.Context, int) ([]model.ChangeRequest, error) {
+	return nil, errDown
+}
+
+func (memThreads) StackID(context.Context, int) (string, error) { return "", errDown }
+
+func (memThreads) ExistingReview(context.Context, int) ([]string, error) { return nil, errDown }
+
+func (memThreads) Overlap(context.Context, model.OverlapRequest) (model.Overlap, error) {
+	return model.Overlap{}, errDown
+}
+
+func TestForge_ReviewThreadsReadsEveryThreadWithItsComments(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadReads(r, newThreads(""))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadReads(r, newThreads("dropsReply"))
+	assert.Contains(t, r.failures, `comments of the open thread: got [please rename this], want [please rename this renamed]`)
+
+	r = &recorder{}
+	forgetest.CheckThreadReads(r, newThreads("noThreads"))
+	assert.Contains(t, r.failures, "thread ids: got [], want [101 102]")
+
+	r = &recorder{}
+	forgetest.CheckThreadReads(r, newThreads("down"))
+	assert.Contains(t, r.failures, "ReviewThreads: unexpected error: down")
+}
+
+func TestForge_UnresolvedThreadsIsTheOpenPartOfReviewThreads(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadProjection(r, newThreads(""))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadProjection(r, newThreads("projectsAll"))
+	assert.Contains(t, r.failures, "the number of unresolved threads: got 2, want 1")
+
+	r = &recorder{}
+	forgetest.CheckThreadProjection(r, newThreads("down"))
+	assert.Contains(t, r.failures, "UnresolvedThreads: unexpected error: down")
+}
+
+func TestForge_ResolveThreadResolvesAnOpenThreadOnceAndReportsNoChangeTheSecondTime(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadResolve(r, newThreads(""))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadResolve(r, newThreads("alwaysChanged"))
+	assert.Contains(t, r.failures, "the second resolve changed the thread: got true, want false")
+
+	r = &recorder{}
+	forgetest.CheckThreadResolve(r, newThreads("down"))
+	assert.Contains(t, r.failures, "ResolveThread of the open thread: unexpected error: down")
+}
+
+func TestForge_ResolveThreadRefusesAnIdThatIsNoThreadOfThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadUnknown(r, newThreads(""))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadUnknown(r, newThreads("acceptsUnknown"))
+	assert.Contains(t, r.failures, "ResolveThread of an id that is no thread: want an error from a failed command, got none")
+}
+
+func TestForge_ReviewThreadsAndResolveThreadFailWhenTheCommandFails(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadsFail(r, newThreads("down"))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadsFail(r, newThreads(""))
+	assert.Contains(t, r.failures, "ReviewThreads: want an error from a failed command, got none")
+	assert.Contains(t, r.failures, "ResolveThread: want an error from a failed command, got none")
+}
+
+func TestForge_ResolveThreadOnAPullRequestWithMoreThanOneHundredThreadsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	r := &recorder{}
+	forgetest.CheckThreadsMany(r, newThreads(""))
+	assert.Empty(t, r.failures)
+
+	r = &recorder{}
+	forgetest.CheckThreadsMany(r, newThreads("acceptsMany"))
+	assert.Contains(t, r.failures, "ReviewThreads of a pull request with more than 100 threads: want an error from a failed command, got none")
+	assert.Contains(t, r.failures, "ResolveThread on a pull request with more than 100 threads: want an error from a failed command, got none")
 }

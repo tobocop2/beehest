@@ -226,6 +226,10 @@ def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_
     pass
 
 
+def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: str = None, name: str = None) -> dict:
+    pass
+
+
 def pr_history(item: str = None, name: str = None) -> dict:
     pass
 
@@ -255,6 +259,10 @@ def pr_state(pr: int, name: str = None) -> dict:
 
 
 def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None) -> dict:
+    pass
+
+
+def pr_thread_resolve(thread: str, pr: int = None, failure: str = None, name: str = None) -> dict:
     pass
 
 

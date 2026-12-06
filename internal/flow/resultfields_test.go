@@ -76,6 +76,9 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"sleep":           keysOf(sleepOutputs(0)),
 		"wait":            keysOf(answerOutputs("", nil, false)),
 		"write":           keysOf(writeOutputs(CommandOutput{}, 1, "", false)),
+
+		"pr_feedback":       keysOf(prFeedbackOutputs(PullFeedback{}, feedbackFilter{}, false)),
+		"pr_thread_resolve": keysOf(prThreadResolveOutputs(0, false, false, "")),
 	}
 
 	for builtin, keys := range got {

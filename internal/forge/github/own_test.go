@@ -37,7 +37,7 @@ func batchedNode() fields {
 			{"author": login("bob"), "state": "CHANGES_REQUESTED", "commit": fields{"oid": "0123456789abcdef"}},
 			{"author": login("alice"), "state": "APPROVED", "commit": fields{"oid": "fedcba"}},
 		}},
-		"reviewThreads": fields{"totalCount": 3, "nodes": []fields{{"isResolved": true}, {"isResolved": false}, {"isResolved": false}}},
+		"reviewThreads": fields{"totalCount": 3, "nodes": []fields{{"isResolved": true}, {"isResolved": false, "comments": fields{"nodes": []fields{{"url": "https://example.test/c1"}}}}, {"isResolved": false}}},
 	}
 }
 

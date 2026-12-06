@@ -11,6 +11,7 @@ import (
 // A failed command is an error. Only BranchRef tells a missing branch (found false, no error) from a failure.
 type Forge interface {
 	PullReads
+	OverlapReads
 	PullFactsRead
 	OpenPullsRead
 	HistoryReads
@@ -66,6 +67,26 @@ type Statuses interface {
 // PostReview posts one review on the commit that review.SHA names, a full 40-character commit id, and attaches it to that commit. A shorter id is refused before any call.
 type Reviewer interface {
 	PostReview(ctx context.Context, review model.NewReview) error
+}
+
+// OpenThreads is the open part of the threads, as the rows that the merge check reads. It is the one projection that every forge uses for UnresolvedThreads, so the merge counts what the workflow reads.
+func OpenThreads(threads []model.Thread) []model.ReviewThread {
+	open := []model.ReviewThread{}
+
+	for _, thread := range threads {
+		if !thread.Resolved {
+			open = append(open, thread.Review())
+		}
+	}
+
+	return open
+}
+
+// ThreadResolver is the optional write side of a forge that resolves a review thread. A forge that lacks it cannot be used by pr_thread_resolve.
+// ResolveThread resolves the thread of the pull request with the id that ReviewThreads gave. A thread that is no thread of the pull request is a refusal and writes nothing.
+// A thread that is already resolved writes nothing and gives changed false. A pull request that ReviewThreads refuses, such as one with more than 100 threads, refuses the resolve too.
+type ThreadResolver interface {
+	ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error)
 }
 
 // AssigneeReads is the optional side of a forge that reads who holds an issue. A forge that lacks it cannot serve the assignee watch of preflight.
@@ -133,7 +154,7 @@ type HistoryReads interface {
 	SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error)
 }
 
-// PullReads are the reads of one pull request: its reviews, body, fields, checks, threads and overlap.
+// PullReads are the reads of one pull request: its reviews, body, fields, checks and threads. ReviewThreads gives every thread with its comments, and UnresolvedThreads gives the open ones as the merge check reads them, which is OpenThreads of ReviewThreads.
 type PullReads interface {
 	Reviews(ctx context.Context, pr int) ([]model.Review, error)
 	PRBody(ctx context.Context, pr int) (string, error)
@@ -141,9 +162,14 @@ type PullReads interface {
 	PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error)
 	PRChecks(ctx context.Context, pr int) ([]model.Check, error)
 	OpenChangeRequests(ctx context.Context, pr int) ([]model.ChangeRequest, error)
-	UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error)
 	StackID(ctx context.Context, pr int) (string, error)
 	ExistingReview(ctx context.Context, pr int) ([]string, error)
+	ReviewThreads(ctx context.Context, pr int) ([]model.Thread, error)
+	UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error)
+}
+
+// OverlapReads is the read of the pull requests that change the same files as a given change.
+type OverlapReads interface {
 	Overlap(ctx context.Context, req model.OverlapRequest) (model.Overlap, error)
 }
 

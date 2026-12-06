@@ -98,6 +98,12 @@ func prReviewOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
 }
 
+// prThreadResolveOutputs are the fields of pr_thread_resolve: the number of the pull request, whether the thread is resolved after the call,
+// whether this call resolved it, and the cause of a resolve that failed with failure "return".
+func prThreadResolveOutputs(number int, resolved, changed bool, failure string) map[string]any {
+	return map[string]any{numberField: number, "resolved": resolved, "changed": changed, errorField: failure}
+}
+
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).
 func openOutputs(r OpenResult) map[string]any {
 	return map[string]any{numberField: r.Number, "created": r.Created, "stack": r.Stack}
@@ -311,4 +317,63 @@ type agentFields struct {
 	Stop       string `json:"stop"`
 	Rewrote    bool   `json:"rewrote"`
 	Committed  bool   `json:"committed"`
+}
+
+// prFeedbackOutputs are the fields of pr_feedback. A pull request that was not found has number 0 and found false, and every list is empty and never null.
+// omitted counts the threads that the filter dropped, and unresolved counts the unresolved threads of the whole pull request, which is the number that the merge counts.
+// When withhold is true, a foreign comment and a foreign review have no text.
+func prFeedbackOutputs(feedback PullFeedback, filter feedbackFilter, withhold bool) map[string]any {
+	threads, open := []feedbackThread{}, 0
+
+	for _, thread := range feedback.Threads {
+		if !thread.Resolved {
+			open++
+		}
+
+		if filter.keeps(thread) {
+			threads = append(threads, threadRow(thread, withhold))
+		}
+	}
+
+	return map[string]any{
+		foundField: feedback.Number != 0, numberField: feedback.Number, threadsField: threads, reviewsField: reviewRows(feedback.Reviews, withhold),
+		omittedField: len(feedback.Threads) - len(threads), unresolvedField: open,
+	}
+}
+
+// reviewRows are the rows of the reviews, in the order that the forge gave them. The list is never null.
+func reviewRows(reviews []model.Review, withhold bool) []feedbackReview {
+	rows := make([]feedbackReview, len(reviews))
+	for i, review := range reviews {
+		rows[i] = reviewRow(review, withhold)
+	}
+
+	return rows
+}
+
+// threadRow is the row of a thread. The first comment gives the author, the link and the marks of the thread.
+func threadRow(thread model.Thread, withhold bool) feedbackThread {
+	row := feedbackThread{ID: thread.ID, Resolved: thread.Resolved, Path: thread.Path, Line: thread.Line, More: thread.More, Comments: make([]feedbackRow, len(thread.Comments))}
+
+	for i, note := range thread.Comments {
+		row.Comments[i] = feedbackRow{
+			Author: note.Author, Bot: note.Bot, Foreign: note.Association.Foreign(), Text: unlessWithheld(note.Text, withhold && note.Association.Foreign()), URL: note.URL, CreatedAt: note.CreatedAt,
+		}
+	}
+
+	if len(row.Comments) > 0 {
+		row.Author, row.Bot, row.Foreign, row.URL = row.Comments[0].Author, row.Comments[0].Bot, row.Comments[0].Foreign, row.Comments[0].URL
+	}
+
+	return row
+}
+
+// reviewRow is the row of a review. A review with no text, as the API sends null, has an empty text.
+func reviewRow(review model.Review, withhold bool) feedbackReview {
+	foreign := review.AuthorAssociation.Foreign()
+
+	return feedbackReview{
+		Author: review.User.Login, Bot: model.IsBotLogin(review.User.Login), Foreign: foreign, State: string(review.State), Commit: review.CommitID,
+		Text: unlessWithheld(model.Deref(review.Body), withhold && foreign), SubmittedAt: model.Deref(review.SubmittedAt),
+	}
 }

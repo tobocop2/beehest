@@ -51,6 +51,8 @@ const (
 	prStateName          = "pr_state"
 	pushName             = "push"
 	prHistoryName        = "pr_history"
+	prFeedbackName       = "pr_feedback"
+	prThreadResolveName  = "pr_thread_resolve"
 	prReadName           = "pr_read"
 	issueAssigneesName   = "issue_assignees"
 	itemStopName         = "item_stop"
@@ -89,7 +91,7 @@ func resultFields() map[string][]string {
 		waitName:         {"answer", "answers", "timed_out"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
-	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), gateResultFields(), trackerResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
+	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
 		maps.Copy(fields, group)
 	}
 
@@ -153,6 +155,14 @@ func trackerResultFields() map[string][]string {
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
 		itemStopName:       {"recorded"},
 		issueAssigneesName: {"assignees"},
+	}
+}
+
+// threadResultFields holds the fields of the builtins that read and resolve the review threads of a pull request.
+func threadResultFields() map[string][]string {
+	return map[string][]string{
+		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
+		prThreadResolveName: {numberField, "resolved", "changed", errorField},
 	}
 }
 

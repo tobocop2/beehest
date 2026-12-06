@@ -235,6 +235,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `authors` | #1518: new, keeps the threads whose first comment a listed login wrote | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `bots` | #1518: new, false drops the threads that a bot began | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `name` | #1518: new | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `state` | #1518: new, `unresolved`, `resolved` or `all` | 1: `internal/workflow/lib/threads.star` |
 | `pr_history` | `-` | #700: new, the pull requests of the item in every state, with the closing comment of each closed or merged one | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `item` | #501: new, reads the pull requests of another item, such as the parent | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `name` | #700: new | 1: `examples/remediation/workflow.star` |
@@ -273,6 +279,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_take` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `pr_take` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
 | `pr_take` | `step` | #381: new, `apply` posts the notice and `take` takes the pull request | 1: `examples/remediation/workflow.star` |
+| `pr_thread_resolve` | `-` | #1518: new, resolves one review thread of a pull request | 1: `internal/workflow/lib/threads.star` |
+| `pr_thread_resolve` | `failure` | #1518: new, `"return"` gives a resolve that fails as the field `error` of the result | 1: `internal/workflow/lib/threads.star` |
+| `pr_thread_resolve` | `name` | #1518: new | 1: `internal/workflow/lib/threads.star` |
+| `pr_thread_resolve` | `pr` | #1518: new, resolves a thread of the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/threads.star` |
+| `pr_thread_resolve` | `thread` | #1518: new, the id of a thread that pr_feedback gave | 1: `internal/workflow/lib/threads.star` |
 | `preflight` | `-` | unchanged | 3: `examples/queue/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `preflight` | `base` | unchanged | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `preflight` | `head` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
@@ -390,6 +401,7 @@ The first table lists the prose of each library. The cell `-` means that the lib
 | `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
 | `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
 | `survival.star` | [The survival library](workflow-files.md#the-survival-library) |
+| `threads.star` | [`pr_thread_resolve`](workflow-files.md#pr_thread_resolve) |
 <!-- /contract:libraries -->
 
 The second table lists the public functions. Parameters is the signature as the file writes it. Builtins is the sorted list of the builtins that the function calls.
@@ -417,4 +429,5 @@ The second table lists the public functions. Parameters is the signature as the 
 | `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
 | `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |
+| `threads.star` | `resolve_answered` | `name, answered, authors = [], pr = 0` | The ids of the threads that this call resolved, as a list. A thread that is no unresolved thread of the pull request is skipped. | `pr_feedback`, `pr_thread_resolve` |
 <!-- /contract:library -->

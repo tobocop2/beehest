@@ -1,6 +1,7 @@
 package forgejo
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -160,14 +162,19 @@ func (r *resolverField) UnmarshalJSON(data []byte) error {
 }
 
 // codeComment is a comment on the code, as the comments of a review list it.
+// Position is the line of the new side and OriginalPosition the line of the old side. The instance prints one of them and 0 for the other.
+// The review is the id of the review whose list holds the comment, and the answer does not carry it.
 type codeComment struct {
-	User      userAnswer    `json:"user"`
-	Path      string        `json:"path"`
-	Position  *int          `json:"position"`
-	Body      string        `json:"body"`
-	CreatedAt string        `json:"created_at"`
-	HTMLURL   string        `json:"html_url"`
-	Resolver  resolverField `json:"resolver"`
+	ID               int64         `json:"id"`
+	User             userAnswer    `json:"user"`
+	Path             string        `json:"path"`
+	Position         *int          `json:"position"`
+	OriginalPosition *int          `json:"original_position"`
+	Body             string        `json:"body"`
+	CreatedAt        string        `json:"created_at"`
+	HTMLURL          string        `json:"html_url"`
+	Resolver         resolverField `json:"resolver"`
+	review           int64
 }
 
 // reviewComments reads the code comments of each review of a pull request. A review with no comments adds none.
@@ -180,9 +187,7 @@ func (f *Forge) reviewComments(ctx context.Context, pr int) ([]codeComment, erro
 	var all []codeComment
 
 	for _, review := range reviews {
-		path := f.repoPath("pulls/" + strconv.Itoa(pr) + "/reviews/" + strconv.FormatInt(review.ID, 10) + "/comments")
-
-		rows, err := getPages[codeComment](ctx, f, path, nil, "the comments of review "+strconv.FormatInt(review.ID, 10))
+		rows, err := f.commentsOfReview(ctx, pr, review.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -191,6 +196,22 @@ func (f *Forge) reviewComments(ctx context.Context, pr int) ([]codeComment, erro
 	}
 
 	return all, nil
+}
+
+// commentsOfReview reads the code comments of one review and marks each with the id of the review.
+func (f *Forge) commentsOfReview(ctx context.Context, pr int, review int64) ([]codeComment, error) {
+	id := strconv.FormatInt(review, 10)
+
+	rows, err := getPages[codeComment](ctx, f, f.repoPath("pulls/"+strconv.Itoa(pr)+"/reviews/"+id+"/comments"), nil, "the comments of review "+id)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range rows {
+		rows[i].review = review
+	}
+
+	return rows, nil
 }
 
 // ReviewComments returns the code comments of a pull request, taken from each review.
@@ -208,26 +229,159 @@ func (f *Forge) ReviewComments(ctx context.Context, pr int) ([]model.Comment, er
 	return out, nil
 }
 
-// UnresolvedThreads returns the code comments that nobody resolved. An answer with a comment that has no resolver field is an error: the instance does not say what is resolved.
+// UnresolvedThreads returns the threads that nobody resolved: the open part of ReviewThreads.
 func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
+	threads, err := f.ReviewThreads(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return forge.OpenThreads(threads), nil
+}
+
+// maxThreads is the most threads that one read gives. A pull request with more is refused, never cut.
+const maxThreads = 100
+
+// threadKey is the conversation of the instance: the code comments of one review, one path, one side and one line.
+type threadKey struct {
+	review int64
+	path   string
+	old    bool
+	line   int
+}
+
+// key is the conversation that the comment belongs to. The old side is the side of a comment with no line on the new side.
+func (c codeComment) key() threadKey {
+	if line := positive(c.Position); line > 0 {
+		return threadKey{review: c.review, path: c.Path, line: line}
+	}
+
+	return threadKey{review: c.review, path: c.Path, old: positive(c.OriginalPosition) > 0, line: positive(c.OriginalPosition)}
+}
+
+// positive is the number, or 0 for a null.
+func positive(number *int) int {
+	if number == nil {
+		return 0
+	}
+
+	return *number
+}
+
+// ReviewThreads returns the review threads of a pull request, each as the instance defines a conversation: the code comments with one review, one path, one side and one line.
+// The first comment by time and id is the root, the id of the thread is the id of the root, and the thread is resolved when its root has a resolver.
+// An answer with a comment that has no resolver field is an error: the instance does not say what is resolved. More than 100 threads is an error.
+func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, error) {
 	rows, err := f.reviewComments(ctx, pr)
 	if err != nil {
 		return nil, err
 	}
 
-	threads := []model.ReviewThread{}
+	order, groups, err := conversations(rows, pr)
+	if err != nil {
+		return nil, err
+	}
 
-	for _, row := range rows {
-		if !row.Resolver.Present {
-			return nil, forge.Refuse("cannot read the review threads of pull request %d: the instance does not say which comments are resolved", pr)
+	return threadsOf(order, groups)
+}
+
+// threadsOf builds the thread of each conversation, in the order of the keys.
+func threadsOf(order []threadKey, groups map[threadKey][]codeComment) ([]model.Thread, error) {
+	threads := make([]model.Thread, 0, len(order))
+
+	for _, key := range order {
+		built, err := threadOf(key, groups[key])
+		if err != nil {
+			return nil, err
 		}
 
-		if row.Resolver.Login == "" {
-			threads = append(threads, model.ReviewThread{Path: some(row.Path), Line: row.Position, First: &model.ThreadComment{Author: model.Account(row.User), URL: row.HTMLURL}})
-		}
+		threads = append(threads, built)
 	}
 
 	return threads, nil
+}
+
+// conversations groups the code comments by conversation. It returns the keys in the order of the first comment of each, and refuses a comment with no resolver field and more than maxThreads conversations.
+func conversations(rows []codeComment, pr int) ([]threadKey, map[threadKey][]codeComment, error) {
+	order, groups := []threadKey{}, map[threadKey][]codeComment{}
+
+	for _, row := range rows {
+		if !row.Resolver.Present {
+			return nil, nil, forge.Refuse("cannot read the review threads of pull request %d: the instance does not say which comments are resolved", pr)
+		}
+
+		key := row.key()
+		if _, known := groups[key]; !known {
+			order = append(order, key)
+		}
+
+		groups[key] = append(groups[key], row)
+	}
+
+	if len(order) > maxThreads {
+		return nil, nil, forge.Refuse("cannot read the review threads of pull request %d: it has %d threads, more than %d; the rest are unknown", pr, len(order), maxThreads)
+	}
+
+	return order, groups, nil
+}
+
+// stamped is a comment with its parsed time.
+type stamped struct {
+	row codeComment
+	at  time.Time
+}
+
+// byTime puts the comments of a conversation in the order of the instance: time, then id. The first one is the root.
+func byTime(group []codeComment) ([]codeComment, error) {
+	ordered := make([]stamped, len(group))
+
+	for i, row := range group {
+		at, err := commentTime(row.CreatedAt)
+		if err != nil {
+			return nil, err
+		}
+
+		ordered[i] = stamped{row: row, at: at}
+	}
+
+	slices.SortStableFunc(ordered, func(a, b stamped) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.row.ID, b.row.ID)) })
+
+	rows := make([]codeComment, len(ordered))
+	for i, one := range ordered {
+		rows[i] = one.row
+	}
+
+	return rows, nil
+}
+
+// threadOf builds the thread of one conversation. The root is the first comment by time and id.
+func threadOf(key threadKey, group []codeComment) (model.Thread, error) {
+	rows, err := byTime(group)
+	if err != nil {
+		return model.Thread{}, err
+	}
+
+	thread := model.Thread{ID: strconv.FormatInt(rows[0].ID, 10), Resolved: rows[0].Resolver.Login != "", Path: key.path, Line: key.line}
+
+	for _, row := range rows {
+		thread.Comments = append(thread.Comments, model.ThreadNote{Author: row.User.Login, Bot: model.IsBotLogin(row.User.Login), Text: row.Body, URL: row.HTMLURL, CreatedAt: row.CreatedAt})
+	}
+
+	return thread, nil
+}
+
+// commentTime parses the time of a comment. A comment with no time sorts first, and the id decides among them. A time that is no time is a refusal.
+func commentTime(text string) (time.Time, error) {
+	if text == "" {
+		return time.Time{}, nil
+	}
+
+	at, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return time.Time{}, forge.Refusal("cannot read the time of a review comment", err)
+	}
+
+	return at, nil
 }
 
 // Comments returns the conversation comments of a pull request or an issue.

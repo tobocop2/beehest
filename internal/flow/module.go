@@ -76,6 +76,8 @@ func repositoryDefs() []builtinDef {
 		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
 		{name: kindPRComment, call: (*script).prComment, repository: true},
 		{name: kindPRReview, call: (*script).prReview, repository: true},
+		{name: prFeedbackKind, call: (*script).prFeedback, repository: true},
+		{name: prThreadResolveKind, call: (*script).prThreadResolve, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},
 		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},

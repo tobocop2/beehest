@@ -375,3 +375,26 @@ func unpackOf(name string, args starlark.Tuple, kwargs []starlark.Tuple, into ma
 
 	return workflow.Unpack(params, name, args, kwargs, into)
 }
+
+func TestCheck_PRFeedbackAndPRThreadResolveRefuseAnUnknownKeywordAndAStateThatIsNoWord(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`pr_feedback(limit = 2)`, "pr_feedback takes no argument limit. Use one of: pr, authors, bots, state, name."},
+		{`pr_feedback(state = "pending")`, `state is "pending". Use one of: unresolved, resolved, all.`},
+		{`pr_feedback(authors = "alice")`, "authors must be a list, not a text."},
+		{`pr_feedback(bots = "no")`, "bots must be a bool, not a text."},
+		{`pr_thread_resolve(pr = 3)`, "pr_thread_resolve needs the `thread` keyword"},
+		{`pr_thread_resolve(thread = "t", resolve = True)`, "pr_thread_resolve takes no argument resolve. Use one of: thread, pr, failure, name."},
+		{`pr_thread_resolve(thread = "t", failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_feedback(pr = 3, authors = [\"a\"], bots = False, state = \"all\", name = \"n\")\n    pr_thread_resolve(thread = r.threads[0][\"id\"], pr = r.number, failure = \"return\", name = \"m\")\n"))
+}

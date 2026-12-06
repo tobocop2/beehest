@@ -32,6 +32,7 @@ patched
 paths_outside
 pr_closing repository
 pr_comment repository
+pr_feedback repository
 pr_history repository
 pr_list
 pr_merged
@@ -40,6 +41,7 @@ pr_read repository
 pr_review repository
 pr_state repository
 pr_take repository
+pr_thread_resolve repository
 preflight repository
 progress
 publish

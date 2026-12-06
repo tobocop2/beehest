@@ -510,3 +510,32 @@ func TestClient_ResumeOnThisBuildRefusesARunThatRecordedAGateStepUnderGateModule
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, fmt.Sprintf("gate module at version 5 and this build has version %d", gateVersion))
 }
+
+func TestRequireSameStartModules_AForgeRunRecordedBeforeTheTwoBuiltinsStillMoves(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	harness.flowIs(t, "def main(item):\n    pr_comment(text = \"x\", key = \"k\", name = \"c\")\n    wait(name = \"ask\", question = \"What now?\")\n")
+	engine := harness.engine(t)
+
+	runInBackground(engine, testItem)
+	waitOn(t, ownerAsks(t, harness))
+
+	other := harness.client(t, otherBuild)
+	other.version = versionWithModule(otherBuild, moduleForge, forgeVersion)
+	expireLease(harness)
+
+	require.NoError(t, other.ResumeOnThisBuild(testItem), "the two builtins add step kinds that no old run recorded, so the forge module keeps its version and an open run moves")
+
+	row, err := other.row(testRun)
+	require.NoError(t, err)
+	assert.Equal(t, other.version, row.ApplicationVersion)
+}
+
+func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 21, forgeVersion, "the two builtins are new kinds: no old run records them, so the version stays")
+	assert.Subset(t, forgeModule().kinds, []string{prFeedbackKind, prThreadResolveKind})
+	assert.Subset(t, goldenKinds[stepsVersion], []string{prFeedbackKind, prThreadResolveKind})
+}
