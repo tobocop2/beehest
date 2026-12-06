@@ -166,7 +166,7 @@ func TestExampleBatch_ItemsThatAreDoneAtOneQueueReadLandAsOneBatchAndTheSplitHol
 		assert.Equal(t, []string{shipOwner}, given.Logins)
 		assert.Equal(t, []string{shipMail}, given.Emails)
 		assert.Len(t, given.ForbidText, 5)
-		assert.True(t, given.Approved, "each member carries the approval of the review of its child run")
+		assert.Empty(t, given.Answered, "the example lists no approvers, so no member carries an answer of a person")
 	}
 }
 
