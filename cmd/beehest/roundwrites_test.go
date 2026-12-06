@@ -331,11 +331,21 @@ type landForge struct {
 	writes []string
 	// reviews are the reviews of the sync pull request.
 	reviews []model.Review
+	// approvalReads counts the reads that look for an approval.
+	approvalReads int
 }
 
-func (f *landForge) Committers(context.Context, int) ([]model.Committer, error) { return nil, nil }
+func (f *landForge) Committers(context.Context, int) ([]model.Committer, error) {
+	f.approvalReads++
 
-func (f *landForge) Reviews(context.Context, int) ([]model.Review, error) { return f.reviews, nil }
+	return nil, nil
+}
+
+func (f *landForge) Reviews(context.Context, int) ([]model.Review, error) {
+	f.approvalReads++
+
+	return f.reviews, nil
+}
 
 func (f *landForge) PRView(context.Context, int, ...string) (model.PullRequest, error) {
 	open, branch, draft := "OPEN", "sync/round-i/abc", true
@@ -414,4 +424,5 @@ func TestRoundWrites_TheLandingOfASyncInAProjectWithNoWriterPostsNoStatusAndSays
 	require.NoError(t, err)
 	assert.Equal(t, noWriterNote, result.Reason)
 	assert.Equal(t, []string{"draft false", "merge 7 tip"}, built.writes)
+	assert.Zero(t, built.approvalReads, "a project that posts no status looks for no approval")
 }
