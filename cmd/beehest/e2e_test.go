@@ -757,6 +757,10 @@ func e2eSetup(env *testscript.Env) error {
 	env.Setenv("BEEHEST_CONFIG", filepath.Join(work, "config"))
 	env.Setenv("BEEHEST_STATE_DIR", filepath.Join(work, "state"))
 	env.Setenv(e2eDirVariable, work)
+	// The harness has no systemd user manager on its isolated PATH, and a command step in a scope would not start. A script that tests the scope turns the setting on and uses HOST_XDG_RUNTIME_DIR.
+	env.Setenv("BEEHEST_AGENTS_REAP_LEFTOVERS", "false")
+	env.Setenv(e2eHostRuntimeVariable, hostRuntimeDir())
+	env.Setenv(e2eHostSystemdRunDir, systemdRunDir())
 
 	return nil
 }

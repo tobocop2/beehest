@@ -121,3 +121,12 @@ func TestExecRunner_ACapKeepsTheTreeToTheCapPlusTheCommand(t *testing.T) {
 	assert.LessOrEqual(t, tasks, limit+1, "the tree holds the command and at most %d more tasks", limit)
 	assert.Greater(t, tasks, 1, "the script started some of its sleeps")
 }
+
+func TestProbeScope_AFolderWithNoUserBusFailsWithTheFix(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+
+	err := proc.ProbeScope()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "agents.reap_leftovers = False", "the error names the key that turns the scope off")
+}

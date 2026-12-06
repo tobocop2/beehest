@@ -150,6 +150,14 @@ func (h platformHooks) probe(ctx context.Context, capped bool) error {
 	return probeFailure(ctx, err, out, env, capped)
 }
 
+// ProbeScope starts a scope around a program that ends at once. It returns nil when a step can run in a systemd user scope, and otherwise the cause with the fix.
+func ProbeScope() error {
+	ctx, cancel := context.WithTimeout(context.Background(), scopeStopTimeout)
+	defer cancel()
+
+	return platformHooks{}.probe(ctx, false)
+}
+
 // probeFailure turns a failed probe into the error of the step: the call that ended, or the cause with the fix for a step with a cap or without one.
 func probeFailure(ctx context.Context, err error, out []byte, env []string, capped bool) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
