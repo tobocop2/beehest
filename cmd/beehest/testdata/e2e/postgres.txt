@@ -50,7 +50,7 @@ grep -count=5 '^sandboxed domains=$' sandbox.log
 ! grep '^open' sandbox.log
 
 # On Linux each of the five calls and the version call before it ran under bubblewrap, here the fake bwrap that isolate puts on PATH, with folders bound writable. On another system no call used it.
-[linux] grep -count=10' cmd=\S*/claude$' bwrap.log
+[linux] grep -count=10 ' cmd=\S*/claude$' bwrap.log
 [linux] ! grep '^writable= cmd=\S*/claude$' bwrap.log
 [!linux] ! exists bwrap.log
 
