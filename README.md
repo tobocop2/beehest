@@ -127,7 +127,7 @@ beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login             # no --workflow: run reads workflow.star in this folder
 ```
 
-`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. It never replaces a file: if one of them exists, it names the file and writes nothing. Set the gate to the test command of your repository with `--gate`, or edit the project file. Run `beehest init --help` for the other flags.
+`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. It never replaces a file: if one of them exists, it names the file and writes nothing. Set the gate to the test command of your repository with `--gate`, or edit the project file. It also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated, and `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes. Run `beehest init --help` for the other flags.
 
 The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
 

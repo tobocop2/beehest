@@ -209,16 +209,16 @@ func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 		write = append(write, filepath.Dir(file))
 	}
 
-	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network), DenyRead: slices.Clone(box.DenyPatterns)}
+	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network), DenyRead: slices.Clone(box.DenyPatterns), DenyReadExcept: slices.Clone(box.DenyPatternsExcept)}
 }
 
 // outerPlan is the plan of the outer layer of a CLI with a sandbox of its own: the paths of confinePlan and the config folder of the runner, which the CLI
-// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell. It has no deny list:
-// the CLI applies the deny patterns itself, as rules of its own sandbox and of its file tools.
+// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell. It has no deny list
+// and no exception list: the CLI applies the deny patterns itself, as rules of its own sandbox and of its file tools.
 func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
 	plan := confinePlan(spec, program, runDir)
 	plan.Write = append(plan.Write, spec.ConfigFolder)
-	plan.Network, plan.Domains, plan.DenyRead = false, nil, nil
+	plan.Network, plan.Domains, plan.DenyRead, plan.DenyReadExcept = false, nil, nil, nil
 
 	return plan
 }

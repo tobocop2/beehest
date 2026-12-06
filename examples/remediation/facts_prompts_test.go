@@ -1,15 +1,15 @@
 package remediation_test
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"strings"
 	"testing"
-	"text/template"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/flow"
 )
 
 // factRule is one rule of the facts block of a prompt. The row is the conformance row that the rule closes.
@@ -71,6 +71,19 @@ func TestPrompts_HoldTheFactsBlock(t *testing.T) {
 	}
 }
 
+// fillPrompt fills the prompt of a lane through the fill of the engine, so a test reads the text and the skill check that a run gets.
+func fillPrompt(t *testing.T, name string, data map[string]any) string {
+	t.Helper()
+
+	raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
+	require.NoError(t, err)
+
+	text, _, err := flow.FillPrompt(string(raw), data)
+	require.NoError(t, err, name)
+
+	return text
+}
+
 func facts() map[string]any {
 	return map[string]any{
 		"repo": "owner/name", "source": "/srv/clone", "forge": "github", "tracker": "beads", "base_branch": "integration", "gate": "make check", "build_host": "rig",
@@ -95,18 +108,10 @@ func TestPrompts_TheFactsOfTheProjectReachTheText(t *testing.T) {
 	}
 
 	for _, name := range factsLanes() {
-		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-		require.NoError(t, err)
-
-		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-		require.NoError(t, err)
-
-		var out bytes.Buffer
-
-		require.NoError(t, tmpl.Execute(&out, promptData(facts())), name)
+		out := fillPrompt(t, name, promptData(facts()))
 
 		for _, fact := range want {
-			require.Contains(t, out.String(), fact, "prompts/%s.md does not put the fact %q in the text", name, fact)
+			require.Contains(t, out, fact, "prompts/%s.md does not put the fact %q in the text", name, fact)
 		}
 	}
 }
@@ -121,20 +126,13 @@ func TestPrompts_EveryPromptShowsTheGateThatRunsForAStringAndForAList(t *testing
 		"fmt: make fmt; lint: make lint": "The gate is `fmt: make fmt; lint: make lint`.",
 	} {
 		for _, name := range factsLanes() {
-			raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-			require.NoError(t, err)
-
-			tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-			require.NoError(t, err)
-
 			data := facts()
 			data["gate"] = gate
 
-			var out bytes.Buffer
+			out := fillPrompt(t, name, promptData(data))
 
-			require.NoError(t, tmpl.Execute(&out, promptData(data)), name)
-			require.Contains(t, out.String(), line, "prompts/%s.md does not show the gate %q", name, gate)
-			require.NotContains(t, out.String(), "The gate is ``", "prompts/%s.md shows an empty gate", name)
+			require.Contains(t, out, line, "prompts/%s.md does not show the gate %q", name, gate)
+			require.NotContains(t, out, "The gate is ``", "prompts/%s.md shows an empty gate", name)
 		}
 	}
 }
@@ -143,17 +141,11 @@ func TestPrompts_AnEmptyFactRendersAsEmptyNotMissing(t *testing.T) {
 	t.Parallel()
 
 	empty := map[string]any{
-		"repo": "", "source": "", "forge": "", "tracker": "", "base_branch": "", "gate": "", "build_host": "", "gate_steps": []any{}, "vars": map[string]any{"review_skill": ""},
+		"repo": "", "source": "", "forge": "", "tracker": "", "base_branch": "", "gate": "", "build_host": "", "gate_steps": []any{}, "vars": map[string]any{"review_skill": "your-review-skill"},
 	}
 
 	for _, name := range factsLanes() {
-		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-		require.NoError(t, err)
-
-		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-		require.NoError(t, err)
-
-		require.NoError(t, tmpl.Execute(&bytes.Buffer{}, promptData(empty)), name)
+		fillPrompt(t, name, promptData(empty))
 	}
 }
 
@@ -161,17 +153,8 @@ func TestPrompts_TheLanesReadTheBaseRedsFromTheDataFileAndRefuseWithoutIt(t *tes
 	t.Parallel()
 
 	for _, name := range []string{implement, fix, review} {
-		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-		require.NoError(t, err)
+		text := fillPrompt(t, name, promptData(facts()))
 
-		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-		require.NoError(t, err)
-
-		var out bytes.Buffer
-
-		require.NoError(t, tmpl.Execute(&out, promptData(facts())), name)
-
-		text := out.String()
 		require.Contains(t, text, "the list `base_reds` in the data file /in.json", "prompts/%s.md names the data file of the step", name)
 		require.Contains(t, text, "If the data file is missing or cannot be read, stop and refuse", "prompts/%s.md refuses without the file", name)
 		require.NotContains(t, text, "The run names the file", "prompts/%s.md names no file that the run never passes", name)
@@ -190,20 +173,10 @@ func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
 		review:    {"Build-versus-buy rows. Read the diff and list each component that it adds", "so judge from the diff alone"},
 		"design":  {"These three words judge a whole mechanism"},
 	} {
-		raw, err := fs.ReadFile(os.DirFS("prompts"), name+".md")
-		require.NoError(t, err)
-
-		tmpl, err := template.New(name).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-		require.NoError(t, err)
-
 		data := promptData(facts())
 		data["plan"] = rows
 
-		var out bytes.Buffer
-
-		require.NoError(t, tmpl.Execute(&out, data), name)
-
-		text := squash(out.String())
+		text := squash(fillPrompt(t, name, data))
 
 		for _, phrase := range want {
 			require.Contains(t, text, phrase, "the rendered prompt %s lost %q", name, phrase)
@@ -214,19 +187,10 @@ func TestPrompts_TheRenderedPromptsCarryTheBuildVersusBuyRows(t *testing.T) {
 func TestPrompts_ThePlanIsAskedForNewBehaviorOnlyWhenTheRoundKeepsALedger(t *testing.T) {
 	t.Parallel()
 
-	raw, err := fs.ReadFile(os.DirFS("prompts"), plan+".md")
-	require.NoError(t, err)
-
-	tmpl, err := template.New(plan).Funcs(skillFuncs).Option("missingkey=error").Parse(string(raw))
-	require.NoError(t, err)
-
 	for ledger, asked := range map[string]bool{"": false, "/var/ledger": true} {
 		data := promptData(facts())
 		data["ledger_dir"] = ledger
 
-		var out bytes.Buffer
-
-		require.NoError(t, tmpl.Execute(&out, data))
-		assert.Equal(t, asked, strings.Contains(out.String(), "Write the output `new_behavior` as `yes` or `no`"), "ledger_dir %q", ledger)
+		assert.Equal(t, asked, strings.Contains(fillPrompt(t, plan, data), "Write the output `new_behavior` as `yes` or `no`"), "ledger_dir %q", ledger)
 	}
 }
