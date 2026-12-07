@@ -274,9 +274,12 @@ type KeywordDoc struct {
 	Default string
 }
 
-// keywordDocs returns the docs of the builtins by builtin name and keyword.
-func keywordDocs() map[string]map[string]KeywordDoc {
-	docs := map[string]map[string]KeywordDoc{
+// Docs holds the docs of the keywords of the builtins by builtin name and keyword.
+type Docs map[string]map[string]KeywordDoc
+
+// KeywordDocs parses the doc texts into the docs of the builtins. A caller that describes many builtins calls it once and passes the value to Described.
+func KeywordDocs() Docs {
+	docs := Docs{
 		agentName: parseDocs(agentDocs), commandName: parseDocs(commandDocs), writeName: parseDocs(writeDocs), waitName: parseDocs(waitDocs),
 	}
 
@@ -312,9 +315,9 @@ func parseDocs(text string) map[string]KeywordDoc {
 	return out
 }
 
-// Described returns the params with the doc and the default of each keyword that has an entry. The registry calls it once for each builtin.
-func Described(builtin string, params []Param) []Param {
-	docs := keywordDocs()[builtin]
+// Described returns the params with the doc and the default of each keyword that has an entry in all.
+func Described(all Docs, builtin string, params []Param) []Param {
+	docs := all[builtin]
 
 	for i, p := range params {
 		entry := docs[p.Name]
