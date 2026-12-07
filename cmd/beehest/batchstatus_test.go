@@ -127,7 +127,7 @@ func TestStatusPost_AForgeThatCannotPostStatusesSaysSo(t *testing.T) {
 
 	project := model.Project{Credentials: map[model.Role]model.Credential{model.RoleWriter: {}}}
 
-	skipped, err := posting(project, hostForge{}, []model.CommitStatus{gateStatus}).Post(t.Context())
+	skipped, err := posting(project, hostForge{}, []model.CommitStatus{gateStatus}).Post(t.Context(), merge.Approval{})
 
 	require.NoError(t, err)
 	assert.Equal(t, noStatusNote, skipped)

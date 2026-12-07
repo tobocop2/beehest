@@ -27,10 +27,9 @@ const (
 	roundIntegrationKind = "integration_pull"
 	prTakeKind           = "pr_take"
 
-	trunkKeyword    = "trunk"
-	prKeyword       = "pr"
-	baseTipKeyword  = "base_tip"
-	approvedKeyword = "approved"
+	trunkKeyword   = "trunk"
+	prKeyword      = "pr"
+	baseTipKeyword = "base_tip"
 
 	// refusedRC is the exit code of a refusal of a round tool, which ends the item.
 	refusedRC = 2
@@ -161,7 +160,8 @@ func (s *script) roundSync(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 	})
 }
 
-// roundLand lands the sync pull request pinned to the gated head and the recorded base tip, and posts the statuses of its gate and its review on that head.
+// roundLand lands the sync pull request pinned to the gated head and the recorded base tip, and posts the status of its gate on that head.
+// The landing posts the review status itself when a person answered wait(name = "approve-sync-<pr>") or a trusted reviewer approved the head.
 func (s *script) roundLand(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	call, label, err := landOf(b, args, kwargs)
 	if err != nil {
@@ -172,8 +172,8 @@ func (s *script) roundLand(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return nil, err
 	}
 
-	req := call.req
-	if req.Statuses, err = s.landStatuses(call); err != nil {
+	req, err := s.landRequest(call)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", b.Name(), err)
 	}
 
@@ -184,11 +184,24 @@ func (s *script) roundLand(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 	})
 }
 
-// landCall is a round_land call: the landing, the gate that ran on its head, and whether the review approved that head.
+// landRequest completes the request of a landing with the status of its gate and the logins that answered the approval wait of the sync pull request.
+func (s *script) landRequest(call landCall) (roundsync.LandRequest, error) {
+	req := call.req
+
+	var err error
+	if req.Statuses, err = s.landStatuses(call); err != nil {
+		return req, err
+	}
+
+	req.Answered, err = s.approvedByAnswer(approveSyncPrefix+strconv.Itoa(req.PR), req.Head)
+
+	return req, err
+}
+
+// landCall is a round_land call: the landing and the gate that ran on its head.
 type landCall struct {
-	req      roundsync.LandRequest
-	gate     starlark.Value
-	approved bool
+	req  roundsync.LandRequest
+	gate starlark.Value
 }
 
 // landOf reads the landing that a round_land call names. The pull request must be a number above 0.
@@ -196,7 +209,7 @@ func landOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (
 	req := &call.req
 
 	err = unpack(b, args, kwargs, map[string]any{
-		prKeyword: &req.PR, headKeyword: &req.Head, baseTipKeyword: &req.BaseTip, kindGate: &call.gate, approvedKeyword: &call.approved, nameKeyword: &label,
+		prKeyword: &req.PR, headKeyword: &req.Head, baseTipKeyword: &req.BaseTip, kindGate: &call.gate, nameKeyword: &label,
 	})
 	if err != nil {
 		return call, label, err
@@ -205,8 +218,7 @@ func landOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (
 	return call, label, aboveZero(b.Name(), prKeyword, req.PR)
 }
 
-// landStatuses are the statuses that a landing posts on its head: beehest/gate from a gate of this run that passed on that head, and beehest/review
-// when the review approved it. A call with no gate posts none.
+// landStatuses are the statuses that a landing posts on its head: beehest/gate from a gate of this run that passed on that head. A call with no gate posts none.
 func (s *script) landStatuses(call landCall) ([]model.CommitStatus, error) {
 	if !given(call.gate) {
 		return nil, nil
@@ -221,12 +233,7 @@ func (s *script) landStatuses(call landCall) ([]model.CommitStatus, error) {
 		return nil, fmt.Errorf("the gate of the step %s did not pass on the head %s, so the landing posts no status and merges nothing. Gate the head that the landing merges", step, call.req.Head)
 	}
 
-	statuses := []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(record.Key)}}
-	if call.approved {
-		statuses = append(statuses, model.CommitStatus{SHA: call.req.Head, Context: model.ContextReview, State: model.StatusSuccess, Description: "The review approved this head."})
-	}
-
-	return statuses, nil
+	return []model.CommitStatus{{SHA: call.req.Head, Context: model.ContextGate, State: model.StatusSuccess, Description: model.GatePassedDescription(record.Key)}}, nil
 }
 
 // roundCut cuts the next round branch. The step records a refusal of the cut as data, and the workflow decides what it does.

@@ -15,9 +15,9 @@ func TestMerge_TheCheckAndTheRunRefuseAMemberWithTheSameText(t *testing.T) {
 	cases := []struct{ name, members, want string }{
 		{"item is a number", `[struct(item = 1, head = "h", closes = [])]`, "members[0]: `item` of a member of `prs` must be text that is not empty"},
 		{"head is empty", `[struct(item = "i", head = "", closes = [])]`, "members[0]: `head` of a member of `prs` must be text that is not empty"},
-		{"approved is text", `[struct(item = "i", head = "h", approved = "x", closes = [])]`, "members[0]: `approved` of a member of `prs` must be a bool, not string"},
+		{"approved is text", `[struct(item = "i", head = "h", approved = "x", closes = [])]`, "members[0]: `approved` is not a field of a member of `prs`"},
 		{"item is missing", `[struct(head = "h", closes = [])]`, "members[0]: a member of `prs` has no `item`"},
-		{"the second member is wrong", `[struct(item = "i", head = "h", closes = []), struct(item = "j", head = "k", approved = 1, closes = [])]`, "members[1]: `approved` of a member of `prs` must be a bool, not int"},
+		{"the second member is wrong", `[struct(item = "i", head = "h", closes = []), struct(item = "j", head = "k", approved = 1, closes = [])]`, "members[1]: `approved` is not a field of a member of `prs`"},
 		{"a member that is not a struct", `[struct(item = "i", head = "h", closes = []), 1]`, "members[1]: the member has the type int, not struct"},
 		{"a list as a member", `[[struct(item = "i", head = "h", closes = [])]]`, "members[0]: the member has the type list, not struct"},
 		{"a struct as the item", `[struct(item = struct(a = 1), head = "h", closes = [])]`, "members[0]: `item` of a member of `prs` must be text that is not empty"},

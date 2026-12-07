@@ -37,20 +37,20 @@ func TestMerge_AMemberWithAPassedGateOfThisRunMergesAndGetsItsStatuses(t *testin
 	assert.Equal(t, []string{"report 1    False"}, filterReport(rig.h.commands.ran()))
 }
 
-func TestMerge_AnApprovedMemberAlsoGetsTheReviewStatus(t *testing.T) {
+func TestMerge_AMemberCarriesTheGateStatusAndItsClosedIssues(t *testing.T) {
 	t.Parallel()
 
 	rig := newBatchRig(t)
 	rig.foldOf("1")
 
 	body := `g = gate(name = "g")
-out = merge(members = [struct(item = "1", head = "` + rig.heads["1"] + `", approved = True, closes = [7])], base = "main", repo = "o/r", gate = g, name = "m")
+out = merge(members = [struct(item = "1", head = "` + rig.heads["1"] + `", closes = [7])], base = "main", repo = "o/r", gate = g, name = "m")
 `
 
 	_, err := rig.walk(t, body)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"beehest/review success " + rig.heads["1"], "beehest/gate success " + rig.heads["1"]}, rig.merger.statusesGiven())
+	assert.Equal(t, []string{"beehest/gate success " + rig.heads["1"]}, rig.merger.statusesGiven())
 	assert.Equal(t, []int{7}, rig.merger.given[0].Closes)
 }
 

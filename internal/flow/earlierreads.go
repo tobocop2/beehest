@@ -24,8 +24,12 @@ const (
 )
 
 // waitRead is what a wait step recorded, as earlier_reads gives it back: the answer, which is empty when the wait timed out.
+// Answers and Verified hold the text and the forge proof of each listed person, and TimedOut says that the wait ended with no full answer.
 type waitRead struct {
-	Answer string `json:"answer"`
+	Answer   string                `json:"answer"`
+	Answers  map[string]string     `json:"answers"`
+	Verified map[string]forgeProof `json:"verified"`
+	TimedOut bool                  `json:"timed_out"`
 }
 
 // stepReader collects the reads of one step kind from the recorded steps of the runs with the ids. It gives a list of the typed reads of that kind.

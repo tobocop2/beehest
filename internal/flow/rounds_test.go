@@ -390,33 +390,33 @@ func passOn(head string) GateResult {
 	return GateResult{Passed: true, Head: head, Steps: []GateStep{{Name: "command", Status: passStatus}}}
 }
 
-func TestRoundLandStep_PostsTheGateAndTheReviewStatusOfTheRealChecksOnTheLandedHead(t *testing.T) {
+func TestRoundLandStep_PostsTheGateStatusOfTheRealChecksOnTheLandedHeadAndNoReviewStatus(t *testing.T) {
 	t.Parallel()
 
-	for name, tc := range map[string]struct {
-		approved string
-		want     []string
-	}{
-		"approved":     {"True", []string{"beehest/gate success h1", "beehest/review success h1"}},
-		"not approved": {"False", []string{"beehest/gate success h1"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
 
-			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
+	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g)`)
 
-			err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = `+tc.approved+`)`)
+	require.NoError(t, err)
 
-			require.NoError(t, err)
-
-			var got []string
-			for _, status := range spy.landReq.Statuses {
-				got = append(got, status.Context+" "+string(status.State)+" "+status.SHA)
-			}
-
-			assert.Equal(t, tc.want, got, "the sync pull request carries what the ruleset of the round base requires, from the gate and the review")
-		})
+	var got []string
+	for _, status := range spy.landReq.Statuses {
+		got = append(got, status.Context+" "+string(status.State)+" "+status.SHA)
 	}
+
+	assert.Equal(t, []string{"beehest/gate success h1"}, got, "the review status comes from an approval that the landing finds, not from the workflow")
+	assert.Empty(t, spy.landReq.Answered, "no wait of the run holds an answer")
+}
+
+func TestRoundLandStep_TheApprovedKeywordIsRefused(t *testing.T) {
+	t.Parallel()
+
+	spy := &spyRounds{}
+
+	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = True)`)
+
+	require.ErrorContains(t, err, "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\")")
+	assert.Zero(t, spy.callsCount)
 }
 
 func TestRoundLandStep_TheGateStatusOfTheLandingCarriesTheDigestOfTheKeyOfTheGate(t *testing.T) {
@@ -464,7 +464,7 @@ func TestRoundLandStep_AGateThatDidNotPassOnTheLandedHeadPostsNothingAndLandsNot
 
 			spy := &spyRounds{land: roundsync.Result{State: roundsync.Landed}}
 
-			err := runGatedLand(t, spy, result, `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g, approved = True)`)
+			err := runGatedLand(t, spy, result, `round_land(pr = 7, head = "h1", base_tip = "t1", gate = g)`)
 
 			require.ErrorContains(t, err, "so the landing posts no status and merges nothing")
 			assert.Zero(t, spy.callsCount)
@@ -477,7 +477,7 @@ func TestRoundLandStep_AGateValueThatNoGateOfTheRunRecordedIsRefused(t *testing.
 
 	spy := &spyRounds{}
 
-	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = struct(step = "made-up"), approved = True)`)
+	err := runGatedLand(t, spy, passOn("h1"), `round_land(pr = 7, head = "h1", base_tip = "t1", gate = struct(step = "made-up"))`)
 
 	require.ErrorContains(t, err, "no gate call of this run recorded it")
 	assert.Zero(t, spy.callsCount)

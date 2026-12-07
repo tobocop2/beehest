@@ -53,7 +53,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | security alerts | code scanning | vulnerability findings of the merge request | not available. `security_alerts` refuses the start. |
 | draft pull request | draft flag | draft state | title prefix `WIP: ` |
 | ready mark | ready event | draft state change | change of the title that takes the prefix off |
-| author association | `authorAssociation` | not read | derived: owner, organization member, collaborator, none |
+| author association | `authorAssociation`, also of each review | not read | derived: owner, organization member, collaborator, none. `Reviews` fills it for each approving review. |
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
 | resolving review threads | `resolveReviewThread` mutation | not built | `POST pulls/comments/{id}/resolve` |

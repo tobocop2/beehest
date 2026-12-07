@@ -296,6 +296,15 @@ func TestUnpack_RefusesADestinationOfAnotherTypeThanTheKindOfItsKeyword(t *testi
 	require.ErrorContains(t, agent(map[string]any{"inputs": &text}), want)
 }
 
+func TestCheck_RoundLandRefusesTheApprovedKeywordWithTheSentenceThatNamesTheWait(t *testing.T) {
+	t.Parallel()
+
+	got := checkText(t, "def main(item):\n    g = gate(name = \"g\")\n    round_land(pr = 7, head = \"h\", base_tip = \"t\", gate = g, approved = True)\n")
+
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0], "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\")")
+}
+
 func TestCheck_MergeTakesNoKeywordOfTheOldSingleMerge(t *testing.T) {
 	t.Parallel()
 
@@ -337,7 +346,7 @@ func TestCheck_MergeNeedsTheNameKeywordAndAcceptsAMergeOfOnePullRequest(t *testi
 	require.NotEmpty(t, got)
 	assert.Contains(t, got[0], "merge needs the `name` keyword")
 
-	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", approved = True, closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
+	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
 	assert.Empty(t, checkText(t, one), "a merge of one pull request is a merge")
 }
 

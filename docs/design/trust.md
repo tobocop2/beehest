@@ -14,7 +14,7 @@ Also built: the engine `push` step, the base program of the local gate (see [gat
 
 The engine `push` step of a project with a `source` and no forge pushes to that `source`. With no `credentials`, git runs that push under the login of the owner; with a writer credential, it runs as the writer. The branch is the one that the workflow names, and an empty `expect` pushes with no lease, so git takes only a new branch or a fast forward.
 
-This list is not complete. Not built yet: the deleted `Approved` flag and guard 0 of `merge`, the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge`, the sync landing `round_land` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The ledger lift is also design only. The sandbox is on by default, as the section below says. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
+This list is not complete. Not built yet: the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge`, the sync landing `round_land` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The ledger lift is also design only. The sandbox is on by default, as the section below says. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
 
 ## The threat model
 
@@ -170,7 +170,13 @@ With a `reviewer` credential, the owner posts [`trust/integration-ruleset.review
 
 ### The merge checks no flag
 
-The merge request carries no `Approved` flag. The forge refuses a merge without the required statuses at the head. The engine merges pinned with `--match-head-commit`. Before any write, `merge` reads the rules of the base and names what the base does not require (the protection guard in [merge.md](merge.md)). The base of a round is a value of the workflow, so the engine does not read it at start.
+The merge request carries no flag that says a head is approved. Own work merges only on a recorded event that the merge reads itself: the answer of a person to a wait with `to` and `via`, or an approving review of the exact head by the owner, a member or a collaborator, as the forge reports it for that review. The engine cannot approve its own work, because its own logins, its runners, the writer login, the author of the pull request and the authors and committers of its commits never count.
+
+The review route reads the author association of the reviewer. A reviewer is trusted when the association is `OWNER`, `MEMBER` or `COLLABORATOR`. A read-only collaborator has the association `COLLABORATOR` and counts, because the forge reports no permission level with the review. The engine adds no permission read for this. Treat each owner, member and collaborator of the repository as trusted to approve.
+
+The merge reads the login of the writer role to exclude it from the approvers. If the forge cannot tell the login, for example with a GitHub App token, the merge refuses work of the owner and merges other work as before. A sync landing then posts the gate status alone, looks for no approval, and goes on.
+
+The guard 0 of `merge` reads the own logins from the request, which the workflow writes, and the writer login from the forge. A workflow that leaves a login out of its own list does not lose the writer login. The forge refuses a merge without the required statuses at the head. The engine merges pinned with `--match-head-commit`. Before any write, `merge` reads the rules of the base and names what the base does not require (the protection guard in [merge.md](merge.md)). The base of a round is a value of the workflow, so the engine does not read it at start.
 
 ### The forge capability methods
 

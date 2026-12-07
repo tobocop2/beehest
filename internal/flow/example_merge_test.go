@@ -41,6 +41,7 @@ type shipWorld struct {
 	requests  []model.ChangeRequest
 	threads   []model.ReviewThread
 	committer model.Committer
+	reviews   []model.Review
 	checks    []model.Check
 	writes    []string
 	listed    []int // the issues the forge lists for the pull request: the merger of one call sets the ones the member names, and the round rig sets the issue of the item
@@ -89,7 +90,7 @@ func (w *shipWorld) UnresolvedThreads(context.Context, int) ([]model.ReviewThrea
 	return w.threads, nil
 }
 
-func (*shipWorld) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }
+func (w *shipWorld) Reviews(context.Context, int) ([]model.Review, error) { return w.reviews, nil }
 
 func (*shipWorld) Compare(context.Context, string, string) (model.Comparison, error) {
 	return model.Comparison{Status: "ahead", AheadBy: 1}, nil
@@ -170,7 +171,7 @@ func mergerOver(world *shipWorld) func(context.Context, string, MergeSettings) (
 
 		return merge.Run(ctx, world, merge.Request{
 			Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
-			OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
+			OwnLogins: settings.Logins, OwnEmails: settings.Emails, Answered: settings.Answered, OwnDraft: settings.OwnDraft,
 			Hold: settings.Hold, ForbidText: rules,
 		}), nil
 	}
@@ -324,7 +325,7 @@ func (m *forgeMerger) Merge(ctx context.Context, _, item, head string, settings 
 
 	got := merge.Run(ctx, m.worlds[item], merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
-		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Approved: settings.Approved, OwnDraft: settings.OwnDraft,
+		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Answered: settings.Answered, OwnDraft: settings.OwnDraft,
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true,
 	})
@@ -394,10 +395,16 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 		setup   func(*landWorld)
 		refusal string // a line of the verdict that refuses item 1; empty when item 1 lands
 		defer1  bool   // item 1 is deferred: neither landed nor held
+		approve bool   // a member of the repository approved the head of item 1 in the forge
 	}{
 		"two clean heads land at their pins": {},
-		"own work lands, because its member carries the approval of its review": {
-			over: map[string]any{"author": map[string]any{"login": shipOwner}},
+		"own work lands, because a member of the repository approved its head in the forge": {
+			over:    map[string]any{"author": map[string]any{"login": shipOwner}},
+			approve: true,
+		},
+		"own work that nobody approved is refused with no write": {
+			over:    map[string]any{"author": map[string]any{"login": shipOwner}},
+			refusal: "does not merge its own work without an approval",
 		},
 		"a pull request with the hold label is refused": {
 			over:    map[string]any{"labels": []any{map[string]any{"name": "Hold"}}},
@@ -458,6 +465,10 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 			one, three := forge.worlds["1"], forge.worlds["3"]
 			if tc.setup != nil {
 				tc.setup(one)
+			}
+
+			if tc.approve {
+				one.reviews = []model.Review{{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: rig.heads["1"], AuthorAssociation: model.AssociationMember}}
 			}
 
 			_, err := rig.run(t)

@@ -367,6 +367,11 @@ func (f *Forge) Association(ctx context.Context, number int) (model.Association,
 		return "", forge.Refuse("cannot read the author of #%d: the answer holds none", number)
 	}
 
+	return f.associationOf(ctx, login)
+}
+
+// associationOf returns how the account stands to the repository: the owner, else a member of the owner organization, a collaborator, or none.
+func (f *Forge) associationOf(ctx context.Context, login string) (model.Association, error) {
 	if strings.EqualFold(login, f.owner) {
 		return model.AssociationOwner, nil
 	}

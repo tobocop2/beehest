@@ -1,5 +1,5 @@
 // Package merge merges one reviewed pull request into the base, pinned to the commit that a reviewer gated.
-// Every guard refuses before the merge call. A pull request of ours merges only when the request says another step approved it.
+// Every guard refuses before the merge call. A pull request of ours merges only when the merge reads an approval itself: a person's answer or a trusted review.
 package merge
 
 import (
@@ -124,7 +124,8 @@ type Forge interface {
 
 // Request is one merge. Gated is the full commit id the reviewers gated. Runners are the logins of runners.star.
 // Repo and Base name the repository and the base. OwnLogins and OwnEmails are the identities of the owner; both lists need an entry, and no entry may be empty.
-// Approved is true when a step other than the author accepted the head: work of an own identity merges only then.
+// Answered are the logins that the engine read from the forge as answering `approve <head>` to the approval wait of the item. Writer reads the login of the writer role of the forge; it is nil for a forge that cannot tell it. A failed read stops work of ours and never other work.
+// Work of an own identity merges only when FindApproval finds an approval of the head from the answers or the reviews.
 // Hold is the label of a pull request that is never merged; empty means no label holds. ForbidText holds the patterns that no line of the body or of a commit message may match.
 // Dir is the state folder: the logs of failed checks go under it.
 // GatedTree is the tree id of the gated head. When it is set, the run reads the tree of the base tip after the merge and stops if it differs; empty asks for no proof.
@@ -140,7 +141,8 @@ type Request struct {
 	Base       string
 	OwnLogins  []string
 	OwnEmails  []string
-	Approved   bool
+	Answered   []string
+	Writer     func(ctx context.Context) (string, error)
 	Hold       string
 	ForbidText []*regexp.Regexp
 	// Queue lets a pull request in a native stack merge through the queued merge of the forge: Run queues it and returns Queued, and Poll reads it.
@@ -175,9 +177,10 @@ type Request struct {
 }
 
 // Poster posts the commit statuses of one pull request. Skipped is the reason it posted none, for example a project with no writer.
+// Found is the approval that the merge read, or the zero value when it read none: only a found approval gets the review status.
 // A post that is repeated is harmless: a status with the same context, state and commit replaces the last one at the forge.
 type Poster interface {
-	Post(ctx context.Context) (skipped string, err error)
+	Post(ctx context.Context, found Approval) (skipped string, err error)
 }
 
 // Result is the verdict. A Done result merged the pull request. Lines are the lines to show, a refusal last.
@@ -243,6 +246,12 @@ type attempt struct {
 	files int // the forge's count of changed files, read with the first read
 	// committers are the committers of the commits, read with the first read.
 	committers []model.Committer
+	// writer is the login of the writer role that guard 0 read, or empty when the forge cannot tell it.
+	writer string
+	// writerErr is the error of the read of the login of the writer role, or nil.
+	writerErr error
+	// approval is the approval that guard 0 found, or the zero value when it found none. The poster gets it after the last guard.
+	approval Approval
 	// tip is the tip of the base at the start of the run. The run refuses if the base is somewhere else right before the merge call.
 	tip string
 	// history proves the landing after the merge call. The provable guard sets it before any write.

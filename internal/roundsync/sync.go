@@ -63,11 +63,13 @@ type Request struct {
 
 // LandRequest is one landing: the pull request, the head that the gate ran on and the base tip that the sync recorded.
 // Statuses are the commit statuses of the head that the landing posts, and Post posts them. A nil Post posts none.
+// Answered are the logins that the engine read from the forge as answering `approve <head>` to the approval wait of the pull request.
 type LandRequest struct {
 	PR       int
 	Head     string
 	BaseTip  string
 	Statuses []model.CommitStatus
+	Answered []string
 	Post     Poster
 }
 

@@ -217,10 +217,9 @@ func at(names []string, prefix string) int {
 	return slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(name, prefix) })
 }
 
-// landedWithStatuses is the landing call of a synced line whose gate passed and whose review approved: both statuses of the ruleset on the head.
+// landedWithStatuses is the landing call of a synced line whose gate passed. The example lists no approvers, so no approval is found and the gate status is the only one.
 func landedWithStatuses(script *syncScript) string {
-	return "round_land --pr 7 --head " + script.head + " --base-tip " + script.tip +
-		" --status beehest/gate=success@" + script.head + " --status beehest/review=success@" + script.head
+	return "round_land --pr 7 --head " + script.head + " --base-tip " + script.tip + " --status beehest/gate=success@" + script.head
 }
 
 // syncLands returns the landing calls of the round, words joined by a space.
@@ -247,7 +246,7 @@ func TestRoundSync_AMovedTrunkLandsThroughTheSyncPullRequestWhoseGateRunsOnTheMe
 	}
 
 	assert.Equal(t, []string{"round_sync --base integration --trunk main"}, commandsNamed(rig, syncProgram)[:1], "the round base, then the trunk")
-	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate as success on the gated head and no review status, as no person approved")
 	require.NotEmpty(t, recorder.roundBases())
 	assert.Empty(t, recorder.roundBases()[0], "the gate of the sync head runs the gate command only, with no base")
 }
@@ -278,7 +277,7 @@ func TestRoundSync_ASyncedLineLandsWhateverTheOrderOfItsFieldsAndKeepsAnEqualSig
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"git fetch origin sync/a=b"}, commandsNamed(rig, "git fetch origin"))
-	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate as success on the gated head and no review status, as no person approved")
 }
 
 func TestRoundSync_AConflictThatTheAgentDoesNotResolveEndsThePassWaitingWithTheReason(t *testing.T) {
@@ -709,7 +708,7 @@ func TestRoundSync_AConflictThatTheAgentResolvesIsGatedReviewedAndLandedInTheSam
 	assert.Contains(t, rig.h.forge.pushed[0], "|"+syncBranch+"|", "the push goes to the sync branch that the line names")
 	assert.True(t, strings.HasSuffix(rig.h.forge.pushed[0], "|"), "the first push of the sync branch leases the head that the clone saw")
 
-	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate and beehest/review as success on the gated head")
+	assert.Equal(t, []string{landedWithStatuses(script)}, syncLands(rig), "the landing carries beehest/gate as success on the gated head and no review status, as no person approved")
 	assert.Equal(t, []string{""}, recorder.roundBases())
 	require.Len(t, rig.questions, 1)
 	assert.NotContains(t, rig.questions[0], "sync-")

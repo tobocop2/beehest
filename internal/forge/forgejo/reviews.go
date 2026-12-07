@@ -55,14 +55,56 @@ func (f *Forge) reviewList(ctx context.Context, pr int) ([]reviewAnswer, error) 
 	return slices.DeleteFunc(rows, func(row reviewAnswer) bool { return row.State == reviewRequested }), err
 }
 
-// Reviews returns the reviews of a pull request in the order of the instance.
+// Reviews returns the reviews of a pull request in the order of the instance. An approving review that is not dismissed carries the association of its reviewer.
+// The instance has no such field on a review, so each distinct reviewer costs the reads of associationOf. A failed read is an error, never none.
 func (f *Forge) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
 	rows, err := f.reviewList(ctx, pr)
 	if err != nil {
 		return nil, err
 	}
 
-	return reviewsOf(rows), nil
+	reviews := reviewsOf(rows)
+	if err = f.associate(ctx, reviews); err != nil {
+		return nil, err
+	}
+
+	return reviews, nil
+}
+
+// associate sets the association of each approving review, with one answer for each login.
+func (f *Forge) associate(ctx context.Context, reviews []model.Review) error {
+	known := map[string]model.Association{}
+
+	for i := range reviews {
+		if reviews[i].State != model.ReviewApproved {
+			continue
+		}
+
+		standing, err := f.known(ctx, known, reviews[i].User.Login)
+		if err != nil {
+			return err
+		}
+
+		reviews[i].AuthorAssociation = standing
+	}
+
+	return nil
+}
+
+// known returns the association of the login from the answers already read, else reads it and keeps it.
+func (f *Forge) known(ctx context.Context, answers map[string]model.Association, login string) (model.Association, error) {
+	if standing, done := answers[login]; done {
+		return standing, nil
+	}
+
+	standing, err := f.associationOf(ctx, login)
+	if err != nil {
+		return "", err
+	}
+
+	answers[login] = standing
+
+	return standing, nil
 }
 
 // reviewsOf turns the reviews of the instance into the reviews of the model.

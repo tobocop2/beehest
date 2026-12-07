@@ -257,11 +257,16 @@ func (b *batchBase) tip(ctx context.Context) (landing.Tip, error) {
 	return b.s.e.deps.Batch.Tip(ctx, b.s.in.Project, b.s.in.Item, b.call.settings.Base)
 }
 
-// mergeMember records the intent of the member, then merges through merge.Run with that intent. The intent step comes first, so a merge that the forge
-// made before a crash counts as ours on the replay. A mergeable state that stays UNKNOWN is read again after a durable sleep.
+// mergeMember reads the answers of persons to the approval wait of the member, records the intent of the member, then merges through merge.Run with that intent.
+// The intent step comes before the merge, so a merge that the forge made before a crash counts as ours on the replay. A mergeable state that stays UNKNOWN is read again after a durable sleep.
 // A non-empty expect is the tree that the base tip must have: the intent step of a tip with another tree ends the member as unsettled with no merge.
 // The statuses go to the merge run in its settings, and the run posts them after its guards and right before its merge call.
 func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, expect, prefixTree string, statuses []model.CommitStatus) (memberOutcome, error) {
+	answered, err := b.s.approvedByAnswer(approveWaitPrefix+m.Item, m.Head)
+	if err != nil {
+		return memberOutcome{}, err
+	}
+
 	read, err := b.recordedIntent(m, expect)
 	if err != nil {
 		return memberOutcome{}, err
@@ -271,7 +276,7 @@ func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, exp
 		return out, nil
 	}
 
-	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses))
+	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses, answered))
 }
 
 // recordedIntent is the intent step of the member.
@@ -281,11 +286,11 @@ func (b *batchBase) recordedIntent(m workflow.PullRequest, expect string) (inten
 	}, dbos.WithStepMaxRetries(stepRetries))
 }
 
-// memberSettings are the settings of the merge of one member. The approval, the tree, the intent, the kept issues, the closed issues and the statuses are facts about this
+// memberSettings are the settings of the merge of one member. The answers, the tree, the intent, the kept issues, the closed issues and the statuses are facts about this
 // member only, so the call settings never carry them.
-func (b *batchBase) memberSettings(m workflow.PullRequest, prefixTree string, intent *merge.Intent, statuses []model.CommitStatus) MergeSettings {
+func (b *batchBase) memberSettings(m workflow.PullRequest, prefixTree string, intent *merge.Intent, statuses []model.CommitStatus, answered []string) MergeSettings {
 	settings := b.call.settings
-	settings.GatedTree, settings.Intent, settings.Approved, settings.Kept, settings.Closing = prefixTree, intent, m.Approved, m.Kept, m.Closing
+	settings.GatedTree, settings.Intent, settings.Answered, settings.Kept, settings.Closing = prefixTree, intent, answered, m.Kept, m.Closing
 	settings.OwnDraft, settings.Statuses, settings.Closes = m.OwnDraft, statuses, m.Closes
 
 	return settings

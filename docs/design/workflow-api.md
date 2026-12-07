@@ -55,7 +55,6 @@ A member of the list `members` of `merge`, and of the list `prs` of `hand_off` a
 |---|---|
 | `item` | The item of the pull request. |
 | `head` | The head commit that the gate ran on. |
-| `approved` | True when the review approved the head. |
 | `closes` | Required. The list of the issue numbers that the pull request must close. Each number is 1 or more, and none repeats. The merge refuses a pull request when the issues that the forge lists as closed by it differ from this list. Write `closes = []` for a pull request that closes none. |
 
 ## The builtins and keywords
@@ -315,7 +314,6 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_cut` | `pr` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_cut` | `trunk` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `-` | #381: new, the engine lands the sync pull request pinned to the gated head, as the writer | 1: `examples/remediation/workflow.star` |
-| `round_land` | `approved` | #381: new, posts `beehest/review` on the head when true | 1: `examples/remediation/workflow.star` |
 | `round_land` | `base_tip` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_land` | `gate` | #381: new, the gate of this run that passed on the head; posts `beehest/gate` there | 1: `examples/remediation/workflow.star` |
 | `round_land` | `head` | #381: new | 1: `examples/remediation/workflow.star` |

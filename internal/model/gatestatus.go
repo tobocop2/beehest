@@ -10,6 +10,9 @@ import (
 // digestLength is the number of hexadecimal digits of a gate key digest.
 const digestLength = 32
 
+// ReviewApprovedDescription is the description of the beehest/review status. It names no login: the status stands for the head.
+const ReviewApprovedDescription = "The review approved this head."
+
 // gateKeyText matches the end of the description of a beehest/gate status that carries a gate key digest.
 var gateKeyText = regexp.MustCompile(` \(key ([0-9a-f]{32})\)\.$`)
 

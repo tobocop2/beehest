@@ -204,9 +204,11 @@ func movedArgument(builtin, keyword string) string {
 	return removedPRArgument(builtin, keyword)
 }
 
-// removedPRArgument is the sentence for an argument that pr_open or pr_comment no longer takes. It is empty for any other keyword.
+// removedPRArgument is the sentence for an argument that pr_open, pr_comment or round_land no longer takes. It is empty for any other keyword.
 func removedPRArgument(builtin, keyword string) string {
 	switch {
+	case builtin == roundLandName && keyword == removedApprovedField:
+		return "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\") with the text approve <head>, or the owner, a member or a collaborator approved the head in the forge."
 	case (builtin == prOpenName || builtin == prCommentName) && keyword == integrationKeyword:
 		return builtin + " takes no argument integration. Pass the closing keywords in forbid_text for a pull request that may not close an issue."
 	case builtin == prOpenName && keyword == "issue":

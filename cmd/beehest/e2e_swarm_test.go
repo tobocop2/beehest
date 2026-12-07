@@ -396,7 +396,21 @@ func (swarmForgeAt) TreeBlobs(context.Context, string) (map[string]string, error
 
 func (swarmForgeAt) DefaultBranch(context.Context) (string, error) { return "main", nil }
 
-func (swarmForgeAt) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }
+// Reviews reports no review, unless the file approver of the forge folder names a login: that member then approves the head of every pull request.
+// The scripts stand for the repository of the owner and the agent is the owner, so own work lands only when a script holds such a file.
+func (f swarmForgeAt) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
+	login, err := os.ReadFile(f.path("approver"))
+	if err != nil {
+		return nil, nil //nolint:nilerr // no file means no approver
+	}
+
+	view, err := f.PRView(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return []model.Review{{User: model.Account{Login: strings.TrimSpace(string(login))}, State: model.ReviewApproved, CommitID: model.Deref(view.HeadRefOid), AuthorAssociation: model.AssociationMember}}, nil
+}
 
 func (f swarmForgeAt) IssueState(context.Context, int) (string, error) { return "", errFake }
 

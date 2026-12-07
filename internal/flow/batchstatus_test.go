@@ -23,18 +23,17 @@ func (m *landMerger) statusesGiven() []string {
 	return got
 }
 
-func TestMerge_EachMergeOfAGreenUnionCarriesTheGateStatusOfItsHeadAndTheReviewStatusOfAnApprovedOne(t *testing.T) {
+func TestMerge_EachMergeOfAGreenUnionCarriesTheGateStatusOfItsHeadAndNeverTheReviewStatus(t *testing.T) {
 	t.Parallel()
 
 	rig := newBatchRig(t)
 	rig.foldOf("1", "3")
-	members := `[struct(item = "1", head = "` + rig.heads["1"] + `", approved = True, closes = []), struct(item = "3", head = "` + rig.heads["3"] + `", closes = [])]`
+	members := `[struct(item = "1", head = "` + rig.heads["1"] + `", closes = []), struct(item = "3", head = "` + rig.heads["3"] + `", closes = [])]`
 
 	_, err := rig.walk(t, rig.membersCall(members, ""))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"beehest/review success " + rig.heads["1"],
 		"beehest/gate success " + rig.heads["1"],
 		"beehest/gate success " + rig.heads["3"],
 	}, rig.merger.statusesGiven(), "the merge run of each member posts these after its guards")

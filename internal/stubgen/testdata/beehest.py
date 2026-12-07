@@ -290,7 +290,7 @@ def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict
     pass
 
 
-def round_land(pr: int, head: str, base_tip: str, gate=None, approved: bool = None, name: str = None) -> dict:
+def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -> dict:
     pass
 
 

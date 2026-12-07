@@ -87,6 +87,7 @@ ROUND_KEYS = {
     "items": ("list", "the item ids of the round, in place of the label"),
     "next_base": ("string", "the branch of the next round, or an empty text for a round that does not cut"),
     "owner_email": ("string", "the email of the owner"),
+    "approvers": ("list", "the logins of the people who approve the merge of work of the owner login, or an empty list to ask nobody. Each differs from the owner"),
     "integration_pr": ("int", "the number of the integration pull request, or 0 to let the round find it"),
     "merge": ("bool", "true to land approved items, false to land none"),
     "hand_off": ("bool", "true when the owner merges the approved pull requests: the round marks them ready and waits, and lands none itself"),
@@ -115,6 +116,7 @@ ROUND_DEFAULTS = {
     "items": [],
     "next_base": "",
     "owner_email": "",
+    "approvers": [],
     "integration_pr": 0,
     "merge": False,
     "hand_off": False,
@@ -145,6 +147,7 @@ REQUEUE_MOST = 1440
 # The time that one write of a record file and one run of the acceptance script may take.
 WRITE_TIMEOUT = "1m"
 ACCEPTANCE_TIMEOUT = "30m"
+APPROVAL_TIMEOUT = "24h"
 
 # The survival comment of a landing shows this many rows, and a subject of a merge shows this many characters. The comment says how many rows it leaves out.
 SURVIVAL_ROWS = 40
@@ -193,7 +196,7 @@ def _round_value(block, key):
     return value
 
 def _round_lists(got):
-    for key in ["base_reds", "allow_paths", "issue_headings"]:
+    for key in ["base_reds", "allow_paths", "issue_headings", "approvers"]:
         for entry in got[key]:
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
@@ -775,10 +778,27 @@ def file_parked(parked, output = "parked", withheld = None, headings = []):
             forbid_text = ATTRIBUTION,
         )
 
+def ask_approval(id, head, pr, round_settings):
+    """Asks the owner to approve the head of an item that the round lands, as the wait approve-<id>. The merge reads the answer from the record of the run: our own work lands only when a person
+    answered `approve <head>` or the owner, a member or a collaborator approved the head in the forge. An answer after the timeout, or none, leaves the forge review as the only approval.
+    A round with no vars.round.approvers asks nobody, and a pull request with no number cannot be asked in the forge."""
+    if not pr or len(round_settings["approvers"]) == 0:
+        return
+
+    wait(
+        "Approve %s at %s for the merge into the base? Answer `approve %s` on pull request %s." % (id, head, head, pr),
+        name = "approve-" + id,
+        timeout = APPROVAL_TIMEOUT,
+        to = round_settings["approvers"],
+        via = int(pr),
+        choices = ["approve " + head],
+    )
+
 def land(approved, project, round_settings, n, run):
     """Lands the approved items of a pass as one batch named round-land-<n>: one gate run on the union of their heads, and a split of the union when the gate is red.
-    Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). Each member of the batch carries that verdict, so our own pull request
-    lands only on the approval of its own review, and the approval of one member never reaches another. The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
+    Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). That verdict gates the entry here and nothing more: our own pull request
+    lands only on the answer of a person to wait approve-<id>, or on an approving review of the head in the forge by the owner, a member or a collaborator. The review agent never approves its own work.
+    The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
     and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false.
@@ -813,7 +833,7 @@ def land(approved, project, round_settings, n, run):
 
         # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off call reads no draft.
         # The pull request closes the issues that its child returned: the body that pr_open wrote says the same, because the child chose both from the base of the pull request.
-        prs.append(struct(item = id, head = head, approved = entry.approved, closes = entry.closes, **own_draft))
+        prs.append(struct(item = id, head = head, closes = entry.closes, **own_draft))
 
     for skipped in stopped:
         item_comment(name = "stop-" + skipped.item, id = skipped.item, key = "rejected", text = skipped.reason, forbid_text = ATTRIBUTION)
@@ -824,6 +844,11 @@ def land(approved, project, round_settings, n, run):
     # A hand-off round lands nothing itself: the owner merges each pull request, so the round asks no scope question.
     held = struct(prs = prs, rejected = []) if round_settings["hand_off"] else hold_scope(name = "round-scope-%d" % n, prs = prs, run = run)
     prs = held.prs
+
+    # The owner answers the approval of each member that stays. A hand-off round asks nothing: the owner merges in the forge.
+    if not round_settings["hand_off"]:
+        for pr in prs:
+            ask_approval(pr.item, pr.head, getattr(pr, "own_draft", 0), round_settings)
 
     for refused in held.rejected:
         item_comment(name = "scope-no-" + refused.item, id = refused.item, key = "rejected", text = refused.reason, forbid_text = ATTRIBUTION)
@@ -1129,9 +1154,18 @@ def sync_land(item, project, round_settings, line, n, carried):
     if review.verdict != "approve":
         return sync_end("sync-review", losses)
 
-    # The landing posts beehest/gate from this gate and beehest/review on the head, which the ruleset of the round base requires before the merge.
-    # The review approved the head: any other verdict returned above.
-    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = True)
+    # The landing posts beehest/gate from this gate. It posts beehest/review on the head only when a person answered the wait below with `approve <head>`
+    # or the owner, a member or a collaborator approved the head in the forge. The sync review agent does not approve the head.
+    if len(round_settings["approvers"]) > 0:
+        wait(
+            "Approve the sync pull request %s at %s? Answer `approve %s`." % (line["pr"], head, head),
+            name = "approve-sync-%s" % line["pr"],
+            timeout = APPROVAL_TIMEOUT,
+            to = round_settings["approvers"],
+            via = int(line["pr"]),
+            choices = ["approve " + head],
+        )
+    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check)
     if landed.state not in SYNC_LAND_STATES:
         fail("REFUSE: the landing of the sync pull request %s gave the state %r. Read the pull request. %s" % (line["pr"], landed.state, restart_steps(item)))
 
@@ -1828,7 +1862,7 @@ def _lane(item, project, round_settings):
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
     # The child never merges. It returns the head that the gate ran on and the verdict of the review, and the round lands every approved head of a pass in one batch (land).
-    # `approved` is the verdict of the review, which is not the agent that wrote the code. The batch lands our own pull requests only when it is true.
+    # `approved` is the verdict of the review. It gates the entry for the round and never approves the merge: our own pull request lands on the answer of a person or a trusted review in the forge.
     missing = changelog_missing(project.vars.get("changelog", ""), base, loop.gate.head, item.id)
     if missing != "":
         sweep(project)
