@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 // Protection holds the setting of the kind protected-path: the directories no command may write in, and the directory the command starts in.
@@ -68,87 +67,29 @@ func guard(p Protection, dir string) []guarded {
 	return []guarded{{dir, fold}, {RealPath(dir), fold}}
 }
 
-// FoldsCase reports whether names in a directory, or the name of the directory, ignore case: a name with its case swapped names the same file in the same folder.
-// A directory that does not exist is judged by its nearest parent that does.
-// The probe swaps one name at a time in its own folder, so a folder that folds case inside a tree that does not still answers yes.
-// A name with no letter cannot be swapped: the probe then tries the next name, and ends at the root, which is its own parent.
-func FoldsCase(dir string) bool {
+// FoldsCase reports whether the file system of a directory ignores case, as the operating system says: the case flag of the folder on Linux, the case setting of the volume on macOS.
+// A directory that does not exist is judged by its nearest parent that does, and a file by its folder.
+func FoldsCase(dir string) bool { return foldsCase(nearestFolder(dir)) }
+
+// nearestFolder returns dir when it is a folder, its folder when it is another kind of file, and its nearest parent that exists when it does not exist.
+// The loop ends at the root, which is its own parent.
+func nearestFolder(dir string) string {
 	cur := filepath.Clean(dir)
 
 	for {
-		if _, err := os.Lstat(cur); err != nil && filepath.Dir(cur) != cur {
+		info, err := os.Stat(cur)
+		if err != nil && filepath.Dir(cur) != cur {
 			cur = filepath.Dir(cur)
 
 			continue
 		}
 
-		inside, insideProbed := foldsInside(cur)
-		named, namedProbed := foldsNamed(cur)
-
-		if inside || named || insideProbed || namedProbed || filepath.Dir(cur) == cur {
-			return inside || named
+		if err == nil && !info.IsDir() {
+			return filepath.Dir(cur)
 		}
 
-		cur = filepath.Dir(cur)
+		return cur
 	}
-}
-
-// foldsInside swaps the case of the first entry of dir that has a letter, and reports whether the swapped name is the same file.
-// The second result is false when dir holds no entry with a letter, so nothing was probed.
-func foldsInside(dir string) (bool, bool) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false, false
-	}
-
-	for _, entry := range entries {
-		name := entry.Name()
-		swapped := strings.Map(swapCase, name)
-		// An entry that is gone since the read (a temporary file) proves nothing, so the next entry decides.
-		info, err := os.Lstat(filepath.Join(dir, name))
-
-		if swapped == name || err != nil {
-			continue
-		}
-
-		other, otherErr := os.Lstat(filepath.Join(dir, swapped))
-
-		return otherErr == nil && os.SameFile(info, other), true
-	}
-
-	return false, false
-}
-
-// foldsNamed swaps the case of the last name of the path, in its own folder, and reports whether the swapped name is the same file.
-// The second result is false when the name has no letter, so nothing was probed.
-func foldsNamed(name string) (bool, bool) {
-	parent, last := filepath.Dir(name), filepath.Base(name)
-
-	swapped := strings.Map(swapCase, last)
-	if swapped == last {
-		return false, false
-	}
-
-	return sameFile(name, filepath.Join(parent, swapped)), true
-}
-
-// sameFile reports whether both paths exist and name the same file, without following a link at the end.
-func sameFile(name, other string) bool {
-	info, err := os.Lstat(name)
-	otherInfo, otherErr := os.Lstat(other)
-
-	return err == nil && otherErr == nil && os.SameFile(info, otherInfo)
-}
-
-func swapCase(r rune) rune {
-	switch {
-	case unicode.IsUpper(r):
-		return unicode.ToLower(r)
-	case unicode.IsLower(r):
-		return unicode.ToUpper(r)
-	}
-
-	return r
 }
 
 // maxLinkHops bounds the dangling links that RealPath follows, so a loop of links ends.
