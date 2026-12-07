@@ -191,7 +191,7 @@ func TestRender_RefusesTwoModulesThatNameOneBuiltin(t *testing.T) {
 	_, err := stubgen.Render([]step.Module{{Name: "one", Builtins: []step.Builtin{{Name: "x"}}}, {Name: "two", Builtins: []step.Builtin{{Name: "x"}}}})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "the step modules clash")
+	assert.Contains(t, err.Error(), "the step modules are invalid")
 }
 
 func TestRender_TheJSONStubHoldsExactlyTheFunctionsOfTheStarlarkJSONModule(t *testing.T) {

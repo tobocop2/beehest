@@ -34,11 +34,11 @@ type File struct {
 	Text string
 }
 
-// Render makes the stub files of the builtins that the step modules declare, and of the json module. It fails when the modules clash.
+// Render makes the stub files of the builtins that the step modules declare, and of the json module. It fails when the modules are invalid.
 func Render(modules []step.Module) ([]File, error) {
 	registry, err := step.NewRegistry(modules)
 	if err != nil {
-		return nil, fmt.Errorf("the step modules clash: %w", err)
+		return nil, fmt.Errorf("the step modules are invalid: %w", err)
 	}
 
 	if err = checkClassNames(registry); err != nil {

@@ -314,7 +314,7 @@ func buildRegistry(modules []step.Module) (step.Registry, error) {
 
 	registry, err := step.NewRegistry(modules)
 	if err != nil {
-		return step.Registry{}, fmt.Errorf("the step modules clash: %w", err)
+		return step.Registry{}, fmt.Errorf("the step modules are invalid: %w", err)
 	}
 
 	return registry, nil
