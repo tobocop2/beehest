@@ -60,7 +60,7 @@ def command(run: list, host: str = None, stdin: str = None, env: dict = None, ti
 
     Args:
         run: the program and its arguments, as a list of text.
-        host: the name of the build host that runs the program.
+        host: the build host that runs the program. Any text that is not empty selects it: the host that host_up chose, or the default host of the project. No value runs the program on this machine.
         stdin: the text that the program reads on its standard input.
         env: a dict of text that the program gets as environment variables.
         timeout: a duration text that limits the program.
@@ -126,12 +126,12 @@ def first_of(runs=None, topics: list = None, timeout: str = None, name: str = No
 
 
 def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, name: str = None) -> dict:
-    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps and required. The gate passes when every step passes, or when the program exits with 0.
+    """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
 
     Args:
         run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
-        host: the name of the build host that runs the gate.
-        timeout: a duration text that limits the gate.
+        host: used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project.
+        timeout: a duration text that limits the program that run names. A gate with no run ignores it.
         head: the commit id of the head that the gate judges. It is the head of the pull request when left out. A gate of a newer head stops this gate.
         base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
         pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
@@ -154,10 +154,10 @@ def gather(runs, fail: str = None, timeout: str = None, on_timeout: str = None, 
 
 
 def hand_off(prs: list, base: str, repo: str, name: str) -> dict:
-    """Mark each pull request ready for the owner and watch it until the owner merges it. Return merged, rejected and moved. It lands nothing itself.
+    """Mark each pull request ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected and moved hold data. It lands nothing itself.
 
     Args:
-        prs: the pull requests to hand over, each as struct(item = ..., head = ...).
+        prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
         base: the base branch of the pull requests.
         repo: the repository that holds the pull requests.
         name: the name of the call. It makes the step names unique, so each call of a run needs its own.
@@ -176,7 +176,7 @@ def host_teardown(host: str = None, name: str = None) -> dict:
 
 
 def host_up(host: str = None, name: str = None) -> dict:
-    """Launch the build host of the project when it is absent and return started and host.
+    """Launch the build host of the project when it is absent and return started and host. started is true only when this call launched the host. A project with a table of host sizes leaves the launch to the first gate, and the result then has started false and deferred true.
 
     Args:
         host: the name of a host that build_host of the project declares. The first one is the default.
@@ -220,20 +220,20 @@ def issue_state(number: int, name: str = None) -> dict:
 
 
 def item_comment(id: str, text: str, key: str, forbid_text: list = None, name: str = None) -> dict:
-    """Add a comment to an item of the tracker and return its id. A call with the same key on the same item adds one comment.
+    """Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
 
     Args:
         id: the id of the item to comment on. It is not empty.
         text: the text of the comment. It is not empty.
         key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.
-        forbid_text: a list of RE2 patterns. The call fails before it posts when one matches the text.
+        forbid_text: a list of RE2 patterns. The call fails before it posts when one matches a line of the text.
         name: the suffix of the name of the step in the record.
     """
     pass
 
 
 def item_create(title: str, key: str, body: str = None, parent: str = None, assignee: str = None, severity: str = None, operator: bool = None, forbid_text: list = None, shared: bool = None, name: str = None) -> dict:
-    """File an item in the tracker and return its id and created. A repeat call with the same key returns the same item with created false.
+    """File an item in the tracker and return its id and created. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
 
     Args:
         title: the title of the item. It is not empty.
@@ -243,7 +243,7 @@ def item_create(title: str, key: str, body: str = None, parent: str = None, assi
         assignee: the login of the person that the item goes to.
         severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
         operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
-        forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches the title or the body.
+        forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
         shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
         name: the suffix of the name of the step in the record.
     """
@@ -282,7 +282,7 @@ def item_status(id: str, status: str, name: str = None) -> dict:
 
 
 def item_stop(step: str, code: int, reason: str, id: str = None, name: str = None) -> dict:
-    """Record a stop with a step, an exit code and a reason, and return recorded. The stop ends the run only when it names the item of the run.
+    """Record a stop of an item with a step, an exit code and a reason, and return recorded. The run goes on after the call. A stop of the item of the run shows in the result of the run. A stop of another item changes nothing in the result, and recorded is false.
 
     Args:
         step: the name of the step that shows as the stop in the result of the run. It is not empty.
@@ -320,10 +320,10 @@ def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = 
     """Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
     Args:
-        members: the members of the union in landing order, each as struct(item = ..., head = ..., closes = [...]). No item appears twice.
+        members: the members of the union in landing order, each as struct(item = ..., head = ...) with the optional fields closes, kept, closing and own_draft. No item appears twice.
         base: the base branch that the members merge into.
         repo: the repository that holds the pull requests.
-        gate: the result of an earlier gate call of this run on the union. A gate that did not pass ends the call before any member merges.
+        gate: the result of a gate call of this run on the union. The call fails when the value is no gate of this run, and when the gate gave no verdict. A gate with a failed step rejects every member and merges none.
         hold: the label that holds a pull request. A member with this label is refused.
         own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}.
         forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
@@ -381,11 +381,11 @@ def pr_closing(item: str = None, pr: int = None, name: str = None) -> dict:
 
 
 def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> dict:
-    """Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key on the same pull request adds one comment.
+    """Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key in the same run adds one comment.
 
     Args:
         text: the text of the comment. It is not empty.
-        key: the key that makes the call safe to repeat. The same key on the same pull request adds one comment.
+        key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key adds one comment within one run.
         pr: the number of the pull request. It is the pull request of the item when left out.
         failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
         forbid_text: the list of RE2 patterns that no line of the text may match.
@@ -399,7 +399,7 @@ def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: 
 
     Args:
         pr: the number of the pull request. It is the pull request of the item when left out.
-        authors: the logins whose threads the call keeps. A thread by a listed login always stays, and a thread by any other login goes.
+        authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
         bots: true keeps the threads that a bot started, and false drops them. It is true when left out. A list in authors replaces it.
         state: the threads to keep: "unresolved", "resolved" or "all". The call keeps the unresolved threads by default.
         name: the suffix of the name of the step in the record.
@@ -408,7 +408,7 @@ def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: 
 
 
 def pr_history(item: str = None, name: str = None) -> dict:
-    """Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at and closing comment. An item with no pull request gives an empty list.
+    """Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at, closing_comment and foreign. A foreign pull request has no title and no branch, and a closing comment from another account is empty, when the run may not hold foreign text. An item with no pull request gives an empty list.
 
     Args:
         item: the item whose pull requests the call reads. It is the item of the run when left out.
@@ -428,7 +428,7 @@ def pr_list(base: str = None, name: str = None) -> dict:
 
 
 def pr_merged(base: str, name: str = None) -> dict:
-    """Return the newest pull requests merged into a base in pulls, each with number, base and the issues that it closes with a keyword in closing.
+    """Return the newest pull requests merged into a base in pulls, at most 500, each with number, base and the issues that it closes with a keyword in closing.
 
     Args:
         base: the base branch that the pull requests merged into. It is not empty.
@@ -444,7 +444,7 @@ def pr_open(title: str, base: str, body: str = None, parent: str = None, forbid_
         title: the title of the pull request. It is not empty.
         base: the base branch of the pull request. A parent that has an open pull request replaces it with the branch of the parent.
         body: the body of the pull request, written as given. A pull request that is open keeps its body.
-        parent: the id of the item that this item depends on. The pull request links into the stack of the parent.
+        parent: the id of the item that this item depends on. When its pull request is open, the base is the branch of the parent, and the pull request links into the stack of the parent if the forge has native stacks. A parent that merged links nothing. A parent with no pull request fails the call.
         forbid_text: the list of RE2 patterns that no line of the title or the body may match.
         name: the suffix of the name of the step in the record.
     """
@@ -462,13 +462,13 @@ def pr_read(id: str = None, name: str = None) -> dict:
 
 
 def pr_review(head: str, event: str, text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> dict:
-    """Post a review on the pull request of the item, or on pull request pr, at the head that the workflow read, and return number and error. The forge posts nothing when the head moved.
+    """Post a review on the pull request of the item, or on pull request pr, at the head that the workflow read, and return number and error. The forge posts nothing when the pull request is not open or its head is not head.
 
     Args:
         head: the full 40-character commit id that the review stands for. The forge posts nothing when the head of the pull request is another.
         event: the kind of review: "approve", "request_changes" or "comment".
         text: the text of the review. It is not empty.
-        key: the key that makes the call safe to repeat. The same key on the same pull request posts one review.
+        key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key posts one review within one run.
         pr: the number of the pull request. It is the pull request of the item when left out.
         failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
         forbid_text: the list of RE2 patterns that no line of the text may match.
@@ -517,8 +517,8 @@ def preflight(head: str = None, base: str = None, id: str = None, name: str = No
     """Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
 
     Args:
-        head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved.
-        base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed.
+        head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
+        base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
         name: the suffix of the name of the step in the record.
     """
@@ -530,7 +530,7 @@ def progress(runs, key: str, name: str = None) -> dict:
 
     Args:
         runs: the runs that this run spawned, as spawn returned them. A run that this run did not spawn fails the call.
-        key: the key to read, as publish set it. It has 1 to 64 characters from a-z, 0-9, _, . and -, and does not start with beehest.
+        key: the key to read, as publish set it. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -540,7 +540,7 @@ def publish(key: str, value, name: str = None) -> dict:
     """Set the value of a key of this run and return None. A parent run reads the value with progress. A new value replaces the last one.
 
     Args:
-        key: the key to set. It has 1 to 64 characters from a-z, 0-9, _, . and -, and does not start with beehest.
+        key: the key to set. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
         value: the value to publish. It must be JSON-safe and at most 65536 bytes as JSON.
         name: the suffix of the name of the step in the record.
     """
@@ -563,7 +563,7 @@ def recv(topic: str, timeout: str, name: str = None) -> dict:
     """Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 
     Args:
-        topic: the topic to wait on. It has 1 to 64 characters from a-z, 0-9, _, . and -, and does not start with beehest.
+        topic: the topic to wait on. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
         timeout: a duration text such as "10m". It is above zero. The wait ends with timed_out true at the deadline.
         name: the suffix of the name of the step in the record.
     """
@@ -575,7 +575,7 @@ def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict
 
     Args:
         old: the name of the old round branch. The pull requests that target it move to the new branch.
-        new: the name of the new round branch. It ends in a Roman numeral after a dash, such as round-ii.
+        new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
         pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.
         trunk: the name of the trunk branch. The new round branch starts at its tip.
         name: the suffix of the name of the step in the record.
@@ -640,7 +640,7 @@ def send(to, topic: str, value, name: str = None) -> dict:
 
     Args:
         to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn returned.
-        topic: the topic of the message. It has 1 to 64 characters from a-z, 0-9, _, . and -, and does not start with beehest.
+        topic: the topic of the message. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
         value: the value of the message. It must be JSON-safe and at most 65536 bytes as JSON.
         name: the suffix of the name of the step in the record.
     """
@@ -663,10 +663,10 @@ def spawn(items: list, entry: str = None, base: str = None, name: str = None, re
     Args:
         items: the ids of the items to start, as a list of text. Each item is in the list once, and the item of this run is not in it.
         entry: the function of the workflow file that each run calls with its item. The call uses "main" when left out.
-        base: the round base at which the worktree of each run is cut. For a round item it must equal the base of the round.
+        base: the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round.
         name: the suffix of the name of the step in the record.
         retries: the number of times that gather starts a run again after it fails, from 0 to 10. The call uses 0 when left out.
-        on_open: what the call does with an open run of an item. "join" waits for that run. "replace" cancels it and starts the next attempt. The call uses "join" when left out.
+        on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
     """
     pass
 
