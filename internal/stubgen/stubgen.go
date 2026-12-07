@@ -41,6 +41,15 @@ func Render(modules []step.Module) ([]File, error) {
 		return nil, fmt.Errorf("the step modules clash: %w", err)
 	}
 
+	if err = checkClassNames(registry); err != nil {
+		return nil, err
+	}
+
+	return []File{{Path: BuiltinsFile, Text: builtinsStub(registry)}, {Path: JSONFile, Text: jsonStub}}, nil
+}
+
+// builtinsStub is the text of the builtins file: the result class and the def of each builtin, sorted by name.
+func builtinsStub(registry step.Registry) string {
 	var text strings.Builder
 
 	for i, name := range registry.Names() {
@@ -50,10 +59,32 @@ func Render(modules []step.Module) ([]File, error) {
 			text.WriteString("\n\n")
 		}
 
+		text.WriteString(resultClass(builtin))
 		text.WriteString(definition(builtin))
 	}
 
-	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
+	return text.String()
+}
+
+// checkClassNames fails when two builtins with result fields give one class name, which would write the class twice.
+func checkClassNames(registry step.Registry) error {
+	owners := map[string]string{}
+
+	for _, name := range registry.Names() {
+		builtin, _ := registry.Builtin(name)
+		if len(builtin.Results) == 0 {
+			continue
+		}
+
+		class := className(name)
+		if owner, taken := owners[class]; taken {
+			return fmt.Errorf("the builtins %q and %q both give the result class %q. Rename one", owner, name, class)
+		}
+
+		owners[class] = name
+	}
+
+	return nil
 }
 
 // Sync writes the stubs of the modules under dir, only where a file is missing or holds other bytes, and returns the paths that it wrote, also after a failure.
@@ -117,9 +148,49 @@ func Write(dir string, files []File) error {
 
 // definition is the def of one builtin, with its docstring when the builtin has a doc.
 func definition(builtin step.Builtin) string {
-	line := "def " + builtin.Name + "(" + parameters(builtin.Params) + ") -> dict:\n"
+	line := "def " + builtin.Name + "(" + parameters(builtin.Params) + ") -> " + returnType(builtin) + ":\n"
 
 	return line + docstring(builtin) + bodyIndent + "pass\n"
+}
+
+// returnType is the result class of a builtin with fixed result fields, and dict for a builtin whose result has none.
+func returnType(builtin step.Builtin) string {
+	if len(builtin.Results) == 0 {
+		return "dict"
+	}
+
+	return className(builtin.Name)
+}
+
+// className is the name of the result class of a builtin: the name in camel case, then Result.
+func className(builtin string) string {
+	var name strings.Builder
+
+	for _, word := range strings.Split(builtin, "_") {
+		first := min(1, len(word))
+		name.WriteString(strings.ToUpper(word[:first]) + word[first:])
+	}
+
+	return name.String() + "Result"
+}
+
+// resultClass is the class of the result of a builtin, with one field for each name in its Results, followed by two blank lines.
+// It is "" for a builtin whose result has no fixed fields.
+func resultClass(builtin step.Builtin) string {
+	if len(builtin.Results) == 0 {
+		return ""
+	}
+
+	var text strings.Builder
+
+	text.WriteString("class " + className(builtin.Name) + ":\n")
+	text.WriteString(bodyIndent + `"""The fields of the result of ` + builtin.Name + `."""` + "\n\n")
+
+	for _, field := range builtin.Results {
+		text.WriteString(bodyIndent + field + " = " + noDefault + "\n")
+	}
+
+	return text.String() + "\n\n"
 }
 
 // parameters lists the keywords in the order that the call binds them. Python allows no required parameter after an optional one, so the first

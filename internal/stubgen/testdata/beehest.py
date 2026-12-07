@@ -1,4 +1,27 @@
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> dict:
+class AgentResult:
+    """The fields of the result of agent."""
+
+    text = None
+    session = None
+    transcript = None
+    head_sha = None
+    violations = None
+    stop = None
+    cost_usd = None
+    cost_estimated = None
+    cost_unknown = None
+    input_tokens = None
+    cached_input_tokens = None
+    output_tokens = None
+    reasoning_tokens = None
+    rewrote = None
+    committed = None
+    skills = None
+    commit_subject = None
+    commit_body = None
+
+
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> AgentResult:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -26,7 +49,14 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
     pass
 
 
-def base_tip(base: str, name: str = None) -> dict:
+class BaseTipResult:
+    """The fields of the result of base_tip."""
+
+    commit = None
+    tree = None
+
+
+def base_tip(base: str, name: str = None) -> BaseTipResult:
     """Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
 
     Args:
@@ -36,7 +66,13 @@ def base_tip(base: str, name: str = None) -> dict:
     pass
 
 
-def cancel(run, name: str = None) -> dict:
+class CancelResult:
+    """The fields of the result of cancel."""
+
+    cancelled = None
+
+
+def cancel(run, name: str = None) -> CancelResult:
     """End one run that spawn or round_pass returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
 
     Args:
@@ -55,7 +91,17 @@ def closing_references(text: str) -> dict:
     pass
 
 
-def command(run: list, host: str = None, stdin: str = None, env: dict = None, timeout: str = None, stop_on_rc: list = None, max_new_processes: int = None, slots: str = None, sandbox=None, name: str = None, retries: int = 0, backoff: str = None, failure: str = "raise") -> dict:
+class CommandResult:
+    """The fields of the result of command."""
+
+    stdout = None
+    stderr = None
+    rc = None
+    attempts = None
+    error = None
+
+
+def command(run: list, host: str = None, stdin: str = None, env: dict = None, timeout: str = None, stop_on_rc: list = None, max_new_processes: int = None, slots: str = None, sandbox=None, name: str = None, retries: int = 0, backoff: str = None, failure: str = "raise") -> CommandResult:
     """Run a program as a recorded step and return its stdout, stderr and rc.
 
     Args:
@@ -76,7 +122,13 @@ def command(run: list, host: str = None, stdin: str = None, env: dict = None, ti
     pass
 
 
-def earlier_calls(call: str, name: str = None) -> dict:
+class EarlierCallsResult:
+    """The fields of the result of earlier_calls."""
+
+    count = None
+
+
+def earlier_calls(call: str, name: str = None) -> EarlierCallsResult:
     """Return the number of calls of the named step that the earlier runs of the item made.
 
     Args:
@@ -86,7 +138,13 @@ def earlier_calls(call: str, name: str = None) -> dict:
     pass
 
 
-def earlier_reads(kind: str, name: str, item: str = None, own_run: bool = False) -> dict:
+class EarlierReadsResult:
+    """The fields of the result of earlier_reads."""
+
+    reads = None
+
+
+def earlier_reads(kind: str, name: str, item: str = None, own_run: bool = False) -> EarlierReadsResult:
     """Return the recorded results of the earlier steps of one kind and name, newest first.
 
     Args:
@@ -108,12 +166,37 @@ def env(name: str, default: str = None) -> dict:
     pass
 
 
-def facts() -> dict:
+class FactsResult:
+    """The fields of the result of facts."""
+
+    repo = None
+    source = None
+    forge = None
+    tracker = None
+    base_branch = None
+    gate = None
+    gate_steps = None
+    build_host = None
+    vars = None
+    runners = None
+
+
+def facts() -> FactsResult:
     """Return the facts of the project of the run as a struct."""
     pass
 
 
-def first_of(runs=None, topics: list = None, timeout: str = None, name: str = None) -> dict:
+class FirstOfResult:
+    """The fields of the result of first_of."""
+
+    kind = None
+    run = None
+    outcome = None
+    runs = None
+    message = None
+
+
+def first_of(runs=None, topics: list = None, timeout: str = None, name: str = None) -> FirstOfResult:
     """Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
 
     Args:
@@ -125,7 +208,21 @@ def first_of(runs=None, topics: list = None, timeout: str = None, name: str = No
     pass
 
 
-def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, name: str = None) -> dict:
+class GateResult:
+    """The fields of the result of gate."""
+
+    passed = None
+    head = None
+    tree = None
+    report = None
+    steps = None
+    required = None
+    host_loss = None
+    host_losses = None
+    step = None
+
+
+def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, name: str = None) -> GateResult:
     """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
 
     Args:
@@ -140,7 +237,13 @@ def gate(run: list = None, host: str = None, timeout: str = None, head: str = No
     pass
 
 
-def gather(runs, fail: str = None, timeout: str = None, on_timeout: str = None, name: str = None) -> dict:
+class GatherResult:
+    """The fields of the result of gather."""
+
+    results = None
+
+
+def gather(runs, fail: str = None, timeout: str = None, on_timeout: str = None, name: str = None) -> GatherResult:
     """Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 
     Args:
@@ -153,7 +256,24 @@ def gather(runs, fail: str = None, timeout: str = None, on_timeout: str = None, 
     pass
 
 
-def hand_off(prs: list, base: str, repo: str, name: str) -> dict:
+class HandOffResult:
+    """The fields of the result of hand_off."""
+
+    merged = None
+    rejected = None
+    deferred = None
+    tip = None
+    tree = None
+    gates = None
+    findings = None
+    note = None
+    unproven = None
+    moved = None
+    host_loss = None
+    host_losses = None
+
+
+def hand_off(prs: list, base: str, repo: str, name: str) -> HandOffResult:
     """Mark each pull request ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected and moved hold data. It lands nothing itself.
 
     Args:
@@ -165,7 +285,14 @@ def hand_off(prs: list, base: str, repo: str, name: str) -> dict:
     pass
 
 
-def host_teardown(host: str = None, name: str = None) -> dict:
+class HostTeardownResult:
+    """The fields of the result of host_teardown."""
+
+    down = None
+    reason = None
+
+
+def host_teardown(host: str = None, name: str = None) -> HostTeardownResult:
     """Stop the build host that this chain launched and return down and reason.
 
     Args:
@@ -175,7 +302,14 @@ def host_teardown(host: str = None, name: str = None) -> dict:
     pass
 
 
-def host_up(host: str = None, name: str = None) -> dict:
+class HostUpResult:
+    """The fields of the result of host_up."""
+
+    started = None
+    host = None
+
+
+def host_up(host: str = None, name: str = None) -> HostUpResult:
     """Launch the build host of the project when it is absent and return started and host. started is true only when this call launched the host. A project with a table of host sizes leaves the launch to the first gate, and the result then has started false and deferred true.
 
     Args:
@@ -185,7 +319,14 @@ def host_up(host: str = None, name: str = None) -> dict:
     pass
 
 
-def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> dict:
+class IntegrationPullResult:
+    """The fields of the result of integration_pull."""
+
+    number = None
+    state = None
+
+
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> IntegrationPullResult:
     """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number and state.
 
     Args:
@@ -198,7 +339,13 @@ def integration_pull(base: str, into: str, pr: int = None, title: str = None, na
     pass
 
 
-def issue_assignees(repo: str = None, *, number: int, name: str = None) -> dict:
+class IssueAssigneesResult:
+    """The fields of the result of issue_assignees."""
+
+    assignees = None
+
+
+def issue_assignees(repo: str = None, *, number: int, name: str = None) -> IssueAssigneesResult:
     """Return assignees, the logins that hold an issue. An issue that nobody holds gives an empty list, and a read that fails ends the run.
 
     Args:
@@ -209,7 +356,15 @@ def issue_assignees(repo: str = None, *, number: int, name: str = None) -> dict:
     pass
 
 
-def issue_state(number: int, name: str = None) -> dict:
+class IssueStateResult:
+    """The fields of the result of issue_state."""
+
+    state = None
+    found = None
+    error = None
+
+
+def issue_state(number: int, name: str = None) -> IssueStateResult:
     """Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
 
     Args:
@@ -219,7 +374,13 @@ def issue_state(number: int, name: str = None) -> dict:
     pass
 
 
-def item_comment(id: str, text: str, key: str, forbid_text: list = None, name: str = None) -> dict:
+class ItemCommentResult:
+    """The fields of the result of item_comment."""
+
+    id = None
+
+
+def item_comment(id: str, text: str, key: str, forbid_text: list = None, name: str = None) -> ItemCommentResult:
     """Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
 
     Args:
@@ -232,7 +393,14 @@ def item_comment(id: str, text: str, key: str, forbid_text: list = None, name: s
     pass
 
 
-def item_create(title: str, key: str, body: str = None, parent: str = None, assignee: str = None, severity: str = None, operator: bool = None, forbid_text: list = None, shared: bool = None, name: str = None) -> dict:
+class ItemCreateResult:
+    """The fields of the result of item_create."""
+
+    id = None
+    created = None
+
+
+def item_create(title: str, key: str, body: str = None, parent: str = None, assignee: str = None, severity: str = None, operator: bool = None, forbid_text: list = None, shared: bool = None, name: str = None) -> ItemCreateResult:
     """File an item in the tracker and return its id and created. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
 
     Args:
@@ -250,7 +418,13 @@ def item_create(title: str, key: str, body: str = None, parent: str = None, assi
     pass
 
 
-def item_list(label: str = None, name: str = None) -> dict:
+class ItemListResult:
+    """The fields of the result of item_list."""
+
+    items = None
+
+
+def item_list(label: str = None, name: str = None) -> ItemListResult:
     """Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
 
     Args:
@@ -260,7 +434,18 @@ def item_list(label: str = None, name: str = None) -> dict:
     pass
 
 
-def item_read(of: str = None, name: str = None) -> dict:
+class ItemReadResult:
+    """The fields of the result of item_read."""
+
+    found = None
+    id = None
+    fields = None
+    comments = None
+    parent = None
+    foreign = None
+
+
+def item_read(of: str = None, name: str = None) -> ItemReadResult:
     """Return the fields, the comments and the parent of the item of the run, or of its parent. The result has found, id, fields, comments, parent and foreign.
 
     Args:
@@ -270,7 +455,14 @@ def item_read(of: str = None, name: str = None) -> dict:
     pass
 
 
-def item_status(id: str, status: str, name: str = None) -> dict:
+class ItemStatusResult:
+    """The fields of the result of item_status."""
+
+    id = None
+    status = None
+
+
+def item_status(id: str, status: str, name: str = None) -> ItemStatusResult:
     """Set the status of an item to open, closed or hold, and return its id and status. A call with the status that the item has changes nothing.
 
     Args:
@@ -281,7 +473,13 @@ def item_status(id: str, status: str, name: str = None) -> dict:
     pass
 
 
-def item_stop(step: str, code: int, reason: str, id: str = None, name: str = None) -> dict:
+class ItemStopResult:
+    """The fields of the result of item_stop."""
+
+    recorded = None
+
+
+def item_stop(step: str, code: int, reason: str, id: str = None, name: str = None) -> ItemStopResult:
     """Record a stop of an item with a step, an exit code and a reason, and return recorded. The run goes on after the call. A stop of the item of the run shows in the result of the run. A stop of another item changes nothing in the result, and recorded is false.
 
     Args:
@@ -303,7 +501,13 @@ def keep_issues(text: str) -> dict:
     pass
 
 
-def landing_proof(base: str, start, end, landed: list, name: str = None) -> dict:
+class LandingProofResult:
+    """The fields of the result of landing_proof."""
+
+    unproven = None
+
+
+def landing_proof(base: str, start, end, landed: list, name: str = None) -> LandingProofResult:
     """Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
 
     Args:
@@ -316,7 +520,19 @@ def landing_proof(base: str, start, end, landed: list, name: str = None) -> dict
     pass
 
 
-def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, name: str) -> dict:
+class MergeResult:
+    """The fields of the result of merge."""
+
+    merged = None
+    rejected = None
+    deferred = None
+    rest = None
+    moved = None
+    reason = None
+    tip = None
+
+
+def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, name: str) -> MergeResult:
     """Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
     Args:
@@ -332,7 +548,13 @@ def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = 
     pass
 
 
-def next_pass(held: str = None, seen: int = None, acked: int = None, posted: list = None, name: str = None) -> dict:
+class NextPassResult:
+    """The fields of the result of next_pass."""
+
+    id = None
+
+
+def next_pass(held: str = None, seen: int = None, acked: int = None, posted: list = None, name: str = None) -> NextPassResult:
     """Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run.
 
     Args:
@@ -369,7 +591,16 @@ def paths_outside(allow: list, paths: list) -> dict:
     pass
 
 
-def pr_closing(item: str = None, pr: int = None, name: str = None) -> dict:
+class PrClosingResult:
+    """The fields of the result of pr_closing."""
+
+    found = None
+    issues = None
+    forge = None
+    error = None
+
+
+def pr_closing(item: str = None, pr: int = None, name: str = None) -> PrClosingResult:
     """Return the issues that merging a pull request closes, as found, issues, forge and error. The pull request is the one with number pr, or the pull request of the item.
 
     Args:
@@ -380,7 +611,14 @@ def pr_closing(item: str = None, pr: int = None, name: str = None) -> dict:
     pass
 
 
-def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> dict:
+class PrCommentResult:
+    """The fields of the result of pr_comment."""
+
+    number = None
+    error = None
+
+
+def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> PrCommentResult:
     """Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key in the same run adds one comment.
 
     Args:
@@ -394,7 +632,18 @@ def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_
     pass
 
 
-def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: str = None, name: str = None) -> dict:
+class PrFeedbackResult:
+    """The fields of the result of pr_feedback."""
+
+    found = None
+    number = None
+    threads = None
+    reviews = None
+    omitted = None
+    unresolved = None
+
+
+def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: str = None, name: str = None) -> PrFeedbackResult:
     """Read the review threads and the reviews of the pull request of the item, or of pull request pr, and return found, number, threads, reviews, omitted and unresolved. The keywords select the threads.
 
     Args:
@@ -407,7 +656,13 @@ def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: 
     pass
 
 
-def pr_history(item: str = None, name: str = None) -> dict:
+class PrHistoryResult:
+    """The fields of the result of pr_history."""
+
+    pulls = None
+
+
+def pr_history(item: str = None, name: str = None) -> PrHistoryResult:
     """Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at, closing_comment and foreign. A foreign pull request has no title and no branch, and a closing comment from another account is empty, when the run may not hold foreign text. An item with no pull request gives an empty list.
 
     Args:
@@ -417,7 +672,13 @@ def pr_history(item: str = None, name: str = None) -> dict:
     pass
 
 
-def pr_list(base: str = None, name: str = None) -> dict:
+class PrListResult:
+    """The fields of the result of pr_list."""
+
+    pulls = None
+
+
+def pr_list(base: str = None, name: str = None) -> PrListResult:
     """Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.
 
     Args:
@@ -427,7 +688,13 @@ def pr_list(base: str = None, name: str = None) -> dict:
     pass
 
 
-def pr_merged(base: str, name: str = None) -> dict:
+class PrMergedResult:
+    """The fields of the result of pr_merged."""
+
+    pulls = None
+
+
+def pr_merged(base: str, name: str = None) -> PrMergedResult:
     """Return the newest pull requests merged into a base in pulls, at most 500, each with number, base and the issues that it closes with a keyword in closing.
 
     Args:
@@ -437,7 +704,15 @@ def pr_merged(base: str, name: str = None) -> dict:
     pass
 
 
-def pr_open(title: str, base: str, body: str = None, parent: str = None, forbid_text: list = None, name: str = None) -> dict:
+class PrOpenResult:
+    """The fields of the result of pr_open."""
+
+    number = None
+    created = None
+    stack = None
+
+
+def pr_open(title: str, base: str, body: str = None, parent: str = None, forbid_text: list = None, name: str = None) -> PrOpenResult:
     """Open the draft pull request of the item once and return number, created and stack. A pull request that is open on the branch of the item is not written again.
 
     Args:
@@ -451,7 +726,22 @@ def pr_open(title: str, base: str, body: str = None, parent: str = None, forbid_
     pass
 
 
-def pr_read(id: str = None, name: str = None) -> dict:
+class PrReadResult:
+    """The fields of the result of pr_read."""
+
+    found = None
+    number = None
+    state = None
+    draft = None
+    labels = None
+    author = None
+    assignees = None
+    reviewers = None
+    links = None
+    unread = None
+
+
+def pr_read(id: str = None, name: str = None) -> PrReadResult:
     """Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 
     Args:
@@ -461,7 +751,14 @@ def pr_read(id: str = None, name: str = None) -> dict:
     pass
 
 
-def pr_review(head: str, event: str, text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> dict:
+class PrReviewResult:
+    """The fields of the result of pr_review."""
+
+    number = None
+    error = None
+
+
+def pr_review(head: str, event: str, text: str, key: str, pr: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> PrReviewResult:
     """Post a review on the pull request of the item, or on pull request pr, at the head that the workflow read, and return number and error. The forge posts nothing when the pull request is not open or its head is not head.
 
     Args:
@@ -477,7 +774,13 @@ def pr_review(head: str, event: str, text: str, key: str, pr: int = None, failur
     pass
 
 
-def pr_state(pr: int, name: str = None) -> dict:
+class PrStateResult:
+    """The fields of the result of pr_state."""
+
+    state = None
+
+
+def pr_state(pr: int, name: str = None) -> PrStateResult:
     """Read the state of pull request pr, open or not, and return state: OPEN, CLOSED or MERGED. A read that fails ends the run.
 
     Args:
@@ -487,7 +790,15 @@ def pr_state(pr: int, name: str = None) -> dict:
     pass
 
 
-def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None) -> dict:
+class PrTakeResult:
+    """The fields of the result of pr_take."""
+
+    code = None
+    lines = None
+    pr = None
+
+
+def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None) -> PrTakeResult:
     """Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item.
 
     Args:
@@ -501,7 +812,16 @@ def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None
     pass
 
 
-def pr_thread_resolve(thread: str, pr: int = None, failure: str = None, name: str = None) -> dict:
+class PrThreadResolveResult:
+    """The fields of the result of pr_thread_resolve."""
+
+    number = None
+    resolved = None
+    changed = None
+    error = None
+
+
+def pr_thread_resolve(thread: str, pr: int = None, failure: str = None, name: str = None) -> PrThreadResolveResult:
     """Resolve one review thread of the pull request of the item, or of pull request pr, and return number, resolved, changed and error. A thread that is resolved already changes nothing.
 
     Args:
@@ -513,7 +833,16 @@ def pr_thread_resolve(thread: str, pr: int = None, failure: str = None, name: st
     pass
 
 
-def preflight(head: str = None, base: str = None, id: str = None, name: str = None) -> dict:
+class PreflightResult:
+    """The fields of the result of preflight."""
+
+    ok = None
+    stop = None
+    code = None
+    reason = None
+
+
+def preflight(head: str = None, base: str = None, id: str = None, name: str = None) -> PreflightResult:
     """Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
 
     Args:
@@ -547,7 +876,13 @@ def publish(key: str, value, name: str = None) -> dict:
     pass
 
 
-def push(branch: str, head: str, expect: str = None, name: str = None) -> dict:
+class PushResult:
+    """The fields of the result of push."""
+
+    head = None
+
+
+def push(branch: str, head: str, expect: str = None, name: str = None) -> PushResult:
     """Push a head of the clone of the project to a branch from the engine, and return head and branch. A branch that is at the head already is no error.
 
     Args:
@@ -559,7 +894,16 @@ def push(branch: str, head: str, expect: str = None, name: str = None) -> dict:
     pass
 
 
-def recv(topic: str, timeout: str, name: str = None) -> dict:
+class RecvResult:
+    """The fields of the result of recv."""
+
+    value = None
+    sender = None
+    id = None
+    timed_out = None
+
+
+def recv(topic: str, timeout: str, name: str = None) -> RecvResult:
     """Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 
     Args:
@@ -570,7 +914,13 @@ def recv(topic: str, timeout: str, name: str = None) -> dict:
     pass
 
 
-def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict:
+class RoundCutResult:
+    """The fields of the result of round_cut."""
+
+    lines = None
+
+
+def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> RoundCutResult:
     """Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 
     Args:
@@ -583,7 +933,19 @@ def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict
     pass
 
 
-def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -> dict:
+class RoundLandResult:
+    """The fields of the result of round_land."""
+
+    state = None
+    branch = None
+    source = None
+    number = None
+    head = None
+    base_tip = None
+    reason = None
+
+
+def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -> RoundLandResult:
     """Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.
 
     Args:
@@ -596,7 +958,20 @@ def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -
     pass
 
 
-def round_pass(name: str = None) -> dict:
+class RoundPassResult:
+    """The fields of the result of round_pass."""
+
+    round = None
+    number = None
+    id = None
+    held = None
+    seen = None
+    acked = None
+    posted = None
+    runs = None
+
+
+def round_pass(name: str = None) -> RoundPassResult:
     """Read the pass of this run and the open runs of its round. Return round, number, id, held, seen, acked, posted and runs. It runs only in a round item.
 
     Args:
@@ -605,7 +980,19 @@ def round_pass(name: str = None) -> dict:
     pass
 
 
-def round_sync(base: str, trunk: str, name: str = None) -> dict:
+class RoundSyncResult:
+    """The fields of the result of round_sync."""
+
+    state = None
+    branch = None
+    source = None
+    number = None
+    head = None
+    base_tip = None
+    reason = None
+
+
+def round_sync(base: str, trunk: str, name: str = None) -> RoundSyncResult:
     """Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
 
     Args:
@@ -616,7 +1003,14 @@ def round_sync(base: str, trunk: str, name: str = None) -> dict:
     pass
 
 
-def run_read(items: list, name: str = None) -> dict:
+class RunReadResult:
+    """The fields of the result of run_read."""
+
+    runs = None
+    free = None
+
+
+def run_read(items: list, name: str = None) -> RunReadResult:
     """Return the last run of each item in runs, in the order asked, and the number of free slots of the items queue in free.
 
     Args:
@@ -635,7 +1029,13 @@ def sandbox(network: list = None) -> dict:
     pass
 
 
-def send(to, topic: str, value, name: str = None) -> dict:
+class SendResult:
+    """The fields of the result of send."""
+
+    id = None
+
+
+def send(to, topic: str, value, name: str = None) -> SendResult:
     """Put a message on the inbox of the parent run, of a spawned run, or of the open run of an item. Return the id of the message.
 
     Args:
@@ -647,7 +1047,13 @@ def send(to, topic: str, value, name: str = None) -> dict:
     pass
 
 
-def sleep(duration: str, name: str = None) -> dict:
+class SleepResult:
+    """The fields of the result of sleep."""
+
+    slept = None
+
+
+def sleep(duration: str, name: str = None) -> SleepResult:
     """Pause the run for the duration and return a struct with slept, the seconds that this run slept.
 
     Args:
@@ -657,7 +1063,13 @@ def sleep(duration: str, name: str = None) -> dict:
     pass
 
 
-def spawn(items: list, entry: str = None, base: str = None, name: str = None, retries: int = None, on_open: str = None) -> dict:
+class SpawnResult:
+    """The fields of the result of spawn."""
+
+    runs = None
+
+
+def spawn(items: list, entry: str = None, base: str = None, name: str = None, retries: int = None, on_open: str = None) -> SpawnResult:
     """Start the items as runs of the same workflow file and return runs, a list of structs with item and run. Each run calls the entry function with its item.
 
     Args:
@@ -671,7 +1083,15 @@ def spawn(items: list, entry: str = None, base: str = None, name: str = None, re
     pass
 
 
-def stream(run, after: str = None, *, timeout: str, name: str = None) -> dict:
+class StreamResult:
+    """The fields of the result of stream."""
+
+    entries = None
+    next = None
+    ended = None
+
+
+def stream(run, after: str = None, *, timeout: str, name: str = None) -> StreamResult:
     """Return the entries of the agent stream of a spawned run after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 
     Args:
@@ -688,7 +1108,16 @@ def struct(**kwargs) -> dict:
     pass
 
 
-def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None, holds: str = None, via: int = None) -> dict:
+class WaitResult:
+    """The fields of the result of wait."""
+
+    answer = None
+    answers = None
+    timed_out = None
+    verified = None
+
+
+def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None, holds: str = None, via: int = None) -> WaitResult:
     """Ask the owner a question and return the answer, or timed_out true at the deadline.
 
     Args:
@@ -706,7 +1135,18 @@ def wait(question: str = None, timeout: str = None, to: list = None, quorum: int
     pass
 
 
-def write(run: list, read_back: list = None, undo: list = None, stdin: str = None, env: dict = None, timeout: str = None, name: str = None, retries: int = 0, backoff: str = None) -> dict:
+class WriteResult:
+    """The fields of the result of write."""
+
+    stdout = None
+    stderr = None
+    rc = None
+    key = None
+    skipped = None
+    attempts = None
+
+
+def write(run: list, read_back: list = None, undo: list = None, stdin: str = None, env: dict = None, timeout: str = None, name: str = None, retries: int = 0, backoff: str = None) -> WriteResult:
     """Run a program that changes a system outside the run, with a read-back and an undo, and return its result.
 
     Args:
