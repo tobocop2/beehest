@@ -464,23 +464,15 @@ func (p pulls) judged(ctx context.Context, project, item, head string, settings 
 		return merge.Result{}, err
 	}
 
-	req, err := p.posted(ctx, p.request(found, number, head, settings, rules), found.Project, built.Forge, settings.Statuses)
-	if err != nil {
-		return merge.Result{}, err
-	}
-
-	return judge(ctx, built, req), nil
+	return judge(ctx, built, p.posted(p.request(found, number, head, settings, rules), found.Project, built.Forge, settings.Statuses)), nil
 }
 
-// posted gives the request its poster and the login of the writer role, which may not approve.
-func (p pulls) posted(ctx context.Context, req merge.Request, project model.Project, built forge.Forge, statuses []model.CommitStatus) (merge.Request, error) {
+// posted gives the request its poster and the read of the login of the writer role, which may not approve. The merge reads it when the work needs it.
+func (p pulls) posted(req merge.Request, project model.Project, built forge.Forge, statuses []model.CommitStatus) merge.Request {
 	req.Post = posting(project, built, statuses)
+	req.Writer = func(ctx context.Context) (string, error) { return writerLogin(ctx, built) }
 
-	var err error
-
-	req.Writer, err = writerLogin(ctx, built)
-
-	return req, err
+	return req
 }
 
 // Preflight judges the pull request of the item. A closed pull request counts, so a close is a stop and not a missing pull request.

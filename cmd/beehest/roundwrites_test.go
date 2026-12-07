@@ -333,7 +333,12 @@ type landForge struct {
 	reviews []model.Review
 	// approvalReads counts the reads that look for an approval.
 	approvalReads int
+	// login is the login that the forge posts as, and loginErr fails the read of it.
+	login    string
+	loginErr error
 }
+
+func (f *landForge) Login(context.Context) (string, error) { return f.login, f.loginErr }
 
 func (f *landForge) Committers(context.Context, int) ([]model.Committer, error) {
 	f.approvalReads++
@@ -379,18 +384,25 @@ func (f *landForge) MergePR(_ context.Context, pr int, sha string) error {
 	return nil
 }
 
-// writerLanding lands the sync pull request at the head tip with the gate status, as a project with a writer role, over the forge with the reviews.
-func writerLanding(t *testing.T, reviews []model.Review) []string {
+// landingOf lands the sync pull request at the head tip with the gate status, as a project with a writer role, over the forge.
+func landingOf(t *testing.T, built *landForge) (roundsync.Result, error) {
 	t.Helper()
 
-	built := &landForge{roundForge: &roundForge{}, reviews: reviews}
 	pull := roundPulls(built, "")
 	project := pull.projects["p"]
 	project.Credentials = map[model.Role]model.Credential{model.RoleWriter: {}}
 	pull.projects["p"] = project
 	statuses := []model.CommitStatus{{SHA: "tip", Context: model.ContextGate, State: model.StatusSuccess}}
 
-	result, err := roundWrites{pulls: pull}.Land(t.Context(), "p", roundsync.LandRequest{PR: 7, Head: "tip", BaseTip: "tip", Statuses: statuses})
+	return roundWrites{pulls: pull}.Land(t.Context(), "p", roundsync.LandRequest{PR: 7, Head: "tip", BaseTip: "tip", Statuses: statuses})
+}
+
+// writerLanding lands the sync pull request over the forge with the reviews, as the account of the login, and returns the writes in order.
+func writerLanding(t *testing.T, login string, reviews []model.Review) []string {
+	t.Helper()
+
+	built := &landForge{roundForge: &roundForge{}, reviews: reviews, login: login}
+	result, err := landingOf(t, built)
 
 	require.NoError(t, err)
 	assert.Equal(t, roundsync.Landed, result.State)
@@ -398,19 +410,42 @@ func writerLanding(t *testing.T, reviews []model.Review) []string {
 	return built.writes
 }
 
+func TestRoundWrites_TheLandingOfASyncNeverCountsTheApprovalOfTheAccountThatPostsTheStatuses(t *testing.T) {
+	t.Parallel()
+
+	own := model.Review{User: model.Account{Login: "Bot"}, State: model.ReviewApproved, CommitID: "tip", AuthorAssociation: model.AssociationCollaborator}
+	other := model.Review{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: "tip", AuthorAssociation: model.AssociationCollaborator}
+
+	assert.Equal(t, []string{"status beehest/gate success tip", "draft false", "merge 7 tip"}, writerLanding(t, "bot", []model.Review{own}),
+		"the account that posts is an own login in any case, so its approval counts for nothing")
+	assert.Equal(t, []string{"status beehest/gate success tip", "status beehest/review success tip", "draft false", "merge 7 tip"}, writerLanding(t, "bot", []model.Review{own, other}),
+		"a collaborator of another login still approves")
+}
+
+func TestRoundWrites_TheLandingOfASyncEndsWithTheErrorWhenTheLoginOfTheWriterCannotBeReadAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	built := &landForge{roundForge: &roundForge{}, loginErr: errRoundForge}
+
+	_, err := landingOf(t, built)
+
+	require.ErrorIs(t, err, errRoundForge)
+	assert.Empty(t, built.writes, "the landing needs the login to tell the approvers of its own work")
+}
+
 func TestRoundWrites_TheLandingOfASyncPostsItsStatusesAsTheWriterBeforeTheMerge(t *testing.T) {
 	t.Parallel()
 
 	approval := model.Review{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: "tip", AuthorAssociation: model.AssociationMember}
 
-	assert.Equal(t, []string{"status beehest/gate success tip", "status beehest/review success tip", "draft false", "merge 7 tip"}, writerLanding(t, []model.Review{approval}),
+	assert.Equal(t, []string{"status beehest/gate success tip", "status beehest/review success tip", "draft false", "merge 7 tip"}, writerLanding(t, "", []model.Review{approval}),
 		"a member approved the head, so the review status follows the gate status")
 }
 
 func TestRoundWrites_TheLandingOfASyncWithNoApprovalPostsTheGateStatusOnly(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"status beehest/gate success tip", "draft false", "merge 7 tip"}, writerLanding(t, nil))
+	assert.Equal(t, []string{"status beehest/gate success tip", "draft false", "merge 7 tip"}, writerLanding(t, "", nil))
 }
 
 func TestRoundWrites_TheLandingOfASyncInAProjectWithNoWriterPostsNoStatusAndSaysWhy(t *testing.T) {

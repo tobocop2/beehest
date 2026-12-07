@@ -1,7 +1,9 @@
 package merge_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -162,7 +164,7 @@ func TestOwnWork_AnApprovalThatDoesNotCountLeavesTheRefusal(t *testing.T) {
 			w.committers = []model.Committer{{Login: "web-flow"}}
 			w.reviews = one.reviews
 			req, post := posting(w)
-			req.Answered, req.Writer = one.answered, "writer"
+			req.Answered, req.Writer = one.answered, writerNamed("writer")
 			result := w.run(req)
 
 			assert.Equal(t, merge.OwnWork, result.Stop, all(result))
@@ -177,10 +179,41 @@ func TestOwnWork_TheWriterLoginMakesAPullRequestOfTheWriterOwnWork(t *testing.T)
 
 	w := newWorld(t).set(t, map[string]any{"author": map[string]any{"login": "Writer"}})
 	req := request()
-	req.Writer = "writer"
+	req.Writer = writerNamed("writer")
 
 	assert.Equal(t, merge.OwnWork, w.run(req).Stop)
 	assert.Empty(t, w.writes)
+}
+
+// writerNamed is the read of a writer login that gives the name.
+func writerNamed(name string) func(context.Context) (string, error) {
+	return func(context.Context) (string, error) { return name, nil }
+}
+
+var errWriterLogin = errors.New("the forge cannot tell who posts")
+
+func TestOwnWork_AFailedReadOfTheWriterLoginRefusesWorkOfOursAndNeverStopsOtherWork(t *testing.T) {
+	t.Parallel()
+
+	failing := func(context.Context) (string, error) { return "", errWriterLogin }
+
+	w := newWorld(t).set(t, ownedPull())
+	w.reviews = []model.Review{reviewBy("ann", model.AssociationMember)}
+	req := request()
+	req.Writer = failing
+	result := w.run(req)
+
+	assert.Equal(t, merge.Refused, result.Stop, all(result))
+	assert.Contains(t, all(result), "the login of the account that posts for beehest could not be read, so the approvers of #5 cannot be told from it")
+	assert.Contains(t, all(result), errWriterLogin.Error())
+	assert.Empty(t, w.writes)
+
+	w = newWorld(t).set(t, map[string]any{"author": map[string]any{"login": "dev"}})
+	req = request()
+	req.Writer = failing
+	result = w.run(req)
+
+	assert.Equal(t, merge.Done, result.Stop, all(result))
 }
 
 func TestOwnWork_ReviewsThatCannotBeReadRefuseWorkOfOursAndNeverMergeIt(t *testing.T) {

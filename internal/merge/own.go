@@ -27,8 +27,12 @@ func (a *attempt) ownWork() *refusal {
 		return stop
 	}
 
-	who, role := owner(a.view, a.committers, ourNames(a.ownLogins(), a.req.OwnEmails, a.req.Runners))
-	if stop := a.approve(who != ""); stop != nil || who == "" || a.approval.Head != "" {
+	who, role, stop := a.owned()
+	if stop != nil {
+		return stop
+	}
+
+	if stop = a.approve(who != ""); stop != nil || who == "" || a.approval.Head != "" {
 		return stop
 	}
 
@@ -38,9 +42,32 @@ func (a *attempt) ownWork() *refusal {
 	)
 }
 
+// owned says whose work the pull request is, or refuses when that cannot be told. The login of the writer role is an own login: it makes the pull request ours,
+// and it may not approve. A read of it that fails refuses a pull request that another own name shows to be ours, because the writer could approve its own work.
+// Other work does not need the login, so a failed read stops nothing of it: an app token cannot read the account that it posts as.
+func (a *attempt) owned() (who, role string, stop *refusal) {
+	names := func() map[string]bool { return ourNames(a.ownLogins(), a.req.OwnEmails, a.req.Runners) }
+	who, role = owner(a.view, a.committers, names())
+
+	var err error
+	if a.req.Writer != nil {
+		a.writer, err = a.req.Writer(a.ctx)
+	}
+
+	if err == nil && who == "" {
+		who, role = owner(a.view, a.committers, names())
+	}
+
+	if err != nil && who != "" {
+		return "", "", refuse(fmt.Sprintf("REFUSE: the login of the account that posts for beehest could not be read, so the approvers of #%d cannot be told from it.", a.req.PR)).detailed(err.Error())
+	}
+
+	return who, role, nil
+}
+
 // ownLogins are the logins of the owner and the login of the writer role, which is an own login too.
 func (a *attempt) ownLogins() []string {
-	return append([]string{a.req.Writer}, a.req.OwnLogins...)
+	return append([]string{a.writer}, a.req.OwnLogins...)
 }
 
 // approve looks for an approval of the head and keeps it for the poster. The answers come from the request; the reviews come from the forge.

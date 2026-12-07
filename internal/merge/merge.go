@@ -124,7 +124,7 @@ type Forge interface {
 
 // Request is one merge. Gated is the full commit id the reviewers gated. Runners are the logins of runners.star.
 // Repo and Base name the repository and the base. OwnLogins and OwnEmails are the identities of the owner; both lists need an entry, and no entry may be empty.
-// Answered are the logins that the engine read from the forge as answering `approve <head>` to the approval wait of the item. Writer is the login of the writer role of the forge, or empty.
+// Answered are the logins that the engine read from the forge as answering `approve <head>` to the approval wait of the item. Writer reads the login of the writer role of the forge; it is nil for a forge that cannot tell it. A failed read stops work of ours and never other work.
 // Work of an own identity merges only when FindApproval finds an approval of the head from the answers or the reviews.
 // Hold is the label of a pull request that is never merged; empty means no label holds. ForbidText holds the patterns that no line of the body or of a commit message may match.
 // Dir is the state folder: the logs of failed checks go under it.
@@ -142,7 +142,7 @@ type Request struct {
 	OwnLogins  []string
 	OwnEmails  []string
 	Answered   []string
-	Writer     string
+	Writer     func(ctx context.Context) (string, error)
 	Hold       string
 	ForbidText []*regexp.Regexp
 	// Queue lets a pull request in a native stack merge through the queued merge of the forge: Run queues it and returns Queued, and Poll reads it.
@@ -246,6 +246,8 @@ type attempt struct {
 	files int // the forge's count of changed files, read with the first read
 	// committers are the committers of the commits, read with the first read.
 	committers []model.Committer
+	// writer is the login of the writer role that guard 0 read, or empty when the forge cannot tell it.
+	writer string
 	// approval is the approval that guard 0 found, or the zero value when it found none. The poster gets it after the last guard.
 	approval Approval
 	// tip is the tip of the base at the start of the run. The run refuses if the base is somewhere else right before the merge call.
