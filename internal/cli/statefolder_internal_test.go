@@ -199,6 +199,16 @@ func TestCheckTempOutsideSource_AcceptsATempFolderOutsideTheSourceFolder(t *test
 	require.NoError(t, checkTempOutsideSource(nil, tempEnv(source)))
 }
 
+func TestCheckTempOutsideSource_AcceptsASourceFolderInsideTheTempFolder(t *testing.T) {
+	t.Parallel()
+
+	temp := t.TempDir()
+
+	for _, source := range []string{filepath.Join(temp, "src"), filepath.Join(temp, "a", "b", "src")} {
+		require.NoError(t, checkTempOutsideSource(projectsAt(source, "https://example.test/o/n.git", ""), tempEnv(temp)), source)
+	}
+}
+
 func TestCheckTempOutsideSource_NamesTheProjectWhoseSourceHoldsTheTempFolder(t *testing.T) {
 	t.Parallel()
 
