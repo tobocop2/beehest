@@ -224,7 +224,7 @@ smoke: build remedy  ## Run the built binary: --version prints and exits 0, the 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
 
-smoke-sandbox: build  ## Run one step with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
+smoke-sandbox: build  ## Run two agent steps (three with SMOKE_EXTRA=1) with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
 	sh scripts/smoke-sandbox.sh
 
 check-darwin:  ## On a Mac: run the Seatbelt enforcer tests and the contract suite under the real sandbox-exec (not part of check)

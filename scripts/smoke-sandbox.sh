@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run one sandboxed agent step with the real claude CLI and check what the sandbox denies and allows.
+# Run two sandboxed agent steps (three with SMOKE_EXTRA=1) with the real claude CLI and check what the sandbox denies and allows.
 # This costs a real agent run, so `make check` never runs it. Run it with `make smoke-sandbox`.
 #
 # The run uses a fake home folder and a throwaway repository. The fake files hold marker strings only.
