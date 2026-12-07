@@ -23,8 +23,9 @@ flake() {
 expect() {
 	name=$1
 	want=$2
+	mode=${3:-}
 	got=0
-	(cd "$repo" && sh "$script" flake.nix) >/dev/null 2>&1 || got=$?
+	(cd "$repo" && sh "$script" ${mode:+"$mode"} flake.nix) >/dev/null 2>&1 || got=$?
 	if [ "$want" = ok ] && [ "$got" -ne 0 ]; then
 		echo "FAIL $name: the script refused, want accept"
 		status=1
@@ -56,6 +57,60 @@ flake 0.1.0
 expect "the stable tag after its prereleases" ok
 flake 0.1.0-alpha.10
 expect "a prerelease after its stable tag" refuse
+
+# Tag push mode: only the exact newest tag passes, so a flake above the newest tag fails.
+flake 0.1.0-alpha.11
+expect "a flake above the newest tag on a tag push" refuse
+flake 0.1.1
+expect "a newer stable flake on a tag push" refuse
+
+# Pull request mode: the flake names the newest tag or a version above it.
+pr=--pull-request
+flake 0.1.0
+expect "pull request: the newest tag" ok $pr
+flake 0.1.0-alpha.1
+expect "pull request: a flake below the newest tag" refuse $pr
+flake 0.1.0-alpha.10
+expect "pull request: a prerelease below the newest stable tag" refuse $pr
+flake 0.1.1-alpha.1
+expect "pull request: a prerelease of a later version" ok $pr
+flake 0.1.1
+expect "pull request: a stable version above the newest tag" ok $pr
+flake dogfood-r13-1115
+expect "pull request: a flake that is not a version" refuse $pr
+printf 'no tag line\n' > "$repo/flake.nix"
+expect "pull request: a flake with no tag line" refuse $pr
+flake 0.1.0-alpha.1
+expect "pull request: a refused flake" refuse $pr
+# The check must not leave a ref in the checkout.
+if [ -n "$(git -C "$repo" for-each-ref refs/flake-check)" ]; then
+	echo "FAIL pull request: the script left a ref in the checkout"
+	status=1
+else
+	echo "ok   pull request: no ref left in the checkout"
+fi
+
+# A pull request before the next release: the newest tag is a prerelease and the flake names the next one.
+git -C "$repo" tag -d v0.1.0 >/dev/null
+flake 0.1.0-alpha.11
+expect "pull request: the next prerelease before its tag exists" ok $pr
+flake 0.1.0-alpha.9
+expect "pull request: a prerelease below the newest prerelease" refuse $pr
+
+# The pull request job runs the pull request mode, and the release workflow runs the exact mode.
+root=$(dirname "$here")
+if grep -q 'check-flake-tag.sh --pull-request flake.nix' "$root/.github/workflows/flake-check.yaml"; then
+	echo "ok   the pull request job uses the pull request mode"
+else
+	echo "FAIL the pull request job does not use the pull request mode"
+	status=1
+fi
+if grep -q 'check-flake-tag.sh flake.nix' "$root/.github/workflows/release.yaml"; then
+	echo "ok   the release workflow uses the exact mode"
+else
+	echo "FAIL the release workflow does not use the exact mode"
+	status=1
+fi
 
 # A checkout with no release tag must fail.
 empty=$(mktemp -d)

@@ -36,11 +36,13 @@ jobs:
 
       - uses: DeterminateSystems/nix-installer-action@v23
 
-      # The flake names its version from a tag string. That string must be the newest release tag of the repository.
-      - name: flake tag is the newest release tag
+      # The flake names its version from a tag string. On a pull request that string is the newest release tag or a later
+      # version, because the tag of a release commit does not exist until the release workflow pushes it. The release
+      # workflow holds the exact check.
+      - name: flake tag is not behind the newest release tag
         run: |
           sh scripts/check-flake-tag-test.sh
-          sh scripts/check-flake-tag.sh flake.nix
+          sh scripts/check-flake-tag.sh --pull-request flake.nix
 
       # Builds beehest from this source. A go.mod or go.sum change without a new vendorHash fails here with a hash mismatch.
       - name: nix build
