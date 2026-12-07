@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -69,32 +70,24 @@ func TestWorkflowStubs_TheGoldenCopyHoldsAResultClassWithTheRegistryFieldsOfEach
 				continue
 			}
 
+			returned := regexp.MustCompile(`(?m)^def ` + regexp.QuoteMeta(builtin.Name) + `\(.*\) -> (\w+):$`).FindStringSubmatch(string(golden))
+			require.NotNil(t, returned, "%s: the golden def has no return class", builtin.Name)
+
 			var fields strings.Builder
 
-			fields.WriteString("class " + resultClassName(builtin.Name) + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n")
+			fields.WriteString("class " + returned[1] + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n")
 
 			for _, field := range builtin.Results {
 				fields.WriteString("    " + field + " = None\n")
 			}
 
 			assert.Contains(t, string(golden), fields.String()+"\n\ndef "+builtin.Name+"(", "%s: the golden class differs from the registry", builtin.Name)
-			assert.Contains(t, string(golden), ") -> "+resultClassName(builtin.Name)+":\n", builtin.Name)
 
 			checked++
 		}
 	}
 
 	assert.Positive(t, checked)
-}
-
-func resultClassName(builtin string) string {
-	var name strings.Builder
-
-	for _, word := range strings.Split(builtin, "_") {
-		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
-	}
-
-	return name.String() + "Result"
 }
 
 func TestWorkflowStubs_RefusesACallWithNoOutFolder(t *testing.T) {

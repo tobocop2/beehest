@@ -142,6 +142,29 @@ func TestRender_NamesTheClassOfABuiltinWithEmptyWordsInItsNameWithoutFailing(t *
 	assert.Contains(t, got, "def a__b_() -> ABResult:")
 }
 
+func TestRender_RefusesTwoBuiltinsWithResultFieldsThatGiveOneClassName(t *testing.T) {
+	t.Parallel()
+
+	_, err := stubgen.Render(moduleOf(
+		step.Builtin{Name: "a_b", Params: []workflow.Param{}, Results: []string{"x"}},
+		step.Builtin{Name: "a__b", Params: []workflow.Param{}, Results: []string{"y"}},
+	))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"a__b" and "a_b" both give the result class "ABResult"`)
+}
+
+func TestRender_AllowsTwoBuiltinsThatGiveOneClassNameWhenOnlyOneHasResultFields(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(
+		step.Builtin{Name: "a_b", Params: []workflow.Param{}, Results: []string{"x"}},
+		step.Builtin{Name: "a__b", Params: []workflow.Param{}},
+	))
+
+	assert.Equal(t, 1, strings.Count(got, "class ABResult:"))
+}
+
 func TestRender_WritesAFieldTheRegistryGainsIntoTheClass(t *testing.T) {
 	t.Parallel()
 

@@ -41,6 +41,10 @@ func Render(modules []step.Module) ([]File, error) {
 		return nil, fmt.Errorf("the step modules clash: %w", err)
 	}
 
+	if err := checkClassNames(registry); err != nil {
+		return nil, err
+	}
+
 	var text strings.Builder
 
 	for i, name := range registry.Names() {
@@ -55,6 +59,27 @@ func Render(modules []step.Module) ([]File, error) {
 	}
 
 	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
+}
+
+// checkClassNames fails when two builtins with result fields give one class name, which would write the class twice.
+func checkClassNames(registry step.Registry) error {
+	owners := map[string]string{}
+
+	for _, name := range registry.Names() {
+		builtin, _ := registry.Builtin(name)
+		if len(builtin.Results) == 0 {
+			continue
+		}
+
+		class := className(name)
+		if owner, taken := owners[class]; taken {
+			return fmt.Errorf("the builtins %q and %q both give the result class %q. Rename one", owner, name, class)
+		}
+
+		owners[class] = name
+	}
+
+	return nil
 }
 
 // Sync writes the stubs of the modules under dir, only where a file is missing or holds other bytes, and returns the paths that it wrote, also after a failure.
