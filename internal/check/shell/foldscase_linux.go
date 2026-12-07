@@ -43,7 +43,7 @@ func fileSystemType(fd int) (int64, error) {
 
 	err := unix.Fstatfs(fd, &st)
 
-	return int64(st.Type) & magicMask, err
+	return int64(st.Type), err
 }
 
 // foldsAnswer says yes for the case flag, and for every file system type that is not known to tell case apart, and when the type is unknown.
@@ -53,7 +53,7 @@ func foldsAnswer(flags uint32, fsType int64, typeErr error) bool {
 
 // tellsCaseApart reports whether a file system type is known to tell case apart in a folder with no case flag, by the magic numbers of linux/magic.h.
 func tellsCaseApart(fsType int64) bool {
-	switch fsType {
+	switch fsType & magicMask {
 	case unix.EXT4_SUPER_MAGIC, unix.XFS_SUPER_MAGIC, unix.BTRFS_SUPER_MAGIC, unix.TMPFS_MAGIC, unix.F2FS_SUPER_MAGIC,
 		unix.OVERLAYFS_SUPER_MAGIC, unix.BCACHEFS_SUPER_MAGIC, unix.PROC_SUPER_MAGIC, unix.SYSFS_MAGIC,
 		unix.CGROUP2_SUPER_MAGIC, unix.DEVPTS_SUPER_MAGIC, unix.RAMFS_MAGIC:

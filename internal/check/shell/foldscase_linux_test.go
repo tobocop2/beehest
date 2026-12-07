@@ -44,6 +44,8 @@ func TestFoldsAnswer_SaysNoOnlyForAKnownCaseSensitiveTypeWithNoCaseFlag(t *testi
 		"exfat":                      {0, unix.EXFAT_SUPER_MAGIC, nil, true},
 		"cifs":                       {0, unix.CIFS_SUPER_MAGIC, nil, true},
 		"nfs":                        {0, unix.NFS_SUPER_MAGIC, nil, true},
+		"btrfs_sign_extended":        {0, unix.BTRFS_SUPER_MAGIC - 1<<32, nil, false},
+		"f2fs_sign_extended":         {0, unix.F2FS_SUPER_MAGIC - 1<<32, nil, false},
 		"unknown_type":               {0, 0x12345678, nil, true},
 		"known_type_with_an_error":   {0, unix.EXT4_SUPER_MAGIC, errNoType, true},
 	} {

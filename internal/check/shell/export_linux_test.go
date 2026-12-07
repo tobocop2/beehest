@@ -9,7 +9,7 @@ func FolderTypeListed(dir string) (int64, bool) {
 	var st unix.Statfs_t
 
 	err := unix.Statfs(dir, &st)
-	fsType := int64(st.Type) & magicMask
+	fsType := int64(st.Type)
 
 	return fsType, err == nil && tellsCaseApart(fsType)
 }
