@@ -531,6 +531,8 @@ tools() {
 		dolt text 'dolt version' - \
 		bd text 'bd --version' - \
 		jq text 'jq --version' - \
+		socat text 'socat -V' - \
+		bwrap text 'bwrap --version' - \
 		uv text 'uv --version' "$uv_v" \
 		shellcheck text 'shellcheck --version | grep -m 1 "^version:"' - \
 		actionlint mod "$(module_version actionlint)" "v$actionlint_v" \

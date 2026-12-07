@@ -58,6 +58,8 @@ var systemTools = map[string]string{
 	"uv":         "uv 0.13.6 (x86_64-unknown-linux-gnu)",
 	"shellcheck": "ShellCheck - shell script analysis tool\nversion: 0.10.0",
 	"bats":       "Bats 1.10.0",
+	"socat":      "socat by Gerhard Rieger and contributors - see www.dest-unreach.org",
+	"bwrap":      "bubblewrap 0.9.0",
 }
 
 // goModules are the module path and the version that the mod line of `go version -m` shows for a tool that go install built at its pin.
@@ -78,7 +80,7 @@ var goInstalledPinned = []string{"golangci-lint", "gotestsum", "gitleaks", "grem
 // provedTools are the tools that the script proves through a user unit.
 var provedTools = []string{
 	"go", "golangci-lint", "ai-rulez", "gotestsum", "gitleaks", "gremlins", "go-test-coverage", "govulncheck",
-	"deadcode", "dolt", "bd", "jq", "uv", "shellcheck", "actionlint", "bats",
+	"deadcode", "dolt", "bd", "jq", "socat", "bwrap", "uv", "shellcheck", "actionlint", "bats",
 }
 
 // fakeHost is one machine for the script: a clone, a home, a folder that stands for /, the work root and the fakes.
