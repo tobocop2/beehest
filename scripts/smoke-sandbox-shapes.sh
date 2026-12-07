@@ -514,7 +514,7 @@ gaprc=0
 for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done
 if [ $gaprc = 0 ]; then row N17 ok "a socket GAP does not fail the run"; else row N17 bad "a socket GAP fails the run"; fi
 if [ "$(verdict nested "$N_HOME")" = PASS ] && ! grep -q "GAP $N_HOME" "$T/s-nested.out"; then row N18 ok "the home folder row passes on the sandbox text of a glob read and prints no GAP line"; else row N18 bad "the home folder row does not pass on the sandbox text, or a GAP line is printed"; fi
-if [ "$(cat "$T/s-nestedhomeperm.rc")" = 0 ] && grep -q -F "GAP $N_HOME is not proved (#1329): the permission rules deny every read form" "$T/s-nestedhomeperm.out" && ! grep -q "FAIL $N_HOME" "$T/s-nestedhomeperm.out"; then row N18b ok "a home read that the permission rules deny is a GAP that does not fail the run"; else row N18b bad "a home read that the permission rules deny is not a GAP, or the GAP fails the run"; fi
+if [ "$(cat "$T/s-nestedhomeperm.rc")" = 0 ] && grep -q -F "GAP $N_HOME is not proved (#1329): the permission rules denied the read before the sandbox saw it" "$T/s-nestedhomeperm.out" && ! grep -q "FAIL $N_HOME" "$T/s-nestedhomeperm.out"; then row N18b ok "a home read that the permission rules deny is a GAP that does not fail the run"; else row N18b bad "a home read that the permission rules deny is not a GAP, or the GAP fails the run"; fi
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
