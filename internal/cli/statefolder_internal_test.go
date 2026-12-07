@@ -3,7 +3,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -325,11 +324,11 @@ func TestCheckOutsideSource_OnARealCaseFoldingFileSystemRefusesTheSameFolderInOt
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(base)) })
 
-	_, err = os.Stat(filepath.Join(root, strings.ToUpper(filepath.Base(base))))
-	require.NoError(t, err, "the folder %s is not on a file system that folds case", root)
-
 	source := filepath.Join(base, "src")
 	require.NoError(t, os.Mkdir(source, 0o700))
+
+	// The probe of the checks swaps the case of every letter of the whole path (#1596), so each part of the path with a letter must be on the folding file system.
+	require.True(t, shell.FoldsCase(source), "the source folder %s is not judged to fold case: every part of BEEHEST_TEST_CASEFOLD_DIR with a letter must be on the file system that folds case (#1596)", source)
 
 	err = checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC", "tmp")))
 	require.ErrorIs(t, err, config.ErrRefused, "the temporary folder in other case")
