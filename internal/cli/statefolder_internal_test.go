@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -313,8 +314,6 @@ func caseFoldingFolder(t *testing.T) string {
 		t.Skip("BEEHEST_TEST_CASEFOLD_DIR is not set: the checks run on a real case-folding file system in the job that sets it")
 	}
 
-	require.True(t, shell.FoldsCase(dir), "the folder %s is not on a file system that folds case", dir)
-
 	return dir
 }
 
@@ -325,6 +324,9 @@ func TestCheckOutsideSource_OnARealCaseFoldingFileSystemRefusesTheSameFolderInOt
 	base, err := os.MkdirTemp(root, "case-")
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(base)) })
+
+	_, err = os.Stat(filepath.Join(root, strings.ToUpper(filepath.Base(base))))
+	require.NoError(t, err, "the folder %s is not on a file system that folds case", root)
 
 	source := filepath.Join(base, "src")
 	require.NoError(t, os.Mkdir(source, 0o700))
