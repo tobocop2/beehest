@@ -33,7 +33,7 @@ func TestBuiltinDocs_EveryLineIsAnEntryOfABuiltinOfTheModule(t *testing.T) {
 
 	lines := 0
 
-	for _, line := range strings.Split(coreDocs, "\n") {
+	for _, line := range strings.Split(builtinDocText, "\n") {
 		if line != "" {
 			lines++
 		}
