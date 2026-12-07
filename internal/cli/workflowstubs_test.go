@@ -56,7 +56,7 @@ func TestWorkflowStubs_WritesTheStubsOfTheBinaryAndTheyEqualTheGoldenCopy(t *tes
 func TestWorkflowStubs_TheGoldenCopyHoldsAResultClassWithTheRegistryFieldsOfEachBuiltinThatHasFields(t *testing.T) {
 	t.Parallel()
 
-	golden, err := os.ReadFile(filepath.Join(goldenStubs, "beehest.py")) //nolint:gosec // a test reads a file below the golden folder
+	golden, err := os.ReadFile(filepath.Join(goldenStubs, "beehest.py"))
 	require.NoError(t, err)
 
 	checked := 0
@@ -69,12 +69,15 @@ func TestWorkflowStubs_TheGoldenCopyHoldsAResultClassWithTheRegistryFieldsOfEach
 				continue
 			}
 
-			fields := "class " + resultClassName(builtin.Name) + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n"
+			var fields strings.Builder
+
+			fields.WriteString("class " + resultClassName(builtin.Name) + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n")
+
 			for _, field := range builtin.Results {
-				fields += "    " + field + " = None\n"
+				fields.WriteString("    " + field + " = None\n")
 			}
 
-			assert.Contains(t, string(golden), fields+"\n\ndef "+builtin.Name+"(", "%s: the golden class differs from the registry", builtin.Name)
+			assert.Contains(t, string(golden), fields.String()+"\n\ndef "+builtin.Name+"(", "%s: the golden class differs from the registry", builtin.Name)
 			assert.Contains(t, string(golden), ") -> "+resultClassName(builtin.Name)+":\n", builtin.Name)
 
 			checked++
