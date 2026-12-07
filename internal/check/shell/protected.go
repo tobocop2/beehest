@@ -67,12 +67,10 @@ func guard(p Protection, dir string) []guarded {
 	return []guarded{{dir, fold}, {RealPath(dir), fold}}
 }
 
-// FoldsCase reports whether the file system of a directory ignores case, as the operating system says: the case flag of the folder on Linux, the case setting of the volume on macOS.
-// A directory that does not exist is judged by its nearest parent that does, and a file by its folder.
+// FoldsCase reports whether the folder of a path may ignore case, as the operating system says: yes unless a known case-sensitive file system says no.
 func FoldsCase(dir string) bool { return foldsCase(nearestFolder(dir)) }
 
-// nearestFolder returns dir when it is a folder, its folder when it is another kind of file, and its nearest parent that exists when it does not exist.
-// The loop ends at the root, which is its own parent.
+// nearestFolder returns dir when it is a folder, the folder of a file, and the nearest parent that exists for a path that does not.
 func nearestFolder(dir string) string {
 	cur := filepath.Clean(dir)
 
