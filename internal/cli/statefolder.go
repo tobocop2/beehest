@@ -20,7 +20,7 @@ func checkStateOutsideSource(projects map[string]config.Project, state string, e
 
 // refuseStateInside is checkStateOutsideSource with the judgement of case folding passed in.
 func refuseStateInside(projects map[string]config.Project, state string, env map[string]string, foldsCase func(string) bool) error {
-	return refuseInside(projects, state, foldsCase, func(_, source, name string) error {
+	return refuseInside(projects, state, foldsCase, func(source, name string) error {
 		return config.StateInsideSource(state, source, name, env)
 	})
 }
@@ -37,7 +37,9 @@ func refuseTempInside(projects map[string]config.Project, env map[string]string,
 		return err
 	}
 
-	return refuseInside(projects, temp, foldsCase, config.TempInsideSource)
+	return refuseInside(projects, temp, foldsCase, func(source, name string) error {
+		return config.TempInsideSource(temp, source, name)
+	})
 }
 
 // tempFolder is the absolute temporary folder of env: TMPDIR when it is not empty, else /tmp. A relative TMPDIR is joined to the working folder.
@@ -61,8 +63,8 @@ func tempFolder(env map[string]string) (string, error) {
 }
 
 // refuseInside returns the refusal of the first project, in name order, whose source folder holds folder after both paths resolve their links.
-// The refusal gets the resolved folder, the source as written and the project name.
-func refuseInside(projects map[string]config.Project, folder string, foldsCase func(string) bool, refusal func(realFolder, source, name string) error) error {
+// The refusal gets the source as written and the project name. The caller names the folder as it wrote it.
+func refuseInside(projects map[string]config.Project, folder string, foldsCase func(string) bool, refusal func(source, name string) error) error {
 	realFolder := shell.RealPath(folder)
 
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
@@ -70,7 +72,7 @@ func refuseInside(projects map[string]config.Project, folder string, foldsCase f
 		realSource := shell.RealPath(source)
 
 		if shell.Inside(realFolder, realSource, foldsCase(realSource)) {
-			return refusal(realFolder, source, name)
+			return refusal(source, name)
 		}
 	}
 

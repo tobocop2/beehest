@@ -28,7 +28,7 @@ func TestConfinePlan_TheModuleCacheIsReadableWhenThePlanNamesOneAndClosedWhenItD
 func TestProgramFolders_AProgramThatDoesNotResolveStillGivesItsOwnFolderOnce(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"/no/such/folder"}, programFolders("/no/such/folder/cli"))
+	assert.Equal(t, []string{"/no/such/folder"}, ProgramFolders("/no/such/folder/cli"))
 }
 
 func TestProgramFolders_ALinkGivesTheFolderOfTheLinkAndTheFolderOfItsTarget(t *testing.T) {
@@ -43,7 +43,7 @@ func TestProgramFolders_ALinkGivesTheFolderOfTheLinkAndTheFolderOfItsTarget(t *t
 	require.NoError(t, os.WriteFile(target, nil, 0o600))
 	require.NoError(t, os.Symlink(target, link))
 
-	assert.Equal(t, []string{filepath.Dir(link), filepath.Dir(target)}, programFolders(link))
+	assert.Equal(t, []string{filepath.Dir(link), filepath.Dir(target)}, ProgramFolders(link))
 }
 
 func TestCopyLogin_CopiesEachFileWithItsFolderAndReportsTheFirstFileThatFails(t *testing.T) {

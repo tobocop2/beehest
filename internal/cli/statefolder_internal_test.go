@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/check/shell"
@@ -180,7 +181,7 @@ func TestCheckTempOutsideSource_RefusesATempFolderInsideTheSourceFolder(t *testi
 			err := checkTempOutsideSource(projectsAt(source), tempEnv(tc.temp))
 
 			require.ErrorIs(t, err, config.ErrRefused)
-			require.EqualError(t, err, "the temporary folder "+filepath.Clean(tc.temp)+" is inside the source folder "+source+" of project alpha. Set TMPDIR to a folder outside the source folder.")
+			require.EqualError(t, err, "the temporary folder "+tc.temp+" is inside the source folder "+source+" of project alpha. Set TMPDIR to a folder outside the source folder.")
 		})
 	}
 }
@@ -276,6 +277,70 @@ func TestCheckTempOutsideSource_OnAFileSystemThatFoldsCaseRefusesTheSameFolderIn
 	require.ErrorIs(t, checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC", "tmp"))), config.ErrRefused)
 }
 
+func TestCheckTempOutsideSource_NamesTheTempFolderAsWrittenWhenItIsReachedThroughALink(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+	source := filepath.Join(base, "src")
+	require.NoError(t, os.Mkdir(source, 0o700))
+	toSource := filepath.Join(base, "lnk")
+	require.NoError(t, os.Symlink(source, toSource))
+	temp := filepath.Join(toSource, "tmp")
+
+	err := checkTempOutsideSource(projectsAt(source), tempEnv(temp))
+
+	require.EqualError(t, err, "the temporary folder "+temp+" is inside the source folder "+source+" of project alpha. Set TMPDIR to a folder outside the source folder.")
+	require.NotContains(t, err.Error(), filepath.Join(source, "tmp"), "the resolved path stays out of the message")
+}
+
+func TestCheckTempOutsideSource_AcceptsASourceFolderInsideTheTempFolder(t *testing.T) {
+	t.Parallel()
+
+	temp := t.TempDir()
+	env := tempEnv(temp)
+
+	require.NoError(t, checkTempOutsideSource(projectsAt(filepath.Join(temp, "src")), env), "a source below the temporary folder")
+	require.ErrorIs(t, checkTempOutsideSource(projectsAt(temp), env), config.ErrRefused, "a source that is the temporary folder itself")
+}
+
+// caseFoldingFolder is a folder of a file system that folds case, which a job makes and names in BEEHEST_TEST_CASEFOLD_DIR.
+// A run with no such folder skips: the job that sets it fails when this test does not run.
+func caseFoldingFolder(t *testing.T) string {
+	t.Helper()
+
+	dir := os.Getenv("BEEHEST_TEST_CASEFOLD_DIR") //nolint:forbidigo // the job that mounts the case-folding file system names its folder in this variable
+	if dir == "" {
+		t.Skip("BEEHEST_TEST_CASEFOLD_DIR is not set: the checks run on a real case-folding file system in the job that sets it")
+	}
+
+	return dir
+}
+
+func TestCheckOutsideSource_OnARealCaseFoldingFileSystemRefusesTheSameFolderInOtherCase(t *testing.T) {
+	t.Parallel()
+
+	root := caseFoldingFolder(t)
+	base, err := os.MkdirTemp(root, "case-")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(base)) })
+
+	source := filepath.Join(base, "src")
+	require.NoError(t, os.Mkdir(source, 0o700))
+
+	// The probe of the checks swaps the case of every letter of the whole path (#1596), so each part of the path with a letter must be on the folding file system.
+	require.True(t, shell.FoldsCase(source), "the source folder %s is not judged to fold case: every part of BEEHEST_TEST_CASEFOLD_DIR with a letter must be on the file system that folds case (#1596)", source)
+
+	err = checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC", "tmp")))
+	require.ErrorIs(t, err, config.ErrRefused, "the temporary folder in other case")
+	require.ErrorContains(t, err, "the temporary folder "+filepath.Join(base, "SRC", "tmp")+" is inside")
+
+	err = checkStateOutsideSource(projectsAt(source), filepath.Join(base, "SRC", "state"), map[string]string{})
+	require.ErrorIs(t, err, config.ErrRefused, "the state folder in other case")
+	require.ErrorContains(t, err, "the state folder "+filepath.Join(base, "SRC", "state")+" is inside")
+
+	require.NoError(t, checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC-x", "tmp"))), "a folder that only starts with the same letters")
+}
+
 func TestCheckTempOutsideSource_ReadsADotDotAfterALinkAsTheOSDoes(t *testing.T) {
 	t.Parallel()
 
@@ -291,6 +356,6 @@ func TestCheckTempOutsideSource_ReadsADotDotAfterALinkAsTheOSDoes(t *testing.T) 
 	err := checkTempOutsideSource(projectsAt(source), tempEnv(intoSource+"/../tmp"))
 
 	require.ErrorIs(t, err, config.ErrRefused, "the parent of the link target is the source folder")
-	require.ErrorContains(t, err, "the temporary folder "+filepath.Join(source, "tmp")+" is inside")
+	require.ErrorContains(t, err, "the temporary folder "+intoSource+"/../tmp is inside")
 	require.NoError(t, checkTempOutsideSource(projectsAt(source), tempEnv(outOfSource+"/../tmp")), "the parent of the link target lies outside the source folder")
 }

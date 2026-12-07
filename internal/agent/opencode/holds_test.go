@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 )
@@ -55,7 +56,7 @@ func holdsWith(t *testing.T, version, form string, code int) holdsRun {
 	bin, calls := fakeProgram(t, version, form, fmt.Sprintf("exit %d", code))
 	login, work := t.TempDir(), t.TempDir()
 
-	held := opencode.HoldsBy("opencode")(context.Background(), engineEnv(bin), login, work, "ses_1")
+	held := opencode.HoldsBy("opencode")(context.Background(), agent.PlainAsker, engineEnv(bin), login, work, "ses_1")
 	text, err := os.ReadFile(filepath.Clean(calls))
 	require.NoError(t, err)
 
@@ -128,7 +129,7 @@ func TestHolds_TheQueryGetsTheEnvironmentOfARunAndNoOtherVariableOfTheEngine(t *
 	env["OPENCODE_DB"] = "/elsewhere/other.db"
 	login, work := t.TempDir(), t.TempDir()
 
-	held := opencode.HoldsBy("opencode")(context.Background(), env, login, work, "ses_1")
+	held := opencode.HoldsBy("opencode")(context.Background(), agent.PlainAsker, env, login, work, "ses_1")
 	text, err := os.ReadFile(filepath.Clean(calls))
 	require.NoError(t, err)
 
@@ -144,7 +145,7 @@ func TestHolds_AVersionCallThatExitsWithAnErrorIsNoWhateverItPrints(t *testing.T
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "opencode"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 2.2.5; exit 1; fi\nexit 0\n"))
 
-	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
+	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), agent.PlainAsker, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
 }
 
 func TestHolds_AnUnreadableVersionIsNo(t *testing.T) {
@@ -153,13 +154,13 @@ func TestHolds_AnUnreadableVersionIsNo(t *testing.T) {
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "opencode"), "#!/bin/sh\necho dev\nexit 0\n"))
 
-	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
+	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), agent.PlainAsker, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
 }
 
 func TestHolds_AMissingProgramIsNo(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), engineEnv(t.TempDir()), t.TempDir(), t.TempDir(), "ses_1"))
+	assert.False(t, opencode.HoldsBy("opencode")(context.Background(), agent.PlainAsker, engineEnv(t.TempDir()), t.TempDir(), t.TempDir(), "ses_1"))
 }
 
 // The hook of the profile is the one that the engine calls, so the test goes through it: no caller can pass a limit, and a hung export stops at the limit of 10 seconds.
@@ -169,7 +170,7 @@ func TestProfile_AnExportThatHangsIsNoAfterTheLimitOfTenSeconds(t *testing.T) {
 	bin, _ := fakeProgram(t, "1.19.5", form1, "sleep 60; exit 0")
 	start := time.Now()
 
-	held := opencode.Adapter{}.Profile().Holds(context.Background(), engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1")
+	held := opencode.Adapter{}.Profile().Holds(context.Background(), agent.PlainAsker, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1")
 
 	assert.False(t, held)
 	assert.GreaterOrEqual(t, time.Since(start), 10*time.Second, "the call runs to its limit and not to the end of the export")
@@ -183,7 +184,7 @@ func TestHolds_AnEndedContextIsNoAndStartsNoProgram(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
 
-	assert.False(t, opencode.HoldsBy("opencode")(ctx, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
+	assert.False(t, opencode.HoldsBy("opencode")(ctx, agent.PlainAsker, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
 	assert.NoFileExists(t, calls)
 }
 
@@ -194,7 +195,7 @@ func TestProfile_AsksTheOpenCodeOnThePathWhetherItHoldsTheSessionOfALostRun(t *t
 
 	hold := opencode.New().Profile().Holds
 	require.NotNil(t, hold)
-	assert.True(t, hold(context.Background(), engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
+	assert.True(t, hold(context.Background(), agent.PlainAsker, engineEnv(bin), t.TempDir(), t.TempDir(), "ses_1"))
 
 	text, err := os.ReadFile(filepath.Clean(calls))
 	require.NoError(t, err)

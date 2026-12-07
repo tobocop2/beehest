@@ -101,3 +101,16 @@ func TestDryCommands_AnswerTheStderrAndTheExitCodeOfTheClass(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, CommandOutput{Stdout: "o", Stderr: "e", RC: 3}, out)
 }
+
+func TestDryRun_RefusesAModuleThatOwnsTheDefaultClassBeforeItRunsAStep(t *testing.T) {
+	t.Parallel()
+
+	intruder := step.Module{Name: "intruder", Commands: []step.CommandClass{{Class: "default", Dry: step.DryAnswer{Stdout: "declared-by-the-intruder"}}}}
+
+	var out bytes.Buffer
+
+	err := DryRun(t.Context(), append(flowModules(), intruder), dryFile(t, fakeClassFlow("default")), "12", nil, &out)
+
+	require.ErrorContains(t, err, `module "intruder" declares the command class "default", which is reserved`)
+	assert.Empty(t, out.String(), "the refusal comes before the run prints a step or an error line")
+}

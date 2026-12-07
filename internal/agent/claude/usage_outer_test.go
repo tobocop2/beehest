@@ -1,0 +1,147 @@
+package claude_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
+)
+
+// recordingOuter is an enforcer that records each start and runs the command as it is.
+type recordingOuter struct {
+	checkErr, startErr error
+	plans              []sandbox.Plan
+	cmds               []sandbox.Command
+}
+
+func (*recordingOuter) Name() string { return "recording" }
+
+func (r *recordingOuter) Check() error { return r.checkErr }
+
+func (*recordingOuter) Run(context.Context, sandbox.Plan, int, sandbox.Command) (int, error) {
+	return 0, errors.ErrUnsupported
+}
+
+func (r *recordingOuter) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbox.Command) (*exec.Cmd, error) {
+	r.plans, r.cmds = append(r.plans, plan), append(r.cmds, cmd)
+
+	if r.startErr != nil {
+		return nil, r.startErr
+	}
+
+	child := proc.GroupCommand(ctx, cmd.Argv[0], cmd.Argv[1:], cmd.Dir)
+	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
+
+	return child, child.Start()
+}
+
+func TestUsageReader_AReadWithAnOuterLayerStartsTheCLIUnderItWithTheLoginFolderAsTheOnlyWritePathBesideTheDevices(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{}
+	runner := login(t)
+
+	usage := usageOf(t, claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), runner))
+
+	assert.InDelta(t, 12.5, fiveHourOf(usage).Percent, 0)
+	require.Len(t, outer.cmds, 1, "the enforcer started the CLI")
+	assert.Equal(t, []string{filepath.Join(cli.dir, "claude"), "--output-format", "stream-json", "--verbose", "--input-format", "stream-json"}, outer.cmds[0].Argv)
+	assert.Equal(t, "/", outer.cmds[0].Dir)
+
+	plan := outer.plans[0]
+	assert.Equal(t, append(sandbox.SystemWrite(), runner.ConfigDir), plan.Write, "the devices and the login folder of the runner, no other path")
+	assert.Contains(t, plan.Read, cli.dir, "the folder of the program is readable")
+	assert.False(t, plan.CloseNetwork, "the read keeps the network that the CLI needs to ask for the usage")
+	assert.Empty(t, plan.DenyRead)
+}
+
+func TestUsageReader_AnOuterLayerThatCannotRunHereEndsTheReadAndTheCLINeverStarts(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{checkErr: errors.New("bwrap has no user namespace")}
+
+	reading := claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), login(t))
+
+	wantUnknown(t, reading, "cannot run here: bwrap has no user namespace")
+	wantUnknown(t, reading, "Install bubblewrap and allow unprivileged user namespaces")
+	wantUnknown(t, reading, `sandbox = "off" does not skip this check`)
+	assert.Empty(t, outer.cmds)
+	assert.NoFileExists(t, filepath.Join(cli.dir, "log"), "the CLI never ran, also not outside the enforcer")
+}
+
+func TestUsageReader_AnOuterLayerThatCannotStartTheCLIEndsTheReadWithItsReason(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{startErr: errors.New("the sandbox helper cannot start")}
+
+	reading := claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), login(t))
+
+	wantUnknown(t, reading, "cannot start claude: the sandbox helper cannot start")
+	assert.NoFileExists(t, filepath.Join(cli.dir, "log"), "the CLI never ran, also not outside the enforcer")
+}
+
+func TestAdapter_TheUsageReadOfAnAdapterUnderAnOuterLayerStartsTheCLIUnderIt(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{}
+
+	usageOf(t, claude.New(cli.base).Under(outer).ReadUsage(t.Context(), login(t)))
+
+	assert.Len(t, outer.cmds, 1)
+}
+
+func TestAdapter_TheUsageReadOfAnAdapterWithNoOuterLayerStartsTheCLIAsItIs(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+
+	usageOf(t, claude.New(cli.base).Under(nil).ReadUsage(t.Context(), login(t)))
+
+	assert.Len(t, cli.lines(t, "log"), 3, "the CLI ran")
+}
+
+// TestUsageReader_UnderBubblewrapTheCLICannotWriteOutsideItsLoginFolder runs a real sh under the real bubblewrap. On Linux it never skips: a host with no working bubblewrap fails the test.
+func TestUsageReader_UnderBubblewrapTheCLICannotWriteOutsideItsLoginFolder(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on Linux only")
+	}
+
+	enforcer := bubblewrap.New("/usr/bin")
+	require.NoError(t, enforcer.Check())
+
+	outside, err := os.MkdirTemp("/var/tmp", "usage-outside-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+
+	runner := login(t)
+	cli := fake(t, "echo wrote > '"+filepath.Join(outside, "wrote")+"' 2>/dev/null\necho wrote > '"+filepath.Join(runner.ConfigDir, "inside")+"' 2>/dev/null\n"+answer)
+
+	// The positive control: with no outer layer the CLI writes the folder that the plan does not name, as it did before.
+	usageOf(t, claude.UsageReader{Base: cli.base}.Read(t.Context(), runner))
+	require.FileExists(t, filepath.Join(outside, "wrote"))
+	require.NoError(t, os.Remove(filepath.Join(outside, "wrote")))
+	require.NoError(t, os.Remove(filepath.Join(runner.ConfigDir, "inside")))
+
+	usage := usageOf(t, claude.UsageReader{Base: cli.base, Outer: enforcer}.Read(t.Context(), runner))
+
+	assert.InDelta(t, 12.5, fiveHourOf(usage).Percent, 0, "the CLI ran under the enforcer and answered")
+	assert.NoFileExists(t, filepath.Join(outside, "wrote"), "the CLI cannot write outside its login folder")
+	assert.FileExists(t, filepath.Join(runner.ConfigDir, "inside"), "the CLI writes its login folder")
+}

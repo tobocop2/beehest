@@ -33,7 +33,7 @@ type Module struct {
 	Commands []CommandClass
 }
 
-// CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name is not empty.
+// CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name matches model.SlotClassPattern and is neither model.DefaultClass nor model.GateClass.
 type CommandClass struct {
 	Class string
 	// Dry is what a command call in the class prints in a dry run. It is data, so the dry run runs no code of the module.
@@ -225,7 +225,7 @@ type Registry struct {
 	classes  map[string]CommandClass
 }
 
-// NewRegistry builds the registry of the modules. It fails when two modules, or one module twice, name the same builtin or the same step kind.
+// NewRegistry builds the registry of the modules. It refuses a builtin, step kind or command class named twice, and an empty, reserved or malformed class name.
 func NewRegistry(modules []Module) (Registry, error) {
 	b := builder{registry: Registry{builtins: map[string]Builtin{}, classes: map[string]CommandClass{}}, builtinOwner: map[string]string{}, kindOwner: map[string]string{}, classOwner: map[string]string{}}
 
@@ -266,10 +266,10 @@ func (b *builder) addClasses(module Module) {
 	}
 }
 
-// checkClass refuses a class with no name, a class that an earlier module owns, and a class with a Line that no step can use.
+// checkClass refuses a class name that no module can own, a class that an earlier module owns, and a class with a Line that no step can use.
 func (b *builder) checkClass(module string, command CommandClass) error {
-	if command.Class == "" {
-		return fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module)
+	if err := checkClassName(module, command.Class); err != nil {
+		return err
 	}
 
 	if owner, taken := b.classOwner[command.Class]; taken {
@@ -278,6 +278,20 @@ func (b *builder) checkClass(module string, command CommandClass) error {
 
 	if err := checkLine(command.Line); err != nil {
 		return fmt.Errorf("module %q command class %q: %w", module, command.Class, err)
+	}
+
+	return nil
+}
+
+// checkClassName refuses the class names that no module can own: an empty name, a reserved name and a name that is not a plain word.
+func checkClassName(module, class string) error {
+	switch {
+	case class == "":
+		return fmt.Errorf("module %q declares a command class with no name. Name it or remove it", module)
+	case class == model.DefaultClass || class == model.GateClass:
+		return fmt.Errorf("module %q declares the command class %q, which is reserved. Rename it or remove it", module, class)
+	case !model.SlotClassPattern.MatchString(class):
+		return fmt.Errorf("module %q declares the command class %q. Use letters, digits, dot, underscore and hyphen, and start with a letter or a digit", module, class)
 	}
 
 	return nil

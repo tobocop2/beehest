@@ -122,7 +122,7 @@ func TestWorkflowStubs_FailsForTwoModulesThatNameOneBuiltin(t *testing.T) {
 	code, stderr := runStubs(t, clash, &stdout, "--out", t.TempDir())
 
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "the step modules clash")
+	assert.Contains(t, stderr, "the step modules are invalid")
 }
 
 func TestWorkflowStubs_FailsWhenTheOutFolderIsAFile(t *testing.T) {

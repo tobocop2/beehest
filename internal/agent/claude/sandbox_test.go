@@ -217,6 +217,11 @@ func TestSandbox_WritesTheDenyByDefaultBaseTheCredentialLayerAndTheNetworkList(t
 	got, err := json.Marshal(settings)
 	require.NoError(t, err)
 	assert.JSONEq(t, want, string(got))
+
+	_, bare := settingsOf(t, claude.New(nil).Sandbox(agent.SandboxPlan{Work: "/work/tree"}, "/run", nil, nil).Args)
+	bareText, err := json.Marshal(bare)
+	require.NoError(t, err)
+	assert.Contains(t, string(bareText), `"denyRead":["~/"]`, "a plan with no credential paths still denies the home folder, and nothing else")
 }
 
 func TestSandbox_DeniesThePatternsInTheSandboxAndInTheRulesOfTheFileTools(t *testing.T) {
