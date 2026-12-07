@@ -167,8 +167,8 @@ func memberSample() map[string]starlark.Value {
 	}
 }
 
-// memberList makes the list of one member that holds the named fields of memberSample.
-func memberList(t *testing.T, fields []string) starlark.Value {
+// memberValue makes the list of one member that holds the named fields of memberSample.
+func memberValue(t *testing.T, fields []string) starlark.Value {
 	t.Helper()
 
 	sample := memberSample()
@@ -215,18 +215,18 @@ func checkMembers(t *testing.T, builtin, keyword string) int {
 	required, optional := memberFields(param.Doc)
 	all := slices.Concat(required, optional)
 
-	assert.NoError(t, param.Rule(memberList(t, all)), "%s.%s refuses a member with every field that its doc names", builtin, keyword)
+	assert.NoError(t, param.Rule(memberValue(t, all)), "%s.%s refuses a member with every field that its doc names", builtin, keyword)
 
 	for _, f := range required {
 		rest := slices.DeleteFunc(slices.Clone(all), func(g string) bool { return g == f })
 
-		assert.Error(t, param.Rule(memberList(t, rest)), "the doc of %s.%s calls %s required, and a member without it is taken", builtin, keyword, f)
+		assert.Error(t, param.Rule(memberValue(t, rest)), "the doc of %s.%s calls %s required, and a member without it is taken", builtin, keyword, f)
 	}
 
 	for _, f := range optional {
 		rest := slices.DeleteFunc(slices.Clone(all), func(g string) bool { return g == f })
 
-		assert.NoError(t, param.Rule(memberList(t, rest)), "the doc of %s.%s calls %s optional, and a member without it is refused", builtin, keyword, f)
+		assert.NoError(t, param.Rule(memberValue(t, rest)), "the doc of %s.%s calls %s optional, and a member without it is refused", builtin, keyword, f)
 	}
 
 	return len(all)
