@@ -172,7 +172,9 @@ With a `reviewer` credential, the owner posts [`trust/integration-ruleset.review
 
 The merge request carries no flag that says a head is approved. Own work merges only on a recorded event that the merge reads itself: the answer of a person to a wait with `to` and `via`, or an approving review of the exact head by the owner, a member or a collaborator, as the forge reports it for that review. The engine cannot approve its own work, because its own logins, its runners, the writer login, the author of the pull request and the authors and committers of its commits never count.
 
-The review route reads the author association of the reviewer. A read-only collaborator has the association `COLLABORATOR` and counts, because the forge reports no permission level with the review. The engine adds no permission read for this. Treat each collaborator of the repository as trusted to approve.
+The review route reads the author association of the reviewer. A reviewer is trusted when the association is `OWNER`, `MEMBER` or `COLLABORATOR`. A read-only collaborator has the association `COLLABORATOR` and counts, because the forge reports no permission level with the review. The engine adds no permission read for this. Treat each owner, member and collaborator of the repository as trusted to approve.
+
+The merge reads the login of the writer role to exclude it from the approvers. If the forge cannot tell the login, for example with a GitHub App token, the merge refuses work of the owner and merges other work as before.
 
 The guard 0 of `merge` reads the own logins from the request, which the workflow writes, and the writer login from the forge. A workflow that leaves a login out of its own list does not lose the writer login. The forge refuses a merge without the required statuses at the head. The engine merges pinned with `--match-head-commit`. Before any write, `merge` reads the rules of the base and names what the base does not require (the protection guard in [merge.md](merge.md)). The base of a round is a value of the workflow, so the engine does not read it at start.
 
