@@ -48,7 +48,7 @@ pr_state: Read the state of pull request pr, open or not, and return state: OPEN
 pr_take: Post a notice on a pull request of another person, or take it after the grace period. Return code, lines and pr, and a refusal ends the item.
 pr_thread_resolve: Resolve one review thread of the pull request of the item, or of pull request pr, and return number, resolved, changed and error. A thread that is resolved already changes nothing.
 preflight: Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
-progress: Read the value that each spawned run published under a key, and return a list of structs with item, run, set and value. The call does not wait.
+progress: Read the value that each run that spawn or round_pass returned published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 publish: Set the value of a key of this run and return None. A parent run reads the value with progress. A new value replaces the last one.
 push: Push a head of the clone of the project to a branch from the engine, and return head and branch. A branch that is at the head already is no error.
 recv: Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
@@ -58,10 +58,10 @@ round_pass: Read the pass of this run and the open runs of its round. Return rou
 round_sync: Merge the trunk into a sync branch of the round branch and open a draft sync pull request. Return state, branch, source, number, head, base_tip and reason.
 run_read: Return the last run of each item in runs, in the order asked, and the number of free slots of the items queue in free.
 sandbox: Make the sandbox value for the sandbox keyword of a command step.
-send: Put a message on the inbox of the parent run, of a spawned run, or of the open run of an item. Return the id of the message.
+send: Put a message on the inbox of the parent run, of a run that spawn or round_pass returned, or of the open run of an item. Return the id of the message.
 sleep: Pause the run for the duration and return a struct with slept, the seconds that this run slept.
 spawn: Start the items as runs of the same workflow file and return runs, a list of structs with item and run. Each run calls the entry function with its item.
-stream: Return the entries of the agent stream of a spawned run after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
+stream: Return the entries of the agent stream of a run that spawn or round_pass returned after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 struct: Make a struct from any keywords.
 wait: Ask the owner a question and return the answer, or timed_out true at the deadline.
 write: Run a program that changes a system outside the run, with a read-back and an undo, and return its result.

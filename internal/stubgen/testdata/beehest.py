@@ -855,7 +855,7 @@ def preflight(head: str = None, base: str = None, id: str = None, name: str = No
 
 
 def progress(runs, key: str, name: str = None) -> dict:
-    """Read the value that each spawned run published under a key, and return a list of structs with item, run, set and value. The call does not wait.
+    """Read the value that each run that spawn or round_pass returned published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 
     Args:
         runs: the runs that spawn or round_pass returned in this run. A run that neither call returned fails the call.
@@ -1036,7 +1036,7 @@ class SendResult:
 
 
 def send(to, topic: str, value, name: str = None) -> SendResult:
-    """Put a message on the inbox of the parent run, of a spawned run, or of the open run of an item. Return the id of the message.
+    """Put a message on the inbox of the parent run, of a run that spawn or round_pass returned, or of the open run of an item. Return the id of the message.
 
     Args:
         to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn or round_pass returned.
@@ -1092,7 +1092,7 @@ class StreamResult:
 
 
 def stream(run, after: str = None, *, timeout: str, name: str = None) -> StreamResult:
-    """Return the entries of the agent stream of a spawned run after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
+    """Return the entries of the agent stream of a run that spawn or round_pass returned after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 
     Args:
         run: a run that spawn or round_pass returned in this run.

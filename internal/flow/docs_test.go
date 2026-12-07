@@ -8,6 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 func TestStepModule_EveryBuiltinAndEachOfItsKeywordsHasADoc(t *testing.T) {
@@ -124,4 +127,86 @@ func TestStepModule_EachDocumentedDefaultIsTheValueTheRuntimeTakesWhenTheCallLea
 	}
 
 	assert.Equal(t, runtimeDefaults(t), documented)
+}
+
+func TestDocs_EveryTextThatNamesTheRunsOfSpawnNamesTheRunsOfRoundPassToo(t *testing.T) {
+	t.Parallel()
+
+	docs := builtinDocs()
+	checked := 0
+
+	for _, name := range workflow.Signed() {
+		params, _ := workflow.Signature(name)
+		texts := []string{docs[name]}
+		takesRuns := false
+
+		for _, p := range workflow.Described(name, params) {
+			texts = append(texts, p.Doc)
+			takesRuns = takesRuns || p.Name == "runs" || p.Name == "run" || p.Name == "to"
+		}
+
+		if !takesRuns {
+			continue
+		}
+
+		for _, text := range texts {
+			if !strings.Contains(text, "spawn") {
+				continue
+			}
+
+			checked++
+
+			assert.Contains(t, text, "round_pass", "%s names the runs of spawn and not those of round_pass: %s", name, text)
+		}
+	}
+
+	assert.Positive(t, checked)
+}
+
+func runStruct(r spawnedRun) starlark.Value {
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{itemName: starlark.String(r.Item), "run": starlark.String(r.Run)})
+}
+
+func TestRunSet_ARunThatRoundPassReturnedIsAChildForTheCallSitesOfEachBuiltinThatTakesRuns(t *testing.T) {
+	t.Parallel()
+
+	adopted := spawnedRun{Item: "21", Run: "item-21-r1"}
+	stranger := spawnedRun{Item: "22", Run: "item-22-r1"}
+	s := &script{}
+	s.adopt([]spawnedRun{adopted})
+
+	sites := map[string]func(spawnedRun) (spawnedRun, error){
+		"gather and first_of": func(r spawnedRun) (spawnedRun, error) {
+			refs, err := runRefs(starlark.NewList([]starlark.Value{runStruct(r)}))
+			if err != nil {
+				return spawnedRun{}, err
+			}
+
+			got, err := s.checkChildren(refs)
+			if err != nil {
+				return spawnedRun{}, err
+			}
+
+			return got[0], nil
+		},
+		"progress and stream": func(r spawnedRun) (spawnedRun, error) {
+			got, err := s.childrenOf(starlark.NewList([]starlark.Value{runStruct(r)}), "key")
+			if err != nil {
+				return spawnedRun{}, err
+			}
+
+			return got[0], nil
+		},
+		"cancel": func(r spawnedRun) (spawnedRun, error) { return s.childRef(runStruct(r)) },
+		"send":   func(r spawnedRun) (spawnedRun, error) { return s.destination(runStruct(r), "") },
+	}
+
+	for name, site := range sites {
+		got, err := site(adopted)
+		require.NoError(t, err, name)
+		assert.Equal(t, adopted, got, name)
+
+		_, err = site(stranger)
+		require.ErrorContains(t, err, "run item-22-r1 is not a child of this run", name)
+	}
 }
