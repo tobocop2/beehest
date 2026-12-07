@@ -41,10 +41,15 @@ func Render(modules []step.Module) ([]File, error) {
 		return nil, fmt.Errorf("the step modules clash: %w", err)
 	}
 
-	if err := checkClassNames(registry); err != nil {
+	if err = checkClassNames(registry); err != nil {
 		return nil, err
 	}
 
+	return []File{{Path: BuiltinsFile, Text: builtinsStub(registry)}, {Path: JSONFile, Text: jsonStub}}, nil
+}
+
+// builtinsStub is the text of the builtins file: the result class and the def of each builtin, sorted by name.
+func builtinsStub(registry step.Registry) string {
 	var text strings.Builder
 
 	for i, name := range registry.Names() {
@@ -58,7 +63,7 @@ func Render(modules []step.Module) ([]File, error) {
 		text.WriteString(definition(builtin))
 	}
 
-	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
+	return text.String()
 }
 
 // checkClassNames fails when two builtins with result fields give one class name, which would write the class twice.
