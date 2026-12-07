@@ -69,7 +69,7 @@ Own work merges only after one of two events that the merge reads itself. There 
 - The answer route. A person answered `approve <head>` to the wait `approve-<item>` (`approve-sync-<pr>` for a sync pull request). The head is the full 40-character head. The wait names the people with `to` and the pull request with `via`, so the engine reads the login of the answer from the forge. A wait that timed out counts for nothing.
 - The review route. The forge holds a review in the state `APPROVED` on exactly the head. The reviewer is the owner, a member or a collaborator of the repository, as the forge reports it for the review.
 
-A login that is excluded never approves: an own login, an own address, a runner, the writer login, the author of the pull request, and the author or committer of any commit. Case does not count. The verdict of the review agent never counts, because that agent works for the same engine.
+A login that is excluded never approves: an own login, an own address, a runner, the writer login, the author of the pull request, and the author or committer of any commit. Case does not count. The verdict of the review agent never counts, because that agent works for the same engine. The merge reads the writer login at guard 0. If that read fails, the merge refuses work of the owner, and other work merges as before.
 
 `AllowNoChecks` and `AllowReady` do not reach the rule. `auto_merge` covers only the pull request of a contributor. An approval lifts only this rule. A read of the reviews that fails refuses own work with the text that the reviews could not be read.
 
