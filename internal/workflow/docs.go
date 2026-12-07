@@ -98,7 +98,7 @@ gate.head: the commit id of the head that the gate judges. It is the head of the
 gate.base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
 gate.pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
 gate.name: the suffix of the name of the step in the record.
-merge.members: the members of the union in landing order, each as struct(item = ..., head = ...) with the optional fields closes, kept, closing and own_draft. No item appears twice.
+merge.members: the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice.
 merge.base: the base branch that the members merge into.
 merge.repo: the repository that holds the pull requests.
 merge.gate: the result of a gate call of this run on the union. The call fails when the value is no gate of this run, and when the gate gave no verdict. A gate with a failed step rejects every member and merges none.
@@ -199,7 +199,7 @@ pr_list.base: the base branch of the pull requests. No value lists every open pu
 pr_list.name: the suffix of the name of the step in the record.
 pr_merged.base: the base branch that the pull requests merged into. It is not empty.
 pr_merged.name: the suffix of the name of the step in the record.
-progress.runs: the runs that this run spawned, as spawn returned them. A run that this run did not spawn fails the call.
+progress.runs: the runs that spawn or round_pass returned in this run. A run that neither call returned fails the call.
 progress.key: the key to read, as publish set it. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
 progress.name: the suffix of the name of the step in the record.
 publish.key: the key to set. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
@@ -210,21 +210,21 @@ recv.timeout: a duration text such as "10m". It is above zero. The wait ends wit
 recv.name: the suffix of the name of the step in the record.
 run_read.items: the list of item ids to read.
 run_read.name: the suffix of the name of the step in the record.
-send.to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn returned.
+send.to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn or round_pass returned.
 send.topic: the topic of the message. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
 send.value: the value of the message. It must be JSON-safe and at most 65536 bytes as JSON.
 send.name: the suffix of the name of the step in the record.
-stream.run: a run that spawn returned.
+stream.run: a run that spawn or round_pass returned in this run.
 stream.after: the next of an earlier call. The empty text starts at the first entry.
 stream.timeout: a duration text such as "5s". It is above zero. The call waits at most this long for a new entry.
 stream.name: the suffix of the name of the step in the record.
-cancel.run: one run from the result of spawn. A value that spawn did not return in this run fails the call.
+cancel.run: one run from the result of spawn, or one run that round_pass returned. A run that neither call returned in this run fails the call.
 cancel.name: the suffix of the name of the step in the record.
-first_of.runs: the result of spawn, or a list of its runs. A run that an earlier first_of call returned does not win again.
+first_of.runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call. A run that an earlier first_of call returned does not win again.
 first_of.topics: the topics of the messages to wait for. A message on one of them ends the call with kind "message".
 first_of.timeout: a duration text above zero. The call returns kind "timer" at this time. No value waits with no deadline.
 first_of.name: the suffix of the name of the step in the record.
-gather.runs: the result of spawn, or a list of its runs. A run that this run did not spawn fails the call.
+gather.runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call.
 gather.fail: "return" gives every outcome to the workflow. "raise" cancels the open runs at the first failed run and then fails the call. The call uses "return" when left out.
 gather.timeout: a duration text above zero that limits the wait of the whole group. No value waits with no deadline.
 gather.on_timeout: "cancel" cancels the runs that are still open at the timeout. "return" leaves them open. It needs timeout, and the call uses "cancel" when left out.
@@ -233,9 +233,9 @@ spawn.items: the ids of the items to start, as a list of text. Each item is in t
 spawn.entry: the function of the workflow file that each run calls with its item. The call uses "main" when left out.
 spawn.base: the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round.
 spawn.name: the suffix of the name of the step in the record.
-spawn.retries: the number of times that gather starts a run again after it fails, from 0 to 10. The call uses 0 when left out.
+spawn.retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
 spawn.on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
-round_cut.old: the name of the old round branch. The pull requests that target it move to the new branch.
+round_cut.old: the name of the old round branch. The open pull requests that target it move to the new branch.
 round_cut.new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
 round_cut.pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.
 round_cut.trunk: the name of the trunk branch. The new round branch starts at its tip.

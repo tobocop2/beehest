@@ -6,7 +6,7 @@ import "strings"
 const builtinDocText = `
 agent: Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 base_tip: Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
-cancel: End one run that spawn returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
+cancel: End one run that spawn or round_pass returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
 closing_references: Return the issues that the text closes with a closing keyword, each as #N or owner/repo#N.
 command: Run a program as a recorded step and return its stdout, stderr and rc.
 earlier_calls: Return the number of calls of the named step that the earlier runs of the item made.
@@ -15,7 +15,7 @@ env: Read a variable of the engine environment. The value is recorded, so a repl
 facts: Return the facts of the project of the run as a struct.
 first_of: Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
 gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
-gather: Wait for the runs that spawn returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
+gather: Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 hand_off: Mark each pull request ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected and moved hold data. It lands nothing itself.
 host_teardown: Stop the build host that this chain launched and return down and reason.
 host_up: Launch the build host of the project when it is absent and return started and host. started is true only when this call launched the host. A project with a table of host sizes leaves the launch to the first gate, and the result then has started false and deferred true.
