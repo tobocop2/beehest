@@ -756,9 +756,10 @@ func toolsOf(names adapters) []string {
 	return append([]string{model.ToolGit}, slices.Sorted(maps.Keys(needed))...)
 }
 
+// requireRepo refuses an empty repo, and one that is not owner/name. An empty repo is refused with its cause: the github tracker and the github forge need it.
 func requireRepo(raw rawProject) error {
-	if err := requireText(raw.At, "repo", raw.Repo.Value); err != nil {
-		return err
+	if blank(raw.Repo.Value) {
+		return refuseAt(raw.At, "`repo` must be a non-empty string. Set it to owner/name: a github tracker or forge needs it.")
 	}
 
 	owner, name, found := strings.Cut(raw.Repo.Value, "/")
