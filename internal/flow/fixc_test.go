@@ -270,9 +270,13 @@ func TestSweepCancels_DropsTheMarkOfAnOpenRunThatIsNotCanceled(t *testing.T) {
 	engine := harness.engine(t)
 
 	harness.agents.gate = make(chan struct{})
-	t.Cleanup(func() { close(harness.agents.gate) })
 
-	_ = runInBackground(engine, testItem)
+	done := runInBackground(engine, testItem)
+	t.Cleanup(func() {
+		close(harness.agents.gate)
+		receive(t, done)
+	})
+
 	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
 
 	require.NoError(t, markCancel(engine.ctx, testRun, itemMark()))
@@ -291,9 +295,13 @@ func TestSweepCancels_GoesOnWhenAMarkCannotBeRead(t *testing.T) {
 	engine := harness.engine(t)
 
 	harness.agents.gate = make(chan struct{})
-	t.Cleanup(func() { close(harness.agents.gate) })
 
-	_ = runInBackground(engine, testItem)
+	done := runInBackground(engine, testItem)
+	t.Cleanup(func() {
+		close(harness.agents.gate)
+		receive(t, done)
+	})
+
 	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
 
 	require.NoError(t, dbos.SetWorkflowAttributes(engine.ctx, testRun, map[string]any{cancelAttribute: "not a mark"}, dbos.WithMergeAttributes()))
@@ -367,9 +375,13 @@ func TestSweepCancels_DropsTheMarkOfARunWhenTheItemHasANewerRun(t *testing.T) {
 	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == 1 }))
 
 	harness.agents.gate = make(chan struct{})
-	t.Cleanup(func() { close(harness.agents.gate) })
 
-	_ = runInBackground(engine, testItem)
+	done := runInBackground(engine, testItem)
+	t.Cleanup(func() {
+		close(harness.agents.gate)
+		receive(t, done)
+	})
+
 	waitOn(t, condition(func() bool { return harness.agents.running() == 1 }))
 
 	require.NoError(t, markCancel(engine.ctx, testRun, itemMark()))
