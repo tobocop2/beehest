@@ -6,7 +6,7 @@ import "strings"
 const builtinDocText = `
 agent: Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 base_tip: Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
-cancel: End one run that spawn returned, with its children, and return cancelled. A run that already ended stays as it is.
+cancel: End one run that spawn returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
 closing_references: Return the issues that the text closes with a closing keyword, each as #N or owner/repo#N.
 command: Run a program as a recorded step and return its stdout, stderr and rc.
 earlier_calls: Return the number of calls of the named step that the earlier runs of the item made.
