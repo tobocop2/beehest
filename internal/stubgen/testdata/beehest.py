@@ -37,10 +37,10 @@ def base_tip(base: str, name: str = None) -> dict:
 
 
 def cancel(run, name: str = None) -> dict:
-    """End one run that spawn returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
+    """End one run that spawn or round_pass returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
 
     Args:
-        run: one run from the result of spawn. A value that spawn did not return in this run fails the call.
+        run: one run from the result of spawn, or one run that round_pass returned. A run that neither call returned in this run fails the call.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -117,7 +117,7 @@ def first_of(runs=None, topics: list = None, timeout: str = None, name: str = No
     """Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
 
     Args:
-        runs: the result of spawn, or a list of its runs. A run that an earlier first_of call returned does not win again.
+        runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call. A run that an earlier first_of call returned does not win again.
         topics: the topics of the messages to wait for. A message on one of them ends the call with kind "message".
         timeout: a duration text above zero. The call returns kind "timer" at this time. No value waits with no deadline.
         name: the suffix of the name of the step in the record.
@@ -141,10 +141,10 @@ def gate(run: list = None, host: str = None, timeout: str = None, head: str = No
 
 
 def gather(runs, fail: str = None, timeout: str = None, on_timeout: str = None, name: str = None) -> dict:
-    """Wait for the runs that spawn returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
+    """Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 
     Args:
-        runs: the result of spawn, or a list of its runs. A run that this run did not spawn fails the call.
+        runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call.
         fail: "return" gives every outcome to the workflow. "raise" cancels the open runs at the first failed run and then fails the call. The call uses "return" when left out.
         timeout: a duration text above zero that limits the wait of the whole group. No value waits with no deadline.
         on_timeout: "cancel" cancels the runs that are still open at the timeout. "return" leaves them open. It needs timeout, and the call uses "cancel" when left out.
@@ -320,7 +320,7 @@ def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = 
     """Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
     Args:
-        members: the members of the union in landing order, each as struct(item = ..., head = ...) with the optional fields closes, kept, closing and own_draft. No item appears twice.
+        members: the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice.
         base: the base branch that the members merge into.
         repo: the repository that holds the pull requests.
         gate: the result of a gate call of this run on the union. The call fails when the value is no gate of this run, and when the gate gave no verdict. A gate with a failed step rejects every member and merges none.
@@ -529,7 +529,7 @@ def progress(runs, key: str, name: str = None) -> dict:
     """Read the value that each spawned run published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 
     Args:
-        runs: the runs that this run spawned, as spawn returned them. A run that this run did not spawn fails the call.
+        runs: the runs that spawn or round_pass returned in this run. A run that neither call returned fails the call.
         key: the key to read, as publish set it. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
         name: the suffix of the name of the step in the record.
     """
@@ -574,7 +574,7 @@ def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict
     """Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 
     Args:
-        old: the name of the old round branch. The pull requests that target it move to the new branch.
+        old: the name of the old round branch. The open pull requests that target it move to the new branch.
         new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
         pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.
         trunk: the name of the trunk branch. The new round branch starts at its tip.
@@ -639,7 +639,7 @@ def send(to, topic: str, value, name: str = None) -> dict:
     """Put a message on the inbox of the parent run, of a spawned run, or of the open run of an item. Return the id of the message.
 
     Args:
-        to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn returned.
+        to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn or round_pass returned.
         topic: the topic of the message. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
         value: the value of the message. It must be JSON-safe and at most 65536 bytes as JSON.
         name: the suffix of the name of the step in the record.
@@ -665,7 +665,7 @@ def spawn(items: list, entry: str = None, base: str = None, name: str = None, re
         entry: the function of the workflow file that each run calls with its item. The call uses "main" when left out.
         base: the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round.
         name: the suffix of the name of the step in the record.
-        retries: the number of times that gather starts a run again after it fails, from 0 to 10. The call uses 0 when left out.
+        retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
         on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
     """
     pass
@@ -675,7 +675,7 @@ def stream(run, after: str = None, *, timeout: str, name: str = None) -> dict:
     """Return the entries of the agent stream of a spawned run after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 
     Args:
-        run: a run that spawn returned.
+        run: a run that spawn or round_pass returned in this run.
         after: the next of an earlier call. The empty text starts at the first entry.
         timeout: a duration text such as "5s". It is above zero. The call waits at most this long for a new entry.
         name: the suffix of the name of the step in the record.
