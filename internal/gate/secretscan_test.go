@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,9 +156,15 @@ func scanScript(t *testing.T, repo, baseSHA, path string) (string, int) {
 
 	step := exec.CommandContext(t.Context(), "sh", projectScript(t, "secret-scan.sh")) //nolint:gosec // the script under test
 	step.Dir = repo
-	step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+baseSHA, "PATH="+path)
+	tmp := t.TempDir()
+	step.Env = scriptEnv(t, "BEEHEST_BASE_SHA="+baseSHA, "PATH="+path, "TMPDIR="+tmp)
 
 	out, err := step.CombinedOutput()
+
+	left, readErr := os.ReadDir(tmp)
+	require.NoError(t, readErr)
+	require.Empty(t, left, "the step removes its temporary folder")
+
 	if err == nil {
 		return string(out), 0
 	}
@@ -549,4 +557,425 @@ func TestSecretScanScript_FailsWhenTheScannerIsNotInstalled(t *testing.T) {
 	out, code := scanScript(t, repo, tip, "/usr/bin:/bin")
 
 	require.Equal(t, 127, code, out)
+}
+
+// reportStub is a gitleaks that writes the report of the call that it gets, and records the arguments of each call. A call with no report writes none.
+type reportStub struct {
+	root, bin string
+}
+
+// newReportStub writes a gitleaks into a folder of its own. Call n writes reports[n-1] to its report path, and exits with codes[n] (0 when absent).
+func newReportStub(t *testing.T, reports []string, codes map[int]int) reportStub {
+	t.Helper()
+
+	root := t.TempDir()
+	stub := reportStub{root: root, bin: filepath.Join(root, "bin")}
+
+	require.NoError(t, os.MkdirAll(stub.bin, 0o750))
+
+	for i, report := range reports {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "report."+strconv.Itoa(i+1)), []byte(report), 0o600))
+	}
+
+	for call, code := range codes {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "rc."+strconv.Itoa(call)), []byte(strconv.Itoa(code)), 0o600))
+	}
+
+	text := "#!/bin/sh\ndir=" + model.ShellQuote(root) + "\n" +
+		"echo x >> \"$dir/calls\"\n" +
+		"n=$(wc -l < \"$dir/calls\" | tr -d ' ')\n" +
+		"for a in \"$@\"; do echo \"$a\"; done > \"$dir/args.$n\"\n" +
+		"report=\nprev=\n" +
+		"for a in \"$@\"; do\n\t[ \"$prev\" = --report-path ] && report=$a\n\tprev=$a\ndone\n" +
+		"[ -f \"$dir/report.$n\" ] && cat \"$dir/report.$n\" > \"$report\"\n" +
+		"[ -f \"$dir/rc.$n\" ] && exit \"$(cat \"$dir/rc.$n\")\"\n" +
+		"exit 0\n"
+	require.NoError(t, exectest.Write(filepath.Join(stub.bin, "gitleaks"), text))
+
+	return stub
+}
+
+// failMergeList puts a git in front of the real one. It fails when it is asked for the merge commits of a range, and runs every other command in the real git.
+func (s reportStub) failMergeList(t *testing.T) {
+	t.Helper()
+
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+
+	text := "#!/bin/sh\nif [ \"$1\" = rev-list ] && [ \"$2\" = --merges ]; then\n\techo 'fatal: forced failure' >&2\n\texit 128\nfi\nexec " + model.ShellQuote(realGit) + " \"$@\"\n"
+	require.NoError(t, exectest.Write(filepath.Join(s.bin, "git"), text))
+}
+
+// count is how many times the stub ran.
+func (s reportStub) count(t *testing.T) int {
+	t.Helper()
+
+	return strings.Count(readOrEmpty(t, filepath.Join(s.root, "calls")), "x")
+}
+
+// stubCall is the arguments of one call. The log options and the report path are apart, and the temporary folder of the script is named <tmp>.
+type stubCall struct {
+	logOpts string
+	rest    []string
+}
+
+// call reads the arguments of call n.
+func (s reportStub) call(t *testing.T, n int) stubCall {
+	t.Helper()
+
+	lines := strings.Split(strings.TrimSuffix(readOrEmpty(t, filepath.Join(s.root, "args."+strconv.Itoa(n))), "\n"), "\n")
+	tmpFolder := regexp.MustCompile(`^/.*/(secret|name)-scan\.[A-Za-z0-9]+/`)
+	got := stubCall{}
+
+	for i, a := range lines {
+		switch {
+		case strings.HasPrefix(a, "--log-opts="):
+			got.logOpts = strings.TrimPrefix(a, "--log-opts=")
+		case i > 0 && lines[i-1] == "--report-path":
+			got.rest = append(got.rest, "<report>")
+		default:
+			got.rest = append(got.rest, tmpFolder.ReplaceAllString(a, "<tmp>/"))
+		}
+	}
+
+	return got
+}
+
+// mergeRecord is a report line of the secret scan for a finding of the commit: rule, commit, line, column, file.
+func mergeRecord(commit string) string {
+	return "aws-access-token\t" + commit + "\t1\t5\tn.env\n"
+}
+
+// base64Token and hexToken encode the text as one token on a line that the scanners decode.
+func base64Token(text string) string {
+	return base64.StdEncoding.EncodeToString([]byte(text))
+}
+
+func hexToken(text string) string {
+	return hex.EncodeToString([]byte(text))
+}
+
+// keyTwice is a text that holds the planted key twice.
+func keyTwice() string {
+	return "a = " + plantedKey() + " b = " + plantedKey()
+}
+
+// baseMerge makes a head that merges the base, which holds the file old.env with the text, into itself. The base is the second parent unless baseFirst is set. It returns the scan of the merge.
+func baseMerge(t *testing.T, text string, baseFirst bool) (string, int) {
+	t.Helper()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, tip := baseHoldingFile(t, "old.env", text)
+	commitFile(t, repo, "feature.txt", "feature\n")
+
+	if baseFirst {
+		runGit(t, repo, "checkout", "-q", "main")
+		runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the head into the base", "feature")
+	} else {
+		runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base into the head", "main")
+	}
+
+	return scanScript(t, repo, tip, path)
+}
+
+// resolutionMerge makes a head that merges the base and adds the file resolved.env with the text in the resolution. It returns the scan of the merge.
+func resolutionMerge(t *testing.T, text string) (string, int) {
+	t.Helper()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte(text), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge the base with a resolution")
+
+	return scanScript(t, repo, tip, path)
+}
+
+func TestSecretScanScript_PassesAKeyTwiceInOneBase64TokenThatTheBaseHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	out, code := baseMerge(t, "payload = "+base64Token(keyTwice())+"\n", false)
+
+	require.Zero(t, code, "the two matches inside one token have one line and one column, and they are the base's own findings: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_PassesAKeyTwiceInOneHexTokenThatTheBaseHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	out, code := baseMerge(t, "payload = "+hexToken(keyTwice())+"\n", false)
+
+	require.Zero(t, code, out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_PassesTwoBase64TokensThatTheBaseHoldsWhenTheHeadMergesTheBaseIntoItself(t *testing.T) {
+	t.Parallel()
+
+	line := "first = " + base64Token("a = "+plantedKey()+" and more text") + " second = " + base64Token("b = "+secondKey()+" and more text") + "\n"
+	out, code := baseMerge(t, line, false)
+
+	require.Zero(t, code, "the control: two tokens on one line differ in their column, and the base holds both: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_RefusesAKeyTwiceInOneBase64TokenThatOnlyTheResolutionAddsAsOneFinding(t *testing.T) {
+	t.Parallel()
+
+	out, code := resolutionMerge(t, "payload = "+base64Token(keyTwice())+"\n")
+
+	require.Equal(t, 1, code, "a token that only the resolution adds is in every patch: %s", out)
+	require.Contains(t, out, "resolved.env:1")
+	require.Contains(t, out, "1 finding(s)", "the two matches of one token are one finding")
+}
+
+func TestSecretScanScript_PassesAKeyTwiceInOneBase64TokenWhenTheBaseIsTheFirstParent(t *testing.T) {
+	t.Parallel()
+
+	out, code := baseMerge(t, "payload = "+base64Token(keyTwice())+"\n", true)
+
+	require.Zero(t, code, "the base is the first parent, so the patch against the other parent holds the token and the first-parent patch does not: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_ARangeWithAMergeAndAFindingCallsTheScannerTwiceWithTheSameFlags(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+	head := runGit(t, repo, "rev-parse", "HEAD")
+
+	record := mergeRecord(head)
+	stub := newReportStub(t, []string{record + record, record}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, "the record is in the first patch once and in the other patch once: %s", out)
+	require.Contains(t, out, "refused n.env:1 rule aws-access-token in commit "+head[:12])
+	require.Equal(t, 2, stub.count(t))
+
+	first, second := stub.call(t, 1), stub.call(t, 2)
+
+	require.Equal(t, "--diff-merges=separate --text "+tip+"..HEAD", first.logOpts)
+	require.Equal(t, "--merges --diff-merges=first-parent --text "+tip+"..HEAD", second.logOpts)
+	require.Equal(t, first.rest, second.rest, "every other argument is the same: the folder, the ignore path and the flags")
+	require.Contains(t, first.rest, "--ignore-gitleaks-allow")
+}
+
+func TestSecretScanScript_ARangeWithNoMergeRunsTheScannerOnceEvenWithAFinding(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scanRepo(t, nil)
+	head := commitFile(t, repo, "n.env", "greeting = hello\n")
+
+	stub := newReportStub(t, []string{mergeRecord(head)}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, "a commit with one parent keeps its record: %s", out)
+	require.Equal(t, 1, stub.count(t), "the range holds no merge, so no second scan")
+}
+
+func TestSecretScanScript_FailsWhenTheSecondScanFailsAndKeepsItsCode(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	record := mergeRecord(runGit(t, repo, "rev-parse", "HEAD"))
+	stub := newReportStub(t, []string{record + record}, map[int]int{2: 3})
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 3, code, out)
+	require.Contains(t, out, "gitleaks failed with code 3")
+	require.Equal(t, 2, stub.count(t))
+}
+
+func TestSecretScanScript_FailsWhenTheSecondScanHoldsARecordThatTheFirstLacks(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	head := runGit(t, repo, "rev-parse", "HEAD")
+	other := "aws-access-token\t" + head + "\t9\t5\tn.env\n"
+	stub := newReportStub(t, []string{mergeRecord(head) + mergeRecord(head), other}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "the two scans disagree")
+	require.NotContains(t, out, "finding(s)", "the step stops before it counts")
+}
+
+func TestSecretScanScript_FailsWhenGitCannotListTheMergesOfTheRange(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := scanRepo(t, nil)
+	head := commitFile(t, repo, "n.env", "greeting = hello\n")
+
+	stub := newReportStub(t, []string{mergeRecord(head)}, nil)
+	stub.failMergeList(t)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "git could not list the merge commits")
+	require.Contains(t, out, "forced failure", "the error of git is not hidden")
+	require.Equal(t, 1, stub.count(t), "no second scan runs")
+}
+
+func TestSecretScanScript_FailsWhenTheSecondScanExitsZeroAndWritesNoReport(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	record := mergeRecord(runGit(t, repo, "rev-parse", "HEAD"))
+	stub := newReportStub(t, []string{record + record}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Equal(t, 1, code, "a scan that ran writes a report file, so a missing file is a scan that did not run: %s", out)
+	require.Contains(t, out, "the second scan wrote no report")
+	require.NotContains(t, out, "finding(s)")
+	require.Equal(t, 2, stub.count(t))
+}
+
+func TestSecretScanScript_ARangeWithAMergeAndNoFindingRunsTheScannerOnce(t *testing.T) {
+	t.Parallel()
+
+	repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "main")
+
+	stub := newReportStub(t, []string{"\n"}, nil)
+	out, code := scanScript(t, repo, tip, stub.bin+":/usr/bin:/bin")
+
+	require.Zero(t, code, out)
+	require.Contains(t, out, "0 finding(s)")
+	require.Equal(t, 1, stub.count(t), "gitleaks writes one empty line when it finds nothing, and that is no finding")
+}
+
+func TestSecretScanScript_PassesAKeyOnceThatOnlySomeParentsHoldInAMergeOfThreeParents(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "old.env", "aws_access_key_id = "+plantedKey()+"\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side1")
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base and a side", "main", "side1")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := scanScript(t, repo, tip, path)
+
+	require.Zero(t, code, "the key is in two of the three patches: the base does not add it, so it is not new in the merge: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+// threeParentRepo makes a head with two side branches. It returns the repository and the tip of main.
+func threeParentRepo(t *testing.T) (repo, tip string) {
+	t.Helper()
+
+	repo, tip = scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "-b", "side1")
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	runGit(t, repo, "checkout", "-q", "-b", "side2")
+	commitFile(t, repo, "s2.txt", "side two\n")
+	runGit(t, repo, "checkout", "-q", "feature")
+	commitFile(t, repo, "feature.txt", "feature\n")
+
+	return repo, tip
+}
+
+func TestSecretScanScript_RefusesAKeyThatOnlyTheResolutionAddsToAMergeOfThreeParents(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, tip := threeParentRepo(t)
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side1", "side2")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte("aws_access_key_id = "+plantedKey()+"\n"), 0o600))
+	runGit(t, repo, "add", "resolved.env")
+	runGit(t, repo, "commit", "-q", "-m", "merge both sides with a resolution")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := scanScript(t, repo, tip, path)
+
+	require.Equal(t, 1, code, "the key is in the patch against each of the three parents: %s", out)
+	require.Contains(t, out, "resolved.env:1")
+	require.Contains(t, out, "1 finding(s)")
+}
+
+func TestSecretScanScript_PassesAKeyTwiceInOneBase64TokenThatTheBaseHoldsInAMergeOfThreeParents(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	repo, _ := scanRepo(t, nil)
+	runGit(t, repo, "checkout", "-q", "main")
+	tip := commitFile(t, repo, "old.env", "payload = "+base64Token(keyTwice())+"\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side1", "main~1")
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side2", "main~1")
+	commitFile(t, repo, "s2.txt", "side two\n")
+	runGit(t, repo, "checkout", "-q", "main")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge both sides into the base", "side1", "side2")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := scanScript(t, repo, tip, path)
+
+	require.Zero(t, code, "the base is the first parent: its patch does not hold the token, and the two other patches do: %s", out)
+	require.Contains(t, out, "0 finding(s)")
+}
+
+func TestSecretScanScript_RefusesAMergeResolutionKeyWhenTheHeadAddsAGitleaksTomlOrAnAllowComment(t *testing.T) {
+	t.Parallel()
+
+	path := gitleaksFolder(t) + ":/usr/bin:/bin"
+	key := "aws_access_key_id = " + plantedKey()
+
+	for name, c := range map[string]struct {
+		before func(repo string)
+		text   string
+		after  func(repo, merge string)
+	}{
+		"a .gitleaks.toml that allows every line": {
+			before: func(repo string) { commitFile(t, repo, ".gitleaks.toml", "[allowlist]\nregexes = [\".*\"]\n") },
+			text:   key + "\n",
+		},
+		"a .gitleaksignore with the fingerprint of the key": {
+			text: key + "\n",
+			after: func(repo, merge string) {
+				commitFile(t, repo, ".gitleaksignore", merge+":resolved.env:aws-access-token:1\n")
+			},
+		},
+		"a gitleaks:allow comment on the line": {text: key + " gitleaks:allow\n"},
+	} {
+		repo, tip := baseHoldingFile(t, "old.env", "greeting = hello\n")
+		commitFile(t, repo, "feature.txt", "feature\n")
+
+		if c.before != nil {
+			c.before(repo)
+		}
+
+		runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+		require.NoError(t, os.WriteFile(filepath.Join(repo, "resolved.env"), []byte(c.text), 0o600))
+		runGit(t, repo, "add", "resolved.env")
+		runGit(t, repo, "commit", "-q", "-m", "merge the base with a resolution")
+
+		if c.after != nil {
+			c.after(repo, runGit(t, repo, "rev-parse", "HEAD"))
+		}
+
+		out, code := scanScript(t, repo, tip, path)
+
+		require.Equal(t, 1, code, "%s does not hide the key that the resolution adds: %s", name, out)
+		require.Contains(t, out, "resolved.env:1", name)
+	}
 }
