@@ -116,7 +116,7 @@ A `Usage` holds a list of named windows, each with the percent used and the rese
 
 ### The Claude reader
 
-`agent/claude` has the reader. It starts the CLI with stream-json in the folder `/`, sends one `get_usage` request and stops at its answer. The CLI gets the allowlisted variables and the login of the runner only (`agent.LoginEnv`), never a token.
+`agent/claude` has the reader. It starts the CLI with stream-json in the folder `/`, sends one `get_usage` request and stops at its answer. The CLI gets the allowlisted variables and the login of the runner only (`agent.LoginEnv`), never a token. On Linux the CLI starts under the outer layer of a sandboxed Claude step (bubblewrap), which writes the login folder of the runner and the system devices only and keeps the network. If bubblewrap cannot run, the reading is unknown and the CLI does not start. A system with no outer layer starts the CLI as it is.
 
 The read has three limits:
 

@@ -50,8 +50,12 @@ func (Enforcer) Name() string { return Name }
 
 // Args returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp, each read path in /tmp read only, and
 // each write path writable. A path inside another one is bound after it, so the mode of the inner path holds. A path that does not exist is skipped.
+// A plan with CloseNetwork gets a new network space, which holds a loopback device and no address, so the command reaches no listener of the host.
 func Args(plan sandbox.Plan) []string {
 	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", privateTmp}
+	if plan.CloseNetwork {
+		args = append(args, "--unshare-net")
+	}
 
 	writable := binds(plan)
 	for _, path := range slices.Sorted(maps.Keys(writable)) {
@@ -140,7 +144,7 @@ func codeOf(exited *exec.ExitError) int {
 }
 
 // Start starts the command under bubblewrap in its own process group, with the environment, folder, input and output of the command, and does not wait.
-// The proxy port is not used: the network stays open. A plan with DenyRead patterns is refused, because bubblewrap cannot close a file that may not exist yet.
+// The proxy port is not used: the network stays open unless the plan sets CloseNetwork. A plan with DenyRead patterns is refused, because bubblewrap cannot close a file that may not exist yet.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbox.Command) (*exec.Cmd, error) {
 	if len(plan.DenyRead) > 0 {
 		return nil, fmt.Errorf("%s cannot close a file that matches a deny pattern, so the step did not start. Run the step under another enforcer", Program)

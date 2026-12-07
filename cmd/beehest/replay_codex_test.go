@@ -31,12 +31,12 @@ func TestReplayOf_ACodexStartAfterALostRunResumesTheSessionWhoseRolloutFileExist
 
 	adapter := newAdapters(nil, nil, nil).agent(codex.Name)
 
-	request, resumed := replayOf(context.Background(), nil, codexLostRequest("sid1"), home, "/work", adapter)
+	request, resumed := replayOf(context.Background(), nil, codexLostRequest("sid1"), home, "/work", adapter, agent.PlainAsker)
 	assert.True(t, resumed)
 	assert.Equal(t, "sid1", request.Resume)
 	assert.Equal(t, "continue", request.Prompt)
 
-	request, resumed = replayOf(context.Background(), nil, codexLostRequest("gone"), home, "/work", adapter)
+	request, resumed = replayOf(context.Background(), nil, codexLostRequest("gone"), home, "/work", adapter, agent.PlainAsker)
 	assert.False(t, resumed)
 	assert.Empty(t, request.Resume)
 	assert.Equal(t, "brief\n\nthe note", request.Prompt)

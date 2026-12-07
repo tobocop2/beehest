@@ -31,6 +31,8 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // DenyReadExcept lists whole file names, in ASCII case only, with no "/" and no glob character. Landlock does not count a regular file with one link and one of
 // these names as a match of DenyRead, so the command can start. A symbolic link, a file with a second hard link or another file that is not regular still counts. The other enforcers do not read the field and keep
 // every match closed: an enforcer may close more than the list lets through, and never less.
+// CloseNetwork is true for a command that must have no network at all, also under an enforcer that leaves the network open when Network is false (bubblewrap, the outer layer
+// of a CLI with a sandbox of its own). The other enforcers close the network when Network is false, so they do not read the field.
 type Plan struct {
 	Read           []string `json:"read"`
 	Write          []string `json:"write"`
@@ -39,6 +41,7 @@ type Plan struct {
 	Developer      string   `json:"developer"`
 	DenyRead       []string `json:"deny_read"`
 	DenyReadExcept []string `json:"deny_read_except"`
+	CloseNetwork   bool     `json:"close_network"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.

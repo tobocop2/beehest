@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,8 @@ func TestRunner_TheVersionCallOfAConfinedCliRunsUnderTheEnforcerWithAPlanNoWider
 
 	probePlan, stepPlan := enforcer.plans[0], enforcer.plans[1]
 	assert.False(t, probePlan.Network, "the version call has no network")
+	assert.True(t, probePlan.CloseNetwork, "and its plan closes the network under an enforcer that leaves it open")
+	assert.False(t, stepPlan.CloseNetwork)
 	assert.Empty(t, probePlan.Domains)
 	assert.Zero(t, enforcer.ports[0], "no proxy runs for the version call")
 	assert.True(t, stepPlan.Network, "the step keeps its network")
@@ -103,6 +106,8 @@ func TestRunner_TheVersionCallOfARunWithAnOuterEnforcerRunsUnderTheEnforcer(t *t
 
 	probePlan, stepPlan := enforcer.plans[0], enforcer.plans[1]
 	assert.False(t, probePlan.Network)
+	assert.True(t, probePlan.CloseNetwork, "the version call closes the network under the outer layer, which leaves it open for the step")
+	assert.False(t, stepPlan.CloseNetwork, "the step keeps the network that its own sandbox limits")
 	assert.Empty(t, probePlan.Domains)
 	assert.Subset(t, stepPlan.Read, probePlan.Read)
 	assert.Subset(t, stepPlan.Write, probePlan.Write)
@@ -195,6 +200,76 @@ func TestRunner_AVersionCallOfClaudeUnderBubblewrapCannotWriteTheHomeFolder(t *t
 
 	require.NotEqual(t, agent.OutcomeNotStarted, got.Outcome, "the version call ran under the enforcer and its output was read: "+got.Note)
 	assert.NoFileExists(t, confinedWrite, "the version call under the enforcer cannot write the home folder")
+}
+
+// localListener returns the port of a local listener, as text, and the channel that gets one value for each connection that it accepts.
+func localListener(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	accepted := make(chan struct{}, 8)
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			accepted <- struct{}{}
+
+			_ = conn.Close()
+		}
+	}()
+
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	require.True(t, ok, "a tcp listener has a tcp address")
+
+	return strconv.Itoa(addr.Port), accepted
+}
+
+func TestRunner_TheVersionCallOfClaudeUnderBubblewrapCannotConnectToALocalListener(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	if runtime.GOOS != "linux" {
+		t.Skip("the outer layer of Claude is bubblewrap, which runs on Linux only")
+	}
+
+	f := newFixture(t, "claude", claude.Name, "")
+	f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
+	f.spec.Sandbox.GitDirs = []string{t.TempDir()}
+
+	enforcer := bubblewrap.New(f.spec.Env["PATH"])
+	if err := enforcer.Check(); err != nil {
+		t.Skip("bubblewrap cannot run on this machine: " + err.Error())
+	}
+
+	printsVersion(t, f, claude.New(nil).Profile().MinVersion)
+
+	port, accepted := localListener(t)
+	require.NoError(t, os.WriteFile(filepath.Join(f.records, "versionconnect"), []byte(port), 0o600))
+
+	// The positive control: the fake CLI connects to the listener when nothing confines it.
+	require.NoError(t, exec.CommandContext(t.Context(), filepath.Join(f.records, "claude"), "--version").Run()) //nolint:gosec // the fake CLI that this test installed
+
+	select {
+	case <-accepted:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "the fake CLI did not connect when it was not confined")
+	}
+
+	f.spec.Enforcer = enforcer
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	require.NotEqual(t, agent.OutcomeNotStarted, got.Outcome, "the version call ran under the enforcer and its output was read: "+got.Note)
+
+	select {
+	case <-accepted:
+		assert.Fail(t, "the version call under the enforcer connected to a local listener")
+	default:
+	}
 }
 
 func TestRunner_TheVersionCallOfAConfinedCliWritesOnlyTheTempFolderAndTheRunFolderBesideTheSystemPaths(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

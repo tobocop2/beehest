@@ -195,7 +195,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
-	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, programFolders(program))
+	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, ProgramFolders(program))
 	if box.ModuleCache != "" {
 		read = append(read, box.ModuleCache)
 	}
@@ -223,8 +223,8 @@ func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
 	return plan
 }
 
-// programFolders returns the folder of the program and the folder of the file that the program is a link to, once each. The CLI reads files next to itself.
-func programFolders(program string) []string {
+// ProgramFolders returns the folder of the program and the folder of the file that the program is a link to, once each. The CLI reads files next to itself.
+func ProgramFolders(program string) []string {
 	target, err := filepath.EvalSymlinks(program)
 	if err != nil {
 		target = program

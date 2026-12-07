@@ -178,6 +178,7 @@ On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubbl
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
 - `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
+- A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI, the usage read and the resume check use it where they need no network. The version call and the resume check run under the same outer layer as the step. The usage read runs under it with the login folder of the runner as its only write path, and keeps its network, because the CLI asks its own servers for the usage.
 
 The outer layer starts in the same place as the enforcer of a CLI with no sandbox of its own, with the same plan. It is not a value of `sandbox_enforcer`: it leaves reads and the network open, so it cannot run a gate or an OpenCode step.
 

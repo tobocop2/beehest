@@ -40,8 +40,9 @@ type Profile struct {
 	SessionTotal func(transcript string) Tokens
 	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
 	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
-	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists.
-	Holds func(ctx context.Context, env map[string]string, configDir, dir, session string) bool
+	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists. Every call that Holds makes to the CLI goes through ask, which
+	// runs it under the enforcer of the step when the step has one (AskerOf).
+	Holds func(ctx context.Context, ask Asker, env map[string]string, configDir, dir, session string) bool
 	// TurnsFlag and BudgetFlag are the flags that cap the turns and the dollars of one run. An empty flag means the CLI has no such option.
 	// A set turn cap on a profile without TurnsFlag is enforced by the runner, which counts the shell calls of the run (the tool steps) as turns.
 	// A set cost cap on a profile without BudgetFlag refuses the run, because the runner learns the cost of a run too late to stop it,

@@ -2,6 +2,7 @@ package claude
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 const (
@@ -50,33 +53,46 @@ func usageArgs() []string {
 
 // UsageReader asks the Claude Code CLI for the usage of a runner. Base is the environment of the caller: the CLI gets the allowlisted names of it and the login of the runner.
 // A zero Timeout means UsageTimeout.
+// Outer is the outer layer of this system (Profile.Outer), or nil on a system that has none. The CLI of a read starts under it, and it may write the login folder of the
+// runner and the system devices only: the read has no step and no work folder, so it needs no more. The read keeps its network, which the CLI needs to ask for the usage.
+// An Outer that cannot run here ends the read with an unknown reading, and the CLI never starts outside it.
 type UsageReader struct {
 	Base    map[string]string
 	Timeout time.Duration
+	Outer   sandbox.Enforcer
 }
 
 // Read returns the usage of the runner. Any failure is an unknown reading with the reason.
 func (u UsageReader) Read(ctx context.Context, runner model.Runner) model.Reading {
-	found, reason := u.locate(runner)
+	found, box, reason := u.prepare(runner)
 	if reason != "" {
 		return model.Unknown(reason)
 	}
 
-	timeout := u.Timeout
-	if timeout == 0 {
-		timeout = UsageTimeout
-	}
+	timeout := cmp.Or(u.Timeout, UsageTimeout)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errReadTimeout)
 	defer cancel()
 
-	reading := ask(ctx, found, agent.LoginEnv(u.Base, New(u.Base).Profile(), runner.ConfigDir), timeout)
+	reading := ask(ctx, found, agent.LoginEnv(u.Base, New(u.Base).Profile(), runner.ConfigDir), timeout, box)
 	if reading.NeedsLogin() {
 		return model.UnknownLogin(fmt.Sprintf("runner %s has no Claude plan limits, so it is not logged in or it uses an API key. Log in with `CLAUDE_CONFIG_DIR=%s claude` and run /login",
 			runner.Name, runner.ConfigDir))
 	}
 
 	return reading
+}
+
+// prepare returns the path of the CLI and the box that it starts in, or the reason the runner cannot be read.
+func (u UsageReader) prepare(runner model.Runner) (string, usageBox, string) {
+	found, reason := u.locate(runner)
+	if reason != "" {
+		return "", usageBox{}, reason
+	}
+
+	box, reason := u.boxOf(found, runner)
+
+	return found, box, reason
 }
 
 // locate returns the path of the CLI, or the reason the runner cannot be read.
@@ -102,25 +118,90 @@ func (u UsageReader) locate(runner model.Runner) (string, string) {
 	return found, ""
 }
 
+// usageBox is the enforcer and the plan under which the CLI of one read starts. A nil enforcer starts the CLI as it is.
+type usageBox struct {
+	enforcer sandbox.Enforcer
+	plan     sandbox.Plan
+}
+
+// boxOf returns the box of the read of the runner, or the reason why the read does not start: the outer layer cannot run here. A read with no outer layer has no box.
+// The CLI at program may read the system folders and its own folders, and write the system devices and the login folder of the runner.
+func (u UsageReader) boxOf(program string, runner model.Runner) (usageBox, string) {
+	if u.Outer == nil {
+		return usageBox{}, ""
+	}
+
+	if err := u.Outer.Check(); err != nil {
+		return usageBox{}, fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v", err)
+	}
+
+	plan := sandbox.Plan{Read: slices.Concat(sandbox.SystemRead(), agent.ProgramFolders(program)), Write: slices.Concat(sandbox.SystemWrite(), []string{runner.ConfigDir})}
+
+	return usageBox{enforcer: u.Outer, plan: plan}, ""
+}
+
+// start starts cmd under the enforcer of the box, or as it is when the box has none. It returns the process that runs and the function to call after the wait.
+// A command that the enforcer starts never starts itself, so its own ends of the pipes close here, after the child holds its copies.
+func (b usageBox) start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, func(), error) {
+	if b.enforcer == nil {
+		return cmd, func() {}, cmd.Start()
+	}
+
+	child, stop, err := agent.StartConfined(ctx, b.enforcer, b.plan, cmd)
+
+	for _, end := range []any{cmd.Stdin, cmd.Stdout} {
+		if closer, ok := end.(io.Closer); ok {
+			_ = closer.Close() //nolint:errcheck // the child holds its own copy of the end
+		}
+	}
+
+	return child, stop, err
+}
+
+// started is the CLI of one read after its start: the process that runs, the two ends of its pipes that the reader keeps, and the function to call after the wait.
+type started struct {
+	child  *exec.Cmd
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	stop   func()
+}
+
+// begin opens the pipes of cmd and starts it as start does. The result is safe to end when the start failed.
+func (b usageBox) begin(ctx context.Context, cmd *exec.Cmd) (started, error) {
+	stdin, _ := cmd.StdinPipe()   //nolint:errcheck // a fresh command always has a stdin to open
+	stdout, _ := cmd.StdoutPipe() //nolint:errcheck // a fresh command always has a stdout to open
+
+	child, stop, err := b.start(ctx, cmd)
+
+	return started{child: child, stdin: stdin, stdout: stdout, stop: stop}, err
+}
+
+// end stops what the start made and closes the ends of the pipes. A started command closed its ends in its wait already, so a second close is no error to report.
+func (s started) end() {
+	s.stop()
+	_ = s.stdin.Close()  //nolint:errcheck // see above
+	_ = s.stdout.Close() //nolint:errcheck // see above
+}
+
 // ask runs the CLI and reads its answer. stdin stays open until the read ends: some CLIs stop reading requests when it closes.
-func ask(ctx context.Context, binary string, env []string, timeout time.Duration) model.Reading {
+func ask(ctx context.Context, binary string, env []string, timeout time.Duration, box usageBox) model.Reading {
 	cmd := proc.GroupCommand(ctx, binary, usageArgs(), "/")
 	cmd.Env = env
 	stderr := proc.NewTail(maxStderrBytes)
 	cmd.Stderr = stderr
 
-	stdin, _ := cmd.StdinPipe()   //nolint:errcheck // a fresh command always has a stdin to open
-	stdout, _ := cmd.StdoutPipe() //nolint:errcheck // a fresh command always has a stdout to open
+	run, err := box.begin(ctx, cmd)
+	defer run.end()
 
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		return model.Unknown("cannot start claude: " + err.Error())
 	}
 
 	// A CLI that quit without reading the request breaks this write. Its exit code says why, so the error is not the answer.
-	_, _ = io.WriteString(stdin, usageRequest()) //nolint:errcheck // see above
+	_, _ = io.WriteString(run.stdin, usageRequest()) //nolint:errcheck // see above
 
-	reading, found := converse(stdout)
-	waitErr := reap(cmd, !found)
+	reading, found := converse(run.stdout)
+	waitErr := reap(run.child, !found)
 
 	if found {
 		return reading
