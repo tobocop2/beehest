@@ -14,20 +14,20 @@ earlier_reads: Return the recorded results of the earlier steps of one kind and 
 env: Read a variable of the engine environment. The value is recorded, so a replay sees the first value.
 facts: Return the facts of the project of the run as a struct.
 first_of: Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
-gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps and required. The gate passes when every step passes, or when the program exits with 0.
+gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
 gather: Wait for the runs that spawn returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
-hand_off: Mark each pull request ready for the owner and watch it until the owner merges it. Return merged, rejected and moved. It lands nothing itself.
+hand_off: Mark each pull request ready for the owner and watch it until the owner merges it. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. It lands nothing itself. The watch ends for a member when it merges, closes, moves its head, or a change request or a conflict holds it back.
 host_teardown: Stop the build host that this chain launched and return down and reason.
-host_up: Launch the build host of the project when it is absent and return started and host.
+host_up: Launch the build host of the project when it is absent and return started and host. A project with a size table starts no host here: the first gate starts it, and the result then holds deferred true.
 integration_pull: Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number and state.
 issue_assignees: Return assignees, the logins that hold an issue. An issue that nobody holds gives an empty list, and a read that fails ends the run.
 issue_state: Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
-item_comment: Add a comment to an item of the tracker and return its id. A call with the same key on the same item adds one comment.
-item_create: File an item in the tracker and return its id and created. A repeat call with the same key returns the same item with created false.
+item_comment: Add a comment to an item of the tracker and return its id. The engine joins the key to the id of the run, so a call of the same run with the same key on the same item adds one comment.
+item_create: File an item in the tracker and return its id and created. A repeat call of the same run with the same key returns the same item with created false.
 item_list: Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
 item_read: Return the fields, the comments and the parent of the item of the run, or of its parent. The result has found, id, fields, comments, parent and foreign.
 item_status: Set the status of an item to open, closed or hold, and return its id and status. A call with the status that the item has changes nothing.
-item_stop: Record a stop with a step, an exit code and a reason, and return recorded. The stop ends the run only when it names the item of the run.
+item_stop: Record a stop with a step, an exit code and a reason, and return recorded. A stop of the item of the run shows in the result of the run, and the run goes on. A stop of another item changes nothing in that result.
 keep_issues: Return the issues of an owner line in the form keep #N, each as #N or owner/repo#N.
 landing_proof: Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
 merge: Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
@@ -36,7 +36,7 @@ now: Return the wall clock as RFC 3339 text in UTC, with whole seconds.
 patched: Mark the first step of a changed workflow file, so an open run keeps its old path.
 paths_outside: Return the sorted paths that no glob of allow matches.
 pr_closing: Return the issues that merging a pull request closes, as found, issues, forge and error. The pull request is the one with number pr, or the pull request of the item.
-pr_comment: Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key on the same pull request adds one comment.
+pr_comment: Add a comment to the pull request of the item, or to pull request pr, and return number and error. The engine joins the key to the id of the run, so the same key on the same pull request in one run adds one comment.
 pr_feedback: Read the review threads and the reviews of the pull request of the item, or of pull request pr, and return found, number, threads, reviews, omitted and unresolved. The keywords select the threads.
 pr_history: Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at and closing comment. An item with no pull request gives an empty list.
 pr_list: Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.
