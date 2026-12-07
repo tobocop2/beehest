@@ -115,6 +115,76 @@ func TestRender_SortsTheBuiltinsByNameAndSeparatesThemWithTwoBlankLines(t *testi
 	assert.Equal(t, "def a() -> dict:\n    pass\n\n\ndef b() -> dict:\n    pass\n", got)
 }
 
+func TestRender_GivesABuiltinWithResultFieldsAClassOfThoseFieldsAndReturnsIt(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "pr_state", Doc: "Read the state.", Params: []workflow.Param{}, Results: []string{"state", "found"}}))
+
+	assert.Equal(t, `class PrStateResult:
+    """The fields of the result of pr_state."""
+
+    state = None
+    found = None
+
+
+def pr_state() -> PrStateResult:
+    """Read the state."""
+    pass
+`, got)
+}
+
+func TestRender_NamesTheClassOfABuiltinWithEmptyWordsInItsNameWithoutFailing(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "a__b_", Params: []workflow.Param{}, Results: []string{"x"}}))
+
+	assert.Contains(t, got, "class ABResult:\n")
+	assert.Contains(t, got, "def a__b_() -> ABResult:")
+}
+
+func TestRender_RefusesTwoBuiltinsWithResultFieldsThatGiveOneClassName(t *testing.T) {
+	t.Parallel()
+
+	_, err := stubgen.Render(moduleOf(
+		step.Builtin{Name: "a_b", Params: []workflow.Param{}, Results: []string{"x"}},
+		step.Builtin{Name: "a__b", Params: []workflow.Param{}, Results: []string{"y"}},
+	))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"a__b" and "a_b" both give the result class "ABResult"`)
+}
+
+func TestRender_AllowsTwoBuiltinsThatGiveOneClassNameWhenOnlyOneHasResultFields(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(
+		step.Builtin{Name: "a_b", Params: []workflow.Param{}, Results: []string{"x"}},
+		step.Builtin{Name: "a__b", Params: []workflow.Param{}},
+	))
+
+	assert.Equal(t, 1, strings.Count(got, "class ABResult:"))
+}
+
+func TestRender_WritesAFieldTheRegistryGainsIntoTheClass(t *testing.T) {
+	t.Parallel()
+
+	before := builtinsText(t, moduleOf(step.Builtin{Name: "now", Params: []workflow.Param{}, Results: []string{"slept"}}))
+	after := builtinsText(t, moduleOf(step.Builtin{Name: "now", Params: []workflow.Param{}, Results: []string{"slept", "extra"}}))
+
+	assert.NotContains(t, before, "extra = None")
+	assert.Contains(t, after, "    extra = None\n")
+}
+
+func TestRender_GivesABuiltinWithNoResultFieldsNoClassAndDict(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "env", Params: []workflow.Param{}}, step.Builtin{Name: "none", Params: []workflow.Param{}, Results: []string{}}))
+
+	assert.NotContains(t, got, "class ")
+	assert.Contains(t, got, "def env() -> dict:")
+	assert.Contains(t, got, "def none() -> dict:")
+}
+
 func TestRender_RefusesTwoModulesThatNameOneBuiltin(t *testing.T) {
 	t.Parallel()
 
