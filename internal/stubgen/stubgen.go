@@ -50,6 +50,7 @@ func Render(modules []step.Module) ([]File, error) {
 			text.WriteString("\n\n")
 		}
 
+		text.WriteString(resultClass(builtin))
 		text.WriteString(definition(builtin))
 	}
 
@@ -117,9 +118,48 @@ func Write(dir string, files []File) error {
 
 // definition is the def of one builtin, with its docstring when the builtin has a doc.
 func definition(builtin step.Builtin) string {
-	line := "def " + builtin.Name + "(" + parameters(builtin.Params) + ") -> dict:\n"
+	line := "def " + builtin.Name + "(" + parameters(builtin.Params) + ") -> " + returnType(builtin) + ":\n"
 
 	return line + docstring(builtin) + bodyIndent + "pass\n"
+}
+
+// returnType is the result class of a builtin with fixed result fields, and dict for a builtin whose result has none.
+func returnType(builtin step.Builtin) string {
+	if len(builtin.Results) == 0 {
+		return "dict"
+	}
+
+	return className(builtin.Name)
+}
+
+// className is the name of the result class of a builtin: the name in camel case, then Result.
+func className(builtin string) string {
+	var name strings.Builder
+
+	for _, word := range strings.Split(builtin, "_") {
+		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+	}
+
+	return name.String() + "Result"
+}
+
+// resultClass is the class of the result of a builtin, with one field for each name in its Results, followed by two blank lines.
+// It is "" for a builtin whose result has no fixed fields.
+func resultClass(builtin step.Builtin) string {
+	if len(builtin.Results) == 0 {
+		return ""
+	}
+
+	var text strings.Builder
+
+	text.WriteString("class " + className(builtin.Name) + ":\n")
+	text.WriteString(bodyIndent + `"""The fields of the result of ` + builtin.Name + `."""` + "\n\n")
+
+	for _, field := range builtin.Results {
+		text.WriteString(bodyIndent + field + " = " + noDefault + "\n")
+	}
+
+	return text.String() + "\n\n"
 }
 
 // parameters lists the keywords in the order that the call binds them. Python allows no required parameter after an optional one, so the first

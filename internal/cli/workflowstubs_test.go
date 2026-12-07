@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,47 @@ func TestWorkflowStubs_WritesTheStubsOfTheBinaryAndTheyEqualTheGoldenCopy(t *tes
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(got), "%s differs from the golden copy", name)
 	}
+}
+
+func TestWorkflowStubs_TheGoldenCopyHoldsAResultClassWithTheRegistryFieldsOfEachBuiltinThatHasFields(t *testing.T) {
+	t.Parallel()
+
+	golden, err := os.ReadFile(filepath.Join(goldenStubs, "beehest.py")) //nolint:gosec // a test reads a file below the golden folder
+	require.NoError(t, err)
+
+	checked := 0
+
+	for _, module := range modules() {
+		for _, builtin := range module.Builtins {
+			if len(builtin.Results) == 0 {
+				assert.Contains(t, string(golden), "def "+builtin.Name+"(", builtin.Name)
+
+				continue
+			}
+
+			fields := "class " + resultClassName(builtin.Name) + ":\n    \"\"\"The fields of the result of " + builtin.Name + ".\"\"\"\n\n"
+			for _, field := range builtin.Results {
+				fields += "    " + field + " = None\n"
+			}
+
+			assert.Contains(t, string(golden), fields+"\n\ndef "+builtin.Name+"(", "%s: the golden class differs from the registry", builtin.Name)
+			assert.Contains(t, string(golden), ") -> "+resultClassName(builtin.Name)+":\n", builtin.Name)
+
+			checked++
+		}
+	}
+
+	assert.Positive(t, checked)
+}
+
+func resultClassName(builtin string) string {
+	var name strings.Builder
+
+	for _, word := range strings.Split(builtin, "_") {
+		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+	}
+
+	return name.String() + "Result"
 }
 
 func TestWorkflowStubs_RefusesACallWithNoOutFolder(t *testing.T) {

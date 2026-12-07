@@ -115,6 +115,44 @@ func TestRender_SortsTheBuiltinsByNameAndSeparatesThemWithTwoBlankLines(t *testi
 	assert.Equal(t, "def a() -> dict:\n    pass\n\n\ndef b() -> dict:\n    pass\n", got)
 }
 
+func TestRender_GivesABuiltinWithResultFieldsAClassOfThoseFieldsAndReturnsIt(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "pr_state", Doc: "Read the state.", Params: []workflow.Param{}, Results: []string{"state", "found"}}))
+
+	assert.Equal(t, `class PrStateResult:
+    """The fields of the result of pr_state."""
+
+    state = None
+    found = None
+
+
+def pr_state() -> PrStateResult:
+    """Read the state."""
+    pass
+`, got)
+}
+
+func TestRender_WritesAFieldTheRegistryGainsIntoTheClass(t *testing.T) {
+	t.Parallel()
+
+	before := builtinsText(t, moduleOf(step.Builtin{Name: "now", Params: []workflow.Param{}, Results: []string{"slept"}}))
+	after := builtinsText(t, moduleOf(step.Builtin{Name: "now", Params: []workflow.Param{}, Results: []string{"slept", "extra"}}))
+
+	assert.NotContains(t, before, "extra = None")
+	assert.Contains(t, after, "    extra = None\n")
+}
+
+func TestRender_GivesABuiltinWithNoResultFieldsNoClassAndDict(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "env", Params: []workflow.Param{}}, step.Builtin{Name: "none", Params: []workflow.Param{}, Results: []string{}}))
+
+	assert.NotContains(t, got, "class ")
+	assert.Contains(t, got, "def env() -> dict:")
+	assert.Contains(t, got, "def none() -> dict:")
+}
+
 func TestRender_RefusesTwoModulesThatNameOneBuiltin(t *testing.T) {
 	t.Parallel()
 
