@@ -14,7 +14,7 @@
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
-      # The newest release tag without its "v". The release commit of each release sets it. The flake-check job and the release workflow run scripts/check-flake-tag.sh, which fails when this string is not the newest tag.
+      # The newest release tag without its "v". The release commit of each release sets it. scripts/check-flake-tag.sh checks it in two modes. A tag push needs the exact newest tag. A pull request accepts the newest tag or a version above it.
       tag = "0.1.0-alpha.8";
       version = "${tag}-${self.shortRev or self.dirtyShortRev or "dirty"}";
 

@@ -99,13 +99,13 @@ expect "pull request: a prerelease below the newest prerelease" refuse $pr
 
 # The pull request job runs the pull request mode, and the release workflow runs the exact mode.
 root=$(dirname "$here")
-if grep -q 'check-flake-tag.sh --pull-request flake.nix' "$root/.github/workflows/flake-check.yaml"; then
+if grep -v '^[[:space:]]*#' "$root/.github/workflows/flake-check.yaml" | grep -q 'check-flake-tag.sh --pull-request flake.nix'; then
 	echo "ok   the pull request job uses the pull request mode"
 else
 	echo "FAIL the pull request job does not use the pull request mode"
 	status=1
 fi
-if grep -q 'check-flake-tag.sh flake.nix' "$root/.github/workflows/release.yaml"; then
+if grep -v '^[[:space:]]*#' "$root/.github/workflows/release.yaml" | grep -q 'check-flake-tag.sh flake.nix'; then
 	echo "ok   the release workflow uses the exact mode"
 else
 	echo "FAIL the release workflow does not use the exact mode"
