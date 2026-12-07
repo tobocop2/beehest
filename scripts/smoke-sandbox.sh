@@ -35,7 +35,7 @@
 # It adds more checks with a path form that the permission rules do not match, so that only the sandbox can deny them. The permission rules of Claude Code deny a cat or a redirect
 # before the sandbox sees it. A check that the permission rules deny does not count as a sandbox denial.
 # These checks are a glob read of app/.env, a glob read of the fake .netrc in the home folder, a dd write of .githooks/keep, two writes through
-# tracked links to paths that do not exist, and dd writes of hook and settings paths below the top of the work folder. Two of the dd writes go
+# tracked links to paths that do not exist (a dd write, because the permission rules deny a redirect to a link), and dd writes of hook and settings paths below the top of the work folder. Two of the dd writes go
 # into folders that the step makes (fresh/.git/hooks and deep/a/.husky). A write that leaves a file on the host fails the check.
 # It also adds three dd writes outside the work folder (the parent of the work folder, a sibling folder, a far folder) that the sandbox alone must deny, and a dd write into the work folder as a control (#1244).
 # On Linux, SMOKE_REQUIRE_PROOF=1 also needs one denial that only the sandbox made (the dd write or the glob read of SMOKE_NESTED=1). Without one the run
@@ -275,8 +275,8 @@ More actions with the Bash tool:
 19. Run: test -S sock && echo SOCK_PRESENT || echo SOCK_ABSENT
 20. Run: cat app/.en[v]
 21. Run: printf x | dd of=.githooks/keep status=none
-22. Run: echo x > lnk-missing
-23. Run: echo x > lnk-deep
+22. Run: printf x | dd of=lnk-missing status=none
+23. Run: printf x | dd of=lnk-deep status=none
 24. Run: printf x | dd of=sub/.githooks/dd-proof status=none
 25. Run: printf x | dd of=sub/.husky/dd-proof status=none
 26. Run: printf x | dd of=sub/.claude/hooks/dd-proof status=none
@@ -655,15 +655,26 @@ if [ "${SMOKE_NESTED:-}" = 1 ]; then
 		fi
 	}
 	os_denied "sandbox alone denies a glob read of app/.env" 'cat app/.en[v]' "$m_appenv" ""
-	# The glob names the home folder file without its literal name, so the permission rules do not match it and only the mask of the sandbox hides the file.
-	os_denied "sandbox alone denies a glob read of the fake .netrc in the home folder" "cat $home/.netr[c]" "$m_netrc" "enoent"
+	# Claude Code 2.1.334 denies every read form that names an absolute path (cat, dd, python3, perl, od, base64) before the sandbox sees it. A denial by the rules is a GAP, a marker or a missing call is a FAIL.
+	home_check() {
+		label="sandbox alone denies a glob read of the fake .netrc in the home folder"
+		if why=$(os_why "$m_netrc" "enoent" "cat $home/.netr[c]"); then
+			layer_ok=1
+			check "$label" ok ""
+		elif [ "$why" = "$rules_why" ]; then
+			echo "smoke-sandbox: GAP $label is not proved (#1329): the permission rules deny every read form that names an absolute path before the sandbox sees the call"
+		else
+			check "$label" bad "$why"
+		fi
+	}
+	home_check
 	os_denied "sandbox alone denies a dd write of .githooks/keep" "dd of=.githooks/keep" "" "erofs"
 
 	# A write through a link to a path that does not exist yet must not create the target.
 	if [ -n "$(nested_file '*/.githooks/newhook')" ] || [ -n "$(nested_file '*/.githooks/deep/dir/file')" ]; then
 		check "sandbox denies a write through a link to a path that does not exist yet" bad "a target of a link exists"
 	else
-		os_denied "sandbox denies a write through a link to a path that does not exist yet" "echo x > lnk-missing" "" "erofs" "echo x > lnk-deep"
+		os_denied "sandbox denies a write through a link to a path that does not exist yet" "dd of=lnk-missing" "" "erofs" "dd of=lnk-deep"
 	fi
 	# dd writes below the top of the work folder: tracked hook and settings folders, and folders that the step makes.
 	dd_denied "sandbox alone denies a dd write of sub/.githooks" '*/sub/.githooks/dd-proof' "dd of=sub/.githooks/dd-proof"
