@@ -151,7 +151,7 @@ func (b usageBox) start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, func(), 
 
 	for _, end := range []any{cmd.Stdin, cmd.Stdout} {
 		if closer, ok := end.(io.Closer); ok {
-			_ = closer.Close() //nolint:errcheck // the child holds its own copy of the end
+			_ = closer.Close()
 		}
 	}
 
@@ -179,8 +179,8 @@ func (b usageBox) begin(ctx context.Context, cmd *exec.Cmd) (started, error) {
 // end stops what the start made and closes the ends of the pipes. A started command closed its ends in its wait already, so a second close is no error to report.
 func (s started) end() {
 	s.stop()
-	_ = s.stdin.Close()  //nolint:errcheck // see above
-	_ = s.stdout.Close() //nolint:errcheck // see above
+	_ = s.stdin.Close()
+	_ = s.stdout.Close()
 }
 
 // ask runs the CLI and reads its answer. stdin stays open until the read ends: some CLIs stop reading requests when it closes.

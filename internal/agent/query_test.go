@@ -127,7 +127,7 @@ func TestAskerOf_AStepWithNoSandboxAsksAsItIsAlthoughTheSpecNamesAnEnforcer(t *t
 	assert.Empty(t, enforcer.calls)
 }
 
-func TestAskerOf_ARunFolderThatCannotBeMadeEndsTheCallBeforeAnyStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+func TestAskerOf_ARunFolderThatCannotBeMadeEndsTheCallBeforeAnyStart(t *testing.T) {
 	f, enforcer, ask := confinedAsker(t)
 
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
@@ -160,7 +160,7 @@ func TestAsker_RunnerAsksTheBaseQuestionWithTheArgumentsOfEachCall(t *testing.T)
 	}, seen)
 }
 
-func TestPlainAsker_RunsTheProgramWithOnlyTheEnvironmentOfTheQuestion(t *testing.T) { //nolint:paralleltest // t.Setenv changes LEAK for the process
+func TestPlainAsker_RunsTheProgramWithOnlyTheEnvironmentOfTheQuestion(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "cli")
 	require.NoError(t, exectest.Write(script, "#!/bin/sh\necho \"$MARK|$LEAK|$*\"\n"))
 	t.Setenv("LEAK", "engine")
