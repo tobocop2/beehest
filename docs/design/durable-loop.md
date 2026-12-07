@@ -431,8 +431,11 @@ The design round needs the argument `design_prompt` of `review_fix`. The default
 
 - Without it, the review declares only the output `verdict`, and the loop is the plain loop.
 - With it, the review also writes the output `mechanism`: the file path (it may add `:function`) that its open findings are about, or an empty text. The loop keys on the part before the first colon. A review prompt that writes no `mechanism` fails when `design_prompt` is set.
+- With it, the review also writes the output `dependency`: the name of the dependency that its open findings blame (a module path, a package, a tool, or the file that pins it), or an empty text. The agent judges it, and the loop reads the part before the first colon. A review prompt that writes no `dependency` fails when `design_prompt` is set.
 
 The loop counts the scoped fix steps of each mechanism as it runs, so no second counter exists beside the candidate. When a mechanism had two fix steps and a review still asks for changes on it, the next step is a `design` agent step with the prompt `design_prompt`, not a fix. Scoped reviews write the output `mechanism` too, so the count includes the fixes inside one candidate.
+
+A review that names a dependency sends its findings to the design step before the next fix, with no fix count needed. The dependency name is the mechanism of those findings, so the same fix counts and the same `keep` decision apply: after a `keep`, a later review that blames the same dependency goes to the fix. A review that blames a dependency and writes an empty `mechanism` still routes. The design step spends no fix round, so a dependency finding from the last full review of the last candidate ends the loop exhausted, with no design step.
 
 The design step writes a `decision` (`keep`, `replace` or `delete`) and a `reason`.
 

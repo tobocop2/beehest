@@ -584,7 +584,7 @@ if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
 fi
 if [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"%s","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = plan ]; then
   if [ -e new-behavior ]; then

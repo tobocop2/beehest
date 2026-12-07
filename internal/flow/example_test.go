@@ -183,7 +183,7 @@ func (rig *agentRig) baseAt(t *testing.T, base string) {
 	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/"+base, rig.head)
 }
 
-// answerLikeTheExample makes the fake agents of the rig answer the prompts of the example: a review writes the verdict, the findings and the mechanism of the review it is,
+// answerLikeTheExample makes the fake agents of the rig answer the prompts of the example: a review writes the verdict, the findings, the mechanism and the dependency of the review it is,
 // a plan or a review writes the regression count, a design step writes the design, and every run reports the skill that the implement step requires.
 func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mechanisms func(review int) string, design string, limit int) {
 	// The children of a round run their agents at the same time, so the count is atomic.
@@ -191,19 +191,7 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if strings.Contains(request.Prompt, reviewMarker) {
-			reviews := int(count.Add(1))
-
-			// A loop that does not stop where the test expects would run to the rounds cap and then wait for a person. Past the limit the
-			// review writes no output, so the run fails at once and the test reports it as an assertion, not as a timeout.
-			path := promptOutput(request.Prompt)
-			if verdict := verdicts(reviews); verdict != "" && reviews <= limit {
-				outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews)}
-				if mechanisms != nil {
-					outputs["mechanism"] = mechanisms(reviews)
-				}
-
-				rig.putOutputs(path, outputs)
-			}
+			rig.answerReview(promptOutput(request.Prompt), int(count.Add(1)), verdicts, findings, mechanisms, limit)
 		}
 
 		if !strings.Contains(request.Prompt, reviewMarker) {
@@ -216,6 +204,29 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 
 		return agent.Result{Outcome: agent.OutcomeExited, Session: "sess-1", Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
 	}
+}
+
+// answerReview writes the outputs of the review with the given number to the file `path`.
+// A loop that does not stop where the test expects would run to the rounds cap and then wait for a person. Past the limit the
+// review writes no output, so the run fails at once and the test reports it as an assertion, not as a timeout.
+func (rig *agentRig) answerReview(path string, reviews int, verdicts, findings, mechanisms func(review int) string, limit int) {
+	verdict := verdicts(reviews)
+	if verdict == "" || reviews > limit {
+		return
+	}
+
+	outputs := map[string]string{"verdict": verdict, "regressions": "0", "open": openOf(findings(reviews)), "findings": findings(reviews)}
+
+	if mechanisms != nil {
+		outputs["mechanism"] = mechanisms(reviews)
+		outputs["dependency"] = ""
+	}
+
+	if rig.dependencies != nil {
+		outputs["dependency"] = rig.dependencies(reviews)
+	}
+
+	rig.putOutputs(path, outputs)
 }
 
 // promptOutput returns the path of the output file that a prompt of the example names: the text between "Write it to " and " as JSON".

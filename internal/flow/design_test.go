@@ -218,3 +218,174 @@ func TestExample_ADecisionThatIsNotListedStopsTheRun(t *testing.T) {
 
 	require.ErrorContains(t, err, "rewrite")
 }
+
+// dependencyFor makes the reviews up to `through` blame the dependency `name`, and the later reviews blame none.
+func dependencyFor(name string, through int) func(review int) string {
+	return func(review int) string {
+		if review <= through {
+			return name
+		}
+
+		return ""
+	}
+}
+
+// designSteps counts the design steps that the rig ran.
+func designSteps(rig *agentRig) int {
+	count := 0
+
+	for _, request := range rig.h.agents.requests {
+		if strings.Contains(request.Prompt, designMarker) {
+			count++
+		}
+	}
+
+	return count
+}
+
+func fileOfReview(review int) string {
+	return []string{"", "internal/x/a.go", "internal/x/b.go", "internal/x/c.go"}[min(review, 3)]
+}
+
+// withoutDesignPrompt rewrites the workflow of the example so that it opts out of the design round, and nothing else.
+func withoutDesignPrompt(t *testing.T, file string) {
+	t.Helper()
+
+	root, err := os.OpenRoot(filepath.Dir(file))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+
+	source, err := root.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	plain := strings.Replace(string(source), `, design_prompt = "prompts/design.md"`, "", 1)
+	require.NotEqual(t, string(source), plain, "the example opts into the design round")
+	require.NoError(t, root.WriteFile("workflow.star", []byte(plain), 0o600))
+}
+
+func TestDependencyRoute_AFindingThatBlamesADependencyRunsTheDesignStepBeforeTheFirstFix(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, changesThrough(1), noFindings, fileOfReview, `{"decision":"replace","reason":"the library has a retry"}`)
+	rig.h.writer = newFakeWriter()
+	rig.dependencies = dependencyFor("golang.org/x/net", 1)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus"}, rig.models(), "plan, implement, the scoped review that blames the dependency, then the design step and no fix")
+	assert.Contains(t, rig.h.agents.requests[len(rig.h.agents.requests)-1].Prompt, "golang.org/x/net", "the design step gets the name of the dependency")
+}
+
+func TestDependencyRoute_AFindingThatBlamesNoDependencyRunsTheFixAsBefore(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, changesThrough(1), noFindings, fileOfReview, `{"decision":"replace","reason":"unused"}`)
+	rig.dependencies = dependencyFor("", 0)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "sonnet", "opus", "opus"}, rig.models(), "plan, implement, review, fix, review, full review: no design step")
+}
+
+func TestDependencyRoute_WithNoDesignPromptAFindingThatBlamesADependencyRunsTheFix(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, changesThrough(1), noFindings, nil, "")
+	rig.dependencies = dependencyFor("golang.org/x/net", 1)
+	withoutDesignPrompt(t, file)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "sonnet", "opus", "opus"}, rig.models(), "no design step in the workflow: the finding goes to the fix")
+}
+
+func TestDependencyRoute_AKeepDecisionSendsTheNextFindingOnTheSameDependencyToTheFix(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, changesThrough(2), noFindings, fileOfReview, `{"decision":"keep","reason":"the dependency is the smallest part"}`)
+	rig.dependencies = dependencyFor("golang.org/x/net", 2)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus", "sonnet", "opus", "sonnet", "opus", "opus"}, rig.models(),
+		"plan, implement, review 1, design once, fix, review 2 on the same dependency, a plain fix, review 3 approves, the full review")
+}
+
+func TestDependencyRoute_ADependencyFindingOnAMechanismThatTheRepeatedRuleAlsoSendsRunsTheDesignStepOnce(t *testing.T) {
+	t.Parallel()
+
+	// The repeated-mechanism rule and the dependency rule share one counter and one decided map: the design step runs once for a mechanism, whichever rule asks first.
+	rig, file := exampleRigWithDesign(t, changesThrough(4), noFindings, func(int) string { return "go.mod" }, `{"decision":"keep","reason":"sound"}`)
+	rig.dependencies = func(review int) string {
+		if review == 4 {
+			return "go.mod"
+		}
+
+		return ""
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, designSteps(rig), "one design step for the mechanism go.mod, from the repeated-mechanism rule or the dependency rule, never both")
+}
+
+func TestDependencyRoute_ADependencyNamedWithAnEmptyMechanismStillRunsTheDesignStep(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRigWithDesign(t, changesThrough(1), noFindings, func(int) string { return "" }, `{"decision":"replace","reason":"the library has a retry"}`)
+	rig.h.writer = newFakeWriter()
+	rig.dependencies = dependencyFor("golang.org/x/net", 1)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus"}, rig.models(), "the dependency name is the mechanism, so the blamed review goes to the design step")
+}
+
+func TestDependencyRoute_ADependencyFindingOfTheLastFullReviewEndsTheLoopWithNoDesignStep(t *testing.T) {
+	t.Parallel()
+
+	// One candidate: the scoped review of the implementer approves, and the full review blames the dependency. No fix slot follows, so no design step runs.
+	rig, file := exampleRigWithDesign(t, func(review int) string {
+		if review == 2 {
+			return "changes"
+		}
+
+		return "approve"
+	}, noFindings, fileOfReview, `{"decision":"replace","reason":"unused"}`)
+	rig.dependencies = dependencyFor("golang.org/x/net", 2)
+	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, `, design_prompt = "prompts/design.md", rounds = 1`)), 0o600))
+
+	_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "opus"}, rig.models(), "the scoped review and the full review of the one candidate")
+	assert.Zero(t, designSteps(rig), "a design step comes before a fix, and the cap leaves no fix")
+}
+
+func TestDependencyRoute_AFindingThatBlamesADependencyInTheFullReviewRunsTheDesignStepBeforeTheNextCandidateFix(t *testing.T) {
+	t.Parallel()
+
+	// Review 1 is the scoped review of the implementer and approves. Review 2 is the full review of candidate 1, and it blames the dependency.
+	rig, file := exampleRigWithDesign(t, func(review int) string {
+		if review == 2 {
+			return "changes"
+		}
+
+		return "approve"
+	}, noFindings, fileOfReview, `{"decision":"replace","reason":"the library has a retry"}`)
+	rig.h.writer = newFakeWriter()
+	rig.dependencies = dependencyFor("golang.org/x/net", 2)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus", "opus"}, rig.models(), "plan, implement, the scoped review, the full review that blames the dependency, then the design step and no fix")
+	assert.Equal(t, 1, designSteps(rig))
+}
