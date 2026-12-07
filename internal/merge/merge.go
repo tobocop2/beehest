@@ -248,6 +248,8 @@ type attempt struct {
 	committers []model.Committer
 	// writer is the login of the writer role that guard 0 read, or empty when the forge cannot tell it.
 	writer string
+	// writerErr is the error of the read of the login of the writer role, or nil.
+	writerErr error
 	// approval is the approval that guard 0 found, or the zero value when it found none. The poster gets it after the last guard.
 	approval Approval
 	// tip is the tip of the base at the start of the run. The run refuses if the base is somewhere else right before the merge call.

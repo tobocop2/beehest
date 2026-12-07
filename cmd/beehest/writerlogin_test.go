@@ -94,10 +94,11 @@ func TestMerge_AFailedReadOfTheLoginOfTheWriterRefusesWorkOfTheOwnerAndNeverStop
 	assert.Contains(t, strings.Join(result.Lines, "\n"), "the login of the account that posts for beehest could not be read")
 	assert.Empty(t, f.writes, "work of the owner with an approval that cannot be told from the writer merges nothing")
 
-	p, f, settings = signedMerge(t, nil, "", errRoundForge)
+	p, other, settings := signedMerge(t, nil, "", errRoundForge)
 
 	result, err = p.Merge(t.Context(), "p", "item", gated, settings)
 
 	require.NoError(t, err)
+	assert.Contains(t, other.writes, "MergePR 5 "+gated, "the merge call was made")
 	assert.Equal(t, merge.Done, result.Stop, "an app token cannot read the account that it posts as, and work of another author does not need it: %v", result.Lines)
 }
