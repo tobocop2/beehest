@@ -327,8 +327,9 @@ func TestCheckOutsideSource_OnARealCaseFoldingFileSystemRefusesTheSameFolderInOt
 	source := filepath.Join(base, "src")
 	require.NoError(t, os.Mkdir(source, 0o700))
 
-	// The probe of the checks swaps the case of every letter of the whole path (#1596), so each part of the path with a letter must be on the folding file system.
-	require.True(t, shell.FoldsCase(source), "the source folder %s is not judged to fold case: every part of BEEHEST_TEST_CASEFOLD_DIR with a letter must be on the file system that folds case (#1596)", source)
+	// A plain stat, with no help from the probe under test: the source folder must be reachable in other case.
+	_, err = os.Stat(filepath.Join(base, "SRC"))
+	require.NoError(t, err, "the folder %s does not fold case: BEEHEST_TEST_CASEFOLD_DIR must be a folder of a file system that folds case", base)
 
 	err = checkTempOutsideSource(projectsAt(source), tempEnv(filepath.Join(base, "SRC", "tmp")))
 	require.ErrorIs(t, err, config.ErrRefused, "the temporary folder in other case")
