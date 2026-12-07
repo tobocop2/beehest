@@ -3,31 +3,36 @@
 package shell
 
 import (
+	"errors"
 	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 func TestFoldsAnswer_SaysYesForTheCasefoldFlagAndForTheFileSystemsThatNeverTellCaseApart(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
-		flags  uint32
-		fsType int64
-		want   bool
+		flags   uint32
+		fsType  int64
+		typeErr error
+		want    bool
 	}{
-		"casefold_flag_on_ext4":       {fsCasefoldFL, unix.EXT4_SUPER_MAGIC, true},
-		"casefold_flag_among_others":  {fsCasefoldFL | 0x10, unix.EXT4_SUPER_MAGIC, true},
-		"no_flag_on_ext4":             {0x10, unix.EXT4_SUPER_MAGIC, false},
-		"vfat":                        {0, unix.MSDOS_SUPER_MAGIC, true},
-		"exfat":                       {0, unix.EXFAT_SUPER_MAGIC, true},
-		"tmpfs":                       {0, unix.TMPFS_MAGIC, false},
-		"no_flags_and_no_file_system": {0, -1, false},
+		"casefold_flag_on_ext4":      {fsCasefoldFL, unix.EXT4_SUPER_MAGIC, nil, true},
+		"casefold_flag_among_others": {fsCasefoldFL | 0x10, unix.EXT4_SUPER_MAGIC, nil, true},
+		"casefold_flag_no_type":      {fsCasefoldFL, 0, errors.New("no type"), true},
+		"no_flag_on_ext4":            {0x10, unix.EXT4_SUPER_MAGIC, nil, false},
+		"vfat":                       {0, unix.MSDOS_SUPER_MAGIC, nil, true},
+		"exfat":                      {0, unix.EXFAT_SUPER_MAGIC, nil, true},
+		"vfat_type_with_an_error":    {0, unix.MSDOS_SUPER_MAGIC, errors.New("no type"), false},
+		"tmpfs":                      {0, unix.TMPFS_MAGIC, nil, false},
 	} {
-		assert.Equal(t, c.want, foldsAnswer(c.flags, c.fsType), name)
+		assert.Equal(t, c.want, foldsAnswer(c.flags, c.fsType, c.typeErr), name)
 	}
 }
 
@@ -52,8 +57,8 @@ func TestFoldsCase_AFolderThatCannotBeOpenedAnswersNo(t *testing.T) {
 	}
 
 	closed := t.TempDir()
-	require.NoError(t, os.Chmod(closed, 0o300))
-	t.Cleanup(func() { require.NoError(t, os.Chmod(closed, 0o700)) })
+	require.NoError(t, exectest.ChmodFolder(closed, 0o300))
+	t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
 
 	assert.False(t, foldsCase(closed))
 }

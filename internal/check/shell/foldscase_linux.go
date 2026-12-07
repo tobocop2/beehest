@@ -19,26 +19,34 @@ func foldsCase(dir string) bool {
 		_ = unix.Close(fd) // the descriptor is read only, so a failed close changes no answer
 	}()
 
+	fsType, typeErr := fileSystemType(fd)
+
+	return foldsAnswer(folderFlags(fd), fsType, typeErr)
+}
+
+// folderFlags returns the inode flags of the open folder, or none when the file system keeps no flags.
+func folderFlags(fd int) uint32 {
 	var flags uint32
 
-	if got, flagsErr := unix.IoctlGetUint32(fd, unix.FS_IOC_GETFLAGS); flagsErr == nil {
+	if got, err := unix.IoctlGetUint32(fd, unix.FS_IOC_GETFLAGS); err == nil {
 		flags = got
 	}
 
-	fsType := int64(-1)
-
-	var st unix.Statfs_t
-
-	if unix.Fstatfs(fd, &st) == nil {
-		fsType = int64(st.Type)
-	}
-
-	return foldsAnswer(flags, fsType)
+	return flags
 }
 
-// foldsAnswer says yes for the casefold flag, and for the file system types that always ignore case.
-func foldsAnswer(flags uint32, fsType int64) bool {
-	return flags&fsCasefoldFL != 0 || alwaysFolds(fsType)
+// fileSystemType returns the type number of the file system of the open folder.
+func fileSystemType(fd int) (int64, error) {
+	var st unix.Statfs_t
+
+	err := unix.Fstatfs(fd, &st)
+
+	return int64(st.Type), err
+}
+
+// foldsAnswer says yes for the casefold flag, and for the file system types that always ignore case. A type that the kernel did not give counts for nothing.
+func foldsAnswer(flags uint32, fsType int64, typeErr error) bool {
+	return flags&fsCasefoldFL != 0 || (typeErr == nil && alwaysFolds(fsType))
 }
 
 // alwaysFolds reports whether a file system type ignores case in every folder: vfat and msdos (MSDOS_SUPER_MAGIC) and exfat (EXFAT_SUPER_MAGIC), the magic numbers of linux/magic.h.
