@@ -240,7 +240,7 @@ A project file selects each adapter with a key. Each key is optional.
 
 `beehest check config` refuses each of these cases at the position of the key:
 
-- `repo` is missing when `tracker` or `forge` is `github`.
+- `repo` is missing when `tracker` or `forge` names an adapter that requires it: `github`, `forgejo` or `gitea`. The refusal names each such adapter.
 - The `beads` block is missing when `tracker` or `claims` is `beads`.
 - A block is set for an adapter that the project does not choose.
 - `source` is set and is not a git URL or an absolute path (a leading `~` expands).

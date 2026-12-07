@@ -628,7 +628,7 @@ func forgeName(raw rawProject, registry Adapters) (model.ForgeName, error) {
 	return parseKey(raw.At, "forge", raw.Forge.Value, registry.parseForge)
 }
 
-// repoKey is the project key that names the repository of the forge and of the GitHub tracker, the one key that an adapter entry can require.
+// repoKey is the project key that names the repository of the forge and of the tracker, the one key that an adapter entry can require.
 const repoKey = "repo"
 
 // requiredKeys checks the project keys that the named adapters require, repo first. A repo that the call gives is checked even when no adapter needs it.
@@ -641,7 +641,7 @@ func requiredKeys(raw rawProject, names adapters) error {
 	required := names.union(func(entry *Entry) []string { return entry.Keys })
 
 	if required[repoKey] || raw.Repo.Set {
-		if err := requireRepo(raw); err != nil {
+		if err := requireRepo(raw, names); err != nil {
 			return err
 		}
 	}
@@ -697,6 +697,28 @@ func blockRules(raw rawProject, names adapters) error {
 	}
 
 	return nil
+}
+
+// needing returns the end of a refusal for a missing key: ": the tracker `x` and the forge `y` need it." for the adapters that require the key, or "." when none does.
+func (a adapters) needing(key string) string {
+	var parts []string
+
+	for _, adapter := range a.chosen() {
+		if slices.Contains(adapter.entry.Keys, key) {
+			parts = append(parts, fmt.Sprintf("the %s `%s`", adapter.key, adapter.name))
+		}
+	}
+
+	if len(parts) == 0 {
+		return "."
+	}
+
+	verb := "need"
+	if len(parts) == 1 {
+		verb = "needs"
+	}
+
+	return ": " + strings.Join(parts, " and ") + " " + verb + " it."
 }
 
 // declares says whether one of the named adapters declares the block.
@@ -756,10 +778,10 @@ func toolsOf(names adapters) []string {
 	return append([]string{model.ToolGit}, slices.Sorted(maps.Keys(needed))...)
 }
 
-// requireRepo refuses an empty repo, and one that is not owner/name. An empty repo is refused with its cause: the github tracker and the github forge need it.
-func requireRepo(raw rawProject) error {
+// requireRepo refuses an empty repo, naming the adapters that need it, and a repo that is not owner/name.
+func requireRepo(raw rawProject, names adapters) error {
 	if blank(raw.Repo.Value) {
-		return refuseAt(raw.At, "`repo` must be a non-empty string. Set it to owner/name: a github tracker or forge needs it.")
+		return refuseAt(raw.At, "`repo` must be a non-empty string. Set it to owner/name%s", names.needing(repoKey))
 	}
 
 	owner, name, found := strings.Cut(raw.Repo.Value, "/")
