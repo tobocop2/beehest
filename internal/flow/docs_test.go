@@ -133,6 +133,7 @@ func TestDocs_EveryTextThatNamesTheRunsOfSpawnNamesTheRunsOfRoundPassToo(t *test
 	t.Parallel()
 
 	docs := builtinDocs()
+	keywordDocs := workflow.KeywordDocs()
 	checked := 0
 
 	for _, name := range workflow.Signed() {
@@ -140,7 +141,7 @@ func TestDocs_EveryTextThatNamesTheRunsOfSpawnNamesTheRunsOfRoundPassToo(t *test
 		texts := []string{docs[name]}
 		takesRuns := false
 
-		for _, p := range workflow.Described(name, params) {
+		for _, p := range workflow.Described(keywordDocs, name, params) {
 			texts = append(texts, p.Doc)
 			takesRuns = takesRuns || p.Name == "runs" || p.Name == "run" || p.Name == "to"
 		}

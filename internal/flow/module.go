@@ -31,11 +31,12 @@ type builtinDef struct {
 func StepModule() step.Module {
 	defs := stepDefs()
 	docs := builtinDocs()
+	keywordDocs := workflow.KeywordDocs()
 	module := step.Module{Name: moduleName, Kinds: []string{loginStepName}}
 
 	for _, def := range defs {
 		params, _ := workflow.Signature(def.name)
-		params = workflow.Described(def.name, params)
+		params = workflow.Described(keywordDocs, def.name, params)
 		results, _ := workflow.ResultFields(def.name)
 		module.Builtins = append(module.Builtins, step.Builtin{
 			Name: def.name, Doc: docs[def.name], Params: params, Results: results, NeedsRepository: def.repository, ExemptKeyword: def.exempt, Call: scripted(def.call),
