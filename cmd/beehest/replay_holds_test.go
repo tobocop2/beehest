@@ -21,7 +21,7 @@ type holdsAdapter struct {
 
 func (a holdsAdapter) Profile() agent.Profile {
 	p := a.resumeAdapter.Profile()
-	p.Holds = func(ctx context.Context, env map[string]string, configDir, dir, session string) bool {
+	p.Holds = func(ctx context.Context, _ agent.Asker, env map[string]string, configDir, dir, session string) bool {
 		*a.asked = append(*a.asked, configDir+"|"+dir+"|"+session+"|"+env["MARK"])
 
 		return a.answer && ctx.Err() == nil
@@ -41,7 +41,7 @@ func TestReplayOf_AStartAfterALostRunResumesASessionThatTheCLIHoldsWhenNoFileExi
 
 	adapter := holdsAdapter{answer: true, asked: &asked}
 
-	request, resumed := replayOf(context.Background(), nil, holdsLost(), t.TempDir(), "/work", adapter)
+	request, resumed := replayOf(context.Background(), nil, holdsLost(), t.TempDir(), "/work", adapter, agent.PlainAsker)
 
 	assert.True(t, resumed)
 	assert.Equal(t, "sid", request.Resume)
@@ -57,7 +57,7 @@ func TestReplayOf_AStartAfterALostRunStartsAgainWithTheNoteWhenTheCLIDoesNotHold
 	adapter := holdsAdapter{answer: false, asked: &asked}
 	folder := t.TempDir()
 
-	request, resumed := replayOf(context.Background(), map[string]string{"MARK": "m1"}, holdsLost(), folder, "/work", adapter)
+	request, resumed := replayOf(context.Background(), map[string]string{"MARK": "m1"}, holdsLost(), folder, "/work", adapter, agent.PlainAsker)
 
 	assert.False(t, resumed)
 	assert.Empty(t, request.Resume)
@@ -73,7 +73,7 @@ func TestReplayOf_TheQuestionToTheCLIRunsUnderTheContextOfTheStep(t *testing.T) 
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
 
-	request, resumed := replayOf(ctx, nil, holdsLost(), t.TempDir(), "/work", holdsAdapter{answer: true, asked: &asked})
+	request, resumed := replayOf(ctx, nil, holdsLost(), t.TempDir(), "/work", holdsAdapter{answer: true, asked: &asked}, agent.PlainAsker)
 
 	assert.False(t, resumed, "a step whose context ended does not resume")
 	assert.Equal(t, "brief\n\nthe note", request.Prompt)
@@ -103,7 +103,7 @@ func TestReplayOf_ACLIWithNoResumeOptionIsNotAskedWhetherItHoldsTheSession(t *te
 
 	adapter := holdsNoResume{holdsAdapter{answer: true, asked: &asked}}
 
-	request, resumed := replayOf(context.Background(), nil, holdsLost(), t.TempDir(), "/work", adapter)
+	request, resumed := replayOf(context.Background(), nil, holdsLost(), t.TempDir(), "/work", adapter, agent.PlainAsker)
 
 	assert.False(t, resumed)
 	assert.Equal(t, "brief\n\nthe note", request.Prompt)

@@ -239,11 +239,17 @@ func versionReader(set versionOf, spec Spec, p Profile, program, runDir string) 
 	}
 }
 
-// versionPlan returns the plan of the read of the version: the read paths and the deny list of the plan of the step, no network, and the system write paths,
-// the temporary folder and the run folder as the only write paths. The read of the version needs no more.
+// versionPlan returns the plan of the read of the version: the read paths and the deny list of the plan of the step, and the closed plan of closedPlan with the
+// temporary folder and the run folder as the only write paths beside the system ones. The read of the version needs no more.
 func versionPlan(plan sandbox.Plan, temp, runDir string) sandbox.Plan {
-	plan.Network, plan.Domains = false, nil
-	plan.Write = slices.Concat(sandbox.SystemWrite(), []string{temp, runDir})
+	return closedPlan(plan, temp, runDir)
+}
+
+// closedPlan returns the plan with no network, also under an enforcer that leaves the network open for a plan with none, and with the system write paths and write
+// as the only write paths. The read paths and the deny list stay as they are.
+func closedPlan(plan sandbox.Plan, write ...string) sandbox.Plan {
+	plan.Network, plan.Domains, plan.CloseNetwork = false, nil, true
+	plan.Write = slices.Concat(sandbox.SystemWrite(), write)
 
 	return plan
 }
@@ -251,12 +257,23 @@ func versionPlan(plan sandbox.Plan, temp, runDir string) sandbox.Plan {
 // confinedVersion starts the command with --version in dir under the confinement c and returns what it prints. The login folder of the run is the one of the step, so a file
 // that the CLI writes there for --version stays for the step.
 func confinedVersion(ctx context.Context, c confinement, dir string, command, env []string) (string, error) {
-	cmd := proc.GroupCommand(ctx, command[0], append(slices.Clone(command[1:]), "--version"), dir)
+	stdout, stderr, err := runConfined(ctx, c, dir, append(slices.Clone(command), "--version"), env)
+	if err != nil {
+		return "", fmt.Errorf("%s --version: %w: %s", strings.Join(command, " "), err, cmp.Or(strings.TrimSpace(stderr), "nothing on stderr"))
+	}
+
+	return stdout, nil
+}
+
+// runConfined starts argv in dir under the confinement c, waits for it, and returns what it printed. The error is not nil when the command could not start
+// or did not exit with code 0. Nothing that the command started outlives the call.
+func runConfined(ctx context.Context, c confinement, dir string, argv, env []string) (string, string, error) {
+	cmd := proc.GroupCommand(ctx, argv[0], argv[1:], dir)
 	cmd.Env = env
 
-	var stdout, stderr bytes.Buffer
+	var out, errs bytes.Buffer
 
-	child, stop, err := c.start(ctx, cmd, &stdout, &stderr)
+	child, stop, err := c.start(ctx, cmd, &out, &errs)
 	if err == nil {
 		err = waitFor(child, nil)
 	}
@@ -264,11 +281,7 @@ func confinedVersion(ctx context.Context, c confinement, dir string, command, en
 	killLeftovers(child)
 	stop()
 
-	if err != nil {
-		return "", fmt.Errorf("%s --version: %w: %s", strings.Join(command, " "), err, cmp.Or(strings.TrimSpace(stderr.String()), "nothing on stderr"))
-	}
-
-	return stdout.String(), nil
+	return out.String(), errs.String(), err
 }
 
 // hostOS is the operating system of this process.

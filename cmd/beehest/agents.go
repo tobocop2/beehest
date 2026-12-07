@@ -212,7 +212,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 		return agent.Result{Outcome: agent.OutcomeNotStarted, Note: note}, nil
 	}
 
-	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter)
+	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter, askerOf(adapter, ready))
 	tap := a.tapOf(adapter, request, ready.folder, dir)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, ready.box, ready.skills)
@@ -222,6 +222,15 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
 
 	return result, err
+}
+
+// askerOf returns the Asker for the calls that the engine makes to the CLI of a step outside the run: under the enforcer of the step when it has one, as it is when it has none.
+func askerOf(adapter agent.Adapter, ready stepReady) agent.Asker {
+	if adapter == nil {
+		return agent.PlainAsker
+	}
+
+	return agent.AskerOf(agent.Spec{Sandbox: ready.box, Enforcer: ready.enforcer}, adapter.Profile())
 }
 
 // diskNote returns the reason why the disk is under the floor of the project, or "" when a step can start.
@@ -317,13 +326,14 @@ func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, 
 // replayOf returns the request to run for a start that follows a lost run, and whether it resumes the session of that run.
 // The session resumes when the CLI has a resume option and holds the session: the run then continues the session with the short prompt.
 // Otherwise the run starts as the request says, with the note after the prompt. A request that follows no lost run stays as it is.
-func replayOf(ctx context.Context, env map[string]string, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (flow.AgentRequest, bool) {
+// ask runs each call that the question makes to the CLI: under the enforcer of the step when it has one.
+func replayOf(ctx context.Context, env map[string]string, request flow.AgentRequest, folder, dir string, adapter agent.Adapter, ask agent.Asker) (flow.AgentRequest, bool) {
 	lost := request.Lost
 	if lost == nil {
 		return request, false
 	}
 
-	if holdsSession(ctx, env, adapter, folder, dir, lost.Session) {
+	if holdsSession(ctx, ask, env, adapter, folder, dir, lost.Session) {
 		request.Resume, request.Prompt = lost.Session, lost.Continue
 
 		return request, true
@@ -335,14 +345,14 @@ func replayOf(ctx context.Context, env map[string]string, request flow.AgentRequ
 }
 
 // holdsSession says whether the CLI of the adapter can resume the session: it has a resume option, and its Holds says yes or, with no Holds, the transcript file exists.
-func holdsSession(ctx context.Context, env map[string]string, adapter agent.Adapter, folder, dir, session string) bool {
+func holdsSession(ctx context.Context, ask agent.Asker, env map[string]string, adapter agent.Adapter, folder, dir, session string) bool {
 	profile := adapter.Profile()
 	if profile.Resume == nil {
 		return false
 	}
 
 	if profile.Holds != nil {
-		return profile.Holds(ctx, env, folder, dir, session)
+		return profile.Holds(ctx, ask, env, folder, dir, session)
 	}
 
 	_, err := os.Stat(adapter.TranscriptPath(folder, dir, session))
