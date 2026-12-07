@@ -422,15 +422,19 @@ func TestRoundWrites_TheLandingOfASyncNeverCountsTheApprovalOfTheAccountThatPost
 		"a collaborator of another login still approves")
 }
 
-func TestRoundWrites_TheLandingOfASyncEndsWithTheErrorWhenTheLoginOfTheWriterCannotBeReadAndWritesNothing(t *testing.T) {
+func TestRoundWrites_TheLandingOfASyncGoesOnWithTheGateStatusAloneWhenTheLoginOfTheWriterCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	built := &landForge{roundForge: &roundForge{}, loginErr: errRoundForge}
+	approval := model.Review{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: "tip", AuthorAssociation: model.AssociationMember}
+	built := &landForge{roundForge: &roundForge{}, loginErr: errRoundForge, reviews: []model.Review{approval}}
 
-	_, err := landingOf(t, built)
+	result, err := landingOf(t, built)
 
-	require.ErrorIs(t, err, errRoundForge)
-	assert.Empty(t, built.writes, "the landing needs the login to tell the approvers of its own work")
+	require.NoError(t, err)
+	assert.Equal(t, roundsync.Landed, result.State)
+	assert.Equal(t, []string{"status beehest/gate success tip", "draft false", "merge 7 tip"}, built.writes,
+		"an app token cannot read the account that it posts as: the approvers cannot be told from it, so no review status is posted, and the landing goes on")
+	assert.Zero(t, built.approvalReads, "no approval is looked for when the writer cannot be told from the approvers")
 }
 
 func TestRoundWrites_TheLandingOfASyncPostsItsStatusesAsTheWriterBeforeTheMerge(t *testing.T) {

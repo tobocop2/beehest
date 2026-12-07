@@ -90,6 +90,7 @@ type landPost struct {
 	head    string
 	answers []string
 	own     []string
+	blind   bool // the login of the writer could not be read, so the approvers cannot be told from it and no approval is looked for
 }
 
 // Post finds the approval and posts the statuses. A read that fails is an error, so the landing stops before the ready mark.
@@ -108,6 +109,10 @@ func (l landPost) Post(ctx context.Context) (string, error) {
 
 // find reads the pull request, its committers and its reviews, and returns the approval of the head, or the zero value when none counts.
 func (l landPost) find(ctx context.Context) (merge.Approval, error) {
+	if l.blind {
+		return merge.Approval{}, nil
+	}
+
 	view, err := l.reads.PRView(ctx, l.pr, "author", "commits")
 	if err != nil {
 		return merge.Approval{}, fmt.Errorf("read the author and the commits of #%d: %w", l.pr, err)

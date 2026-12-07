@@ -34,7 +34,7 @@ func TestMerge_ARunThatEndedAfterTheAnswerOfAPersonAndResumesMergesWithTheSameAn
 	assert.Equal(t, []string{"ann"}, rig.merger.given[0].Answered, "the read of the answers is no step, so the replay of the recorded steps reads the record again and finds the same login")
 }
 
-func TestMerge_AnApprovalThatCannotBeReadEndsTheMemberWithTheErrorBeforeAnyStepOrMerge(t *testing.T) {
+func TestMerge_AnApprovalThatCannotBeReadEndsTheMemberWithTheErrorOfTheRead(t *testing.T) {
 	t.Parallel()
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
