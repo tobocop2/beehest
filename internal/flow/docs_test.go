@@ -10,21 +10,12 @@ import (
 	"go.starlark.net/starlark"
 )
 
-func TestStepModule_EveryBuiltinOfTheCoreGroupAndEachOfItsKeywordsHasADoc(t *testing.T) {
+func TestStepModule_EveryBuiltinAndEachOfItsKeywordsHasADoc(t *testing.T) {
 	t.Parallel()
-
-	core := map[string]bool{}
-	for _, def := range runDefs() {
-		core[def.name] = true
-	}
 
 	seen := 0
 
 	for _, builtin := range StepModule().Builtins {
-		if !core[builtin.Name] {
-			continue
-		}
-
 		seen++
 
 		assert.NotEmpty(t, builtin.Doc, "builtin %s has no doc", builtin.Name)
@@ -34,10 +25,10 @@ func TestStepModule_EveryBuiltinOfTheCoreGroupAndEachOfItsKeywordsHasADoc(t *tes
 		}
 	}
 
-	assert.Equal(t, len(core), seen)
+	assert.Equal(t, len(stepDefs()), seen)
 }
 
-func TestBuiltinDocs_EveryLineIsAnEntryOfABuiltinOfTheCoreGroup(t *testing.T) {
+func TestBuiltinDocs_EveryLineIsAnEntryOfABuiltinOfTheModule(t *testing.T) {
 	t.Parallel()
 
 	lines := 0
@@ -52,12 +43,12 @@ func TestBuiltinDocs_EveryLineIsAnEntryOfABuiltinOfTheCoreGroup(t *testing.T) {
 	assert.Len(t, docs, lines)
 
 	names := map[string]bool{}
-	for _, def := range runDefs() {
+	for _, def := range stepDefs() {
 		names[def.name] = true
 	}
 
 	for name := range docs {
-		assert.True(t, names[name], "the docs name %s, which is no builtin of the core group", name)
+		assert.True(t, names[name], "the docs name %s, which is no builtin of the module", name)
 	}
 }
 
