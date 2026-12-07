@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 func TestStepModule_EveryBuiltinAndEachOfItsKeywordsHasADoc(t *testing.T) {
@@ -124,4 +126,52 @@ func TestStepModule_EachDocumentedDefaultIsTheValueTheRuntimeTakesWhenTheCallLea
 	}
 
 	assert.Equal(t, runtimeDefaults(t), documented)
+}
+
+func TestDocs_EveryTextThatNamesTheRunsOfSpawnNamesTheRunsOfRoundPassToo(t *testing.T) {
+	t.Parallel()
+
+	docs := builtinDocs()
+	checked := 0
+
+	for _, name := range []string{"cancel", "first_of", "gather", "progress", "send", "stream"} {
+		params, _ := workflow.Signature(name)
+		texts := []string{docs[name]}
+
+		for _, p := range workflow.Described(name, params) {
+			texts = append(texts, p.Doc)
+		}
+
+		for _, text := range texts {
+			if !strings.Contains(text, "spawn") {
+				continue
+			}
+
+			checked++
+
+			assert.Contains(t, text, "round_pass", "%s names the runs of spawn and not those of round_pass: %s", name, text)
+		}
+	}
+
+	assert.Equal(t, 11, checked)
+}
+
+func TestRunSet_ARunThatRoundPassReturnedIsAChildForEveryCallThatTakesRuns(t *testing.T) {
+	t.Parallel()
+
+	adopted := spawnedRun{Item: "21", Run: "item-21-r1"}
+	stranger := spawnedRun{Item: "22", Run: "item-22-r1"}
+	s := &script{}
+	s.adopt([]spawnedRun{adopted})
+
+	checks := map[string]func([]spawnedRun) ([]spawnedRun, error){"gather and first_of": s.checkChildren, "progress, send, stream and cancel": s.liveRuns}
+
+	for name, check := range checks {
+		got, err := check([]spawnedRun{adopted})
+		require.NoError(t, err, name)
+		assert.Equal(t, []spawnedRun{adopted}, got, name)
+
+		_, err = check([]spawnedRun{stranger})
+		require.ErrorContains(t, err, "run item-22-r1 is not a child of this run", name)
+	}
 }
