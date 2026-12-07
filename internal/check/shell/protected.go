@@ -102,9 +102,18 @@ func foldsInside(dir string) (bool, bool) {
 	}
 
 	for _, entry := range entries {
-		if swapped := strings.Map(swapCase, entry.Name()); swapped != entry.Name() {
-			return sameFile(filepath.Join(dir, entry.Name()), filepath.Join(dir, swapped)), true
+		name := entry.Name()
+		swapped := strings.Map(swapCase, name)
+		// An entry that is gone since the read (a temporary file) proves nothing, so the next entry decides.
+		info, err := os.Lstat(filepath.Join(dir, name))
+
+		if swapped == name || err != nil {
+			continue
 		}
+
+		other, otherErr := os.Lstat(filepath.Join(dir, swapped))
+
+		return otherErr == nil && os.SameFile(info, other), true
 	}
 
 	return false, false
