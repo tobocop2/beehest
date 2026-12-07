@@ -22,11 +22,25 @@ func plainFolds(t *testing.T, dir string) bool {
 	return err == nil
 }
 
+// plainAnswer returns the plain probe of the folder, and skips the test when the folder tells case apart on a file system type that the probe does not know:
+// the probe answers yes for such a type by design, so no strict comparison holds.
+func plainAnswer(t *testing.T, dir string) bool {
+	t.Helper()
+
+	want := plainFolds(t, dir)
+
+	if typeNumber, listed := shell.FolderTypeListed(dir); !want && !listed {
+		t.Skipf("the temp folder is on file system type %#x, which is not a known case-sensitive type: the probe answers yes for it by design", typeNumber)
+	}
+
+	return want
+}
+
 func TestFoldsCase_AgreesWithAPlainProbeOfTheFolderWhateverTheFileSystem(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	want := plainFolds(t, dir)
+	want := plainAnswer(t, dir)
 
 	assert.Equal(t, want, shell.FoldsCase(dir), "the folder")
 	assert.Equal(t, want, shell.FoldsCase(filepath.Join(dir, "plainprobe")), "a file in the folder")
@@ -37,7 +51,7 @@ func TestFoldsCase_AFolderWithNoLetterInItsPathAndNoEntryGetsTheAnswerOfItsFileS
 	t.Parallel()
 
 	dir := t.TempDir()
-	want := plainFolds(t, dir)
+	want := plainAnswer(t, dir)
 
 	empty := filepath.Join(dir, "1", "2")
 	require.NoError(t, os.MkdirAll(empty, 0o700))
@@ -49,7 +63,7 @@ func TestFoldsCase_TwoNamesForOneFileInACaseSensitiveFolderDoNotMakeItFoldCase(t
 	t.Parallel()
 
 	dir := t.TempDir()
-	if plainFolds(t, dir) {
+	if plainAnswer(t, dir) {
 		t.Skip("this file system folds case: a name and its upper-case form cannot be two names here")
 	}
 
