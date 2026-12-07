@@ -9,6 +9,31 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
+func TestMerge_ARunThatEndedAfterTheAnswerOfAPersonAndResumesMergesWithTheSameAnsweredLogin(t *testing.T) {
+	t.Parallel()
+
+	rig := newBatchRig(t)
+	rig.host.tipErrs = []error{errFake, errFake, errFake}
+	engine := rig.engine(t)
+	done := rig.runFlowAs(t, engine, "1", rig.approveFlow())
+	client := rig.h.client(t, testVersion)
+
+	waitOn(t, waiting[struct{}]{what: "the run to show who it asks", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) {
+		return struct{}{}, askedOf(t, client) != nil, nil
+	}})
+
+	rig.h.forge.say(7, "ann", "approve "+rig.heads["1"])
+
+	require.ErrorIs(t, receive(t, done).err, errFake, "the tip read of the merge fails after the answer was recorded")
+	assert.Empty(t, rig.merger.given)
+
+	_, err := resultOfHandle(t, resumeRunOf(t, engine, client, "1"))
+
+	require.NoError(t, err)
+	require.Len(t, rig.merger.given, 1)
+	assert.Equal(t, []string{"ann"}, rig.merger.given[0].Answered, "the read of the answers is no step, so the replay of the recorded steps reads the record again and finds the same login")
+}
+
 func TestMerge_AnApprovalThatCannotBeReadEndsTheMemberWithTheErrorBeforeAnyStepOrMerge(t *testing.T) {
 	t.Parallel()
 
