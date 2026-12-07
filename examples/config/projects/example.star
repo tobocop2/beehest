@@ -86,7 +86,7 @@ project(
     #     target_load = 1.5,       # ssh only; read, but not used at run time yet: a job will take no slot while the load average per core is over this, from 0 to 1000 (default 0: off)
     #     slot_memory = {"mutation": "4G"},  # ssh only; read, but not used at run time yet: soft memory limit of the unit of a job of a class of slots, "default" or "gate"; a whole number with K, M, G or T (default: no limit)
     #     private_remote = "git@example.com:your-org/your-repo-private.git",  # where beehest pushes unbanked work before the host goes down
-    #     setup_command = "make setup",  # runs once in a clone of the project when the cluster is created; skypilot only (default: no set-up)
+    #     setup_command = "sudo apt-get update && sudo apt-get install -y make && make setup",  # runs once in a clone of the project when the cluster is created, on the stock image, which has no make: the command installs what it needs first; skypilot only (default: no set-up)
     #     skypilot = skypilot(
     #         cloud = "gcp",       # empty leaves the choice to SkyPilot
     #         region = "us-central1",
