@@ -21,7 +21,6 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"agent missing model", `agent(prompt = "p")`, "agent needs the `model` keyword"},
 		{"agent text for a list", `agent(prompt = "p", model = "m", outputs = "verdict")`, "outputs must be a list, not a text."},
 		{"agent text for the allowed paths", `agent(prompt = "p", model = "m", allow_paths = "papers/**")`, "allow_paths must be a list, not a text."},
-		{"agent text for the protected paths", `agent(prompt = "p", model = "m", protect_paths = "/own/checkout")`, "protect_paths must be a list, not a text."},
 		{"agent text for the edits switch", `agent(prompt = "p", model = "m", edits = "no")`, "edits must be a bool, not a text."},
 		{"agent text for a number", `agent(prompt = "p", model = "m", output_tries = "2")`, "output_tries must be an int, not a text."},
 		{"agent skill that is a path", `agent(prompt = "p", model = "m", skill = "a/b")`, `"a/b" is not the name of a skill`},
@@ -124,7 +123,6 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 
 	calls := []string{
 		`agent("p", "m", label = "fix 1/3", outputs = ["verdict"], output_tries = 2, inputs = {"a": 1}, allow_paths = ["papers/**"])`,
-		`agent("p", "m", forbid_commands = ["protected-path"], protect_paths = ["/own/checkout"])`,
 		`agent("p", "m", skill = "lint-pass")`,
 		`agent("p", "m", skill = "")`,
 		`merge(item.id, "b", "r", name = "n", hold = "hold")`,
@@ -142,6 +140,7 @@ func TestCheck_AcceptsACallThatKeepsItsSignature(t *testing.T) {
 		`preflight(id = "7", name = "before-fix-1")`,
 		`item_list(label = "beehest-round", name = "n")`,
 		`pr_list(base = "main", name = "n")`,
+		`pr_merged(base = "main", name = "n")`,
 		`run_read(items = ["1"], name = "n")`,
 		`round_pass(name = "n")`,
 		`next_pass(held = "h", seen = 1, acked = 0, posted = ["r"], name = "n")`,
@@ -173,33 +172,6 @@ func TestCheck_LeavesACallOfAShadowingFunctionAlone(t *testing.T) {
 	t.Parallel()
 
 	got := checkText(t, "def merge(a, b, c):\n    pass\n\ndef main(item):\n    merge(1, 2, 3)\n    merge(a = 1)\n")
-
-	assert.Empty(t, got)
-}
-
-func TestCheck_ChecksEachLiteralKindOfForbidCommands(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", forbid_commands = [\"git-write\", \"nope\", 3])\n")
-
-	require.Len(t, got, 2)
-	assert.Contains(t, got[0], `forbid_commands has the unknown kind "nope". Use one of: bulk-staging,`)
-	assert.Contains(t, got[1], "forbid_commands has the unknown kind 3. Use one of: bulk-staging,")
-}
-
-func TestCheck_ChecksAParenthesisedForbidCommands(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "def main(item):\n    agent(\"p\", \"m\", forbid_commands = (\"git-write\", \"nope\"))\n")
-
-	require.Len(t, got, 1)
-	assert.Contains(t, got[0], `forbid_commands has the unknown kind "nope". Use one of: bulk-staging,`)
-}
-
-func TestCheck_LeavesANonLiteralForbidCommandsToTheRun(t *testing.T) {
-	t.Parallel()
-
-	got := checkText(t, "KINDS = [\"nope\"]\n\ndef main(item):\n    agent(\"p\", \"m\", forbid_commands = KINDS)\n    agent(\"p\", \"m\", forbid_commands = [\"git-write\"] + KINDS)\n    agent(\"p\", \"m\", forbid_commands = [KINDS[0], \"git-write\"])\n")
 
 	assert.Empty(t, got)
 }
@@ -324,6 +296,15 @@ func TestUnpack_RefusesADestinationOfAnotherTypeThanTheKindOfItsKeyword(t *testi
 	require.ErrorContains(t, agent(map[string]any{"inputs": &text}), want)
 }
 
+func TestCheck_RoundLandRefusesTheApprovedKeywordWithTheSentenceThatNamesTheWait(t *testing.T) {
+	t.Parallel()
+
+	got := checkText(t, "def main(item):\n    g = gate(name = \"g\")\n    round_land(pr = 7, head = \"h\", base_tip = \"t\", gate = g, approved = True)\n")
+
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0], "round_land takes no argument approved. The landing posts the review status when a person answered wait(name = \"approve-sync-<pr>\")")
+}
+
 func TestCheck_MergeTakesNoKeywordOfTheOldSingleMerge(t *testing.T) {
 	t.Parallel()
 
@@ -365,7 +346,7 @@ func TestCheck_MergeNeedsTheNameKeywordAndAcceptsAMergeOfOnePullRequest(t *testi
 	require.NotEmpty(t, got)
 	assert.Contains(t, got[0], "merge needs the `name` keyword")
 
-	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", approved = True, closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
+	one := "def main(item):\n    out = merge(name = \"land\", members = [struct(item = item.id, head = \"h\", closes = [])], base = \"main\", repo = \"o/r\")\n    print(out.merged)\n"
 	assert.Empty(t, checkText(t, one), "a merge of one pull request is a merge")
 }
 
@@ -402,4 +383,27 @@ func unpackOf(name string, args starlark.Tuple, kwargs []starlark.Tuple, into ma
 	params, _ := workflow.Signature(name)
 
 	return workflow.Unpack(params, name, args, kwargs, into)
+}
+
+func TestCheck_PRFeedbackAndPRThreadResolveRefuseAnUnknownKeywordAndAStateThatIsNoWord(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`pr_feedback(limit = 2)`, "pr_feedback takes no argument limit. Use one of: pr, authors, bots, state, name."},
+		{`pr_feedback(state = "pending")`, `state is "pending". Use one of: unresolved, resolved, all.`},
+		{`pr_feedback(authors = "alice")`, "authors must be a list, not a text."},
+		{`pr_feedback(bots = "no")`, "bots must be a bool, not a text."},
+		{`pr_thread_resolve(pr = 3)`, "pr_thread_resolve needs the `thread` keyword"},
+		{`pr_thread_resolve(thread = "t", resolve = True)`, "pr_thread_resolve takes no argument resolve. Use one of: thread, pr, failure, name."},
+		{`pr_thread_resolve(thread = "t", failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_feedback(pr = 3, authors = [\"a\"], bots = False, state = \"all\", name = \"n\")\n    pr_thread_resolve(thread = r.threads[0][\"id\"], pr = r.number, failure = \"return\", name = \"m\")\n"))
 }

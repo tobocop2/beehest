@@ -110,6 +110,7 @@ func runtimeDefaults(t *testing.T) map[string]string {
 	return map[string]string{
 		"agent.output_tries":    strconv.Itoa(agent.tries),
 		"agent.edits":           starlark.Bool(agent.edits).String(),
+		"agent.timeout_as_stop": starlark.Bool(agent.timeoutAsStop).String(),
 		"command.retries":       strconv.Itoa(command.retries),
 		"command.failure":       strconv.Quote(command.failure),
 		"earlier_reads.own_run": starlark.Bool(read.own).String(),

@@ -157,6 +157,15 @@ func cmdApprovalsFakes(ts *testscript.TestScript, _ bool, args []string) {
 	writeFakes(ts, "approvalsfakes", approvalsFakes)
 }
 
+// cmdForgeFake is "forgefake": it writes the stand-in for gh of a wait that names people, so the real engine reads its comments from comments.json.
+func cmdForgeFake(ts *testscript.TestScript, _ bool, args []string) {
+	if len(args) != 0 {
+		ts.Fatalf("usage: forgefake")
+	}
+
+	writeFakes(ts, "forgefake", map[string]string{"wait-gh.sh": "gh"})
+}
+
 func writeFakes(ts *testscript.TestScript, command string, fakes map[string]string) {
 	work := openRoot(ts, ts.Getenv("WORK"), "")
 	defer work.Close()

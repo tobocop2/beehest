@@ -73,7 +73,7 @@ func TestOwnWork_NoFlagLiftsTheRefusal(t *testing.T) {
 
 			w := newWorld(t).set(t, over)
 			req := request()
-			req.AllowOrphans, req.AllowNoChecks, req.AllowReady = true, true, true
+			req.AllowNoChecks, req.AllowReady = true, true
 
 			assert.Equal(t, merge.OwnWork, w.run(req).Stop)
 			assert.Empty(t, w.writes)
@@ -207,7 +207,7 @@ func TestOwnWork_ACommitterThatIsOursCountsLikeAnAuthor(t *testing.T) {
 		assert.Empty(t, w.writes, name)
 
 		approved := request()
-		approved.Approved = true
+		approved.Answered = []string{"ann"}
 		w = newWorld(t)
 		w.committers = []model.Committer{committer}
 

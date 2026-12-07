@@ -25,6 +25,13 @@ type ReviewRequest struct {
 	Text  string
 }
 
+// PullFeedback is what a pull request shows of its review: the threads with every comment, and the reviews. Number is 0 when the item has no pull request.
+type PullFeedback struct {
+	Number  int
+	Threads []model.Thread
+	Reviews []model.Review
+}
+
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
 type OpenResult struct {
 	Number  int
@@ -44,6 +51,13 @@ type forge interface {
 	// Review posts one review on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns its number. The same key on the same pull request posts one review.
 	// A pull request that is not open, or whose head is not req.Head, is an error and posts nothing. A forge that cannot post reviews is an error that matches forge.ErrNoCapability.
 	Review(ctx context.Context, project, item string, pr int, req ReviewRequest) (number int, err error)
+	// Feedback reads the review threads and the reviews of the pull request pr of the project, or of the pull request of the item when pr is 0. An item with no pull request gives Number 0.
+	// A failed read is an error, never an empty answer. A project with no forge is an error that matches forge.ErrNoForge.
+	Feedback(ctx context.Context, project, item string, pr int) (PullFeedback, error)
+	// ResolveThread resolves the review thread with the id on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns the number of the pull request.
+	// Changed is false when the thread was resolved already. A thread that is no thread of the pull request is an error and writes nothing.
+	// A forge that cannot resolve threads is an error that matches forge.ErrNoCapability.
+	ResolveThread(ctx context.Context, project, item string, pr int, thread string) (number int, changed bool, err error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)
@@ -53,4 +67,14 @@ type forge interface {
 	Push(ctx context.Context, project, item, branch, head, expect string) error
 	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
 	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
+	conversation
+}
+
+// conversation reads the comments of a pull request or issue and the account that the engine posts as. A wait with people takes its answers from it.
+type conversation interface {
+	// Comments reads every conversation comment of the pull request or issue number, in rising id, with the login that the forge gives each author.
+	// A failed read is an error, never an empty answer. A project with no forge is an error that matches forge.ErrNoForge.
+	Comments(ctx context.Context, project string, number int) ([]model.Comment, error)
+	// Login reads the login that the forge posts as for the project, the account of the engine. A forge that cannot tell it is an error, and so is a project with no forge.
+	Login(ctx context.Context, project string) (string, error)
 }

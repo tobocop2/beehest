@@ -37,7 +37,7 @@ func TestSandbox_TheModuleCacheIsReadableAndNeverWritable(t *testing.T) {
 	p := plan()
 	p.ModuleCache = "/state/gomodcache/proj"
 
-	launch := claude.New(nil).Sandbox(p, "", "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(p, "/run", nil, nil)
 	got := cacheSettingsOf(t, launch.Args)
 
 	assert.Contains(t, got.Sandbox.Filesystem.AllowRead, "/state/gomodcache/proj")
@@ -54,9 +54,9 @@ func TestSandbox_TheEnvFileSetsTheGoVariablesForAPlanWithAModuleCache(t *testing
 	p := plan()
 	p.ModuleCache = "/state/gomodcache/my proj"
 
-	file := claude.New(nil).Sandbox(p, "", "/run", nil, nil).Files["sandbox-env.sh"]
+	file := claude.New(nil).Sandbox(p, "/run", nil, nil).Files["sandbox-env.sh"]
 
-	base := claude.New(nil).Sandbox(plan(), "", "/run", nil, nil).Files["sandbox-env.sh"]
+	base := claude.New(nil).Sandbox(plan(), "/run", nil, nil).Files["sandbox-env.sh"]
 	assert.Equal(t, base+"export GOFLAGS=''\n"+
 		"export GOMODCACHE='/state/gomodcache/my proj'\n"+
 		"export GOPROXY=off\n"+
@@ -81,7 +81,7 @@ func writeEnv(t *testing.T, text string) string {
 func TestSandbox_APlanWithNoModuleCacheKeepsTheBaseSettingsAndEnvFile(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Sandbox(plan(), "", "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(plan(), "/run", nil, nil)
 	got := cacheSettingsOf(t, launch.Args)
 
 	assert.Equal(t, []string{"/work/tree", "/repo/.git", "/opt/tools", "/run/sandbox-env.sh"}, got.Sandbox.Filesystem.AllowRead)
@@ -95,8 +95,8 @@ func TestSandbox_TheModuleCacheLeavesTheNetworkListAsItIs(t *testing.T) {
 	p := plan()
 	p.ModuleCache = "/state/gomodcache/proj"
 
-	with := cacheSettingsOf(t, claude.New(nil).Sandbox(p, "", "/run", nil, nil).Args)
-	without := cacheSettingsOf(t, claude.New(nil).Sandbox(plan(), "", "/run", nil, nil).Args)
+	with := cacheSettingsOf(t, claude.New(nil).Sandbox(p, "/run", nil, nil).Args)
+	without := cacheSettingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
 
 	assert.Equal(t, []string{"api.example.org"}, with.Sandbox.Network.AllowedDomains)
 	assert.Equal(t, without.Sandbox.Network, with.Sandbox.Network)

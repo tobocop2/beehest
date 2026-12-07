@@ -108,6 +108,51 @@ func reviewArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark
 	return call, err
 }
 
+// prThreadResolveKind is the step kind and the builtin name of pr_thread_resolve.
+const prThreadResolveKind = "pr_thread_resolve"
+
+// prThreadResolve resolves one review thread of the pull request of the item, or of the pull request pr. The thread is an id that pr_feedback gave.
+// A thread that is resolved already writes nothing and gives changed false. A thread that is no thread of the pull request, and a forge that cannot resolve threads, are refusals.
+// resolved is the state of the thread after the call. changed says what this call wrote, so a replay after a crash between the write and the step record reads the thread as resolved and gives changed false.
+// With failure "return" the cause is the field error.
+func (s *script) prThreadResolve(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	call, err := threadResolveArguments(b, args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.durable(prThreadResolveKind, call.label, func(ctx context.Context, _ string) (stepResult, error) {
+		number, changed, err := s.writes().ResolveThread(ctx, s.in.Project, s.in.Item, call.pr, call.thread)
+		if err != nil && call.failure == string(workflow.FailureReturn) {
+			return stepResult{Outputs: prThreadResolveOutputs(0, false, false, s.e.redact(err.Error()))}, nil
+		}
+
+		return stepResult{Outputs: prThreadResolveOutputs(number, err == nil, changed, "")}, err
+	})
+}
+
+// resolveCall is a pr_thread_resolve call after its arguments passed the checks. failure is a mode of workflow.FailureModes.
+type resolveCall struct {
+	thread, label, failure string
+	pr                     int
+}
+
+// threadResolveArguments unpacks the arguments of a pr_thread_resolve call and refuses an empty thread, a pull request number below 0 and an unknown failure mode.
+func threadResolveArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (resolveCall, error) {
+	call := resolveCall{failure: string(workflow.FailureRaise)}
+
+	if err := unpack(b, args, kwargs, map[string]any{threadKeyword: &call.thread, prKeyword: &call.pr, failureKeyword: &call.failure, nameKeyword: &call.label}); err != nil {
+		return resolveCall{}, err
+	}
+
+	err := workflow.NotEmpty(threadKeyword, call.thread)
+	if err == nil && call.pr < 0 {
+		err = fmt.Errorf("pr_thread_resolve: pr is %d. Give the number of a pull request, or leave pr out to resolve a thread of the pull request of the item", call.pr)
+	}
+
+	return call, err
+}
+
 // prOpen opens the draft pull request of the item once, sets its body and links it into the native stack of its parent. The forge finds an open pull request
 // on the branch of the item first, so a resume after a lost record opens no second one. The body is written as given, and a pull request that is open is not written.
 func (s *script) prOpen(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go

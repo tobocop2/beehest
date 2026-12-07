@@ -29,6 +29,7 @@ const (
 	envMaxTreeBudget       = "BEEHEST_AGENTS_MAX_TREE_BUDGET_USD"
 	envMaxWeekBudget       = "BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD"
 	envTraceParent         = "BEEHEST_AGENTS_TRACE_PARENT"
+	envReapLeftovers       = "BEEHEST_AGENTS_REAP_LEFTOVERS"
 	envRetentionDays       = "BEEHEST_AGENTS_RETENTION_DAYS"
 	envReviewPoll          = "BEEHEST_REVIEW_POLL_MINUTES"
 	envReviewLookback      = "BEEHEST_REVIEW_LOOKBACK_DAYS"
@@ -91,7 +92,7 @@ func (p Problems) Error() string {
 // DefaultConfig returns the config of an empty folder.
 func DefaultConfig() Config {
 	return Config{
-		Agents:   agents{MaxConcurrent: defaultConcurrent, MaxReviewConcurrent: defaultConcurrent, PerLogin: DefaultPerLogin, Concurrency: ConcurrencyStatic, ReviewLookbackDays: DefaultReviewLookbackDays, RetentionDays: defaultRetentionDays, ContextWindowTokens: DefaultContextWindowTokens},
+		Agents:   agents{MaxConcurrent: defaultConcurrent, MaxReviewConcurrent: defaultConcurrent, PerLogin: DefaultPerLogin, Concurrency: ConcurrencyStatic, ReviewLookbackDays: DefaultReviewLookbackDays, RetentionDays: defaultRetentionDays, ContextWindowTokens: DefaultContextWindowTokens, ReapLeftovers: true},
 		Pools:    map[model.Agent]Pool{},
 		Projects: map[string]Project{},
 	}
@@ -251,6 +252,7 @@ func (c *Config) applyEnv(env map[string]string) error {
 	return errors.Join(
 		c.overlayPools(env),
 		overlayBool(env, envTraceParent, &c.Agents.TraceParent),
+		overlayBool(env, envReapLeftovers, &c.Agents.ReapLeftovers),
 	)
 }
 

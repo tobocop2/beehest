@@ -12,12 +12,14 @@ isolate
 
 approvalsinit
 approvalsfakes
+forgefake
 approvalskeys ann lee sam pat
 subst home/.approval/config
 env HOME=$WORK/home
 env APPROVALS_DIR=$WORK/ops
 env APPROVALS_WINDOW_SECONDS=300
 env APPROVAL_POLL=1
+env APPROVALS_ESCALATION_ITEM=7
 
 exec sh ops/scripts/submit.sh msa msa.md ann
 exec beehestreal item add approvals req-1 --title 'Release' --body-file body.txt

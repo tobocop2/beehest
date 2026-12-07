@@ -111,7 +111,7 @@ func TestCheckRemind_NeedsAWindowAndPeople(t *testing.T) {
 func TestCheck_ALiteralQuorumNeedsALiteralListToBeChecked(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "n = 2\n\ndef main(item):\n    wait(question = \"q\", to = [\"a\"], quorum = n)\n    wait(question = \"q\", to = [\"a\"], quorum = 1 + 1)\n")
+	got := checkText(t, "n = 2\n\ndef main(item):\n    wait(question = \"q\", via = 1, to = [\"a\"], quorum = n)\n    wait(question = \"q\", via = 1, to = [\"a\"], quorum = 1 + 1)\n")
 
 	assert.Empty(t, got)
 }

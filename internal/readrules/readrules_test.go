@@ -32,6 +32,7 @@ type rule struct {
 
 const (
 	mergeProof = "TestRun_AReadThatFailsRefusesTheMerge"
+	landProof  = "TestLandPost_AReadThatFailsStopsTheLandingBeforeAnyPost"
 	batchProof = "TestProve_AReadThatFailsLeavesTheMemberUnprovenNeverLanded"
 
 	dryWaitHeld = "only the dry run sets this source, and its refusals have their own tests (TestDryRun_AWaitPastTheEndOfItsListIsRefused, TestDryRun_AWaitWithNoDeadlineAndNoEntryIsRefused); a real run reads no such source"
@@ -64,6 +65,9 @@ var rules = map[string]rule{
 	"internal/merge.Reads.BranchRef":          {Proof: mergeProof, Needle: "BranchRef"},
 	"internal/merge.Closings.ClosingRefs":     {Proof: mergeProof, Needle: "closing references"},
 	"internal/merge.Approvals.Reviews":        {Proof: mergeProof, Needle: "Reviews"},
+	"cmd/beehest.approvalReads.PRView":        {Proof: landProof, Needle: "PRView"},
+	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
+	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
 	"internal/merge.Protections.Protection":   {Proof: "TestRun_AFailedReadOfTheProtectionDefersAProjectWithCredentials", Needle: "err"},
 	"internal/merge.Ancestry.Compare":         {Proof: "TestRun_AnAncestryThatCannotBeReadFailsTheItem", Needle: "ancestryErr"},
 	"internal/forge.Ancestry.Compare":         {NotHeld: ancestryHeld},
@@ -113,6 +117,7 @@ var rules = map[string]rule{
 	"internal/flow.queueReader.OpenPulls":   {Proof: "TestQueue_AFailedReadFailsTheStepAndReturnsNoGuess", Needle: "pullsErr"},
 	"internal/flow.queueReader.IssueState":  {Proof: "TestIssueState_AReadThatFailsGivesTheErrorAndNoState", Needle: "issueErr"},
 	"internal/flow.queueReader.PullClosing": {Proof: "TestPRClosing_AReadOfAPullRequestNumberThatFailsGivesTheCauseInErrorAndNotFound", Needle: "closingErr"},
+	"internal/flow.queueReader.MergedPulls": {Proof: "TestQueue_AFailedReadOfTheMergedPullRequestsFailsTheCall", Needle: "mergedErr"},
 	"internal/flow.queueReader.PullState":   {Proof: "TestQueue_AFailedReadOfTheRecordedPullRequestFailsTheStepAndReturnsNoGuess", Needle: "stateErr"},
 	"internal/flow.reader.Comments":         {Proof: "TestItemRead_AFailedReadFailsTheStep", Needle: "err"},
 	"internal/flow.reader.Parent":           {Proof: "TestItemRead_AFailedReadFailsTheStep", Needle: "err"},
@@ -225,6 +230,12 @@ var rules = map[string]rule{
 	"internal/flow.forge.Open":                    {NotHeld: inAdapter},
 	"internal/flow.forge.Review":                  {Proof: "TestPRReview_FailureReturnRecordsTheCause", Needle: "reviewErr"},
 	"internal/flow.forge.History":                 {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
+	"internal/flow.forge.Feedback":                {Proof: "TestPRFeedback_AFailedReadStopsTheStep", Needle: "feedbackErr"},
+	"internal/flow.conversation.Comments":         {Proof: "TestWaitForge_AFailedReadOfTheCommentsWhenTheWaitOpensFailsTheWait", Needle: "talkErr"},
+	"internal/flow.conversation.Login":            {Proof: "TestWaitForge_AFailedReadOfTheLoginWhenTheWaitOpensFailsTheWait", Needle: "loginErr"},
+	"internal/flow.forge.ResolveThread":           {Proof: "TestPRThreadResolve_AFailedResolveStopsTheStep", Needle: "resolveErr"},
+	"internal/forge.PullReads.ReviewThreads":      {NotHeld: inAdapter},
+	"internal/forge.ThreadResolver.ResolveThread": {Exempt: doesWork},
 	"internal/flow.gateStatuses.GatePassed":       {Proof: "TestGateReuse_AFailedStatusReadRunsTheGate", Needle: "err"},
 	"internal/forge.Syncer.CommitsAhead":          {NotHeld: inAdapter},
 	"internal/forge.Statuses.Protection":          {NotHeld: inAdapter},
@@ -237,6 +248,7 @@ var rules = map[string]rule{
 	"internal/forge.PullReads.PRView":             {NotHeld: inAdapter},
 	"internal/forge.PullFactsRead.PullRead":       {NotHeld: inAdapter},
 	"internal/forge.OpenPullsRead.OpenPulls":      {NotHeld: inAdapter},
+	"internal/forge.MergedPullsRead.MergedPulls":  {NotHeld: inAdapter},
 	"internal/forge.HistoryReads.BranchPulls":     {NotHeld: historyHeld},
 	"internal/forge.HistoryReads.SearchPulls":     {NotHeld: historyHeld},
 	"internal/forge.PullReads.PRList":             {NotHeld: inAdapter},
@@ -245,7 +257,7 @@ var rules = map[string]rule{
 	"internal/forge.PullReads.UnresolvedThreads":  {NotHeld: inAdapter},
 	"internal/forge.PullReads.StackID":            {NotHeld: inAdapter},
 	"internal/forge.PullReads.ExistingReview":     {NotHeld: inAdapter},
-	"internal/forge.PullReads.Overlap":            {NotHeld: inAdapter},
+	"internal/forge.OverlapReads.Overlap":         {NotHeld: inAdapter},
 	"internal/forge.Activity.Comments":            {NotHeld: inAdapter},
 	"internal/forge.Activity.ReviewComments":      {NotHeld: inAdapter},
 	"internal/forge.Lookup.PullCounts":            {NotHeld: inAdapter},

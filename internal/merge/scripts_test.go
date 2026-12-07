@@ -19,7 +19,7 @@ func ownedPull() map[string]any {
 	return map[string]any{"commits": []any{commitJSON(meMail, "linked", "fix", "")}}
 }
 
-func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsMerged(t *testing.T) {
+func TestScript_M13_OwnWorkWithoutAnApprovalIsRefusedWithNoWriteAndWithAnAnswerIsMerged(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t).set(t, ownedPull())
@@ -29,7 +29,7 @@ func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsM
 	assert.Empty(t, w.writes, "no write call for refused own work")
 
 	approved := request()
-	approved.Approved = true
+	approved.Answered = []string{"ann"}
 	w = newWorld(t).set(t, ownedPull())
 	result := w.run(approved)
 
@@ -37,12 +37,12 @@ func TestScript_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteAndWithApprovedIsM
 	assert.Len(t, merges(w), 1)
 }
 
-func TestScript_M13_ApprovedLiftsOnlyTheOwnWorkRule(t *testing.T) {
+func TestScript_M13_AnApprovalLiftsOnlyTheOwnWorkRule(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t).set(t, map[string]any{"commits": []any{commitJSON(meMail, "", "x", "Generated with [Claude Code]")}})
 	req := request()
-	req.Approved = true
+	req.Answered = []string{"ann"}
 	result := w.run(req)
 
 	assert.Equal(t, merge.Refused, result.Stop)
@@ -138,7 +138,7 @@ func TestScript_R07_M12_M06_AChangeRequestAnOpenThreadAndAMissingCheckEachRefuse
 	t.Parallel()
 
 	approved := request()
-	approved.Approved = true
+	approved.Answered = []string{"ann"}
 
 	for name, arrange := range map[string]func(*world){
 		"a change request": func(w *world) { w.requests = []model.ChangeRequest{{Login: "rev", Commit: sha}} },
@@ -180,16 +180,17 @@ func TestScript_M19_C18_TheMergeCallCarriesThePinOfTheGatedHead(t *testing.T) {
 	assert.Equal(t, []string{"MergePR 5 " + sha}, merges(w))
 }
 
-func TestScript_C19_AChildWithTheHeadAsBaseBlocksTheMerge(t *testing.T) {
+func TestScript_C19_AChildWithTheHeadAsBaseIsMovedByTheMergeThatDeletesTheBranch(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t)
 	w.children = append(w.children, pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat"}))
+	w.retargets = true
 	result := w.run(request())
 
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, result.Lines, "REFUSE: #5 is the base of #7. A squash merge orphans them.")
-	assert.Empty(t, w.writes)
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes)
+	assert.Equal(t, "main", model.Deref(w.children[0].BaseRefName))
 }
 
 func TestScript_C18_ABaseThatMovesBetweenTheTwoReadsRefusesBeforeTheMergeCall(t *testing.T) {

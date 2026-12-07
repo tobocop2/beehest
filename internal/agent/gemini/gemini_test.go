@@ -1,12 +1,10 @@
 package gemini_test
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/agenttest"
@@ -40,19 +38,26 @@ func TestProfile_RunsStreamJSONResumesWithTheFlagAndHasNoWindows(t *testing.T) {
 	assert.Equal(t, "--model", p.ModelFlag)
 	assert.Equal(t, []string{"GEMINI_CLI_HOME"}, p.ConfigVars)
 	assert.Equal(t, ".", p.ConfigHome)
-	assert.True(t, p.GuardPosixOnly)
-	assert.NotNil(t, p.Preflight)
 	assert.Equal(t, "0.72.0", p.SupportedFrom)
 	assert.Equal(t, "0.73.0", p.SupportedBefore)
 }
 
-func TestProfile_HasNoSandboxPlanNoCostCapNoSessionTotalAndNoUsageWindow(t *testing.T) {
+func TestProfile_AStepWithASandboxPlanStartsAndTheWholeCliRunsUnderTheEnforcer(t *testing.T) {
 	t.Parallel()
 
 	p := gemini.New().Profile()
 
-	assert.False(t, p.Sandbox)
-	assert.False(t, p.Confine)
+	assert.True(t, p.Sandbox, "a step with a sandbox plan starts")
+	assert.True(t, p.Confine, "the runner starts the whole CLI under the enforcer, as for OpenCode")
+	assert.Equal(t, []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"}, p.Seed, "the two login files only: the settings file of the operator can hold a hook")
+	assert.Equal(t, "false", gemini.New().Sandbox(agent.SandboxPlan{Work: "/work", Temp: "/tmp/plan"}, t.TempDir(), nil, nil).Env["GEMINI_SANDBOX"], "the native sandbox stays off")
+}
+
+func TestProfile_HasNoCostCapNoSessionTotalAndNoUsageWindow(t *testing.T) {
+	t.Parallel()
+
+	p := gemini.New().Profile()
+
 	assert.Empty(t, p.BudgetFlag)
 	assert.False(t, p.StreamsCost)
 	assert.Nil(t, p.SessionTotal, "the tokens of a result line are those of one process")
@@ -73,29 +78,4 @@ func TestReadUsage_IsUnknownBecauseTheAdapterReadsNoWindow(t *testing.T) {
 	reading := gemini.New().ReadUsage(t.Context(), model.Runner{})
 
 	assert.Equal(t, agent.NoUsage(gemini.Name), reading)
-}
-
-func TestDecodeHook_ReadsTheBeforeToolEvent(t *testing.T) {
-	t.Parallel()
-
-	raw, err := os.ReadFile(filepath.Join("testdata", "beforetool.json"))
-	require.NoError(t, err)
-
-	call, err := gemini.DecodeHook(string(raw))
-	require.NoError(t, err)
-	assert.Equal(t, agent.HookCall{Dir: "/work", Command: "git add -A"}, call)
-}
-
-func TestDecodeHook_RefusesAnotherToolAnEmptyCommandAndTextThatIsNotJSON(t *testing.T) {
-	t.Parallel()
-
-	for name, input := range map[string]string{
-		"other_tool":    `{"cwd":"/work","tool_name":"write_file","tool_input":{"command":"git add -A"}}`,
-		"empty_command": `{"cwd":"/work","tool_name":"run_shell_command","tool_input":{"command":""}}`,
-		"not_json":      "not json",
-	} {
-		_, err := gemini.DecodeHook(input)
-
-		require.Error(t, err, name)
-	}
 }

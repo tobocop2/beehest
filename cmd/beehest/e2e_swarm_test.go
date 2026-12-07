@@ -301,6 +301,10 @@ func (swarmForgeAt) UnresolvedThreads(context.Context, int) ([]model.ReviewThrea
 	return nil, nil
 }
 
+func (swarmForgeAt) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 // CreatePR finds the number of the pushed branch of the pull request, and with the file open-on-create it first makes the branch a pull request.
 // It records the base that the call asked for in the file opened-<number> of the forge folder, so a script can check it. The pull request itself keeps the base of the file base.
 func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, error) {
@@ -382,6 +386,8 @@ func (swarmForgeAt) PRBody(context.Context, int) (string, error) { return "text"
 
 func (swarmForgeAt) SetBody(context.Context, int, string) error { return nil }
 
+func (swarmForgeAt) SetTitle(context.Context, int, string) error { return nil }
+
 func (swarmForgeAt) StackID(context.Context, int) (string, error) { return "", nil }
 
 func (swarmForgeAt) CanWriteCI(context.Context) (model.CIWrite, error) { return model.CIWriteNo, nil }
@@ -390,7 +396,21 @@ func (swarmForgeAt) TreeBlobs(context.Context, string) (map[string]string, error
 
 func (swarmForgeAt) DefaultBranch(context.Context) (string, error) { return "main", nil }
 
-func (swarmForgeAt) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }
+// Reviews reports no review, unless the file approver of the forge folder names a login: that member then approves the head of every pull request.
+// The scripts stand for the repository of the owner and the agent is the owner, so own work lands only when a script holds such a file.
+func (f swarmForgeAt) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
+	login, err := os.ReadFile(f.path("approver"))
+	if err != nil {
+		return nil, nil //nolint:nilerr // no file means no approver
+	}
+
+	view, err := f.PRView(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return []model.Review{{User: model.Account{Login: strings.TrimSpace(string(login))}, State: model.ReviewApproved, CommitID: model.Deref(view.HeadRefOid), AuthorAssociation: model.AssociationMember}}, nil
+}
 
 func (f swarmForgeAt) IssueState(context.Context, int) (string, error) { return "", errFake }
 

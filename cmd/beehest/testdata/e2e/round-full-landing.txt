@@ -2,8 +2,8 @@
 # a trunk move that the sync lands, one child item through plan, implement, the draft, the gate, the review and the landing, and then the owner's wait.
 # The tracker is the local one, the forge is the stand-in of the swarm scripts over a bare repository, and the agents and the remedy tool are fake programs of the PATH.
 #
-# The project file holds three settings that stand in for a machine of stage 1: source_checkout names a checkout (the agent steps forbid writes to it, and refuse when none is named),
-# the owner is the login of the agent (the stand-in forge authors every pull request as "agent", so the owner must be that login), and the host block is a stand-in (see e2e_round_test.go).
+# The project file holds two settings that stand in for a machine of stage 1: the owner is the login of the agent
+# (the stand-in forge authors every pull request as "agent", so the owner must be that login), and the host block is a stand-in (see e2e_round_test.go).
 # The host gate path is not covered by this script: the stand-in host builds locally and the gate check record is injected, so the host checks of the gate
 # (among them the check that the folder of the round is clean) never run here.
 isolate
@@ -30,6 +30,8 @@ example remediation/workflow.star flow/workflow.star
 
 # The login folder of the runners is a credential path, so it holds nothing else: the state folder of beehest lies outside it, and an agent may read the data file.
 mkdir forge
+# The agent is the owner, so its pull request lands only on the approval of another person: the stand-in forge shows a member that approves every head.
+cp approver.txt forge/approver
 mkdir home
 mkdir login
 # The config folder of the runner holds the review skill that the prompts declare, as an installed user skill.
@@ -86,6 +88,8 @@ stdout '^moved$'
 integration/s1
 -- round.txt --
 The round of the stage.
+-- approver.txt --
+ann
 -- child.txt --
 Change one thing.
 -- seed/Makefile --
@@ -117,7 +121,7 @@ project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "source_checkout": "/own/checkout"},
+        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "the-review-skill",
     },

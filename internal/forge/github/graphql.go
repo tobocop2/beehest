@@ -20,8 +20,8 @@ const (
 		"number:$p){latestOpinionatedReviews(first:100,writersOnly:false){totalCount nodes{" +
 		"author{login} state commit{oid}}}}}}"
 	threadsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
-		"number:$p){reviewThreads(first:100){totalCount nodes{isResolved path line " +
-		"comments(first:1){nodes{author{login} url}}}}}}}"
+		"number:$p){reviewThreads(first:100){totalCount nodes{id isResolved path line " +
+		"comments(first:100){totalCount nodes{id author{login type:__typename} authorAssociation body url createdAt}}}}}}}"
 	stackQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){stack{id}}}}"
 	stackNumberQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
@@ -143,12 +143,40 @@ func standing(nodes []reviewNode) []model.ChangeRequest {
 	return found
 }
 
-// UnresolvedThreads returns the review threads that are not resolved. More threads than one page, or a failed read, is a refusal.
-func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
+// noteNode is one comment of a thread, as the thread query lists it. The author is null for an account that is gone. Type is the GraphQL type name of the author.
+type noteNode struct {
+	Author *struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"author"`
+	AuthorAssociation model.Association `json:"authorAssociation"`
+	Body              string            `json:"body"`
+	URL               string            `json:"url"`
+	CreatedAt         string            `json:"createdAt"`
+}
+
+// threadRow is one review thread with its comments, as the thread query lists it.
+type threadRow struct {
+	ID         string  `json:"id"`
+	IsResolved bool    `json:"isResolved"`
+	Path       *string `json:"path"`
+	Line       *int    `json:"line"`
+	Comments   struct {
+		TotalCount int        `json:"totalCount"`
+		Nodes      []noteNode `json:"nodes"`
+	} `json:"comments"`
+}
+
+// typeBot is the GraphQL type name of a bot account.
+const typeBot = "Bot"
+
+// ReviewThreads returns the review threads of a pull request with their comments. More threads than one page, or a failed read, is a refusal.
+// A thread of more than 100 comments holds the first 100 and More is true: the read is not refused for it.
+func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, error) {
 	base := fmt.Sprintf("cannot read the review threads of pull request %d", pr)
 
 	pull, err := readPull[struct {
-		Threads *threadPage `json:"reviewThreads"`
+		Threads *threadRows `json:"reviewThreads"`
 	}](ctx, f, pr, threadsQuery, base)
 	if err != nil {
 		return nil, err
@@ -163,7 +191,56 @@ func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewTh
 		return nil, err
 	}
 
-	return unresolved(pull.Threads.Nodes), nil
+	return pull.Threads.threads(), nil
+}
+
+// threadRows is the page of threads that the thread query lists.
+type threadRows struct {
+	TotalCount int         `json:"totalCount"`
+	Nodes      []threadRow `json:"nodes"`
+}
+
+// threads is the thread of the model for each row, in the order of the page.
+func (p threadRows) threads() []model.Thread {
+	threads := make([]model.Thread, len(p.Nodes))
+	for i, row := range p.Nodes {
+		threads[i] = row.thread()
+	}
+
+	return threads
+}
+
+// thread is the thread of the model: the comments in order, with Bot true for a bot type or a login that ends in [bot].
+func (r threadRow) thread() model.Thread {
+	thread := model.Thread{ID: r.ID, Resolved: r.IsResolved, More: r.Comments.TotalCount > len(r.Comments.Nodes), Comments: []model.ThreadNote{}}
+	if r.Path != nil {
+		thread.Path = *r.Path
+	}
+
+	if r.Line != nil {
+		thread.Line = *r.Line
+	}
+
+	for _, node := range r.Comments.Nodes {
+		note := model.ThreadNote{Association: node.AuthorAssociation, Text: node.Body, URL: node.URL, CreatedAt: node.CreatedAt}
+		if node.Author != nil {
+			note.Author, note.Bot = node.Author.Login, node.Author.Type == typeBot || model.IsBotLogin(node.Author.Login)
+		}
+
+		thread.Comments = append(thread.Comments, note)
+	}
+
+	return thread
+}
+
+// UnresolvedThreads returns the review threads that are not resolved: the open part of ReviewThreads.
+func (f *Forge) UnresolvedThreads(ctx context.Context, pr int) ([]model.ReviewThread, error) {
+	threads, err := f.ReviewThreads(ctx, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return forge.OpenThreads(threads), nil
 }
 
 func unresolved(nodes []threadNode) []model.ReviewThread {

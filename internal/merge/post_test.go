@@ -17,9 +17,13 @@ type poster struct {
 	statuses []model.CommitStatus
 	skipped  string
 	err      error
+	// found are the approvals that the merge passed to each post.
+	found []merge.Approval
 }
 
-func (p *poster) Post(context.Context) (string, error) {
+func (p *poster) Post(_ context.Context, found merge.Approval) (string, error) {
+	p.found = append(p.found, found)
+
 	if p.err != nil || p.skipped != "" {
 		return p.skipped, p.err
 	}

@@ -8,7 +8,7 @@ The DBOS rules live in `.ai-rulez/rules/dbos-and-secrets.md`.
 
 ### The state folder
 
-The state folder is created at 0700 under `umask 077` before DBOS opens `dbos.db`. A test checks the file modes.
+The state folder is created at 0700 under `umask 077` before DBOS opens `dbos.db`. A test checks the file modes. If `BEEHEST_DATABASE_URL` holds a Postgres address, DBOS makes no `dbos.db`, and the state folder keeps only the files of this machine, such as the engine lock. No step gets the variable, because the address holds the password.
 
 ### The DBOS config
 

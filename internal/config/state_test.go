@@ -174,3 +174,38 @@ func TestEnsureStateDir_RefusesAFolderItCannotCreate(t *testing.T) {
 	require.ErrorIs(t, err, config.ErrRefused)
 	require.ErrorContains(t, err, "BEEHEST_STATE_DIR")
 }
+
+func TestStateInsideSource_NamesTheVariableThatMadeThePath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"override_wins", map[string]string{"BEEHEST_STATE_DIR": "/s", "XDG_STATE_HOME": "/x"}, "BEEHEST_STATE_DIR"},
+		{"xdg_state_home", map[string]string{"XDG_STATE_HOME": "/x"}, "XDG_STATE_HOME"},
+		{"relative_xdg_state_home_is_ignored", map[string]string{"XDG_STATE_HOME": "rel"}, "BEEHEST_STATE_DIR"},
+		{"default", map[string]string{}, "BEEHEST_STATE_DIR"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := config.StateInsideSource("/a/state", "/a", "alpha", tc.env)
+
+			require.ErrorIs(t, err, config.ErrRefused)
+			require.EqualError(t, err, "the state folder /a/state is inside the source folder /a of project alpha. Set "+tc.want+" to a folder outside the source folder.")
+		})
+	}
+}
+
+func TestTempInsideSource_NamesTMPDIRAndTheFix(t *testing.T) {
+	t.Parallel()
+
+	err := config.TempInsideSource("/a/tmp", "/a", "alpha")
+
+	require.ErrorIs(t, err, config.ErrRefused)
+	require.EqualError(t, err, "the temporary folder /a/tmp is inside the source folder /a of project alpha. Set TMPDIR to a folder outside the source folder.")
+}

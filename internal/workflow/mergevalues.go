@@ -14,8 +14,8 @@ import (
 // The functions of this file own the rules for the arguments of the builtins that land pull requests: merge and preflight.
 // The run and the check both call them.
 
-// approvedField is the optional bool field of a member of prs that carries the approval of that member.
-const approvedField = "approved"
+// removedApprovedField is the name of the field that a member of prs no longer has. A member that holds it is refused.
+const removedApprovedField = "approved"
 
 // ownDraftField is the optional int field of a member of prs: the number of the draft that the run opened, which the merge guard for drafts accepts.
 const ownDraftField = "own_draft"
@@ -29,14 +29,13 @@ const keptField = "kept"
 // closingField is the optional list field of a member of prs: the closing issues that a check read, and that the merge reads again and refuses on a difference.
 const closingField = "closing"
 
-// PullRequest is one member of the prs argument of a merge call. Approved is true when another step accepted the head of this member.
+// PullRequest is one member of the prs argument of a merge call.
 // OwnDraft is the number of the draft that the run opened for this member, or zero when the member names none.
 // Closes holds the issues that the pull request must close, and nothing else: an empty list means it closes no issue.
 // Kept holds the issues that the owner kept. Closing is nil when the member pins no set, and a list (empty for no issue) when it does.
 // The fields are those of a batch member in the same order, so the merge converts one into the other and a field that only one of them has does not compile.
 type PullRequest struct {
 	Item, Head string
-	Approved   bool
 	OwnDraft   int
 	Closes     []int
 	Kept       []model.IssueRef
@@ -45,6 +44,9 @@ type PullRequest struct {
 
 // errNoPullRequest is returned for a prs argument with no member.
 var errNoPullRequest = errors.New("`prs` is empty. Pass a list of struct(item = ..., head = ...), one for each pull request to land")
+
+// errApprovedRemoved is returned for a member that holds the field approved.
+var errApprovedRemoved = errors.New("`approved` is not a field of a member of `prs`. Work of an own identity lands on a person's answer to wait(name = \"approve-<item>\", to = [...], via = <pr>, choices = [\"approve <head>\"]) or on an approving review of the head by the owner, a member or a collaborator. Remove the field")
 
 // computed stands in for a value that only the run knows: a member or a field that the check cannot read from the file. PullRequests skips it.
 type computed struct{}
@@ -148,9 +150,10 @@ func pullRequest(entry starlark.Value) (PullRequest, error) {
 	return member, err
 }
 
-// readFields reads the fields approved, own_draft and closes of a member struct. The first wrong field is the error.
+// readFields reads the fields own_draft, closes, kept and closing of a member struct. The first wrong field is the error.
+// A member with the field approved is refused: an approval is a recorded event that the merge reads, and no field says it.
 func (m *PullRequest) readFields(pr *starlarkstruct.Struct) (err error) {
-	if m.Approved, err = prApproved(pr); err != nil {
+	if err = refuseApproved(pr); err != nil {
 		return err
 	}
 
@@ -169,6 +172,18 @@ func (m *PullRequest) readFields(pr *starlarkstruct.Struct) (err error) {
 	m.Closing, err = prIssues(pr, closingField)
 
 	return err
+}
+
+// refuseApproved is the refusal of a member that holds the field approved, whatever its value.
+func refuseApproved(pr *starlarkstruct.Struct) error {
+	fields := starlark.StringDict{}
+	pr.ToStringDict(fields)
+
+	if _, held := fields[removedApprovedField]; held {
+		return errApprovedRemoved
+	}
+
+	return nil
 }
 
 // prIssues reads an optional field of a member struct that lists issues as text: "#12" or "owner/repo#12". A member that leaves the field out, or gives a value that only the run knows, has none (nil).
@@ -283,29 +298,6 @@ func prOwnDraft(pr *starlarkstruct.Struct) (int, error) {
 	}
 
 	return OwnDraft(value)
-}
-
-// prApproved reads the optional bool field approved of a member struct. A member that leaves it out is not approved.
-func prApproved(pr *starlarkstruct.Struct) (bool, error) {
-	fields := starlark.StringDict{}
-	pr.ToStringDict(fields)
-
-	value, found := fields[approvedField]
-	if !found {
-		return false, nil
-	}
-
-	if _, later := value.(computed); later {
-		return false, nil
-	}
-
-	// The field holds any Starlark value that the file gave, and only a bool is an approval.
-	approved, isBool := value.(starlark.Bool)
-	if !isBool {
-		return false, fmt.Errorf("`approved` of a member of `prs` must be a bool, not %s. Use approved = True or approved = False", value.Type())
-	}
-
-	return bool(approved), nil
 }
 
 // prField reads a text field of a member struct.

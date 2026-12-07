@@ -467,8 +467,12 @@ func TestPusher_PushToABranchThatMovedIsRefusedAndNamesTheBranch(t *testing.T) {
 	r := newPushRig(t)
 	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
 
-	moved := out(t, r.remote, "rev-parse", "refs/heads/main")
-	git(t, r.remote, "update-ref", "refs/heads/fix-7", moved)
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "moved")
+	git(t, r.lane, "push", "-q", r.remote, "HEAD:refs/heads/fix-7")
+	moved := out(t, r.remote, "rev-parse", "refs/heads/fix-7")
+	require.NotEqual(t, r.head, moved)
+
+	// The head to push descends from the moved head, so only the lease refuses it: with no lease it is a fast forward.
 	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "two")
 
 	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)
@@ -476,6 +480,52 @@ func TestPusher_PushToABranchThatMovedIsRefusedAndNamesTheBranch(t *testing.T) {
 	require.ErrorContains(t, err, "the branch fix-7")
 	require.ErrorContains(t, err, "git exited with code")
 	assert.Equal(t, moved, out(t, r.remote, "rev-parse", "refs/heads/fix-7"), "the lease kept the commit that moved the branch")
+}
+
+func TestPusher_AStaleWorkerWithALeaseIsRefused(t *testing.T) {
+	t.Parallel()
+
+	r := newPushRig(t)
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
+
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "new owner")
+	newOwner := out(t, r.lane, "rev-parse", "HEAD")
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", newOwner, r.head))
+
+	// The stale head descends from the head of the new owner, so only the lease refuses it: with no lease it is a fast forward.
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "stale")
+
+	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)
+
+	require.ErrorContains(t, err, "rejected")
+	assert.Equal(t, newOwner, out(t, r.remote, "rev-parse", "refs/heads/fix-7"), "the push of the stale worker did not land")
+}
+
+func TestPusher_ASecondWorkerOfOneItemIsRefusedAtItsPush(t *testing.T) {
+	t.Parallel()
+
+	r := newPushRig(t)
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
+
+	git(t, r.lane, "commit", "-q", "--amend", "--allow-empty", "-m", "second worker")
+
+	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), "")
+
+	require.ErrorContains(t, err, "rejected")
+	assert.Equal(t, r.head, out(t, r.remote, "rev-parse", "refs/heads/fix-7"), "the push of the second worker did not land")
+}
+
+func TestPusher_AFastForwardWithNoLeaseLands(t *testing.T) {
+	t.Parallel()
+
+	r := newPushRig(t)
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", r.head, ""))
+
+	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "descendant")
+	next := out(t, r.lane, "rev-parse", "HEAD")
+
+	require.NoError(t, r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", next, ""))
+	assert.Equal(t, next, out(t, r.remote, "rev-parse", "refs/heads/fix-7"))
 }
 
 func TestPusher_PushIsAnErrorAndPushesNothingWhenAStepFails(t *testing.T) {

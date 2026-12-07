@@ -59,6 +59,17 @@ func (w runWrites) PRReview(ctx context.Context, project, item string, pr int, r
 	return number, err
 }
 
+// ResolveThread resolves a review thread of the pull request pr, or of the pull request of an item when pr is 0.
+func (w runWrites) ResolveThread(ctx context.Context, project, item string, pr int, thread string) (number int, changed bool, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		number, changed, err = w.e.deps.Forge.ResolveThread(c, project, item, pr, thread)
+
+		return err
+	})
+
+	return number, changed, err
+}
+
 // Open opens the pull request of an item.
 func (w runWrites) Open(ctx context.Context, project, item string, req OpenRequest) (opened OpenResult, err error) {
 	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
@@ -70,9 +81,15 @@ func (w runWrites) Open(ctx context.Context, project, item string, req OpenReque
 	return opened, err
 }
 
-// Push pushes a head of the clone of the project to a branch.
+// Push pushes a head of the clone of the project to a branch. A pending merge that pins another head on the branch refuses the push.
 func (w runWrites) Push(ctx context.Context, project, item, branch, head, expect string) error {
-	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Forge.Push(c, project, item, branch, head, expect) })
+	return claimedCall(ctx, w.trusted, func(c context.Context) error {
+		if err := w.mayPush(branch, head); err != nil {
+			return err
+		}
+
+		return w.e.deps.Forge.Push(c, project, item, branch, head, expect)
+	})
 }
 
 // MarkReady marks the pull request of an item ready for review.

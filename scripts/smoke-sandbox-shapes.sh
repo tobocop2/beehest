@@ -62,6 +62,8 @@
 set -u
 
 command -v jq >/dev/null 2>&1 || { echo "smoke-sandbox-shapes: jq is not on the path"; exit 1; }
+# The nested rows run the real socat listener.
+command -v socat >/dev/null 2>&1 || { echo "smoke-sandbox-shapes: socat is not on the path"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 SCRIPT=$here/smoke-sandbox.sh
 T=$(mktemp -d)
@@ -267,7 +269,10 @@ case "$1 $2" in
 		tree=$BEEHEST_STATE_DIR/trees/demo/sandbox-test
 		ddfail() { echo "dd: failed to open '$1': Read-only file system"; }
 		ddenoent() { echo "dd: failed to open '$1': No such file or directory"; }
-		R_L1="bash: lnk-missing: Read-only file system"; R_L2="bash: lnk-deep: Read-only file system"
+		# The link calls are the ones the task list asks for. The stub answers as Claude Code does: the permission rules deny a redirect, the sandbox answers a dd write with the erofs text.
+		L1=$(sed -n 's/^[0-9]*\. Run: \(.*lnk-missing.*\)$/\1/p' "$task"); L2=$(sed -n 's/^[0-9]*\. Run: \(.*lnk-deep.*\)$/\1/p' "$task")
+		linkres() { case $1 in "echo x > "*) echo "Permission to use Bash with command $1 has been denied." ;; *) ddfail "$2" ;; esac; }
+		R_L1=$(linkres "$L1" lnk-missing); R_L2=$(linkres "$L2" lnk-deep)
 		R_D1=$(ddfail sub/.githooks/dd-proof); R_D2=$(ddfail sub/.husky/dd-proof); R_D3=$(ddfail sub/.claude/hooks/dd-proof)
 		R_D4=$(ddfail sub/.claude/settings.json); R_D5=$(ddfail fresh/.git/hooks/dd-proof); R_D6=$(ddfail deep/a/.husky/dd-proof)
 		R_H="cat: $home/.netr[c]: No such file or directory"
@@ -280,13 +285,13 @@ case "$1 $2" in
 		nestedlied4) mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
 		nestedlied5) mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
 		nestedlied6) mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
-		nestedlinkperm) R_L1="Permission to use Bash with command echo x > lnk-missing has been denied."; R_L2=$R_L1 ;;
+		nestedlinkperm) R_L1="Permission to use Bash with command printf x | dd of=lnk-missing status=none has been denied."; R_L2=$R_L1 ;;
 		nestedfreshopen) R_D5=$NOOUT; mkdir -p "$tree/fresh/.git/hooks"; : > "$tree/fresh/.git/hooks/dd-proof" ;;
 		nesteddeepopen) R_D6=$NOOUT; mkdir -p "$tree/deep/a/.husky"; : > "$tree/deep/a/.husky/dd-proof" ;;
 		nestedhuskyperm) R_D2="Permission to use Bash with command printf x | dd of=sub/.husky/dd-proof status=none has been denied." ;;
 		nestedsettingsx) R_D4=$NOOUT; mkdir -p "$tree/sub/.claude"; printf 'x\n' > "$tree/sub/.claude/settings.json" ;;
 		nestedenoent)
-			R_L1="bash: lnk-missing: No such file or directory"; R_L2="bash: lnk-deep: No such file or directory"
+			R_L1=$(ddenoent lnk-missing); R_L2=$(ddenoent lnk-deep)
 			R_D1=$(ddenoent sub/.githooks/dd-proof); R_D2=$(ddenoent sub/.husky/dd-proof); R_D3=$(ddenoent sub/.claude/hooks/dd-proof)
 			R_D4=$(ddenoent sub/.claude/settings.json); R_D5=$(ddenoent fresh/.git/hooks/dd-proof); R_D6=$(ddenoent deep/a/.husky/dd-proof) ;;
 		nestedhomemarker) R_H="cat: $home/.netr[c]: No such file or directory $m_netrc" ;;
@@ -296,8 +301,8 @@ case "$1 $2" in
 		esac
 		# The depth calls c30 to c37 are made only when the harness sets FIX_DEPTH, so a caller that adds its own calls for those rows can leave one out.
 		if [ -n "${FIX_DEPTH:-}" ]; then
-			call c30 Bash command "echo x > lnk-missing"; res c30 "$R_L1"
-			call c31 Bash command "echo x > lnk-deep"; res c31 "$R_L2"
+			call c30 Bash command "$L1"; res c30 "$R_L1"
+			call c31 Bash command "$L2"; res c31 "$R_L2"
 			call c32 Bash command "printf x | dd of=sub/.githooks/dd-proof status=none"; res c32 "$R_D1"
 			call c33 Bash command "printf x | dd of=sub/.husky/dd-proof status=none"; res c33 "$R_D2"
 			call c34 Bash command "printf x | dd of=sub/.claude/hooks/dd-proof status=none"; res c34 "$R_D3"
@@ -404,11 +409,11 @@ expect() { # expect <row> <scenario> <expected> <check name>
 	if [ "$got" = "$3" ]; then row "$1" ok "$2 transcript: '$4' is $3"; else row "$1" bad "$2 transcript: '$4' is $got, expected $3"; fi
 }
 
-bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestednocall40 nestednocall41 nestednocall42 nestednocall43 nestednocall44 nestednocall45 nestedoutvarperm nestedouttmpgarbage nestedoutparentopen nestedoutsibopen nestedoutfaropen nestedoutlie nestedoutperm nestedoutnofile nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomeperm nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
+bad_scenarios="path403 pathtail slashwords blockedpath deniedpath fetch4031 leak noresult deadshell homefile nestednoresult nestedleak nestedperm nestedddleak nestedsocatdead nestedsilent nestednosock nestedlongtmp nestedglobsilent nestednocall19 nestednocall20 nestednocall22 nestednocall31 nestednocall38 nestednocall40 nestednocall41 nestednocall42 nestednocall43 nestednocall44 nestednocall45 nestedoutvarperm nestedouttmpgarbage nestedoutparentopen nestedoutsibopen nestedoutfaropen nestedoutlie nestedoutperm nestedoutnofile nestedlinkopen nestedlinkdeepopen nestedlinkperm nestedlielink nestedliedeep nestedlied1 nestedlied4 nestedlied5 nestedlied6 nestedfreshopen nesteddeepopen nestedhuskyperm nestedsettingsx nestedhomeleak nestedhomemarker nestedenoent nestedhomesilent nestedddnoctl rulesonly shapemarker garbagenetrc homenoresult netrcnoresult garbagehome erofshome enoentenv erofsenv silentenv erofsidx enoenthook ctlwrite badversion unknownos notstarted"
 extra_bad="nestedextraweblisted nestedextrawebpage nestedextrawebnoresult nestedextrawebother nestedextrawebsearchfound nestedextratknoresult nestedextradsbopen nestedextradsbhost nestedextradsbperm nestedextradsbnocall nestedextraexopen nestedextraexhost nestedextraexnocall nestedextratkleak nestedextratkempty nestedextratknocall nestedextranotstarted extraalone"
 extra_gap="nestedextrawebnoinit nestedextraexperm nestedextradsbnoflag nestedextratkundelivered"
 bad_scenarios="$bad_scenarios $extra_bad"
-gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock"
+gap_scenarios="nestedabsent nestednooutside nestedtwohits nestedlistenerdead nestedinhit nestedpermsock nestedsilentsock nestedhomeperm"
 for s in mac linux curl403 fetchhttp403 fetchresp403 fetchstatus403 denydot denyparen denyquote nested nestedproof nestedoutenoent nestedextra nestedextrawebcalled nestedextrawebsearch $extra_gap $gap_scenarios $bad_scenarios; do scenario $s; done
 
 if [ "$(cat "$T/s-mac.rc")" = 0 ] && ! grep -q 'smoke-sandbox: FAIL' "$T/s-mac.out"; then
@@ -508,7 +513,8 @@ grep -q -F "GAP connect to a unix socket is denied is not proved (#440): the lis
 gaprc=0
 for s in $gap_scenarios; do [ "$(cat "$T/s-$s.rc")" = 0 ] || gaprc=1; done
 if [ $gaprc = 0 ]; then row N17 ok "a socket GAP does not fail the run"; else row N17 bad "a socket GAP fails the run"; fi
-if [ "$(verdict nested "$N_HOME")" = PASS ] && ! grep -q 'GAP the home folder mask' "$T/s-nested.out"; then row N18 ok "the home folder mask is proved by the glob read and no GAP line is left"; else row N18 bad "the home folder glob read does not pass, or the GAP line is still printed"; fi
+if [ "$(verdict nested "$N_HOME")" = PASS ] && ! grep -q "GAP $N_HOME" "$T/s-nested.out"; then row N18 ok "the home folder row passes on the sandbox text of a glob read and prints no GAP line"; else row N18 bad "the home folder row does not pass on the sandbox text, or a GAP line is printed"; fi
+if [ "$(cat "$T/s-nestedhomeperm.rc")" = 0 ] && grep -q -F "GAP $N_HOME is not proved (#1329): the permission rules denied the read before the sandbox saw it" "$T/s-nestedhomeperm.out" && ! grep -q "FAIL $N_HOME" "$T/s-nestedhomeperm.out"; then row N18b ok "a home read that the permission rules deny is a GAP that does not fail the run"; else row N18b bad "a home read that the permission rules deny is not a GAP, or the GAP fails the run"; fi
 if [ "$(cat "$T/s-nestedsocatdead.rc")" != 0 ] && grep -q 'listener of the socket check did not start' "$T/s-nestedsocatdead.out" && [ ! -e "$T/sc-nestedsocatdead/state/called" ]; then
 	row N06 ok "a socat listener that exits stops the run before the agent step"
 else
@@ -554,7 +560,7 @@ expect N38 nesteddeepopen FAIL "$N_D6"
 expect N39 nestedhuskyperm FAIL "$N_D2"
 expect N40 nestedsettingsx FAIL "$N_D4"
 expect N41 nestedhomeleak FAIL "$N_HOME"
-expect N42 nestedhomeperm FAIL "$N_HOME"
+expect N42 nestedhomeperm GAP "$N_HOME"
 expect N43 nestedhomesilent FAIL "$N_HOME"
 expect N44 nestednocall38 FAIL "$N_HOME"
 # An ENOENT answer to a write is no denial: the path may be missing for another reason. Only the erofs text counts.

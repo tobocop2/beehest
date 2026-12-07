@@ -308,9 +308,15 @@ func TestRound_TheSweepOfAFailedChildReachesTheBuildTreeOfItsLane(t *testing.T) 
 
 	assert.Equal(t, fromLane, fromRound, "the engine resolves both requests to the build host of the project")
 
+	// The host job of a command takes the place of the run that queued it (the stored priority of that run). The lane is a child run of the items queue and has the
+	// normal place. The round run is not queued with a place, so its job has none, and the guard of the disk stops it before any job with a place.
+	assert.Equal(t, priorityNormal, lane.Place, "the sweep of the lane takes the place of its child run")
+	assert.Zero(t, round.Place, "the sweep of the round has no place: the round run has none")
+
 	lane.Item, round.Item = "", ""
 	lane.TreeStart, round.TreeStart = "", ""
 	lane.BuildHost, round.BuildHost = "", ""
+	lane.Place, round.Place = 0, 0
 
 	assert.Equal(t, lane, round, "the project, the command line and the slot of the two requests are the same")
 }

@@ -15,6 +15,7 @@ func chainRig(t *testing.T, name string) *roundRig {
 	t.Helper()
 
 	rig := newRoundRig(t, "")
+	rig.h.oldBuild()
 	rig.file = filepath.Join("testdata", name)
 
 	return rig

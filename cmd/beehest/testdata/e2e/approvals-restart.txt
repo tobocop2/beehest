@@ -14,12 +14,14 @@ isolate
 
 approvalsinit
 approvalsfakes
+forgefake
 approvalskeys ann sam pat
 subst home/.approval/config
 env HOME=$WORK/home
 env APPROVALS_DIR=$WORK/ops
 env APPROVALS_WINDOW_SECONDS=60
 env APPROVAL_POLL=1
+env APPROVALS_ESCALATION_ITEM=7
 
 exec sh ops/scripts/submit.sh msa msa.md ann
 exec beehestreal item add approvals req-1 --title 'Release' --body-file body.txt
@@ -37,8 +39,7 @@ wait
 
 exec beehestreal run req-1 approvals --workflow ops/workflow.star &
 waitstatus 'The deadline passed'
-exec beehestreal answer req-1 --as rita extend
-exec beehestreal answer req-1 --as raj extend
+cp both.json comments.json
 exec signoff sam security approve req-1 msa
 exec signoff pat product approve req-1 msa
 wait
@@ -57,6 +58,8 @@ stdout -count=1 '\textended\traj-rita\t'
 stdout -count=1 '\topened\t'
 stdout '\tclosed\t.*\tapproved\t'
 
+-- both.json --
+[{"id": 1, "user": {"login": "rita"}, "body": "extend"}, {"id": 2, "user": {"login": "raj"}, "body": "extend"}]
 -- body.txt --
 {"doc":"msa","kind":"release","author":"ann"}
 -- msa.md --

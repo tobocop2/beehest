@@ -34,7 +34,7 @@ func TestRun_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 
 			runs := Programs{Hosts: hostOf(test.hosted)}
 
-			got, err := runs.Run(host.WithJobKey(t.Context(), "run-1:6"), Request{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}, SlotClass: "mutation", SlotCount: 2})
+			got, err := runs.Run(host.WithJobKey(t.Context(), "run-1:6"), Request{Project: "p", Item: "1", Host: "h", Run: []string{"echo", "it's"}, SlotClass: "mutation", SlotCount: 2, Place: 3})
 			if test.wantErr != nil {
 				require.ErrorIs(t, err, test.wantErr)
 			} else {
@@ -46,6 +46,12 @@ func TestRun_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 			assert.Equal(t, "beehest-1", test.hosted.spec.Name)
 			assert.Equal(t, "run-1:6", test.hosted.spec.Key, "the key of the step reaches the job")
 			assert.Equal(t, model.Slot{Class: "mutation", Count: 2}, test.hosted.spec.Slot)
+
+			if test.hosted.submitErr == nil {
+				assert.Equal(t, uint(3), test.hosted.waitPlace, "the place of the request reaches the wait for the job")
+			} else {
+				assert.Zero(t, test.hosted.waitPlace, "a submit that fails starts no wait")
+			}
 		})
 	}
 }

@@ -25,6 +25,22 @@ func TestParseAssociation_ReadsTheEightValuesOfTheForgeAndRefusesAnyOther(t *tes
 	}
 }
 
+func TestAssociation_OnlyTheOwnerAMemberAndACollaboratorAreTrusted(t *testing.T) {
+	t.Parallel()
+
+	for _, association := range []model.Association{model.AssociationOwner, model.AssociationMember, model.AssociationCollaborator} {
+		assert.True(t, association.Trusted(), association)
+	}
+
+	for _, association := range []model.Association{
+		model.AssociationContributor, model.AssociationFirstTimeContributor, model.AssociationFirstTimer, model.AssociationMannequin, model.AssociationNone, "",
+	} {
+		assert.False(t, association.Trusted(), association)
+	}
+
+	assert.True(t, model.AssociationMember.Foreign(), "a member is foreign and still trusted: the two questions differ")
+}
+
 func TestAuthored_OnlyTheOwnerOrNothingIsNotForeign(t *testing.T) {
 	t.Parallel()
 

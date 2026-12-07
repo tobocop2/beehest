@@ -8,7 +8,6 @@ PIPE_HOME = env("PIPE_HOME")
 ODD_TIMEOUT = env("ODD_TIMEOUT", default = "72h")
 DEFAULT_BUDGET_CENTS = 5000
 
-FORBIDDEN_COMMANDS = ["config-read", "opaque-command", "local-delete", "remote-delete", "git-write", "git-bypass"]
 STATUS = struct(CLOSED = "closed")
 RC = struct(OK = 0, READY_OPEN = 2, BUDGET_SPENT = 3, VALIDATE_ODD = 1)
 
@@ -36,7 +35,6 @@ def classify(day):
         prompt = CLASSIFY_PROMPT,
         model = CLASSIFY_MODEL,
         edits = False,
-        forbid_commands = FORBIDDEN_COMMANDS,
         inputs = {"day": day, "records": stage + "/records.jsonl", "allowed": PIPE_DIR + "/schema/labels.txt"},
         outputs = ["labels"],
         timeout = CLASSIFY_TIMEOUT,

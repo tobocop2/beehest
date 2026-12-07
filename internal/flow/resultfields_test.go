@@ -50,12 +50,13 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"base_tip":        keysOf(baseTipOutputs("", "")),
 		"landing_proof":   keysOf(landingProofOutputs(nil)),
 		"issue_state":     keysOf(issueStateOutputs("", false, "")),
-		"gate":            keysOf(gateOutputs(true, "", "", "", nil, nil, nil)),
+		"gate":            keysOf(gateOutputs(true, "", "", "", nil, nil)),
 		"facts":           keysOf(factsOutputs(model.Project{})),
 		"item_comment":    keysOf(commentOutputs("")),
 		"item_create":     keysOf(createOutputs("", true)),
 		"item_list":       keysOf(itemListOutputs(nil, false)),
 		"pr_list":         keysOf(prListOutputs(nil, false)),
+		"pr_merged":       keysOf(prMergedOutputs(nil)),
 		"run_read":        keysOf(runReadOutputs(nil, 0)),
 		"item_read":       keysOf(readOutputs(nil, false)),
 		"item_status":     keysOf(statusOutputs("", "")),
@@ -73,8 +74,11 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"recv":            keysOf(recvOutputs(envelope{}, false)),
 		"send":            keysOf(sendOutputs("")),
 		"sleep":           keysOf(sleepOutputs(0)),
-		"wait":            keysOf(answerOutputs("", nil, false)),
+		"wait":            keysOf(answerOutputs("", nil, nil, false)),
 		"write":           keysOf(writeOutputs(CommandOutput{}, 1, "", false)),
+
+		"pr_feedback":       keysOf(prFeedbackOutputs(PullFeedback{}, feedbackFilter{}, false)),
+		"pr_thread_resolve": keysOf(prThreadResolveOutputs(0, false, false, "")),
 	}
 
 	for builtin, keys := range got {

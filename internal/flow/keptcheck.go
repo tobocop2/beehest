@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -10,6 +11,14 @@ import (
 
 // keepWaitPrefix starts the name of the wait that asks the owner to keep the new closing issues of the member of an item: keep-<item>.
 const keepWaitPrefix = "keep-"
+
+// approveWaitPrefix starts the name of the wait that asks a person to approve the own work of an item: approve-<item>. The landing of a sync uses approve-sync-<pr>.
+// approveText starts the answer: the text is `approve <head>` with the full head, so an answer stands for one commit.
+const (
+	approveWaitPrefix = "approve-"
+	approveText       = "approve "
+	approveSyncPrefix = approveWaitPrefix + "sync-"
+)
 
 // trustKept refuses a call whose member keeps an issue that no recorded owner answer keeps. The kept list is a field that the workflow passes,
 // so the merge takes an issue of it only when an answer to wait(name = "keep-<item>") of this run or of an earlier run of the run item keeps that issue.
@@ -58,6 +67,40 @@ func (s *script) keptByOwner(item string) ([]model.IssueRef, error) {
 	}
 
 	return kept, nil
+}
+
+// approvedByAnswer lists the logins that the engine read from the forge as answering `approve <head>` to wait(name = name), in this run and in the earlier runs of the run item.
+// A wait that timed out, an answer with no forge proof and the record of a wait from before the proof existed count for nothing.
+// It reads the records that keptByOwner reads, and records no step: a record of a step never changes, so a replay finds the same answers or more.
+func (s *script) approvedByAnswer(name, head string) ([]string, error) {
+	reads, err := s.ownerAnswers(name)
+	if err != nil {
+		return nil, err
+	}
+
+	var logins []string
+	for _, read := range reads {
+		logins = append(logins, read.approvers(head)...)
+	}
+
+	return logins, nil
+}
+
+// approvers lists the logins that the forge showed answering `approve <head>`, in the order of the names of the people.
+func (r waitRead) approvers(head string) []string {
+	if r.TimedOut {
+		return nil
+	}
+
+	var logins []string
+
+	for _, name := range slices.Sorted(maps.Keys(r.Answers)) {
+		if proof, proved := r.Verified[name]; proved && r.Answers[name] == approveText+head {
+			logins = append(logins, proof.Login)
+		}
+	}
+
+	return logins
 }
 
 // ownerAnswers reads the answers to the wait steps of the name, in this run and in the earlier runs of the run item.

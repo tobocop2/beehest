@@ -163,6 +163,42 @@ func (f flowCommands) add(root *cobra.Command) {
 	}
 }
 
+// databaseCloseWait is the longest that a command waits for the pool of the database to close at its end.
+// A connection that a stuck shutdown of the library keeps would hold the close for ever. The process ends right after, and the server drops the connection then.
+const databaseCloseWait = 10 * time.Second
+
+// closeDatabase closes the pool of the database when the command that parsed the options ends. The command owns the pool: a client or an engine never closes it,
+// so one command can open a client, close it and open an engine on the same options.
+func closeDatabase(database config.Database) {
+	closeWithin(databaseCloseWait, database.Close)
+}
+
+// ownedOptions is options for a command that owns the pool of the database. The release function closes the pool, and the command calls it when it ends.
+// A failed call returns no release: the options hold no open pool.
+func (f flowCommands) ownedOptions(stderr io.Writer, flag string) (config.Config, flow.Options, func(), error) {
+	cfg, opts, err := f.options(stderr, flag)
+	if err != nil {
+		return cfg, opts, nil, err
+	}
+
+	return cfg, opts, func() { closeDatabase(opts.Database) }, nil
+}
+
+// closeWithin runs closing and returns when it returns or after the wait, whichever comes first.
+func closeWithin(wait time.Duration, closing func()) {
+	done := make(chan struct{})
+
+	go func() {
+		closing()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(wait):
+	}
+}
+
 // options loads and validates the config folder, then builds the options of the engine and the client.
 // Every command passes here, so each refuses the same unusable settings.
 func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flow.Options, error) {
@@ -178,7 +214,7 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 		return cfg, flow.Options{}, &ExitError{Code: exitProblems}
 	}
 
-	state, err := config.StateDir(f.env)
+	state, err := f.stateFolder(cfg)
 	if err != nil {
 		return cfg, flow.Options{}, err
 	}
@@ -186,6 +222,20 @@ func (f flowCommands) options(stderr io.Writer, flag string) (config.Config, flo
 	opts, err := f.digestedOptions(cfg, state)
 
 	return cfg, opts, err
+}
+
+// stateFolder returns the state folder. It refuses a state folder, or else a temporary folder, that lies inside the source folder of a project.
+func (f flowCommands) stateFolder(cfg config.Config) (string, error) {
+	state, err := config.StateDir(f.env)
+	if err != nil {
+		return "", err
+	}
+
+	if err = checkStateOutsideSource(cfg.Projects, state, f.env); err != nil {
+		return "", err
+	}
+
+	return state, checkTempOutsideSource(cfg.Projects, f.env)
 }
 
 // digestedOptions builds the options of the engine and adds the digest of the config and the database of the state. The engine writes the digest at its start, and a client compares its own with it.
@@ -242,8 +292,8 @@ func itemArgs(_ *cobra.Command, args []string) error {
 
 // itemID refuses an item id that the grammar of an item does not accept.
 func itemID(id string) error {
-	if model.ItemKind(id) == "" {
-		return fmt.Errorf("%w %q: use an item id such as 12 or fix-login", flow.ErrBadItem, id)
+	if !model.ValidItemID(id) {
+		return fmt.Errorf("%w %s", flow.ErrBadItem, model.BadItemSentence(id))
 	}
 
 	return nil
@@ -334,6 +384,8 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 		return err
 	}
 
+	defer closeDatabase(opts.Database)
+
 	project, err := f.target(cfg, args)
 	if err != nil {
 		return err
@@ -377,6 +429,10 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 
 	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
 	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
+
+	if project.Forge == "" {
+		calls = append(calls, checker.CheckWaitNeedsForge(file, project.Name)...)
+	}
 
 	if len(calls) == 0 {
 		return nil
@@ -576,6 +632,8 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 	if err != nil {
 		return err
 	}
+
+	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
 		return errors.Join(err, engine.Shutdown())
@@ -1038,7 +1096,7 @@ func statusLine(info flow.RunInfo, now time.Time) string {
 	case info.OlderSteps:
 		line += "\tstranded: made by an older step format. Start the beehest build that made it to finish it"
 	case info.Stranded:
-		line += fmt.Sprintf("\tstranded: start beehest version %s to finish it", info.Version)
+		line += fmt.Sprintf("\tstranded: start the beehest build of version %s to finish it", info.Version)
 	case info.Question != "":
 		line += "\tpaused: " + model.OneLine(info.Question) + askedTail(info.Asked)
 	default:
@@ -1077,6 +1135,10 @@ func itemTail(info flow.RunInfo) string {
 // peopleTail says who a wait asks, how many of the quorum answered and who.
 func peopleTail(asked *flow.Asked) string {
 	text := fmt.Sprintf("asks %s, %d of %d answered", strings.Join(asked.From, ", "), len(asked.Heard), asked.Quorum)
+	if asked.Via != 0 {
+		text = fmt.Sprintf("asks %s by comment on #%d, %d of %d answered", strings.Join(asked.From, ", "), asked.Via, len(asked.Heard), asked.Quorum)
+	}
+
 	if len(asked.Heard) > 0 {
 		text += " (" + strings.Join(asked.Heard, ", ") + ")"
 	}
@@ -1162,10 +1224,12 @@ func stoppedNote(stopped *flow.Stopped) string {
 
 // withClient opens the client over the validated config, runs fn and closes the client.
 func (f flowCommands) withClient(cmd *cobra.Command, flag string, fn func(Steering) error) error {
-	cfg, opts, err := f.options(cmd.ErrOrStderr(), flag)
+	cfg, opts, release, err := f.ownedOptions(cmd.ErrOrStderr(), flag)
 	if err != nil {
 		return err
 	}
+
+	defer release()
 
 	opts.Progress = cmd.ErrOrStderr()
 
@@ -1332,10 +1396,11 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that names people takes an answer only from them. Add --as <name> to say who answers.\n" +
+	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
-	"beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
+	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +
 	"Narrow the runs with --project (the project of the run), --question (a text that the question holds) and --items (a list of item ids). A run must fit every selector that is set.\n" +
 	"Each run takes the answer as beehest answer <item> would send it, and keeps every refusal rule of that command: a run that refuses prints one line with the reason, and the other runs still take the answer. " +

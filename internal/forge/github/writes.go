@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -75,11 +76,24 @@ func cut(line string) string {
 // MergePR merges a pull request with a merge commit, and only if its head is still sha.
 // A pin that is not a full 40-character commit id is refused before gh runs, because gh merges unpinned when the pin is empty.
 func (f *Forge) MergePR(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, sha, nil)
+}
+
+// MergeAndDeleteBranch merges a pull request as MergePR does and deletes its head branch, so GitHub moves each open child onto the base.
+// The call names the repository, so gh deletes the branch on the remote only and never a local one. GitHub merges first: a failed delete can leave a merged pull request and an error.
+func (f *Forge) MergeAndDeleteBranch(ctx context.Context, pr int, sha string) error {
+	return f.merge(ctx, pr, sha, []string{"--delete-branch"})
+}
+
+// merge runs the merge call with the flags that the caller adds. It refuses a pin that is not a full commit id before gh runs.
+func (f *Forge) merge(ctx context.Context, pr int, sha string, flags []string) error {
 	if !commitID.MatchString(sha) {
 		return forge.Refuse("cannot merge pull request %d without the full commit id of its head", pr)
 	}
 
-	done := f.run.Run(ctx, []string{argPR, argMerge, strconv.Itoa(pr), argRepo, f.repo, "--merge", "--match-head-commit", sha})
+	args := append([]string{argPR, argMerge, strconv.Itoa(pr), argRepo, f.repo, "--merge", "--match-head-commit", sha}, flags...)
+
+	done := f.run.Run(ctx, args)
 	if done.ExitCode != 0 {
 		return refused(done, "cannot merge pull request %d", pr)
 	}
@@ -237,7 +251,7 @@ func (f *Forge) CreateBranch(ctx context.Context, branch, sha string) error {
 
 // SetBase retargets a pull request onto another branch.
 func (f *Forge) SetBase(ctx context.Context, pr int, base string) error {
-	done := f.run.Run(ctx, []string{argPR, "edit", strconv.Itoa(pr), argRepo, f.repo, "--base", base})
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, "--base", base})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot set the base of pull request %d to %s", pr, base)
 	}
@@ -279,9 +293,95 @@ func (f *Forge) SetBody(ctx context.Context, pr int, body string) error {
 		return err
 	}
 
-	done := f.run.Run(ctx, []string{argPR, "edit", strconv.Itoa(pr), argRepo, f.repo, argBody, body})
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, argBody, body})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot set the body of pull request %d", pr)
+	}
+
+	return nil
+}
+
+// SetTitle replaces the title of a pull request that the owner wrote: it is the only write of a title, so no caller can skip the author check.
+// The title goes as one argument, so no word of it reads as a flag.
+func (f *Forge) SetTitle(ctx context.Context, pr int, title string) error {
+	if err := f.requireAuthor(ctx, pr); err != nil {
+		return err
+	}
+
+	done := f.run.Run(ctx, []string{argPR, argEdit, strconv.Itoa(pr), argRepo, f.repo, "--title", title})
+	if done.ExitCode != 0 {
+		return refused(done, "cannot set the title of pull request %d", pr)
+	}
+
+	return nil
+}
+
+// resolveMutation resolves one review thread by its node id. The answer holds the thread with its state.
+const resolveMutation = "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{id isResolved}}}"
+
+// resolveAnswer is the answer of the mutation.
+type resolveAnswer struct {
+	Data *struct {
+		Resolved *struct {
+			Thread *struct {
+				ID         string `json:"id"`
+				IsResolved bool   `json:"isResolved"`
+			} `json:"thread"`
+		} `json:"resolveReviewThread"`
+	} `json:"data"`
+}
+
+// ResolveThread resolves the review thread of a pull request that has the id. It reads the threads first, so an id that is no thread of the pull request writes nothing,
+// and a thread that is resolved already gives changed false and writes nothing. The answer must name the thread as resolved.
+func (f *Forge) ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error) {
+	open, err := f.openThread(ctx, pr, thread)
+	if err != nil || !open {
+		return false, err
+	}
+
+	if err := f.resolveOnForge(ctx, pr, thread); err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// resolveOnForge sends the resolve of the thread and checks that the answer shows the thread as resolved.
+func (f *Forge) resolveOnForge(ctx context.Context, pr int, thread string) error {
+	base := fmt.Sprintf("cannot resolve thread %s of pull request %d", thread, pr)
+
+	done := f.run.Run(ctx, []string{argAPI, argGraphQL, flagRaw, "t=" + thread, flagRaw, "query=" + resolveMutation})
+	if done.ExitCode != 0 {
+		return refused(done, "%s", base)
+	}
+
+	answer, err := model.Decode[resolveAnswer](cmdGraphQL, done.Stdout)
+	if err != nil {
+		return forge.Refusal(base, err)
+	}
+
+	return answer.check(thread, base)
+}
+
+// openThread reads the threads of the pull request and reports whether the thread is open. A thread that the pull request lacks is a refusal.
+func (f *Forge) openThread(ctx context.Context, pr int, thread string) (bool, error) {
+	threads, err := f.ReviewThreads(ctx, pr)
+	if err != nil {
+		return false, err
+	}
+
+	index := slices.IndexFunc(threads, func(known model.Thread) bool { return known.ID == thread })
+	if index < 0 {
+		return false, forge.Refuse("pull request %d has no review thread %s", pr, thread)
+	}
+
+	return !threads[index].Resolved, nil
+}
+
+// check refuses an answer that does not name the thread as resolved.
+func (a resolveAnswer) check(thread, base string) error {
+	if a.Data == nil || a.Data.Resolved == nil || a.Data.Resolved.Thread == nil || a.Data.Resolved.Thread.ID != thread || !a.Data.Resolved.Thread.IsResolved {
+		return forge.Refuse("%s: the answer does not show the thread as resolved", base)
 	}
 
 	return nil

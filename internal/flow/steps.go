@@ -154,8 +154,8 @@ func (c *Client) takeDeadline(row dbos.WorkflowStatus, records []dbos.StepInfo, 
 		return nil
 	}
 
-	question, _, err := c.waitOf(row.ID)
-	progress.takeDeadline(row, records, question)
+	question, asked, err := c.waitOf(row.ID)
+	progress.takeDeadline(row, records, question, asked)
 
 	return err
 }

@@ -21,7 +21,7 @@ func shapeOf(params []workflow.Param) []string {
 	shape := make([]string, 0, len(params))
 
 	for _, p := range params {
-		shape = append(shape, fmt.Sprintf("%s %s required=%t values=%v each=%v rule=%t why=%q value=%t", p.Name, p.Kind, p.Required, p.Values, p.Each, p.Rule != nil, p.Why, p.AsValue))
+		shape = append(shape, fmt.Sprintf("%s %s required=%t values=%v rule=%t why=%q value=%t", p.Name, p.Kind, p.Required, p.Values, p.Rule != nil, p.Why, p.AsValue))
 	}
 
 	return shape
@@ -104,7 +104,7 @@ func TestStepModule_GuardsTheBuiltinsThatReadGitOrAForge(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]string{
-		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "preflight": "", "push": "",
+		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_feedback": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "pr_thread_resolve": "", "preflight": "", "push": "",
 		"round_cut": "", "round_land": "", "round_sync": "",
 	}, guarded)
 }

@@ -15,6 +15,7 @@ import (
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -371,7 +372,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 		status = failStatus
 	}
 
-	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project), nil), nil
+	return gateOutputs(out.RC == 0, state.Head, state.Tree, out.Stdout, []GateStep{{Name: gatepkg.StepCommand, Status: status}}, e.requiredSteps(request.Project)), nil
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
@@ -440,7 +441,7 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 
 	key := e.gateKey(ctx, request)
 
-	// A candidate gate gives its steps the base commit and runs the secret scan, which a status does not record, so it reuses none.
+	// A candidate gate gives its steps the base commit, which a status does not record, so it reuses none.
 	if request.Base == "" {
 		if reused, ok := e.reusedStart(ctx, request, key); ok {
 			return reused, nil
@@ -460,7 +461,7 @@ func (e *Engine) reusedStart(ctx context.Context, request CommandRequest, key Ga
 	line := fmt.Sprintf("reused the green beehest/gate status of the commit %s. The gate did not run.", key.Head)
 	e.logger.InfoContext(ctx, line, "item", request.Item)
 
-	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project), nil)
+	outputs := gateOutputs(true, key.Head, key.Tree, line, steps, e.requiredSteps(request.Project))
 	outputs[gateKeyField] = model.GateKeyDigest(key.ID)
 
 	return gateStart{Reused: outputs, Key: key}, true
@@ -500,7 +501,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	job := start.Job
 	job.Call = in.Call
 
-	gated, err := e.deps.Gate.Run(ctx, request.Project, request.Item, request.BuildHost, job)
+	gated, err := e.deps.Gate.Run(withPlace(ctx, in.Priority), request.Project, request.Item, request.BuildHost, job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
 		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
 	}
@@ -514,7 +515,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
-	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required, gated.Checks)
+	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
 	id := recordedKey(gated, start.Key)
 
 	if id == "" {
@@ -571,16 +572,36 @@ func waitArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 	var kw waitKeywords
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema,
+		"question": &plan.question, "timeout": &kw.timeout, nameKeyword: &plan.label, "to": &kw.to, "quorum": &kw.quorum, "choices": &kw.choices, "remind": &kw.remind, "schema": &kw.schema, "holds": &plan.holds, "via": &kw.via,
 	}); err != nil {
 		return waitPlan{}, err
 	}
 
-	if err := errors.Join(plan.ask(kw, gave(kwargs, "quorum")), plan.limit(kw, gave(kwargs, "timeout")), plan.reminders(kw, gave(kwargs, "timeout"))); err != nil {
+	if err := errors.Join(plan.ask(kw, gave(kwargs, "quorum")), plan.limit(kw, gave(kwargs, "timeout")), plan.reminders(kw, gave(kwargs, "timeout")), plan.forgeItem(kw.via, gave(kwargs, "via"))); err != nil {
 		return waitPlan{}, fmt.Errorf("wait: %w", err)
 	}
 
+	if plan.holds != "" && !plan.addressed() {
+		return waitPlan{}, errors.New("wait: holds needs `to`, `choices` or `schema`: the item goes on hold when the wait can take an answer, and a plain wait takes any text. Add choices = [...] to the call, or leave holds out")
+	}
+
 	return plan, nil
+}
+
+// holdWhileOpen puts the item that the wait holds on hold, once the wait is open and takes an answer. A wait that holds no item does nothing.
+// The write is a step, so a replay reads it back and sets the status once.
+func (s *script) holdWhileOpen(plan waitPlan) error {
+	if plan.holds == "" {
+		return nil
+	}
+
+	status := trackerstore.StatusHold
+
+	_, err := s.write("item_status", plan.label+"-hold", func(ctx context.Context) (map[string]any, error) {
+		return statusOutputs(plan.holds, string(status)), s.writes().SetStatus(ctx, s.in.Project, plan.holds, status)
+	})
+
+	return err
 }
 
 // reminders reads the shares of the window at which a wait reminds its people. A wait that sets none sends none.
@@ -595,6 +616,17 @@ func (p *waitPlan) reminders(kw waitKeywords, timeoutGiven bool) error {
 	}
 
 	return workflow.CheckRemind(timeoutGiven, len(p.asked.From) > 0)
+}
+
+// forgeItem keeps the number that the call gave for via, and checks it. A call without the keyword names no item.
+func (p *waitPlan) forgeItem(via int, viaGiven bool) error {
+	if !viaGiven {
+		return nil
+	}
+
+	p.via = via
+
+	return workflow.CheckViaNumber(via)
 }
 
 // limit reads the deadline of a wait. A timeout that the call gives is a deadline above zero, even as an empty text. A call without the keyword has no deadline.
@@ -617,6 +649,7 @@ type waitKeywords struct {
 	remind  starlark.Value
 	schema  starlark.Value
 	quorum  int
+	via     int
 }
 
 // gave reports whether the call sets a keyword, whatever its value.
@@ -685,17 +718,22 @@ func (s *script) wait(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 	}
 
 	return s.durableWith("wait", plan.label, waitZeros(), func(context.Context, string) (stepResult, error) {
-		return stepResult{Outputs: answerOutputs(got.answer, got.answers, got.timedOut)}, nil
+		return stepResult{Outputs: answerOutputs(got.answer, got.answers, got.verified, got.timedOut)}, nil
 	})
 }
 
 // hearAnswer takes the answer of a wait. A build with Waits asks it, after the record of the deadline, and asks no one; any other build listens for the owner.
+// A wait that names people or a forge item takes the route that the patch of the run allows.
 func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 	if s.e.deps.Waits == nil {
-		return s.listen(plan)
+		return s.hearPeople(plan)
 	}
 
 	_, err := s.e.endOf(s.ctx, plan.deadline)
+	if err == nil {
+		err = s.holdWhileOpen(plan)
+	}
+
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
 
 	if askErr == nil && !answer.timedOut {

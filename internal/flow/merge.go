@@ -26,7 +26,7 @@ const (
 var errMergeRefused = errors.New("the merge was refused")
 
 // merger merges the pull request of an item, pinned to head. It returns the verdict of the merge with the lines to show.
-// A pull request of an own identity is refused with merge.OwnWork unless the settings say another step approved it.
+// A pull request of an own identity is refused with merge.OwnWork unless the merge reads an approval of the head: an answer of a person in the settings or a trusted review.
 // A pull request in a native stack gets a merge.Queued result: the forge holds the merge, and Poll reads it. Last is true for the final read of the wait.
 type merger interface {
 	Merge(ctx context.Context, project, item, head string, settings MergeSettings) (merge.Result, error)

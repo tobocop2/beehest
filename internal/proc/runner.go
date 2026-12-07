@@ -40,6 +40,8 @@ type Runner interface {
 // MaxNewProcesses caps the tasks of the command and everything it starts at MaxNewProcesses besides the command itself. Zero means no cap. Threads count as tasks.
 // On Linux the command runs in its own systemd user scope, so the kernel counts that tree alone, and a cancel kills the whole tree. If no scope can start, the call fails and the command does not run.
 // Elsewhere the cap is the per-user limit: the count of the user at the start plus MaxNewProcesses, shared with the other programs of the user, and a cancel kills the process group only.
+// Reap makes the command run in a scope on Linux with or without a cap, and stops the scope when the command ends, so no process that the command left behind lives on, also one that called setsid.
+// With Reap false a capped command keeps its scope for the cap and no stop at the end. Reap does nothing elsewhere.
 type ExecRunner struct {
 	Binary          string
 	Dir             string
@@ -48,6 +50,7 @@ type ExecRunner struct {
 	Only            []string
 	Stdin           string
 	MaxNewProcesses int
+	Reap            bool
 
 	// abs makes a path absolute. Nil means filepath.Abs. Tests set it with WithAbs.
 	abs func(string) (string, error)
@@ -57,7 +60,7 @@ type ExecRunner struct {
 }
 
 // ExitCapFailed is the exit code of a call whose process cap could not be set. The command did not start.
-// The result holds the cause in SetupErr. The exit code alone does not tell this failure from a command that exits with 125.
+// The result holds the cause in SetupErr. On Linux, a call whose context ended during the setup reads as 130 or 124, not 125. Off Linux, a failure text from the cap helper reads as 125 also then. The exit code alone does not tell this failure from a command that exits with 125.
 const ExitCapFailed = 125
 
 // NewExecRunner returns a runner for the binary in dir that stops a call after DefaultTimeout.
@@ -68,7 +71,7 @@ func NewExecRunner(binary, dir string) ExecRunner {
 // Run starts the binary in its own process group. A canceled call reads as exit code 130, a timeout as 124 and a binary that cannot start as 127.
 func (r ExecRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	if code, note := interrupted(ctx); note != "" {
-		return model.CommandResult{ExitCode: code, Stderr: r.Binary + ": " + note, TimedOut: code == exitTimeout}
+		return r.interruptedResult(code, note)
 	}
 
 	if r.Timeout > 0 {
@@ -117,12 +120,23 @@ func KillGroup(cmd *exec.Cmd) error {
 	return KillGroupID(cmd.Process.Pid)
 }
 
-func (r ExecRunner) execute(ctx context.Context, args []string) model.CommandResult {
-	cmd, err := r.command(ctx, args)
+func (r ExecRunner) execute(ctx context.Context, args []string) (done model.CommandResult) {
+	cmd, stop, err := r.command(ctx, args)
 	if err != nil {
+		if code, note := interrupted(ctx); note != "" {
+			return r.interruptedSetup(code, note, err)
+		}
+
 		return model.CommandResult{ExitCode: ExitCapFailed, SetupErr: err}
 	}
 
+	defer func() { done.SetupErr = errors.Join(done.SetupErr, stop()) }()
+
+	return r.runCommand(ctx, cmd)
+}
+
+// runCommand runs a command that was set up. A binary that is not found reads as exit code 127.
+func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.CommandResult {
 	if cmd.Err != nil {
 		return model.CommandResult{ExitCode: exitNotFound, Stderr: r.Binary + ": command not found"}
 	}
@@ -159,21 +173,22 @@ func addNote(stderr *bytes.Buffer, binary, note string) {
 }
 
 // command returns the command to start with its whole environment.
-// With a cap, the command runs under the cap of the platform (see cappedCommand). A binary that is not found keeps its name, so the call reads as not found and not as a cap failure.
-func (r ExecRunner) command(ctx context.Context, args []string) (*exec.Cmd, error) {
+// With a cap or a scope, the command runs under the wrapper of the platform (see cappedCommand). A binary that is not found keeps its name, so the call reads as not found and not as a cap failure.
+// The returned stop runs after the command ends, also when the run panics, and returns the error of a stop that failed. It does nothing for a command that needs no stop.
+func (r ExecRunner) command(ctx context.Context, args []string) (*exec.Cmd, func() error, error) {
 	env := r.environment()
 
-	if r.MaxNewProcesses > 0 {
-		cmd, err := r.cappedCommand(ctx, args, env)
+	if r.scoped() {
+		cmd, stop, err := r.cappedCommand(ctx, args, env)
 		if cmd != nil || err != nil {
-			return cmd, err
+			return cmd, stop, err
 		}
 	}
 
 	cmd := GroupCommand(ctx, r.Binary, args, r.Dir)
 	cmd.Env = env
 
-	return cmd, nil
+	return cmd, func() error { return nil }, nil
 }
 
 // environment returns the environment of the command: Only, or the environment of this process, and then Env.
@@ -204,6 +219,19 @@ func (r ExecRunner) resolved() (string, error) {
 	}
 
 	return path, nil
+}
+
+// interruptedResult returns the result of a call whose context is over, from the code and the note of interrupted. A timeout sets TimedOut.
+func (r ExecRunner) interruptedResult(code int, note string) model.CommandResult {
+	return model.CommandResult{ExitCode: code, Stderr: r.Binary + ": " + note, TimedOut: code == exitTimeout}
+}
+
+// interruptedSetup returns the interrupted result of a call whose setup failed with err. SetupErr holds err.
+func (r ExecRunner) interruptedSetup(code int, note string, err error) model.CommandResult {
+	over := r.interruptedResult(code, note)
+	over.SetupErr = err
+
+	return over
 }
 
 // interrupted reports a context that is over: exit code 124 with the note "timed out" or 130 with the note for a canceled call.

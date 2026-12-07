@@ -39,7 +39,7 @@ The five command files are generated from the list in `internal/chatcommands`, t
 | Answer a wait | `/beehest:answer <item> <text>` | `beehest answer <item> '<text>'` |
 | Cancel a run | `/beehest:cancel <item>` | `beehest cancel <item>` |
 
-The title of an item and the text of an answer go to beehest as one single-quoted argument, with each `'` written as `'\''`. Item ids and flags pass as they are.
+The title of an item and the text of an answer go to beehest as one single-quoted argument, with each `'` written as `'\''`. Item ids and flags pass as they are. A wait that sets `via` takes its answers as comments on the forge, so `/beehest:answer` refuses it.
 
 If the last run failed, `beehest run` refuses, and `/beehest:run` offers `beehest resume <item>` and then `beehest run <item>`. If the resume refuses the run, it sends the user to `/beehest:cancel <item>` and then `beehest run <item>`. After a cancelled run, `beehest run` does not refuse: it starts a new run that repeats the finished steps. `/beehest:run` and `/beehest:cancel` ask the user to choose between resume and a new run.
 

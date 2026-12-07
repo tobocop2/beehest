@@ -182,10 +182,9 @@ func listShape(raw rawProject) error {
 	return nil
 }
 
-// engineSteps are the names that the job of a candidate head writes for itself, until the secret scan is a step of the project. A gate list may not use them:
-// the log of the job names a step by its name.
+// engineSteps are the names that the engine writes for itself. A gate list may not use them: the log of the job names a step by its name.
 func engineSteps() []string {
-	return []string{model.StepHeadGate, model.StepSecrets, model.StepGateProgram}
+	return []string{model.StepHeadGate, model.StepGateProgram}
 }
 
 // checkSpec refuses a step with a name that is not a plain word, a name over MaxStepName characters, an engine name, or a blank command. The dict has no repeated name.

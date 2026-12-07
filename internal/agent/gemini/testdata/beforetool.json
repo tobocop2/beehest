@@ -1,1 +1,0 @@
-{"session_id":"7c1d3f0e-52a4-4b7e-9a31-0f6f0d1c2b44","transcript_path":"/home/u/.gemini/tmp/abc/chats/session-1-7c1d3f0e.jsonl","cwd":"/work","hook_event_name":"BeforeTool","timestamp":"2026-11-24T10:00:02.000Z","tool_name":"run_shell_command","tool_input":{"command":"git add -A"}}

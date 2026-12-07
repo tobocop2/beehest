@@ -11,3 +11,4 @@ beehest answer <item> 'don'\''t use *'
 ```
 
 4. Report the output of beehest. Do not answer the same question twice: after the answer, `{{cmd status}}` still shows the question as paused until the run continues. To continue the run, the user runs `{{cmd run}} <item>`.
+5. A wait with people that sets `via` takes its answers as comments on the pull request or issue that `via` names, so the command refuses it. Tell the user to write the answer as a comment there.

@@ -17,25 +17,64 @@ func fields() []string {
 
 // ownWork is guard 0. It reads the pull request once and refuses work of ours: the author of the pull request, or any author
 // of any commit, whose login or address is an owner login, an owner address or the login of a runner. Case does not count.
-// Only Approved lifts it, and it runs before any other read, so a refused pull request has had no write.
+// Only an approval that the merge reads itself lifts it (see approve), and it runs before any other read, so a refused pull request has had no write.
 func (a *attempt) ownWork() *refusal {
 	if !named(a.req.OwnLogins) || !named(a.req.OwnEmails) {
-		return refuse("REFUSE: the owner logins and the owner addresses must both be set, and none may be empty. They tell beehest which work is its own, and beehest does not merge its own work without a verdict from another step.")
+		return refuse("REFUSE: the owner logins and the owner addresses must both be set, and none may be empty. They tell beehest which work is its own, and beehest does not merge its own work without an approval.")
 	}
 
 	if stop := a.read(); stop != nil {
 		return stop
 	}
 
-	who, role := owner(a.view, a.committers, ourNames(a.req.OwnLogins, a.req.OwnEmails, a.req.Runners))
-	if who == "" || a.req.Approved {
-		return nil
+	a.readWriter()
+
+	who, role := owner(a.view, a.committers, ourNames(a.ownLogins(), a.req.OwnEmails, a.req.Runners))
+	if stop := a.approve(who != ""); stop != nil || who == "" || a.approval.Head != "" {
+		return stop
 	}
 
 	return ownRefusal(
-		fmt.Sprintf("REFUSE: #%d holds work of %s (%s). beehest does not merge its own work without a verdict from another step.", a.req.PR, who, role),
-		"        The owner merges it in the forge, or the step sets `approved` from a review: the field of a member of `prs`.",
+		fmt.Sprintf("REFUSE: #%d holds work of %s (%s). beehest does not merge its own work without an approval.", a.req.PR, who, role),
+		"        The owner merges it in the forge, or a person answers `approve <head>` to wait(name = \"approve-<item>\", to = [...], via = <pr>), or the owner, a member or a collaborator approves the head in the forge.",
 	)
+}
+
+// readWriter reads the login of the writer role, which is an own login: it makes a pull request ours, and it may not approve.
+// A read that fails leaves the login empty and keeps the error. Only work of ours needs the login (see approve), so a failed read stops nothing else:
+// an app token cannot read the account that it posts as.
+func (a *attempt) readWriter() {
+	if a.req.Writer != nil {
+		a.writer, a.writerErr = a.req.Writer(a.ctx)
+	}
+}
+
+// ownLogins are the logins of the owner and the login of the writer role, which is an own login too.
+func (a *attempt) ownLogins() []string {
+	return append([]string{a.writer}, a.req.OwnLogins...)
+}
+
+// approve looks for an approval of the head and keeps it for the poster. The answers come from the request; the reviews come from the forge.
+// Reviews that cannot be read stop work of ours. For other work the guard that reads the approving commits refuses the same read later.
+// A writer login that cannot be read stops work of ours too, because the writer could approve its own work.
+func (a *attempt) approve(own bool) *refusal {
+	if own && a.writerErr != nil {
+		return refuse(fmt.Sprintf("REFUSE: the login of the account that posts for beehest could not be read, so the approvers of #%d cannot be told from it.", a.req.PR)).detailed(a.writerErr.Error())
+	}
+
+	reviews, err := a.forge.Reviews(a.ctx, a.req.PR)
+	if err != nil {
+		if !own {
+			return nil
+		}
+
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so an approval of its head cannot be found.", a.req.PR)).detailed(err.Error())
+	}
+
+	excluded := Excluded(a.view, a.committers, slices.Concat(a.ownLogins(), a.req.OwnEmails, a.req.Runners))
+	a.approval, _ = FindApproval(a.req.Gated, a.req.Answered, reviews, excluded)
+
+	return nil
 }
 
 // named is true when the list has an entry and no entry is empty.

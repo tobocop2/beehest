@@ -111,8 +111,7 @@ func TestUnresolvedThreads_ListsPathLineAuthorAndLinkOfTheFirstComment(t *testin
 	call := run.Calls[0]
 	assert.Equal(t, []string{"api", "graphql", "-f", "o=owner", "-f", "n=name", "-F", "p=7", "-f"}, call[:9])
 	assert.True(t, strings.HasPrefix(call[9], "query=query($o:String!,$n:String!,$p:Int!)"))
-	assert.Contains(t, call[9], "comments(first:1){nodes{author{login} url}}")
-	assert.NotContains(t, call[9], "body", "the query never asks for comment text")
+	assert.Contains(t, call[9], "reviewThreads(first:100){totalCount nodes{id isResolved path line comments(first:100){totalCount nodes{id author{login type:__typename} authorAssociation body url createdAt}}}}")
 }
 
 func TestUnresolvedThreads_KeepsNoCommentTextWhateverTheForgeSends(t *testing.T) {

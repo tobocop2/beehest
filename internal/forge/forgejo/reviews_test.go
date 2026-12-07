@@ -58,6 +58,58 @@ func TestReviews_MapsRequestChangesState(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestReviews_AnApprovingReviewCarriesTheAssociationOfItsReviewerAndNoOtherReviewDoes(t *testing.T) {
+	t.Parallel()
+
+	inst, f := serve(t, map[string]http.HandlerFunc{
+		"GET " + apiRoot + "pulls/5/reviews": jsonOf([]obj{
+			review(1, "Owner", "APPROVED", "2026-01-01T00:00:00Z"),
+			review(2, "mem", "APPROVED", "2026-01-02T00:00:00Z"),
+			review(3, "col", "APPROVED", "2026-01-03T00:00:00Z"),
+			review(4, "nobody", "APPROVED", "2026-01-04T00:00:00Z"),
+			review(5, "mem", "APPROVED", "2026-01-05T00:00:00Z"),
+			review(6, "col", "COMMENT", "2026-01-06T00:00:00Z"),
+		}),
+		"GET /api/v1/orgs/owner/members/mem":   answer(http.StatusNoContent, ``),
+		"GET " + apiRoot + "collaborators/col": answer(http.StatusNoContent, ``),
+	})
+
+	got, err := f.Reviews(t.Context(), 5)
+	require.NoError(t, err)
+
+	standing := []model.Association{}
+	for _, one := range got {
+		standing = append(standing, one.AuthorAssociation)
+	}
+
+	assert.Equal(t, []model.Association{
+		model.AssociationOwner, model.AssociationMember, model.AssociationCollaborator, model.AssociationNone, model.AssociationMember, "",
+	}, standing, "a comment of a collaborator carries no association")
+
+	asked := 0
+
+	for _, one := range inst.requests() {
+		if one.path == "/api/v1/orgs/owner/members/mem" {
+			asked++
+		}
+	}
+
+	assert.Equal(t, 1, asked, "a reviewer that approved twice is asked once")
+}
+
+func TestReviews_AFailedReadOfTheAssociationIsAnErrorAndNeverNone(t *testing.T) {
+	t.Parallel()
+
+	_, f := serve(t, map[string]http.HandlerFunc{
+		"GET " + apiRoot + "pulls/5/reviews":  jsonOf([]obj{review(1, "boom", "APPROVED", "2026-01-01T00:00:00Z")}),
+		"GET /api/v1/orgs/owner/members/boom": answer(http.StatusInternalServerError, `{}`),
+	})
+
+	_, err := f.Reviews(t.Context(), 5)
+
+	require.Error(t, err)
+}
+
 func TestOpenChangeRequests_LatestReviewOfEachUser(t *testing.T) {
 	t.Parallel()
 
@@ -138,12 +190,13 @@ func TestUnresolvedThreads_AFieldMissingIsAnError(t *testing.T) {
 func TestComments_ReadTheConversationOfAPullRequestOrAnIssue(t *testing.T) {
 	t.Parallel()
 
-	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues/5/comments": jsonOf([]obj{{"user": obj{"login": "ann"}, "body": "hello", "created_at": "t"}})})
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "issues/5/comments": jsonOf([]obj{{"id": 31, "user": obj{"login": "ann"}, "body": "hello", "created_at": "t"}})})
 
 	got, err := f.Comments(t.Context(), 5)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "hello", got[0].Body)
+	assert.Equal(t, int64(31), got[0].ID, "the id of the comment is read from the answer")
 
 	_, err = f.Comments(t.Context(), 6)
 	require.Error(t, err)

@@ -6,7 +6,6 @@ DECISION = struct(PROPOSE = "propose", DECLINE = "decline", ESCALATE = "escalate
 PARSE_INTENT = env("DESK_DIR") + "/gateway/parse-intent.sh"
 CLERK_MODEL = "sonnet"
 CLERK_TIMEOUT = "10m"
-READ_ONLY_FORBIDDEN = ["git-write", "local-delete", "remote-delete", "opaque-command"]
 CLERK_OUTPUTS = ["decision", "intent", "reply", "note", "procedure_note"]
 FIELD_PROBLEM = {FIELD.INT: "is not a whole number of zero or more", FIELD.STRING: "is missing"}
 
@@ -17,7 +16,6 @@ def clerk(item, case_text):
         prompt = "prompts/clerk.md",
         model = CLERK_MODEL,
         edits = False,
-        forbid_commands = READ_ONLY_FORBIDDEN,
         sandbox = sandbox(),
         inputs = {"case": case_text, "intents": json.encode(sorted(POLICY.keys()))},
         outputs = CLERK_OUTPUTS,

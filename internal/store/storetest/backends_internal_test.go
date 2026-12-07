@@ -131,6 +131,29 @@ func TestNewPostgres_GivesANewPostgresDatabaseForATestThatHoldsOnlyForPostgres(t
 	Exec(t, database, `CREATE TABLE made_by_new_postgres (id BIGINT NOT NULL)`)
 }
 
+func TestNewPostgresFor_GivesAHolderThatIsNotATestingTANewDatabaseThatItsCleanupDrops(t *testing.T) {
+	t.Parallel()
+
+	serverOf(t)
+
+	rec := &recorderT{}
+
+	var made config.Database
+
+	rec.run(func() { made = NewPostgresFor(rec) })
+
+	require.Empty(t, rec.fatals)
+	require.True(t, made.Postgres())
+	Exec(t, made, `CREATE TABLE made_by_new_postgres_for (id BIGINT NOT NULL)`)
+	require.Len(t, rec.cleanups, 1)
+
+	rec.run(rec.cleanups[0])
+	require.Empty(t, rec.fatals, "the cleanup runs")
+
+	rec.run(func() { execOn(rec, made, "SELECT 1", nil) })
+	assert.Len(t, rec.fatals, 1, "the database is gone after the cleanup")
+}
+
 func TestDatabaseOn_ASetVariableThatNamesNoServerSkipsTheTestWithALineThatNamesTheVariable(t *testing.T) {
 	t.Parallel()
 

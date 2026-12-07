@@ -396,7 +396,7 @@ func TestToGo_ANumberOfAPromptWorksWithEqGtAndPrintf(t *testing.T) {
 			data, err := workflow.ToGo[map[string]any](dictOfOne(t, "n", c.value))
 			require.NoError(t, err)
 
-			got, _, err := fill(c.text, data)
+			got, _, err := FillPrompt(c.text, data)
 			require.NoError(t, err)
 			assert.Equal(t, c.want, got)
 		})
@@ -409,9 +409,23 @@ func TestToGo_ANumberOfAPromptKeepsAnIntegerBeyondInt64AsDigits(t *testing.T) {
 	data, err := workflow.ToGo[map[string]any](dictOfOne(t, "n", starlark.MakeInt64(1).Lsh(70)))
 	require.NoError(t, err)
 
-	got, _, err := fill(`{{ .n }}`, data)
+	got, _, err := FillPrompt(`{{ .n }}`, data)
 	require.NoError(t, err)
 	assert.Equal(t, "1180591620717411303424", got)
+}
+
+func TestFillPrompt_RefusesASkillNameThatIsNoFolderName(t *testing.T) {
+	t.Parallel()
+
+	for _, bad := range []string{"", "a/b", ".."} {
+		_, _, err := FillPrompt(`{{ skill .name }}`, map[string]any{"name": bad})
+		require.Error(t, err, "the name %q", bad)
+	}
+
+	got, skills, err := FillPrompt(`{{ skill .name }}`, map[string]any{"name": "review"})
+	require.NoError(t, err)
+	assert.Equal(t, "review", got)
+	assert.Equal(t, []string{"review"}, skills)
 }
 
 func TestToGo_ANonFiniteFloatIsRefusedWithTheEncoderError(t *testing.T) {

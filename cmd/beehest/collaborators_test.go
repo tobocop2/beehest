@@ -175,6 +175,8 @@ type fakeHost struct {
 	waitErr   error
 	spec      model.JobSpec
 	log       string
+	// waitPlace is the place that the context of the last Wait carried.
+	waitPlace uint
 }
 
 func (*fakeHost) WorkRoot(context.Context) (string, error) { return "/home/ob", nil }
@@ -199,7 +201,9 @@ func (*fakeHost) Status(context.Context) (model.HostStatus, error) {
 	return model.HostStatus{Disk: model.DiskReading{FreeBytes: 1 << 40, Readable: true}}, nil
 }
 
-func (f *fakeHost) Wait(context.Context, model.JobID) (model.JobState, error) {
+func (f *fakeHost) Wait(ctx context.Context, _ model.JobID) (model.JobState, error) {
+	f.waitPlace = host.Place(ctx)
+
 	return f.state, f.waitErr
 }
 

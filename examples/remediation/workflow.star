@@ -3,7 +3,7 @@
 
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
-load("@beehest//hold.star", "hold_item")
+load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
@@ -25,6 +25,15 @@ STEP_DEFAULTS = {
     "settle": "sonnet",
 }
 
+# The family of a step that sets no model and no runner: the Claude Code tiers. The product keeps no table from a model name to a family, so a step that sets a model or a runner names its family.
+DEFAULT_FAMILY = "claude"
+
+# The reason that stands for the waiver of a pair of steps that both name no family, when the project states no waiver: the default steps are Claude Code tiers.
+DEFAULT_WAIVER = "Claude Code tiers: one family by design"
+
+# The steps that run on the implementer lane. A review step of the family of one of them is refused.
+IMPLEMENTER_STEPS = ["implement", "fix", "fix_late"]
+
 # The steps that review_fix takes. The other steps of STEP_DEFAULTS are agent calls of this file.
 LOOP_STEPS = ["implement", "review", "fix", "fix_late", "design"]
 
@@ -33,8 +42,12 @@ IDLE_HOURS = "1"
 GRACE_HOURS = "1"
 
 # The attribution patterns, each case-insensitive. No line of a pull request body, a commit message, an issue, a comment or a pull request title may match them.
+# The last pattern is the ban on "Phase N" in text: a text names a change by its problem, fix and result, not by a phase of a plan.
 # The merge adds the pattern of the tracker id of each item (id_patterns); the posting steps use only this list, because their text names the item.
-ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude"]
+ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"]
+
+# The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
+FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
 # The closing keywords of GitHub, as one pattern for a line of text: a keyword, an optional colon and an issue as #N, owner/repo#N or an issue URL. A pull request into a branch other than the trunk may not close an issue.
 CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\\s+(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https?://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/issues/[0-9]+)"]
@@ -53,15 +66,6 @@ MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
 # A number in a result line is made of the ten ASCII digits and is at most this long. The limit keeps every number inside the range of a 32-bit count.
 MUTATION_DIGITS = "0123456789"
 MUTATION_MAX_DIGITS = 9
-
-# A hook refuses a command of these kinds before the call. A command that still ran is read from the output stream and recorded in the violations of the agent. The step does not fail.
-# The review loop reads the violations of the latest run of the implementer: a hit sends the run back to a fix round.
-FORBID = ["bulk-staging", "local-delete", "remote-delete", "opaque-command", "git-author", "git-bypass", "env-override", "config-read", "protected-path", "zsh-expansion", "laptop-copy"]
-
-# The agent works in the worktree of the item and must not write in the checkout of the owner. The required setting vars.round.source_checkout names that checkout.
-# The kind protected-path refuses a write there, and a git command there that is not a read. A command that reads the checkout passes.
-def protected(round_settings):
-    return [round_settings["source_checkout"]]
 
 def lane_scope(round_settings):
     """Returns the allow_paths setting of the lane, as a dict to pass with `**`.
@@ -83,7 +87,7 @@ ROUND_KEYS = {
     "items": ("list", "the item ids of the round, in place of the label"),
     "next_base": ("string", "the branch of the next round, or an empty text for a round that does not cut"),
     "owner_email": ("string", "the email of the owner"),
-    "source_checkout": ("string", "the absolute path of the checkout of the owner, which the agents cannot write in"),
+    "approvers": ("list", "the logins of the people who approve the merge of work of the owner login, or an empty list to ask nobody. Each differs from the owner"),
     "integration_pr": ("int", "the number of the integration pull request, or 0 to let the round find it"),
     "merge": ("bool", "true to land approved items, false to land none"),
     "hand_off": ("bool", "true when the owner merges the approved pull requests: the round marks them ready and waits, and lands none itself"),
@@ -93,23 +97,26 @@ ROUND_KEYS = {
     "ledger_dir": ("string", "the folder of the lane ledger, or an empty text for none. A folder turns on the admission check before the implement agent"),
     "base_reds": ("list", "the known base reds"),
     "base_reds_file": ("string", "the file of the known base reds"),
+    "issue_headings": ("list", "the headings that the body of each filed issue holds, for example [\"## Problem\", \"## Solution\"], or an empty list for no check"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
-    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text}, for example {\"review\": {\"model\": \"your-model\"}}"),
+    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
     "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
+    "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
 }
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
-ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds", "source_checkout"]
+ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
 ROUND_DEFAULTS = {
     "label": "",
     "items": [],
     "next_base": "",
     "owner_email": "",
+    "approvers": [],
     "integration_pr": 0,
     "merge": False,
     "hand_off": False,
@@ -119,6 +126,7 @@ ROUND_DEFAULTS = {
     "ledger_dir": "",
     "base_reds": [],
     "base_reds_file": "",
+    "issue_headings": [],
     "lane_kind": "impl",
     "allow_paths": [],
     "requeue_minutes": 10,
@@ -127,6 +135,7 @@ ROUND_DEFAULTS = {
     "void_reruns": VOID_RERUNS,
     "void_asks": VOID_ASKS,
     "escalate_after": FIX_ESCALATE_AFTER,
+    "review_family_waiver": "",
 }
 
 # The most that a limit takes.
@@ -138,6 +147,7 @@ REQUEUE_MOST = 1440
 # The time that one write of a record file and one run of the acceptance script may take.
 WRITE_TIMEOUT = "1m"
 ACCEPTANCE_TIMEOUT = "30m"
+APPROVAL_TIMEOUT = "24h"
 
 # The survival comment of a landing shows this many rows, and a subject of a merge shows this many characters. The comment says how many rows it leaves out.
 SURVIVAL_ROWS = 40
@@ -186,7 +196,7 @@ def _round_value(block, key):
     return value
 
 def _round_lists(got):
-    for key in ["base_reds", "allow_paths"]:
+    for key in ["base_reds", "allow_paths", "issue_headings", "approvers"]:
         for entry in got[key]:
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
@@ -204,14 +214,15 @@ def _round_numbers(got):
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
 def _step_entry(name, entry):
-    # One entry of vars.round.steps: a dict of a model (non-blank text) and a runner (text). Returns the entry with the default model of the step.
+    # One entry of vars.round.steps: a dict of a model (non-blank text), a runner (text) and a family (non-blank text). Returns the entry with the default model of the step.
+    # A step that sets a model or a runner names its family. A step that sets neither is of the default family.
     path = "steps." + name
     if type(entry) != "dict":
-        _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner or both, for example {\"model\": \"your-model\"}." % (entry, type(entry)))
+        _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner, a family or all of them, for example {\"model\": \"your-model\", \"family\": \"your-family\"}." % (entry, type(entry)))
 
     for field in entry:
-        if field not in ["model", "runner"]:
-            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner.")
+        if field not in ["model", "runner", "family"]:
+            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner, family.")
 
     model = entry.get("model", STEP_DEFAULTS[name])
     if type(model) != "string" or model.strip() == "":
@@ -221,22 +232,45 @@ def _step_entry(name, entry):
     if type(runner) != "string":
         _round_refuse(path + ".runner", "is %r, of type %s. Write the name of a runner, or an empty text for the pool." % (runner, type(runner)))
 
-    return {"model": model, "runner": runner}
+    family = entry.get("family", DEFAULT_FAMILY)
+    if "family" not in entry and ("model" in entry or "runner" in entry):
+        _round_refuse(path + ".family", "is missing. A step that sets a model or a runner names the family of its model, for example {\"family\": \"your-family\"}.")
+
+    if type(family) != "string" or family.strip() == "":
+        _round_refuse(path + ".family", "is %r. Write the name of the model family, or leave the key out for the default." % (family,))
+
+    # Families compare after trimming and case folding, so the entry keeps the folded text.
+    return {"model": model, "runner": runner, "family": family.strip().lower()}
 
 def _round_steps(block):
-    # Returns every step of STEP_DEFAULTS with its model and runner. A step that the project leaves out keeps its default model and the pool.
+    # Returns every step of STEP_DEFAULTS with its model, runner and family. A step that the project leaves out keeps its default model, the pool and the default family.
     for name in block:
         if name not in STEP_DEFAULTS:
             _round_refuse("steps." + name, "is not a step. The steps are: %s." % ", ".join(sorted(STEP_DEFAULTS)))
 
-    steps = {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": ""} for name in STEP_DEFAULTS}
+    return {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": "", "family": DEFAULT_FAMILY} for name in STEP_DEFAULTS}
 
-    # A review on the model of the implementer judges its own work with the same blind spots. One model for every step has no other model to take, so it is accepted.
-    models = {steps[name]["model"]: True for name in steps}
-    if len(models) > 1 and steps["review"]["model"] == steps["implement"]["model"]:
-        _round_refuse("steps.review.model", "is %r, the model of the implement step. Review on another model: set vars.round.steps.review.model or vars.round.steps.implement.model." % (steps["review"]["model"],))
+def _review_family(steps, given, waiver, stated):
+    # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
+    # `given` is the steps dict of the project. `stated` is true when the project writes a waiver that is not blank: a blank waiver is no waiver.
+    # Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
+    # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
+    used = False
+    for other in IMPLEMENTER_STEPS:
+        if steps["review"]["family"] != steps[other]["family"]:
+            continue
 
-    return steps
+        reason = waiver
+        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}):
+            reason = DEFAULT_WAIVER
+
+        if reason.strip() == "":
+            _round_refuse("steps.review.family", "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.family or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, other))
+
+        used = True
+
+    if stated and used:
+        publish("review_family_waiver", waiver, name = "review-family-waiver")
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]
@@ -288,12 +322,9 @@ def settings(project):
 
     got = {key: _round_value(block, key) for key in ROUND_KEYS}
 
-    for key in ["base", "owner", "source_checkout"]:
+    for key in ["base", "owner"]:
         if got[key].strip() == "":
             _round_refuse(key, "is blank. Write %s." % ROUND_KEYS[key][1])
-
-    if not got["source_checkout"].startswith("/"):
-        _round_refuse("source_checkout", "is %r, which is not an absolute path. Write %s." % (got["source_checkout"], ROUND_KEYS["source_checkout"][1]))
 
     if not _valid_base(got["base"]):
         _round_refuse("base", "is %r. Write a branch name such as integration/r2: letters, digits, `.`, `_` and `-`, with `/` between parts." % got["base"])
@@ -306,7 +337,9 @@ def settings(project):
         _round_refuse("base_reds_file", "is %r, which leaves the folder of the project. Write a path from the folder of the round that stays in the project folder, such as ../base-reds.md, or an absolute path." % got["base_reds_file"])
 
     _round_numbers(got)
-    got["steps"] = _round_steps(got["steps"])
+    given = got["steps"]
+    got["steps"] = _round_steps(given)
+    _review_family(got["steps"], given, got["review_family_waiver"], got["review_family_waiver"].strip() != "")
     _round_lists(got)
     _round_lane(got)
     _round_selector(block, got)
@@ -539,9 +572,9 @@ def lane_hold(lane):
 
 def lane_report(lane):
     """Checks the report that a lane wrote, as the command step candidate-lane-report, and returns the findings as text. An empty text means the report is whole.
-    `remedy report` reads the report from its stdin and judges it against the head of the lane: the four tables, the head and the line about background commands.
+    `remedy report` reads the report from its stdin and judges it against the head of the lane: the four tables, the head, the line about background commands and, with the flag `--before-review`, the section `## Before review`.
     Exit code 2 means the check could not run, and it ends the item. Every other code except 0, such as 1, 3 or 127, is a defect of the lane: its output is the findings, and they send the lane back to a fix."""
-    done = command(name = "candidate-lane-report", run = ["remedy", "report", "/dev/stdin", "--head", lane.head_sha], stdin = lane.report, stop_on_rc = [2])
+    done = command(name = "candidate-lane-report", run = ["remedy", "report", "/dev/stdin", "--head", lane.head_sha, "--before-review"], stdin = lane.report, stop_on_rc = [2])
     if done.rc == 0:
         return ""
 
@@ -688,12 +721,13 @@ def uncaused_text(implement, fixes):
 
     return json.encode(joined)
 
-def file_parked(parked, output = "parked", withheld = None):
+def file_parked(parked, output = "parked", withheld = None, headings = []):
     """Files one issue for each finding that the review loop leaves open. `parked` is the output of the settle step, or the joined outputs `uncaused` of the lanes: a JSON list. `output` names it in a refusal, and a text that is not JSON is refused with that name and the start of the text.
     Each finding has an id (words in lower case joined by hyphens, the same for the same finding), a title, a body in the template of the repository,
     `found` (how the finding was found, with the commit and the exact command), a severity of P0 to P3, and `operator` (true when an operator hits it in normal use).
     The issue has no assignee, so the queue can give it out. The key is the id of the finding: a resume that files again returns the issue that exists.
     Every finding is checked before the first issue is filed, so a bad entry files nothing.
+    `headings` is the setting vars.round.issue_headings: each heading must be a line of the body of each finding. An empty list turns the check off.
     `withheld` is a function for a foreign item: after the check it gets the count of the findings, files no issue, and writes the one comment of the item. A list with no finding calls nothing."""
     findings = decode_output(parked, "the output " + output, "[]")
     if type(findings) != "list":
@@ -718,6 +752,11 @@ def file_parked(parked, output = "parked", withheld = None):
             if type(entry[field]) != "string" or entry[field].strip() == "":
                 fail("REFUSE: the finding %s has an empty %s" % (id, field))
 
+        lines = [line.strip() for line in entry["body"].split("\n")]
+        for heading in headings:
+            if heading.strip() not in lines:
+                fail("REFUSE: the body of the finding %s has no line %r. The template of the repository needs it: add the heading to the body" % (id, heading.strip()))
+
         problem = severity_problem(entry["severity"], entry["operator"] == True)
         if problem != "":
             fail("REFUSE: the finding %s: %s" % (id, problem))
@@ -739,10 +778,27 @@ def file_parked(parked, output = "parked", withheld = None):
             forbid_text = ATTRIBUTION,
         )
 
+def ask_approval(id, head, pr, round_settings):
+    """Asks the owner to approve the head of an item that the round lands, as the wait approve-<id>. The merge reads the answer from the record of the run: our own work lands only when a person
+    answered `approve <head>` or the owner, a member or a collaborator approved the head in the forge. An answer after the timeout, or none, leaves the forge review as the only approval.
+    A round with no vars.round.approvers asks nobody, and a pull request with no number cannot be asked in the forge."""
+    if not pr or len(round_settings["approvers"]) == 0:
+        return
+
+    wait(
+        "Approve %s at %s for the merge into the base? Answer `approve %s` on pull request %s." % (id, head, head, pr),
+        name = "approve-" + id,
+        timeout = APPROVAL_TIMEOUT,
+        to = round_settings["approvers"],
+        via = int(pr),
+        choices = ["approve " + head],
+    )
+
 def land(approved, project, round_settings, n, run):
     """Lands the approved items of a pass as one batch named round-land-<n>: one gate run on the union of their heads, and a split of the union when the gate is red.
-    Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). Each member of the batch carries that verdict, so our own pull request
-    lands only on the approval of its own review, and the approval of one member never reaches another. The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
+    Each entry of `approved` has an item id, the full SHA that the review approved, and the verdict of the child run (`approved`). That verdict gates the entry here and nothing more: our own pull request
+    lands only on the answer of a person to wait approve-<id>, or on an approving review of the head in the forge by the owner, a member or a collaborator. The review agent never approves its own work.
+    The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
     and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false.
@@ -777,7 +833,7 @@ def land(approved, project, round_settings, n, run):
 
         # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off call reads no draft.
         # The pull request closes the issues that its child returned: the body that pr_open wrote says the same, because the child chose both from the base of the pull request.
-        prs.append(struct(item = id, head = head, approved = entry.approved, closes = entry.closes, **own_draft))
+        prs.append(struct(item = id, head = head, closes = entry.closes, **own_draft))
 
     for skipped in stopped:
         item_comment(name = "stop-" + skipped.item, id = skipped.item, key = "rejected", text = skipped.reason, forbid_text = ATTRIBUTION)
@@ -788,6 +844,11 @@ def land(approved, project, round_settings, n, run):
     # A hand-off round lands nothing itself: the owner merges each pull request, so the round asks no scope question.
     held = struct(prs = prs, rejected = []) if round_settings["hand_off"] else hold_scope(name = "round-scope-%d" % n, prs = prs, run = run)
     prs = held.prs
+
+    # The owner answers the approval of each member that stays. A hand-off round asks nothing: the owner merges in the forge.
+    if not round_settings["hand_off"]:
+        for pr in prs:
+            ask_approval(pr.item, pr.head, getattr(pr, "own_draft", 0), round_settings)
 
     for refused in held.rejected:
         item_comment(name = "scope-no-" + refused.item, id = refused.item, key = "rejected", text = refused.reason, forbid_text = ATTRIBUTION)
@@ -890,7 +951,7 @@ def take_over(item, pr, author, project, round_settings):
     """Takes over the pull request `pr` of somebody else, in this order: the review, the notice, the grace period, the take.
     No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none". `author` is the author of the pull request, from the queue row.
     1. A review agent posts the findings as a changes-requested review. The notice is refused until the review is on the pull request.
-    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS) or is ours.
+    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS), is ours, or is held by a take of another open run of the engine.
     3. The grace period (GRACE_HOURS) is a clock rule: the author has that long to answer KEEP or RELEASE. KEEP stops the item. RELEASE or no answer when the time is over goes on to the take.
     4. The step pr_take takes the pull request only when no one forbade it. It checks the clock itself as a second guard, and a take with replies that carry neither token is refused: the item then holds with the reason of the step, and a person reads the replies.
     The run of the item holds the claim, so the take writes none. A refusal of the step (code 2) ends the item with the lines it showed."""
@@ -919,6 +980,7 @@ def take_over(item, pr, author, project, round_settings):
         name = "take-grace",
         timeout = GRACE_HOURS + "h",
         to = [author],
+        via = int(pr),
         choices = ["KEEP", "RELEASE"],
     )
 
@@ -952,17 +1014,30 @@ def foreign_notes(item, project, pr, head = "", count = 0):
     return struct(
         hold = "Needs the owner. The question, the options and the recommendation are in the run record, not here. %s." % where,
         rejected = "The review rejected the change. The text of the review is in the run record, not here. %s." % where,
+        claimed = "A person claimed the item in a comment. The comment is named in the run record, not here. %s." % where,
         design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
         approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
         parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
     )
 
+def followup_sections(findings):
+    """The body text of the five headings of FOLLOWUP_HEADINGS, each with the count of the findings of that class. It copies no finding text.
+    A finding with no `class`, or a class that is none of the five, stops the run: the count under a heading must be true."""
+    counts = {heading: 0 for heading in FOLLOWUP_HEADINGS}
+    for finding in findings:
+        heading = "## " + str(finding.get("class", ""))
+        if heading not in counts:
+            fail("REFUSE: a finding of the foreign review has no class among the five headings of the follow-up issue. Give each finding the field class, one of: fix not proven, claimed clause not pinned, dead code, wrong output, unpinned sibling.")
+        counts[heading] += 1
+
+    return "".join(["\n%s\n\n%d\n" % (heading, counts[heading]) for heading in FOLLOWUP_HEADINGS])
+
 def foreign_followup(recorded, project):
     """Files one follow-up issue for the findings that a foreign review left open, once the reviewed pull request merged, and returns its id. It returns "" when it files nothing.
     No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
-    `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path` and a `text`.
+    `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path`, a `text` and a `class`, one of the five headings of FOLLOWUP_HEADINGS.
     `project` is the value of facts().
-    The body of the issue names the pull request and the count of the findings, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
+    The body of the issue names the pull request and the count of the findings, then the five headings with the count of the findings of each class, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
     The step reads the state of that number. It does not look the pull request up again, so a branch that is not the item id and a base that is not vars.round.base change nothing.
     A review with no open findings files nothing, and so does a pull request that is still open or closed without a merge.
     The key holds the repository and the number and is shared by every run, so a second run on this host for the same pull request files no second issue.
@@ -980,7 +1055,7 @@ def foreign_followup(recorded, project):
         key = "foreign:%s:%d" % (project.repo, pr),
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
-        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)),
+        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)) + followup_sections(findings),
         forbid_text = ATTRIBUTION,
     ).id
 
@@ -1071,8 +1146,6 @@ def sync_land(item, project, round_settings, line, n, carried):
         pin = head,
         outputs = ["verdict"],
         output_tries = 2,
-        forbid_commands = FORBID + ["git-write"],
-        protect_paths = protected(round_settings),
         # The folder is at the head of the sync, so the review reads local commits and reaches no host.
         sandbox = sandbox(),
         inputs = {"pr": line["pr"], "branch": line["branch"], "head": head, "base": round_settings["base"], "facts": project},
@@ -1081,9 +1154,18 @@ def sync_land(item, project, round_settings, line, n, carried):
     if review.verdict != "approve":
         return sync_end("sync-review", losses)
 
-    # The landing posts beehest/gate from this gate and beehest/review on the head, which the ruleset of the round base requires before the merge.
-    # The review approved the head: any other verdict returned above.
-    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check, approved = True)
+    # The landing posts beehest/gate from this gate. It posts beehest/review on the head only when a person answered the wait below with `approve <head>`
+    # or the owner, a member or a collaborator approved the head in the forge. The sync review agent does not approve the head.
+    if len(round_settings["approvers"]) > 0:
+        wait(
+            "Approve the sync pull request %s at %s? Answer `approve %s`." % (line["pr"], head, head),
+            name = "approve-sync-%s" % line["pr"],
+            timeout = APPROVAL_TIMEOUT,
+            to = round_settings["approvers"],
+            via = int(line["pr"]),
+            choices = ["approve " + head],
+        )
+    landed = round_land(name = "sync-land-%d" % n, pr = int(line["pr"]), head = head, base_tip = line["base_tip"], gate = check)
     if landed.state not in SYNC_LAND_STATES:
         fail("REFUSE: the landing of the sync pull request %s gave the state %r. Read the pull request. %s" % (line["pr"], landed.state, restart_steps(item)))
 
@@ -1109,8 +1191,6 @@ def sync_trunk(item, project, round_settings, n, carried):
             prompt = "prompts/sync.md",
             model = _model(round_settings, "sync_resolve"),
             runner = _runner(round_settings, "sync_resolve"),
-            forbid_commands = FORBID,
-            protect_paths = protected(round_settings),
             sandbox = sandbox(),
             inputs = {"branch": line["branch"], "source": line["source"], "base": round_settings["base"], "facts": project},
         )
@@ -1157,8 +1237,10 @@ def round_integration(project, round_settings, name = "round-integration"):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
     A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
+    The step writes the title from the text `title` on each run, with {count} replaced by the number of item pull requests merged into the round branch, as the table heading counts them. A sync adds none.
     The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
-    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]))
+    title = "Integration round %s: {count} merged pull requests" % round_settings["base"].split("/")[-1]
+    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title)
     if out.number == 0 and out.state == "EMPTY":
         return struct(pr = 0, merged = False)
 
@@ -1223,6 +1305,26 @@ def queue_audit(item, project, round_settings, n, q):
         data = {"rows": q.rows, "pulls": q.pulls},
     )
 
+def claim_audit(item, round_settings, comments):
+    """Returns the reason that an agent gives for holding the item, or an empty text. The agent reads the comments of the item, as item_read gives them, and judges whether a person claimed the item in words.
+    A comment of the owner claims nothing for another person, and a comment with a withheld text cannot be read, so the agent starts only when a comment of another account has a text. The agent holds no forge tool."""
+    numbered = [{"number": i + 1, "text": c["text"], "foreign": c["foreign"]} for i, c in enumerate(comments)]
+    if len([c for c in numbered if c["foreign"] and c["text"] != ""]) == 0:
+        return ""
+
+    return agent(
+        name = "claim-audit",
+        prompt = "prompts/claim.md",
+        model = _model(round_settings, "queue_audit"),
+        runner = _runner(round_settings, "queue_audit"),
+        edits = False,
+        outputs = ["hold"],
+        label = "claim audit",
+        sandbox = sandbox(),
+        inputs = {"item": item},
+        data = {"comments": numbered},
+    ).hold
+
 def ready_items(q, round_settings):
     """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
     The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
@@ -1253,6 +1355,7 @@ ITEM_CLAUSES = {
     "hold": "Listed item {item} is on hold: take the hold off the item or its pull request.",
     "stopped": "Listed item {item} stopped at {step} with the output \"{reason}\". Fix the cause and run beehest run {item}: it starts a new attempt. beehest cancel does not reach a stopped run.",
     "done": "Listed item {item} is done.",
+    "delivered": "Listed item {item} is delivered: a merged pull request closes it on the integration branch. Close the issue, or reopen the work with beehest run {item}.",
     "running": "Listed item {item} has an open run outside this round: beehest status shows it.",
     "ready": "Listed item {item} is ready, and the items queue has no free slot.",
     "missing": "Listed item {item} is not in the queue: it is closed, or it does not carry vars.round.label.",
@@ -1477,6 +1580,21 @@ def pipeline(item):
 
     return value
 
+def answered_implement(round_settings, lane_box, scope, implement, held, number):
+    """The implement session, resumed with the answer of the owner to its hold note. It has the model, the runner, the sandbox and the limits of the implement step."""
+    return agent(
+        name = "implement-answer-%d" % number,
+        prompt = "prompts/answer.md",
+        model = _model(round_settings, "implement"),
+        runner = _runner(round_settings, "implement"),
+        resume = implement.session,
+        label = "implement",
+        outputs = ["report", "uncaused", "hold"],
+        sandbox = lane_box,
+        inputs = {"note": held.note, "answer": held.answer},
+        **scope
+    )
+
 def _lane(item, project, round_settings):
     """The steps of one lane, from the intake to the verdict of the review. It returns item_value."""
     base = round_settings["base"]
@@ -1516,8 +1634,19 @@ def _lane(item, project, round_settings):
     # each writer below passes its text through for_owner and gets a fixed sentence with the link of the pull request. The judgement is this one read, which uses the rule of the start check and fails closed. It is a recorded step, so a resume keeps the first answer.
     # The read sits behind patched. An open run that passed this point recorded no read, so it replays with no read and takes the foreign branch: it cannot tell, and a guess of owner would write agent text for a foreign item.
     foreign = True
+    origin = None
     if patched("foreign-judgement"):
-        foreign = item_read(name = "origin").foreign
+        origin = item_read(name = "origin")
+        foreign = origin.foreign
+
+    # A person who claimed the item in a comment is on it, with no assignee and no pull request. The claim audit reads the comments of the item before any lane agent starts.
+    # The item goes on hold with the comment named, and a person rules on it. A run that has no read of the origin has no comments, so it gets no audit.
+    if origin != None and patched("claim-audit"):
+        claim = claim_audit(item, round_settings, origin.comments)
+        if claim != "":
+            item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = ATTRIBUTION)
+            item_status(name = "hold-claimed", id = item.id, status = "hold")
+            return item_value(item, "", False, "claimed", 0)
 
     plan = agent(
         name = "plan",
@@ -1551,8 +1680,6 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
-        forbid_commands = FORBID,
-        protect_paths = protected(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"]},
         data = dict(lane_data, pulls = history.pulls),
@@ -1563,11 +1690,24 @@ def _lane(item, project, round_settings):
     capped(implement, "implement", item)
     kept_history(implement, "implement", item)
 
-    # A lane that needs the owner writes the output `hold`: the question, the options and a recommendation. The item goes on hold with that note, and the queue goes on with other items.
-    # The item stops before the sweep, the push and the draft. A note with no recommendation or fewer than two options is refused, and the run fails with the field named.
-    if implement.hold != "":
-        hold_item(name = "hold-implement", id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
-        return item_value(item, implement.head_sha, False, "needs-user", 0)
+    # A lane that needs the owner writes the output `hold`: the question, the options and a recommendation. The item goes on hold with that note, and the run waits for the owner with the options as choices.
+    # The answer lifts the hold, and the run resumes the session of the implement step with the answer, before the sweep, the push and the draft. The lane may hold again, up to HOLD_ASKS times, and then the run refuses.
+    # A note with no recommendation or fewer than two options is refused, and the run fails with the field named.
+    held_violations = []
+    asks = 0
+    for _ in range(HOLD_ASKS + 1):
+        if implement.hold == "":
+            break
+
+        if asks == HOLD_ASKS:
+            fail("REFUSE: the implement lane held the item %d times, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(item)))
+
+        asks += 1
+        held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
+        held_violations.append(implement.violations)
+        implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
+        capped(implement, "implement", item)
+        kept_history(implement, "implement", item)
 
     # The review sweep is a step of its own that the engine starts: the agent CLI loads the review skill before the first turn of the model, so no choice of the model is left to check.
     # It resumes the session of the implement step on the same runner, in the same sandbox and with the same limits. It may edit, and it commits each fix.
@@ -1580,8 +1720,6 @@ def _lane(item, project, round_settings):
         skill = project.vars["review_skill"],
         label = "implement-sweep",
         outputs = ["report"],
-        forbid_commands = FORBID,
-        protect_paths = protected(round_settings),
         sandbox = lane_box,
         **scope
     )
@@ -1628,16 +1766,16 @@ def _lane(item, project, round_settings):
         return check_mutation(mutation, base)
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
-    starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in [implement.violations, sweep_step.violations] if text]))
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", protect = protected(round_settings), design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
+    # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
+    def lane_answered(fix, note, number, resume):
+        held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        return agent(name = "fix-answer-%d" % number, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume)
+
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
-
-    # A fix lane wrote a note for the owner. The item goes on hold with it, and no more agent starts.
-    if loop.asked != "":
-        hold_item(name = "hold-fix", id = item.id, raw = loop.asked, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
-        return item_value(item, loop.head, False, "needs-user", loop.host_losses)
 
     # The limit of host losses stopped the loop. The host is at fault and not the item, so the item gets no comment and no hold status, and a later run starts it again.
     if loop.host_lost:
@@ -1654,7 +1792,7 @@ def _lane(item, project, round_settings):
 
         return comment
 
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"))
+    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"), round_settings["issue_headings"])
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
@@ -1719,12 +1857,12 @@ def _lane(item, project, round_settings):
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"))
+        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
     # The child never merges. It returns the head that the gate ran on and the verdict of the review, and the round lands every approved head of a pass in one batch (land).
-    # `approved` is the verdict of the review, which is not the agent that wrote the code. The batch lands our own pull requests only when it is true.
+    # `approved` is the verdict of the review. It gates the entry for the round and never approves the merge: our own pull request lands on the answer of a person or a trusted review in the forge.
     missing = changelog_missing(project.vars.get("changelog", ""), base, loop.gate.head, item.id)
     if missing != "":
         sweep(project)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/tobocop2/beehest/internal/ci/githubactions"
@@ -38,7 +39,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	env := config.ProcessEnv()
-	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, version, flowFactory()), env, os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, resolveVersion(version, debug.ReadBuildInfo), flowFactory()), env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -53,7 +54,6 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 		Modules:  stepModules(),
 		Adapters: table.check,
 		Registry: table.registry(),
-		Hooks:    table.hooks(),
 		Items:    table.itemOpener(),
 		Doctor:   newDoctor(table, newSecurityRunner()),
 		Flow:     flow,

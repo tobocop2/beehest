@@ -80,14 +80,14 @@ func foreignWriteCases() []foreignWriteCase {
 		{"a hold note of the implement lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
-			rig, writer, file := holdingRig(t, "implement", foreignHoldNote, "changes", 1)
+			rig, writer, file := holdingRigAnswered(t, "implement", foreignHoldNote, func(int) string { return "approve" }, designReviewLimit, "[]", false)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
 		{"a hold note of a fix lane", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
-			rig, writer, file := holdingRig(t, "fix", foreignHoldNote, "changes", 1)
+			rig, writer, file := holdingRigAnswered(t, "fix", foreignHoldNote, changesThrough(1), designReviewLimit, "[]", false)
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
@@ -145,7 +145,14 @@ func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignW
 	require.NoError(t, err)
 
 	in.Entry = "pipeline"
-	_, err = engine.run(in)
+
+	// A hold waits for the owner, so the scenarios of a hold note answer it with the first option of the note. No other scenario waits.
+	if strings.Contains(test.name, "hold note") {
+		_, err = answerHoldsWhileRunning(t, run.rig.h, foreignAgentMarker+" one", func() (ItemResult, error) { return engine.run(in) })
+	} else {
+		_, err = engine.run(in)
+	}
+
 	require.NoError(t, err, "the run must end: a run that fails is a broken instrument, not a result")
 
 	return run
@@ -234,7 +241,7 @@ func openedTitles(run foreignWriteRun) []string {
 }
 
 // writerCalls are the builtins and the library function that write under the credential of the owner.
-var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item"}
+var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item", "pr_thread_resolve"}
 
 // auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
 // The site is the function that holds the call, the writer, and the start of the name of the step.
@@ -254,13 +261,14 @@ func auditedWriteSites() []auditedWrite {
 		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
 		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count, and no entry calls it"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
-		{"_lane.hold_item(hold-implement)", "scenario: a hold note of the implement lane"},
+		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
-		{"_lane.hold_item(hold-fix)", "scenario: a hold note of a fix lane"},
+		{"_lane.hold_item(hold-fix-%d)", "scenario: a hold note of a fix lane"},
 		{"_lane.item_comment(parked-)", "scenario: an uncaused red"},
 		{"_lane.item_comment(rejected)", "scenario: a rejected review"},
 		{"_lane.item_comment(regression-rise)", "no agent text: counts of the regression rise"},
 		{"_lane.item_comment(design)", "scenario: a design decision"},
+		{"_lane.item_comment(claimed)", "scenario: a foreign item gets a fixed sentence and no agent text (TestExampleClaimComment_AForeignItemGetsAFixedSentenceAndNoTextOfTheAgent)"},
 		{"_lane.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
 		{"_lane.pr_review(approved-review)", "scenario: a foreign approval posts the fixed sentence only, and an owner item posts no review"},
 	}
@@ -400,7 +408,11 @@ func TestExampleForeign_EveryWriteCallOfTheExampleIsOneThatWasAudited(t *testing
 	// The library function hold_item writes the note for the owner. Its one comment is the one that the scenarios of the hold notes run.
 	want = append(want, "hold_item.item_comment()")
 
+	// The library function resolve_answered resolves a thread. The call writes no text, so nothing of an agent or of a foreign account reaches the forge.
+	want = append(want, "resolve_answered.pr_thread_resolve()")
+
 	got := append(writeSites(t, example), writeSites(t, filepath.Join("..", "workflow", "lib", "hold.star"))...)
+	got = append(got, writeSites(t, filepath.Join("..", "workflow", "lib", "threads.star"))...)
 
 	assert.ElementsMatch(t, want, got, "a call of a writer that is not in auditedWriteSites has not been judged for a foreign item, and a writer that the file names with no call hides its calls")
 }
@@ -617,15 +629,28 @@ func countPrefixed(names []string, prefix string) int {
 	return count
 }
 
+// holdNotesOf is the writes of the run that are the comment of a hold. The run goes on after the answer, so it also writes the comments of its later steps.
+func holdNotesOf(writes []string) []string {
+	notes := []string{}
+
+	for _, write := range writes {
+		if strings.Contains(write, ":hold-note|") {
+			notes = append(notes, write)
+		}
+	}
+
+	return notes
+}
+
 func TestExampleForeign_AForeignRunThatEndsWithNoPullRequestGetsASentenceWithItsIdAndNoLink(t *testing.T) {
 	t.Parallel()
 
 	implement := foreignWrites(runForeignWrite(t, foreignWriteCases()[3], true))
 	fix := foreignWrites(runForeignWrite(t, foreignWriteCases()[4], true))
 
-	assert.Positive(t, foreignHits(implement, "not here. Item "+testItem+"."), "the hold of the implement lane names the item and ends there: %q", implement)
-	assert.Zero(t, foreignHits(implement, "pull request"), "no pull request exists when the implement lane holds, so the sentence has no link to one: %q", implement)
-	assert.Positive(t, foreignHits(fix, "pull request o/r#"), "the hold of a fix lane names the pull request: %q", fix)
+	assert.Positive(t, foreignHits(implement, "not here. Item "+testItem+"."), "the hold of the implement lane names the item: %q", implement)
+	assert.Zero(t, foreignHits(holdNotesOf(implement), "pull request"), "no pull request exists when the implement lane holds, so the sentence of the hold has no link to one: %q", implement)
+	assert.Positive(t, foreignHits(holdNotesOf(fix), "pull request o/r#"), "the hold of a fix lane names the pull request: %q", fix)
 }
 
 func TestExampleForeign_AForeignItemWithNoFindingLeftOpenGetsNoCountComment(t *testing.T) {

@@ -16,14 +16,14 @@ func TestMembers_ReadsTheMembersOfAUnionInOrderAndNamesThePlaceOfABadOne(t *test
 
 	member := func(item string) starlark.Value {
 		return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
-			"item": starlark.String(item), "head": starlark.String("h" + item), "approved": starlark.True, "closes": starlark.NewList([]starlark.Value{starlark.MakeInt(3)}),
+			"item": starlark.String(item), "head": starlark.String("h" + item), "closes": starlark.NewList([]starlark.Value{starlark.MakeInt(3)}),
 		})
 	}
 
 	got, err := workflow.Members(starlark.NewList([]starlark.Value{member("7"), member("2")}))
 
 	require.NoError(t, err)
-	assert.Equal(t, []workflow.PullRequest{{Item: "7", Head: "h7", Approved: true, Closes: []int{3}}, {Item: "2", Head: "h2", Approved: true, Closes: []int{3}}}, got)
+	assert.Equal(t, []workflow.PullRequest{{Item: "7", Head: "h7", Closes: []int{3}}, {Item: "2", Head: "h2", Closes: []int{3}}}, got)
 
 	cases := map[string]struct {
 		value starlark.Value

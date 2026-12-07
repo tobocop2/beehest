@@ -28,27 +28,30 @@ type platformHooks struct {
 	pipe func() (*os.File, *os.File, error)
 }
 
-// cappedCommand returns the helper of the cap for a binary that is found.
+// scoped reports whether the command runs under the cap helper. This system has no scope, so Reap does nothing here.
+func (r ExecRunner) scoped() bool { return r.MaxNewProcesses > 0 }
+
+// cappedCommand returns the helper of the cap for a binary that is found, and a stop that does nothing: the helper has no scope to stop.
 // It returns no command and no error for a binary that is not found, so that the plain command reports it.
-func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exec.Cmd, error) {
+func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exec.Cmd, func() error, error) {
 	target, err := r.resolved()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	found, err := exec.LookPath(target)
 	if err != nil {
-		return nil, nil //nolint:nilerr // a binary that is not found is reported by the plain command
+		return nil, nil, nil //nolint:nilerr // a binary that is not found is reported by the plain command
 	}
 
 	cmd, err := r.capHelper(ctx, found, args)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	cmd.Env = env
 
-	return cmd, nil
+	return cmd, func() error { return nil }, nil
 }
 
 // capHelper returns the helper command that sets the process limit, then runs found with args.

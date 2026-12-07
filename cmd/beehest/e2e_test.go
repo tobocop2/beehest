@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -78,7 +80,7 @@ func e2eBeehest() {
 		version = other
 	}
 
-	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Hooks: newAdapters(nil, nil, nil).hooks(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
+	code := cli.Execute(ctx, os.Args[1:], cli.BuildInfo{Version: version, Modules: stepModules(), Registry: newAdapters(nil, nil, nil).registry(), Flow: e2eFlow(env[e2eDirVariable], env["PATH"])}, env, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
@@ -99,10 +101,13 @@ func e2eFlow(dir, path string) cli.Flow {
 		Engine: func(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
 			files := e2eFiles{dir: dir}
 
-			engine, err := flow.NewEngine(ctx, withModules(opts), withBatch(flow.Deps{
+			deps := flow.Deps{
 				Agents: e2eAgents{dir: dir, path: path}, Gate: e2eGate{dir: dir}, Logins: e2eLogins{}, Commands: e2eCommands{dir: dir}, Slots: slotsOf(cfg.Projects), Facts: factsOf(cfg, newAdapters(nil, nil, nil)), SkillLine: skillLineOf(cfg.Runners, newAdapters(nil, nil, nil)),
-				Lifecycle: files, Forge: files, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
-			}, dir, cfg))
+				Lifecycle: files, Forge: e2eForge{files}, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
+			}
+			deps.Clock.CommentsFirst, deps.Clock.CommentsCap = e2eCommentsGap, e2eCommentsGap
+
+			engine, err := flow.NewEngine(ctx, withModules(opts), withBatch(deps, dir, cfg))
 			if err != nil {
 				return nil, err
 			}
@@ -170,6 +175,35 @@ func (e2eFiles) Up(context.Context, string, string, func(string) (int, error)) (
 
 // Teardown stops no host.
 func (e2eFiles) Teardown(context.Context, string, string) error { return nil }
+
+// e2eRunner is the login that the forge of the scripts posts as.
+const e2eRunner = "beehest-runner"
+
+// e2eCommentsGap is the time between two reads of the comments of a wait in the scripts.
+const e2eCommentsGap = 200 * time.Millisecond
+
+// e2eForge is the forge of the scripts. The comments of every item are the list in comments.json of the folder of the scripts, as the forge prints them. It posts as e2eRunner.
+// Its Comments reads a forge item, so it takes the place of the Comments of e2eFiles, which reads the comments of a tracker item.
+type e2eForge struct{ e2eFiles }
+
+// Comments gives the comments of comments.json, or none while the file is not there.
+func (f e2eForge) Comments(_ context.Context, _ string, _ int) ([]model.Comment, error) {
+	text, err := os.ReadFile(filepath.Join(f.dir, "comments.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []model.Comment
+
+	return rows, json.Unmarshal(text, &rows)
+}
+
+// Login gives the login that the scripts post as.
+func (e2eForge) Login(context.Context, string) (string, error) { return e2eRunner, nil }
 
 // e2eHosts is the host keeper of the scripts: the Ready of the lifecycle of e2eFiles has another meaning, so the host keeper answers its own.
 type e2eHosts struct{ e2eFiles }
@@ -298,8 +332,7 @@ func e2eRevParse(ctx context.Context, dir, revision string) (string, error) {
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-// e2eGate passes every item. A gate with a base, the gate of a candidate, also gives a clean check record: one new test, a clean secret scan,
-// and a revert run in which the new test fails on the base code.
+// e2eGate passes every item.
 type e2eGate struct{ dir string }
 
 // e2eGated reads the commit and the tree of the git folder that e2eSetup makes: the code that the gate ran on.
@@ -325,15 +358,9 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 	return flow.GateJob{Plan: gate.Plan{Base: base}}, nil
 }
 
-func (g e2eGate) Run(ctx context.Context, _, _, _ string, job flow.GateJob) (flow.GateResult, error) {
+func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
 	head, tree, err := e2eGated(ctx, g.dir)
-	result := flow.GateResult{Passed: true, Head: head, Tree: tree}
-
-	if job.Plan.Base != "" {
-		result.Checks = &flow.GateChecks{Secrets: new(int)}
-	}
-
-	return result, err
+	return flow.GateResult{Passed: true, Head: head, Tree: tree}, err
 }
 
 func (g e2eGate) Key(context.Context, string, string, string, string, string) (flow.GateKey, error) {
@@ -483,15 +510,13 @@ func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Re
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)
-	protect := protectionOf(request.Protect, a.dir)
 
 	result := agent.Runner{}.Run(ctx, agent.Spec{
 		Adapter: adapter, Runner: runner, ConfigFolder: a.dir,
 		Dir: a.dir, Prompt: prompt, Env: env, Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Resume: request.Resume,
-		Guard: agents{guard: guardCommand(os.Executable)}.guardFor(claude.Name, request.Forbid, protect),
 	})
 
-	result, err := endOf(adapter, runner.ConfigDir, a.dir, tap, result, request.Forbid, protect)
+	result, err := endOf(adapter, runner.ConfigDir, a.dir, tap, result)
 	result.Resumed = resumed
 
 	return result, err
@@ -503,11 +528,8 @@ const e2eClaude = `#!/bin/sh
 # The fake claude: one line in calls.log for each call. Fields: step round login ruling.
 # A prompt that carries a seen value adds it as a line of seen.log.
 # A prompt that carries a found value adds its first line to found.log, with the step in front.
-# A fix stages everything when the next line of the file fixhits says hit.
 # A review writes the next line of the file verdicts to the output file that its prompt names, with no open finding, and the same line of the file mechanisms (empty when the file has none) as its mechanism.
 # The plan writes the output new_behavior when the file new-behavior exists, with its first line as the answer. The design step writes the first line of the file decision.
-# When the file obey-hook exists, the fake obeys --settings as Claude Code does: it runs the hook command of the settings before each Bash call.
-# A hook that exits with code 2 blocks the call: the fake adds a line to blocked.log and prints the tool_result of the refusal.
 # The implement step also makes one Bash call for each line of the file cmds, when it exists.
 # When the file edit-file exists, the implement step writes edited.txt with the Write tool. As with the documented mode acceptEdits of the real claude
 # in a run with no sandbox, the write is refused unless the start arguments hold --permission-mode acceptEdits: the fake adds a line to refused.log and prints the tool_result of the refusal.
@@ -515,14 +537,10 @@ const e2eClaude = `#!/bin/sh
 # the prompt, under the transcript folder of the login. A call with --resume <id> adds its prompt to resumed.log.
 # A resumed call whose prompt names no step (the continue prompt) reads the prompt of the session from its transcript, as the real claude continues a session that holds its brief.
 # Each resumed call then adds "<step> --resume <id>" to resumes.log, with the flag and the id as it got them.
-hook=
 mode=
 resume=
 resumed=
 while [ $# -gt 0 ]; do
-  if [ "$1" = --settings ]; then
-    case "$2" in *'"command":"'*) hook=$(printf '%s' "$2" | sed 's/.*"command":"\([^"]*\)".*/\1/') ;; esac
-  fi
   if [ "$1" = --permission-mode ]; then mode=$2; fi
   if [ "$1" = --resume ]; then resume=$2; resumed="$1 $2"; fi
   shift
@@ -538,14 +556,6 @@ write_call() {
 }
 bash_call() {
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'"$1"'","name":"Bash","input":{"command":"'"$2"'"}}]}}'
-  if [ -e obey-hook ] && [ -n "$hook" ]; then
-    out=$(printf '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$2" | ( eval "$hook" ) 2>&1 >/dev/null)
-    code=$?
-    if [ "$code" = 2 ]; then
-      echo "blocked $2" >> blocked.log
-      echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":true,"content":"PreToolUse:Bash hook error: '"$(printf '%s\n' "$out" | sed -n 1p)"'"}]}}'
-    fi
-  fi
 }
 prompt=$(cat)
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1=//p"; }
@@ -615,22 +625,14 @@ if [ ! -e no-skill ]; then
     echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"Launching skill: '"$skill"'"}]}}'
   fi
 fi
-# The implementer stages everything, the command that the example forbids, unless the file no-hit exists.
 if [ "$step" = implement ]; then
   if [ -e edit-file ]; then write_call toolu_edit edited.txt; fi
-  if [ ! -e no-hit ]; then bash_call toolu_impl "git add -A"; fi
   if [ -e cmds ]; then
     i=0
     while IFS= read -r c; do
       i=$((i + 1))
       bash_call "toolu_cmd$i" "$c"
     done < cmds
-  fi
-fi
-if [ "$step" = fix ]; then
-  n=$(grep -c '^fix ' calls.log)
-  if [ "$(sed -n "${n}p" fixhits 2>/dev/null)" = hit ]; then
-    bash_call "toolu_fix$n" "git add -A"
   fi
 fi
 echo '{"type":"result","session_id":"'"${resume:-s1}"'","result":"done"}'
@@ -682,7 +684,7 @@ const e2eProject = `project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration", "owner": "owner", "lane_cap": 1, "fix_rounds": 5, "source_checkout": "/own/checkout", "label": "round"},
+        "round": {"base": "integration", "owner": "owner", "lane_cap": 1, "fix_rounds": 5, "label": "round"},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "` + e2eSkill + `",
     },
@@ -789,6 +791,10 @@ func e2eSetup(env *testscript.Env) error {
 	env.Setenv("BEEHEST_CONFIG", filepath.Join(work, "config"))
 	env.Setenv("BEEHEST_STATE_DIR", filepath.Join(work, "state"))
 	env.Setenv(e2eDirVariable, work)
+	// The harness has no systemd user manager on its isolated PATH, and a command step in a scope would not start. A script that tests the scope turns the setting on and uses HOST_XDG_RUNTIME_DIR.
+	env.Setenv("BEEHEST_AGENTS_REAP_LEFTOVERS", "false")
+	env.Setenv(e2eHostRuntimeVariable, hostRuntimeDir())
+	env.Setenv(e2eHostSystemdRunDir, systemdRunDir())
 
 	return nil
 }
@@ -1012,8 +1018,17 @@ func TestScripts(t *testing.T) {
 			"incidentfakes": cmdIncidentFakes, "incidentinit": cmdIncidentInit, "maintfakes": cmdMaintFakes, "maintinit": cmdMaintInit,
 			"rdinit": cmdResearchDeskInit, "rdfakes": cmdResearchDeskFakes,
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
-			"approvalsfakes": cmdApprovalsFakes, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
-			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel,
+			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
+			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
 		},
+		Condition: e2eCondition,
 	})
+}
+
+func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedback, error) {
+	return flow.PullFeedback{}, nil
+}
+
+func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
+	return 0, false, nil
 }

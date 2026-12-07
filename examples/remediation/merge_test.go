@@ -41,15 +41,50 @@ var loadedPatterns = sync.OnceValues(func() ([]string, error) {
 	return patterns, nil
 })
 
-func TestAttribution_TheExampleForbidsTheFourAttributionMarks(t *testing.T) {
+func TestAttribution_TheExampleForbidsTheFourAttributionMarksAndAPhaseNumber(t *testing.T) {
 	t.Parallel()
 
 	patterns, err := loadedPatterns()
 
 	require.NoError(t, err)
 	assert.Equal(t,
-		[]string{"(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude"},
+		[]string{"(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"},
 		patterns)
+}
+
+// The pattern reads one space and digits. The forms that pass do so by choice, and the row S1-F-08 says that the ban reads no other form.
+func TestAttribution_ThePhasePatternReadsOneSpaceAndDigitsAndNoOtherForm(t *testing.T) {
+	t.Parallel()
+
+	patterns, err := loadedPatterns()
+	require.NoError(t, err)
+	require.Len(t, patterns, 5)
+
+	rule := regexp.MustCompile(patterns[4])
+
+	for _, tc := range []struct {
+		text    string
+		refused bool
+	}{
+		{"It spins until Phase 2 of the plan.", true},
+		{"as in phase 12.", true},
+		{"Phase 3 retry loop", true},
+		{"It spins until Phase 2.1 of the plan.", true},
+		{"It spins at phase 2/5.", true},
+		{"the log line Phase 2: build.", true},
+		{"It spins since v1 phase 3.", true},
+		{"It spins in the phase of the moon.", false},
+		{"It spins 2 times.", false},
+		{"It spins in Phase B.", false},
+		{"It spins in Phase  2.", false},
+		{"It spins in Phase-2.", false},
+		{"It spins in Phase #2.", false},
+		{"It spins in Phase II.", false},
+		{"It spins in Biphase 2.", false},
+		{"It spins in phase two.", false},
+	} {
+		assert.Equal(t, tc.refused, rule.MatchString(tc.text), tc.text)
+	}
 }
 
 func TestExample_ClosingKeywordsMatchTheGrammarOfTheMerge(t *testing.T) {

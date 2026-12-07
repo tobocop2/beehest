@@ -48,7 +48,7 @@ func TestEveryPathToGitRunsWithTheHooksOff(t *testing.T) {
 		data, err := os.ReadFile(log) //nolint:gosec // a file of the test
 		require.NoError(t, err, name)
 		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-		assert.True(t, strings.HasPrefix(lines[len(lines)-1], "-c core.hooksPath=/dev/null "), "%s ran git with %q", name, data)
+		assert.True(t, strings.HasPrefix(lines[len(lines)-1], strings.Join(gitexec.HooksOff(nil), " ")+" "), "%s ran git with %q", name, data)
 	}
 }
 

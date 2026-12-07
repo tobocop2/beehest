@@ -1,6 +1,6 @@
 # Tests of the beehest repository
 
-`make test` runs the tests of `internal/flow` in 12 shards, one `go test` run for each shard, and the other packages in one more run. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
+`make test` runs the tests of `internal/flow` in 15 shards, one `go test` run for each shard, and the other packages in one more run. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
 ## How the shards are filled
 
@@ -12,12 +12,11 @@ The time of a test is the larger of its own time and the sum of its direct subte
 
 ## When the file is stale
 
-`make test` fails in two cases, after the shards end. Both messages name the command `make test-times`.
+`make test` fails after the shards end when a listed flow test has no line in the file, whatever its time. The check reads no time of the run, so it gives the same answer at any load of the host. The message names the command `make test-times`.
 
-- A test ran 30 seconds or more and has no line in the file.
-- The tests of one shard took more than 12 percent over the planned time of a shard, in quiet seconds. The planned time of the run is the mean, over the shards, of the recorded times of the tests that ran. The check divides the time of each shard by the load of the run. The load is the median, over the shards, of the measured time divided by the planned time, and never below 1. A run on a busy host passes. One shard or one test that is off its recorded time fails. With fewer than 3 shards the load is 1. `FLOW_MARGIN_PERCENT` in the Makefile sets the 12.
+The pull request that adds a flow test fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
 
-The pull request that causes the case fails, not a later one. To fix it, run `make test` to the end, then run `make test-times`, and commit `scripts/flow-test-times.txt`. `make test-times` is the only writer of the file. It stops and leaves the file as it is when a listed test has no time in the reports.
+`make test` does not compare the time of a shard with its plan. A file that is out of date gives shards of unequal length, and the run takes longer. Record the times from a CI run, not from a quiet host: the CI runner has the limit, and some tests run far faster on a quiet host than on the runner. Record the times from two CI runs, and keep the larger time of each test, so that a test that is slow on some runs is planned for its slow time. Download the artifacts `test-results-*` of each run into its own folder. Run `sh scripts/flow-shards.sh times test-flow-list.log scripts/flow-test-times.txt <folder of run 1>/*/reports/junit-flow-*.xml <folder of run 2>/*/reports/junit-flow-*.xml`, with the `test-flow-list.log` of a `make test` run. The command takes the larger time of each test over all the reports. `make test-times` does the same for the reports of one run in `reports/`. Plan each shard to 880 seconds or less, so that a shard that runs 20 percent over its plan still ends under the limit of 1080 seconds. When the plan of a shard is above 880 seconds, raise `FLOW_SHARD_COUNT` and the slices of the CI matrix. The go test timeout (`GO_TEST_TIMEOUT` in the Makefile) is the one limit on the time of a shard.
 
 ## A shard that did not finish
 

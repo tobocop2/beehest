@@ -165,8 +165,8 @@ func TestExampleBatch_ItemsThatAreDoneAtOneQueueReadLandAsOneBatchAndTheSplitHol
 		assert.Equal(t, "hold", given.Hold, "the guards of the merge of one item apply")
 		assert.Equal(t, []string{shipOwner}, given.Logins)
 		assert.Equal(t, []string{shipMail}, given.Emails)
-		assert.Len(t, given.ForbidText, 4)
-		assert.True(t, given.Approved, "each member carries the approval of the review of its child run")
+		assert.Len(t, given.ForbidText, 5)
+		assert.Empty(t, given.Answered, "the example lists no approvers, so no member carries an answer of a person")
 	}
 }
 

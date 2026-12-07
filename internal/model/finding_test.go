@@ -16,10 +16,7 @@ func TestFindingKinds_ListsTheFourteenKindsSortedByName(t *testing.T) {
 
 	assert.Len(t, kinds, 14)
 	assert.Contains(t, kinds, model.FindingLaptopCopy)
-	assert.False(t, model.FindingLaptopCopy.NeedsPaths())
 	assert.Contains(t, kinds, model.FindingProtected)
-	assert.True(t, model.FindingProtected.NeedsPaths())
-	assert.False(t, model.FindingGitWrite.NeedsPaths())
 	assert.Contains(t, kinds, model.FindingGitWrite)
 	assert.True(t, slices.IsSorted(kinds), "%v", kinds)
 	assert.Contains(t, kinds, model.FindingBulkStaging)

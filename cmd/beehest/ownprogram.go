@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/fstree"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/ownprogram"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -203,7 +204,7 @@ func (o ownGate) run(ctx context.Context, name string) (ownprogram.Verdict, erro
 
 // post sets the statuses as the writer role of the project.
 func (o ownGate) post(ctx context.Context, statuses []model.CommitStatus) (string, error) {
-	return posting(o.project.Project, o.forge, statuses).Post(ctx)
+	return posting(o.project.Project, o.forge, statuses).Post(ctx, merge.Approval{})
 }
 
 // detachedOf returns the detached worktrees of w: its folder, the clones and their lock, the disk floor and the check for a folder that is absent.

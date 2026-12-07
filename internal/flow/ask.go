@@ -53,6 +53,10 @@ type Asked struct {
 	Reminders  int       `json:"reminders,omitempty"`
 	Reminded   int       `json:"reminded,omitempty"`
 	NextRemind time.Time `json:"next_remind,omitzero"`
+	// Via is the number of the pull request or issue whose comments answer the wait, and zero for a wait that takes answers from the inbox.
+	// End is the moment the wait ends, and zero for a wait with no timeout. Only a wait with Via sets it: status reads the end of the other waits from their receive.
+	Via int       `json:"via,omitempty"`
+	End time.Time `json:"end,omitzero"`
 }
 
 // voice is the value of one answer on the inbox. Wait is empty for an answer to a plain wait, and From is empty when the wait names no people.
@@ -67,9 +71,12 @@ type waitPlan struct {
 	question string
 	id       string
 	label    string
+	holds    string
 	deadline time.Duration
 	remind   []float64
 	asked    Asked
+	// via is the number of the item whose comments answer the wait, or zero when the call sets none.
+	via int
 }
 
 // addressed is true when the wait names people or sets choices or a schema. Such a wait receives voices; any other wait receives plain text.
@@ -136,9 +143,16 @@ func misfitOf(compiled *schema.Schema, text string) error {
 }
 
 // tally holds the counted answers of a wait with people. A second answer of one person replaces the first and counts once.
+// verified holds the proof of each answer that the engine read from the forge. It stays empty for an answer from the inbox.
 type tally struct {
-	answers map[string]string
-	last    string
+	answers  map[string]string
+	verified map[string]forgeProof
+	last     string
+}
+
+// newTally is a tally that has counted nothing.
+func newTally() *tally {
+	return &tally{answers: map[string]string{}, verified: map[string]forgeProof{}}
 }
 
 // take counts one voice. A wait that names no people counts the first voice as the whole quorum.
@@ -168,21 +182,17 @@ func (t *tally) enough(a Asked) bool {
 // waitVoices asks the people a wait names and counts their answers until the quorum is reached or the deadline passes.
 // Each answer is one recorded receive, and each receive that follows reads the deadline from one recorded step, so a replay counts the same answers.
 func (s *script) waitVoices(plan waitPlan) (heard, error) {
-	ctx, project, item := s.ctx, s.in.Project, s.in.Item
-	asked, count := plan.asked, &tally{answers: map[string]string{}}
+	item := s.in.Item
+	asked, count := plan.asked, newTally()
 	asked.Question, asked.Wait = s.e.redact(plan.question), plan.id
 
-	// The ask event is the only event of the wait. It holds the question, the people and the id of the wait, so beehest answer decides from one read,
-	// and the wait opens and ends with one write each. The question event stays unset: a plain wait owns it.
-	if err := show(ctx, item, askKey, asked, "who it asks"); err != nil {
+	if err := s.openWait(plan, asked); err != nil {
 		return heard{}, err
 	}
 
-	s.e.announce(ctx, project, item, plan.question)
-
 	timedOut, err := s.within(plan.deadline, plan.remind, &asked, count)
 	if err == nil {
-		err = dbos.SetEvent(ctx, askKey, Asked{})
+		err = dbos.SetEvent(s.ctx, askKey, Asked{})
 	}
 
 	if err != nil {
@@ -190,6 +200,23 @@ func (s *script) waitVoices(plan waitPlan) (heard, error) {
 	}
 
 	return count.outcome(timedOut), nil
+}
+
+// openWait opens a wait that asks people. The ask event is the only event of the wait. It holds the question, the people and the id of the wait, so beehest answer decides from one read,
+// and the wait opens and ends with one write each. The question event stays unset: a plain wait owns it.
+// The status hold comes after the ask event: status shows the question and the choices, and the wait takes an answer, as soon as an owner reads the hold.
+func (s *script) openWait(plan waitPlan, asked Asked) error {
+	if err := show(s.ctx, s.in.Item, askKey, asked, "who it asks"); err != nil {
+		return err
+	}
+
+	if err := s.holdWhileOpen(plan); err != nil {
+		return err
+	}
+
+	s.e.announce(s.ctx, s.in.Project, s.in.Item, plan.question)
+
+	return nil
 }
 
 // within records the end of the deadline and counts voices until the quorum or that end. A wait with reminders sends each one when it falls due.
@@ -333,28 +360,27 @@ func (e *Engine) remind(ctx dbos.Context, item string, plan schedule, asked *Ask
 	return show(ctx, item, askKey, *asked, "who it asks")
 }
 
-// heard is what a wait got: the answer that completed it, the answers by name, and whether the deadline passed first.
+// heard is what a wait got: the answer that completed it, the answers by name, the proof of each answer that the forge gave, and whether the deadline passed first.
 type heard struct {
 	answer   string
 	answers  map[string]string
+	verified map[string]forgeProof
 	timedOut bool
 }
 
 // outcome is what the tally holds. A wait that timed out has no answer, and keeps the answers that came.
 func (t *tally) outcome(timedOut bool) heard {
 	if timedOut {
-		return heard{answers: t.answers, timedOut: true}
+		return heard{answers: t.answers, verified: t.verified, timedOut: true}
 	}
 
-	return heard{answer: t.last, answers: t.answers}
+	return heard{answer: t.last, answers: t.answers, verified: t.verified}
 }
 
 // listen waits for the owner. A wait that names people or choices counts their answers; any other wait takes the first plain answer.
 func (s *script) listen(plan waitPlan) (heard, error) {
 	if plan.addressed() {
-		id, err := runStep(s.e, s.ctx, waitIDStep, func(context.Context) (string, error) {
-			return strconv.FormatInt(time.Now().UnixNano(), 36), nil
-		})
+		id, err := s.waitID()
 		if err != nil {
 			return heard{}, err
 		}
@@ -367,6 +393,13 @@ func (s *script) listen(plan waitPlan) (heard, error) {
 	answer, timedOut, err := s.waitOwnerUntil(plan.question, plan.deadline)
 
 	return heard{answer: answer, timedOut: timedOut}, err
+}
+
+// waitID records the id of a wait with people, so a replay and the voices it counts name the same wait.
+func (s *script) waitID() (string, error) {
+	return runStep(s.e, s.ctx, waitIDStep, func(context.Context) (string, error) {
+		return strconv.FormatInt(time.Now().UnixNano(), 36), nil
+	})
 }
 
 // collect counts voices until the quorum is reached or the deadline passes, and reports whether the deadline passed.
@@ -463,8 +496,10 @@ func withZeros(outputs, zeros map[string]any) map[string]any {
 	return out
 }
 
-// waitZeros are the fields that the result of a wait gained after the first records: no one answered by name.
-func waitZeros() map[string]any { return map[string]any{"answers": map[string]string{}} }
+// waitZeros are the fields that the result of a wait gained after the first records: no one answered by name, and the forge proved no answer.
+func waitZeros() map[string]any {
+	return map[string]any{"answers": map[string]string{}, "verified": map[string]forgeProof{}}
+}
 
 // Reply is an answer to the open wait of a run: the text, the person who gives it, and the key that makes a repeat of it count once. An empty Key gets a fresh one.
 type Reply struct {
@@ -488,6 +523,7 @@ func (r Reply) check() error {
 
 // Reply sends an answer to the open run of an item. A wait that names people accepts only them, and a wait with choices only those texts.
 // The name is not proved: beehest has no key store, and anyone who can run beehest answer on the run can give any name that the wait asks.
+// A wait with via takes no Reply: its answers are comments on the forge, and Reply refuses it.
 // A second Reply with the same key inserts nothing.
 func (c *Client) Reply(item string, reply Reply) error {
 	if err := reply.check(); err != nil {
@@ -514,6 +550,8 @@ func (c *Client) deliver(info RunInfo, reply Reply) error {
 	switch {
 	case asked == nil && reply.From != "":
 		return fmt.Errorf("%w: this wait names no people, so leave out --as", errRefusedAnswer)
+	case asked != nil && asked.Via != 0:
+		return fmt.Errorf("%w: this wait takes answers as comments on #%d by: %s", errRefusedAnswer, asked.Via, strings.Join(asked.From, ", "))
 	case asked != nil:
 		if err := asked.refuses(reply.From, reply.Text); err != nil {
 			return err

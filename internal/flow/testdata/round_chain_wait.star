@@ -6,5 +6,5 @@ def main(item):
         return None
 
     if p.number == 1:
-        wait(name = "ask", question = "What now?", to = ["me"])
+        wait(name = "ask", question = "What now?", to = ["me"], via = 9)
         next_pass()

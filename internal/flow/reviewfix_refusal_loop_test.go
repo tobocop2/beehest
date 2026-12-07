@@ -124,7 +124,6 @@ func tryLoop(t *testing.T, rig *agentRig, extra string, fix func()) (refusalRun,
 
 	run := refusalRun{gate: &headGate{t: t, dir: rig.dir}}
 	rig.h.gate.via = run.gate
-	rig.h.gate.checks = cleanChecks()
 	rig.h.facts = func(string) model.Project { return model.Project{Source: rig.dir} }
 	rig.h.commands.reply = gitReply(t, rig.dir)
 

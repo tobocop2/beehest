@@ -50,6 +50,9 @@ type ownRig struct {
 	notTTY    bool
 	listed    []model.Item
 	listedErr error
+
+	owned      config.Database
+	poolDuring error
 }
 
 func newOwnRig(t *testing.T) *ownRig {
@@ -58,7 +61,12 @@ func newOwnRig(t *testing.T) *ownRig {
 	return &ownRig{flowRig: newRig(t), branch: "owner/gate-change", passed: true, base: "main", diff: "diff --git a/Makefile b/Makefile\n", answer: "7\n"}
 }
 
-func (o *ownRig) deps(_ context.Context, _ config.Config, _ flow.Options, _ string) (ownprogram.Deps, error) {
+func (o *ownRig) deps(ctx context.Context, _ config.Config, opts flow.Options, _ string) (ownprogram.Deps, error) {
+	o.owned = opts.Database
+	if opts.Database.Postgres() {
+		_, o.poolDuring = opts.Database.Pool(ctx)
+	}
+
 	if o.build != nil {
 		return ownprogram.Deps{}, o.build
 	}

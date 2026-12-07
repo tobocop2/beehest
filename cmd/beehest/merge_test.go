@@ -38,6 +38,10 @@ type shipForge struct {
 	children []model.PullRequest
 	// committers are the committers the forge reports. Nil means one unnamed committer, as the pull request has one commit.
 	committers []model.Committer
+	// reviews are the reviews the forge reports. Nil means none.
+	reviews []model.Review
+	// reviewsErr fails the read of the reviews.
+	reviewsErr error
 	writes     []string
 	// tipTree is the tree of the tip of the base after the merge.
 	tipTree string
@@ -106,9 +110,15 @@ func (*shipForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread,
 	return nil, nil
 }
 
+func (*shipForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
+	return nil, nil
+}
+
 func (*shipForge) StackID(context.Context, int) (string, error) { return "", nil }
 
-func (*shipForge) Reviews(context.Context, int) ([]model.Review, error) { return nil, nil }
+func (f *shipForge) Reviews(context.Context, int) ([]model.Review, error) {
+	return f.reviews, f.reviewsErr
+}
 
 func (*shipForge) Compare(context.Context, string, string) (model.Comparison, error) {
 	return model.Comparison{Status: "ahead", AheadBy: 1}, nil
@@ -158,6 +168,18 @@ func (f *shipForge) SetBase(_ context.Context, pr int, base string) error {
 
 func (f *shipForge) MergePR(_ context.Context, pr int, sha string) error {
 	f.writes = append(f.writes, fmt.Sprintf("MergePR %d %s", pr, sha))
+
+	return nil
+}
+
+// MergeAndDeleteBranch records the call and moves each child onto the base of the pull request, as the forge does when it deletes the branch.
+func (f *shipForge) MergeAndDeleteBranch(_ context.Context, pr int, sha string) error {
+	f.writes = append(f.writes, fmt.Sprintf("MergeAndDeleteBranch %d %s", pr, sha))
+
+	base := "integration"
+	for i := range f.children {
+		f.children[i].BaseRefName = &base
+	}
 
 	return nil
 }
@@ -461,7 +483,7 @@ func TestOpened_ALogOfTheForgeIsPassedThrough(t *testing.T) {
 	assert.Equal(t, "log text", text)
 }
 
-func TestMerge_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteCall(t *testing.T) {
+func TestMerge_M13_OwnWorkWithoutAnApprovalIsRefusedWithNoWriteCall(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
@@ -473,17 +495,43 @@ func TestMerge_M13_OwnWorkWithoutApprovedIsRefusedWithNoWriteCall(t *testing.T) 
 	assert.Empty(t, f.writes)
 }
 
-func TestMerge_M13_OwnWorkWithApprovedIsMergedAtThePin(t *testing.T) {
+func TestMerge_M13_OwnWorkWithTheAnswerOfAPersonIsMergedAtThePin(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
-	settings.Approved = true
+	settings.Answered = []string{"ann"}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 
 	require.NoError(t, err)
 	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
 	assert.Equal(t, []string{"MergePR 5 " + gated}, f.writes)
+}
+
+func TestMerge_M13_OwnWorkWithATrustedReviewOfTheHeadIsMergedAtThePin(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
+	f.reviews = []model.Review{{User: model.Account{Login: "ann"}, State: model.ReviewApproved, CommitID: gated, AuthorAssociation: model.AssociationMember}}
+
+	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{"MergePR 5 " + gated}, f.writes)
+}
+
+func TestMerge_M13_OwnWorkWithAReviewOfAStrangerIsRefusedWithNoWriteCall(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shipping(t, map[string]any{"commits": []any{commit("me@x", "linked", "fix", "")}})
+	f.reviews = []model.Review{{User: model.Account{Login: "eve"}, State: model.ReviewApproved, CommitID: gated, AuthorAssociation: model.AssociationContributor}}
+
+	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.OwnWork, result.Stop)
+	assert.Empty(t, f.writes)
 }
 
 func TestMerge_ARunnerOfTheConfigIsAnOwnIdentity(t *testing.T) {
@@ -543,7 +591,7 @@ func TestMerge_M19_C18_AHeadThatMovesBeforeTheMergeCallIsRefusedAndNothingIsMerg
 	assert.Empty(t, f.writes)
 }
 
-func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
+func TestMerge_C19_AChildOfThePullRequestMovesOntoTheBaseWithTheMergeThatDeletesTheBranch(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, nil)
@@ -551,9 +599,9 @@ func TestMerge_C19_AChildOfThePullRequestRefusesTheMerge(t *testing.T) {
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 	require.NoError(t, err)
-	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Contains(t, strings.Join(result.Lines, "\n"), "#5 is the base of #7")
-	assert.Empty(t, f.writes)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + gated}, f.writes, "the engine writes no SetBase")
+	assert.Equal(t, "integration", model.Deref(f.children[0].BaseRefName))
 }
 
 func TestMerge_ARepoThatIsNotTheRepositoryOfTheProjectIsRefusedAndNothingIsRead(t *testing.T) {

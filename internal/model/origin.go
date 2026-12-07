@@ -40,6 +40,11 @@ func ParseAssociation(text string) (Association, error) {
 // Foreign reports whether another account than the owner wrote it. An empty association counts as foreign.
 func (a Association) Foreign() bool { return a != AssociationOwner }
 
+// Trusted reports whether the forge says the account is the owner, a member or a collaborator. Any other value, and an empty one, is not trusted.
+func (a Association) Trusted() bool {
+	return a == AssociationOwner || a == AssociationMember || a == AssociationCollaborator
+}
+
 // Authored is one issue or pull request of an item and the association of its author. Number 0 is an item with no such thing.
 // Named is true for an item that its tracker keys with no issue number and whose author the tracker named.
 type Authored struct {

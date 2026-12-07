@@ -17,7 +17,7 @@ Part of the [beehest architecture](../architecture.md).
 | 3 | no workflow scope |
 | 4 | own work |
 
-The request carries every policy value: the repository, the base, the own identities, `Approved`, the hold label and the `forbid_text` patterns. The engine holds no pattern of its own.
+The request carries every policy value: the repository, the base, the own identities, the logins that answered an approval, the hold label and the `forbid_text` patterns. The engine holds no pattern of its own.
 
 ### The refusal and the forbidden text
 
@@ -52,13 +52,11 @@ The `github` backend reads a log with `gh run view --job <number> --log-failed`.
 - `Standing.Compare` lets a review of an earlier commit stand for a head that holds the same tree.
 
 The round cut is the engine step `round_cut`.
-### Own work merges only after another step approved it
-
-[The trust boundary](trust.md#the-merge-checks-no-flag) describes the planned change: the forge requires the statuses `beehest/review` and `beehest/gate` at the head, and the `Approved` flag is deleted.
+### Own work merges only after a person approved it
 
 Nobody merges their own work. Guard 0 runs before any other read or refusal. It reads the pull request once.
 
-The stop is `OwnWork`, unless the request has `Approved`, when one of these has a login or address equal to an owner login, an owner address or the login of a runner in `runners.star`:
+The stop is `OwnWork`, unless the merge reads an approval, when one of these has a login or address equal to an owner login, an owner address, the login that the writer credential holds in the forge, or the login of a runner in `runners.star`:
 
 - the author of the pull request,
 - any author of any commit,
@@ -66,9 +64,16 @@ The stop is `OwnWork`, unless the request has `Approved`, when one of these has 
 
 Case does not count. A third party's pull request with one commit of ours is refused too, because the rule is about the work and not the opener. The text names the login and says that the owner merges it in the forge.
 
-Only `Approved` lifts this rule, and it lifts only this rule. `AllowOrphans`, `AllowNoChecks` and `AllowReady` do not reach it. `auto_merge` covers only the pull request of a contributor.
+Own work merges only after one of two events that the merge reads itself. There is no flag, and no field of a member says that a head is approved.
 
-The `merge` builtin of `flow` sets `Approved` for each member from the `approved` field of that member, and a member that leaves it out is not approved. The call has no `approved`, so one approved member never approves another.
+- The answer route. A person answered `approve <head>` to the wait `approve-<item>` (`approve-sync-<pr>` for a sync pull request). The head is the full 40-character head. The wait names the people with `to` and the pull request with `via`, so the engine reads the login of the answer from the forge. A wait that timed out counts for nothing.
+- The review route. The forge holds a review in the state `APPROVED` on exactly the head. The reviewer is the owner, a member or a collaborator of the repository, as the forge reports it for the review.
+
+A login that is excluded never approves: an own login, an own address, a runner, the writer login, the author of the pull request, and the author or committer of any commit. Case does not count. The verdict of the review agent never counts, because that agent works for the same engine. The merge reads the writer login at guard 0. If that read fails, the merge refuses work of the owner, and other work merges as before. A sync landing that cannot read the writer login posts the gate status alone, looks for no approval, and goes on. Without the login, the landing cannot tell the writer from an approver. So it drops every approval. A review on the forge is dropped, and an answer to the wait `approve-sync-<pr>` is dropped too. The landing posts no `beehest/review` status. If the ruleset of the base requires `beehest/review`, the forge refuses that merge, although a person approved it. To fix this, give the forge a token whose login the forge reports. A GitHub App token has no such login.
+
+`AllowNoChecks` and `AllowReady` do not reach the rule. `auto_merge` covers only the pull request of a contributor. An approval lifts only this rule. A read of the reviews that fails refuses own work with the text that the reviews could not be read.
+
+The id of the wait of a member is `approve-<item>`. The id of a tracker item is a number or a name that a person gave it. An item with the id `sync-<pr>` would share the wait name `approve-sync-<pr>` of the sync landing of that pull request, so do not give an item such an id. The `merge` builtin of `flow` reads the answer of each member from the record of the run and passes the logins to the merge. The call has no approval of its own, so the approval of one member never reaches another. A member that holds the old field `approved` is refused at parse, and so is the keyword `approved` of `round_land`. The refusal names the wait. A run that was open when the field was removed does not replay a finished merge: the file is read again at parse and the run restarts, as for the removed `pr_open issue`. No patch keeps the old field.
 
 A missing or empty owner login or address is a refusal, because the rule cannot tell whose work it is.
 
@@ -135,9 +140,14 @@ The audit does not report a close of an issue in another repository. The scope c
 
 #### Children
 
-A child is an open pull request whose base is the branch of the pull request. A merge orphans it, unless it is in the same native stack, which GitHub retargets. That child is a note.
+A child is an open pull request whose base is the branch of the pull request. After the merge, each child targets the base of the merged pull request. The forge moves the child, and the engine writes no base change.
 
-- `AllowOrphans` lets the merge go on and says that this is a stated decision.
+- A child in the same native stack is a note: the forge retargets it when its parent merges.
+- A pull request with a child outside a native stack merges with `MergeAndDeleteBranch`. The call merges pinned to the gated head and deletes the head branch, and the forge then moves each child onto the base. GitHub moves a child when the branch of a merged pull request is deleted. Its documentation promises this for open pull requests in the same repository, and says nothing of a child from a fork. Forgejo moves a child inside the merge call, when `delete_branch_after_merge` is set, the head repository of the merged pull request is its base repository, and the instance setting `RETARGET_CHILDREN_ON_MERGE` is on. A child from a fork moves too, because Forgejo selects the children by the base repository and the base branch. A merged pull request whose head is in a fork moves no child. In each case a child that stays on the merged branch ends the run with the stop that names it.
+- A pull request with no such child merges with `MergePR`, which deletes nothing.
+- A merge call that deletes the branch can return an error after the merge landed. The run reads the state again. A merged pull request goes on to the proofs, and any other state is a transient refusal.
+- After the proofs, the run reads the children again. A forge may move them a moment after the merge call returns, so a read that still finds a child is repeated after two seconds, three reads in all. A child that is still on the merged branch after the third read ends the run with a `STOP:` refusal, which names the child. The name of the merged branch is in the detail of the refusal. The refusal is not transient, because the merge cannot be undone.
+- A pull request in a native stack that has a child outside the stack is refused before the queued merge, because a queued merge cannot delete the branch.
 - A list of 1000 pull requests is refused as cut off.
 
 #### Checks
@@ -158,6 +168,8 @@ The flow then waits with a durable sleep between recorded read steps: 30 seconds
 
 GitHub checks the expected head only when it enables the queued merge. It keeps the merge armed after a push by a user with write access. So each read compares the head with the gated head.
 
+The push step closes the gap between two reads. From the intent step of a member to the tip step of its merge call, the push step refuses a push of another head to the branch of that member. A push of the pinned head passes. A member that the call has not reached, and a `hand_off` call, pin nothing. The pin ends when the call ends, so an item that must push a fix waits for the call, pushes, and gates the new head again. The step reads the step records of the open runs and keeps no state of its own.
+
 | Read result | Outcome |
 |---|---|
 | A moved head, a closed pull request, a window that ends, or a failed last read | The run turns the queued merge off (`gh pr merge --disable-auto`) and refuses. A refusal that cannot turn it off says so. |
@@ -170,7 +182,7 @@ A forge that cannot compare commits (it lacks the optional ancestry read) is ref
 
 The merge call pins the head on the forge side. A merge call that fails is a refusal with code 2. The refusal says that the call failed, and the text of the forge goes to the detail of the refusal (see "The refusal and the forbidden text").
 
-After the merge call, the run asks the forge whether the merged head is in the history of the base. If that read fails, the item fails after the merge. Only this read can fail late.
+After the merge call, the run asks the forge whether the merged head is in the history of the base. If that read fails, the item fails after the merge. The read of the children after the merge can fail late too.
 
 ### Replay of a merged pull request
 
@@ -195,9 +207,9 @@ The run accepts a `MERGED` read only when all of these hold:
 
 | Kept | Skipped |
 |---|---|
-| own work, hold, checks, file list, workflow scope, review, forbidden text, author | the `OPEN` and mergeable checks, the draft rule, the orphans guard, the steps before the merge call |
+| own work, hold, checks, file list, workflow scope, review, forbidden text, author | the `OPEN` and mergeable checks, the draft rule, the children guard, the steps before the merge call |
 
-The orphans guard does not run on a replay, because a merged pull request cannot be un-orphaned. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
+The children guard does not run on a replay, because the merge call that moves the children is already done. The read of the children after the merge does run on a replay: a child still on the merged branch ends the replay with the same `STOP:` refusal. A hand merge at the same head inside the window passes the same checks, and the design accepts that.
 
 #### Meaning of a refused replay
 
@@ -213,13 +225,13 @@ A refusal on a replay means that a person must look. It does not mean that the p
 
 ### The author check of a body
 
-The author check is inside `SetBody`, the forge write that sets a body. It is the only such write, so no caller (the body of the integration pull request of a round) can write a body without the check.
+The author check is inside `SetBody`, the forge write that sets a body. It is the only such write, so no caller (the body of the integration pull request of a round) can write a body without the check. `SetTitle` is the only write of a title and has the same check.
 
 - The author must be the login of the token that the forge command line uses.
 - A body of another author is never edited.
 - A body whose author login or token login cannot be read is never edited.
 
-A merge writes no row into the body of an integration pull request. The step never edits a title. Ready, draft and base changes are not covered by this rule, because beehest merges third-party work that is reviewed.
+A merge writes no row into the body of an integration pull request. The step edits the title of that pull request only when the workflow passes title text, and only through `SetTitle`. The step owns that title: it renders the text again at every run and overwrites a title that somebody edited by hand. Ready, draft and base changes are not covered by this rule, because beehest merges third-party work that is reviewed.
 
 ## Batch
 
@@ -268,7 +280,7 @@ A project with no forge has no scope to fix. The read then records that the scop
 After a gate passes on a union, the merge of each member carries its commit statuses. The merge run of the member posts them as the `writer` role of the project after every guard passed, and right before its merge call:
 
 - `beehest/gate` with the state `success` on the head of the member. The description names the union commit.
-- `beehest/review` with the state `success` on the head of the member when its `approved` field is true.
+- `beehest/review` with the state `success` on the head of the member when the merge found an approval of that head. The poster adds it from the approval that the merge read, so no workflow value sets it.
 
 A member that a guard rejects or defers gets no status, and so does a member whose base moved before the merge call. A void gate posts nothing.
 
@@ -386,7 +398,7 @@ GitHub's merges endpoint (`POST /repos/{owner}/{repo}/merges`) makes a merge com
 
 The forge does each merge, so no checkout is written, and the round branch is never rebased. A repeat call finds the branch, the merge and the pull request. A base that moved after the branch was cut is merged into the branch, so the gated head holds every commit that the landing keeps. Any other failure of the forge is exit code 2.
 
-`round_land(pr = <number>, head = <sha>, base_tip = <sha>, gate = <gate value>, approved = <bool>)` merges the pull request with a merge commit pinned to `head`. It lands only when the base is still at `base_tip`. A moved base is `state=stale` and a moved head is `state=head-moved`. Both are exit code 2 and write nothing. A landing prints `state=landed`. With `gate`, the landing posts `beehest/gate` as `success` on `head` right before the merge, and `beehest/review` as `success` when `approved` is true, through the status poster of `merge`. The gate must be one that this run recorded, that passed every step, and that ran on `head`; any other gate refuses the call before any write. A project with no writer posts none, and the result says why in `reason`.
+`round_land(pr = <number>, head = <sha>, base_tip = <sha>, gate = <gate value>)` merges the pull request with a merge commit pinned to `head`. It lands only when the base is still at `base_tip`. A moved base is `state=stale` and a moved head is `state=head-moved`. Both are exit code 2 and write nothing. A landing prints `state=landed`. With `gate`, the landing posts `beehest/gate` as `success` on `head` right before the merge, and `beehest/review` as `success` when the landing found an approval of `head`, through the status poster of `merge`. The landing reads the answer of the wait `approve-sync-<pr>` from the record of the run and the reviews of the pull request from the forge, after the base and head guards and before the ready mark. The sync pull request of a round has the trunk commits of the base, which an own login may have written: the commit rule above still applies, so the approver differs from those authors. The gate must be one that this run recorded, that passed every step, and that ran on `head`; any other gate refuses the call before any write. A project with no writer posts none, and the result says why in `reason`.
 
 GitHub does not merge a draft: `gh pr merge` on one exits 1 with `GraphQL: Pull Request is still a draft (mergePullRequest)` (measured on a scratch repository with gh 2.101.0). The sync opens its pull request as a draft. The landing marks the draft ready only after the base and head checks pass, then merges it pinned to `head`.
 
@@ -444,6 +456,7 @@ Every refusal ends the item with the lines of the step and the exit code 2. The 
 #### Rules for every step
 
 - A pull request that is not open, or is ours, is refused first, in every step.
+- A pull request that another open run of the engine holds by a take is refused before the forge is read. The records of the open runs are the only source. A failed read of them refuses.
 - A failed read refuses.
 
 #### The notice
@@ -500,7 +513,7 @@ A pass is exit code 0. A gate that holds the brief back is exit code 1, with the
 | `remedy handoff <file> [--name <text>] [--transcript <file>] [--cap <tokens>]` | Checks a handoff | A refused handoff | |
 | `remedy authors <file> --email <address> --login <name>` | Checks `<sha> <email> <login>` lines against the identity of the owner | A commit of the owner under another address | A missing identity or an empty file |
 | `remedy spend <transcript> [--hours <n>] [--cap <tokens>]` | Prints the hour table and one row for each lane | A lane over the cap | |
-| `remedy report <file> --head <sha>` | Checks the four tables of a lane report | A defect | |
+| `remedy report <file> --head <sha> [--before-review]` | Checks the four tables of a lane report. With `--before-review`, it also needs a `## Before review` section with at least one line of text | A defect | |
 
 None of `handoff`, `authors` and `spend` reads the state folder. `report` reads no environment variable.
 

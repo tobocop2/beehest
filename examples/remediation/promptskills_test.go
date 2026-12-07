@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"text/template"
 	"text/template/parse"
 
 	"github.com/stretchr/testify/assert"
@@ -19,9 +18,6 @@ const skillFunction = "skill"
 
 // reviewSkillArgument is how a declaration writes the argument that the project vars give: the field chain of the facts.
 const reviewSkillArgument = ".facts.vars.review_skill"
-
-// skillFuncs stands in for the skill function of the engine in the tests that render a prompt: it renders the plain name.
-var skillFuncs = template.FuncMap{skillFunction: func(name string) string { return name }}
 
 // promptFiles returns the text of every prompt of the example by file name.
 func promptFiles(t *testing.T) map[string]string {

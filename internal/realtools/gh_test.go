@@ -162,6 +162,7 @@ func TestRealGh_PullLifecycle(t *testing.T) {
 
 	require.NoError(t, forge.SetDraft(ctx, number, false))
 	require.NoError(t, forge.SetBody(ctx, number, "An edited body of the real-tools suite."))
+	require.NoError(t, forge.SetTitle(ctx, number, "An edited title of the real-tools suite"))
 	require.NoError(t, forge.PostComment(ctx, number, "a comment of the real-tools suite"))
 
 	facts, err := forge.PullRead(ctx, number)

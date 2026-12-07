@@ -12,8 +12,9 @@ The config folder holds Starlark files that declare the agent limits, the runner
 | --- | --- |
 | `runners.star` | `agents(...)`, `pool(...)` and one `runner(...)` for each login |
 | `projects/<name>.star` | `project(...)` once, and a `host(...)` value for a project with a build host |
+| `stubs/` | The generated editor stubs of the builtins. It holds no setting, and the loader does not read it. |
 
-Each file is Starlark with the step limit of the workflow files. The limits and the runner of a step are keys of its block in the workflow file.
+Each `.star` file is Starlark with the step limit of the workflow files. The limits and the runner of a step are keys of its block in the workflow file.
 
 ### `agents(...)`
 
@@ -30,6 +31,7 @@ Each file is Starlark with the step limit of the workflow files. The limits and 
 | `max_tree_budget_usd` | The cap of dollars for the agent steps of an item tree in all: the root run and every run it spawns. A spawned run uses the cap of its root. | 0 means no cap. | `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD` |
 | `max_week_budget_usd` | The cap of dollars for the agent steps of all items in any seven days. The sum counts the agent steps that started in the last seven days, and a step that started exactly seven days ago counts. | 0 means no cap. The sum reads the ledger, so `retention_days` does not change it. Two steps that start at once can both start under the cap. | `BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD` |
 | `trace_parent` | When true, each agent process gets one W3C `TRACEPARENT` that names the run and the step. A `command` step gets none. The agent also gets the export variables of the engine that agent-runs.md lists ([agent runs](agent-runs.md)). | Default false. A value that is not true or false is refused. | `BEEHEST_AGENTS_TRACE_PARENT` |
+| `reap_leftovers` | When true, a step that ends also stops the processes that it left behind, also those that left the process group with `setsid`. On a host with no systemd user manager, a command step keeps the process group kill and the log holds one warning. | Default true. False keeps the kill of the process group only. A value that is not true or false is refused. | `BEEHEST_AGENTS_REAP_LEFTOVERS` |
 | `review_poll_minutes` | The minutes between two review polls. | 0 means no poll. | `BEEHEST_REVIEW_POLL_MINUTES` |
 | `review_lookback_days` | The days that the review poll looks back for replies. | Default 3. The least is 1. The most is 365. | `BEEHEST_REVIEW_LOOKBACK_DAYS` |
 | `retention_days` | The age in days at which `beehest run` deletes a finished run. | Default 7. 0 keeps every finished run. The most is 36500. | `BEEHEST_AGENTS_RETENTION_DAYS` |
@@ -104,19 +106,21 @@ The engine has no round settings. The remediation example keeps its own under th
 | `owner` | Required. The login of the owner. |
 | `lane_cap`, `fix_rounds` | Required. A whole number of 1 or more. |
 | `label`, `items` | Required: set exactly one. `label` is the tracker label that marks the items of the round. `items` is a list of item ids. The example refuses neither, both, a blank label and an id that is not an item. |
-| `source_checkout` | Required. The absolute path of the checkout of the owner. The agents of the implement, review, fix and sync steps cannot write in it, and a git command there that is not a read is refused. A round with this key missing, blank or a relative path is refused before any agent starts, with a message that names the key. |
 | `next_base`, `owner_email`, `base_result` | Optional text. Empty when left out. |
 | `acceptance` | Optional text. The path of a script. After each batch that lands an item, the round runs `sh <acceptance>` on the build host with a limit of 30 minutes. A script that fails stops the round. Empty means none. |
 | `ledger_dir` | Optional text. The path of the folder of the lane ledger, on the machine that runs the engine. Empty means none, and the admission check is off. A folder turns it on: before each implement agent, the step `admit-implement` runs `remedy admit impl` over the ledger, and exit code 1 or 2 ends the item with the lines of the tool. The plan then writes the output `new_behavior`, and an answer other than `no` holds the item until the ledger has a design row for it. A design decision of the review loop adds that row. The check needs `acceptance` and `base_result`: with either one empty, the tool refuses. |
 | `union_gate` | Optional list of words. The program that gates the union of a batch, in place of the gate of the project. Empty means the gate of the project. |
 | `integration_pr` | Optional. A whole number of 0 or more. 0 means the round finds the pull request. |
 | `requeue_minutes` | Optional. A whole number from 0 to 1440. The default is 10. While child runs are open, the round reads the queue again after this many minutes and spawns each ready row into a free lane, so a free lane does not sit idle until a child ends. The open children keep running. Each timer pass is a full pass: it runs the trunk sync and the `queue-audit` agent step, so a round with an open child runs one agent each time the timer ends (every 10 minutes by default). Set `requeue_minutes` to a larger number to run the agent less often. 0 turns the timer off: the round then reads the queue, and runs the agent, only when a child ends. The timer does not run during the wait for the owner. |
+| `approvers` | Optional list of logins. The people whom the round asks to approve the merge of work of the owner login, with the wait `approve-<item>` (`approve-sync-<pr>` for a sync pull request). Each login differs from the owner, because the merge never counts an answer of an own login. Empty means the round asks nobody, and the work lands only on an approving review of the head by the owner, a member or a collaborator in the forge. |
 | `merge` | Optional bool. The default is false. |
 | `hand_off` | Optional bool. The default is false. Set it when the owner merges the approved pull requests: the round calls `merge` with `hand_off`, which marks them ready and waits for the owner, and lands none itself. An item whose pull request is closed, whose head moves after the ready mark, or that gets a change request, a conflict or an unresolved thread holds with the reason. It takes effect only when `merge` is true. |
+| `issue_headings` | Optional list of texts. The headings that the body of each filed issue holds, for example `["## Problem", "## Solution"]`. Each heading must be a whole line of the body. A finding whose body lacks one is refused before any issue is filed, and the refusal names the finding and the heading. Empty means the check is off. The check covers the findings of the settle step and the uncaused reds of the lanes. Do not list "## How it was found": the filing step appends it after the check. |
 | `base_reds`, `allow_paths` | Optional lists. The globs of `allow_paths` follow [the setting `allow_paths`](agent-runs.md#the-setting-allow_paths) of an `agent` step, which lists the patterns that it refuses. |
 | `base_reds_file` | Optional. A path from the folder of the round. The default is `../base-reds-<base>.md`, with each `/` of `base` written as `_2F`. It lies in the folder of the project and outside every item folder, and each round has its own file. A file in the folder of the round is a change that is not committed, and the gate refuses the folder. A relative path that leaves the folder of the project, such as `../../reds.md`, is refused. The file is the record for the owner: the lanes get the same list in the data file of their step. |
 | `lane_kind` | Optional: `impl` (the default), `papers` or `design`. A `papers` or `design` round needs a non-empty `allow_paths`. |
-| `steps` | Optional dict from a step name to `{"model": text, "runner": text}`. The steps are `plan`, `implement`, `review`, `fix`, `fix_late`, `design`, `take_review`, `sync_review`, `sync_resolve`, `queue_audit` and `settle`. A step that the dict leaves out keeps its default model and the pool pick. A review on the model of the implementer is refused when two or more models are in use. See "The steps and the limits" in `durable-loop.md`. |
+| `steps` | Optional dict from a step name to `{"model": text, "runner": text, "family": text}`. A step that sets a model or a runner must set its `family`, the name of the model family, as non-blank text. The product keeps no table from a model name to a family. Families compare after trimming spaces and folding case, so " Claude" and "claude" are one family. A step that sets neither has the family `claude`. The steps are `plan`, `implement`, `review`, `fix`, `fix_late`, `design`, `take_review`, `sync_review`, `sync_resolve`, `queue_audit` and `settle`. The claim audit of the example, which reads the comments of an item before the plan, uses the model and the runner of `queue_audit`. A step that the dict leaves out keeps its default model and the pool pick. A review step of the same family as the `implement`, `fix` or `fix_late` step is refused, and the error names both steps, unless `review_family_waiver` holds a reason. See "The steps and the limits" in `durable-loop.md`. |
+| `review_family_waiver` | Optional text. The reason that the review step may run on the family of the implement, fix or fix_late step. An empty or blank text is no waiver. Two steps that both name no `family` are the default tiers, which are one family. For that pair a project with no waiver gets "Claude Code tiers: one family by design". A pair in which a step names its `family` needs the waiver of the project. A waiver that the project states and that lets a review pass is published to the run under the key `review_family_waiver`, and `beehest status --events` shows it. |
 | `design_after` | Optional. A whole number from 1 to 100. The default is 2. |
 | `void_reruns`, `void_asks`, `escalate_after` | Optional. A whole number from 0 to 100. The defaults are 2, 3 and 3. |
 
@@ -145,17 +149,20 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 | `--gate` | `make check` |
 | `--test-report` | `reports/*.xml` |
 
+`init` also writes the editor stubs of the builtins into `stubs/` of the config folder. They are generated: `init` and each start of `beehest run`, `beehest round continue`, `beehest round restart` or `beehest serve` replace a stub that differs from the stubs of the binary, and a hand edit is lost. A `stubs/` folder of an earlier `init` never makes `init` refuse. If the folder cannot be written, `init` exits non-zero and names the files that it already wrote. At an engine start the same failure prints one line to stderr and the run goes on. A config folder under version control shows a diff after an upgrade. `beehest workflow stubs --out <folder>` writes the stubs elsewhere.
+
 `init` checks every target before it writes. If any target exists, it names each one, exits non-zero and writes nothing. It has no flag to replace a file, and a symbolic link at a target counts as a file. A `prompts` folder or a `projects` folder that is a symbolic link is followed, because the user made the link. If a write fails, it names the files that it already wrote and does not remove them. It writes no `runners.star`, makes no commit and stages nothing.
 
 ### `beehest check config`
 
-`beehest check config` loads the folder and prints one line for each problem, with the file path. It also runs the workflow check on each workflow file, and reports it together with any adapter problem. It exits 2 when it finds any problem.
+`beehest check config` loads the folder and prints one line for each problem, with the file path. It also runs the workflow check on each workflow file, and reports it together with any adapter problem. It exits 2 when it finds any problem. It also reports a state folder or a temporary folder (`TMPDIR`, else `/tmp`) that lies inside the `source` folder of a project. `beehest check workflow --project <name>` reports the temporary folder in the same way.
 
 ### Environment
 
 - `config` is the only package that reads the environment.
 - The `BEEHEST_*` variables override the file values.
 - `BEEHEST_CONFIG` names the config folder. `BEEHEST_STATE_DIR` names the state folder.
-- The state folder must be absolute, owned by the user and mode 0700.
+- `BEEHEST_DATABASE_URL` names a Postgres database for the state. Unset, the state is in the SQLite files of the state folder. The variable is an environment variable only, with no config key, so the password is never in a file. A `postgres://` or `postgresql://` address selects Postgres. Any other scheme, or an address that does not parse, is refused. An unreachable server is refused with its host and never its password. No step gets the variable. Postgres 16 is the version that the tests use.
+- The state folder must be absolute, owned by the user and mode 0700. On Postgres the engine still makes the state folder, because it holds the files of this machine, such as the engine lock.
 - `cmd/beehest` sets `umask 077`.
 - `cli.Execute` refuses to start when a `DBOS__*` variable is set.

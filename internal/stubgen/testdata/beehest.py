@@ -1,4 +1,4 @@
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, forbid_commands: list = None, allow_paths: list = None, protect_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> dict:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> dict:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -9,14 +9,13 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         outputs: the names, or the JSON Schemas, of the fields that the agent writes to its output file.
         pin: a commit id. The step starts only when the head of the work tree equals it.
         resume: the session of an earlier agent step, such as impl.session.
-        forbid_commands: the kinds of command that the step may not run.
         allow_paths: the globs of the paths that the step may change.
-        protect_paths: the folders that the step may not change.
         output_tries: the number of tries to get a valid output file. It is 1 or more.
         edits: true when the step may change files. False makes the step read-only.
         label: free text that shows in the status line and the ledger. It never changes what the step does.
         timeout: a duration text such as "10m" that limits the whole run. No value sets no limit.
         idle_timeout: a duration text that limits the time with no output from the agent.
+        timeout_as_stop: true makes a run that timeout or idle_timeout ended a result with the stop "timeout". False makes it a failed step.
         max_budget_usd: the cap of the step in dollars. 0 means no cap.
         max_context_percent: the share of the context window from 0 to 100 at which the step stops. 0 means no limit.
         sandbox: the sandbox of the step, as sandbox(network = [...]) or None.
@@ -138,7 +137,7 @@ def host_up(host: str = None, name: str = None) -> dict:
     pass
 
 
-def integration_pull(base: str, into: str, pr: int = None, name: str = None) -> dict:
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> dict:
     pass
 
 
@@ -227,11 +226,19 @@ def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_
     pass
 
 
+def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: str = None, name: str = None) -> dict:
+    pass
+
+
 def pr_history(item: str = None, name: str = None) -> dict:
     pass
 
 
 def pr_list(base: str = None, name: str = None) -> dict:
+    pass
+
+
+def pr_merged(base: str, name: str = None) -> dict:
     pass
 
 
@@ -252,6 +259,10 @@ def pr_state(pr: int, name: str = None) -> dict:
 
 
 def pr_take(pr: int, me: str, idle: str, grace: str, step: str, name: str = None) -> dict:
+    pass
+
+
+def pr_thread_resolve(thread: str, pr: int = None, failure: str = None, name: str = None) -> dict:
     pass
 
 
@@ -279,7 +290,7 @@ def round_cut(old: str, new: str, pr: int, trunk: str, name: str = None) -> dict
     pass
 
 
-def round_land(pr: int, head: str, base_tip: str, gate=None, approved: bool = None, name: str = None) -> dict:
+def round_land(pr: int, head: str, base_tip: str, gate=None, name: str = None) -> dict:
     pass
 
 
@@ -331,7 +342,7 @@ def struct(**kwargs) -> dict:
     pass
 
 
-def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None) -> dict:
+def wait(question: str = None, timeout: str = None, to: list = None, quorum: int = 1, choices: list = None, remind: list = None, name: str = None, schema=None, holds: str = None, via: int = None) -> dict:
     """Ask the owner a question and return the answer, or timed_out true at the deadline.
 
     Args:
@@ -343,6 +354,8 @@ def wait(question: str = None, timeout: str = None, to: list = None, quorum: int
         remind: the shares of the timeout, each above 0 and below 1, at which the wait reminds the people.
         name: the suffix of the name of the step in the record.
         schema: a JSON Schema that each answer must fit.
+        holds: the id of the item that the wait puts on hold once it is open. It needs to, choices or schema.
+        via: the number of the pull request or issue whose comments answer the people in to. It needs to, and to needs it.
     """
     pass
 

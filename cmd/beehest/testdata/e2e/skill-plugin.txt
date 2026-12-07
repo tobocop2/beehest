@@ -28,6 +28,8 @@ cp skill-implement.md flow/prompts/implement.md
 
 # The login folder of the runners is a credential path, so it holds nothing else: the state folder of beehest lies outside it, and an agent may read the data file.
 mkdir forge
+# The agent is the owner, so its pull request lands only on the approval of another person: the stand-in forge shows a member that approves every head.
+cp approver.txt forge/approver
 mkdir home
 mkdir login
 # The prompt of the implement step declares the review skill, so the config folder of the runner holds it, as an installed user skill.
@@ -87,6 +89,8 @@ stdout '^moved$'
 integration/s1
 -- round.txt --
 The round of the stage.
+-- approver.txt --
+ann
 -- child.txt --
 Change one thing.
 -- seed/Makefile --
@@ -118,7 +122,7 @@ project(
     build_host = "build",
     host = host(provider = "ssh", disk_floor_gb = 50, slots = {"mutation": 1}, ssh = ssh(address = "10.0.0.5")),
     vars = {
-        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True, "source_checkout": "/own/checkout"},
+        "round": {"base": "integration/s1", "owner": "agent", "owner_email": "agent@example.com", "lane_cap": 1, "fix_rounds": 2, "items": ["432"], "merge": True},
         "mutation_command": ["sh", "mutation.sh"],
         "review_skill": "the-review-skill",
     },

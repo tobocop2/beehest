@@ -32,6 +32,8 @@ type fakeWriter struct {
 	// operators holds the operator flag that each Create call carried, as key|flag.
 	operators []string
 	err       error
+	// onStatus runs inside each SetStatus call, after the writer recorded it and with its lock released: a test reads the run at the moment the item gets the status.
+	onStatus func(status string)
 }
 
 func newFakeWriter() *fakeWriter { return &fakeWriter{keys: map[string]string{}} }
@@ -63,8 +65,16 @@ func (w *fakeWriter) SetStatus(_ context.Context, project, id string, status tra
 	defer w.mu.Unlock()
 
 	w.statuses = append(w.statuses, project+"|"+id+"|"+string(status))
+	hook, err := w.onStatus, w.err
 
-	return w.err
+	w.mu.Unlock()
+	defer w.mu.Lock()
+
+	if hook != nil {
+		hook(string(status))
+	}
+
+	return err
 }
 
 func (w *fakeWriter) Comment(_ context.Context, project, id, key, text string) error {

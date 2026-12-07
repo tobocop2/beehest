@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,7 +17,7 @@ func TestCreateFile_NeverReplacesAFileThatAppearsAfterTheCheck(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workflow.star")
 	require.NoError(t, os.WriteFile(path, []byte("mine\n"), 0o600))
 
-	err := createFiles(&bytes.Buffer{}, []initFile{{path: path, data: []byte("init\n")}})
+	_, err := createFiles([]initFile{{path: path, data: []byte("init\n")}})
 
 	require.Error(t, err)
 

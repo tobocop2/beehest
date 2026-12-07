@@ -17,14 +17,15 @@ func TestComments_ReadsEveryPageOfTheConversation(t *testing.T) {
 	t.Parallel()
 
 	f, run := fixed(t, toJSON(t, []any{
-		[]fields{{"user": fields{"login": "a"}, "created_at": "2026-01-01T00:00:00Z", "body": "one"}},
-		[]fields{{"user": fields{"login": "b"}, "created_at": "2026-01-02T00:00:00Z", "body": "two"}},
+		[]fields{{"id": 11, "user": fields{"login": "a"}, "created_at": "2026-01-01T00:00:00Z", "body": "one"}},
+		[]fields{{"id": 12, "user": fields{"login": "b"}, "created_at": "2026-01-02T00:00:00Z", "body": "two"}},
 	}))
 
 	rows, err := f.Comments(context.Background(), 9)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"one", "two"}, []string{rows[0].Body, rows[1].Body})
 	assert.Equal(t, "b", rows[1].User.Login)
+	assert.Equal(t, []int64{11, 12}, []int64{rows[0].ID, rows[1].ID}, "the id of each comment is read from the page")
 	assert.Equal(t, [][]string{{"api", "--paginate", "--slurp", "repos/owner/name/issues/9/comments"}}, run.Calls)
 }
 

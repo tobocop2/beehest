@@ -42,6 +42,10 @@ type pullForge struct {
 	readyOnCall bool
 	// viewErr fails PRView.
 	viewErr error
+	// merged is the answer of MergedPulls, mergedErr fails it, and mergedBases holds the base of each call.
+	merged      []model.MergedPull
+	mergedErr   error
+	mergedBases []string
 }
 
 // OpenPulls answers with the open pull requests that the test set, and keeps the base of each call. listErr fails the read.
@@ -52,6 +56,16 @@ func (f *pullForge) OpenPulls(_ context.Context, base string) ([]model.OpenPull,
 	f.openBases = append(f.openBases, base)
 
 	return slices.Clone(f.opened), f.listErr
+}
+
+// MergedPulls answers with the merged pull requests that the test set, and keeps the base of each call. mergedErr fails the read.
+func (f *pullForge) MergedPulls(_ context.Context, base string) ([]model.MergedPull, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.mergedBases = append(f.mergedBases, base)
+
+	return slices.Clone(f.merged), f.mergedErr
 }
 
 func (f *pullForge) ClosingRefs(context.Context, int) (model.ClosingRefs, error) {
@@ -115,6 +129,10 @@ func (*pullForge) OpenChangeRequests(context.Context, int) ([]model.ChangeReques
 }
 
 func (*pullForge) UnresolvedThreads(context.Context, int) ([]model.ReviewThread, error) {
+	return nil, nil
+}
+
+func (*pullForge) ReviewThreads(context.Context, int) ([]model.Thread, error) {
 	return nil, nil
 }
 

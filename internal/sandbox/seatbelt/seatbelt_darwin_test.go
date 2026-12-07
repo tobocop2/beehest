@@ -116,6 +116,15 @@ func TestRun_AnEmptyCommandIsAnError(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRun_ADenyPatternThatTheEnforcersWouldReadInDifferentWaysIsRefused(t *testing.T) {
+	t.Parallel()
+
+	code, err := New().Run(t.Context(), sandbox.Plan{DenyRead: []string{"/w/proj[1]/.env*"}}, 0, command(systemPath, "true"))
+
+	require.ErrorIs(t, err, sandbox.ErrDenyPattern)
+	assert.Zero(t, code)
+}
+
 func TestRun_AProgramThatIsNotFoundGives127AndTheReasonOnStderr(t *testing.T) {
 	t.Parallel()
 

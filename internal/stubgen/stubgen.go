@@ -2,7 +2,9 @@
 package stubgen
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,8 @@ import (
 )
 
 const (
+	// FolderName is the folder of the config folder that holds the stubs.
+	FolderName = "stubs"
 	// BuiltinsFile is the stub file of the builtins of the step modules.
 	BuiltinsFile = "beehest.py"
 	// JSONFile is the stub file of the json module of Starlark.
@@ -52,10 +56,52 @@ func Render(modules []step.Module) ([]File, error) {
 	return []File{{Path: BuiltinsFile, Text: text.String()}, {Path: JSONFile, Text: jsonStub}}, nil
 }
 
+// Sync writes the stubs of the modules under dir, only where a file is missing or holds other bytes, and returns the paths that it wrote, also after a failure.
+func Sync(dir string, modules []step.Module) ([]string, error) {
+	files, err := Render(modules)
+	if err != nil {
+		return nil, err
+	}
+
+	var written []string
+
+	for _, file := range files {
+		wrote, err := syncFile(dir, file)
+		if err != nil {
+			return written, err
+		}
+
+		if wrote {
+			written = append(written, pathOf(dir, file))
+		}
+	}
+
+	return written, nil
+}
+
+// syncFile writes one stub file when it is missing or holds other bytes, and reports whether it wrote.
+func syncFile(dir string, file File) (bool, error) {
+	path := pathOf(dir, file)
+
+	current, err := os.ReadFile(path) //nolint:gosec // the path is the stub folder of the config folder and a fixed name of this package
+	if err == nil && string(current) == file.Text {
+		return false, nil
+	}
+
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	return true, Write(dir, []File{file})
+}
+
+// pathOf is the path of a stub file under dir.
+func pathOf(dir string, file File) string { return filepath.Join(dir, filepath.FromSlash(file.Path)) }
+
 // Write writes the files under dir and makes the folders that they need.
 func Write(dir string, files []File) error {
 	for _, file := range files {
-		path := filepath.Join(dir, filepath.FromSlash(file.Path))
+		path := pathOf(dir, file)
 
 		if err := os.MkdirAll(filepath.Dir(path), folderMode); err != nil {
 			return fmt.Errorf("make the folder of %s: %w", path, err)

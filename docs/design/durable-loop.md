@@ -6,7 +6,7 @@ Part of the [beehest architecture](../architecture.md).
 
 ## The durable loop
 
-DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folder. A finished step never runs again, so a crash resumes at the last finished step. The workflows make no outgoing request other than the model call.
+DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folder. If `BEEHEST_DATABASE_URL` holds a Postgres address, DBOS stores it in the schema `dbos` of that database instead, and the state folder holds no `dbos.db`. A finished step never runs again, so a crash resumes at the last finished step. The workflows make no outgoing request other than the model call.
 
 ### Item and phase workflows
 
@@ -160,7 +160,7 @@ The severity is the field `severity` of the item (`P0` to `P3`, or `P?`). The ru
 
 #### Turn and budget stops
 
-When the agent CLI stops a run at `agents.max_turns` or `agents.max_budget_usd`, the step does not fail. Its output `stop` is `turns` or `budget`, and the workflow decides what follows. A run that reaches its context limit has the output `stop` `context` (see the next section).
+When the agent CLI stops a run at `agents.max_turns` or `agents.max_budget_usd`, the step does not fail. Its output `stop` is `turns` or `budget`, and the workflow decides what follows. A run that reaches its context limit has the output `stop` `context` (see the next section). A run that a timeout ended has the output `stop` `timeout` only when the call sets `timeout_as_stop = True` (see [agent-runs.md](agent-runs.md#time-limits-of-a-step)).
 
 #### Context stop
 
@@ -360,7 +360,7 @@ The four limits are arguments of `review_fix`. The constants of the same names i
 | `void_asks` | `VOID_ASKS`, 3 | The questions to the owner about a void gate. |
 | `escalate_after` | `FIX_ESCALATE_AFTER`, 3 | The last fix round on the step `fix`. |
 
-`examples/remediation/workflow.star` reads both from the project file. The table `STEP_DEFAULTS` of the example is the one place that names a model: plan `opus`, implement `sonnet`, review `opus`, fix `sonnet`, fix_late `opus`, design `opus`, take_review `opus`, sync_review `opus`, sync_resolve `opus`, queue_audit `sonnet` and settle `sonnet`. `vars.round.steps` overrides the model, the runner or both of any step. `vars.round.design_after`, `void_reruns`, `void_asks` and `escalate_after` set the limits, each a whole number from its least value to 100. The example refuses an unknown step, an unknown field, a model that is not non-blank text, a runner that is not text and a limit out of range, each with the path of the key. It also refuses a review on the model of the implementer when at least two models are in use. A project on one model for every step is accepted. `beehest check workflow <file> --project <name> --dry-run` shows each refusal.
+`examples/remediation/workflow.star` reads both from the project file. The table `STEP_DEFAULTS` of the example is the one place that names a model: plan `opus`, implement `sonnet`, review `opus`, fix `sonnet`, fix_late `opus`, design `opus`, take_review `opus`, sync_review `opus`, sync_resolve `opus`, queue_audit `sonnet` and settle `sonnet`. The claim audit, which reads the comments of an item before the plan, has no entry of its own: it uses the model and the runner of `queue_audit`. `vars.round.steps` overrides the model, the runner or both of any step, and a step that sets either names its `family` as text. A step with neither has the family `claude`. `vars.round.design_after`, `void_reruns`, `void_asks` and `escalate_after` set the limits, each a whole number from its least value to 100. The example refuses an unknown step, an unknown field, a model that is not non-blank text, a runner that is not text, a family that is missing or blank on a step that sets a model or a runner, and a limit out of range, each with the path of the key. It also refuses a review step of the same family as the `implement`, `fix` or `fix_late` step, and the error names both steps. `vars.round.review_family_waiver` holds the reason that lets such a review pass, and the run publishes a waiver that the project states. Two steps that both name no family are the default tiers. For that pair a project with no waiver gets the waiver "Claude Code tiers: one family by design". `beehest check workflow <file> --project <name> --dry-run` shows each refusal.
 
 The status caps follow from `rounds`: the review cap is `rounds * (MAX_INNER + 1)` and the fix cap is `rounds * MAX_INNER`.
 
@@ -455,9 +455,11 @@ The argument `review_outputs` of `review_fix` (default: an empty list) names mor
 
 The argument `fix_outputs` of `review_fix` (default: an empty list) names more outputs for each fix agent to write. The caller declares the outputs of the implement agent on its own `agent` call. The fix prompt must ask for each one, and a fix that leaves one out fails like a review that leaves out the verdict.
 
-The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report`.
+The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
 
-The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
+The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
+
+The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for the owner, and returns the fix agent that it resumed with the answer. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
 
 A caller that passes none of these arguments gets no extra output and no extra step.
 
@@ -496,8 +498,10 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `choices = ["yes", "no"]` | The closed set of answers. |
 | `schema = {"type": "integer"}` | A JSON Schema that each answer must fit. The text of an answer fits when the text read as one JSON document fits, or when the JSON string of the text fits. |
 | `remind = [0.5, 0.9]` | Only with `to` and `timeout`. Shares of the window, each above 0 and below 1, from the smallest to the largest, with no share twice. |
+| `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
+| `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
-A person answers with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
+A wait with `to` and `via` takes no answer from `beehest answer`. See "Answers from the forge" below. A new start refuses a file with `to` and no `via`. Only an open run of a build before `via` still has such a wait, and a person answers it with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 
 - A name that `to` does not list.
 - A missing name when `to` is set.
@@ -505,7 +509,25 @@ A person answers with `beehest answer <item> --as ana <text>`. The command refus
 - A text that is not in `choices`.
 - A text that does not fit `schema`. `beehest answer` shows the first misfit and sends nothing. The run drops a voice that fails the schema, as it drops a voice outside `choices`.
 
-The engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name.
+For an answer from the inbox, the engine does not prove the name. It keeps no key store, so anyone who can run `beehest answer` on the run can give any listed name. A wait with `via` proves the name from the forge, as the next section says.
+
+**Answers from the forge.** A wait with `to` and `via` counts an answer only when the engine read it from the forge. The answer is a conversation comment on the item that `via` names, and these rules hold:
+
+- The login of the author is in `to`. The engine compares the two with no regard for case, and the answer is recorded under the name that `to` lists.
+- The comment has an id above the open mark. The wait records the newest comment of the item in the step `wait:mark` when it opens, so a comment that exists before the wait never counts.
+- The trimmed text of the comment fits `choices` and `schema`. A comment of a listed login that does not fit is ignored.
+- The wait ignores the inbox. `beehest answer` and an inbox message of the answer topic count for nothing, and `beehest answer` refuses the run with the item and the people to use.
+- The result field `verified` holds, for each counted name, the `login` that the forge gave, the `comment` id and the `via` item.
+- A second comment of a listed person with a higher id replaces the first. An edited comment keeps its id, so the text that the wait counted stays. A comment that is deleted after the wait counted it stays counted.
+- The text of a counted comment passes the redactor before it enters the record.
+
+The wait refuses these before it opens, with no step recorded after `wait:mark`: a `to` that lists the login that beehest posts as, because a comment of beehest could then answer for a person; a project with no forge; and a forge that cannot name that login, such as an installation token of a GitHub App. `beehest check workflow` refuses the pair rule and a wait with `to` in a project with no forge. The run refuses the pair rule too.
+
+The proof is as strong as the forge account of each person. The engine reads the login, and one account that two people share is one name. A run that recorded its wait before the keyword `via` existed keeps the inbox, and a file that sets `via` for it is refused with the text "start the item again".
+
+The wait reads the comments on a schedule that costs few calls. The first read comes 60 seconds after the wait opens. Each later gap is twice the one before, up to 900 seconds. That is 7 reads in the first hour and 4 reads in each hour after. Each read is one durable sleep and one recorded step, `wait:poll`. A read that fails records the failure and leaves the wait open. A wait with no `timeout` adds two durable rows for each read, for ever. Reminders use the time of the read, so a reminder is as late as one gap.
+
+`beehest status` shows the deadline of the wait from its ask event, `answer by`, and not the wake time of the sleep. The wait opens with these steps: `DBOS.patch-wait-people-by-forge`, `wait:id`, `wait:mark`, the ask event, the hold, `wait:notify`, `wait:deadline` (with a `timeout`), and then for each read `DBOS.sleep` and `wait:poll`. A reminder is a `wait:remind-N` step as before.
 
 **Where answers arrive.** An answer is a message of the reserved topic `beehest.answer` on the inbox of the run, the same inbox that `recv` reads. A `wait` takes the oldest answer of its own. An answer that comes while a `recv` waits for another topic stays in the buffer of the run until a `wait` reads it. A wait with no `to` ignores an answer that names a wait.
 
@@ -519,6 +541,8 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - With `timeout`, a quorum that was not reached gives `timed_out` true, an empty `answer`, and the `answers` received so far.
 - A vote that arrives after the quorum or the deadline, before the run clears the wait, is accepted and not counted.
 - A restart replays each recorded answer and reads the deadline from one recorded step, so the count is the same.
+- If a wait with `via` failed at a read and counted nothing and sent no reminder, `beehest resume` reopens it at its deadline step and records a new deadline.
+- If a wait with `via` timed out and the run failed at a later step, `beehest resume` replays the recorded wait. The result is `timed_out` again at once, and the wait reads no comment, so a comment written after the deadline never counts. To ask again, start the item with `beehest run`.
 - A record from before `answers` existed reads it as an empty dict.
 
 **Reminders.** When a share of `remind` falls due, the engine records one step (`wait:remind-1`, `wait:remind-2`). It moves the sent count and the next moment in the same ask event that people read with `beehest status`. A wake that comes late sends each owed reminder once, in order, before the wait ends on its deadline. A restart repeats none, because each look at the clock is a recorded step.
@@ -528,6 +552,8 @@ The engine does not prove the name. It keeps no key store, so anyone who can run
 - An empty or repeated `to` or `choices`.
 - A quorum below 1.
 - A quorum above the number of names, where `to` is a literal.
+- `to` with no `via`, and `via` with no `to`.
+- A wait with `to` in a project that has no forge.
 
 `beehest check workflow` and the run refuse:
 
@@ -642,7 +668,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 
 - If an engine stops before it finishes the release, the mark stays on the row, and the next `beehest run` gives the item back when it starts. The mark outlives the executor because the store holds it, not a file.
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
-- The store cannot filter runs by attribute on SQLite. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
+- SQLite cannot filter runs by attribute. Postgres can, but beehest does not use the filter, so both stores give the same answer. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
 - A mark that cannot be read is logged and skipped. The other marks still give back.
 - All the marks of one start share one release timeout.
 
@@ -719,6 +745,22 @@ Each run pins the build version that started it. `beehest status` lists every ru
 
 - A run that a `stop_on_rc` code ended is `stopped`, and the line names the step and the code.
 - A run that another version started shows as stranded and names that version. Every command except `beehest run` and `beehest serve` refuses to change a stranded run, and the refusal names `beehest resume <item> --on-this-build`. `beehest run` and `beehest serve` move an open run of another build when the modules agree, as the next section says.
+
+#### Where the build version comes from
+
+`beehest version` and `beehest --version` print the build version, and each run pins the same value. A build picks it in this order, and the first match wins:
+
+1. A release build gets the version from the linker flag (`-X main.version`). The value is used as it is.
+2. A source build uses the module version that the Go toolchain stamps into the binary. `go install` of a tag gives `v1.2.3`, and a build in a clone gives a pseudo-version. The leading `v` is dropped and each `+` becomes `-`, so `v1.2.3` prints `1.2.3` as a release does, and the value holds no `+`. The stored `<build>+<modules>` string then splits at its last `+` without a guess.
+3. If the toolchain stamps no version (`(devel)`), the build uses the commit from `vcs.revision`: `dev-` and the first 12 characters, with `-dirty` added when `vcs.modified` is `true`.
+4. With no build information or no commit (for example `-buildvcs=false`), the version is `dev`.
+
+A rebuild at another commit is another build. An open run that the old build started shows as stranded in `beehest status`. A dirty tree keeps one version across edits, and a build with no commit keeps `dev`. These effects follow:
+
+- `beehest answer`, `beehest cancel` and `beehest send` refuse until `beehest resume <item> --on-this-build` moves the run. `beehest run` and `beehest serve` move it when the module versions agree.
+- An open pass of a round that another build started is refused, and the refusal names `beehest round restart`. That command cancels the open pass and also cancels every open item run of the round that another build started. It leaves the runs of this build open.
+- A run that waits for its debounce window under another build is refused. `beehest cancel <item>` ends it, and then the start works.
+- A join (`beehest run` that hands the item to a live `beehest serve`) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
 
 #### Join of an open run of another build
 
@@ -1046,17 +1088,19 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 A round can run as a chain of short pass runs. Pass n of round k of a base is an item run of the round item `round/<base>` under the fixed id `round-<base>-r<k>-p<n>`. It claims, plays and releases the round item as any run of the item does. `beehest status`, `beehest steps`, the caps and the retention read it as an item run. `beehest fork` refuses it: fork the run of the round item.
 
 - `round_pass(name)` reads, in one recorded step, the `round`, the pass `number` (`pass` is a word of the Starlark language, so the field has another name), the `id` of the run, the loop state that the pass before it carried (`held`, `seen`, `acked`, `posted`) and the open runs of the round (`runs`). The open runs are the `round_items` rows of the round in the state `running`. `gather` and `first_of` take each of them as a run of this pass, by its run id, so a pass waits for the children that an earlier pass spawned. The run of the round item itself is pass 0. A later run of the round item, as after `beehest round restart` on a new build, is pass 0 too, and reads the state that the last pass of the open round carried, so the round goes on from the record.
-- `next_pass(held, seen, acked, posted, name)` writes the row of the next pass to the `passes` table of `ledger.db`, in the state `running`, with the loop state, and returns its `id`. A run calls it once. The call records two steps. The step `next_pass:<name>#<n>.number` decides the round and the number of the pass, and the step `next_pass:<name>#<n>` writes the row of that slot. A replay of the call reads the slot from its record and writes the same row again, so a crash between the write of the row and its record queues no second pass.
+- `next_pass(held, seen, acked, posted, name)` writes the row of the next pass to the `passes` table of `ledger.db` (on Postgres, the schema `beehest`), in the state `running`, with the loop state, and returns its `id`. A run calls it once. The call records two steps. The step `next_pass:<name>#<n>.number` decides the round and the number of the pass, and the step `next_pass:<name>#<n>` writes the row of that slot. A replay of the call reads the slot from its record and writes the same row again, so a crash between the write of the row and its record queues no second pass.
 - When the run ends with no error and after its release, the step `pass:end` marks a pass run `done` and starts the pass that `next_pass` wrote, as a run of its own and no child. DBOS keeps one run for one id, so a replay of the step or a second start of the same pass starts nothing. The same step first writes the build host of the chain into the row of the next pass: whether the chain launched it, and its cluster. A script cannot set it. `host_up` in a later pass answers from that row, and `host_teardown` stops the host only in the pass that ends the chain.
 - The run of the round is the newest attempt of the round item, or a pass of the base that started after it. `beehest round close <base>` cancels that run, then marks every running pass of the round `cancelled` before it closes the round. `beehest round restart <base>` cancels that run when another build started it, and then marks every running pass of the round `cancelled`: the cancelled pass, and a pass that `next_pass` recorded and no run started. A restart is safe to run again: whether or not it cancelled the round run now, it cancels each open item run of the round that another build started, by its run id, and gives its row the state `cancelled`. A run that ended keeps its row, and a run of this build stays untouched. The reason: a pass adopts such a run from the ledger, so it is no child of the pass and the cancel of the pass does not reach it. A start of the round item, as `beehest round continue` or `beehest run round/<base>`, reads the run of the round the same way: it joins an open pass of this build, and it refuses an open pass of another build and names `beehest round restart <base>`, so one round never runs two chains of passes. `spawn` of the round item reads it the same way: it refuses an open pass, of this build or of another, and names the pass run. The queue read shows an open pass as `running`. `beehest answer` and `beehest send` to the round item reach the open pass of this build, and an open pass of another build gives the stranded error. `cancel`, `resume`, `status` and `follow` of the round item still read the newest attempt.
-- `integration_pull` with no `pr` in a round item takes the integration pull request that the round recorded in `ledger.db`. A round with none takes an open one only, because a merged one is of an earlier round on the branch, and opens one when there is none. The round records the number that the step returns, so a new round on the same base opens a new integration pull request.
+- `integration_pull` with no `pr` in a round item takes the integration pull request that the round recorded in `ledger.db` (on Postgres, the schema `beehest`). A round with none takes an open one only, because a merged one is of an earlier round on the branch, and opens one when there is none. The round records the number that the step returns, so a new round on the same base opens a new integration pull request.
 - The cancel of a pass gives back the claim of the round item as the cancel of any run of the item does. A run of the round item that started after the pass supersedes it.
 
-### One engine for each state folder
+### One engine for each state folder and database
 
 #### The engine lock
 
 `beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
+
+On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
 #### The probe lock
 
