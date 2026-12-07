@@ -319,6 +319,8 @@ func caseFoldingFolder(t *testing.T) string {
 }
 
 func TestCheckOutsideSource_OnARealCaseFoldingFileSystemRefusesTheSameFolderInOtherCase(t *testing.T) {
+	t.Parallel()
+
 	root := caseFoldingFolder(t)
 	base, err := os.MkdirTemp(root, "case-")
 	require.NoError(t, err)
