@@ -275,7 +275,7 @@ func TestDependencyRoute_AFindingThatBlamesADependencyRunsTheDesignStepBeforeThe
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"opus", "sonnet", "opus", "opus"}, rig.models(), "plan, implement, the scoped review that blames the dependency, then the design step and no fix")
-	assert.Contains(t, rig.h.agents.requests[len(rig.h.agents.requests)-1].Prompt, "golang.org/x/net", "the design step gets the name of the dependency")
+	assert.Contains(t, rig.h.agents.requests[len(rig.h.agents.requests)-1].Prompt, "The dependency: golang.org/x/net", "the design step gets the name of the dependency on its own line, not only as the mechanism")
 }
 
 func TestDependencyRoute_AFindingThatBlamesNoDependencyRunsTheFixAsBefore(t *testing.T) {
