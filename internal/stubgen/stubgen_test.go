@@ -419,7 +419,7 @@ func TestSync_FailsForModulesThatClash(t *testing.T) {
 	written, err := stubgen.Sync(dir, clash)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "clash")
+	assert.Contains(t, err.Error(), "the step modules are invalid")
 	assert.Empty(t, written)
 	assert.NoFileExists(t, filepath.Join(dir, stubgen.BuiltinsFile))
 }
