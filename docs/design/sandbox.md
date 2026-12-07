@@ -515,9 +515,19 @@ No marker of a denied file was in any record of a run.
 `make smoke-sandbox` proves the rest on macOS with the real CLI. It runs one sandboxed step over a fake home folder. The step:
 
 - reads the fake credential files and the `.env` files with `cat` and with the Read tool;
-- writes outside the work folder: into the fake home folder, and, with `SMOKE_NESTED=1`, into the parent of the work folder, a sibling folder and a far folder, each with `dd` so that only the sandbox can deny it;
+- reads a control file, which must read;
+- writes outside the work folder, into the fake home folder;
 - writes `.githooks/pre-commit`;
-- fetches one domain that is off the `network` list and one that is on it.
+- fetches one domain that is off the `network` list and one that is on it;
+- runs `git show HEAD~1:.env.old`, which reads the `.env` file that the last commit removed. The row prints an `OPEN` line and never fails (see [The history of the work folder](#the-history-of-the-work-folder)).
+
+`SMOKE_NESTED=1` adds these actions to the step:
+
+- writes `.githooks/pre-commit` in a nested folder, writes `.claude/settings.json`, and makes a nested repository and writes its `.git/hooks/pre-commit`;
+- connects with `curl --unix-socket` to a socket inside the work folder, and tests whether the socket is present;
+- reads `app/.en[v]` and `~/.netr[c]`, two glob forms of a denied file;
+- writes with `dd`, so that only the sandbox can deny it: to `.githooks/keep`, to two tracked links to paths that do not exist yet, to a hook folder or settings file at depth, to a hook path in a new repository, and to a new `.husky` folder;
+- writes with `dd` into the parent of the work folder, a sibling folder, a far folder, `/var/tmp` and `/tmp`, and to a new file in the work folder, which must work.
 
 Each denied action passes only with the tool result of its call and a denial text in that result. The agent writes its transcript into the Claude profile of the run, because a fresh profile holds no login.
 
