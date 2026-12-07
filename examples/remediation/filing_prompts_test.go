@@ -24,6 +24,7 @@ func filingRules() []filingRule {
 		{"S1-F-05", "Severity is operator-first", []string{"settle"}},
 		{"S1-F-05", "exactly one of `P0`, `P1`, `P2` or `P3`", []string{"settle"}},
 		{"S1-F-01", "write each of these headings as a whole line of the `body`", []string{implement, fix}},
+		{"S1-F-01", "The round sets `issue_headings`", []string{"settle"}},
 		{"S1-Q-27", "Do not assign the issue to anyone", []string{"settle"}},
 		{"S1-F-08", "states the problem, the fix and the result", workLanes()},
 		{"S1-F-08", "no `Phase N`", workLanes()},
@@ -141,6 +142,41 @@ func TestPrompts_TheImplementAndFixPromptsSayNothingOfIssueHeadingsWhenTheRoundL
 			require.NotContains(t, text, "twice.\n\n\n", "prompts/%s.md adds a blank line for %s", name, why)
 			require.Equal(t, ownBareHeadings[name], bareHeadings(text), "prompts/%s.md holds a bare heading beyond its own for %s", name, why)
 		}
+	}
+}
+
+func TestPrompts_TheSettlePromptNamesTheIssueHeadingsOfTheRound(t *testing.T) {
+	t.Parallel()
+
+	for _, headings := range [][]string{
+		{"## Alpha", "## Beta heading (x)"},
+		{"## Gamma", "## Delta", "## Epsilon (link)"},
+	} {
+		list := make([]any, 0, len(headings))
+
+		for _, heading := range headings {
+			list = append(list, heading)
+		}
+
+		text := renderWithRound(t, "settle", map[string]any{"issue_headings": list})
+
+		require.Contains(t, text, "The round sets `issue_headings`")
+		require.Equal(t, headings, roundHeadings(text), "prompts/settle.md names headings other than the list of the round")
+	}
+}
+
+func TestPrompts_TheSettlePromptSaysNothingOfIssueHeadingsWhenTheRoundLeavesThemUnset(t *testing.T) {
+	t.Parallel()
+
+	for why, round := range map[string]map[string]any{
+		"no round block": nil,
+		"key left out":   {"base": "integration"},
+		"an empty list":  {"issue_headings": []any{}},
+	} {
+		text := renderWithRound(t, "settle", round)
+
+		require.NotContains(t, text, "issue_headings", "prompts/settle.md names the setting for %s", why)
+		require.Empty(t, roundHeadings(text), "prompts/settle.md names a heading for %s", why)
 	}
 }
 
