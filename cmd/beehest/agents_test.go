@@ -872,6 +872,7 @@ func usageFixture(t *testing.T) (config.Config, flow.Options) {
 
 	tools := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(tools, "claude"), "#!/bin/sh\necho fake-claude-ran >&2\nexit 7\n"))
+	writeBwrapTo(t, tools)
 
 	cfg := config.Config{
 		Pools:   claudePools(),

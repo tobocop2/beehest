@@ -137,6 +137,7 @@ func TestBuildInfo_TheDoctorReadsALoginThroughTheClaudeCLIOnThePathOfTheCallerEn
 
 	tools := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(tools, "claude"), "#!/bin/sh\necho fake-claude-ran >&2\nexit 7\n"))
+	writeBwrapTo(t, tools)
 
 	info := buildInfo(map[string]string{"PATH": tools, "HOME": t.TempDir()}, "dev", cli.Flow{})
 	reading := info.Doctor.Logins[claude.Name](t.Context(), model.Runner{Name: "a", Agent: claude.Name, ConfigDir: t.TempDir()})

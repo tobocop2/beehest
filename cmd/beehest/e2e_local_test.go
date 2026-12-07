@@ -181,6 +181,7 @@ while [ $# -gt 0 ]; do
     --ro-bind|--ro-bind-try) shift 3 ;;
     --bind|--bind-try) writable="$writable $2"; shift 3 ;;
     --dev|--proc|--tmpfs) shift 2 ;;
+    --unshare-net) shift ;;
     *) break ;;
   esac
 done
@@ -197,6 +198,14 @@ func writeFakeBwrap(ts *testscript.TestScript, fake string) {
 	if err := exectest.Write(filepath.Join(fake, "bwrap"), strings.ReplaceAll(fakeBwrap, e2eWorkMarker, ts.Getenv("WORK"))); err != nil {
 		ts.Fatalf("isolate: %v", err)
 	}
+}
+
+// writeBwrapTo writes fakeBwrap into folder, which holds the fake claude of a test, and logs its calls to bwrap.log in folder.
+// On Linux the usage read of Claude starts the CLI under bubblewrap, and the PATH of such a test holds no real one.
+func writeBwrapTo(t *testing.T, folder string) {
+	t.Helper()
+
+	require.NoError(t, exectest.Write(filepath.Join(folder, "bwrap"), strings.ReplaceAll(fakeBwrap, e2eWorkMarker, folder)))
 }
 
 // fakeClaudeSandbox is the start of a fake claude. It answers --version as a CLI that is new enough for the sandbox. It logs one line to sandbox.log for each call:
