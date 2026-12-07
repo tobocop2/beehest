@@ -133,6 +133,15 @@ def pr_state() -> PrStateResult:
 `, got)
 }
 
+func TestRender_NamesTheClassOfABuiltinWithEmptyWordsInItsNameWithoutFailing(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "a__b_", Params: []workflow.Param{}, Results: []string{"x"}}))
+
+	assert.Contains(t, got, "class ABResult:\n")
+	assert.Contains(t, got, "def a__b_() -> ABResult:")
+}
+
 func TestRender_WritesAFieldTheRegistryGainsIntoTheClass(t *testing.T) {
 	t.Parallel()
 

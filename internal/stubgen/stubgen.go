@@ -137,7 +137,8 @@ func className(builtin string) string {
 	var name strings.Builder
 
 	for _, word := range strings.Split(builtin, "_") {
-		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+		first := min(1, len(word))
+		name.WriteString(strings.ToUpper(word[:first]) + word[first:])
 	}
 
 	return name.String() + "Result"
