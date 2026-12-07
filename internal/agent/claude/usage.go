@@ -132,7 +132,7 @@ func (u UsageReader) boxOf(program string, runner model.Runner) (usageBox, strin
 	}
 
 	if err := u.Outer.Check(); err != nil {
-		return usageBox{}, fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v", err)
+		return usageBox{}, fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v. Install bubblewrap and allow unprivileged user namespaces. The setting sandbox = \"off\" does not skip this check", err)
 	}
 
 	plan := sandbox.Plan{Read: slices.Concat(sandbox.SystemRead(), agent.ProgramFolders(program)), Write: slices.Concat(sandbox.SystemWrite(), []string{runner.ConfigDir})}

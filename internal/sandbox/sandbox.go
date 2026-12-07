@@ -165,7 +165,7 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, domains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.Domains, p.DenyRead, p.DenyReadExcept)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, domains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.

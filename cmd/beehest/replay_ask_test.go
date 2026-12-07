@@ -80,7 +80,7 @@ func TestAgentRun_TheCallOfTheHoldsHookOfAStepWithNoSandboxRunsTheProgramAsItIs(
 func TestAskerOf_AStepWithNoAdapterAsksAsItIs(t *testing.T) {
 	t.Parallel()
 
-	got := askerOf(nil, flow.AgentRequest{}, stepReady{})(t.Context(), agent.Question{Program: "/bin/echo", Dir: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin"}, Args: []string{"hi"}})
+	got := askerOf(nil, stepReady{})(t.Context(), agent.Question{Program: "/bin/echo", Dir: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin"}, Args: []string{"hi"}})
 
 	assert.Equal(t, "hi\n", got.Stdout)
 }

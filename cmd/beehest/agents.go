@@ -212,7 +212,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 		return agent.Result{Outcome: agent.OutcomeNotStarted, Note: note}, nil
 	}
 
-	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter, askerOf(adapter, request, ready))
+	request, resumed := replayOf(ctx, a.env, request, ready.folder, dir, adapter, askerOf(adapter, ready))
 	tap := a.tapOf(adapter, request, ready.folder, dir)
 
 	spec := a.specOf(request, runner, dir, adapter, tap, ready.box, ready.skills)
@@ -225,12 +225,12 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 }
 
 // askerOf returns the Asker for the calls that the engine makes to the CLI of a step outside the run: under the enforcer of the step when it has one, as it is when it has none.
-func askerOf(adapter agent.Adapter, request flow.AgentRequest, ready stepReady) agent.Asker {
+func askerOf(adapter agent.Adapter, ready stepReady) agent.Asker {
 	if adapter == nil {
 		return agent.PlainAsker
 	}
 
-	return agent.AskerOf(agent.Spec{Sandbox: ready.box, Enforcer: ready.enforcer, NoEdits: request.NoEdits}, adapter.Profile())
+	return agent.AskerOf(agent.Spec{Sandbox: ready.box, Enforcer: ready.enforcer}, adapter.Profile())
 }
 
 // diskNote returns the reason why the disk is under the floor of the project, or "" when a step can start.

@@ -76,6 +76,8 @@ func TestUsageReader_AnOuterLayerThatCannotRunHereEndsTheReadAndTheCLINeverStart
 	reading := claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), login(t))
 
 	wantUnknown(t, reading, "cannot run here: bwrap has no user namespace")
+	wantUnknown(t, reading, "Install bubblewrap and allow unprivileged user namespaces")
+	wantUnknown(t, reading, `sandbox = "off" does not skip this check`)
 	assert.Empty(t, outer.cmds)
 	assert.NoFileExists(t, filepath.Join(cli.dir, "log"), "the CLI never ran, also not outside the enforcer")
 }
