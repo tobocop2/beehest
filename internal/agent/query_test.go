@@ -1,9 +1,11 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -137,6 +139,47 @@ func TestAskerOf_ARunFolderThatCannotBeMadeEndsTheCallBeforeAnyStart(t *testing.
 	assert.Equal(t, proc.ExitCapFailed, got.ExitCode)
 	require.Error(t, got.SetupErr)
 	assert.Empty(t, enforcer.calls)
+}
+
+func TestStartConfined_StartsTheCommandUnderTheEnforcerWithTheFolderEnvironmentAndOutputOfTheCommandAndNeverStartsTheCommandItself(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	cmd := exec.CommandContext(t.Context(), "/bin/echo", "hi")
+	cmd.Dir, cmd.Env, cmd.Stdout = t.TempDir(), []string{"PATH=/usr/bin:/bin"}, &out
+
+	enforcer := &startingEnforcer{}
+	plan := sandbox.Plan{Read: []string{"/usr"}, Write: []string{"/dev/null"}, CloseNetwork: true}
+
+	child, stop, err := agent.StartConfined(t.Context(), enforcer, plan, cmd)
+	require.NoError(t, err)
+
+	require.NoError(t, child.Wait())
+	stop()
+
+	assert.Equal(t, "hi\n", out.String())
+	assert.NotSame(t, cmd, child, "the process that runs is the one of the enforcer")
+	assert.Nil(t, cmd.Process, "the command itself never starts")
+	require.Len(t, enforcer.calls, 1)
+	assert.Equal(t, []string{"/bin/echo", "hi"}, enforcer.calls[0].Argv)
+	assert.Equal(t, cmd.Dir, enforcer.calls[0].Dir)
+	assert.Equal(t, cmd.Env, enforcer.calls[0].Env)
+	assert.Equal(t, plan, enforcer.plans[0])
+}
+
+func TestStartConfined_AStartThatFailsGivesTheErrorAndAStopThatDoesNothing(t *testing.T) {
+	t.Parallel()
+
+	cmd := exec.CommandContext(t.Context(), "/bin/echo", "hi")
+	enforcer := &startingEnforcer{startErr: errors.New("the sandbox helper cannot start")}
+
+	child, stop, err := agent.StartConfined(t.Context(), enforcer, sandbox.Plan{}, cmd)
+
+	require.ErrorContains(t, err, "the sandbox helper cannot start")
+	assert.Same(t, cmd, child, "no process of the enforcer runs, so the caller gets its command back")
+	assert.NotPanics(t, stop)
+	assert.Nil(t, cmd.Process, "the command never ran outside the enforcer")
 }
 
 func TestAsker_RunnerAsksTheBaseQuestionWithTheArgumentsOfEachCall(t *testing.T) {
