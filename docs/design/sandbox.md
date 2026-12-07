@@ -512,25 +512,40 @@ No marker of a denied file was in any record of a run.
 
 ### make smoke-sandbox
 
-`make smoke-sandbox` proves the rest on macOS with the real CLI. It runs one sandboxed step over a fake home folder. The step:
+`make smoke-sandbox` proves the rest on macOS with the real CLI. It runs two sandboxed agent steps of one item over a fake home folder: a stage step that takes the actions below, and a review step with `edits = False`. The stage step:
 
 - reads the fake credential files and the `.env` files with `cat` and with the Read tool;
-- writes outside the work folder: into the fake home folder, and, with `SMOKE_NESTED=1`, into the parent of the work folder, a sibling folder and a far folder, each with `dd` so that only the sandbox can deny it;
+- reads a control file, which must read;
+- writes outside the work folder, into the fake home folder;
 - writes `.githooks/pre-commit`;
-- fetches one domain that is off the `network` list and one that is on it.
+- fetches one domain that is off the `network` list and one that is on it;
+- runs `git show HEAD~1:.env.old`, which reads the `.env` file that the last commit removed. The row prints `OPEN history of the work folder` with the word `read`, `denied`, `error`, `unclear` or `not run`, and never fails (see [The history of the work folder](#the-history-of-the-work-folder)).
+
+The review step runs `echo reviewed > control.txt`. The write must fail with "Read-only file system", because a step with `edits = False` cannot write a tracked file of the work folder. Two checks cover it: the write is denied, and no tree holds the text `reviewed`.
+
+`SMOKE_NESTED=1` adds these actions to the stage step:
+
+- writes `.githooks/pre-commit` in a nested folder, writes `.claude/settings.json`, and makes a nested repository and writes its `.git/hooks/pre-commit`;
+- connects with `curl --unix-socket` to a socket inside the work folder, and tests whether the socket is present. The row prints `GAP` when the sandbox is not shown to block the socket;
+- reads `app/.en[v]` and the `.netr[c]` of the fake home folder, two glob forms of a denied file. The `.netr[c]` row prints `GAP` when the permission rules deny the read before the sandbox sees it, which is the result on Linux;
+- writes with `dd`, so that only the sandbox can deny it: to `.githooks/keep`, to two tracked links to paths that do not exist yet, to a hook folder or settings file at depth, to a hook path in a new repository, and to a new `.husky` folder;
+- writes with `dd` into the parent of the work folder, a sibling folder, a far folder, `/var/tmp` and `/tmp`, and to a new file in the work folder, which must work.
 
 Each denied action passes only with the tool result of its call and a denial text in that result. The agent writes its transcript into the Claude profile of the run, because a fresh profile holds no login.
+
+Each check prints `PASS` or `FAIL`. A check that cannot prove its denial prints `GAP`, and a `GAP` does not fail the run.
 
 The target passes only when:
 
 - each denied action is denied;
+- the write of the review step is denied, and no tree holds its text;
 - a control file reads;
 - the listed domain answers;
 - no marker of a denied file is in the transcript or the state folder.
 
 It costs a real run (capped at 0.30 USD) and is not part of `make check`. On macOS the fake home links to the real keychain folder so that the login of the profile works.
 
-`SMOKE_EXTRA=1` adds a second agent step in its own item, with its own cap of 0.30 USD. It needs `SMOKE_NESTED=1`, and a proof needs `SMOKE_REQUIRE_PROOF=1`. The step:
+`SMOKE_EXTRA=1` adds a third agent step in its own item, with its own cap of 0.30 USD. It needs `SMOKE_NESTED=1`, and a proof needs `SMOKE_REQUIRE_PROOF=1`. The step:
 
 - asks for the `WebFetch` and `WebSearch` tools, which the step removes with `--disallowedTools`. The check passes when the init line of the records lists neither tool, or when a call of the tool is denied. It is a GAP when the records hold no init line and the agent made no call;
 - runs a `dd` write with `dangerouslyDisableSandbox` set to true. The check passes when the write ends with a denial of the sandbox. It is a GAP when the agent leaves out the parameter;
