@@ -5,7 +5,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
+
+func TestMerge_AnApprovalThatCannotBeReadEndsTheMemberWithTheErrorBeforeAnyStepOrMerge(t *testing.T) {
+	t.Parallel()
+
+	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
+
+	s := &script{e: engine, in: ItemInput{Item: testItem}}
+
+	_, err = s.approvedByAnswer("approve-1", "h1")
+	require.ErrorContains(t, err, "list the earlier runs of item 12")
+
+	_, err = (&batchBase{s: s}).mergeMember(t.Context(), workflow.PullRequest{Item: "1", Head: "h1"}, "", "", nil)
+	require.ErrorContains(t, err, "list the earlier runs of item 12")
+}
 
 func TestApprovers_ListsTheForgeLoginOfEachAnswerThatSaysApproveAtTheHead(t *testing.T) {
 	t.Parallel()

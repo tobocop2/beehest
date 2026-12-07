@@ -257,11 +257,16 @@ func (b *batchBase) tip(ctx context.Context) (landing.Tip, error) {
 	return b.s.e.deps.Batch.Tip(ctx, b.s.in.Project, b.s.in.Item, b.call.settings.Base)
 }
 
-// mergeMember records the intent of the member, then merges through merge.Run with that intent. The intent step comes first, so a merge that the forge
-// made before a crash counts as ours on the replay. A mergeable state that stays UNKNOWN is read again after a durable sleep.
+// mergeMember reads the answers of persons to the approval wait of the member, records the intent of the member, then merges through merge.Run with that intent.
+// The intent step comes before the merge, so a merge that the forge made before a crash counts as ours on the replay. A mergeable state that stays UNKNOWN is read again after a durable sleep.
 // A non-empty expect is the tree that the base tip must have: the intent step of a tip with another tree ends the member as unsettled with no merge.
 // The statuses go to the merge run in its settings, and the run posts them after its guards and right before its merge call.
 func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, expect, prefixTree string, statuses []model.CommitStatus) (memberOutcome, error) {
+	answered, err := b.s.approvedByAnswer(approveWaitPrefix+m.Item, m.Head)
+	if err != nil {
+		return memberOutcome{}, err
+	}
+
 	read, err := b.recordedIntent(m, expect)
 	if err != nil {
 		return memberOutcome{}, err
@@ -269,11 +274,6 @@ func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, exp
 
 	if out, stopped := read.stop(); stopped {
 		return out, nil
-	}
-
-	answered, err := b.s.approvedByAnswer(approveWaitPrefix+m.Item, m.Head)
-	if err != nil {
-		return memberOutcome{}, err
 	}
 
 	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses, answered))
