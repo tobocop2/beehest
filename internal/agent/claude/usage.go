@@ -197,17 +197,22 @@ func ask(ctx context.Context, binary string, env []string, timeout time.Duration
 		return model.Unknown("cannot start claude: " + err.Error())
 	}
 
-	// A CLI that quit without reading the request breaks this write. Its exit code says why, so the error is not the answer.
-	_, _ = io.WriteString(run.stdin, usageRequest()) //nolint:errcheck // see above
-
-	reading, found := converse(run.stdout)
-	waitErr := reap(run.child, !found)
-
+	reading, found, waitErr := run.exchange()
 	if found {
 		return reading
 	}
 
 	return unanswered(ctx, waitErr, stderr.Text(), timeout)
+}
+
+// exchange sends the request, reads the answer and waits for the CLI. It returns the reading, whether the CLI answered, and the error of the wait.
+func (s started) exchange() (model.Reading, bool, error) {
+	// A CLI that quit without reading the request breaks this write. Its exit code says why, so the error is not the answer.
+	_, _ = io.WriteString(s.stdin, usageRequest()) //nolint:errcheck // see above
+
+	reading, found := converse(s.stdout)
+
+	return reading, found, reap(s.child, !found)
 }
 
 // unanswered returns the reason a CLI gave no answer.
