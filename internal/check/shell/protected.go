@@ -96,8 +96,10 @@ func FoldsCase(dir string) bool {
 // foldsInside swaps the case of the first entry of dir that has a letter, and reports whether the swapped name is the same file.
 // The second result is false when dir holds no entry with a letter, so nothing was probed.
 func foldsInside(dir string) (bool, bool) {
-	// A read error leaves the entries empty, and an empty list probes nothing.
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, false
+	}
 
 	for _, entry := range entries {
 		if swapped := strings.Map(swapCase, entry.Name()); swapped != entry.Name() {
@@ -123,11 +125,10 @@ func foldsNamed(name string) (bool, bool) {
 
 // sameFile reports whether both paths exist and name the same file, without following a link at the end.
 func sameFile(name, other string) bool {
-	// A missing name leaves info nil, and SameFile answers false for a nil info.
-	info, _ := os.Lstat(name)
-	otherInfo, err := os.Lstat(other)
+	info, err := os.Lstat(name)
+	otherInfo, otherErr := os.Lstat(other)
 
-	return err == nil && os.SameFile(info, otherInfo)
+	return err == nil && otherErr == nil && os.SameFile(info, otherInfo)
 }
 
 func swapCase(r rune) rune {
