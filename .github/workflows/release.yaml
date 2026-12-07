@@ -36,6 +36,11 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # A tag push is a new release, so the flake must already name it. A republish of an older tag skips this step.
+      - name: The flake names the release tag
+        if: github.event_name == 'push'
+        run: sh scripts/check-flake-tag.sh flake.nix
+
       - name: Pick the channel
         id: channel
         env:

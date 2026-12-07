@@ -1,8 +1,11 @@
 package workflow
 
-import "strings"
+import (
+	"maps"
+	"strings"
+)
 
-// The text of each keyword of the documented builtins. A line is `keyword: text`, or `keyword = default: text` when a call that leaves the keyword out takes a default.
+// The text of each keyword of the builtins. A line is `keyword: text`, or `keyword = default: text` when a call that leaves the keyword out takes a default.
 const (
 	agentDocs = `
 prompt: the prompt text that the agent gets.
@@ -28,7 +31,7 @@ skill: the name of a skill folder that the agent CLI loads before the first turn
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.
-host: the name of the build host that runs the program.
+host: the build host that runs the program. Any text that is not empty selects it: the host that host_up chose, or the default host of the project. No value runs the program on this machine.
 stdin: the text that the program reads on its standard input.
 env: a dict of text that the program gets as environment variables.
 timeout: a duration text that limits the program.
@@ -86,6 +89,183 @@ keep_issues.text: the owner line that keeps issues, as keep #N.
 patched.name: the name of the patch, such as "plan-first".
 sandbox.network: the list of hosts that the program may reach.
 `
+	// The keywords of the builtins that need a repository, a tracker or child runs. A line is `builtin.keyword: text`.
+	moduleDocs = `
+gate.run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
+gate.host: used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project.
+gate.timeout: a duration text that limits the program that run names. A gate with no run ignores it.
+gate.head: the commit id of the head that the gate judges. It is the head of the pull request when left out. A gate of a newer head stops this gate.
+gate.base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
+gate.pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
+gate.name: the suffix of the name of the step in the record.
+merge.members: the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice.
+merge.base: the base branch that the members merge into.
+merge.repo: the repository that holds the pull requests.
+merge.gate: the result of a gate call of this run on the union. The call fails when the value is no gate of this run, and when the gate gave no verdict. A gate with a failed step rejects every member and merges none.
+merge.hold: the label that holds a pull request. A member with this label is refused.
+merge.own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}.
+merge.forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
+merge.name: the name of the call. It makes the step names unique, so each call of a run needs its own.
+hand_off.prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
+hand_off.base: the base branch of the pull requests.
+hand_off.repo: the repository that holds the pull requests.
+hand_off.name: the name of the call. It makes the step names unique, so each call of a run needs its own.
+pr_comment.text: the text of the comment. It is not empty.
+pr_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key adds one comment within one run.
+pr_comment.pr: the number of the pull request. It is the pull request of the item when left out.
+pr_comment.failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
+pr_comment.forbid_text: the list of RE2 patterns that no line of the text may match.
+pr_comment.name: the suffix of the name of the step in the record.
+pr_review.head: the full 40-character commit id that the review stands for. The forge posts nothing when the head of the pull request is another.
+pr_review.event: the kind of review: "approve", "request_changes" or "comment".
+pr_review.text: the text of the review. It is not empty.
+pr_review.key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key posts one review within one run.
+pr_review.pr: the number of the pull request. It is the pull request of the item when left out.
+pr_review.failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
+pr_review.forbid_text: the list of RE2 patterns that no line of the text may match.
+pr_review.name: the suffix of the name of the step in the record.
+pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
+pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
+pr_feedback.bots: true keeps the threads that a bot started, and false drops them. It is true when left out. A list in authors replaces it.
+pr_feedback.state: the threads to keep: "unresolved", "resolved" or "all". The call keeps the unresolved threads by default.
+pr_feedback.name: the suffix of the name of the step in the record.
+pr_thread_resolve.thread: the id of the thread, as pr_feedback gave it. It is not empty.
+pr_thread_resolve.pr: the number of the pull request. It is the pull request of the item when left out.
+pr_thread_resolve.failure: "raise" ends the run when the resolve fails. "return" gives the cause in the field error.
+pr_thread_resolve.name: the suffix of the name of the step in the record.
+pr_history.item: the item whose pull requests the call reads. It is the item of the run when left out.
+pr_history.name: the suffix of the name of the step in the record.
+pr_open.title: the title of the pull request. It is not empty.
+pr_open.base: the base branch of the pull request. A parent that has an open pull request replaces it with the branch of the parent.
+pr_open.body: the body of the pull request, written as given. A pull request that is open keeps its body.
+pr_open.parent: the id of the item that this item depends on. When its pull request is open, the base is the branch of the parent, and the pull request links into the stack of the parent if the forge has native stacks. A parent that merged links nothing. A parent with no pull request fails the call.
+pr_open.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
+pr_open.name: the suffix of the name of the step in the record.
+pr_read.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
+pr_read.name: the suffix of the name of the step in the record.
+pr_state.pr: the number of the pull request to read. It is 1 or more.
+pr_state.name: the suffix of the name of the step in the record.
+issue_assignees.repo: the repository that holds the issue. It is the repository of the project when left out.
+issue_assignees.number: the number of the issue. It is 1 or more.
+issue_assignees.name: the suffix of the name of the step in the record.
+issue_state.number: the number of the issue. It is 1 or more.
+issue_state.name: the suffix of the name of the step in the record.
+base_tip.base: the name of the base branch to read.
+base_tip.name: the suffix of the name of the step in the record.
+landing_proof.base: the base branch that the members landed on.
+landing_proof.start: the tip of the base before the landing, as a struct with commit and tree, such as the result of base_tip.
+landing_proof.end: the tip of the base after the landing, as a struct with commit and tree.
+landing_proof.landed: the members that landed, each as struct(item = ..., head = ...). An empty list reads nothing.
+landing_proof.name: the suffix of the name of the step in the record.
+pr_closing.item: the item whose pull request the call reads. It is the item of the run when both item and pr are left out. Do not pass it with pr.
+pr_closing.pr: the number of the pull request to read. A failed read gives its cause in error. Do not pass it with item.
+pr_closing.name: the suffix of the name of the step in the record.
+preflight.head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
+preflight.base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
+preflight.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
+preflight.name: the suffix of the name of the step in the record.
+push.branch: the name of the branch to push to. It is not empty.
+push.head: the commit of the clone to push. It is not empty.
+push.expect: the commit that the branch must hold now. The push then carries a lease on it. No value allows a new branch or a fast forward only.
+push.name: the suffix of the name of the step in the record.
+item_comment.id: the id of the item to comment on. It is not empty.
+item_comment.text: the text of the comment. It is not empty.
+item_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.
+item_comment.forbid_text: a list of RE2 patterns. The call fails before it posts when one matches a line of the text.
+item_comment.name: the suffix of the name of the step in the record.
+item_create.title: the title of the item. It is not empty.
+item_create.key: the key that makes the call safe to repeat. The engine joins it to the id of the run unless shared is true. It is not empty.
+item_create.body: the body text of the item.
+item_create.parent: the id of the parent item.
+item_create.assignee: the login of the person that the item goes to.
+item_create.severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
+item_create.operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
+item_create.forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
+item_create.shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
+item_create.name: the suffix of the name of the step in the record.
+item_list.label: the label that an item must carry. No value lists every open item.
+item_list.name: the suffix of the name of the step in the record.
+item_read.of: "self" reads the item of the run, and "parent" reads its parent. The default is "self".
+item_read.name: the suffix of the name of the step in the record.
+item_status.id: the id of the item. It is not empty.
+item_status.status: the new status: "open", "closed" or "hold".
+item_status.name: the suffix of the name of the step in the record.
+item_stop.step: the name of the step that shows as the stop in the result of the run. It is not empty.
+item_stop.code: the exit code of the stop, 1 or more.
+item_stop.reason: the text that shows as the reason of the stop. It is not empty.
+item_stop.id: the id of the item to stop. The item of the run is the default. A stop of another item changes nothing in the result of the run.
+item_stop.name: the suffix of the name of the step in the record.
+pr_list.base: the base branch of the pull requests. No value lists every open pull request.
+pr_list.name: the suffix of the name of the step in the record.
+pr_merged.base: the base branch that the pull requests merged into. It is not empty.
+pr_merged.name: the suffix of the name of the step in the record.
+progress.runs: the runs that spawn or round_pass returned in this run. A run that neither call returned fails the call.
+progress.key: the key to read, as publish set it. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
+progress.name: the suffix of the name of the step in the record.
+publish.key: the key to set. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A key that starts with "beehest." is reserved.
+publish.value: the value to publish. It must be JSON-safe and at most 65536 bytes as JSON.
+publish.name: the suffix of the name of the step in the record.
+recv.topic: the topic to wait on. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
+recv.timeout: a duration text such as "10m". It is above zero. The wait ends with timed_out true at the deadline.
+recv.name: the suffix of the name of the step in the record.
+run_read.items: the list of item ids to read.
+run_read.name: the suffix of the name of the step in the record.
+send.to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn or round_pass returned.
+send.topic: the topic of the message. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
+send.value: the value of the message. It must be JSON-safe and at most 65536 bytes as JSON.
+send.name: the suffix of the name of the step in the record.
+stream.run: a run that spawn or round_pass returned in this run.
+stream.after: the next of an earlier call. The empty text starts at the first entry.
+stream.timeout: a duration text such as "5s". It is above zero. The call waits at most this long for a new entry.
+stream.name: the suffix of the name of the step in the record.
+cancel.run: one run from the result of spawn, or one run that round_pass returned. A run that neither call returned in this run fails the call.
+cancel.name: the suffix of the name of the step in the record.
+first_of.runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call. A run that an earlier first_of call returned does not win again.
+first_of.topics: the topics of the messages to wait for. A message on one of them ends the call with kind "message".
+first_of.timeout: a duration text above zero. The call returns kind "timer" at this time. No value waits with no deadline.
+first_of.name: the suffix of the name of the step in the record.
+gather.runs: the result of spawn or round_pass, or a list of its runs. A run that neither call returned in this run fails the call.
+gather.fail: "return" gives every outcome to the workflow. "raise" cancels the open runs at the first failed run and then fails the call. The call uses "return" when left out.
+gather.timeout: a duration text above zero that limits the wait of the whole group. No value waits with no deadline.
+gather.on_timeout: "cancel" cancels the runs that are still open at the timeout. "return" leaves them open. It needs timeout, and the call uses "cancel" when left out.
+gather.name: the suffix of the name of the step in the record.
+spawn.items: the ids of the items to start, as a list of text. Each item is in the list once, and the item of this run is not in it.
+spawn.entry: the function of the workflow file that each run calls with its item. The call uses "main" when left out.
+spawn.base: the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round.
+spawn.name: the suffix of the name of the step in the record.
+spawn.retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
+spawn.on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
+round_cut.old: the name of the old round branch. The open pull requests that target it move to the new branch.
+round_cut.new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
+round_cut.pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.
+round_cut.trunk: the name of the trunk branch. The new round branch starts at its tip.
+round_cut.name: the suffix of the name of the step in the record.
+round_land.pr: the number of the sync pull request, above 0.
+round_land.head: the commit id that the gate ran on. The landing merges only this head.
+round_land.base_tip: the tip of the round branch that round_sync recorded. The landing is stale if the branch moved.
+round_land.gate: the result of an earlier gate call that passed on head. The landing then posts the gate status on that head. No value posts none.
+round_land.name: the suffix of the name of the step in the record.
+round_sync.base: the name of the round branch.
+round_sync.trunk: the name of the trunk branch. The call writes nothing when the trunk has no commit that base lacks.
+round_sync.name: the suffix of the name of the step in the record.
+integration_pull.base: the name of the round branch.
+integration_pull.into: the name of the trunk branch that the integration pull request targets.
+integration_pull.pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
+integration_pull.title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
+integration_pull.name: the suffix of the name of the step in the record.
+pr_take.pr: the number of the pull request, above 0.
+pr_take.me: the login that takes the pull request. The take adds it as assignee.
+pr_take.idle: the hours with no activity after which the pull request counts as idle, as text such as "24".
+pr_take.grace: the hours to wait after the notice before a take, as text such as "24".
+pr_take.step: "apply" posts the notice once. "take" takes the pull request when the rules and the grace period allow it.
+pr_take.name: the suffix of the name of the step in the record.
+round_pass.name: the suffix of the name of the step in the record.
+next_pass.held: the text of the item that the loop holds. It reaches the next pass in the held field of round_pass.
+next_pass.seen: a whole number that reaches the next pass in the seen field of round_pass.
+next_pass.acked: a whole number that reaches the next pass in the acked field of round_pass.
+next_pass.posted: a list of text that reaches the next pass in the posted field of round_pass.
+next_pass.name: the suffix of the name of the step in the record.
+`
 )
 
 // KeywordDoc is the text of a keyword and the default that a call takes when it leaves the keyword out. Default is "" when the keyword has none.
@@ -94,14 +274,17 @@ type KeywordDoc struct {
 	Default string
 }
 
-// keywordDocs returns the docs of the documented builtins by builtin name and keyword.
+// keywordDocs returns the docs of the builtins by builtin name and keyword.
 func keywordDocs() map[string]map[string]KeywordDoc {
 	docs := map[string]map[string]KeywordDoc{
 		agentName: parseDocs(agentDocs), commandName: parseDocs(commandDocs), writeName: parseDocs(writeDocs), waitName: parseDocs(waitDocs),
 	}
 
-	for dotted, entry := range parseDocs(valueDocs) {
-		name, keyword, _ := strings.Cut(dotted, ".")
+	dotted := parseDocs(valueDocs)
+	maps.Copy(dotted, parseDocs(moduleDocs))
+
+	for key, entry := range dotted {
+		name, keyword, _ := strings.Cut(key, ".")
 		if docs[name] == nil {
 			docs[name] = map[string]KeywordDoc{}
 		}

@@ -24,7 +24,7 @@ func TestKeywordDocs_EveryLineOfTheDocTextsIsAnEntry(t *testing.T) {
 
 	lines := 0
 
-	for _, text := range []string{agentDocs, commandDocs, writeDocs, waitDocs, valueDocs} {
+	for _, text := range []string{agentDocs, commandDocs, writeDocs, waitDocs, valueDocs, moduleDocs} {
 		for _, line := range strings.Split(text, "\n") {
 			if line != "" {
 				lines++
@@ -74,8 +74,11 @@ func TestDescribed_GivesTheDocAndTheDefaultAndLeavesAnUndocumentedKeywordEmpty(t
 	assert.NotEmpty(t, byName["prompt"].Doc)
 	assert.Empty(t, byName["prompt"].Default)
 
-	other, _ := Signature("pr_open")
-	for _, p := range Described("pr_open", other) {
+	for _, p := range Described(agentName, []Param{{Name: "no_such_keyword"}}) {
+		assert.Empty(t, p.Doc, p.Name)
+	}
+
+	for _, p := range Described("no_such_builtin", []Param{{Name: "prompt"}}) {
 		assert.Empty(t, p.Doc, p.Name)
 	}
 }

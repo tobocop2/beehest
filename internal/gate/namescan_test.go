@@ -397,6 +397,330 @@ func TestNameScan_ANameTwiceOnOneLineThatOnlyTheResolutionOfAMergeAddsIsRefusedO
 	require.Contains(t, out, "name-scan: 1 finding(s)")
 }
 
+// nameTwice is a text that holds the name twice.
+func nameTwice() string {
+	return "see " + bucketName + " and again " + bucketName + " here"
+}
+
+// nameBaseMerge makes a head that merges a base, which holds old.txt with the text, into itself. It returns the scan of the merge.
+func nameBaseMerge(t *testing.T, text string) (string, int) {
+	t.Helper()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base := commitFile(t, repo, "old.txt", text)
+	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
+
+	return nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+}
+
+// nameMergeRepo makes a head and a side branch, and starts a merge of the side into the head with no commit. The function before runs on the head first.
+// It returns the repository and the base commit.
+func nameMergeRepo(t *testing.T, before func(repo string)) (repo, base string) {
+	t.Helper()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
+	commitFile(t, repo, "s.txt", "side\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+
+	if before != nil {
+		before(repo)
+	}
+
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side")
+
+	return repo, tip
+}
+
+// commitResolution writes n.txt with the text and commits the pending merge.
+func commitResolution(t *testing.T, repo, text string) {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "n.txt"), []byte(text), 0o600))
+	runGit(t, repo, "add", "n.txt")
+	runGit(t, repo, "commit", "-q", "-m", "merge")
+}
+
+// nameRecord is a report line of the name scan for a content finding of the commit: kind, rule, commit, line, column, file.
+func nameRecord(commit string) string {
+	return "C\tname-1\t" + commit + "\t1\t5\tn.txt\n"
+}
+
+// twoCallRepo makes a head that merges a base, and returns the repository, the base commit and the head.
+func twoCallRepo(t *testing.T) (repo, base, head string) {
+	t.Helper()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base = commitFile(t, repo, "old.txt", "plain\n")
+	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
+
+	return repo, base, runGit(t, repo, "rev-parse", "HEAD")
+}
+
+func TestNameScan_ANameTwiceInOneBase64TokenOfTheBaseIsNotRefusedWhenAMergeBringsItIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	out, code := nameBaseMerge(t, "payload = "+base64Token(nameTwice())+"\n")
+
+	require.Equal(t, 0, code, "the two matches inside one token have one line and one column, and the base holds them: %s", out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_ANameTwiceInOneHexTokenOfTheBaseIsNotRefusedWhenAMergeBringsItIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	out, code := nameBaseMerge(t, "payload = "+hexToken(nameTwice())+"\n")
+
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_TwoBase64TokensOfTheBaseAreNotRefusedWhenAMergeBringsThemIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	line := "first = " + base64Token("one holds "+bucketName+" for a while") + " second = " + base64Token("two holds "+bucketName+" for a while") + "\n"
+	out, code := nameBaseMerge(t, line)
+
+	require.Equal(t, 0, code, "the control: two tokens on one line differ in their column: %s", out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_ANameTwiceInOneBase64TokenThatOnlyTheResolutionAddsIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+
+	repo, base := nameMergeRepo(t, nil)
+	commitResolution(t, repo, "payload = "+base64Token(nameTwice())+"\n")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ")
+	require.Contains(t, out, "name-scan: 1 finding(s)")
+}
+
+func TestNameScan_ANameTwiceInOneBase64TokenOfTheBaseIsNotRefusedWhenTheBaseIsTheFirstParent(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base := commitFile(t, repo, "old.txt", "payload = "+base64Token(nameTwice())+"\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "newbase")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the head into the base", "head")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 0, code, "the base is the first parent: the patch against the other parent holds the token and the first-parent patch does not: %s", out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_APathWithTwoHunksOfTheBaseIsNotRefusedWhenAMergeBringsItIntoTheHead(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "start", tip)
+	file := bucketName + ".txt"
+	commitFile(t, repo, file, "l1\nl2\nl3\nl4\nl5\nl6\nl7\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head")
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", "start")
+	base := commitFile(t, repo, file, "L1\nl2\nl3\nl4\nl5\nl6\nL7\n")
+	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 0, code, "the base changes the file in two places, so the patch against the head holds two path findings of one file: %s", out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_ARangeWithAMergeAndAFindingCallsTheScannerTwiceWithTheSameFlags(t *testing.T) {
+	t.Parallel()
+
+	repo, base, head := twoCallRepo(t)
+	record := nameRecord(head)
+	stub := newReportStub(t, []string{record + record, record}, nil)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base, bin: stub.bin}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 rule name-1")
+	require.Equal(t, 2, stub.count(t))
+
+	first, second := stub.call(t, 1), stub.call(t, 2)
+
+	require.Equal(t, "--diff-merges=separate --text --no-textconv --no-renames "+base+"..HEAD", first.logOpts)
+	require.Equal(t, "--merges --diff-merges=first-parent --text --no-textconv --no-renames "+base+"..HEAD", second.logOpts)
+	require.Equal(t, first.rest, second.rest, "every other argument is the same: the config, the folder, the ignore path and the flags")
+	require.Contains(t, first.rest, "--ignore-gitleaks-allow")
+	require.Contains(t, first.rest, "--config")
+}
+
+func TestNameScan_ARangeWithNoMergeRunsTheScannerOnceEvenWithAFinding(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	head := commitFile(t, repo, "n.txt", "plain\n")
+	stub := newReportStub(t, []string{nameRecord(head)}, nil)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip, bin: stub.bin}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Equal(t, 1, stub.count(t))
+}
+
+func TestNameScan_FailsWhenTheSecondScanFailsAndKeepsItsCode(t *testing.T) {
+	t.Parallel()
+
+	repo, base, head := twoCallRepo(t)
+	stub := newReportStub(t, []string{nameRecord(head)}, map[int]int{2: 3})
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base, bin: stub.bin}.run(t)
+
+	require.Equal(t, 3, code, out)
+	require.Contains(t, out, "gitleaks failed with code 3")
+	require.Equal(t, 2, stub.count(t))
+}
+
+func TestNameScan_FailsWhenTheSecondScanExitsZeroAndWritesNoReport(t *testing.T) {
+	t.Parallel()
+
+	repo, base, head := twoCallRepo(t)
+	stub := newReportStub(t, []string{nameRecord(head) + nameRecord(head)}, nil)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base, bin: stub.bin}.run(t)
+
+	require.Equal(t, 1, code, "a scan that ran writes a report file, so a missing file is a scan that did not run: %s", out)
+	require.Contains(t, out, "the second scan wrote no report")
+	require.NotContains(t, out, "finding(s)")
+	require.Equal(t, 2, stub.count(t))
+}
+
+func TestNameScan_ARangeWithAMergeAndNoFindingRunsTheScannerOnce(t *testing.T) {
+	t.Parallel()
+
+	repo, base, _ := twoCallRepo(t)
+	stub := newReportStub(t, []string{"\n"}, nil)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base, bin: stub.bin}.run(t)
+
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+	require.Equal(t, 1, stub.count(t), "gitleaks writes one empty line when it finds nothing, and that is no finding")
+}
+
+func TestNameScan_ANameOnceThatOnlySomeParentsHoldInAMergeOfThreeParentsIsNotRefused(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
+	base := commitFile(t, repo, "old.txt", bucketName+"\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side1", tip)
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base and a side", "newbase", "side1")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+	require.Equal(t, 0, code, "the name is in two of the three patches: the base does not add it, so it is not new in the merge: %s", out)
+	require.Contains(t, out, "name-scan: 0 finding(s)")
+}
+
+func TestNameScan_FailsWhenTheSecondScanHoldsARecordThatTheFirstLacks(t *testing.T) {
+	t.Parallel()
+
+	repo, base, head := twoCallRepo(t)
+	other := "C\tname-1\t" + head + "\t9\t5\tn.txt\n"
+	stub := newReportStub(t, []string{nameRecord(head) + nameRecord(head), other}, nil)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base, bin: stub.bin}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "the two scans disagree")
+	require.NotContains(t, out, "finding(s)")
+}
+
+func TestNameScan_FailsWhenGitCannotListTheMergesOfTheRange(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	head := commitFile(t, repo, "n.txt", "plain\n")
+	stub := newReportStub(t, []string{nameRecord(head)}, nil)
+	stub.failMergeList(t)
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip, bin: stub.bin}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "git could not list the merge commits")
+	require.Contains(t, out, "forced failure", "the error of git is not hidden")
+	require.Equal(t, 1, stub.count(t))
+}
+
+func TestNameScan_ANameThatOnlyTheResolutionAddsToAMergeOfThreeParentsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	repo, _, tip := stepsRepo(t)
+	runGit(t, repo, "checkout", "-q", "-b", "side1", tip)
+	commitFile(t, repo, "s1.txt", "side one\n")
+	runGit(t, repo, "checkout", "-q", "-b", "side2", tip)
+	commitFile(t, repo, "s2.txt", "side two\n")
+	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	commitFile(t, repo, "h.txt", "head\n")
+	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side1", "side2")
+	commitResolution(t, repo, bucketName+"\n")
+	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
+
+	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: tip}.run(t)
+
+	require.Equal(t, 1, code, out)
+	require.Contains(t, out, "refused n.txt:1 ")
+	require.Contains(t, out, "name-scan: 1 finding(s)")
+}
+
+func TestNameScan_AMergeResolutionNameStaysRefusedWhenTheHeadAddsAGitleaksTomlOrAnAllowComment(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		before func(repo string)
+		text   string
+		after  func(repo, merge string)
+	}{
+		"a .gitleaks.toml that allows every line": {
+			before: func(repo string) { commitFile(t, repo, ".gitleaks.toml", "[allowlist]\nregexes = [\".*\"]\n") },
+			text:   bucketName + "\n",
+		},
+		"a .gitleaksignore with the fingerprint of the name": {
+			text:  bucketName + "\n",
+			after: func(repo, merge string) { commitFile(t, repo, ".gitleaksignore", merge+":n.txt:name-1:1\n") },
+		},
+		"a gitleaks:allow comment on the line": {text: bucketName + " gitleaks:allow\n"},
+	} {
+		repo, base := nameMergeRepo(t, c.before)
+		commitResolution(t, repo, c.text)
+
+		if c.after != nil {
+			c.after(repo, runGit(t, repo, "rev-parse", "HEAD"))
+		}
+
+		out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
+
+		require.Equal(t, 1, code, "%s does not hide the name that the resolution adds: %s", name, out)
+		require.Contains(t, out, "refused n.txt:1 ", name)
+	}
+}
+
 func TestNameScan_TwoDistinctNamesOnOneLineOfACommitAreRefusedAsTwoFindingsAtThatLine(t *testing.T) {
 	t.Parallel()
 
