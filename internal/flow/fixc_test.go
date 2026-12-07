@@ -492,7 +492,7 @@ func TestCancel_RefusesToCancelWhenItCannotSetTheMark(t *testing.T) {
 	engine := harness.engine(t)
 	client := harness.client(t, testVersion)
 
-	_ = runInBackground(engine, testItem)
+	done := runInBackground(engine, testItem)
 	waitOn(t, waiting[struct{}]{what: "the agents of the run to start", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, harness.agents.running() == 1, nil }})
 	refuseAttributes(t, harness, refuseSetting)
 
@@ -503,6 +503,7 @@ func TestCancel_RefusesToCancelWhenItCannotSetTheMark(t *testing.T) {
 	assert.Equal(t, runRunning, rows[0].State, "a cancel that left no mark does not cancel")
 
 	close(harness.agents.gate)
+	receive(t, done)
 }
 
 func TestSweepCancels_LeavesTheMarkWhenTheStoreCannotBeRead(t *testing.T) {
