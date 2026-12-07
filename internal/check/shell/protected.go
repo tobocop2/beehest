@@ -68,24 +68,66 @@ func guard(p Protection, dir string) []guarded {
 	return []guarded{{dir, fold}, {RealPath(dir), fold}}
 }
 
-// FoldsCase reports whether the file system of a directory ignores case: the same path with its case swapped names the same file.
-// A directory that does not exist is judged by its nearest parent that does. The loop ends at the root, which is its own parent.
+// FoldsCase reports whether names in a directory, or the name of the directory, ignore case: a name with its case swapped names the same file in the same folder.
+// A directory that does not exist is judged by its nearest parent that does.
+// The probe swaps one name at a time in its own folder, so a folder that folds case inside a tree that does not still answers yes.
+// A name with no letter cannot be swapped: the probe then tries the next name, and ends at the root, which is its own parent.
 func FoldsCase(dir string) bool {
 	cur := filepath.Clean(dir)
 
 	for {
-		info, err := os.Stat(cur)
-		if err != nil && filepath.Dir(cur) != cur {
+		if _, err := os.Lstat(cur); err != nil && filepath.Dir(cur) != cur {
 			cur = filepath.Dir(cur)
 
 			continue
 		}
 
-		swapped := strings.Map(swapCase, cur)
-		other, swappedErr := os.Stat(swapped)
+		inside, insideProbed := foldsInside(cur)
+		named, namedProbed := foldsNamed(cur)
 
-		return err == nil && swapped != cur && swappedErr == nil && os.SameFile(info, other)
+		if inside || named || insideProbed || namedProbed || filepath.Dir(cur) == cur {
+			return inside || named
+		}
+
+		cur = filepath.Dir(cur)
 	}
+}
+
+// foldsInside swaps the case of the first entry of dir that has a letter, and reports whether the swapped name is the same file.
+// The second result is false when dir holds no entry with a letter, so nothing was probed.
+func foldsInside(dir string) (bool, bool) {
+	// A read error leaves the entries empty, and an empty list probes nothing.
+	entries, _ := os.ReadDir(dir)
+
+	for _, entry := range entries {
+		if swapped := strings.Map(swapCase, entry.Name()); swapped != entry.Name() {
+			return sameFile(filepath.Join(dir, entry.Name()), filepath.Join(dir, swapped)), true
+		}
+	}
+
+	return false, false
+}
+
+// foldsNamed swaps the case of the last name of the path, in its own folder, and reports whether the swapped name is the same file.
+// The second result is false when the name has no letter, so nothing was probed.
+func foldsNamed(name string) (bool, bool) {
+	parent, last := filepath.Dir(name), filepath.Base(name)
+
+	swapped := strings.Map(swapCase, last)
+	if swapped == last {
+		return false, false
+	}
+
+	return sameFile(name, filepath.Join(parent, swapped)), true
+}
+
+// sameFile reports whether both paths exist and name the same file, without following a link at the end.
+func sameFile(name, other string) bool {
+	// A missing name leaves info nil, and SameFile answers false for a nil info.
+	info, _ := os.Lstat(name)
+	otherInfo, err := os.Lstat(other)
+
+	return err == nil && os.SameFile(info, otherInfo)
 }
 
 func swapCase(r rune) rune {
