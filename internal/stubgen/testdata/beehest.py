@@ -37,7 +37,7 @@ def base_tip(base: str, name: str = None) -> dict:
 
 
 def cancel(run, name: str = None) -> dict:
-    """End one run that spawn returned, with its children, and return cancelled. A run that already ended stays as it is.
+    """End one run that spawn returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
 
     Args:
         run: one run from the result of spawn. A value that spawn did not return in this run fails the call.
