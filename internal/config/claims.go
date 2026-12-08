@@ -72,18 +72,8 @@ func (a Adapters) claimsOf(projects map[string]Project, accept func(model.Tracke
 	var claims []claimed
 
 	for name, entry := range a.Trackers {
-		if !accept(name) {
-			continue
-		}
-
-		switch form := entry.Claim.form; form {
-		case numbersForm, restForm:
-			claims = append(claims, claimed{tracker: name, form: form})
-		case prefixForm:
-			claims = append(claims, claimed{tracker: name, form: form, prefix: entry.Claim.prefix})
-		case blockForm:
-			claims = append(claims, blockClaims(name, entry.Claim, projects)...)
-		case noClaim:
+		if accept(name) {
+			claims = append(claims, entry.Claim.resolve(name, projects)...)
 		}
 	}
 
@@ -92,6 +82,21 @@ func (a Adapters) claimsOf(projects map[string]Project, accept func(model.Tracke
 	})
 
 	return claims
+}
+
+// resolve returns the claims of the tracker, with a block claim read from each project of the tracker.
+func (c Claim) resolve(tracker model.TrackerName, projects map[string]Project) []claimed {
+	switch c.form {
+	case numbersForm, restForm:
+		return []claimed{{tracker: tracker, form: c.form}}
+	case prefixForm:
+		return []claimed{{tracker: tracker, form: c.form, prefix: c.prefix}}
+	case blockForm:
+		return blockClaims(tracker, c, projects)
+	case noClaim:
+	}
+
+	return nil
 }
 
 // blockClaims returns the prefix claim of each project of the tracker that gives the key of the claim.
@@ -115,19 +120,28 @@ func blockClaims(tracker model.TrackerName, claim Claim, projects map[string]Pro
 func refuseCollidingClaims(claims []claimed) error {
 	for i, one := range claims {
 		for _, other := range claims[i+1:] {
-			if one.tracker == other.tracker || one.form != other.form {
-				continue
-			}
-
-			switch {
-			case one.form == numbersForm:
-				return refuse("tracker %q and tracker %q both claim the item ids that are bare numbers. Give one of them another id form.", one.tracker, other.tracker)
-			case one.form == restForm:
-				return refuse("tracker %q and tracker %q both claim the item ids that no other tracker claims. Give one of them a prefix.", one.tracker, other.tracker)
-			case strings.HasPrefix(one.prefix, other.prefix) || strings.HasPrefix(other.prefix, one.prefix):
-				return refuse("tracker %q and tracker %q both claim the item ids that start with %q. Give one of them another prefix.", one.tracker, other.tracker, longer(one.prefix, other.prefix))
+			if err := one.collisionWith(other); err != nil {
+				return err
 			}
 		}
+	}
+
+	return nil
+}
+
+// collisionWith returns the refusal when the other claim, of a different tracker, covers ids that this claim covers. This claim sorts before the other.
+func (c claimed) collisionWith(other claimed) error {
+	if c.tracker == other.tracker || c.form != other.form {
+		return nil
+	}
+
+	switch {
+	case c.form == numbersForm:
+		return refuse("tracker %q and tracker %q both claim the item ids that are bare numbers. Give one of them another id form.", c.tracker, other.tracker)
+	case c.form == restForm:
+		return refuse("tracker %q and tracker %q both claim the item ids that no other tracker claims. Give one of them a prefix.", c.tracker, other.tracker)
+	case strings.HasPrefix(c.prefix, other.prefix) || strings.HasPrefix(other.prefix, c.prefix):
+		return refuse("tracker %q and tracker %q both claim the item ids that start with %q. Give one of them another prefix.", c.tracker, other.tracker, longer(c.prefix, other.prefix))
 	}
 
 	return nil

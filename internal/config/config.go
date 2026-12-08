@@ -125,12 +125,8 @@ func LoadFolder(dir string, env map[string]string, adapters Adapters) (Config, P
 
 // loadFiles reads the runners file and the project files. Two agents that declare one usage window with two defaults refuse the registry, and no file is read.
 func (c *Config) loadFiles(adapters Adapters) Problems {
-	windows, err := declaredWindows(adapters)
+	windows, err := declaredRegistry(adapters)
 	if err != nil {
-		return Problems{err}
-	}
-
-	if err := adapters.refuseFixedClaims(); err != nil {
 		return Problems{err}
 	}
 
@@ -144,11 +140,26 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 
 	problems = append(problems, c.loadProjects(adapters)...)
 
-	if _, err := adapters.ClaimTable(c.Projects); err != nil {
-		problems = append(problems, err)
+	return append(problems, c.claimProblems(adapters)...)
+}
+
+// declaredRegistry returns the usage windows of the agents, or the refusal when the registry contradicts itself: two agents with two defaults for one window, or two trackers with one fixed claim.
+func declaredRegistry(adapters Adapters) ([]model.WindowSpec, error) {
+	windows, err := declaredWindows(adapters)
+	if err != nil {
+		return nil, err
 	}
 
-	return problems
+	return windows, adapters.refuseFixedClaims()
+}
+
+// claimProblems returns the refusal when two trackers that the loaded projects name claim the same item ids.
+func (c *Config) claimProblems(adapters Adapters) Problems {
+	if _, err := adapters.ClaimTable(c.Projects); err != nil {
+		return Problems{err}
+	}
+
+	return nil
 }
 
 func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) error {
