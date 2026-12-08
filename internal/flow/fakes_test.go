@@ -1425,6 +1425,13 @@ func hang[T any](release <-chan T) {
 func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, error) {
 	t.Helper()
 
+	return resultOfWatchedHandle(t, handle, nil)
+}
+
+// resultOfWatchedHandle is resultOfHandle for a test that has a run under test. The wait fails at once when the run ends or parks without a result.
+func resultOfWatchedHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R], run *runRef) (R, error) {
+	t.Helper()
+
 	type outcome struct {
 		result R
 		err    error
@@ -1437,7 +1444,7 @@ func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, erro
 		done <- outcome{result: result, err: err}
 	}()
 
-	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), ch: done})
+	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), run: run, ch: done})
 
 	return got.result, got.err
 }

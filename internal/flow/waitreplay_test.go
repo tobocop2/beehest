@@ -102,7 +102,7 @@ func resumedFlowWithDeadlineAt(t *testing.T, h *harness, flow string, offset tim
 		done <- runErr
 	}()
 
-	return waitOn(t, waiting[error]{what: "the resumed wait to end at the recorded deadline", ch: done})
+	return waitOn(t, waiting[error]{what: "the resumed wait to end at the recorded deadline", run: runOfEngine(t, next), ch: done})
 }
 
 func formatWaitFlow(timeout string) string {
@@ -161,7 +161,8 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	// The receive holds the time left on the clock of the engine. An end notice makes it read the clock again, and the deadline has passed.
 	clk.advance(2 * time.Hour)
 	require.NoError(t, endNotice(engine.ctx, testRun, "wake-first-wait"))
-	require.ErrorContains(t, receive(t, done).err, "TIMED OUT")
+	first := waitOn(t, waiting[runOutcome]{what: "the first wait to time out, as the clock passed its deadline", run: runOfEngine(t, engine), ch: done})
+	require.ErrorContains(t, first.err, "TIMED OUT")
 
 	// The resume drops the receive that timed out with its sleep. The answer goes out once the reopened wait has started its receive again.
 	handle := resumeRun(t, engine, client)
@@ -173,7 +174,7 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 		require.NoError(t, client.Reply(testItem, reply), "the resumed run waits for an answer again")
 	}
 
-	_, err := resultOfHandle(t, handle)
+	_, err := resultOfWatchedHandle(t, handle, runOfEngine(t, engine))
 	require.NoError(t, err, "the answer reaches the resumed wait before its fresh deadline")
 	require.Len(t, h.agents.seen(), 1, "the steps before the wait keep their results")
 }
