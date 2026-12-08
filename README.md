@@ -36,23 +36,23 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
 </p>
 
 <details>
-<summary><strong>What your agent no longer does</strong>: control, and the gh, ssh and SkyPilot commands</summary>
+<summary><strong>What beehest takes off your agent</strong>: the control of the process, and the gh, ssh, Slurm and SkyPilot work</summary>
 
-Most setups give one central agent the whole process in plain English. That agent decides what runs next, drives the other agents, and learns the forge, the tracker and the build hosts as it goes. It spends tokens on control, and each decision depends on how the model reads the prompt that day. In beehest, the workflow is a program, and adapters wrap the tools.
+Many setups give one central agent the whole process in plain English. That agent decides what runs next, drives the other agents, and learns the forge, the tracker and the build hosts as it goes. It spends tokens on control, its context grows until it drifts from the rules, and each decision depends on how the model reads the prompt that day. beehest moves the control into a workflow program and wraps the tools in adapters, so each agent spends its tokens on code.
 
 | The job | Without beehest, the central agent | With beehest |
 |---|---|---|
-| Next step, review loop, when to stop | Decides each time, from the prompt. | The workflow file decides. The review loop has a `rounds` number, and a step ends on an exit code, not on what an agent says. See [the workflow API](docs/design/workflow-api.md) and [the gate](docs/design/gate.md). |
-| Driving the other agents | Starts, watches and messages each one. | Each `agent` call is one step with its own prompt and its own caps on turns and dollars. See [agent runs](docs/design/agent-runs.md) and [configuration](docs/design/configuration.md). |
-| The forge: pull requests, reviews, merges | Learns `gh` and its edge cases. | The forge adapter and the merge guards run the pull request, read the reviews and refuse a merge that is not safe. See [merge](docs/design/merge.md) and [forge](docs/design/forge.md). |
+| Next step, review loop, when to stop | Decides each time, from the prompt. | The workflow file decides. The rules of the review loop (its `rounds`, the gate, the approval check) are code, and the agents only supply inputs. See [the workflow API](docs/design/workflow-api.md) and [the gate](docs/design/gate.md). |
+| Driving the other agents | Starts, watches and messages each one. | Each `agent` call is one step with its own prompt. Config caps its turns. `max_budget_usd` caps its dollars with Claude Code and OpenCode. See [agent runs](docs/design/agent-runs.md) and [configuration](docs/design/configuration.md). |
+| The forge: pull requests, reviews, merges | Learns `gh` and its edge cases. | The forge adapter opens the pull request and reads the reviews. The merge guards refuse an unsafe merge. See [merge](docs/design/merge.md) and [forge](docs/design/forge.md). |
 | The tracker | Learns `gh issue`, `bd` or the Jira API, and claims items by hand. | Tracker adapters read the items and claim each one before work starts. See [tracker and forge](docs/design/tracker-and-forge.md). |
-| Build hosts | Learns ssh, Slurm or SkyPilot, and remembers to stop the machine. | Host adapters bring the host up, submit the job and bank the work. SkyPilot makes the cluster and deletes it when idle. ssh and Slurm use your machine. See [build hosts](docs/design/hosts.md). |
-| Who holds the process state, and a long session | Holds it in one growing context, which needs careful compaction and handoffs, and which drifts from the rules as it grows. | The engine holds the state in its store. An `agent` call starts a new session with only its prompt and `inputs`, unless the workflow sets `resume`. See [the workflow API](docs/design/workflow-api.md) and [the durable loop](docs/design/durable-loop.md). |
+| Build hosts | Learns `ssh`, `sbatch` or `sky`, and remembers to stop the machine. | Host adapters bring the host up, run the job and save its work. SkyPilot deletes an idle cluster. See [build hosts](docs/design/hosts.md). |
+| Who holds the process state, and a long session | Holds it in one growing context, which needs compaction and handoffs, and drifts from the rules. | The engine holds it in its store. Each `agent` call starts a new session with its prompt and `inputs`, unless the workflow sets `resume`. See [the durable loop](docs/design/durable-loop.md). |
 | A crash | Loses its place in the conversation. | The run resumes at the last finished step. See [the durable loop](docs/design/durable-loop.md). |
-| Tokens | Pays for every check and every wait. | Routing, waiting, testing and merging cost no tokens. |
-| A different reading of the prompt | The process changes. | The next step comes from the workflow, so the same results lead to the same step. See [workflow files](docs/design/workflow-files.md). |
+| Tokens | Pays for every check and every wait. | The engine routes, waits, tests and merges with no model call. The agent steps of a workflow still cost tokens. |
+| A different reading of the prompt | The process changes. | Starlark has no clock, no randomness and no I/O, so the same results lead to the same step. See [why Starlark](docs/design/why-dbos-and-starlark.md). |
 
-The agent is left to program: each agent reads the prompt of its own step, changes the code and reports back.
+Each agent is left to read its own prompt, change the code and report back.
 
 </details>
 
@@ -169,7 +169,7 @@ The workflow file has no clock, no randomness and no direct access to files or t
 
 When a model runs the loop, every check is a model call: is the test done, did the review pass, what comes next. Each call sends the whole conversation again. In our own runs, such an orchestrator read 60 to 250 million cached tokens an hour, many times more than the agents that did the work.
 
-In beehest, the workflow file is the loop. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
+In beehest, the workflow file is the loop. Waiting, routing, testing and merging make no model call. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
 
 </details>
 <details><summary><strong>Nothing is lost</strong>: a crash resumes where it stopped</summary>
