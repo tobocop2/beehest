@@ -42,6 +42,9 @@ func TestChecks_Rules(t *testing.T) {
 		"skipped and allowed":   {rows(skip), true, merge.Done, "checks: 0 of 1 passed"},
 		"no checks and allowed": {nil, true, merge.Done, "checks: 0 of 0 passed"},
 		"a skip beside a pass":  {rows(pass, skip), false, merge.Done, "checks: skipped and not counted as a pass: c1"},
+		"fail beside pending":   {rows(fail, pend), false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
+		"pending then fail":     {rows(pend, fail), false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
+		"two skips in order":    {rows(pass, skip, skip), false, merge.Done, "checks: skipped and not counted as a pass: c1,c2"},
 		"a check with no name":  {[]model.Check{{Bucket: fail}}, false, merge.Refused, "REFUSE: checks are not green: 1 not passing"},
 	}
 	for name, one := range cases {
