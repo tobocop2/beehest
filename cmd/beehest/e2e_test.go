@@ -1033,6 +1033,10 @@ func (e2eFiles) Edit(context.Context, string, string, flow.EditRequest) (flow.Ed
 	return flow.EditResult{}, nil
 }
 
+func (e2eFiles) Tag(context.Context, string, string, flow.TagRequest) (flow.TagResult, error) {
+	return flow.TagResult{}, nil
+}
+
 func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return 0, false, nil
 }

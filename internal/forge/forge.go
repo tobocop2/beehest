@@ -89,6 +89,19 @@ type ThreadResolver interface {
 	ResolveThread(ctx context.Context, pr int, thread string) (changed bool, err error)
 }
 
+// Tagger is the optional side of a forge that reads and writes the labels and the milestone of an issue or a pull request. A forge that lacks it cannot be used by issue_edit.
+// The number is that of an issue or of a pull request: both are one object for labels and milestone on the forges that have this side.
+// Call order: Tags reads the state and Require checks the names, then AddLabels, RemoveLabels and SetMilestone write one part each. No method needs another to run first, and each is safe to repeat.
+// Require refuses a label or a milestone title that the repository lacks, and writes nothing. AddLabels refuses an unknown name too, before its write, and creates no label. SetMilestone refuses a title that no milestone has.
+// RemoveLabels removes one label at a time, so a failure leaves the names before it removed. A label name is compared without case. A failed read is an error, never an empty set.
+type Tagger interface {
+	Tags(ctx context.Context, number int) (model.Tags, error)
+	Require(ctx context.Context, labels []string, milestone string) error
+	AddLabels(ctx context.Context, number int, names []string) error
+	RemoveLabels(ctx context.Context, number int, names []string) error
+	SetMilestone(ctx context.Context, number int, title string) error
+}
+
 // AssigneeReads is the optional side of a forge that reads who holds an issue. A forge that lacks it cannot serve the assignee watch of preflight.
 // IssueAssignees returns the logins that hold the issue. An empty repo is the repository of the forge, and any other repo is read on that repository. A failed read is an error, never an empty list.
 type AssigneeReads interface {

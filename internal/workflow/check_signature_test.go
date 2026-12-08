@@ -424,6 +424,30 @@ func TestCheck_PREditListsTheFailureModesInTheOrderOfTheOtherBuiltins(t *testing
 	assert.Equal(t, commentModes, editModes, "pr_edit lists the modes of failure in the order of pr_comment")
 }
 
+func TestCheck_IssueEditRefusesACallThatChangesNothingAndAWrongKeyword(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`issue_edit()`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(name = "n")`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(number = 4)`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(add = ["a"], base = "x")`, "issue_edit takes no argument base. Use one of: number, add, remove, milestone, copy_from, failure, forbid_text, name."},
+		{`issue_edit(add = ["a"], failure = "ignore")`, `failure is "ignore". Use one of: return, raise.`},
+		{`issue_edit(milestone = 3)`, "milestone must be a text, not an int."},
+		{`issue_edit(add = "bug")`, "add must be a list, not a text."},
+		{`issue_edit(copy_from = "5")`, "copy_from must be an int, not a text."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    issue_edit(number = 9, add = [\"a\"], remove = [\"b\"], milestone = \"v1\", copy_from = 5, failure = \"return\", forbid_text = [\"x\"], name = \"n\")\n"))
+}
+
 func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongKeyword(t *testing.T) {
 	t.Parallel()
 

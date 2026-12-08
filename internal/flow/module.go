@@ -92,6 +92,7 @@ func pullDefs() []builtinDef {
 		{name: kindPRComment, call: (*script).prComment, repository: true},
 		{name: kindPRReview, call: (*script).prReview, repository: true},
 		{name: prEditKind, call: (*script).prEdit, repository: true},
+		{name: issueEditKind, call: (*script).issueEdit, repository: true},
 		{name: prFeedbackKind, call: (*script).prFeedback, repository: true},
 		{name: prThreadResolveKind, call: (*script).prThreadResolve, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},

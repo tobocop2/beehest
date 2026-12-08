@@ -498,6 +498,8 @@ func itemSignatures() map[string][]Param {
 		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailureModes()), forbidText(), label},
 
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
+
+		issueEditName: {opt("number", KindInt), words("add"), words("remove"), opt("milestone", KindText), opt("copy_from", KindInt), one(failureKeyword, FailModes()), forbidText(), label},
 	}
 }
 
@@ -685,6 +687,8 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 		g.deadlineMode(call, params)
 	case prEditName:
 		g.reportRule(call, EditText(paramArg(call, params, "title") != nil, paramArg(call, params, "body") != nil, paramArg(call, params, "expect_title") != nil, paramArg(call, params, "expect_body") != nil))
+	case issueEditName:
+		g.reportRule(call, TagKeywords(paramArg(call, params, "add") != nil, paramArg(call, params, "remove") != nil, paramArg(call, params, "milestone") != nil, paramArg(call, params, "copy_from") != nil))
 	case firstOfName:
 		g.reportRule(call, FirstOfSources(paramArg(call, params, "runs") != nil, paramArg(call, params, topicsKeyword) != nil, paramArg(call, params, timeoutKeyword) != nil))
 	}

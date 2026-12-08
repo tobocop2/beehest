@@ -155,6 +155,14 @@ pr_state.name: the suffix of the name of the step in the record.
 issue_assignees.repo: the repository that holds the issue. It is the repository of the project when left out.
 issue_assignees.number: the number of the issue. It is 1 or more.
 issue_assignees.name: the suffix of the name of the step in the record.
+issue_edit.number: the number of the issue or the pull request in the repository of the project. It is the open pull request of the item when left out.
+issue_edit.add: the list of label names to put on. A label that is on already writes nothing. A name is compared without case. A name that the repository has no label of is refused.
+issue_edit.remove: the list of label names to take off. A label that is not on writes nothing. A name is compared without case. A label may not be in add and in remove.
+issue_edit.milestone: the title of the milestone to set, open or closed. A title that no milestone of the repository has is refused. An empty title leaves the milestone alone.
+issue_edit.copy_from: the number of an issue or a pull request in the repository of the project. Its labels are added and its milestone is set, unless milestone is given. No label is removed.
+issue_edit.failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+issue_edit.forbid_text: the list of RE2 patterns that no label to add and no milestone title may match.
+issue_edit.name: the suffix of the name of the step in the record.
 issue_state.number: the number of the issue. It is 1 or more.
 issue_state.name: the suffix of the name of the step in the record.
 base_tip.base: the name of the base branch to read.

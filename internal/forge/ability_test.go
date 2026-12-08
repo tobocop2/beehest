@@ -30,6 +30,7 @@ func holders() map[forge.Ability]any {
 		forge.AbilityMerged:      struct{ forge.MergedPullsRead }{},
 
 		forge.AbilityThreadResolve: struct{ forge.ThreadResolver }{},
+		forge.AbilityTags:          struct{ forge.Tagger }{},
 	}
 }
 

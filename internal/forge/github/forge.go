@@ -16,6 +16,8 @@ import (
 const (
 	argAPI         = "api"
 	argPost        = "POST"
+	argPatch       = "PATCH"
+	argDelete      = "DELETE"
 	argPR          = "pr"
 	argMerge       = "merge"
 	argView        = "view"

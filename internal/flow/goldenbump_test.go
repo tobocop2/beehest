@@ -56,8 +56,8 @@ var goldenRecorded = map[string]string{
 
 	// The wait result gained the field `verified`, so the shape list changed under core22 and the entry is rewritten, not bumped. An older record reads the field empty
 	// through waitZeros, as it read `answers` when that field was added, and a bump of core would strand every open run that is waiting.
-	// The pr_edit step is a new kind and no old run records it, so the entry is rewritten again and the forge version stays, as for pr_feedback and pr_thread_resolve.
-	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "ebaffe94f4c134e50bd0e859cd25f521534a92c83f4c041ee813c272904aa6a2",
+	// The pr_edit and issue_edit steps are new kinds and no old run records them, so the entry is rewritten again and the forge version stays, as for pr_feedback and pr_thread_resolve.
+	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "a66c4ee59d78dbb99b4d0b59f5b24b86c801439ca957871a26a25147e0471f9b",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

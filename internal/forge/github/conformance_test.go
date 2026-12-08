@@ -30,7 +30,7 @@ func TestForge_DeclaresItsAbilities(t *testing.T) {
 
 	declared := []forge.Ability{
 		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks,
-		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews, forge.AbilityMerged, forge.AbilityThreadResolve,
+		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews, forge.AbilityMerged, forge.AbilityThreadResolve, forge.AbilityTags,
 	}
 
 	forgetest.TestForgeAbilities(t, conformanceForge(t, false), declared)

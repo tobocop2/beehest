@@ -54,6 +54,7 @@ const (
 	prFeedbackName       = "pr_feedback"
 	prThreadResolveName  = "pr_thread_resolve"
 	prEditName           = "pr_edit"
+	issueEditName        = "issue_edit"
 	prReadName           = "pr_read"
 	issueAssigneesName   = "issue_assignees"
 	itemStopName         = "item_stop"
@@ -162,6 +163,7 @@ func trackerResultFields() map[string][]string {
 // threadResultFields holds the fields of the builtins that read and resolve the review threads of a pull request.
 func threadResultFields() map[string][]string {
 	return map[string][]string{
+		issueEditName:       {numberField, "changed", "labels", "milestone", "added", "removed", "old_milestone", errorField},
 		prEditName:          {numberField, "changed", "title", "body", "old_title", "old_body", errorField},
 		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
 		prThreadResolveName: {numberField, "resolved", "changed", errorField},

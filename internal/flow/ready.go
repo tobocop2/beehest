@@ -54,6 +54,25 @@ func SameText(a, b string) bool {
 	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
 }
 
+// TagRequest is the change of the labels and the milestone of an issue or a pull request. Number 0 is the open pull request of the item.
+// Add and Remove are label names. An empty Milestone leaves the milestone alone. CopyFrom is the number of an issue or a pull request whose labels are added and whose milestone is set unless Milestone is given. 0 copies nothing.
+type TagRequest struct {
+	Number, CopyFrom int
+	Add, Remove      []string
+	Milestone        string
+}
+
+// TagResult is what Tag did. Number is the issue or pull request that it changed. Labels and Milestone are its state after the call.
+// Added and Removed are the label names that this call wrote. OldMilestone is the title that this call replaced, empty when it wrote no milestone or the target had none.
+type TagResult struct {
+	Number         int
+	Changed        bool
+	Labels         []string
+	Milestone      string
+	Added, Removed []string
+	OldMilestone   string
+}
+
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
 type OpenResult struct {
 	Number  int
@@ -76,6 +95,11 @@ type forge interface {
 	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
 	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
 	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
+	// Tag adds and removes labels and sets the milestone of the issue or pull request req.Number of the project, or of the open pull request of the item when it is 0, and returns what it wrote.
+	// It reads the labels and the milestone first and writes only the difference, so a repeat writes nothing. A label or a milestone that the repository lacks is an error that writes nothing, and no label is made.
+	// An item with no open pull request, a number of another repository, and a forge that cannot write labels (an error that matches forge.ErrNoCapability) are errors that write nothing.
+	// A write that fails after another write went through is an error, and the result still shows the write that went through. A project with no forge is an error that matches forge.ErrNoForge.
+	Tag(ctx context.Context, project, item string, req TagRequest) (TagResult, error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)

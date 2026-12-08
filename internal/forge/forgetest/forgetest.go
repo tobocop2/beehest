@@ -1228,3 +1228,66 @@ func threadCalls(target ThreadTarget) []call {
 		{"ResolveThread", func(ctx context.Context) error { _, err := target.ResolveThread(ctx, Seven, ThreadOpen); return err }},
 	}
 }
+
+// The names of the labels and the milestones that the tag checks use. The target has the labels bug and Docs, the milestone v1, and neither the label nope nor the milestone v9.
+// Issue seven has the labels bug and Docs and the milestone v1.
+const (
+	TagBug              = "bug"
+	TagDocs             = "Docs"
+	TagMilestone        = "v1"
+	TagUnknownLabel     = "nope"
+	TagUnknownMilestone = "v9"
+)
+
+// CheckTagsRead checks that Tags gives the labels and the milestone of issue seven, in the order of the forge and in the spelling of the forge.
+func CheckTagsRead(r Reporter, target forge.Tagger) {
+	r.Helper()
+
+	c := check{r: r}
+
+	tags, err := target.Tags(context.Background(), Seven)
+	c.noError(err, "Tags")
+	c.equal(tags, model.Tags{Labels: []string{TagBug, TagDocs}, Milestone: TagMilestone}, "the tags of issue seven")
+}
+
+// CheckTagsRefuse checks that a label or a milestone that the repository lacks is an error from Require, AddLabels and SetMilestone, and that a name with other case is no refusal.
+// The check of the calls that a refusal made no write is the test of the adapter, which sees its own calls.
+func CheckTagsRefuse(r Reporter, target forge.Tagger) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	c.noError(target.Require(ctx, []string{"BUG", TagDocs}, TagMilestone), "Require of the names that the repository has")
+	c.isError(target.Require(ctx, []string{TagBug, TagUnknownLabel}, ""), "Require of a label that the repository lacks")
+	c.isError(target.Require(ctx, nil, TagUnknownMilestone), "Require of a milestone that the repository lacks")
+	c.isError(target.AddLabels(ctx, Seven, []string{TagBug, TagUnknownLabel}), "AddLabels of a label that the repository lacks")
+	c.isError(target.SetMilestone(ctx, Seven, TagUnknownMilestone), "SetMilestone of a milestone that the repository lacks")
+}
+
+// CheckTagsWrite checks that the three writes accept names that the repository has. The write of a name with other case than the label is the same label.
+func CheckTagsWrite(r Reporter, target forge.Tagger) {
+	r.Helper()
+
+	c, ctx := check{r: r}, context.Background()
+
+	c.noError(target.AddLabels(ctx, Seven, []string{"BUG"}), "AddLabels")
+	c.noError(target.RemoveLabels(ctx, Seven, []string{TagDocs}), "RemoveLabels")
+	c.noError(target.SetMilestone(ctx, Seven, TagMilestone), "SetMilestone")
+}
+
+// CheckTagsFail runs every tag method on a forge whose commands all fail. Each must return an error and never a guess.
+func CheckTagsFail(r Reporter, target forge.Tagger) {
+	r.Helper()
+
+	check{r: r}.allFail(tagCalls(target))
+}
+
+func tagCalls(target forge.Tagger) []call {
+	return []call{
+		{"Tags", func(ctx context.Context) error { _, err := target.Tags(ctx, Seven); return err }},
+		{"Require", func(ctx context.Context) error { return target.Require(ctx, []string{TagBug}, TagMilestone) }},
+		{"AddLabels", func(ctx context.Context) error { return target.AddLabels(ctx, Seven, []string{TagBug}) }},
+		{"RemoveLabels", func(ctx context.Context) error { return target.RemoveLabels(ctx, Seven, []string{TagBug}) }},
+		{"SetMilestone", func(ctx context.Context) error { return target.SetMilestone(ctx, Seven, TagMilestone) }},
+	}
+}
