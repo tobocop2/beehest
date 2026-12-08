@@ -305,7 +305,7 @@ func (m memForge) Committers(context.Context, int) ([]model.Committer, error) {
 }
 
 func (m memForge) PRChecks(context.Context, int) ([]model.Check, error) {
-	return []model.Check{{Name: forgetest.SevenCheck, Bucket: model.CheckPass}}, m.fail()
+	return []model.Check{{Name: forgetest.SevenCheck, Bucket: model.CheckPass, State: "SUCCESS"}}, m.fail()
 }
 
 func (m memForge) OpenChangeRequests(context.Context, int) ([]model.ChangeRequest, error) {

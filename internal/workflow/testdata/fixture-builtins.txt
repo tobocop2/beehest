@@ -31,6 +31,7 @@ next_pass
 now
 patched
 paths_outside
+pr_checks repository
 pr_closing repository
 pr_comment repository
 pr_edit repository

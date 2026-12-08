@@ -448,6 +448,27 @@ func TestCheck_IssueEditRefusesACallThatChangesNothingAndAWrongKeyword(t *testin
 	assert.Empty(t, checkText(t, "def main(item):\n    issue_edit(number = 9, add = [\"a\"], remove = [\"b\"], milestone = \"v1\", copy_from = 5, failure = \"return\", forbid_text = [\"x\"], name = \"n\")\n"))
 }
 
+func TestCheck_PRChecksRefusesAnUnknownKeywordAWaitKeywordAndAWrongType(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`pr_checks(item = "7")`, "pr_checks takes no argument item. Use one of: pr, require, name."},
+		{`pr_checks(timeout = "1h")`, "pr_checks takes no argument timeout. Use one of: pr, require, name."},
+		{`pr_checks(pr = "3")`, "pr must be an int, not a text."},
+		{`pr_checks(require = "build")`, "require must be a list, not a text."},
+		{`pr_checks(require = [1])`, "require must hold strings only"},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_checks(pr = 3, require = [\"build\"], name = \"n\")\n    if r.checks and r.state == \"failure\":\n        pass\n"))
+}
+
 func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongKeyword(t *testing.T) {
 	t.Parallel()
 

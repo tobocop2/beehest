@@ -33,6 +33,21 @@ type PullFeedback struct {
 	Reviews []model.Review
 }
 
+// PullChecks is what a pull request shows of its CI: the checks and the commit statuses of its head. Number is 0 when the item has no pull request.
+// Head is the commit that the read judged, and Moved is true when the head of the pull request after the read is another commit.
+// Foreign is true when another account than the owner wrote the pull request.
+// PosterKnown is true when the forge told who posted the status of each engine name that a row carries. Posted then lists the engine names that the engine's own account posted.
+// When PosterKnown is false, a row is the engine's own by its name alone.
+type PullChecks struct {
+	Number      int
+	Head        string
+	Moved       bool
+	Foreign     bool
+	PosterKnown bool
+	Posted      []string
+	Rows        []model.Check
+}
+
 // EditRequest is the new text of the open pull request of an item. An empty Title or Body leaves that part alone.
 // ExpectTitle and ExpectBody are the text that the workflow read: a part whose text on the forge is neither the expected text nor the new text is refused.
 type EditRequest struct {
@@ -123,6 +138,10 @@ type reviewThreads interface {
 	// Feedback reads the review threads and the reviews of the pull request pr of the project, or of the pull request of the item when pr is 0. An item with no pull request gives Number 0.
 	// A failed read is an error, never an empty answer. A project with no forge is an error that matches forge.ErrNoForge.
 	Feedback(ctx context.Context, project, item string, pr int) (PullFeedback, error)
+	// Checks reads the checks and the commit statuses of the head of the pull request pr of the project, or of the pull request of the item when pr is 0. An item with no pull request gives Number 0.
+	// It reads the head, then the checks, then the head again, and Moved is true when the two heads differ. A failed read is an error, never an empty list.
+	// A forge that cannot tell who wrote the pull request is an error. A project with no forge is an error that matches forge.ErrNoForge.
+	Checks(ctx context.Context, project, item string, pr int) (PullChecks, error)
 	// ResolveThread resolves the review thread with the id on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns the number of the pull request.
 	// Changed is false when the thread was resolved already. A thread that is no thread of the pull request is an error and writes nothing.
 	// A forge that cannot resolve threads is an error that matches forge.ErrNoCapability.

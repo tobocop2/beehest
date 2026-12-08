@@ -245,6 +245,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `require` | #1526: new, the check names that must be present | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `body` | #1517: new, the new body, written as given | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `expect_body` | #1517: new, the body that the workflow read, refused when the forge has another body | 1: `internal/workflow/lib/pull.star` |
@@ -435,6 +439,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | A struct with `note` (the text of the note that the call put on the item) and `answer` (the option that the owner chose). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
 | `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
+| `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |

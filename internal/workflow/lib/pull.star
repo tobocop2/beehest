@@ -32,3 +32,10 @@ def tag_pull(name, number = 0, add = [], remove = [], milestone = "", copy_from 
         forbid_text = forbid_text,
         failure = "return",
     )
+
+def pull_checks(name, pr = 0, require = []):
+    """Reads the CI result of the pull request of the item, or of pull request pr, once, and returns the result of pr_checks.
+
+    The call never waits. A workflow that waits loops over pull_checks and sleep. name makes the step name of the call unique.
+    """
+    return pr_checks(name = name, pr = pr, require = require)

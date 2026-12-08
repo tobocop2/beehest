@@ -80,18 +80,29 @@ func (g gateStatusReads) GatePassed(ctx context.Context, project, sha, digest st
 		return false, err
 	}
 
-	posted, err := side.statuses.ReadStatuses(ctx, sha, model.ContextGate)
+	status, found, _, err := side.writerStatus(ctx, sha, model.ContextGate)
 	if err != nil {
 		return false, fmt.Errorf("read the gate status of %s on project %s: %w", sha, project, err)
 	}
 
-	for _, status := range posted {
-		if strings.EqualFold(status.Creator, side.login) {
-			return status.State == model.StatusSuccess && model.DigestOfGateStatus(status.Description) == digest, nil
+	return found && status.State == model.StatusSuccess && model.DigestOfGateStatus(status.Description) == digest, nil
+}
+
+// writerStatus reads the statuses of a context on a commit and returns the newest one that the writer account posted.
+// found is false when the writer posted none. newest is true when that status is also the newest of any account.
+func (s statusSide) writerStatus(ctx context.Context, sha, name string) (status model.PostedStatus, found, newest bool, err error) {
+	posted, err := s.statuses.ReadStatuses(ctx, sha, name)
+	if err != nil {
+		return model.PostedStatus{}, false, false, err
+	}
+
+	for i, candidate := range posted {
+		if strings.EqualFold(candidate.Creator, s.login) {
+			return candidate, true, i == 0, nil
 		}
 	}
 
-	return false, nil
+	return model.PostedStatus{}, false, false, nil
 }
 
 // PostPassed sets the success status of a gate that passed on the commit, with the digest of the gate key in its description.
