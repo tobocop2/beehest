@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,7 +54,12 @@ func TestProfile_AKeychainPlanIsThePlainPlanPlusTheLookupOfSecurityDAndTheReadOf
 	assert.Equal(t, plain, strings.Replace(strings.Replace(text, lookup, "", 1), file, "", 1), "no line but the two")
 	assert.Equal(t, 1, strings.Count(text, lookup))
 	assert.Equal(t, 1, strings.Count(text, file))
-	assert.Equal(t, append(append([]string{}, plainDefines...), "KEYCHAIN=/beehest-no-such-home/Library/Keychains/login.keychain-db"), defines, "one more argument, and no other")
+	key := slices.Index(defines, "KEYCHAIN=/beehest-no-such-home/Library/Keychains/login.keychain-db")
+	require.GreaterOrEqual(t, key, 0, "the file of the login keychain is one argument")
+	assert.Equal(t, plainDefines, slices.Delete(slices.Clone(defines), key, key+1), "the other arguments keep their order")
+	assert.Less(t, key, slices.Index(defines, "PORT=4321"), "the allow rule comes before the proxy rule and the denials, as its argument does")
+	assert.Less(t, key, slices.IndexFunc(defines, func(d string) bool { return strings.HasPrefix(d, "D0=") }), "an allow rule never follows a denial, so a deny pattern still closes the file")
+	assert.Less(t, strings.Index(text, file), strings.Index(text, "(deny file-read*"), "the deny rules come last, so a pattern still closes the file")
 	assert.NotContains(t, text, "Keychains", "the path stays out of the text")
 }
 
