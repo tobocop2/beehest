@@ -494,7 +494,7 @@ for i in range(40):
         break
     sleep("3m", name = "ci-wait")
 if r.state == "failure":
-    failing = [c for c in r.checks if c.state == "fail" and not c.engine]
+    failing = [c for c in r.checks if c.state not in ["pass", "pending", "skipping"] and not c.engine]
 ```
 
 - `pr_checks` refuses a project with no repository and an item with no pull request, unless the call gives `pr`. A read that fails ends the run, never an empty list. A project with no forge is an error.
@@ -1342,7 +1342,7 @@ The wait is off unless the project file sets `vars.ci_wait`. A project with no C
 - `vars.ci_wait` is a dict with three keys: `require`, a list of the check names that CI must post (it can be empty); `every`, the time between two reads, a whole number and one unit such as `"90s"`, `"3m"` or `"1h"`; and `rounds`, the most reads, from 1 to 100. A value of another form is refused before the first agent starts, and the message names `vars.ci_wait`.
 - With the key set, each candidate runs the wait after the gate and before the mutation run. The head is pushed before the gate, so the CI runs while the gate runs.
 - The wait reads the CI of the pull request of the run with `pull_checks`, and sleeps `every` between two reads. It never sleeps after the last read. The judgement is the `state` that `pr_checks` returns: the example counts no check itself.
-- A `success` goes on to the mutation run. A `failure` goes to the fix step as a finding that lists each failing check with its conclusion and link. A status of the engine is never in the list.
+- A `success` goes on to the mutation run. A `failure` goes to the fix step as a finding that lists each failing check with its conclusion and link. A check fails when its bucket is not `pass`, `pending` or `skipping`, so a bucket that the forge adds later is in the list. A status of the engine is never in the list.
 - A state that is still `pending` at the last read ends the run with a `REFUSE` that names the pending and the missing checks. The count of reads is for each candidate.
 - A failed read ends the run with the error of the read.
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
