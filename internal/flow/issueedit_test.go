@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 )
 
 // issueEditFlow changes the labels and the milestone, and passes the number, changed, the labels, the milestone, the labels written, the labels removed, the old milestone and the error to the command seen.
@@ -224,4 +225,75 @@ func TestIssueEdit_ThePartialErrorOfAStepThatWroteNothingIsTheErrorAsItIs(t *tes
 	require.NoError(t, s.partialTag(TagResult{Changed: true}, nil))
 	assert.Equal(t, cause, s.partialTag(TagResult{}, cause), "no write went through")
 	assert.EqualError(t, s.partialTag(TagResult{Changed: true, Removed: []string{"a"}}, cause), `cause (an earlier write of this call went through: removed "a")`)
+}
+
+func TestTagPull_ThePullLibraryTagsThePullRequestAndKeepsTheRunGoingOnARefusal(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.tagNumber, f.tagLabels = 7, []string{"wip"}
+
+	flow := "load(\"@beehest//pull.star\", \"tag_pull\")\n\ndef main(item):\n    r = tag_pull(name = \"tp\", number = 7, add = [\"bug\"], remove = [\"wip\"], milestone = \"v1\", copy_from = 3, forbid_text = [\"secret\"])\n    command(name = \"seen\", run = [\"seen\", str(r.changed), \",\".join(r.labels), r.milestone])\n"
+
+	_, err := walkText(t, h, flow)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"True", "bug", "v1"}, seenBy(t, h))
+	assert.Equal(t, []TagRequest{{Number: 7, CopyFrom: 3, Add: []string{"bug"}, Remove: []string{"wip"}, Milestone: "v1"}}, f.tagAsked, "every argument of the library function reaches the builtin")
+
+	h, f = prHarness(t)
+	f.tagErr = errors.New("refused")
+
+	refused := "load(\"@beehest//pull.star\", \"tag_pull\")\n\ndef main(item):\n    r = tag_pull(name = \"tp\", add = [\"bug\"])\n    command(name = \"seen\", run = [\"seen\", str(r.changed), r.error])\n"
+
+	_, err = walkText(t, h, refused)
+
+	require.NoError(t, err, "a refused tag returns, and the run goes on")
+	assert.Equal(t, []string{"False", "refused"}, seenBy(t, h), "the command after the refusal ran, and the refusal is the field error of the result")
+
+	h, _ = prHarness(t)
+
+	_, err = walkText(t, h, "load(\"@beehest//pull.star\", \"tag_pull\")\n\ndef main(item):\n    tag_pull(name = \"tp\", add = [\"a secret label\"], forbid_text = [\"secret\"])\n")
+
+	require.ErrorContains(t, err, "forbid_text", "the pattern reaches the builtin")
+}
+
+func TestDryRun_TagPullShowsTheTagOnTheDryRunPullRequestAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "load(\"@beehest//pull.star\", \"tag_pull\")\n\ndef main(item):\n    r = tag_pull(name = \"tp\", add = [\"bug\"], remove = [\"wip\"], milestone = \"v1\")\n    if not r.changed or r.number != 1 or r.labels != [\"bug\"] or r.added != [\"bug\"] or r.removed != [\"wip\"] or r.milestone != \"v1\":\n        fail(\"the dry run did not show the tag on the dry-run pull request\")\n    command(run = [\"seen\"], name = \"seen\")\n"
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+
+	assert.Contains(t, out.String(), "issue_edit:tp#1")
+	assert.Contains(t, out.String(), "command:seen#1")
+}
+
+func TestIssueEdit_TheArgumentsOfACallThatTheCheckLetThroughAreRefusedWhenTheRunReadsThem(t *testing.T) {
+	t.Parallel()
+
+	word := func(name string, value starlark.Value) starlark.Tuple { return starlark.Tuple{starlark.String(name), value} }
+	bug, listed := starlark.String("bug"), starlark.NewList([]starlark.Value{starlark.String("bug")})
+
+	for _, tt := range []struct {
+		name   string
+		kwargs []starlark.Tuple
+		want   string
+	}{
+		{"an unknown keyword", []starlark.Tuple{word("base", bug)}, "base"},
+		{"an add that is no list", []starlark.Tuple{word("add", bug)}, "add"},
+		{"a remove that is no list", []starlark.Tuple{word("add", listed), word("remove", bug)}, "remove"},
+		{"a call that changes nothing", []starlark.Tuple{word("number", starlark.MakeInt(4))}, "give add, remove, milestone or copy_from"},
+	} {
+		_, err := tagArguments(starlark.NewBuiltin("issue_edit", nil), nil, tt.kwargs)
+
+		require.Error(t, err, tt.name)
+		assert.Contains(t, err.Error(), tt.want, tt.name)
+	}
+
+	call, err := tagArguments(starlark.NewBuiltin("issue_edit", nil), nil, []starlark.Tuple{word("add", listed)})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"bug"}, call.req.Add)
 }

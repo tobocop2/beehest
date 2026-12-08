@@ -83,8 +83,10 @@ type tagPlan struct {
 }
 
 // newTagPlan makes the plan. A label is on the target or not without regard to case. The source adds its labels and gives its milestone unless the call names one, and it removes nothing.
+// A label that the call removes is off the target after the call, also when the source has it.
 func newTagPlan(target, source model.Tags, req flow.TagRequest) tagPlan {
 	wanted := append(slices.Clone(req.Add), source.Labels...)
+	wanted = slices.DeleteFunc(wanted, func(name string) bool { return containsFold(req.Remove, name) })
 
 	milestone := req.Milestone
 	if milestone == "" {

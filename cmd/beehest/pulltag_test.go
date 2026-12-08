@@ -303,3 +303,38 @@ func TestPullsTag_AFailedWriteWithNoEarlierWriteGivesNoResult(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, flow.TagResult{Number: 9, Changed: true, Labels: []string{}, Removed: []string{"keep"}}, got)
 }
+
+func TestPullsTag_AMilestoneThatTheTargetHasAlreadyWritesNothingAndGivesChangedFalse(t *testing.T) {
+	t.Parallel()
+
+	f := taggedForge()
+	f.tags[9] = model.Tags{Labels: []string{"keep"}, Milestone: "v1"}
+
+	got, err := openOver(f).Tag(t.Context(), "p", "bb-1", flow.TagRequest{Milestone: "v1"})
+
+	require.NoError(t, err)
+	assert.Empty(t, f.changes, "the milestone is set already, so no write runs")
+	assert.Equal(t, flow.TagResult{Number: 9, Labels: []string{"keep"}, Milestone: "v1"}, got)
+}
+
+func TestPullsTag_ARemovedLabelIsOffTheTargetWhetherTheTargetHoldsItOrTheSourceBringsIt(t *testing.T) {
+	t.Parallel()
+
+	held := taggedForge()
+	held.tags[9] = model.Tags{Labels: []string{"keep", "bug"}}
+	held.tags[12] = model.Tags{Labels: []string{"bug"}}
+
+	gotHeld, err := openOver(held).Tag(t.Context(), "p", "bb-1", flow.TagRequest{CopyFrom: 12, Remove: []string{"bug"}})
+	require.NoError(t, err)
+
+	brought := taggedForge()
+	brought.tags[12] = model.Tags{Labels: []string{"bug"}}
+
+	gotBrought, err := openOver(brought).Tag(t.Context(), "p", "bb-1", flow.TagRequest{CopyFrom: 12, Remove: []string{"BUG"}})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"keep"}, gotHeld.Labels, "the target held the label, and it is removed")
+	assert.Equal(t, []string{"keep"}, gotBrought.Labels, "the source brings the label, and the removal wins")
+	assert.Equal(t, []string{"remove|9|bug"}, held.changes)
+	assert.Empty(t, brought.changes, "the label is not added and then removed: it is never written")
+}
