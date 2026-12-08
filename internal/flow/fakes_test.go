@@ -1666,12 +1666,12 @@ var errEditMoved = errors.New("the text changed since the workflow read it")
 
 // editMoved is true when the call expects a text and the pull request has neither that text nor the new one.
 func editMoved(current, want, expect string) bool {
-	return want != "" && expect != "" && current != want && current != expect
+	return want != "" && expect != "" && !SameText(current, want) && !SameText(current, expect)
 }
 
 // editWrite writes want into current unless the part is left alone or has the text already. It returns the text it replaced, empty when it wrote nothing.
 func (f *fakeForge) editWrite(kind string, current *string, want string) string {
-	if want == "" || *current == want {
+	if want == "" || SameText(*current, want) {
 		return ""
 	}
 

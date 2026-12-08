@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -328,5 +329,76 @@ func TestPREdit_ASecretWithNewlinesAndQuotesInTheOldBodyIsRedactedBeforeItIsQuot
 	require.ErrorContains(t, err, `the old body was "REDACTED"`, "the old body is in the error, after the redactor ran on the raw text")
 	assert.NotContains(t, err.Error(), planted, "the error has no raw planted text")
 	assert.NotContains(t, err.Error(), `line-one\nline-\"two\"`, "the error has no quoted planted text")
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+}
+
+func TestPREdit_ALongOldBodyIsCutInTheErrorAndTheErrorSaysSo(t *testing.T) {
+	t.Parallel()
+
+	oldBody := strings.Repeat("b", 2000)
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", oldBody
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err := walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+
+	require.ErrorContains(t, err, "title:refused")
+	require.ErrorContains(t, err, "the old body was", "the error still names the field that was written")
+	assert.Contains(t, err.Error(), "cut at 160 characters", "the error says that the quoted text was cut")
+	assert.NotContains(t, err.Error(), oldBody)
+	assert.Less(t, len(err.Error()), 500, "the error line does not grow with the body")
+
+	// The secret starts at character 155, so a cut before the redactor would keep its first five characters and the redactor could not match them.
+	secret := "SECRET-VALUE-XYZ"
+	h, f = prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", strings.Repeat("b", 155)+secret+strings.Repeat("c", 100)
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err = h.engineWith(t, func(e *Engine) {
+		e.redact = func(text string) string { return strings.ReplaceAll(text, secret, "REDACTED") }
+	}).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n"), modeOff())
+
+	require.ErrorContains(t, err, "cut at 160 characters")
+	assert.NotContains(t, err.Error(), "SECR", "the redactor reads the whole text before the cut, so no prefix of the secret is left")
+
+	for _, short := range []string{"old-body", "Fix the thing.\n\nSteps:\n- one\n  - two  spaced\n", strings.Repeat("é", 160)} {
+		h, f = prHarness(t)
+		f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", short
+		f.editTitleErr = errors.New("title:refused")
+
+		_, err = walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+
+		require.ErrorContains(t, err, "the old body was "+strconv.Quote(short), "a text of at most 160 characters is quoted whole, with its line breaks and spaces")
+		assert.NotContains(t, err.Error(), "cut at", "a short text is not marked as cut")
+	}
+}
+
+func TestSameText_ReadsALineEndingOfCRLFAsLFAndNothingElseAsEqual(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, SameText("one\r\ntwo", "one\ntwo"))
+	assert.True(t, SameText("same", "same"))
+	assert.True(t, SameText("one\ntwo", "one\r\ntwo"), "each side is read with CRLF as LF")
+	assert.False(t, SameText("one\ntwo", "one two"), "a different text is not the same")
+	assert.False(t, SameText("one\rtwo", "one\ntwo"), "a lone CR is not a line ending of CRLF")
+}
+
+func TestPREdit_TheForgeOfTheTestsReadsALineEndingOfCRLFAsLFLikeTheForgeOfTheCommands(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullBody = 7, "one\r\ntwo"
+
+	_, err := walkText(t, h, "def main(item):\n    pr_edit(body = \"one\\ntwo\", name = \"ed\")\n")
+
+	require.NoError(t, err)
+	assert.Empty(t, f.editWrites, "the same text with another line ending writes nothing")
+
+	h, f = prHarness(t)
+	f.editNumber, f.pullBody = 7, "read\r\nbefore"
+
+	_, err = walkText(t, h, "def main(item):\n    pr_edit(body = \"new-body\", expect_body = \"read\\nbefore\", name = \"ed\")\n")
+
+	require.NoError(t, err, "the expected text matches a text with another line ending")
 	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
 }

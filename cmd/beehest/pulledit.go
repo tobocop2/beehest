@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
@@ -113,7 +112,7 @@ func (e *editPart) look(ctx context.Context, number int) error {
 	}
 
 	e.current = current
-	if e.expect != "" && !sameText(current, e.want) && !sameText(current, e.expect) {
+	if e.expect != "" && !flow.SameText(current, e.want) && !flow.SameText(current, e.expect) {
 		return fmt.Errorf("%w: the %s of pull request %d is not the text that the call expects", errTextMoved, e.name, number)
 	}
 
@@ -122,7 +121,7 @@ func (e *editPart) look(ctx context.Context, number int) error {
 
 // put writes the new text unless the pull request has it already. The text is written as given.
 func (e *editPart) put(ctx context.Context, number int) error {
-	if e.want == "" || sameText(e.current, e.want) {
+	if e.want == "" || flow.SameText(e.current, e.want) {
 		return nil
 	}
 
@@ -151,9 +150,4 @@ func (e *editPart) before() string {
 	}
 
 	return ""
-}
-
-// sameText compares two texts with a line ending of CRLF read as LF, because the web editor of a forge can give a body with CRLF.
-func sameText(a, b string) bool {
-	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
 }
