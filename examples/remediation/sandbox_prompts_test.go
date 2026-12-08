@@ -71,7 +71,7 @@ func keywordsOf(call *syntax.CallExpr) map[string]syntax.Expr {
 func sandboxedPrompt(t *testing.T, call *syntax.CallExpr) (string, syntax.Expr) {
 	t.Helper()
 
-	if fn, ok := call.Fn.(*syntax.Ident); !ok || fn.Name != "agent" { // a call of a method or of another builtin
+	if fn, ok := call.Fn.(*syntax.Ident); !ok || (fn.Name != "agent" && fn.Name != handoffAgent) { // a call of a method or of another builtin
 		return "", nil
 	}
 

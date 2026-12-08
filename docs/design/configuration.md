@@ -123,6 +123,7 @@ The engine has no round settings. The remediation example keeps its own under th
 | `review_family_waiver` | Optional text. The reason that the review step may run on the family of the implement, fix or fix_late step. An empty or blank text is no waiver. Two steps that both name no `family` are the default tiers, which are one family. For that pair a project with no waiver gets "Claude Code tiers: one family by design". A pair in which a step names its `family` needs the waiver of the project. A waiver that the project states and that lets a review pass is published to the run under the key `review_family_waiver`, and `beehest status --events` shows it. |
 | `design_after` | Optional. A whole number from 1 to 100. The default is 2. |
 | `void_reruns`, `void_asks`, `escalate_after` | Optional. A whole number from 0 to 100. The defaults are 2, 3 and 3. |
+| `handoff_percent` | Optional. A whole number from 1 to 85. The default is 80. The share of the context window at which the implement step, its sweep and each fix hand the item to a fresh agent. The window is the setting `agents.context_window_tokens`, which the engine reads and a workflow cannot. A window of 0, and the OpenCode adapter, report no context, so the share never fires. |
 
 The example refuses any other key under `round`.
 

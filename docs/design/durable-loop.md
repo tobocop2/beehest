@@ -464,6 +464,8 @@ The argument `lane_asks` (default: none) is a function of one argument, each fix
 
 The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for the owner, and returns the fix agent that it resumed with the answer. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
 
+The argument `fix_agent` (default: none) is a function that starts each fix agent in place of the `agent` builtin, with the same keywords. None starts each fix with `agent`. The example passes a function that calls `handoff_agent`, so a fix that stops at its context cap is followed by a note step and a replacement (`fix-scoped-<n>-note-<m>`, `fix-scoped-<n>-<m>`), and all fixes of the item share one count of replacements with the implement step.
+
 A caller that passes none of these arguments gets no extra output and no extra step.
 
 #### Violations of the lane runs

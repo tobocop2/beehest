@@ -46,7 +46,7 @@ func promptData(facts map[string]any) map[string]any {
 	return map[string]any{
 		"item": map[string]any{"id": "1", "title": "t", "body": "b"}, "plan": "p", "round": 1, "findings": "f", "violations": "", "facts": facts,
 		"output_file": "/out.json", "data_file": "/in.json", "mechanism": "m", "dependency": "d", "fixes": 1, "pr": "9", "ruling": "r",
-		"note": "n", "answer": "a",
+		"note": "n", "answer": "a", "handoff": "",
 		"base": "integration", "acceptance": "", "base_result": "", "ledger_dir": "", "pass": 1, "scope": "the diff of the last fix",
 		"branch": "sync/integration/abcd1234", "source": "main", "head": "abc", "since": "origin/integration",
 	}

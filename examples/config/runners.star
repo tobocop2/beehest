@@ -35,6 +35,7 @@ pool(
 # A step can set a lower cap for itself with max_budget_usd in its agent() call.
 # context_window_tokens is the context window of the agent model in tokens (default 200000; 0 means unknown). The max_context_percent keyword of an
 # agent() call stops the step with the output stop "context" when the context of the run reaches that share of the window.
+# The remediation example hands off at 80 percent of the window (the round setting handoff_percent). For a model with a window of 1000000 tokens, set context_window_tokens = 500000: 80 percent is then 400000 tokens.
 # review_poll_minutes is the time between two polls of the open pull requests that wait for your
 # review or your reply. 0 means no poll, which is the default. The most is 10080 (one week).
 # `beehest status` shows the newest poll.

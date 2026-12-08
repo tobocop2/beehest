@@ -25,17 +25,15 @@ import (
 // files its item with the keyword shared, and no entry calls foreign_followup yet.
 // The follow-up of a foreign review belongs to #438. take_over of the same file calls pr_take, and no entry calls take_over yet either.
 // The test fails when an entry reaches the pair, so the exception ends with #438.
-// timeout_as_stop is set by the note step of the hand-off library, and no example entry calls the library yet: the remediation workflow wires it in #1480.
 var contractUnreached = map[contractPair]string{
-	{"agent", "timeout_as_stop"}: "#1480",
-	{"item_create", "shared"}:    "#438",
-	{"pr_take", noKeyword}:       "#438",
-	{"pr_take", "grace"}:         "#438",
-	{"pr_take", "idle"}:          "#438",
-	{"pr_take", "me"}:            "#438",
-	{"pr_take", "name"}:          "#438",
-	{"pr_take", "pr"}:            "#438",
-	{"pr_take", "step"}:          "#438",
+	{"item_create", "shared"}: "#438",
+	{"pr_take", noKeyword}:    "#438",
+	{"pr_take", "grace"}:      "#438",
+	{"pr_take", "idle"}:       "#438",
+	{"pr_take", "me"}:         "#438",
+	{"pr_take", "name"}:       "#438",
+	{"pr_take", "pr"}:         "#438",
+	{"pr_take", "step"}:       "#438",
 }
 
 // contractLibrary is the label of the embedded library in a load, and the folder that holds it.
