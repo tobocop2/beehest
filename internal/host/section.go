@@ -63,9 +63,9 @@ type Figures struct {
 	Slots          []SlotUse    `json:"slots"`
 }
 
-// HostReading is the one value that the text and the JSON of beehest status print for a build host.
+// Reading is the one value that the text and the JSON of beehest status print for a build host.
 // State is empty for a host with no reading, and Figures is nil for a host that did not answer or is absent.
-type HostReading struct {
+type Reading struct {
 	Name     string             `json:"name"`
 	Provider model.HostProvider `json:"provider"`
 	State    string             `json:"state,omitempty"`
@@ -77,8 +77,8 @@ type HostReading struct {
 }
 
 // ReadHosts reads every host at once, so N hosts that do not answer end together after one timeout. It returns one reading for each host, in the order of hosts.
-func ReadHosts(ctx context.Context, hosts []Declared, clock func() time.Time, timeout time.Duration) []HostReading {
-	readings := make([]HostReading, len(hosts))
+func ReadHosts(ctx context.Context, hosts []Declared, clock func() time.Time, timeout time.Duration) []Reading {
+	readings := make([]Reading, len(hosts))
 
 	var group sync.WaitGroup
 
@@ -92,8 +92,8 @@ func ReadHosts(ctx context.Context, hosts []Declared, clock func() time.Time, ti
 }
 
 // readHost reads one host under the timeout. A call that fails, a timeout and an answer that does not parse give the verdict unreadable.
-func readHost(ctx context.Context, declared Declared, at time.Time, timeout time.Duration) HostReading {
-	reading := HostReading{Name: declared.Name, Provider: declared.Provider, ReadAt: at}
+func readHost(ctx context.Context, declared Declared, at time.Time, timeout time.Duration) Reading {
+	reading := Reading{Name: declared.Name, Provider: declared.Provider, ReadAt: at}
 
 	if declared.Reader == nil {
 		reading.Verdict = VerdictNotApplicable
@@ -129,7 +129,7 @@ func readHost(ctx context.Context, declared Declared, at time.Time, timeout time
 }
 
 // failed marks the reading unreadable. A read that ran out of time says how long it waited, and any other failure says that the read failed.
-func (r HostReading) failed(readCtx context.Context, err error, timeout time.Duration) HostReading {
+func (r Reading) failed(readCtx context.Context, err error, timeout time.Duration) Reading {
 	r.State = StateUnreadable
 	r.Verdict = Verdict(VerdictInput{Unreadable: true})
 
@@ -164,22 +164,27 @@ func slotUses(caps map[string]int, held []model.SlotHolder) []SlotUse {
 	uses := make([]SlotUse, 0, len(caps))
 
 	for _, class := range slices.Sorted(maps.Keys(caps)) {
-		use := SlotUse{Class: class, Cap: caps[class], Jobs: []string{}}
-
-		for _, holder := range held {
-			if holder.Class != class {
-				continue
-			}
-
-			use.Taken++
-
-			if holder.Unit != "" {
-				use.Jobs = append(use.Jobs, holder.Unit)
-			}
-		}
-
-		uses = append(uses, use)
+		uses = append(uses, useOf(class, caps[class], held))
 	}
 
 	return uses
+}
+
+// useOf counts the holders of one class, and names the unit of each holder that has one.
+func useOf(class string, limit int, held []model.SlotHolder) SlotUse {
+	use := SlotUse{Class: class, Cap: limit, Jobs: []string{}}
+
+	for _, holder := range held {
+		if holder.Class != class {
+			continue
+		}
+
+		use.Taken++
+
+		if holder.Unit != "" {
+			use.Jobs = append(use.Jobs, holder.Unit)
+		}
+	}
+
+	return use
 }

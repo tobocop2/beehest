@@ -140,7 +140,7 @@ type fakeSteering struct {
 	view         flow.RunSteps
 	lanes        flow.ItemLanes
 	// hosts and hostsErr are what Hosts returns.
-	hosts    []host.HostReading
+	hosts    []host.Reading
 	hostsErr error
 	// published and publishedErr are what Published returns.
 	published    []flow.PublishedValue
@@ -298,7 +298,7 @@ func (s *fakeSteering) Days(since time.Time) ([]flow.DayFigures, error) {
 	return s.days, s.daysErr
 }
 
-func (s *fakeSteering) Hosts(context.Context) ([]host.HostReading, error) {
+func (s *fakeSteering) Hosts(context.Context) ([]host.Reading, error) {
 	return s.hosts, s.hostsErr
 }
 

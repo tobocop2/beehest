@@ -16,15 +16,15 @@ import (
 type hostsClient struct {
 	*flow.Client
 
-	read func(ctx context.Context) ([]host.HostReading, error)
+	read func(ctx context.Context) ([]host.Reading, error)
 }
 
 // Hosts reads each build host that a project declares.
-func (c hostsClient) Hosts(ctx context.Context) ([]host.HostReading, error) { return c.read(ctx) }
+func (c hostsClient) Hosts(ctx context.Context) ([]host.Reading, error) { return c.read(ctx) }
 
 // hostsReader returns the read of the hosts that the projects of cfg declare, over the table of adapters that builds them.
-func (a adapters) hostsReader(cfg config.Config) func(ctx context.Context) ([]host.HostReading, error) {
-	return func(ctx context.Context) ([]host.HostReading, error) {
+func (a adapters) hostsReader(cfg config.Config) func(ctx context.Context) ([]host.Reading, error) {
+	return func(ctx context.Context) ([]host.Reading, error) {
 		declared, err := a.declaredHosts(cfg)
 		if err != nil {
 			return nil, err

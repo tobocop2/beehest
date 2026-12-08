@@ -16,8 +16,8 @@ import (
 var hostsReadAt = time.Date(2026, time.December, 8, 9, 30, 0, 0, time.UTC)
 
 // answeredHost is a host that answered: four cores, two of three default slots held and one of the two holders named.
-func answeredHost(name string, verdict host.VerdictWord) host.HostReading {
-	return host.HostReading{
+func answeredHost(name string, verdict host.VerdictWord) host.Reading {
+	return host.Reading{
 		Name: name, Provider: "ssh", State: "up", Verdict: verdict, ReadAt: hostsReadAt,
 		Figures: &host.Figures{
 			Load: host.LoadAverages{One: 0.42, Five: 0.3, Fifteen: 0.25}, Cores: 4, Waiting: 1, DiskFreeBytes: 41 << 30,
@@ -33,7 +33,7 @@ func TestStatus_HostsShowEachHostWithItsFiguresAndItsJobs(t *testing.T) {
 	t.Parallel()
 
 	rig := newRig(t)
-	rig.steering.hosts = []host.HostReading{answeredHost("acc1209", host.VerdictBusy)}
+	rig.steering.hosts = []host.Reading{answeredHost("acc1209", host.VerdictBusy)}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status")
 	require.Equal(t, 0, code, stderr)
@@ -52,7 +52,7 @@ func TestStatus_HostsPrintTheWordOfEveryVerdict(t *testing.T) {
 		host.VerdictIdle:       "h  ssh  idle  load",
 	} {
 		rig := newRig(t)
-		rig.steering.hosts = []host.HostReading{answeredHost("h", verdict)}
+		rig.steering.hosts = []host.Reading{answeredHost("h", verdict)}
 
 		code, stdout, stderr := rig.execute(t.Context(), "status")
 		require.Equal(t, 0, code, stderr)
@@ -63,12 +63,12 @@ func TestStatus_HostsPrintTheWordOfEveryVerdict(t *testing.T) {
 func TestStatus_HostsShowWhyAHostThatGaveNoAnswerIsUnreadable(t *testing.T) {
 	t.Parallel()
 
-	dead := host.HostReading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
-	gone := host.HostReading{Name: "gone", Provider: "ssh", State: "absent", Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt}
-	cluster := host.HostReading{Name: "cluster", Provider: model.HostProvider("slurm"), Verdict: host.VerdictNotApplicable, ReadAt: hostsReadAt}
+	dead := host.Reading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
+	gone := host.Reading{Name: "gone", Provider: "ssh", State: "absent", Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt}
+	cluster := host.Reading{Name: "cluster", Provider: model.HostProvider("slurm"), Verdict: host.VerdictNotApplicable, ReadAt: hostsReadAt}
 
 	rig := newRig(t)
-	rig.steering.hosts = []host.HostReading{dead, gone, cluster}
+	rig.steering.hosts = []host.Reading{dead, gone, cluster}
 
 	code, stdout, stderr := rig.execute(t.Context(), "status")
 	require.Equal(t, 0, code, stderr)
@@ -81,8 +81,8 @@ func TestStatus_HostsShowWhyAHostThatGaveNoAnswerIsUnreadable(t *testing.T) {
 func TestStatus_HostsInJSONAreTheValueThatTheTextPrints(t *testing.T) {
 	t.Parallel()
 
-	dead := host.HostReading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
-	want := []host.HostReading{answeredHost("acc1209", host.VerdictBusy), dead}
+	dead := host.Reading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
+	want := []host.Reading{answeredHost("acc1209", host.VerdictBusy), dead}
 
 	rig := newRig(t)
 	rig.steering.hosts = want
@@ -91,7 +91,7 @@ func TestStatus_HostsInJSONAreTheValueThatTheTextPrints(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 
 	var got struct {
-		Hosts []host.HostReading `json:"hosts"`
+		Hosts []host.Reading `json:"hosts"`
 	}
 
 	require.NoError(t, json.NewDecoder(strings.NewReader(stdout)).Decode(&got))

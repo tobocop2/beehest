@@ -70,13 +70,18 @@ type Reading interface {
 	Days(since time.Time) ([]flow.DayFigures, error)
 	// AgentsCap returns the limit that the agents queue holds now. The second value is false for a static config, which shows no limit.
 	AgentsCap() (flow.AgentsCap, bool, error)
+}
+
+// Hosting reads the build hosts that the projects declare.
+type Hosting interface {
 	// Hosts reads each build host that a project declares, once, and gives one reading for each. A host that does not answer is a reading with the verdict unreadable, not an error.
-	Hosts(ctx context.Context) ([]host.HostReading, error)
+	Hosts(ctx context.Context) ([]host.Reading, error)
 }
 
 // Steering reads and steers runs without running any.
 type Steering interface {
 	Reading
+	Hosting
 	Messaging
 	Resuming
 	Forking

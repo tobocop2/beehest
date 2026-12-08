@@ -200,7 +200,7 @@ var rules = map[string]rule{
 	"internal/cli.Reading.Schedules":              {Proof: "TestStatus_AScheduleThatCannotBeReadFailsTheListInTextAndJSON", Needle: "schedulesErr"},
 	"internal/cli.Reading.Days":                   {Proof: "TestStatus_ADaysReadThatFailsFailsTheList", Needle: "daysErr"},
 	"internal/cli.Reading.AgentsCap":              {Proof: "TestStatus_AnAgentsLimitThatCannotBeReadFailsTheList", Needle: "agentsCapErr"},
-	"internal/cli.Reading.Hosts":                  {Proof: "TestStatus_HostsThatCannotBeBuiltFailTheList", Needle: "hostsErr"},
+	"internal/cli.Hosting.Hosts":                  {Proof: "TestStatus_HostsThatCannotBeBuiltFailTheList", Needle: "hostsErr"},
 	"internal/cli.Reading.Poll":                   {NotHeld: noEngine},
 	"internal/cli.Reading.PollNotScheduled":       {NotHeld: noEngine},
 	"internal/cli.Steering.OpenRun":               {NotHeld: noEngine},

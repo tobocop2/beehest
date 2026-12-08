@@ -30,7 +30,7 @@ type statusList struct {
 	// Agents is the limit of the agents queue. It is nil for a static config.
 	Agents *flow.AgentsCap `json:"agents_concurrency,omitempty"`
 	// Hosts is one reading for each build host that a project declares. It is empty when no project declares a host.
-	Hosts []host.HostReading `json:"hosts,omitempty"`
+	Hosts []host.Reading `json:"hosts,omitempty"`
 	// Poll is nil when no review poll has finished.
 	Poll *flow.PollOutput `json:"poll,omitempty"`
 	// PollNotScheduled is the cause when the review poll does not run. It is empty when the poll is scheduled.

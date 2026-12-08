@@ -52,6 +52,13 @@ func (g *gauge) enter() {
 	g.peak = max(g.peak, g.waiting)
 }
 
+func (g *gauge) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.waiting--
+}
+
 func (g *gauge) highest() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -64,13 +71,16 @@ type hangingReader struct{ in *gauge }
 
 func (h hangingReader) Status(ctx context.Context) (model.HostStatus, error) {
 	h.in.enter()
+	defer h.in.leave()
 
 	<-ctx.Done()
 
 	return model.HostStatus{}, ctx.Err()
 }
 
-func (h hangingReader) ReadLoad(context.Context) (model.HostLoad, error) { return model.HostLoad{}, nil }
+func (hangingReader) ReadLoad(context.Context) (model.HostLoad, error) {
+	return model.HostLoad{}, nil
+}
 
 func declared(name string, reader host.Reader) host.Declared {
 	return host.Declared{
@@ -79,7 +89,7 @@ func declared(name string, reader host.Reader) host.Declared {
 	}
 }
 
-func readOne(t *testing.T, one host.Declared) host.HostReading {
+func readOne(t *testing.T, one host.Declared) host.Reading {
 	t.Helper()
 
 	got := host.ReadHosts(t.Context(), []host.Declared{one}, func() time.Time { return readAt }, time.Second)

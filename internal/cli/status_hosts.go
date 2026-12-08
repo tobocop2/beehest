@@ -19,7 +19,7 @@ const (
 )
 
 // printHosts writes the hosts section: one line for each host, then one line for each job that holds a slot. It writes nothing when no project declares a host.
-func printHosts(stdout io.Writer, hosts []host.HostReading) {
+func printHosts(stdout io.Writer, hosts []host.Reading) {
 	if len(hosts) == 0 {
 		return
 	}
@@ -43,7 +43,7 @@ func printHosts(stdout io.Writer, hosts []host.HostReading) {
 }
 
 // hostLine is the line of one host: its name, provider and verdict, then its figures. A host that did not answer shows why, and a host with no reading shows no more.
-func hostLine(reading host.HostReading) string {
+func hostLine(reading host.Reading) string {
 	verdict := string(reading.Verdict)
 	if reading.Verdict == host.VerdictUnderused {
 		verdict = underusedText
