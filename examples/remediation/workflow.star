@@ -994,22 +994,27 @@ def take_over(item, pr, author, project, round_settings):
 def answer_threads(pr):
     """Resolves the unresolved review threads of the pull request `pr` that the owner says the approved head answers, and returns the ids that it resolved.
     The merge refuses a pull request with an unresolved thread, so the lane asks before it returns. A pull request with no unresolved thread asks nothing.
-    The question lists each thread by id, path and line, and holds no comment text. The answer is the ids of the answered threads, separated by spaces or commas, or any other text for none.
-    No answer in THREADS_TIMEOUT resolves nothing, and the merge guard keeps the pull request back. An id that names no unresolved thread is skipped."""
+    The question lists each thread by id, path and line, and holds no comment text. The answer is a list of thread ids, separated by spaces, and nothing else.
+    If any word of the answer is no id of a listed thread, the lane resolves none and writes a line to the log. No answer in THREADS_TIMEOUT is an empty list, so it resolves none, and the merge guard keeps the pull request back."""
     read = pr_feedback(name = "threads-list", pr = pr)
     if len(read.threads) == 0:
         return []
 
     listed = "\n".join(["%s %s:%d" % (thread["id"], thread["path"], thread["line"]) for thread in read.threads])
     ruling = wait(
-        "The review approved the head. These review threads of pull request %s are unresolved, and the merge refuses a pull request with one:\n%s\nAnswer with the ids that the head answers, or with `none`." % (pr, listed),
+        "The review approved the head. These review threads of pull request %s are unresolved, and the merge refuses a pull request with one:\n%s\nAnswer with the ids of the threads that the head answers, separated by spaces. Write ids only." % (pr, listed),
         name = "threads-answered",
         timeout = THREADS_TIMEOUT,
     )
-    if ruling.timed_out:
+    words = ruling.answer.split()
+    ids = [thread["id"] for thread in read.threads]
+    unknown = [word for word in words if word not in ids]
+    if len(unknown) > 0:
+        print("answer_threads: the answer holds %d words that are no thread id (%s), so no thread is resolved" % (len(unknown), ", ".join(unknown)))
+
         return []
 
-    return resolve_answered(name = "threads", answered = ruling.answer.replace(",", " ").split(), pr = pr)
+    return resolve_answered(name = "threads", answered = words, pr = pr)
 
 def wontfix_text(ledger, heading):
     """The findings of the review ledger in the state wontfix, one line each with the id, the path, the text and the reason, after `heading`. It returns "" when there is none."""
