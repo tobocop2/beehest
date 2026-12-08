@@ -345,7 +345,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
-	env := envFor(spec, p, launch.Env, loginOf(spec, p, launch, runDir))
+	env := envFor(spec, p, launch.Env, loginOf(spec, p))
 
 	problem, printed := versionProblem(ctx, spec, p, words, env, versionReader(version, spec, p, words[0], runDir))
 	if problem != "" {
@@ -359,16 +359,13 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir, launch), clock.idle).AddNote(note)
+	return runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle).AddNote(note)
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
 // It returns why it cannot, or "".
 func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string) {
-	launch, problem := carriedLogin(p, spec.ConfigFolder, launchOf(spec, runDir))
-	if problem != "" {
-		return Launch{}, nil, problem
-	}
+	launch := launchOf(spec, runDir)
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
 	if problem != "" {

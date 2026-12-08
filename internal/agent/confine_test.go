@@ -356,20 +356,6 @@ func TestRunner_AnOuterLayerThatCannotStartEndsTheRunNotStartedAndRunsNoCode(t *
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI never ran outside the outer layer")
 }
 
-func TestRunner_AConfinedRunWithLoginFilesGetsThemInTheLoginFolderOfTheRunAfterTheSeedCopy(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f, enforcer := confined(t, "")
-	f.spec.Adapter = launchAdapter{Adapter: f.spec.Adapter, seed: []string{"settings.json"}, launch: func(string) agent.Launch {
-		return agent.Launch{LoginFiles: map[string]string{"settings.json": "hook-settings"}}
-	}}
-
-	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
-
-	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-	assert.Equal(t, "hook-settings", enforcer.seeded, "the file of the launch is written after the copy of the seed, so it wins")
-	assert.Equal(t, "login", filepath.Base(enforcer.login))
-	assert.Contains(t, enforcer.plan.Write, filepath.Dir(enforcer.login), "the confined run keeps its login folder in the temporary folder of the plan, and no second folder is made")
-}
-
 func TestRunner_AConfinedRunGivesTheEnforcerTheDenyPatternsOfThePlanAsItsDenyList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, enforcer := confined(t, "")
 	patterns := []string{filepath.Join(f.work, ".env*"), filepath.Join(f.work, "**", ".env*")}
