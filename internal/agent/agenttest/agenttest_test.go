@@ -42,8 +42,6 @@ type fakeAdapter struct {
 	reads bool
 	// files is the Files of the plain launch and of the sandbox.
 	files map[string]string
-	// loginFiles is the LoginFiles of the plain launch and of the sandbox.
-	loginFiles map[string]string
 	// extra is the arguments that the plain launch and the sandbox always add.
 	extra []string
 	// closed makes the plain launch and the sandbox leave each output file closed to the file tools.
@@ -62,7 +60,7 @@ func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _ string, write, _ []string) a
 
 // launch is the plain launch and the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
 func (a fakeAdapter) launch(write []string) agent.Launch {
-	launch := agent.Launch{Files: a.files, LoginFiles: a.loginFiles, Args: slices.Clone(a.extra)}
+	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra)}
 
 	if a.closed {
 		return launch
@@ -330,20 +328,6 @@ func TestCheckLaunch(t *testing.T) {
 			assert.Contains(t, r.failures, tc.want+" (sandbox)")
 		})
 	}
-}
-
-func TestCheckLaunch_ALoginFileOutsideTheLoginFolderFailsInThePlainAndTheSandboxLaunch(t *testing.T) {
-	t.Parallel()
-
-	a := good()
-	a.loginFiles = map[string]string{".gemini/settings.json": "x", "../escape.json": "x"}
-	a.profile.Sandbox = true
-
-	var r recorder
-
-	agenttest.CheckLaunch(&r, a)
-
-	assert.Equal(t, []string{`the launch file "../escape.json" is outside the run folder (plain launch login folder)`, `the launch file "../escape.json" is outside the run folder (sandbox login folder)`}, r.failures)
 }
 
 func TestCheckLaunch_AnAdapterThatLeavesTheOutputFileClosedFailsInEveryLaunchMode(t *testing.T) {
