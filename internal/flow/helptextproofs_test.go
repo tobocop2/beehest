@@ -60,25 +60,14 @@ func TestGate_AProgramGateRunsItsProgramWithTheTimeoutOfTheCall(t *testing.T) {
 func TestGate_AGateWithNoProgramIgnoresTheTimeoutOfTheCall(t *testing.T) {
 	t.Parallel()
 
-	h := reuseHarness(t, []GateResult{{Passed: true, Head: gatedHead, Tree: "tree-1", Steps: stepsPass}}, []GateKey{gateKey("k", gatedHead)})
-	h.gateStatus = &fakeGateStatuses{}
+	h := newHarness(t)
 
-	_, err := walkBody(t, h, "g = gate(timeout = \"5s\", name = \"g\")\ncommand(name = \"show\", run = [\"show\", str(g.passed)])\n")
+	_, err := walkBody(t, h, "gate(timeout = \"5s\", name = \"g\")\n")
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, h.gate.calls, "the gate of the project ran")
-	assert.Equal(t, []string{"show True"}, h.commands.ran(), "no program ran for the gate, so no timeout limited one")
-}
 
-func TestMerge_AGateValueThatNoGateCallOfTheRunRecordedFailsTheCall(t *testing.T) {
-	t.Parallel()
-
-	rig := newBatchRig(t)
-	rig.foldOf("1")
-
-	_, err := rig.walk(t, `out = merge(members = `+rig.members("1")+`, base = "main", repo = "o/r", gate = struct(step = "made-up"), name = "m")
-`)
-
-	require.ErrorContains(t, err, "no gate call of this run recorded it")
-	assert.Empty(t, rig.merger.landed())
+	for _, request := range h.commands.requests {
+		assert.Zero(t, request.Timeout, "no program ran for the gate, so no timeout limited one: %v", request.Run)
+	}
 }

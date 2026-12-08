@@ -113,7 +113,7 @@ func swarmPins() []docPin {
 // docPins lists every pin. A function holds the list, so no package variable does.
 func docPins() []docPin {
 	pins := []docPin{
-		{"keyword merge.gate", "The call fails when the value is no gate of this run, and when the gate gave no verdict.", []string{"TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted", "TestMerge_AGateValueThatNoGateCallOfTheRunRecordedFailsTheCall"}},
+		{"keyword merge.gate", "The call fails when the value is no gate of this run, and when the gate gave no verdict.", []string{"TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted", "TestMerge_AStatusIsPostedOnlyForAPassedGateOfThisRun"}},
 		{"keyword merge.gate", "A gate with a failed step rejects every member and merges none.", []string{"TestMerge_AFailedGateIsNotTrustedEvenWhenTheValueClaimsAPass"}},
 		{"keyword pr_feedback.authors", "A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.", []string{
 			"TestPRFeedback_AnAuthorMatchesWithOrWithoutTheBotSuffixAndAGraphQLBotTypeIsABot",
