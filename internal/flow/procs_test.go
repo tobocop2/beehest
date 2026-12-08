@@ -144,7 +144,7 @@ func TestGroups_AddKeepsTheFilePrivateAndRecordsTheStartTime(t *testing.T) {
 	g := newGroups(t)
 	pid := startSleeper(t)
 
-	require.NoError(t, g.add(t.Context(), &attempt{id: "12/implement/0"}, pid))
+	require.NoError(t, g.add(t.Context(), &attempt{id: "12/implement/0"}, pid, ""))
 
 	info, err := os.Stat(g.path)
 	require.NoError(t, err)
