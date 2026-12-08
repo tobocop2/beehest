@@ -273,7 +273,9 @@ func TestDryRun_TagPullShowsTheTagOnTheDryRunPullRequestAndWritesNothing(t *test
 func TestIssueEdit_TheArgumentsOfACallThatTheCheckLetThroughAreRefusedWhenTheRunReadsThem(t *testing.T) {
 	t.Parallel()
 
-	word := func(name string, value starlark.Value) starlark.Tuple { return starlark.Tuple{starlark.String(name), value} }
+	word := func(name string, value starlark.Value) starlark.Tuple {
+		return starlark.Tuple{starlark.String(name), value}
+	}
 	bug, listed := starlark.String("bug"), starlark.NewList([]starlark.Value{starlark.String("bug")})
 
 	for _, tt := range []struct {
