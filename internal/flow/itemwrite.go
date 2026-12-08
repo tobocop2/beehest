@@ -101,7 +101,7 @@ func (s *script) itemCreate(b *starlark.Builtin, args starlark.Tuple, kwargs []s
 		return nil, err
 	}
 
-	if err = s.check(workflow.NotEmpty("title", title), workflow.NotEmpty(keyKeyword, key), checkSeverity(severity), rules.refuse(postedText{"title", title}, postedText{"body", body})); err != nil {
+	if err = s.check(workflow.NotEmpty("title", title), workflow.NotEmpty(keyKeyword, key), checkSeverity(severity), rules.refuse(postedText{titleKeyword, title}, postedText{bodyKeyword, body})); err != nil {
 		return nil, err
 	}
 

@@ -34,23 +34,42 @@ func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequ
 
 	body := &editPart{name: "body", want: req.Body, expect: req.ExpectBody, read: built.PRBody, write: built.SetBody}
 	title := &editPart{name: "title", want: req.Title, expect: req.ExpectTitle, read: built.Title, write: built.SetTitle}
-	parts := []*editPart{body, title}
+	parts := editParts{body: body, title: title}
+
+	if err = parts.run(ctx, number); err != nil {
+		return flow.EditResult{}, err
+	}
+
+	return parts.result(number), nil
+}
+
+// editParts is the two texts of a pull request that pr_edit may replace.
+type editParts struct{ body, title *editPart }
+
+// run reads both parts and refuses the call if one text moved, and only then writes the body and the title.
+func (e editParts) run(ctx context.Context, number int) error {
+	parts := []*editPart{e.body, e.title}
 
 	for _, part := range parts {
-		if err = part.look(ctx, number); err != nil {
-			return flow.EditResult{}, err
+		if err := part.look(ctx, number); err != nil {
+			return err
 		}
 	}
 
 	for _, part := range parts {
-		if err = part.put(ctx, number); err != nil {
-			return flow.EditResult{}, err
+		if err := part.put(ctx, number); err != nil {
+			return err
 		}
 	}
 
+	return nil
+}
+
+// result is the answer of the call after run.
+func (e editParts) result(number int) flow.EditResult {
 	return flow.EditResult{
-		Number: number, Changed: body.wrote || title.wrote, Title: title.after(), Body: body.after(), OldTitle: title.before(), OldBody: body.before(),
-	}, nil
+		Number: number, Changed: e.body.wrote || e.title.wrote, Title: e.title.after(), Body: e.body.after(), OldTitle: e.title.before(), OldBody: e.body.before(),
+	}
 }
 
 // editPart is one text of a pull request that pr_edit may replace. A part with an empty want is left alone and never read.

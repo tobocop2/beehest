@@ -210,7 +210,7 @@ func (s *script) prOpen(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return nil, err
 	}
 
-	if err = errors.Join(req.check(), rules.refuse(postedText{"title", req.Title}, postedText{"body", req.Body})); err != nil {
+	if err = errors.Join(req.check(), rules.refuse(postedText{titleKeyword, req.Title}, postedText{bodyKeyword, req.Body})); err != nil {
 		return nil, err
 	}
 

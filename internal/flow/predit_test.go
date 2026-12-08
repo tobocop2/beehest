@@ -41,7 +41,7 @@ func TestPREdit_TheTextThatIsOnThePullRequestAlreadyWritesNothingAndGivesChanged
 	_, err := walkText(t, h, prEditFlow)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"7", "False","[new-title]", "[new-body]", "[]", "[]", "[]"}, seenBy(t, h), "nothing was replaced, so no old text is recorded")
+	assert.Equal(t, []string{"7", "False", "[new-title]", "[new-body]", "[]", "[]", "[]"}, seenBy(t, h), "nothing was replaced, so no old text is recorded")
 	assert.Empty(t, f.editWrites)
 }
 
