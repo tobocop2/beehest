@@ -31,7 +31,7 @@ const (
 	done         = "HOST-SETUP-DONE"
 	noWatchdog   = "no self-delete watchdog runs on this host"
 	fakeMakefile = "GOLANGCI_LINT_VERSION := v2.15.0\nGOTESTSUM_VERSION := v1.13.0\nAI_RULEZ_VERSION := v5.9.2\n" +
-		"GITLEAKS_VERSION := v8.30.1\nGREMLINS_VERSION := v0.6.0\nGO_TEST_COVERAGE_VERSION := v2.20.1\nGOVULNCHECK_VERSION := v1.9.0\n" +
+		"GITLEAKS_VERSION := v8.30.1\nGREMLINS_VERSION := v0.8.0\nGO_TEST_COVERAGE_VERSION := v2.20.1\nGOVULNCHECK_VERSION := v1.9.0\n" +
 		"DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0\n"
 	unitProof = "systemd-run --user --wait --pipe"
 	// controllerKey is the public key that the root stage puts in the authorized_keys of the job user.
@@ -67,7 +67,7 @@ var goModules = map[string]string{
 	"golangci-lint":    "github.com/golangci/golangci-lint/v2 v2.15.0",
 	"gotestsum":        "gotest.tools/gotestsum v1.13.0",
 	"gitleaks":         "github.com/zricethezav/gitleaks/v8 v8.30.1",
-	"gremlins":         "github.com/go-gremlins/gremlins v0.6.0",
+	"gremlins":         "github.com/go-gremlins/gremlins v0.8.0",
 	"actionlint":       "github.com/rhysd/actionlint v1.7.12",
 	"go-test-coverage": "github.com/vladopajic/go-test-coverage/v2 v2.20.1",
 	"govulncheck":      "golang.org/x/vuln v1.9.0",
@@ -1003,9 +1003,9 @@ func TestHostSetup_FailsWhenAToolIsNotAtItsPin(t *testing.T) {
 
 	cases := []struct{ name, tool, text, message string }{
 		{name: "an_old_gotestsum", tool: "gotestsum", text: "gotest.tools/gotestsum v1.12.0", message: "gotestsum is not at its pin 1.13.0"},
-		{name: "a_longer_version", tool: "gremlins", text: "github.com/go-gremlins/gremlins v0.6.01", message: "gremlins is not at its pin 0.6.0"},
-		{name: "a_pseudo_version", tool: "gremlins", text: "github.com/go-gremlins/gremlins v0.6.0-0.20260101000000-abcdef123456", message: "gremlins is not at its pin 0.6.0"},
-		{name: "a_build_from_a_checkout", tool: "gremlins", text: "github.com/go-gremlins/gremlins (devel)", message: "gremlins is not at its pin 0.6.0"},
+		{name: "a_longer_version", tool: "gremlins", text: "github.com/go-gremlins/gremlins v0.8.01", message: "gremlins is not at its pin 0.8.0"},
+		{name: "a_pseudo_version", tool: "gremlins", text: "github.com/go-gremlins/gremlins v0.8.0-0.20260101000000-abcdef123456", message: "gremlins is not at its pin 0.8.0"},
+		{name: "a_build_from_a_checkout", tool: "gremlins", text: "github.com/go-gremlins/gremlins (devel)", message: "gremlins is not at its pin 0.8.0"},
 		{name: "an_old_actionlint", tool: "actionlint", text: "github.com/rhysd/actionlint v1.7.11", message: "actionlint is not at its pin 1.7.12"},
 		{name: "an_old_go_test_coverage", tool: "go-test-coverage", text: "github.com/vladopajic/go-test-coverage/v2 v2.20.0", message: "go-test-coverage is not at its pin 2.20.1"},
 		{name: "an_old_govulncheck", tool: "govulncheck", text: "golang.org/x/vuln v1.8.0", message: "govulncheck is not at its pin 1.9.0"},

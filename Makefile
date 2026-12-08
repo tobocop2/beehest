@@ -72,7 +72,7 @@ AI_RULEZ_VERSION := v5.9.2
 # scripts/secret-scan.sh, a step of the gate of this project, runs gitleaks. The "git" subcommand exists from 8.19 on.
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
-GREMLINS_VERSION := v0.6.0
+GREMLINS_VERSION := v0.8.0
 # make goreleaser-install installs this goreleaser. make setup, the CI snapshot job and the tag workflow in .github/workflows/release.yaml all run it.
 GORELEASER_VERSION := v2.20.2
 BIN := bin/beehest
