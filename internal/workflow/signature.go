@@ -495,7 +495,7 @@ func itemSignatures() map[string][]Param {
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
 		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
 
-		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailModes()), forbidText(), label},
+		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailureModes()), forbidText(), label},
 
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 	}

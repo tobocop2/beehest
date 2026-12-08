@@ -357,6 +357,15 @@ func TestPREdit_ALongOldBodyIsCutInTheErrorAndTheErrorSaysSo(t *testing.T) {
 	assert.NotContains(t, err.Error(), "cut at", "a short text is not marked as cut")
 }
 
+func TestSameText_ReadsALineEndingOfCRLFAsLFAndNothingElseAsEqual(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, SameText("one\r\ntwo", "one\ntwo"))
+	assert.True(t, SameText("same", "same"))
+	assert.False(t, SameText("one\ntwo", "one two"), "a different text is not the same")
+	assert.False(t, SameText("one\rtwo", "one\ntwo"), "a lone CR is not a line ending of CRLF")
+}
+
 func TestPREdit_TheForgeOfTheTestsReadsALineEndingOfCRLFAsLFLikeTheForgeOfTheCommands(t *testing.T) {
 	t.Parallel()
 

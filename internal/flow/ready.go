@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
@@ -46,6 +47,11 @@ type EditResult struct {
 	Changed           bool
 	Title, Body       string
 	OldTitle, OldBody string
+}
+
+// SameText compares two texts of a pull request with a line ending of CRLF read as LF, because the web editor of a forge can give a body with CRLF.
+func SameText(a, b string) bool {
+	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
 }
 
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
