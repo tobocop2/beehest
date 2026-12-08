@@ -854,6 +854,11 @@ func (dryForge) Feedback(context.Context, string, string, int) (PullFeedback, er
 	return PullFeedback{}, nil
 }
 
+// Edit shows the text of the call as written on the dry-run pull request and writes nothing.
+func (dryForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditResult, error) {
+	return EditResult{Number: dryPull, Changed: true, Title: req.Title, Body: req.Body}, nil
+}
+
 // ResolveThread shows a thread as resolved by this call on the dry-run pull request and writes nothing.
 func (dryForge) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return dryPull, true, nil

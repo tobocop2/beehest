@@ -28,6 +28,8 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | resolving review threads | `ThreadResolver` | The step `pr_thread_resolve` refuses with `ErrNoCapability`. `pr_feedback` still reads the threads. |
 | merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
 
+`pr_edit` adds no ability. Every forge has `SetBody` and `SetTitle`, and each refuses a pull request that the token account did not write. No forge has a write that tests the old text, so `pr_edit` reads the text first and the race between the read and the write stays open.
+
 `ReviewThreads` reads the review threads of a pull request with every comment. `UnresolvedThreads` is the open part of that read, so the merge check and `pr_feedback` count the same threads. Each backend reads at most 100 threads. A pull request with more than 100 threads is refused, never cut: the read fails, and so does `pr_thread_resolve` on that pull request, because it checks the id against the same read. A thread of more than 100 comments holds the first 100 and has `More` true. The read is not refused for it. A thread that the forge gives no path has an empty path. A thread that the forge gives no line, such as an outdated thread, has line 0.
 
 An optional step refuses when it is used. The start checks only the abilities that a project needs: statuses for a project with a writer, and security alerts for a project with `security_alerts`.

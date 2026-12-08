@@ -37,6 +37,7 @@ patched: Mark the first step of a changed workflow file, so an open run keeps it
 paths_outside: Return the sorted paths that no glob of allow matches.
 pr_closing: Return the issues that merging a pull request closes, as found, issues, forge and error. The pull request is the one with number pr, or the pull request of the item.
 pr_comment: Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key in the same run adds one comment.
+pr_edit: Replace the title, the body or both of the open pull request of the item, and return number, changed, title, body, old_title, old_body and error. A text that is the same on the forge writes nothing, and an expected text that the forge no longer has is refused. A pull request of another account is refused.
 pr_feedback: Read the review threads and the reviews of the pull request of the item, or of pull request pr, and return found, number, threads, reviews, omitted and unresolved. The keywords select the threads.
 pr_history: Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at, closing_comment and foreign. A foreign pull request has no title and no branch, and a closing comment from another account is empty, when the run may not hold foreign text. An item with no pull request gives an empty list.
 pr_list: Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.

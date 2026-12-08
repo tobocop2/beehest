@@ -124,6 +124,13 @@ pr_review.pr: the number of the pull request. It is the pull request of the item
 pr_review.failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
 pr_review.forbid_text: the list of RE2 patterns that no line of the text may match.
 pr_review.name: the suffix of the name of the step in the record.
+pr_edit.title: the new title of the open pull request of the item. An empty title leaves the title alone.
+pr_edit.body: the new body of the open pull request of the item, written as given. An empty body leaves the body alone.
+pr_edit.expect_title: the title that the workflow read. The call is refused when the title on the forge is neither this text nor the new title. It needs title.
+pr_edit.expect_body: the body that the workflow read. The call is refused when the body on the forge is neither this text nor the new body. It needs body. A line ending of CRLF equals LF in the compare.
+pr_edit.failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+pr_edit.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
+pr_edit.name: the suffix of the name of the step in the record.
 pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
 pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
 pr_feedback.bots: true keeps the threads that a bot started, and false drops them. It is true when left out. A list in authors replaces it.

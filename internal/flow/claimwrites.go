@@ -70,6 +70,17 @@ func (w runWrites) ResolveThread(ctx context.Context, project, item string, pr i
 	return number, changed, err
 }
 
+// Edit writes the title and the body of the open pull request of an item.
+func (w runWrites) Edit(ctx context.Context, project, item string, req EditRequest) (edited EditResult, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		edited, err = w.e.deps.Forge.Edit(c, project, item, req)
+
+		return err
+	})
+
+	return edited, err
+}
+
 // Open opens the pull request of an item.
 func (w runWrites) Open(ctx context.Context, project, item string, req OpenRequest) (opened OpenResult, err error) {
 	err = claimedCall(ctx, w.trusted, func(c context.Context) error {

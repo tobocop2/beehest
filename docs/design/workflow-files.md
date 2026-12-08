@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -56,6 +56,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `item_status` | Safe. | GitHub and beads read the state and the labels first and run only the commands that change them. The `local` tracker sets the state, and the same state again changes nothing. |
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
 | `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
+| `pr_edit` | Safe. It reads each text first and writes only a text that differs. After a crash between the write and the record, `changed` is false. | The forge compares the text on the pull request with the text of the call. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
@@ -245,7 +246,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 ### Pull request builtins
 
-`pr_comment`, `pr_review` and `pr_open` refuse a project with no repository. `pr_comment` and `pr_review` fail for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
+`pr_comment`, `pr_review`, `pr_edit` and `pr_open` refuse a project with no repository. `pr_comment` and `pr_review` fail for an item with no pull request, unless the call gives `pr`. In a dry run they act on the dry-run pull request and write nothing.
 
 #### `pr_comment`
 
@@ -262,6 +263,22 @@ A `pr` below 0 is refused before any post. A round item has no pull request of i
 The step reads the pull request first. It posts nothing and fails with the cause `ErrHeadMoved` when the head of the pull request is not `head`, and it fails the same way when the pull request is not open. With `failure = "return"` the text of the failure is the field `error`, `number` is 0, and the workflow can read the new head and review again. The forge reads the reviews first, and posts only when none holds the line `beehest-key: <run id>:<key>`.
 
 A forge without the ability `posting reviews` fails the step with `ErrNoCapability` before any read. The review is posted as the `writer` credential. The `reviewer` credential does not exist yet, so the workflow posts `"comment"` or `"request_changes"` and no approval. A dry run shows the step with `number` 1 and writes nothing, and it reads no head.
+
+#### `pr_edit`
+
+`pr_edit(title, body, expect_title, expect_body, failure, forbid_text, name)` replaces the title, the body or both of the open pull request of the item. It returns `number`, `changed`, `title`, `body`, `old_title`, `old_body` and `error`. There is no `pr` keyword: the step edits the pull request on the branch of the item and no other.
+
+- The call gives `title`, `body` or both. An empty text leaves that part alone, so a workflow cannot clear a body. `expect_body` needs `body`, and `expect_title` needs `title`. `beehest check workflow` reports each of these before the run.
+- The step reads each part that the call gives. A part whose text on the forge equals the new text is not written. A part with `expect_title` or `expect_body` set, whose text on the forge is neither the expected text nor the new text, is refused, and the step writes neither part.
+- A line ending of CRLF reads as LF in the compare. The text is written as given.
+- The step writes the body, then the title. If the title write fails after the body write went through, the result still shows the body with its old text. With `failure = "return"` the result holds `changed` true, the old body and the error. Otherwise the step fails and the error holds the old text, because a failed step records no result. The repeat skips the body and writes the title.
+- `title` and `body` are the text on the pull request after the call, and are empty for a part that the call did not give. `changed` is true when this call wrote a part. `old_title` and `old_body` are the text that the call replaced. They are set only for a part that the call wrote, and only after the author check of the write passed.
+- After a crash between the write and the record of the step, the repeat reads the new text, gives `changed` false and records no old text: the step cannot tell its write from the write of a person. Use `title` and `body` as the truth.
+- The read and the write are two calls, so a person can change the text between them. `expect_title` and `expect_body` narrow this window and do not close it. The forge has no write that tests the old text.
+- A pull request that is merged or closed is refused. An item with no open pull request is refused. A pull request that another account wrote is refused by the write, and the old text is not recorded.
+- `forbid_text` tests each line of the title and of the body, as for `pr_open`. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- `load("@beehest//pull.star", "edit_pull")` loads `edit_pull(name, title, body, expect_title, expect_body, forbid_text)` from the library `lib/pull.star`. It calls `pr_edit` with `failure = "return"`, so a refused edit is the field `error` of the result.
+- A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request and writes nothing. The step writes under the credential of the runner, and a token that cannot read its own login refuses the write.
 
 #### `pr_read`
 
