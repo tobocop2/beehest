@@ -299,3 +299,148 @@ func TestKeywordDocs_AMemberClaimInOtherWordsIsReadOrRefused(t *testing.T) {
 		assert.Regexp(t, `(?i)omit|leave|optional|must|may`, residual, doc)
 	}
 }
+
+// nameClaim is what the doc of a name keyword says about the names that it takes: the length range, the characters, and the reserved prefix.
+type nameClaim struct {
+	low, high int
+	allowed   string
+	prefix    string
+}
+
+// expandSet lists the characters that a set such as "a-z, 0-9, _, . and -" names.
+func expandSet(set string) string {
+	var chars strings.Builder
+
+	for _, item := range strings.Split(strings.ReplaceAll(set, " and ", ", "), ", ") {
+		if len(item) == 3 && item[1] == '-' {
+			for c := item[0]; c <= item[2]; c++ {
+				chars.WriteByte(c)
+			}
+
+			continue
+		}
+
+		chars.WriteString(item)
+	}
+
+	return chars.String()
+}
+
+// readNameClaim reads the two sentences that describe a name. ok is false when the doc says it in other words.
+func readNameClaim(doc string) (claim nameClaim, ok bool) {
+	sentence := regexp.MustCompile(`It has (\d+) to (\d+) characters from (.+), and starts with a letter or a digit\. An? \w+ that starts with "([^"]+)" is reserved\.`)
+
+	found := sentence.FindStringSubmatch(doc)
+	if found == nil {
+		return nameClaim{}, false
+	}
+
+	low, lowErr := strconv.Atoi(found[1])
+	high, highErr := strconv.Atoi(found[2])
+
+	if lowErr != nil || highErr != nil {
+		return nameClaim{}, false
+	}
+
+	return nameClaim{low: low, high: high, allowed: expandSet(found[3]), prefix: found[4]}, true
+}
+
+// nameProbes lists the names that the claim says the rule takes, and the names that it says the rule refuses.
+func nameProbes(c nameClaim) (accepted, refused []string) {
+	isLead := func(r rune) bool { return r >= 'a' && r <= 'z' || r >= '0' && r <= '9' }
+
+	for _, r := range c.allowed {
+		if isLead(r) {
+			accepted = append(accepted, string(r))
+
+			continue
+		}
+
+		accepted = append(accepted, "a"+string(r))
+		refused = append(refused, string(r)+"a")
+	}
+
+	accepted = append(accepted, strings.Repeat("a", c.high), strings.TrimSuffix(c.prefix, c.prefix[len(c.prefix)-1:])+"x")
+	refused = append(refused, strings.Repeat("a", c.high+1), c.prefix, c.prefix+"x")
+
+	if c.low == 0 {
+		accepted = append(accepted, "")
+	} else {
+		refused = append(refused, strings.Repeat("a", c.low-1))
+	}
+
+	for _, outside := range []string{"A", "!", " ", "/", "~"} {
+		if !strings.Contains(c.allowed, outside) {
+			refused = append(refused, "a"+outside)
+		}
+	}
+
+	return accepted, refused
+}
+
+// nameProbeFailures runs the probes of the claim against the rule and lists each name that the rule treats other than the claim says.
+func nameProbeFailures(rule func(starlark.Value) error, c nameClaim) []string {
+	accepted, refused := nameProbes(c)
+
+	var failures []string
+
+	for _, name := range accepted {
+		if rule(starlark.String(name)) != nil {
+			failures = append(failures, "the rule refuses "+strconv.Quote(name))
+		}
+	}
+
+	for _, name := range refused {
+		if rule(starlark.String(name)) == nil {
+			failures = append(failures, "the rule accepts "+strconv.Quote(name))
+		}
+	}
+
+	return failures
+}
+
+func TestKeywordDocs_ANameGrammarClaimIsTheGrammarThatTheRuleOfTheKeywordAccepts(t *testing.T) {
+	t.Parallel()
+
+	seen := 0
+
+	eachKeyword(func(builtin string, p Param) {
+		if !strings.Contains(p.Doc, "characters from") {
+			return
+		}
+
+		seen++
+
+		claim, ok := readNameClaim(p.Doc)
+		require.True(t, ok, "the doc of %s.%s describes a name in words that the check cannot read", builtin, p.Name)
+		assert.Empty(t, nameProbeFailures(p.Rule, claim), "the doc of %s.%s says a name that its rule treats otherwise", builtin, p.Name)
+	})
+
+	assert.Positive(t, seen)
+}
+
+func TestKeywordDocs_AWrongNameGrammarIsCaughtByTheProbesAndANameClaimInOtherWordsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	key := keywordOf(t, "publish", "key")
+	claim, ok := readNameClaim(key.Doc)
+	require.True(t, ok)
+	assert.Empty(t, nameProbeFailures(key.Rule, claim))
+
+	wrong := map[string]nameClaim{
+		"a longer name":        {low: claim.low, high: claim.high + 1, allowed: claim.allowed, prefix: claim.prefix},
+		"an empty name":        {low: 0, high: claim.high, allowed: claim.allowed, prefix: claim.prefix},
+		"a character too many": {low: claim.low, high: claim.high, allowed: claim.allowed + "!", prefix: claim.prefix},
+		"another prefix":       {low: claim.low, high: claim.high, allowed: claim.allowed, prefix: "beehex."},
+	}
+
+	for name, c := range wrong {
+		assert.NotEmpty(t, nameProbeFailures(key.Rule, c), name)
+	}
+
+	_, ok = readNameClaim(strings.Replace(key.Doc, `starts with "beehest."`, "does not start with beehest", 1))
+	assert.False(t, ok, "a key sentence that says the prefix in other words is not read")
+
+	_, ok = readNameClaim("the key to set.")
+	assert.False(t, ok, "a text that holds no sentence of the grammar is not read")
+}

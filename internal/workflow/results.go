@@ -29,6 +29,7 @@ const (
 	stateField           = "state"
 	headField            = "head"
 	movedField           = "moved"
+	deferredField        = "deferred"
 	waitName             = "wait"
 	sleepName            = "sleep"
 	mergeName            = "merge"
@@ -86,7 +87,7 @@ func resultFields() map[string][]string {
 		commandName:      {"stdout", "stderr", "rc", attemptsField, errorField},
 		earlierCallsName: {"count"},
 		hostTeardownName: {"down", reasonField},
-		hostUpName:       {"started", "host"},
+		hostUpName:       {"started", "host", deferredField},
 		preflightName:    {"ok", "stop", "code", reasonField},
 		itemListName:     {ItemsKeyword},
 		prListName:       {pullsResult},
@@ -120,7 +121,7 @@ func swarmResultFields() map[string][]string {
 // mergeFields are the fields of the result of merge: the members that landed, were refused or were deferred, the members after a refusal,
 // whether the fold was not the gated union and why, and the base tip after the call.
 func mergeFields() []string {
-	return []string{"merged", "rejected", "deferred", "rest", movedField, reasonField, "tip"}
+	return []string{"merged", "rejected", deferredField, "rest", movedField, reasonField, "tip"}
 }
 
 // earlierResultFields holds the fields of the builtins that read the steps of earlier runs.
@@ -155,7 +156,7 @@ func trackerResultFields() map[string][]string {
 		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
-		pushName:           {headField},
+		pushName:           {headField, "branch"},
 		prHistoryName:      {pullsResult},
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
 		itemStopName:       {"recorded"},
@@ -510,5 +511,5 @@ func texts(items []syntax.Expr) ([]string, bool) {
 
 // handOffFields are the fields of the result of a list of pull requests: the result of hand_off and of merge with `prs`. A merge with `member` returns merged as a bool, with status, reason, tree and commit.
 func handOffFields() []string {
-	return []string{"merged", "rejected", "deferred", "tip", treeKeyword, "gates", "findings", "note", "unproven", movedField, "host_loss", "host_losses"}
+	return []string{"merged", "rejected", deferredField, "tip", treeKeyword, "gates", "findings", "note", "unproven", movedField, "host_loss", "host_losses"}
 }

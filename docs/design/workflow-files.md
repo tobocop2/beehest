@@ -413,7 +413,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `push`
 
-`push(branch, head, expect, name)` pushes the commit `head` of the clone of the project to `branch` on the remote and returns `head`. The engine process runs the push, so an agent step in a sandbox needs no credential: the workflow calls `push` after each agent step that commits.
+`push(branch, head, expect, name)` pushes the commit `head` of the clone of the project to `branch` on the remote and returns `head` and `branch`. The engine process runs the push, so an agent step in a sandbox needs no credential: the workflow calls `push` after each agent step that commits.
 
 - The push runs no setting that an agent can write. An agent whose worktree shares the clone can write the git config of the clone, so the push never runs in the clone. It runs in the push repository of the project, a bare repository that the engine makes on the first push and keeps, at `push/<project>.git` in an owner-only folder of the state folder. That repository has no template and no hooks.
 - The push carries only objects of the clone folder. The engine copies `head` into the push repository with `git fetch --upload-pack`, and git runs `beehest` as upload-pack. That program runs `git upload-pack` under the sandbox enforcer of the project (`sandbox_enforcer`). It reads the clone folder and what git needs to start, and nothing else: the git program, its exec path (`git --exec-path`) and the libraries that it loads, each with its links resolved. On macOS the libraries come from the load commands of the program, and the frameworks and the shared cache of the system are read too. On Linux the dynamic linker that git names lists them (`--list`, what `ldd` runs), by its path, so no search path plays a part; the file in which the linker finds its library folders (`/etc/ld.so.cache` for glibc, `/etc/ld-musl-<arch>.path` for musl) is read too. A linker named by a link is read as its file, and one named by a relative path is refused. A static git reads no library. No system folder such as `/usr`, `/etc` or `/opt` is read whole. The copy writes the null device only, reads no system git config, and opens no network. A head that needs an object from outside the clone folder, through a list of other object stores, a link, or a git folder that the agent replaced, fails the copy, and nothing is pushed. The copy runs under the lock of the clone, and a later push fetches only the new objects.
@@ -428,7 +428,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A branch already at `head` is no error. A replay after a crash between the push and its step record therefore passes, whatever its lease. A resume after the step record reads the record and pushes nothing.
 - A branch that moved since the lease is refused with an error that names the branch, and the item stops.
 - An empty `branch` or `head` is refused before the push. So is a project with no clone, and a project with no `source` and no forge, which pushes nothing. A project with a `source` and no forge pushes to its `source`.
-- In a dry run the push writes nothing and returns `head`.
+- In a dry run the push writes nothing and returns `head` and `branch`.
 
 #### Forge writes of a round
 
@@ -537,7 +537,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 #### `host_up`
 
-`host_up(name, host)` launches the build host of the project when it is absent. It returns `started`, true only when this call launched it, and `host`, the cluster that the call used.
+`host_up(name, host)` launches the build host of the project when it is absent. It returns `started`, true only when this call launched it, and `host`, the cluster that the call used. A project with a table of host sizes leaves the launch to the first gate, and the result then has `started` false and `deferred` true.
 
 - The optional `host` names one of the hosts that `build_host` of the project declares. Any other name is refused before a host is built. An empty `host` gives the first declared host.
 - The step records the cluster, so a replay returns the first choice.

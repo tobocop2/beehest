@@ -307,6 +307,7 @@ class HostUpResult:
 
     started = None
     host = None
+    deferred = None
 
 
 def host_up(host: str = None, name: str = None) -> HostUpResult:
@@ -963,6 +964,7 @@ class PushResult:
     """The fields of the result of push."""
 
     head = None
+    branch = None
 
 
 def push(branch: str, head: str, expect: str = None, name: str = None) -> PushResult:
