@@ -70,7 +70,7 @@ func handoffExpected(control []string, kImpl, kFix int) (calls []string, held, w
 	left := handoffItemLimit - rImpl
 	rFix := min(kFix, handoffStepLimit, left)
 	iImpl := slices.Index(control, "agent:implement")
-	iFix := slices.Index(control, "agent:fix-scoped-1")
+	iFix := slices.Index(control, "agent:fix-scoped-2")
 
 	if kImpl > rImpl {
 		return append(slices.Clone(control[:iImpl+1]), handoffInserts("implement", rImpl)...), "implement", "each of its 2 hand-offs did the same"
@@ -78,7 +78,7 @@ func handoffExpected(control []string, kImpl, kFix int) (calls []string, held, w
 
 	head := append(slices.Clone(control[:iImpl+1]), handoffInserts("implement", rImpl)...)
 	head = append(head, control[iImpl+1:iFix+1]...)
-	head = append(head, handoffInserts("fix-scoped-1", rFix)...)
+	head = append(head, handoffInserts("fix-scoped-2", rFix)...)
 
 	if kFix > rFix {
 		why = "each of its 2 hand-offs did the same"
@@ -86,7 +86,7 @@ func handoffExpected(control []string, kImpl, kFix int) (calls []string, held, w
 			why = "the item has no hand-off left"
 		}
 
-		return head, "fix-scoped-1", why
+		return head, "fix-scoped-2", why
 	}
 
 	return append(head, control[iFix+1:]...), "", ""
@@ -143,7 +143,7 @@ func handoffStops(kImpl, kFix int) map[string]bool {
 	}
 
 	for j := 0; j < kFix && j < 3; j++ {
-		ends[handoffNames("fix-scoped-1")[j]] = true
+		ends[handoffNames("fix-scoped-2")[j]] = true
 	}
 
 	return ends
@@ -182,7 +182,7 @@ func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheShareUnderEachPairOfS
 
 	controlCalls := control.rig.calls()
 	require.Contains(t, controlCalls, "agent:implement")
-	require.Contains(t, controlCalls, "agent:fix-scoped-1")
+	require.Contains(t, controlCalls, "agent:fix-scoped-2")
 
 	count := 0
 
@@ -388,7 +388,7 @@ func TestExampleHandoff_APromptOfARunWithNoContextStopShowsNoNote(t *testing.T) 
 		assert.NotContains(t, request.Prompt, "Hand-off from the agent before you", name)
 	}
 
-	for _, name := range []string{"agent:implement", "agent:implement-sweep", "agent:fix-scoped-1"} {
+	for _, name := range []string{"agent:implement", "agent:implement-sweep", "agent:fix-scoped-2"} {
 		assert.True(t, seen[name], "the run starts the step "+name)
 	}
 }

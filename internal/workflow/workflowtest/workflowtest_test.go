@@ -69,7 +69,7 @@ func TestCallsTo_ReadsACallThroughAHookWithADefaultAsACallOfTheDefault(t *testin
 	calls, err := workflowtest.CallsTo("workflow.star", []byte(`def main(item, hook):
     (hook or agent)(name = "by hook")
     (hook or other)(name = "another default")
-    (hook or agent())(name = "default is a call")
+    (hook or other())(name = "default is a call")
     (hook and agent)(name = "and is no default")
     (agent)(name = "a plain parenthesis")
 `), "agent")

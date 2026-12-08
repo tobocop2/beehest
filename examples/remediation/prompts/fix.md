@@ -1,8 +1,8 @@
-{{ if .handoff }}## Hand-off from the agent before you
+{{ if index . "handoff" }}## Hand-off from the agent before you
 
 The agent before you reached its context cap and stopped. Start from its note below. Do not redo the work that the note names as done.
 
-{{ .handoff }}
+{{ index . "handoff" }}
 
 {{ end }}## Acceptance: the script decides, before the code and after it
 
