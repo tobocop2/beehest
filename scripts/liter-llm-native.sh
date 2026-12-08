@@ -14,8 +14,8 @@
 # The store must lie outside the working directory, the temp folder and the module cache: the Go tool scans every archive in #cgo LDFLAGS that lies in
 # one of them, and it refuses the .llvmbc section of this archive. LITER_LLM_STORE sets another store, as an absolute path.
 #
-# A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256 before a build, because only a build downloads.
-# The setup tool checks the archive against the .sha256 file of the same release. So a release that is replaced after the pin is refused.
+# Every run checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256, so a run needs the network, with a published build or without one.
+# The setup tool takes no local archive: it downloads the archive and its .sha256 file itself, from LITER_LLM_GO_NATIVE_BASE_URL or the release. So a build fetches the sum a second time.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,18 +73,19 @@ mkdir -p "$store"
 check_store "$(cd "$store" && pwd -P)"
 
 published=$store/$version-$platform
+asset=liter-llm-go-v$version-$platform.tar.gz
+pinned=$(awk -v a="$asset" '$2 == a { print $1 }' "$pins")
+[ -n "$pinned" ] || { echo "liter-llm-native: $pins has no sum for $asset. Pin the sum of the release asset."; exit 1; }
+
+# Every run checks the published sum against the pin, with a published build or without one. A release that is replaced after the pin stops the run before the link file is copied.
+base=${LITER_LLM_GO_NATIVE_BASE_URL:-https://github.com/xberg-io/liter-llm/releases/download/v$version}
+sum=$(curl -fsSL --retry 3 "$base/$asset.sha256" | awk '{ print $1; exit }')
+if [ "$sum" != "$pinned" ]; then
+	echo "liter-llm-native: the release publishes $sum for $asset, but $pins pins $pinned"
+	exit 1
+fi
+
 if [ ! -e "$published/shim/$shim" ]; then
-	asset=liter-llm-go-v$version-$platform.tar.gz
-	pinned=$(awk -v a="$asset" '$2 == a { print $1 }' "$pins")
-	[ -n "$pinned" ] || { echo "liter-llm-native: $pins has no sum for $asset. Pin the sum of the release asset."; exit 1; }
-
-	base=${LITER_LLM_GO_NATIVE_BASE_URL:-https://github.com/xberg-io/liter-llm/releases/download/v$version}
-	sum=$(curl -fsSL --retry 3 "$base/$asset.sha256" | awk '{ print $1; exit }')
-	if [ "$sum" != "$pinned" ]; then
-		echo "liter-llm-native: the release publishes $sum for $asset, but $pins pins $pinned"
-		exit 1
-	fi
-
 	# One builder at a time, by a kernel lock. The helper holds an exclusive flock on <published>.lock and runs this script again with LITER_LLM_LOCKED set.
 	# The script builds the helper and runs the binary, because go run reports every failure of its command as exit code 1 and hides the code 75 of a wait that ends.
 	build=$published.build
