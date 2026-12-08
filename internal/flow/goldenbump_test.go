@@ -58,8 +58,7 @@ var goldenRecorded = map[string]string{
 	// through waitZeros, as it read `answers` when that field was added, and a bump of core would strand every open run that is waiting.
 	// The pr_edit and issue_edit steps are new kinds and no old run records them, so the entry is rewritten again and the forge version stays, as for pr_feedback and pr_thread_resolve.
 	// The pr_checks step is a new kind and no old run records it, so the entry is rewritten once more and the forge version stays.
-	// The digest below is the one of the tree before the merge with issue_edit: the host prints the new value.
-	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "4aa9f0e079cfc99fe45666225d7e5ebafe89c45623261b7c4acaa73e5e3af70d",
+	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "9d7996cd9c44da0b9a952e108ade470e4e1326b55a99b44af2eaa635126cf3d5",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.
