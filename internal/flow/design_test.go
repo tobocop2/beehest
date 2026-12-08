@@ -376,7 +376,7 @@ func TestDependencyRoute_ADependencyFindingOfTheLastFullReviewEndsTheLoopWithNoD
 	loop := libraryLoop(rig.head, `, design_prompt = "prompts/design.md", rounds = 1`)
 	loop = strings.Replace(loop, "def main(item):", "def pipeline(item):", 1)
 	loop = strings.Replace(loop, "    review_fix(item", "    loop = review_fix(item", 1)
-	loop += "    return {\"exhausted\": loop.exhausted}\n"
+	loop += "    return {\"exhausted\": loop.exhausted}\n\ndef main(item):\n    return pipeline(item)\n"
 	require.NoError(t, os.WriteFile(file, []byte(loop), 0o600))
 
 	result, err := runPipeline(rig.h.engine(t), file)
