@@ -38,18 +38,19 @@ type checksFold struct {
 // When withhold is true, the text of every row is empty.
 func foldChecks(pull PullChecks, require []string, withhold bool) checksFold {
 	fold := checksFold{Rows: make([]checkRow, len(pull.Rows))}
-	counted := map[string]bool{}
+	counted := make([]model.Check, 0, len(pull.Rows))
 
 	for i, check := range pull.Rows {
 		fold.Rows[i] = checkRowOf(check, withhold, pull.postedByEngine(check))
 
 		if !fold.Rows[i].Engine {
-			counted[check.Name] = true
-			fold.count(check.Bucket)
+			counted = append(counted, check)
 		}
 	}
 
-	fold.Missing = missingNames(require, counted)
+	tally := model.TallyChecks(counted, require)
+	fold.Total, fold.Passed, fold.Failed, fold.Pending, fold.Skipped = tally.Total(), tally.Passed, len(tally.Failed), len(tally.Pending), len(tally.Skipped)
+	fold.Missing = tally.Missing
 	fold.State = fold.stateOf(pull.Moved)
 
 	return fold
@@ -72,37 +73,6 @@ func checkRowOf(check model.Check, withhold, engine bool) checkRow {
 	return checkRow{
 		Name: unlessWithheld(check.Name, withhold), Workflow: unlessWithheld(check.Workflow, withhold), State: string(check.Bucket),
 		Conclusion: unlessWithheld(check.State, withhold), Link: unlessWithheld(check.Link, withhold), Engine: engine,
-	}
-}
-
-// missingNames lists each required name that no counted check has, once, in the order of the call. The list is never nil.
-func missingNames(require []string, counted map[string]bool) []string {
-	missing := []string{}
-
-	for _, name := range require {
-		if !counted[name] && !slices.Contains(missing, name) {
-			missing = append(missing, name)
-		}
-	}
-
-	return missing
-}
-
-// count adds one counted check to the totals by its bucket. A bucket that no case names is a failure, so no unknown outcome reads as a pass.
-func (f *checksFold) count(bucket model.CheckBucket) {
-	f.Total++
-
-	switch bucket {
-	case model.CheckPass:
-		f.Passed++
-	case model.CheckPending:
-		f.Pending++
-	case model.CheckSkipping:
-		f.Skipped++
-	case model.CheckFail, model.CheckCancel:
-		fallthrough
-	default:
-		f.Failed++
 	}
 }
 
