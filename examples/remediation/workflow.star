@@ -7,6 +7,7 @@ load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
+load("@beehest//threads.star", "resolve_answered")
 load("@beehest//review_fix.star", "DESIGN_AFTER", "FIX_ESCALATE_AFTER", "HOST_LOSS_LIMIT", "VOID_ASKS", "VOID_RERUNS", "candidates_spent", "capped", "is_host_void", "kept_history", "restart_steps", "review_fix", "stopped_before")
 
 # The model of each step of the method. This table is the one place a model is named. A project overrides the model or the runner of a step with vars.round.steps.
@@ -148,6 +149,7 @@ REQUEUE_MOST = 1440
 WRITE_TIMEOUT = "1m"
 ACCEPTANCE_TIMEOUT = "30m"
 APPROVAL_TIMEOUT = "24h"
+THREADS_TIMEOUT = "24h"
 
 # The survival comment of a landing shows this many rows, and a subject of a merge shows this many characters. The comment says how many rows it leaves out.
 SURVIVAL_ROWS = 40
@@ -988,6 +990,26 @@ def take_over(item, pr, author, project, round_settings):
         return
 
     pr_take(name = "take-claim", pr = int(pr), me = round_settings["owner"], idle = IDLE_HOURS, grace = GRACE_HOURS, step = "take")
+
+def answer_threads(pr):
+    """Resolves the unresolved review threads of the pull request `pr` that the owner says the approved head answers, and returns the ids that it resolved.
+    The merge refuses a pull request with an unresolved thread, so the lane asks before it returns. A pull request with no unresolved thread asks nothing.
+    The question lists each thread by id, path and line, and holds no comment text. The answer is the ids of the answered threads, separated by spaces or commas, or any other text for none.
+    No answer in THREADS_TIMEOUT resolves nothing, and the merge guard keeps the pull request back. An id that names no unresolved thread is skipped."""
+    read = pr_feedback(name = "threads-list", pr = pr)
+    if len(read.threads) == 0:
+        return []
+
+    listed = "\n".join(["%s %s:%d" % (thread["id"], thread["path"], thread["line"]) for thread in read.threads])
+    ruling = wait(
+        "The review approved the head. These review threads of pull request %s are unresolved, and the merge refuses a pull request with one:\n%s\nAnswer with the ids that the head answers, or with `none`." % (pr, listed),
+        name = "threads-answered",
+        timeout = THREADS_TIMEOUT,
+    )
+    if ruling.timed_out:
+        return []
+
+    return resolve_answered(name = "threads", answered = ruling.answer.replace(",", " ").split(), pr = pr)
 
 def wontfix_text(ledger, heading):
     """The findings of the review ledger in the state wontfix, one line each with the id, the path, the text and the reason, after `heading`. It returns "" when there is none."""
@@ -1894,5 +1916,9 @@ def _lane(item, project, round_settings):
                 forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
                 failure = "return",
             )
+
+        # The threads that the approved head answers are resolved before the child returns, so the merge guard finds none of them open. An open run that passed this point replays without the question.
+        if patched("answer-threads"):
+            answer_threads(draft.number)
 
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))
