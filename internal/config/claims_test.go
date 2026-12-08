@@ -180,6 +180,18 @@ func TestItemID_TwoProjectsOfOneTrackerAndABlockWithNoValueDoNotCollide(t *testi
 	require.NoError(t, err)
 }
 
+func TestItemID_ABlockWithAnEmptyValueClaimsNoId(t *testing.T) {
+	t.Parallel()
+
+	table := claimTableOf(t,
+		map[model.TrackerName]*config.Entry{"jira": {Claim: config.BlockClaim("jira", "project")}},
+		map[string]config.Project{"a": claimProject("jira", "jira", "project", "")})
+
+	_, err := table.TrackerOf("-1")
+	require.Error(t, err, "an empty project key must not claim the prefix of a lone dash")
+	assert.Contains(t, err.Error(), `"-1"`)
+}
+
 func claimRegistry() config.Adapters {
 	registered := registry()
 	registered.Trackers["board"] = &config.Entry{Block: &config.Block{Name: "board", Args: []config.Arg{{Key: "id"}}}, Claim: config.PrefixClaim("tr-")}
