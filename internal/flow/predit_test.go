@@ -330,3 +330,49 @@ func TestPREdit_ASecretWithNewlinesAndQuotesInTheOldBodyIsRedactedBeforeItIsQuot
 	assert.NotContains(t, err.Error(), `line-one\nline-\"two\"`, "the error has no quoted planted text")
 	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
 }
+
+func TestPREdit_ALongOldBodyIsCutInTheErrorAndTheErrorSaysSo(t *testing.T) {
+	t.Parallel()
+
+	oldBody := strings.Repeat("b", 2000)
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", oldBody
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err := walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+
+	require.ErrorContains(t, err, "title:refused")
+	require.ErrorContains(t, err, "the old body was", "the error still names the field that was written")
+	assert.Contains(t, err.Error(), "cut at 160 characters", "the error says that the quoted text was cut")
+	assert.NotContains(t, err.Error(), oldBody)
+	assert.Less(t, len(err.Error()), 500, "the error line does not grow with the body")
+
+	h, f = prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err = walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+
+	require.ErrorContains(t, err, `the old body was "old-body"`, "a short text is quoted whole")
+	assert.NotContains(t, err.Error(), "cut at", "a short text is not marked as cut")
+}
+
+func TestPREdit_TheForgeOfTheTestsReadsALineEndingOfCRLFAsLFLikeTheForgeOfTheCommands(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullBody = 7, "one\r\ntwo"
+
+	_, err := walkText(t, h, "def main(item):\n    pr_edit(body = \"one\\ntwo\", name = \"ed\")\n")
+
+	require.NoError(t, err)
+	assert.Empty(t, f.editWrites, "the same text with another line ending writes nothing")
+
+	h, f = prHarness(t)
+	f.editNumber, f.pullBody = 7, "read\r\nbefore"
+
+	_, err = walkText(t, h, "def main(item):\n    pr_edit(body = \"new-body\", expect_body = \"read\\nbefore\", name = \"ed\")\n")
+
+	require.NoError(t, err, "the expected text matches a text with another line ending")
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+}

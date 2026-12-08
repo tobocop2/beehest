@@ -408,6 +408,22 @@ func TestCheck_PRFeedbackAndPRThreadResolveRefuseAnUnknownKeywordAndAStateThatIs
 	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_feedback(pr = 3, authors = [\"a\"], bots = False, state = \"all\", name = \"n\")\n    pr_thread_resolve(thread = r.threads[0][\"id\"], pr = r.number, failure = \"return\", name = \"m\")\n"))
 }
 
+func TestCheck_PREditListsTheFailureModesInTheOrderOfTheOtherBuiltins(t *testing.T) {
+	t.Parallel()
+
+	edit := checkText(t, "def main(item):\n    pr_edit(body = \"b\", failure = \"ignore\")\n")
+	comment := checkText(t, "def main(item):\n    pr_comment(text = \"t\", key = \"k\", failure = \"ignore\")\n")
+
+	require.NotEmpty(t, edit)
+	require.NotEmpty(t, comment)
+
+	_, editModes, _ := strings.Cut(edit[0], "Use one of:")
+	_, commentModes, _ := strings.Cut(comment[0], "Use one of:")
+
+	assert.NotEmpty(t, commentModes, "the other builtin lists its modes")
+	assert.Equal(t, commentModes, editModes, "pr_edit lists the modes of failure in the order of pr_comment")
+}
+
 func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongKeyword(t *testing.T) {
 	t.Parallel()
 
@@ -417,7 +433,7 @@ func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongK
 		{`pr_edit(title = "t", expect_body = "b")`, "pr_edit: expect_body needs body."},
 		{`pr_edit(body = "b", expect_title = "t")`, "pr_edit: expect_title needs title."},
 		{`pr_edit(body = "b", pr = 3)`, "pr_edit takes no argument pr. Use one of: title, body, expect_title, expect_body, failure, forbid_text, name."},
-		{`pr_edit(body = "b", failure = "ignore")`, `failure is "ignore". Use one of: return, raise.`},
+		{`pr_edit(body = "b", failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
 		{`pr_edit(title = 3)`, "title must be a text, not an int."},
 		{`pr_edit(body = "b", expect_body = ["a"])`, "expect_body must be a text, not a list."},
 	}
