@@ -35,6 +35,27 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
+<details>
+<summary><strong>What your agent no longer does</strong>: control, and the gh, ssh and SkyPilot commands</summary>
+
+Most setups give one central agent the whole process in plain English. That agent decides what runs next, drives the other agents, and learns the forge, the tracker and the build hosts as it goes. It spends tokens on control, and each decision depends on how the model reads the prompt that day. In beehest, the workflow is a program, and adapters wrap the tools.
+
+| The job | Without beehest, the central agent | With beehest |
+|---|---|---|
+| Next step, review loop, when to stop | Decides each time, from the prompt. | The workflow file decides. The review loop has a `rounds` number, and a step ends on an exit code, not on what an agent says. See [the workflow API](docs/design/workflow-api.md) and [the gate](docs/design/gate.md). |
+| Driving the other agents | Starts, watches and messages each one. | Each `agent` call is one step with its own prompt and its own caps on turns and dollars. See [agent runs](docs/design/agent-runs.md) and [configuration](docs/design/configuration.md). |
+| The forge: pull requests, reviews, merges | Learns `gh` and its edge cases. | The forge adapter and the merge guards run the pull request, read the reviews and refuse a merge that is not safe. See [merge](docs/design/merge.md) and [forge](docs/design/forge.md). |
+| The tracker | Learns `gh issue`, `bd` or the Jira API, and claims items by hand. | Tracker adapters read the items and claim each one before work starts. See [tracker and forge](docs/design/tracker-and-forge.md). |
+| Build hosts | Learns ssh, Slurm or SkyPilot, and remembers to stop the machine. | Host adapters bring the host up, submit the job and bank the work. SkyPilot makes the cluster and deletes it when idle. ssh and Slurm use your machine. See [build hosts](docs/design/hosts.md). |
+| Who holds the process state, and a long session | Holds it in one growing context, which needs careful compaction and handoffs, and which drifts from the rules as it grows. | The engine holds the state in its store. An `agent` call starts a new session with only its prompt and `inputs`, unless the workflow sets `resume`. See [the workflow API](docs/design/workflow-api.md) and [the durable loop](docs/design/durable-loop.md). |
+| A crash | Loses its place in the conversation. | The run resumes at the last finished step. See [the durable loop](docs/design/durable-loop.md). |
+| Tokens | Pays for every check and every wait. | Routing, waiting, testing and merging cost no tokens. |
+| A different reading of the prompt | The process changes. | The next step comes from the workflow, so the same results lead to the same step. See [workflow files](docs/design/workflow-files.md). |
+
+The agent is left to program: each agent reads the prompt of its own step, changes the code and reports back.
+
+</details>
+
 ## What it connects to
 
 | Role | Adapters |
@@ -141,14 +162,14 @@ The result is a branch named `fix-login` in your repository. If the run stops, r
 
 <details><summary><strong>Deterministic by design</strong>: code picks the next step, not a model</summary>
 
-The workflow file has no clock, no randomness and no direct access to files or the network. The same results always lead to the same next step, and a run that resumes after a crash takes the same path it took before. Pass or fail comes from exit codes and test reports that the engine reads itself, not from what an agent says.
+The workflow file has no clock, no randomness and no direct access to files or the network. A run that resumes after a crash takes the same path it took before. Pass or fail comes from test reports that the engine reads itself.
 
 </details>
 <details><summary><strong>Far fewer tokens</strong>: the loop is code, so it costs nothing</summary>
 
 When a model runs the loop, every check is a model call: is the test done, did the review pass, what comes next. Each call sends the whole conversation again. In our own runs, such an orchestrator read 60 to 250 million cached tokens an hour, many times more than the agents that did the work.
 
-In beehest, the workflow file is the loop. Waiting, routing, testing and merging cost no tokens. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
+In beehest, the workflow file is the loop. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
 
 </details>
 <details><summary><strong>Nothing is lost</strong>: a crash resumes where it stopped</summary>
@@ -164,11 +185,6 @@ You set the most time, turns and money a job may use. beehest stops the job at t
 <details><summary><strong>It runs on your own machine</strong>: no server, no account</summary>
 
 One program and the SQLite files of the state folder. No server and no account to sign up for. To keep the state in a Postgres database that you run, set `BEEHEST_DATABASE_URL`. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
-
-</details>
-<details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, Gemini, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
-
-Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
 
 </details>
 <details><summary><strong>It asks you when a decision is yours</strong>: other jobs keep going</summary>
