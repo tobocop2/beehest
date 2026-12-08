@@ -219,6 +219,17 @@ func TestPREdit_ThePullLibraryEditsTheBodyAndKeepsTheRunGoingOnARefusal(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, []string{"True", "new-body", "old-body"}, seenBy(t, h))
 	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+
+	h, f = prHarness(t)
+	f.editErr = errors.New("refused")
+
+	refused := "load(\"@beehest//pull.star\", \"edit_pull\")\n\ndef main(item):\n    r = edit_pull(name = \"ep\", body = \"new-body\")\n    command(name = \"seen\", run = [\"seen\", str(r.changed), r.error])\n"
+
+	_, err = walkText(t, h, refused)
+
+	require.NoError(t, err, "a refused edit returns, and the run goes on")
+	assert.Equal(t, []string{"False", "refused"}, seenBy(t, h), "the command after the refused edit ran, and the refusal is the field error of the result")
+	assert.Empty(t, f.editWrites)
 }
 
 func TestDryRun_PREditWritesNothing(t *testing.T) {
