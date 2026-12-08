@@ -311,3 +311,19 @@ func TestPREdit_AnExpectedTextOfTheCallIsAcceptedWhenThePullRequestHasTheNewText
 	assert.Equal(t, []string{"False", "[]", "new-body"}, seenBy(t, h))
 	assert.Empty(t, f.editWrites)
 }
+
+func TestPREdit_ASecretInTheOldTextIsRedactedInTheErrorOfAFailedStep(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "title-with-SECRET-VALUE", "body-with-SECRET-VALUE"
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err := h.engineWith(t, func(e *Engine) {
+		e.redact = func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "REDACTED") }
+	}).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n"), modeOff())
+
+	require.ErrorContains(t, err, `the old body was "body-with-REDACTED"`, "the old body is in the error, after the redactor ran")
+	assert.NotContains(t, err.Error(), "SECRET-VALUE", "neither the old body nor the old title shows the secret")
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+}
