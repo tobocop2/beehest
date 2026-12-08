@@ -11,7 +11,8 @@
 #   flow-shards.sh add <list> <times> <report>...
 #       Write the missing lines of <times> from the JUnit reports of a run: a line for each test of <list> that has no line in <times>.
 #       The file stays sorted by name and a line that exists stays as it is. It writes nothing when a test with no line has no time in
-#       the reports. A missing <times> file means that no test has a line.
+#       the reports, and it writes nothing when <times> is not sorted by name (the message names the first row out of order). The result
+#       ends with one newline. A missing <times> file means that no test has a line.
 #   flow-shards.sh check <list> <times>
 #       Fail when a test of <list> has no line in <times>, whatever its time. The check reads no time of a run, so it gives the same answer
 #       at any load of the host. It compares no shard time with a plan: the go test timeout of the Makefile is the one limit on the time
@@ -94,14 +95,19 @@ cmd_add() {
 	[ -f "$have" ] || have=/dev/null
 	todo=$(awk 'FILENAME == ARGV[1] { has[$2] = 1; next } !($1 in has) { print $1 }' "$have" "$list")
 	[ -n "$todo" ] || return 0
-	fresh=$({ printf '%s\n' "$todo"; echo "--"; rows "$@"; } | awk '/^--$/ { inrows = 1; next } !inrows { want[$1] = 1; next } NF && ($2 in want)')
-	missing=$({ printf '%s\n' "$fresh"; echo "--"; printf '%s\n' "$todo"; } | awk '/^--$/ { inlist = 1; next } !inlist { got[$2] = 1; next } NF && !($1 in got) { print $1 }')
+	fresh=$({ printf '%s\n' "$todo"; echo "--"; rows "$@"; } | awk '/^--$/ { inrows = 1; next } !inrows { want[$1] = 1; next } $2 in want')
+	missing=$({ printf '%s\n' "$fresh"; echo "--"; printf '%s\n' "$todo"; } | awk '/^--$/ { inlist = 1; next } !inlist { got[$2] = 1; next } !($1 in got) { print $1 }')
 	if [ -n "$missing" ]; then
 		echo "flow-shards: the reports hold no time for these tests with no line, so $out stays as it is. Run these tests to the end first:" >&2
 		echo "$missing" | head -5 | sed 's/^/  /' >&2
 		exit 1
 	fi
-	merged=$({ cat "$have"; printf '%s\n' "$fresh"; } | sort -k2,2)
+	unsorted=$(awk 'NF { if (seen && $2 < prev) { print $2; exit } prev = $2; seen = 1 }' "$have")
+	if [ -n "$unsorted" ]; then
+		echo "flow-shards: $out is not sorted by name: $unsorted comes after a larger name, so $out stays as it is. Sort the file, then run add again." >&2
+		exit 1
+	fi
+	merged=$({ awk '1' "$have"; printf '%s\n' "$fresh"; } | sort -k2,2)
 	printf '%s\n' "$merged" > "$out"
 }
 

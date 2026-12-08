@@ -36,6 +36,8 @@ FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
 FLOW_SHARD_COUNT := 15
+# test-times-new gives each go test run a -run list of at most this many bytes, so that no argument reaches the limit of one argument (131072 bytes on Linux).
+FLOW_RUN_BYTES := 50000
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
 FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
 GO_TEST_SLICE ?= 1/1
@@ -190,19 +192,26 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
 
-# test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
+# test-times writes the whole FLOW_TIMES from the JUnit reports of the last "make test". Run "make test" first. test-times-new and
+# "flow-shards.sh add" write only the lines that are missing.
 test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
 	@sh scripts/flow-shards.sh times $(FLOW_LIST) $(FLOW_TIMES) $(foreach s,$(FLOW_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml)
 
-# test-times-new runs only the listed tests that have no line in FLOW_TIMES and adds their lines, and it changes no other line. Run it on a quiet host.
+# test-times-new runs only the listed tests that have no line in FLOW_TIMES, in runs of FLOW_RUN_BYTES of names, and adds their lines. It changes no
+# other line and runs no gate step. Run it on a quiet host.
 test-times-new:  ## Run the flow tests with no recorded time and add a line for each to scripts/flow-test-times.txt
 	@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test-times-new: go test listed no flow tests" >&2; exit 1; }
 	@times=$(FLOW_TIMES); [ -f $$times ] || times=/dev/null; \
-	names=$$(awk 'FILENAME == ARGV[1] { has[$$2] = 1; next } !($$1 in has) { printf "%s%s", sep, $$1; sep = "|" }' $$times $(FLOW_LIST)); \
-	[ -n "$$names" ] || { echo "make test-times-new: every flow test has a line in $(FLOW_TIMES)"; exit 0; }; \
 	mkdir -p $(REPORT_DIR); \
-	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-new.xml --jsonfile $(REPORT_DIR)/json-flow-new.json -- $(GO_TEST_FLAGS) -run "^($$names)\$$" $(FLOW_PKG) || exit $$?; \
-	sh scripts/flow-shards.sh add $(FLOW_LIST) $(FLOW_TIMES) $(REPORT_DIR)/junit-flow-new.xml
+	awk 'FILENAME == ARGV[1] { has[$$2] = 1; next } !($$1 in has) { if (len > 0 && len + length($$1) + 1 > $(FLOW_RUN_BYTES)) { print line; line = ""; len = 0 } line = line (len > 0 ? "|" : "") $$1; len += length($$1) + 1 } END { if (len > 0) print line }' $$times $(FLOW_LIST) > $(REPORT_DIR)/flow-new-runs.txt; \
+	[ -s $(REPORT_DIR)/flow-new-runs.txt ] || { echo "make test-times-new: every flow test has a line in $(FLOW_TIMES)"; exit 0; }; \
+	n=0; reports=; \
+	while read -r names; do \
+		n=$$((n + 1)); \
+		GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-new-$$n.xml --jsonfile $(REPORT_DIR)/json-flow-new-$$n.json -- $(GO_TEST_FLAGS) -run "^($$names)\$$" $(FLOW_PKG) || exit $$?; \
+		reports="$$reports $(REPORT_DIR)/junit-flow-new-$$n.xml"; \
+	done < $(REPORT_DIR)/flow-new-runs.txt; \
+	sh scripts/flow-shards.sh add $(FLOW_LIST) $(FLOW_TIMES) $$reports
 
 # One run of go test each: the other packages, and the flow tests that FLOW_LIST assigns to the shard. "test" starts the runs of the slice
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.

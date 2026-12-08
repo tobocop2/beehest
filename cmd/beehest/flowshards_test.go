@@ -310,6 +310,35 @@ func TestFlowShards_AddWithTooFewArgumentsPrintsTheUsage(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "times"))
 }
 
+func TestFlowShards_AddRefusesAFileThatIsNotSortedByNameAndNamesTheFirstRowOutOfOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\nTestD\nTestE\n")
+	text := "1.00 TestA\n5.00 TestC\n2.00 TestB\n9.00 TestD\n"
+	times := putText(t, filepath.Join(dir, "times"), text)
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestE 3.00"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "TestB")
+	assert.NotContains(t, out, "TestD", "only the first row out of order is named")
+	assert.Equal(t, text, mustReadFlow(t, times), "a file that is not sorted is not rewritten")
+}
+
+func TestFlowShards_AddEndsTheFileWithOneNewlineWhenTheFileHadNone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestB 2.00"))
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "1.00 TestA\n2.00 TestB\n", mustReadFlow(t, times), "the last old row and the first new row stay on two lines")
+}
+
 // flowTimesFix is the sentence that the check prints last: run make test-times-new, then commit the file.
 const flowTimesFix = "Run make test-times-new, and commit scripts/flow-test-times.txt. See docs/testing.md"
 
@@ -618,15 +647,22 @@ func mustReadFlow(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// flowNewRun runs "make test-times-new" over four listed tests with the fake go and the fake gotestsum. The fake gotestsum writes the run
-// names to <run> and a report with 2.50 seconds for each of them, and it exits with <exit>. It returns the text of the run file, the output
-// and the error.
-func flowNewRun(t *testing.T, timesFile, exit string) (string, string, error) {
+// flowNewRun runs "make test-times-new" over four listed tests with the fake go and the fake gotestsum. See flowNewRunList.
+func flowNewRun(t *testing.T, timesFile, exit string, extra ...string) (string, string, error) {
+	t.Helper()
+
+	return flowNewRunList(t, timesFile, exit, "printf 'TestA\\nTestB\\nTestC\\nTestD\\n'", extra...)
+}
+
+// flowNewRunList runs "make test-times-new" with a fake go that runs <listCommand> to list the tests and a fake gotestsum. Each run of the
+// fake gotestsum appends its -run argument as a line to <run>, fails when the argument holds 131072 bytes or more (the limit of one argument
+// on Linux), writes a report with 2.50 seconds for each name, and exits with <exit>. It returns the text of the run file, the output and the error.
+func flowNewRunList(t *testing.T, timesFile, exit, listCommand string, extra ...string) (string, string, error) {
 	t.Helper()
 
 	dir, tools := t.TempDir(), t.TempDir()
 	run := filepath.Join(tools, "run")
-	writeTool(t, tools, "go", "#!/bin/sh\nprintf 'TestA\\nTestB\\nTestC\\nTestD\\n'\n")
+	writeTool(t, tools, "go", "#!/bin/sh\n"+listCommand+"\n")
 	writeTool(t, tools, "gotestsum", `#!/bin/sh
 prev=
 for a in "$@"; do
@@ -636,7 +672,8 @@ for a in "$@"; do
 	esac
 	prev=$a
 done
-echo "$names" > `+run+`
+if [ "${#names}" -ge 131072 ]; then echo "fake gotestsum: argument list too long" >&2; exit 126; fi
+echo "$names" >> `+run+`
 names=${names#^(}
 names=${names%)$}
 {
@@ -648,7 +685,7 @@ names=${names%)$}
 } > "$file"
 exit `+exit+"\n")
 
-	out, err := flowMake(t, dir, tools, nil, "test-times-new", "GO_TEST_PROCS=1", "FLOW_TIMES="+timesFile)
+	out, err := flowMake(t, dir, tools, nil, append([]string{"test-times-new", "GO_TEST_PROCS=1", "FLOW_TIMES=" + timesFile}, extra...)...)
 
 	ran, readErr := os.ReadFile(run) //nolint:gosec // G304: the path is in the temporary folder of this test
 	if readErr != nil {
@@ -716,4 +753,44 @@ func TestMakefile_TestTimesNewStopsWhenGoListsNoTest(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, out, "go test listed no flow tests")
+}
+
+func TestMakefile_TestTimesNewGivesEachRunAtMostFlowRunBytesOfNames(t *testing.T) {
+	t.Parallel()
+
+	timesFile := filepath.Join(t.TempDir(), "times")
+
+	ran, out, err := flowNewRun(t, timesFile, "0", "FLOW_RUN_BYTES=20")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "^(TestA|TestB|TestC)$\n^(TestD)$\n", ran, "three names fill 18 of the 20 bytes, and the fourth starts a new run")
+	assert.Equal(t, "2.50 TestA\n2.50 TestB\n2.50 TestC\n2.50 TestD\n", mustReadFlow(t, timesFile), "the reports of both runs are added")
+}
+
+func TestMakefile_TestTimesNewRunsAListOverTheLimitOfOneArgumentInBatches(t *testing.T) {
+	t.Parallel()
+
+	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), "")
+	list := `awk 'BEGIN { for (i = 1; i <= 4000; i++) printf "TestBatchNameWithALongSuffix%05d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", i }'`
+
+	ran, out, err := flowNewRunList(t, timesFile, "0", list)
+
+	require.NoError(t, err, out)
+	assert.Greater(t, strings.Count(ran, "\n"), 1, "the list is over 131072 bytes, so it takes more than one run")
+	assert.Equal(t, 4000, strings.Count(mustReadFlow(t, timesFile), "\n"), "every new test gets a line")
+}
+
+func TestMakefile_TestTimesNewDependsOnNoStepOfTheGate(t *testing.T) {
+	t.Parallel()
+
+	out, err := flowMake(t, t.TempDir(), t.TempDir(), nil, "-pn", "test-times-new")
+
+	require.NoError(t, err, out)
+	assert.Regexp(t, `(?m)^test-times-new:[ \t]*$`, out, "the target has no prerequisite, so no gate step runs before it")
+}
+
+func TestMakefile_NoCommentNamesTestTimesAsTheOnlyWriterOfTheTimesFile(t *testing.T) {
+	t.Parallel()
+
+	assert.NotContains(t, mustReadFlow(t, flowRepoPath(t, "Makefile")), "the only way the file changes")
 }
