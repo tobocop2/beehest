@@ -166,19 +166,16 @@ func TestRun_AScopeThatIsNotLoadedAfterTheRunIsNoFailure(t *testing.T) { //nolin
 	assert.Equal(t, agent.Result{Outcome: agent.OutcomeExited}, got, "the scope ended with the CLI, so there is nothing to report")
 }
 
-func TestRun_AConfinedRunGivesTheEnforcerItsScopeAndTheReadOfTheVersionNone(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRun_AConfinedRunGivesTheEnforcerItsScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, enforcer := confined(t, "chatter")
 	installScope(t, f.records)
-	require.NoError(t, os.WriteFile(filepath.Join(f.records, "version"), []byte("2.1.316 (Claude Code)\n"), 0o600))
 	f.spec.Scope = scopeUnit
 
-	got := agent.Runner{}.Run(context.Background(), f.spec)
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-	require.Len(t, enforcer.calls, 2, "the read of the version, then the step")
-	assert.Equal(t, []string{filepath.Join(f.records, "claude"), "--version"}, enforcer.calls[0].Argv)
-	assert.Empty(t, enforcer.calls[0].Scope, "the read of the version is a short call and starts no scope")
-	assert.Equal(t, scopeUnit, enforcer.calls[1].Scope, "the enforcer of the step starts its child in the scope of the run")
+	require.Len(t, enforcer.calls, 1, "the step")
+	assert.Equal(t, scopeUnit, enforcer.calls[0].Scope, "the enforcer of the step starts its child in the scope of the run")
 	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "the run stops the scope after the CLI exits")
 	assert.NoFileExists(t, filepath.Join(f.records, "run.log"), "the starter of the run did not scope the command itself: the enforcer does")
 }

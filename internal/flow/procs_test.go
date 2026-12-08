@@ -555,8 +555,9 @@ func TestRunAgent_TheRowOfTheAgentHoldsTheScopeNameOfItsRequest(t *testing.T) {
 	var scope, row string
 
 	engine := newProcEngine(t, nil)
+	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
-		request.Started(startSleeper(t))
+		request.Started(pid)
 
 		data, err := os.ReadFile(engine.procs.path)
 		require.NoError(t, err)

@@ -21,10 +21,10 @@ import (
 func (f scopeFakes) onPath(t *testing.T) {
 	t.Helper()
 
-	t.Setenv("PATH", f.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", f.dir+string(os.PathListSeparator)+"/usr/bin:/bin")
 }
 
-func TestScope_RunsTheCommandInAScopeWithTheEnvironmentOfTheCommand(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH and the bus variables for the process
+func TestScope_RunsTheCommandInAScopeWithTheEnvironmentOfTheCommand(t *testing.T) {
 	fakes := newScopeFakes(t)
 	fakes.onPath(t)
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/4242")
@@ -66,10 +66,17 @@ func TestScope_AnEmptyEnvironmentOfTheCommandStaysEmpty(t *testing.T) { //nolint
 
 	require.NoError(t, proc.Scope(t.Context(), cmd, "p2e-empty"))
 
-	assert.Contains(t, lines(t, fakes.runLog)[1], "-- /usr/bin/env -i "+program+" -c ", "the command gets no variable, also none of this process")
+	out, err := cmd.Output()
+
+	require.NoError(t, err)
+	assert.Equal(t, "unset\n", string(out), "the command gets no variable, also none of this process")
+
+	calls := lines(t, fakes.runLog)
+	require.Len(t, calls, 2, "a probe, then the scope of the command")
+	assert.Contains(t, calls[1], "-- /usr/bin/env -i "+program+" -c ", "the environment of the command is empty, so env -i has no variable after it")
 }
 
-func TestScope_TheEnvironmentOfThisProcessIsTheEnvironmentOfACommandThatSetsNone(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH and the environment for the process
+func TestScope_TheEnvironmentOfThisProcessIsTheEnvironmentOfACommandThatSetsNone(t *testing.T) {
 	fakes := newScopeFakes(t)
 	fakes.onPath(t)
 	t.Setenv("P2E_MARK", "present")
@@ -84,7 +91,7 @@ func TestScope_TheEnvironmentOfThisProcessIsTheEnvironmentOfACommandThatSetsNone
 	assert.Equal(t, "present\n", string(out))
 }
 
-func TestScope_ARefusedProbeFailsTheCall(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestScope_ARefusedProbeFailsTheCall(t *testing.T) {
 	fakes := newScopeFakes(t)
 	require.NoError(t, exectest.Write(fakes.run, "#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"))
 	fakes.onPath(t)
@@ -131,7 +138,7 @@ func TestScope_AProgramThatIsNotFoundKeepsItsErrorAndGetsNoScope(t *testing.T) {
 	assert.NoFileExists(t, fakes.runLog)
 }
 
-func TestScope_ASystemdRunThatIsNotThereFailsTheCall(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestScope_ASystemdRunThatIsNotThereFailsTheCall(t *testing.T) {
 	cmd := proc.GroupCommand(t.Context(), "sh", []string{"-c", "true"}, t.TempDir())
 	require.NoError(t, cmd.Err, "the control: the command finds its program")
 

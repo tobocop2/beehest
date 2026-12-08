@@ -31,7 +31,7 @@ func scopeTools(t *testing.T, script string) string {
 
 	dir := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(dir, "systemd-run"), script))
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
 
 	return filepath.Join(dir, "run.log")
 }

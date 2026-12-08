@@ -104,7 +104,7 @@ func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) er
 		return err
 	}
 
-	wrapped := exec.Command(h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], Tree{Env: append([]string{}, cmd.Environ()...)})...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
+	wrapped := exec.CommandContext(ctx, h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], Tree{Env: append([]string{}, cmd.Environ()...)})...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
 	cmd.Path, cmd.Args, cmd.Err = wrapped.Path, wrapped.Args, wrapped.Err
 	cmd.Env = busEnv()
 
