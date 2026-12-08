@@ -27,7 +27,7 @@ import (
 // The test fails when an entry reaches the pair, so the exception ends with #438.
 // timeout_as_stop is set by the note step of the hand-off library, and no example entry calls the library yet: the remediation workflow wires it in #1480.
 // pr_feedback and pr_thread_resolve are called by resolve_answered of the threads library, and no example entry calls the library yet: the example entry of #1550 wires it in.
-// pr_edit has no example entry: an entry that adds review results to the body is filed as a follow-up, because an example edit changes the golden runs of the remediation example.
+// pr_edit is called by edit_pull of the pull library, and no example entry calls the library yet: an entry that adds review results to the body is filed as a follow-up, because an example edit changes the golden runs of the remediation example.
 var contractUnreached = map[contractPair]string{
 	{"agent", "timeout_as_stop"}: "#1480",
 	{"item_create", "shared"}:    "#438",

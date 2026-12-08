@@ -12,8 +12,8 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// editFlow edits the title and the body, and passes the number, changed, the new text and the old text to the command seen. Each text is between brackets, so an empty one is visible.
-const editFlow = `def main(item):
+// prEditFlow edits the title and the body, and passes the number, changed, the new text and the old text to the command seen. Each text is between brackets, so an empty one is visible.
+const prEditFlow = `def main(item):
     r = pr_edit(title = "new-title", body = "new-body", failure = "return", name = "ed")
     command(name = "seen", run = ["seen", str(r.number), str(r.changed), "[" + r.title + "]", "[" + r.body + "]", "[" + r.old_title + "]", "[" + r.old_body + "]", "[" + r.error + "]"])
 `
@@ -24,7 +24,7 @@ func TestPREdit_ABodyAndATitleAreWrittenOnThePullRequestOfTheItem(t *testing.T) 
 	h, f := prHarness(t)
 	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
 
-	_, err := walkText(t, h, editFlow)
+	_, err := walkText(t, h, prEditFlow)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"7", "True", "[new-title]", "[new-body]", "[old-title]", "[old-body]", "[]"}, seenBy(t, h), "the result holds the text after the call and the text that the call replaced")
@@ -38,10 +38,10 @@ func TestPREdit_TheTextThatIsOnThePullRequestAlreadyWritesNothingAndGivesChanged
 	h, f := prHarness(t)
 	f.editNumber, f.pullTitle, f.pullBody = 7, "new-title", "new-body"
 
-	_, err := walkText(t, h, editFlow)
+	_, err := walkText(t, h, prEditFlow)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"7", "False", "[new-title]", "[new-body]", "[]", "[]", "[]"}, seenBy(t, h), "nothing was replaced, so no old text is recorded")
+	assert.Equal(t, []string{"7", "False","[new-title]", "[new-body]", "[]", "[]", "[]"}, seenBy(t, h), "nothing was replaced, so no old text is recorded")
 	assert.Empty(t, f.editWrites)
 }
 
@@ -152,7 +152,7 @@ func TestPREdit_FailureReturnKeepsTheRedactedCauseInTheErrorField(t *testing.T) 
 
 	_, err := h.engineWith(t, func(e *Engine) {
 		e.redact = func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "REDACTED") }
-	}).RunFile(testItem, testProject, writeFlow(t, editFlow), modeOff())
+	}).RunFile(testItem, testProject, writeFlow(t, prEditFlow), modeOff())
 
 	require.NoError(t, err, "the run goes on")
 	assert.Equal(t, []string{"0", "False", "[]", "[]", "[]", "[]", "[refused:REDACTED]"}, seenBy(t, h), "the number is 0, no text is shown, and the cause is the text that the redactor returned")
@@ -200,10 +200,25 @@ func TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText(t *tes
 	f.editErr = &model.NotAuthorError{Reason: "its author is \"dev\", not the owner"}
 	f.pullBody = "old-body"
 
-	_, err = walkText(t, h, editFlow)
+	_, err = walkText(t, h, prEditFlow)
 
 	require.NoError(t, err, "failure return keeps the run going")
 	assert.Equal(t, []string{"0", "False", "[]", "[]", "[]", "[]"}, seenBy(t, h)[:6], "no text and no old text come back from a refused write")
+}
+
+func TestPREdit_ThePullLibraryEditsTheBodyAndKeepsTheRunGoingOnARefusal(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullBody = 7, "old-body"
+
+	flow := "load(\"@beehest//pull.star\", \"edit_pull\")\n\ndef main(item):\n    r = edit_pull(name = \"ep\", body = \"new-body\", expect_body = \"old-body\")\n    command(name = \"seen\", run = [\"seen\", str(r.changed), r.body, r.old_body])\n"
+
+	_, err := walkText(t, h, flow)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"True", "new-body", "old-body"}, seenBy(t, h))
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
 }
 
 func TestDryRun_PREditWritesNothing(t *testing.T) {

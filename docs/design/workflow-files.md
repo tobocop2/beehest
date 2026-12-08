@@ -277,6 +277,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 - The read and the write are two calls, so a person can change the text between them. `expect_title` and `expect_body` narrow this window and do not close it. The forge has no write that tests the old text.
 - A pull request that is merged or closed is refused. An item with no open pull request is refused. A pull request that another account wrote is refused by the write, and the old text is not recorded.
 - `forbid_text` tests each line of the title and of the body, as for `pr_open`. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- `load("@beehest//pull.star", "edit_pull")` loads `edit_pull(name, title, body, expect_title, expect_body, forbid_text)` from the library `lib/pull.star`. It calls `pr_edit` with `failure = "return"`, so a refused edit is the field `error` of the result.
 - A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request and writes nothing. The step writes under the credential of the runner, and a token that cannot read its own login refuses the write.
 
 #### `pr_read`
