@@ -231,7 +231,7 @@ var rules = map[string]rule{
 	"internal/flow.forge.Review":                  {Proof: "TestPRReview_FailureReturnRecordsTheCause", Needle: "reviewErr"},
 	"internal/flow.forge.History":                 {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
 	"internal/flow.forge.Edit":                    {Proof: "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText", Needle: "editErr"},
-	"internal/flow.forge.Feedback":               {Proof: "TestPRFeedback_AFailedReadStopsTheStep", Needle: "feedbackErr"},
+	"internal/flow.forge.Feedback":                {Proof: "TestPRFeedback_AFailedReadStopsTheStep", Needle: "feedbackErr"},
 	"internal/flow.conversation.Comments":         {Proof: "TestWaitForge_AFailedReadOfTheCommentsWhenTheWaitOpensFailsTheWait", Needle: "talkErr"},
 	"internal/flow.conversation.Login":            {Proof: "TestWaitForge_AFailedReadOfTheLoginWhenTheWaitOpensFailsTheWait", Needle: "loginErr"},
 	"internal/flow.forge.ResolveThread":           {Proof: "TestPRThreadResolve_AFailedResolveStopsTheStep", Needle: "resolveErr"},
