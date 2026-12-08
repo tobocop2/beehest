@@ -194,9 +194,9 @@ The plan of the read on macOS:
 
 - Write: the system devices and the login folder of the runner. No Keychain folder is writable.
 - Network: the allow-list proxy only, with the hosts `api.anthropic.com` and `platform.claude.com`. Seatbelt cannot filter by host name, so the proxy holds the list.
-- `keychain` set: the profile adds the lookup of one Mach service, `com.apple.SecurityServer` (securityd), and no other. A leave-one-out measurement on a Mac found it the only service that a read of a Keychain needs. The field adds no file path. Landlock and bubblewrap do not read it.
+- `keychain` set: the profile adds the lookup of one Mach service, `com.apple.SecurityServer` (securityd), and no other. A leave-one-out measurement on a Mac found it the only service that a read of a Keychain needs. The service is not enough: the client reads the keychain file itself, so the profile also adds a read of one file, `~/Library/Keychains/login.keychain-db` of the user who runs beehest, and nothing else under `~/Library/Keychains`. The read is not a write: an add, a delete and a new keychain stay refused. Landlock and bubblewrap do not read the field.
 
-Residual risk: Seatbelt cannot scope the Keychain grant to one item. securityd decides by the access list of each item, so the CLI can read an item whose list lets it. The login folder holds the login of the CLI, so a hostile hook there could read it anyway; the plan limits where it writes and where it sends. Not yet measured: a read by the real CLI on a logged-in Mac. That run settles the host list and whether the CLI uses `HTTPS_PROXY`.
+Residual risk: Seatbelt cannot scope the Keychain grant to one item. securityd decides by the access list of each item. With the login keychain readable, the CLI can read any item that trusts `/usr/bin/security`, and the plan does not limit which. The owner decides whether that is acceptable. The login folder holds the login of the CLI, so a hostile hook there could read it anyway; the plan limits where it writes and where it sends. Not yet measured: a read by the real CLI on a logged-in Mac. That run settles the host list and whether the CLI uses `HTTPS_PROXY`.
 
 ### The edit rule of the work folder
 

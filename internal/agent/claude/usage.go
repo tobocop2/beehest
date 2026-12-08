@@ -58,8 +58,8 @@ func usageArgs() []string {
 // Outer is the layer of this system that confines the CLI of a read, or nil on a system that has none. The CLI starts under it, and it may write the login folder of the
 // runner and the system devices only: the read has no step and no work folder, so it needs no more.
 // An Outer that cannot run here ends the read with an unknown reading, and the CLI never starts outside it. A nil Outer ends the read the same way.
-// Under Seatbelt, which has no open network, the CLI keeps its login in the Keychain: the plan then gives the CLI the allow-list proxy with the hosts of the usage and the
-// Keychain service. Under bubblewrap, the plan keeps the network of the CLI open.
+// Under Seatbelt, which has no open network, the CLI keeps its login in the Keychain: the plan then gives the CLI the allow-list proxy with the hosts of the usage, the
+// Keychain service and a read of the login keychain file. Under bubblewrap, the plan keeps the network of the CLI open.
 type UsageReader struct {
 	Base    map[string]string
 	Timeout time.Duration

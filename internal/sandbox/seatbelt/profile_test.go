@@ -34,17 +34,39 @@ func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 	assert.Contains(t, text, `(global-name "com.apple.system.opendirectoryd.libinfo")`)
 }
 
-func TestProfile_AKeychainPlanOpensTheLookupOfSecurityDAndNoOtherService(t *testing.T) {
-	t.Parallel()
+// The profile of a Keychain plan is the plain profile plus two lines and one -D argument: the lookup of securityd and the read of the login keychain. A rule
+// that opens more (the network, a folder) is a third line, and this test fails on it.
+func TestProfile_AKeychainPlanIsThePlainPlanPlusTheLookupOfSecurityDAndTheReadOfTheLoginKeychain(t *testing.T) {
+	t.Setenv("HOME", "/beehest-no-such-home")
 
-	plain, plainDefines := seatbelt.Profile(sandbox.Plan{}, 0)
-	text, defines := seatbelt.Profile(sandbox.Plan{Keychain: true}, 0)
+	plan := sandbox.Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, DenyRead: []string{"/d/*"}}
+	plain, plainDefines := seatbelt.Profile(plan, 4321)
+
+	plan.Keychain = true
+	text, defines := seatbelt.Profile(plan, 4321)
+
+	lookup := `(allow mach-lookup (global-name "com.apple.SecurityServer"))` + "\n"
+	file := `(allow file-read* (literal (param "KEYCHAIN")))` + "\n"
 
 	assert.NotContains(t, plain, "com.apple.SecurityServer", "a plan without Keychain keeps the service closed")
-	assert.Contains(t, text, `(allow mach-lookup (global-name "com.apple.SecurityServer"))`)
-	assert.Equal(t, strings.Count(plain, "global-name")+1, strings.Count(text, "global-name"), "one more service, and no other")
-	assert.Equal(t, strings.Count(plain, "(allow file-read"), strings.Count(text, "(allow file-read"), "no Keychain file path")
-	assert.Equal(t, plainDefines, defines, "the rule holds no parameter")
+	assert.NotContains(t, plain, "KEYCHAIN")
+	assert.Equal(t, plain, strings.Replace(strings.Replace(text, lookup, "", 1), file, "", 1), "no line but the two")
+	assert.Equal(t, 1, strings.Count(text, lookup))
+	assert.Equal(t, 1, strings.Count(text, file))
+	assert.Equal(t, append(append([]string{}, plainDefines...), "KEYCHAIN=/beehest-no-such-home/Library/Keychains/login.keychain-db"), defines, "one more argument, and no other")
+	assert.NotContains(t, text, "Keychains", "the path stays out of the text")
+}
+
+func TestProfile_AKeychainPlanWithNoHomeFolderOpensTheLookupOnly(t *testing.T) {
+	t.Setenv("HOME", "")
+
+	plain, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+	text, defines := seatbelt.Profile(sandbox.Plan{Keychain: true}, 0)
+
+	assert.NotContains(t, plain, "SecurityServer")
+	assert.NotContains(t, text, "KEYCHAIN", "with no home folder the file stays closed")
+	assert.Equal(t, 1, strings.Count(text, "com.apple.SecurityServer"))
+	assert.NotContains(t, strings.Join(defines, " "), "KEYCHAIN")
 }
 
 func TestProfile_APortOpensTheProxyPortOnLocalhostOnly(t *testing.T) {

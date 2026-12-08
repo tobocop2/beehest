@@ -190,7 +190,7 @@ func writeOutside(r reporter, e sandbox.Enforcer) {
 	expect(r, !exists(outside), "a write outside the plan made a file")
 }
 
-// keychain runs the write check again under a plan with Keychain set: the field opens no path and no network, so a write outside the plan stays refused.
+// keychain runs the write check again under a plan with Keychain set: the field opens no write path and no network, so a write outside the plan stays refused.
 func keychain(r reporter, e sandbox.Enforcer) {
 	r.Helper()
 
