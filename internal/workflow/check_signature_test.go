@@ -432,7 +432,7 @@ func TestCheck_IssueEditRefusesACallThatChangesNothingAndAWrongKeyword(t *testin
 		{`issue_edit(name = "n")`, "issue_edit: give add, remove, milestone or copy_from."},
 		{`issue_edit(number = 4)`, "issue_edit: give add, remove, milestone or copy_from."},
 		{`issue_edit(add = ["a"], base = "x")`, "issue_edit takes no argument base. Use one of: number, add, remove, milestone, copy_from, failure, forbid_text, name."},
-		{`issue_edit(add = ["a"], failure = "ignore")`, `failure is "ignore". Use one of: return, raise.`},
+		{`issue_edit(add = ["a"], failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
 		{`issue_edit(milestone = 3)`, "milestone must be a text, not an int."},
 		{`issue_edit(add = "bug")`, "add must be a list, not a text."},
 		{`issue_edit(copy_from = "5")`, "copy_from must be an int, not a text."},

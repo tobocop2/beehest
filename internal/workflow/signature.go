@@ -499,7 +499,7 @@ func itemSignatures() map[string][]Param {
 
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 
-		issueEditName: {opt("number", KindInt), words("add"), words("remove"), opt("milestone", KindText), opt("copy_from", KindInt), one(failureKeyword, FailModes()), forbidText(), label},
+		issueEditName: {opt("number", KindInt), words("add"), words("remove"), opt("milestone", KindText), opt("copy_from", KindInt), one(failureKeyword, FailureModes()), forbidText(), label},
 	}
 }
 

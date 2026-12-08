@@ -324,7 +324,7 @@ func quotedList(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-// tagCall is an issue_edit call after its arguments passed the checks. failure is a mode of workflow.FailModes.
+// tagCall is an issue_edit call after its arguments passed the checks. failure is a mode of workflow.FailureModes.
 // add and remove are the lists as the script gave them, until words reads them into req.
 type tagCall struct {
 	req            TagRequest
