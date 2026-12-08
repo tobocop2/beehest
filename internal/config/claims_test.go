@@ -216,3 +216,26 @@ func TestItemID_TwoRegisteredTrackersThatClaimOnePrefixRefuseTheConfigBeforeAnyF
 	require.Len(t, problems, 1)
 	assert.Contains(t, problems[0].Error(), `tracker "board" and tracker "shelf" both claim the item ids that start with "tr-"`)
 }
+
+func TestItemID_AProjectOfAnotherTrackerThatCarriesABlockClaimsNothing(t *testing.T) {
+	t.Parallel()
+
+	table, err := config.Adapters{Trackers: map[model.TrackerName]*config.Entry{
+		"beads":  {Claim: config.BlockClaim("beads", "prefix")},
+		"trello": {Claim: config.PrefixClaim("tr-")},
+		"local":  {Claim: config.RestClaim()},
+	}}.ClaimTable(map[string]config.Project{
+		"a": claimProject("beads", "beads", "prefix", "bd"),
+		"b": claimProject("trello", "", "", ""),
+		"c": claimProject("local", "beads", "prefix", "tr"),
+	})
+	require.NoError(t, err, "a beads block on a local project is not a beads claim")
+
+	tracker, err := table.TrackerOf("tr-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.TrackerName("trello"), tracker)
+
+	tracker, err = table.TrackerOf("bd-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.TrackerName("beads"), tracker)
+}

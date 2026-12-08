@@ -157,6 +157,7 @@ func longer(one, other string) string {
 }
 
 // TrackerOf returns the tracker that owns the item id: the numbers claim for a bare number, else the claimed prefix that starts the id, else the claim of the rest.
+// The caller passes an id that passed the item id check. The claim of the rest takes any other text, and TrackerOf does not check its shape.
 func (t ClaimTable) TrackerOf(id string) (model.TrackerName, error) {
 	isNumber := id != "" && strings.IndexFunc(id, func(r rune) bool { return r < '0' || r > '9' }) < 0
 
