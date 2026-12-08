@@ -142,13 +142,13 @@ jobs:
 
   # The check that the pull request needs. It merges the profiles of the six jobs and runs the coverage gate and the smoke test.
   test:
-    needs: test-shards
+    needs: [test-shards, casefold]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Stop when a test job failed
-        run: test "${{ needs.test-shards.result }}" = success
+        run: test "${{ needs.test-shards.result }}" = success -a "${{ needs.casefold.result }}" = success
 
       - uses: actions/checkout@v7
 
@@ -199,6 +199,15 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+
+      # Print what the runner kernel offers, so a failed mount explains itself. The step never fails.
+      - name: Kernel support for ext4 casefold
+        run: |
+          uname -r
+          cat /sys/fs/ext4/features/casefold || echo "no /sys/fs/ext4/features/casefold"
+          grep -h CONFIG_UNICODE "/boot/config-$(uname -r)" || echo "CONFIG_UNICODE not listed in /boot/config-$(uname -r)"
+          grep -h CONFIG_EXT4_FS= "/boot/config-$(uname -r)" || true
+          mkfs.ext4 -V || true
 
       - name: Case fold test on a case-folding file system
         run: sh scripts/casefold-test.sh
