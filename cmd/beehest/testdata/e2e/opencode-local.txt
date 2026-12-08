@@ -23,14 +23,14 @@ subst fake/opencode fake/gh
 chmod 755 fake/opencode
 chmod 755 fake/gh
 
-exec beehestreal check workflow workflow.star
+exec beehestreal check workflow opencode-local/workflow.star
 ! stdout .
 ! stderr .
 
 exec beehestreal item add local 7 --title 'An item' --body-file body.txt
 stdout 'added item 7 to project local'
 
-exec beehestreal run 7 local --workflow workflow.star
+exec beehestreal run 7 local --workflow opencode-local/workflow.star
 stdout 'item 7 finished'
 
 exec beehestreal status
