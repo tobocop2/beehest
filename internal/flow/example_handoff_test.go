@@ -168,7 +168,7 @@ func handoffCheckRequests(t *testing.T, requests []AgentRequest, want int) {
 
 		if handoffFresh.MatchString(name) {
 			assert.Empty(t, request.Resume, "a replacement starts a fresh session: "+name)
-			assert.Contains(t, request.Prompt, "Hand-off", "the prompt of the replacement shows the note: "+name)
+			assert.Contains(t, request.Prompt, "the capped step stopped at", "the prompt of the replacement shows the text of the note: "+name)
 		}
 	}
 }
@@ -399,6 +399,25 @@ cat > /dev/null
 cat "$(dirname "$0")/stream"
 sleep 30
 `
+
+// The answer to a hold of a fix resumes the fix lane as a short turn: it carries no share, while the fix that held carries the share.
+func TestExampleHandoff_TheStepThatAnswersAHoldOfAFixCarriesNoShareAndTheFixThatHeldDoes(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingRigAnswered(t, "fix", holdNote, changesThrough(1), designReviewLimit, "[]", false)
+	engine := rig.h.engine(t)
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(engine, file) })
+	require.NoError(t, err)
+
+	fixes := requestsWith(rig.agentRig, fixMarker)
+	require.Len(t, fixes, 1)
+	assert.Equal(t, handoffDefaultPercent, fixes[0].MaxContextPercent, "the fix that held carries the share")
+
+	answered := requestsWith(rig.agentRig, answerMarker)
+	require.Len(t, answered, 1)
+	assert.Zero(t, answered[0].MaxContextPercent, "the step that answers the hold carries no share")
+}
 
 // The share that the example asks of the implement step, with the default window of the engine, ends the recorded stream of the Claude adapter as a context cap.
 func TestExampleHandoff_TheShareOfTheExampleEndsTheRecordedStreamAsAContextCap(t *testing.T) {
