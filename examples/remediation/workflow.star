@@ -594,8 +594,8 @@ def check_mutation(words, base):
     return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in lines])
 
 def ci_failed(got):
-    """Returns the finding for a read of the CI whose state is failure: one line for each failing check that is not a status of the engine, with its conclusion and link."""
-    rows = [row for row in got.checks if row.state in ["fail", "cancel"] and not row.engine]
+    """Returns the finding for a read of the CI whose state is failure: one line for each failing check that is not a status of the engine, with its conclusion and link. A check fails when its bucket is not pass, pending or skipping, the same rule as the tally of the engine, so a bucket that the forge adds later is listed too."""
+    rows = [row for row in got.checks if row.state not in ["pass", "pending", "skipping"] and not row.engine]
     return "CI failed on the head of the pull request. Each line is one failing check:\n" + "\n".join(["- %s (%s): %s" % (row.name, row.conclusion, row.link) for row in rows])
 
 def wait_for_ci(item, pr, wait):
