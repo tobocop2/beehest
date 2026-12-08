@@ -12,7 +12,8 @@
 #       Write the missing lines of <times> from the JUnit reports of a run: a line for each test of <list> that has no line in <times>.
 #       The file stays sorted by name and a line that exists stays as it is. It writes nothing when a test with no line has no time in
 #       the reports, and it writes nothing when <times> is not sorted by name (the message names the first row out of order). The result
-#       ends with one newline. A missing <times> file means that no test has a line.
+#       ends with one newline. A missing <times> file means that no test has a line. A test that a report marks as skipped gets no line,
+#       because it did not run: the message names each such test on stderr, and the other lines are still written.
 #   flow-shards.sh check <list> <times>
 #       Fail when a test of <list> has no line in <times>, whatever its time. The check reads no time of a run, so it gives the same answer
 #       at any load of the host. It compares no shard time with a plan: the go test timeout of the Makefile is the one limit on the time
@@ -23,21 +24,44 @@
 set -eu
 export LC_ALL=C
 
-# costs <report>...: "<report> <test> <hundredths of a second>" for each top-level test of each report.
+# costs <mode> <report>...: "<report> <test> <hundredths of a second>" for each top-level test of each report. A test that a report marks as
+# skipped did not run, so its time says nothing. Mode "keep" lists it like any test, "drop" leaves it out, and "only" lists nothing else.
 costs() {
-	awk '
+	mode=$1; shift
+	awk -v mode="$mode" '
 		function attr(line, key) {
 			if (!match(line, " " key "=\"[^\"]*\"")) return ""
 			return substr(line, RSTART + length(key) + 3, RLENGTH - length(key) - 4)
 		}
+		# finish: record the open top-level case. A case that ran sets the time of its test, and a skipped case sets it only when no case ran.
+		function finish() {
+			if (cur == "") return
+			if (curskip) { sk[cur] = 1; if (!(cur in ran)) own[cur] = curt }
+			else { ran[cur] = 1; own[cur] = curt }
+			cur = ""
+		}
+		FNR == 1 { finish() }
 		/^[ \t]*<testcase / {
 			name = attr($0, "name"); t = int(attr($0, "time") * 100 + 0.5)
 			if (name !~ /^(Test|Example|Fuzz)/) next
 			n = split(name, p, "/")
-			if (n == 1) own[FILENAME " " name] = t
+			if (n == 1) {
+				cur = FILENAME " " name; curt = t; curskip = ($0 ~ /<skipped/)
+				if ($0 ~ /<\/testcase>[ \t]*$|\/>[ \t]*$/) finish()
+			}
 			else if (n == 2) kid[FILENAME " " p[1]] += t
 		}
-		END { for (x in own) { c = own[x]; if (kid[x] > c) c = kid[x]; print x, c } }
+		/<skipped/ && cur != "" { curskip = 1 }
+		/<\/testcase>/ { finish() }
+		END {
+			finish()
+			for (x in own) {
+				idle = (x in sk) && !(x in ran)
+				if (mode == "drop" && idle) continue
+				if (mode == "only" && !idle) continue
+				c = own[x]; if (kid[x] > c) c = kid[x]; print x, c
+			}
+		}
 	' "$@"
 }
 
@@ -70,15 +94,17 @@ cmd_assign() {
 	' "$times" -
 }
 
-# rows <report>...: "<seconds> <test>" for each top-level test of the reports, with the largest time of a test that two reports hold, sorted by name.
+# rows <mode> <report>...: "<seconds> <test>" for each top-level test of the reports, with the largest time of a test that two reports hold, sorted by name.
+# The mode is the one of costs.
 rows() {
-	costs "$@" | awk '{ if (!($2 in c) || $3 > c[$2]) c[$2] = $3 } END { for (x in c) printf "%d.%02d %s\n", int(c[x] / 100), c[x] % 100, x }' | sort -k2,2
+	mode=$1; shift
+	costs "$mode" "$@" | awk '{ if (!($2 in c) || $3 > c[$2]) c[$2] = $3 } END { for (x in c) printf "%d.%02d %s\n", int(c[x] / 100), c[x] % 100, x }' | sort -k2,2
 }
 
 cmd_times() {
 	list=$1; out=$2; shift 2
 	readable "$list" "$@"
-	new=$(rows "$@")
+	new=$(rows keep "$@")
 	missing=$({ printf '%s\n' "$new"; echo "--"; cat "$list"; } | awk '/^--$/ { inlist = 1; next } !inlist { have[$2] = 1; next } !($1 in have) { print $1 }')
 	if [ -n "$missing" ]; then
 		echo "flow-shards: the reports hold no time for these listed tests, so $out stays as it is. Run make test to the end first:" >&2
@@ -95,8 +121,10 @@ cmd_add() {
 	[ -f "$have" ] || have=/dev/null
 	todo=$(awk 'FILENAME == ARGV[1] { has[$2] = 1; next } !($1 in has) { print $1 }' "$have" "$list")
 	[ -n "$todo" ] || return 0
-	fresh=$({ printf '%s\n' "$todo"; echo "--"; rows "$@"; } | awk '/^--$/ { inrows = 1; next } !inrows { want[$1] = 1; next } $2 in want')
-	missing=$({ printf '%s\n' "$fresh"; echo "--"; printf '%s\n' "$todo"; } | awk '/^--$/ { inlist = 1; next } !inlist { got[$2] = 1; next } !($1 in got) { print $1 }')
+	fresh=$({ printf '%s\n' "$todo"; echo "--"; rows drop "$@"; } | awk '/^--$/ { inrows = 1; next } !inrows { want[$1] = 1; next } $2 in want')
+	unrun=$({ printf '%s\n' "$fresh"; echo "--"; printf '%s\n' "$todo"; } | awk '/^--$/ { inlist = 1; next } !inlist { got[$2] = 1; next } !($1 in got) { print $1 }')
+	skipped=$({ costs only "$@"; echo "--"; printf '%s\n' "$unrun"; } | awk '/^--$/ { inlist = 1; next } !inlist { idle[$2] = 1; next } NF && ($1 in idle) && !($1 in seen) { seen[$1] = 1; print $1 }' | sort)
+	missing=$({ printf '%s\n' "$unrun"; echo "--"; printf '%s\n' "$skipped"; } | awk '/^--$/ { inskips = 1; next } !inskips { if (NF) order[++n] = $1; next } { skip[$1] = 1 } END { for (i = 1; i <= n; i++) if (!(order[i] in skip)) print order[i] }')
 	if [ -n "$missing" ]; then
 		echo "flow-shards: the reports hold no time for these tests with no line, so $out stays as it is. Run these tests to the end first:" >&2
 		echo "$missing" | head -5 | sed 's/^/  /' >&2
@@ -107,6 +135,13 @@ cmd_add() {
 		echo "flow-shards: $out is not sorted by name: $unsorted comes after a larger name, so $out stays as it is. Sort the file, then run add again." >&2
 		exit 1
 	fi
+	if [ -n "$skipped" ]; then
+		echo "flow-shards: these tests were skipped, so $out gets no line for them. Run them where they do not skip, then run add again:" >&2
+		echo "$skipped" | head -5 | sed 's/^/  /' >&2
+		more=$(echo "$skipped" | awk 'END { print NR - 5 }')
+		[ "$more" -le 0 ] || echo "  and $more more" >&2
+	fi
+	[ -n "$fresh" ] || return 0
 	merged=$({ awk '1' "$have"; printf '%s\n' "$fresh"; } | sort -k2,2)
 	printf '%s\n' "$merged" > "$out"
 }
