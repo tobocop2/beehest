@@ -3,10 +3,12 @@
 
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
+load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
+load("@beehest//threads.star", "resolve_answered")
 load("@beehest//review_fix.star", "DESIGN_AFTER", "FIX_ESCALATE_AFTER", "HOST_LOSS_LIMIT", "VOID_ASKS", "VOID_RERUNS", "candidates_spent", "capped", "is_host_void", "kept_history", "restart_steps", "review_fix", "stopped_before")
 
 # The model of each step of the method. This table is the one place a model is named. A project overrides the model or the runner of a step with vars.round.steps.
@@ -106,6 +108,7 @@ ROUND_KEYS = {
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
     "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
+    "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
 }
 
@@ -135,6 +138,7 @@ ROUND_DEFAULTS = {
     "void_reruns": VOID_RERUNS,
     "void_asks": VOID_ASKS,
     "escalate_after": FIX_ESCALATE_AFTER,
+    "handoff_percent": 80,
     "review_family_waiver": "",
 }
 
@@ -148,6 +152,7 @@ REQUEUE_MOST = 1440
 WRITE_TIMEOUT = "1m"
 ACCEPTANCE_TIMEOUT = "30m"
 APPROVAL_TIMEOUT = "24h"
+THREADS_TIMEOUT = "24h"
 
 # The survival comment of a landing shows this many rows, and a subject of a merge shows this many characters. The comment says how many rows it leaves out.
 SURVIVAL_ROWS = 40
@@ -212,6 +217,9 @@ def _round_numbers(got):
     for key, least in [("design_after", 1), ("void_reruns", 0), ("void_asks", 0), ("escalate_after", 0)]:
         if got[key] < least or got[key] > LIMIT_MOST:
             _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
+
+    if got["handoff_percent"] < 1 or got["handoff_percent"] > HANDOFF_CAP:
+        _round_refuse("handoff_percent", "is %d. Write %s." % (got["handoff_percent"], ROUND_KEYS["handoff_percent"][1]))
 
 def _step_entry(name, entry):
     # One entry of vars.round.steps: a dict of a model (non-blank text), a runner (text) and a family (non-blank text). Returns the entry with the default model of the step.
@@ -989,6 +997,31 @@ def take_over(item, pr, author, project, round_settings):
 
     pr_take(name = "take-claim", pr = int(pr), me = round_settings["owner"], idle = IDLE_HOURS, grace = GRACE_HOURS, step = "take")
 
+def answer_threads(pr):
+    """Resolves the unresolved review threads of the pull request `pr` that the owner says the approved head answers, and returns the ids that it resolved.
+    The merge refuses a pull request with an unresolved thread, so the lane asks before it returns. A pull request with no unresolved thread asks nothing.
+    The question lists each thread by id, path and line, and holds no comment text. The answer is a list of thread ids, separated by spaces, and nothing else.
+    If any word of the answer is no id of a listed thread, the lane resolves none and writes a line to the log. No answer in THREADS_TIMEOUT is an empty list, so it resolves none, and the merge guard keeps the pull request back."""
+    read = pr_feedback(name = "threads-list", pr = pr)
+    if len(read.threads) == 0:
+        return []
+
+    listed = "\n".join(["%s %s:%d" % (thread["id"], thread["path"], thread["line"]) for thread in read.threads])
+    ruling = wait(
+        "The review approved the head. These review threads of pull request %s are unresolved, and the merge refuses a pull request with one:\n%s\nAnswer with the ids of the threads that the head answers, separated by spaces. Write ids only." % (pr, listed),
+        name = "threads-answered",
+        timeout = THREADS_TIMEOUT,
+    )
+    words = ruling.answer.split()
+    ids = [thread["id"] for thread in read.threads]
+    unknown = [word for word in words if word not in ids]
+    if len(unknown) > 0:
+        print("answer_threads: the answer holds %d words that are no thread id (%s), so no thread is resolved" % (len(unknown), ", ".join(unknown)))
+
+        return []
+
+    return resolve_answered(name = "threads", answered = words, pr = pr)
+
 def wontfix_text(ledger, heading):
     """The findings of the review ledger in the state wontfix, one line each with the id, the path, the text and the reason, after `heading`. It returns "" when there is none."""
     lines = ["- %s (%s): %s. Reason: %s" % (entry["id"], entry["path"], entry["text"], entry["reason"]) for entry in ledger if entry["state"] == "wontfix"]
@@ -1673,7 +1706,15 @@ def _lane(item, project, round_settings):
     # The implement step and its sweep share one sandbox with no network: the engine pushes their head, and their forge data comes from the data file.
     lane_box = sandbox()
 
-    implement = agent(
+    # The implement step, the sweep and each fix hand off at vars.round.handoff_percent of the window. One dict counts the replacements of the whole item.
+    left = {"left": HANDOFF_ITEM_LIMIT}
+    share = round_settings["handoff_percent"]
+
+    implement = handoff_agent(
+        item = item,
+        left = left,
+        limit = HANDOFF_STEP_LIMIT,
+        max_context_percent = share,
         name = "implement",
         prompt = "prompts/implement.md",
         model = _model(round_settings, "implement"),
@@ -1711,7 +1752,11 @@ def _lane(item, project, round_settings):
 
     # The review sweep is a step of its own that the engine starts: the agent CLI loads the review skill before the first turn of the model, so no choice of the model is left to check.
     # It resumes the session of the implement step on the same runner, in the same sandbox and with the same limits. It may edit, and it commits each fix.
-    sweep_step = agent(
+    sweep_step = handoff_agent(
+        item = item,
+        left = left,
+        limit = HANDOFF_STEP_LIMIT,
+        max_context_percent = share,
         name = "implement-sweep",
         prompt = "prompts/sweep.md",
         model = _model(round_settings, "implement"),
@@ -1772,7 +1817,11 @@ def _lane(item, project, round_settings):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
         return agent(name = "fix-answer-%d" % number, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume)
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    # Each fix hands off through the same `left` as the implement step.
+    def fix_handed_off(**call):
+        return handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call)
+
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
@@ -1894,5 +1943,9 @@ def _lane(item, project, round_settings):
                 forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
                 failure = "return",
             )
+
+        # The threads that the approved head answers are resolved before the child returns, so the merge guard finds none of them open. An open run that passed this point replays without the question.
+        if patched("answer-threads"):
+            answer_threads(draft.number)
 
     return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))

@@ -72,7 +72,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `inputs` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `max_budget_usd` | unchanged | 1: `examples/swarm/workflow.star` |
-| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 2: `examples/swarm/workflow.star`, `internal/workflow/lib/handoff.star` |
+| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 3: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` and 1 more |
 | `agent` | `model` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
 | `agent` | `name` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
@@ -244,11 +244,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_edit` | `forbid_text` | #1517: new | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `name` | #1517: new | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `title` | #1517: new, the new title | 1: `internal/workflow/lib/pull.star` |
-| `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `authors` | #1518: new, keeps the threads whose first comment a listed login wrote | 1: `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `bots` | #1518: new, false drops the threads that a bot began | 1: `internal/workflow/lib/threads.star` |
-| `pr_feedback` | `name` | #1518: new | 1: `internal/workflow/lib/threads.star` |
-| `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `name` | #1518: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `state` | #1518: new, `unresolved`, `resolved` or `all` | 1: `internal/workflow/lib/threads.star` |
 | `pr_history` | `-` | #700: new, the pull requests of the item in every state, with the closing comment of each closed or merged one | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `item` | #501: new, reads the pull requests of another item, such as the parent | 1: `examples/remediation/workflow.star` |
@@ -436,7 +436,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
 | `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
 | `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
-| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""` | A struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
 | `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
 | `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |

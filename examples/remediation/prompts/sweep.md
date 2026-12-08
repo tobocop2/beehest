@@ -1,4 +1,10 @@
-The review skill is loaded. Run it on the change that you made in this session.
+{{ if .handoff }}## Hand-off from the agent before you
+
+The agent before you reached its context cap and stopped. Start from its note below. Do not redo the work that the note names as done.
+
+{{ .handoff }}
+
+{{ end }}The review skill is loaded. Run it on the change that you made in this session.
 
 Iterate until a pass finds no defect. Commit each fix as its own commit. Never amend, squash or reset: the history stays.
 

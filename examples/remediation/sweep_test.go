@@ -54,7 +54,7 @@ func agentCalls(t *testing.T) []map[string]syntax.Expr {
 
 	syntax.Walk(file, func(n syntax.Node) bool {
 		if call, ok := n.(*syntax.CallExpr); ok {
-			if fn, isName := call.Fn.(*syntax.Ident); isName && fn.Name == "agent" {
+			if fn, isName := call.Fn.(*syntax.Ident); isName && (fn.Name == "agent" || fn.Name == handoffAgent) {
 				calls = append(calls, keywordsOf(call))
 			}
 		}

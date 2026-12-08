@@ -32,6 +32,8 @@ const (
 	whereWords = 3
 	// noTest is the Test cell of a row that names no test.
 	noTest = "-"
+	// handoffAgent is the library function that runs an agent step and repeats it after a context stop.
+	handoffAgent = "handoff_agent"
 	// tableHead is the number of lines of the table that are not rows: the header and the separator.
 	tableHead = 2
 )
@@ -137,12 +139,17 @@ func calls(t *testing.T) map[string]bool {
 		text, err := os.ReadFile(path) //nolint:gosec // the test names its own example files
 		require.NoError(t, err)
 
-		listed, err := workflowtest.CallsTo(file, text, builtinNames()...)
+		listed, err := workflowtest.CallsTo(file, text, append(builtinNames(), handoffAgent)...)
 		require.NoError(t, err)
 
 		for _, call := range listed {
+			builtin := call.Builtin
+			if builtin == handoffAgent { // a hand-off call is an agent step that the library may repeat
+				builtin = "agent"
+			}
+
 			for _, label := range workflowtest.Literals(call.Args["name"]) {
-				found[file+" "+call.Builtin+" "+label] = true
+				found[file+" "+builtin+" "+label] = true
 			}
 		}
 	}
