@@ -97,12 +97,21 @@ func TestCancelRetry_EndsTheLatestAttemptOfARetriedChildAndItsChild(t *testing.T
 	}
 }
 
-// TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline fails the first attempt of 21 once the gather has recorded its deadline of 10 s, and holds the
-// second attempt. The deadline step is recorded once, and the wait before the retry and the wait after it each record that same deadline.
+// TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline fails the first attempt of 21 once the gather has recorded its deadline of 3 s, and holds the
+// second attempt. The clock of the engine is the clock of the test: it moves 1 s before the retry starts and then stands 1 ms short of the deadline. The deadline step is
+// recorded once, both waits record that same deadline, and the wait ends when the clock reaches it, not one window after the retry began.
 func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 	t.Parallel()
 
+	const (
+		window  = 3 * time.Second
+		retryAt = time.Second
+	)
+
+	clk := newRemindClock(time.Now())
+	end := clk.at().Add(window)
 	h := newHarness(t)
+	h.reading = clk.now
 
 	var (
 		seen21 atomic.Int32
@@ -115,8 +124,12 @@ func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 		}
 
 		if seen21.Add(1) == 1 {
-			// The failure comes after the record of the deadline, so the retry is inside the wait.
-			return failOnceDeadlineRecorded(ctx, engine, "gather:cut#1")
+			// The failure comes after the record of the deadline, so the retry is inside the wait. The clock moves before the retry starts, so a deadline
+			// that began again at the retry would lie retryAt after the first one.
+			err := failOnceDeadlineRecorded(ctx, engine, "gather:cut#1")
+			clk.advance(retryAt)
+
+			return err
 		}
 
 		<-ctx.Done()
@@ -129,20 +142,37 @@ func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 
 def main(item):
     a = spawn(items = ["21"], entry = "child", retries = 1, name = "a")
-    r = gather(a, timeout = "10s", on_timeout = "cancel", name = "cut").results[0]
+    r = gather(a, timeout = "3s", on_timeout = "cancel", name = "cut").results[0]
     command(name = "after", run = ["after", r.error, str(r.attempts)])
 `
 	engine = h.engine(t)
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, file), modeOff())
+	done := runInBackground2(engine, writeFlow(t, file))
 
-	require.NoError(t, err)
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool { return seen21.Load() == 2 }))
+
+	// The clock stands 1 ms short of the deadline. The gather reads it on each poll and must keep waiting.
+	clk.advance(window - retryAt - time.Millisecond)
+
+	before := clk.readCount()
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool { return clk.readCount() >= before+3 }))
+
+	select {
+	case ended := <-done:
+		t.Fatalf("the wait ended 1 ms before its deadline: %v", ended.err)
+	default:
+	}
+
+	clk.advance(time.Millisecond)
+
+	require.NoError(t, receive(t, done).err)
 	assert.Equal(t, []string{"after deadline 2"}, h.commands.ranBy(testItem), "the second attempt was open at the deadline")
 
 	deadline, waits := recordedDeadlines(t, engine, "gather:cut#1")
+	assert.Equal(t, end.UnixMilli(), deadline, "the one deadline is the window after the first reading")
 	assert.Equal(t, []string{"gather:cut#1", "gather:cut#1.1"}, slices.Sorted(maps.Keys(waits)), "one wait before the retry and one after it")
 
-	for name, end := range waits {
-		assert.Equal(t, deadline, end, "the wait %s used the deadline that the call recorded first", name)
+	for name, wallEnd := range waits {
+		assert.Equal(t, deadline, wallEnd, "the wait %s used the deadline that the call recorded first", name)
 	}
 
 	waitOn(t, condition(func() bool { return statusOf(t, engine, "item-21-r2") == dbos.WorkflowStatusCancelled }))

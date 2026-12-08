@@ -113,21 +113,29 @@ func TestWait_AResumeOfARunWhoseWaitWithChoicesGotNoAnswerWaitsAgainUntilAFreshD
 	answeredAfterAResume(t, `, choices = ["go on", "stop"]`, Reply{Text: "go on"})
 }
 
-// answeredAfterAResume runs a wait with a 10 s timeout and the keywords given, lets it time out, resumes the run and sends the replies to the reopened wait.
-// The run must end well: the reopened wait records a fresh deadline and does not replay the one that passed.
+// answeredAfterAResume runs a wait of one hour with the keywords given, moves the clock of the engine past the deadline so that the wait times out, resumes the run
+// and sends the replies to the reopened wait. The run must end well: the reopened wait records a fresh deadline and does not replay the one that passed.
+// The clock is the clock of the test, so no wait of the run ends on elapsed time.
 func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	t.Helper()
 
+	clk := newRemindClock(time.Now())
 	h := newHarness(t)
 	h.oldBuild()
+	h.reading = clk.now
 	// The agent step comes first, so the resume does not go back to the start mark of the run.
 	h.flowIs(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n"+
-		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"10s\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")
+		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"1h\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	_, err := engine.Run(testItem, testProject)
-	require.ErrorContains(t, err, "TIMED OUT")
+	done := runInBackground(engine, testItem)
+	stepRecorded(t, engine, deadlineStep)
+
+	// The receive holds the time left on the clock of the engine. An end notice makes it read the clock again, and the deadline has passed.
+	clk.advance(2 * time.Hour)
+	require.NoError(t, endNotice(engine.ctx, testRun, "wake-first-wait"))
+	require.ErrorContains(t, receive(t, done).err, "TIMED OUT")
 
 	// The resume drops the receive that timed out with its sleep. The answer goes out once the reopened wait has started its receive again.
 	handle := resumeRun(t, engine, client)
@@ -137,7 +145,7 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 		require.NoError(t, client.Reply(testItem, reply), "the resumed run waits for an answer again")
 	}
 
-	_, err = resultOfHandle(t, handle)
+	_, err := resultOfHandle(t, handle)
 	require.NoError(t, err, "the answer reaches the resumed wait before its fresh deadline")
 	require.Len(t, h.agents.seen(), 1, "the steps before the wait keep their results")
 }
