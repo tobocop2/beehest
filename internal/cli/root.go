@@ -20,7 +20,7 @@ const (
 	exitError = 1
 
 	commandName = "beehest"
-	shortHelp   = "Take a backlog of issues to reviewed, gated pull requests with any coding agent"
+	shortHelp   = "Run your agents through a process you write as a Starlark workflow"
 )
 
 // BuildInfo describes the running binary.
