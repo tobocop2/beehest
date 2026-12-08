@@ -184,7 +184,9 @@ while IFS= read -r folder; do
 		unwalked="${unwalked:+$unwalked, }$folder"
 		continue
 	fi
-	if [ "$code" -ne 0 ]; then
+	# Status 19 means that every mutant ended TIMED OUT, ERRORED or NOT VIABLE (NoVerdict in the same file). gremlins writes
+	# the report first, so the script reads it like the report of status 0, and the status logic below decides.
+	if [ "$code" -ne 0 ] && [ "$code" -ne 19 ]; then
 		echo "mutation-pr: gremlins exited with status $code"
 		exit "$code"
 	fi
@@ -197,8 +199,9 @@ while IFS= read -r folder; do
 	fi
 done <"$exitdir/folders"
 
-# Every start ended with status 20: no changed Go file is a file the run walked, so there is no candidate.
-if [ "$reports" -eq 0 ] && [ -z "$noreport" ] && [ -n "$unwalked" ]; then
+# No start has a report and a start ended with status 20: the base report of that folder was all skipped, and a folder with
+# no report found no mutant. So there is no candidate.
+if [ "$reports" -eq 0 ] && [ -n "$unwalked" ]; then
 	echo "mutation-pr: no candidate: gremlins walked none of the changed Go files in $unwalked"
 	echo "$none_lived"
 	exit 0
@@ -292,6 +295,11 @@ if [ "$total" -gt 0 ] && [ "$candidates" -eq 0 ]; then
 fi
 echo "mutation-pr: applied=$applied killed=$killed lived=$lived timed_out=$timed"
 
+# A run error line for each ERRORED mutant, at most 50. A run where every mutant ended ERRORED also prints them.
+print_run_errors() {
+	jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "ERRORED") | "\($file):\(.line) \(.type)"] | .[:50] | .[] | "mutation-pr: run error " + . + ": the test run of this mutant reached no verdict"' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+}
+
 if [ "$total" -eq 0 ]; then
 	echo "mutation-pr: the gremlins report holds no mutant"
 	echo "$none_lived"
@@ -299,6 +307,7 @@ if [ "$total" -eq 0 ]; then
 fi
 
 if [ "$applied" -eq 0 ]; then
+	print_run_errors
 	echo "mutation-pr: no mutant was applied. Check that the diff against $base touches covered Go code."
 	echo "$none_lived"
 	exit 1
@@ -315,7 +324,7 @@ fi
 #
 # An ERRORED mutant reached no verdict, so it is an error of the run and no weak test.
 jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "LIVED") | "\($file):\(.line) \(.type)"] | .[:50] | (.[] | "finding: " + sub(" "; ": a mutant lived: ")), (.[] | "mutation-pr: lived " + .)' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
-jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "ERRORED") | "\($file):\(.line) \(.type)"] | .[:50] | .[] | "mutation-pr: run error " + . + ": the test run of this mutant reached no verdict"' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+print_run_errors
 printed=$lived
 [ "$printed" -le 50 ] || printed=50
 if [ "$lived" -gt 0 ]; then

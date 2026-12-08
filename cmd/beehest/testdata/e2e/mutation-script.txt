@@ -69,6 +69,34 @@ stdout '^mutation-pr: no candidate: gremlins walked none of the changed Go files
 stdout '^mutation-pr: end count=0 printed=0$'
 env GREMLINS_STATUS=
 
+# Status 19 means that every mutant ended TIMED OUT, ERRORED or NOT VIABLE. gremlins writes the report first, so the script
+# reads it and the status logic decides, as at the base. All TIMED OUT: the run passes.
+env GREMLINS_STATUS=19
+env GREMLINS_REPORT=$WORK/all-timedout.json
+exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=0 lived=0 timed_out=2$'
+! stdout '^finding: '
+stdout '^mutation-pr: end count=0 printed=0$'
+
+# All NOT VIABLE: no mutant was applied, so the run fails with the end marker.
+env GREMLINS_REPORT=$WORK/all-notviable.json
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no mutant was applied\.'
+! stdout 'exited with status'
+stdout '^mutation-pr: end count=0 printed=0$'
+
+# All ERRORED: the run fails, with a run error line for each mutant and the end marker.
+env GREMLINS_REPORT=$WORK/all-errored.json
+! exec sh repo/scripts/mutation-pr.sh main
+stdout -count=2 '^mutation-pr: run error '
+stdout '^mutation-pr: run error a\.go:3 CONDITIONALS_NEGATION: the test run of this mutant reached no verdict$'
+stdout '^mutation-pr: run error a\.go:4 ARITHMETIC_BASE: the test run of this mutant reached no verdict$'
+stdout '^mutation-pr: no mutant was applied\.'
+! stdout '^finding: '
+stdout '^mutation-pr: end count=0 printed=0$'
+env GREMLINS_STATUS=
+env GREMLINS_REPORT=$WORK/lived.json
+
 # A run that passes its time limit leaves no report.
 env GREMLINS_STATUS=124
 ! exec sh repo/scripts/mutation-pr.sh main
@@ -126,5 +154,11 @@ exec "$@"
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"column":5,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"line":4,"column":5,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":5,"column":5,"type":"INVERT_NEGATIVES","status":"TIMED OUT"},{"line":6,"column":5,"type":"INCREMENT_DECREMENT","status":"NOT COVERED"}]}]}
 -- lived-errored.json --
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"line":3,"type":"CONDITIONALS_BOUNDARY","status":"ERRORED"}]}]}
+-- all-timedout.json --
+{"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"TIMED OUT"},{"line":4,"type":"ARITHMETIC_BASE","status":"TIMED OUT"}]}]}
+-- all-notviable.json --
+{"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"NOT VIABLE"},{"line":4,"type":"ARITHMETIC_BASE","status":"NOT VIABLE"}]}]}
+-- all-errored.json --
+{"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"ERRORED"},{"line":4,"type":"ARITHMETIC_BASE","status":"ERRORED"}]}]}
 -- clean.json --
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"KILLED"}]}]}

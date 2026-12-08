@@ -126,6 +126,16 @@ grep -count=2 '^START;' starts-none
 stdout '^mutation-pr: gremlins wrote no report: it found no mutant in internal/config, internal/store$'
 ! stdout 'in the module'
 
+# One start ends with status 20 and the other writes no report: no candidate, as at the base.
+env GREMLINS_CASE=unwalked
+env GREMLINS_UNWALKED=internal/config
+exec sh repo/scripts/mutation-pr.sh main
+grep -count=2 '^START;' starts-unwalked
+stdout '^mutation-pr: no candidate: gremlins walked none of the changed Go files in internal/config$'
+! stdout 'wrote no report'
+stdout '^mutation-pr: end count=0 printed=0$'
+env GREMLINS_UNWALKED=
+
 # A report that is not JSON fails the run.
 env GREMLINS_CASE=bad
 ! exec sh repo/scripts/mutation-pr.sh main
@@ -150,6 +160,7 @@ for a in "$@"; do last=$a; done
 path=${last#"$WORK/repo"}
 echo "START;$prefix;$path;$GOFLAGS;$(git config --get diff.relative)" >>"$WORK/starts-$GREMLINS_CASE"
 [ -z "${GREMLINS_SLEEP:-}" ] || sleep "$GREMLINS_SLEEP"
+[ "${GREMLINS_UNWALKED:-}" != "$prefix" ] || exit 20
 report=$WORK/r-$GREMLINS_CASE-$(printf '%s' "$prefix" | tr / _).json
 if [ -f "$report" ]; then
 	cp "$report" "$5"
