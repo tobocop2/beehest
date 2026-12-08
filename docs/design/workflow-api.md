@@ -356,9 +356,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `send` | `to` | #854: `"item:<id>"` added to `"parent"` and a run that `spawn` returned | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `topic` | #588: new | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `value` | #588: new, a value that encodes as JSON | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
-| `sleep` | `-` | #590: new, a durable sleep that a recovered run does not start again | 1: `examples/queue/workflow.star` |
-| `sleep` | `duration` | #590: new | 1: `examples/queue/workflow.star` |
-| `sleep` | `name` | #590: new | 1: `examples/queue/workflow.star` |
+| `sleep` | `-` | #590: new, a durable sleep that a recovered run does not start again | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `sleep` | `duration` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `sleep` | `name` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `spawn` | `-` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
 | `spawn` | `base` | unchanged | 1: `examples/remediation/workflow.star` |
 | `spawn` | `entry` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
