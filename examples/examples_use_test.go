@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/workflow/workflowtest"
 )
 
 // The contract test of the workflow API. It reads the builtins and keywords that the engine registers, the target table of docs/design/workflow-api.md,
@@ -263,22 +264,12 @@ const contractHandoffAgent = "handoff_agent"
 // contractCallee is the builtin that a call starts: the name of the function, or the default of a hook, as in (loop.fix_agent or agent)(...). A call of
 // handoff_agent starts agent.
 func contractCallee(fn syntax.Expr) (string, bool) {
-	if paren, isParen := fn.(*syntax.ParenExpr); isParen {
-		if hook, isOr := paren.X.(*syntax.BinaryExpr); isOr && hook.Op == syntax.OR {
-			fn = hook.Y
-		}
+	name, named := workflowtest.CalleeName(fn)
+	if name == contractHandoffAgent {
+		return "agent", named
 	}
 
-	id, named := fn.(*syntax.Ident)
-	if !named {
-		return "", false
-	}
-
-	if id.Name == contractHandoffAgent {
-		return "agent", true
-	}
-
-	return id.Name, true
+	return name, named
 }
 
 // contractKeywords is the keywords that the argument at position i binds: the keyword it names, the keyword at its position in the signature,

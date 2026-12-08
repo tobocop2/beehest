@@ -173,9 +173,26 @@ func handoffCheckRequests(t *testing.T, requests []AgentRequest, want int) {
 	}
 }
 
-// Every pair of context-stop counts of the implement step and the first fix, under each share. The expected calls are arithmetic on the calls of a run with no stop.
-func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheShareUnderEachPairOfStopCounts(t *testing.T) {
+// Every pair of context-stop counts of the implement step and the first fix, under one share, with 13 pairs for each share. A test of its own for each share lets the
+// shard tool of make test place the three runs apart. The expected calls are arithmetic on the calls of a run with no stop.
+func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheDefaultShareUnderEachPairOfStopCounts(t *testing.T) {
 	t.Parallel()
+	handoffMatrix(t, "")
+}
+
+func TestExampleHandoff_TheImplementAndFixLanesHandOffAtSeventyPercentUnderEachPairOfStopCounts(t *testing.T) {
+	t.Parallel()
+	handoffMatrix(t, "70")
+}
+
+func TestExampleHandoff_TheImplementAndFixLanesHandOffAtEightyFivePercentUnderEachPairOfStopCounts(t *testing.T) {
+	t.Parallel()
+	handoffMatrix(t, "85")
+}
+
+// handoffMatrix runs the 13 pairs of stop counts under the share, "" for the default, and checks each run.
+func handoffMatrix(t *testing.T, percent string) {
+	t.Helper()
 
 	control := handoffRunOf(t, "", nil, false)
 	require.NoError(t, control.err)
@@ -184,28 +201,76 @@ func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheShareUnderEachPairOfS
 	require.Contains(t, controlCalls, "agent:implement")
 	require.Contains(t, controlCalls, "agent:fix-scoped-2")
 
+	want := handoffShareOf(t, percent)
 	count := 0
 
-	for _, percent := range []string{"", "70", "85"} {
-		want := handoffShareOf(t, percent)
-
-		for kImpl := 0; kImpl <= 3; kImpl++ {
-			for kFix := 0; kFix <= 3; kFix++ {
-				if kImpl == 3 && kFix > 0 {
-					continue
-				}
-
-				count++
-
-				t.Run(fmt.Sprintf("share_%s_implement_%d_fix_%d", percent, kImpl, kFix), func(t *testing.T) {
-					t.Parallel()
-					handoffCheckPair(t, controlCalls, percent, want, kImpl, kFix)
-				})
+	for kImpl := 0; kImpl <= 3; kImpl++ {
+		for kFix := 0; kFix <= 3; kFix++ {
+			if kImpl == 3 && kFix > 0 {
+				continue
 			}
+
+			count++
+
+			t.Run(fmt.Sprintf("share_%s_implement_%d_fix_%d", percent, kImpl, kFix), func(t *testing.T) {
+				t.Parallel()
+				handoffCheckPair(t, controlCalls, percent, want, kImpl, kFix)
+			})
 		}
 	}
 
-	assert.Equal(t, 39, count, "the generator makes 3 shares of 13 pairs")
+	assert.Equal(t, 13, count, "the generator makes 13 pairs of stop counts")
+}
+
+// The sweep takes its replacements from the count of the item, so implement stops that used two of the three leave one for the sweep. The second stop of the sweep
+// finds none left, and the item goes on hold.
+func TestExampleHandoff_ASweepThatStopsAfterTwoReplacementsOfTheImplementStepFindsNoneLeftOfTheItem(t *testing.T) {
+	t.Parallel()
+	handoffCheckSweepHold(t, 2, 2, 1, "the item has no hand-off left")
+}
+
+// The sweep that stops three times has used its two replacements, and the third stop puts the item on hold. The answer of the owner ends the item with the REFUSE.
+func TestExampleHandoff_ASweepThatStopsThreeTimesGoesOnHoldAndTheAnswerOfTheOwnerEndsItWithARefuse(t *testing.T) {
+	t.Parallel()
+	handoffCheckSweepHold(t, 0, 3, 2, "each of its 2 hand-offs did the same")
+}
+
+// handoffCheckSweepHold stops the implement step kImpl times and the sweep kSweep times, and checks that the sweep gets rSweep replacements, then holds the item with
+// the reason why, and that the item ends with the REFUSE after the answer.
+func handoffCheckSweepHold(t *testing.T, kImpl, kSweep, rSweep int, why string) {
+	t.Helper()
+
+	control := handoffRunOf(t, "", nil, false)
+	require.NoError(t, control.err)
+
+	controlCalls := control.rig.calls()
+	iImpl := slices.Index(controlCalls, "agent:implement")
+	iSweep := slices.Index(controlCalls, "agent:implement-sweep")
+	require.Greater(t, iSweep, iImpl)
+
+	ends := map[string]bool{}
+
+	for j := 0; j < kImpl; j++ {
+		ends[handoffNames("implement")[j]] = true
+	}
+
+	for j := 0; j < kSweep; j++ {
+		ends[handoffNames("implement-sweep")[j]] = true
+	}
+
+	want := append(slices.Clone(controlCalls[:iImpl+1]), handoffInserts("implement", kImpl)...)
+	want = append(want, controlCalls[iImpl+1:iSweep+1]...)
+	want = append(want, handoffInserts("implement-sweep", rSweep)...)
+
+	got := handoffRunOf(t, "", ends, true)
+
+	assert.Equal(t, want, got.rig.calls(), "the sweep gets its replacements from the count of the item, and no step starts after the hold")
+	require.Error(t, got.err)
+	assert.Contains(t, got.err.Error(), "REFUSE", "after the answer of the owner the item ends at the cap")
+	require.Len(t, got.writer.notes, 1, "one hold note")
+	assert.Contains(t, got.writer.notes[0], "The implement-sweep step stopped at the context cap and "+why)
+	require.NotEmpty(t, got.writer.statuses)
+	assert.True(t, strings.HasSuffix(got.writer.statuses[0], "|hold"), "the item goes on hold: %v", got.writer.statuses)
 }
 
 // handoffShareOf is the share that a run asks of its steps: the default for the empty setting, else the number of the setting.
