@@ -427,7 +427,7 @@ func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 
 	sweep := harness.life.releaseDeadlines()[before:]
 
-	require.NotEmpty(t, sweep, "the sweep gives a marker back")
+	require.Len(t, sweep, len(items), "the sweep gives each marker back")
 
 	for _, deadline := range sweep {
 		assert.True(t, deadline.Equal(sweep[0]), "one hung tracker delays the start once, not once for each marker: the releases share one deadline")
