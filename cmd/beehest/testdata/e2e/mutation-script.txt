@@ -59,6 +59,16 @@ stdout '^mutation-pr: gremlins exited with status 3$'
 ! stdout '^finding: '
 env GREMLINS_STATUS=
 
+# Status 20 means that no changed Go file is a file the run walked (testdata, say): no candidate, as at the base.
+# The run passes, prints no counts line and ends with count 0. Status 3 above stays a failed run.
+env GREMLINS_STATUS=20
+exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no candidate: gremlins walked none of the changed Go files in \.$'
+! stdout '^mutation-pr: applied='
+! stdout '^finding: '
+stdout '^mutation-pr: end count=0 printed=0$'
+env GREMLINS_STATUS=
+
 # A run that passes its time limit leaves no report.
 env GREMLINS_STATUS=124
 ! exec sh repo/scripts/mutation-pr.sh main

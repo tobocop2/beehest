@@ -162,6 +162,7 @@ printf '%s\n' "$folders" >"$exitdir/folders"
 started=
 reports=0
 noreport=
+unwalked=
 while IFS= read -r folder; do
 	now=$(date +%s)
 	[ -n "$started" ] || started=$now
@@ -176,6 +177,13 @@ while IFS= read -r folder; do
 		echo "mutation-pr: the run exceeded MUTATION_TIMEOUT=${limit}s"
 		exit 1
 	fi
+	# Status 20 of gremlins v0.8.0 means that --diff changed Go files, but none of them is a file the run walked, for
+	# example a file under testdata (docs/docs/usage/commands/unleash/index.md, exit codes; DiffMatchedNoFile in
+	# internal/execution/execution.go). The base run called this a report with every mutant skipped: no candidate.
+	if [ "$code" -eq 20 ]; then
+		unwalked="${unwalked:+$unwalked, }$folder"
+		continue
+	fi
 	if [ "$code" -ne 0 ]; then
 		echo "mutation-pr: gremlins exited with status $code"
 		exit "$code"
@@ -188,6 +196,13 @@ while IFS= read -r folder; do
 		noreport="${noreport:+$noreport, }$folder"
 	fi
 done <"$exitdir/folders"
+
+# Every start ended with status 20: no changed Go file is a file the run walked, so there is no candidate.
+if [ "$reports" -eq 0 ] && [ -z "$noreport" ] && [ -n "$unwalked" ]; then
+	echo "mutation-pr: no candidate: gremlins walked none of the changed Go files in $unwalked"
+	echo "$none_lived"
+	exit 0
+fi
 
 # gremlins writes no report when it finds no mutant in the folder, on a changed line or not.
 [ "$reports" -gt 0 ] || { echo "mutation-pr: gremlins wrote no report: it found no mutant in $noreport"; exit 1; }
