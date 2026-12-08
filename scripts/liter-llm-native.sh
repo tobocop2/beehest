@@ -79,7 +79,8 @@ pinned=$(awk -v a="$asset" '$2 == a { print $1 }' "$pins")
 
 # Every run checks the published sum against the pin, with a published build or without one. A release that is replaced after the pin stops the run before the link file is copied.
 base=${LITER_LLM_GO_NATIVE_BASE_URL:-https://github.com/xberg-io/liter-llm/releases/download/v$version}
-sum=$(curl -fsSL --retry 3 "$base/$asset.sha256" | awk '{ print $1; exit }')
+page=$(curl -fsSL --retry 3 "$base/$asset.sha256") || { echo "liter-llm-native: the fetch of $base/$asset.sha256 failed. The run needs the network to check the pin."; exit 1; }
+sum=$(printf '%s\n' "$page" | awk '{ print $1; exit }')
 if [ "$sum" != "$pinned" ]; then
 	echo "liter-llm-native: the release publishes $sum for $asset, but $pins pins $pinned"
 	exit 1

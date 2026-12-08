@@ -7,7 +7,7 @@
 #   lock      the helper holds the lock until the last process that shares it ends, refuses a second holder after its wait, and rejects a bad call
 #   refusals  a release sum that is not the pin, a pin file without the asset, and a setup tool that writes no link file stop the run before anything is published
 #   damage    a published build that lost its link file is replaced, and the run succeeds
-#   cached    a run on a published build checks the release sum against the pin, and a sum that is not the pin stops it before the link file is copied
+#   cached    a run on a published build checks the release sum against the pin, and a sum that is not the pin or a fetch that fails stops it before the link file is copied
 #   timeout   LITER_LLM_TEST_TIMEOUT seconds (300 by default) end a stuck test with a FAIL line
 #   exit      a wait that ends and a build that fails give different messages, and neither leaves the helper folder in the store
 #   guard     a store inside the working directory, the temp folder or the module cache, a store behind a symlink into them, and a relative store are refused
@@ -69,6 +69,7 @@ EOF
 cat > "$t/bin/curl" <<'EOF'
 #!/bin/sh
 echo curl >> "$FAKE_LOG"
+[ -z "${FAKE_CURL_FAIL:-}" ] || exit 22
 [ -z "${FAKE_CURL_SUM:-}" ] || { echo "$FAKE_CURL_SUM"; exit 0; }
 for a in "$@"; do url=$a; done
 awk -v a="$(basename "$url" .sha256)" '$2 == a { print $1 }' "$FAKE_PINS"
@@ -254,6 +255,15 @@ check "a changed release sum is named on a published build" grep -q "the release
 check "a changed release sum on a published build copies no link file" test ! -e "$t/tree14/pkg/liter-llm_cgo_link.go"
 check "a changed release sum on a published build starts no build" calls run 0
 unset FAKE_CURL_SUM
+mktree tree15
+FAKE_CURL_FAIL=1
+export FAKE_CURL_FAIL
+: > "$FAKE_LOG"
+check "a run fails on a published build when the fetch of the release sum fails" test "$(run tree15 "$t/store10" || echo failed)" = failed
+check "a failed fetch is named" grep -q "the fetch of .* failed" "$t/tree15.out"
+check "a failed fetch does not report an empty sum" test -z "$(grep 'the release publishes' "$t/tree15.out" || true)"
+check "a failed fetch copies no link file" test ! -e "$t/tree15/pkg/liter-llm_cgo_link.go"
+unset FAKE_CURL_FAIL
 
 # lock: the helper is the whole mechanism, so each way out of it is checked with the helper alone.
 lock=$t/lockfile
