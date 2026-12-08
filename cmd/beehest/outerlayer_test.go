@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
 // outerAdapter is a lineAdapter whose CLI has a sandbox of its own that needs the outer layer.
@@ -48,20 +50,35 @@ func outerRig(t *testing.T, layer sandbox.Enforcer) *sandboxRig {
 	return r
 }
 
-func TestOuterFor_LinuxGetsBubblewrapFoundOnThePathAndOtherSystemsGetNone(t *testing.T) {
+func TestOuterFor_LinuxGetsBubblewrapFoundOnThePathMacOSGetsSeatbeltAndOtherSystemsGetNone(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, bubblewrap.New("/usr/bin:/bin"), outerFor("linux", "/usr/bin:/bin"))
-	assert.Nil(t, outerFor("darwin", "/usr/bin:/bin"), "the sandbox of the CLI on macOS keeps the writes in the plan")
+	assert.Equal(t, seatbelt.New(), outerFor("darwin", "/usr/bin:/bin"))
 	assert.Nil(t, outerFor("windows", "/usr/bin:/bin"))
+	assert.Nil(t, outerFor("freebsd", "/usr/bin:/bin"))
 }
 
-func TestNewAgents_TakesTheOuterLayerOfThisSystemFromThePathOfTheEngine(t *testing.T) {
+func TestStepOuterFor_OnlyLinuxGetsAnOuterLayerForAStep(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, bubblewrap.New("/usr/bin:/bin"), stepOuterFor("linux", "/usr/bin:/bin"))
+	assert.Nil(t, stepOuterFor("darwin", "/usr/bin:/bin"), "a Seatbelt plan of the outer layer closes the network that a step needs")
+	assert.Nil(t, stepOuterFor("windows", "/usr/bin:/bin"))
+}
+
+func TestUsageLayer_IsTheLayerOfThisSystemFoundOnThePath(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, outerFor(runtime.GOOS, "/usr/bin:/bin"), usageLayer("/usr/bin:/bin"))
+}
+
+func TestNewAgents_TakesTheOuterLayerOfAStepOfThisSystemFromThePathOfTheEngine(t *testing.T) {
 	t.Parallel()
 
 	built := newAgents(config.Config{}, flow.Options{Env: map[string]string{"PATH": "/opt/tools:/usr/bin"}}, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
 
-	assert.Equal(t, outerLayer("/opt/tools:/usr/bin"), built.outer)
+	assert.Equal(t, stepOuterLayer("/opt/tools:/usr/bin"), built.outer)
 }
 
 func TestAgentRun_AStepWhoseSandboxNeedsTheOuterLayerRunsUnderIt(t *testing.T) {

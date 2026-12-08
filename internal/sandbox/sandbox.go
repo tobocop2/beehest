@@ -33,6 +33,8 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // every match closed: an enforcer may close more than the list lets through, and never less.
 // CloseNetwork is true for a command that must have no network at all, also under an enforcer that leaves the network open when Network is false (bubblewrap, the outer layer
 // of a CLI with a sandbox of its own). The other enforcers close the network when Network is false, so they do not read the field.
+// Keychain is true for a command that reads the login Keychain of macOS. Seatbelt then allows the lookup of the one service that keeps it (securityd), and a read of
+// one file: the login keychain of the user who runs beehest. The other enforcers have no such service and do not read the field. Describe names the field only when it is set.
 type Plan struct {
 	Read           []string `json:"read"`
 	Write          []string `json:"write"`
@@ -42,6 +44,7 @@ type Plan struct {
 	DenyRead       []string `json:"deny_read"`
 	DenyReadExcept []string `json:"deny_read_except"`
 	CloseNetwork   bool     `json:"close_network"`
+	Keychain       bool     `json:"keychain"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -165,7 +168,12 @@ func withProxy(env []string, port int) []string {
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.
 func (p Plan) Describe(enforcer string) string {
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, domains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, p.Domains, p.DenyRead, p.DenyReadExcept)
+	keychain := ""
+	if p.Keychain {
+		keychain = "keychain: true, "
+	}
+
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, %sdomains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, keychain, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.

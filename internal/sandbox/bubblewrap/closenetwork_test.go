@@ -23,6 +23,16 @@ func TestArgs_APlanThatClosesTheNetworkGetsANewNetworkSpaceAndAPlanThatDoesNotGe
 	assert.NotContains(t, bubblewrap.Args(sandbox.Plan{Network: false}), "--unshare-net", "a plan with no network but no CloseNetwork is the outer layer of a CLI, which keeps the network")
 }
 
+func TestArgs_TheKeychainFieldOfAPlanChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	plan := sandbox.Plan{Write: []string{"/w"}, CloseNetwork: true}
+	withKeychain := plan
+	withKeychain.Keychain = true
+
+	assert.Equal(t, bubblewrap.Args(plan), bubblewrap.Args(withKeychain), "bubblewrap has no Keychain service to open")
+}
+
 // listener returns a local listener and the channel that gets one value for each connection that it accepts.
 func listener(t *testing.T) (net.Listener, <-chan struct{}) {
 	t.Helper()

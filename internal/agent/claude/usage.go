@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
 const (
@@ -53,9 +55,11 @@ func usageArgs() []string {
 
 // UsageReader asks the Claude Code CLI for the usage of a runner. Base is the environment of the caller: the CLI gets the allowlisted names of it and the login of the runner.
 // A zero Timeout means UsageTimeout.
-// Outer is the outer layer of this system (Profile.Outer), or nil on a system that has none. The CLI of a read starts under it, and it may write the login folder of the
-// runner and the system devices only: the read has no step and no work folder, so it needs no more. The read keeps its network, which the CLI needs to ask for the usage.
-// An Outer that cannot run here ends the read with an unknown reading, and the CLI never starts outside it.
+// Outer is the layer of this system that confines the CLI of a read, or nil on a system that has none. The CLI starts under it, and it may write the login folder of the
+// runner and the system devices only: the read has no step and no work folder, so it needs no more.
+// An Outer that cannot run here ends the read with an unknown reading, and the CLI never starts outside it. A nil Outer ends the read the same way.
+// Under Seatbelt, which has no open network, the CLI keeps its login in the Keychain: the plan then gives the CLI the allow-list proxy with the hosts of the usage, the
+// Keychain service and a read of the login keychain file. Under bubblewrap, the plan keeps the network of the CLI open.
 type UsageReader struct {
 	Base    map[string]string
 	Timeout time.Duration
@@ -64,11 +68,21 @@ type UsageReader struct {
 
 // Read returns the usage of the runner. Any failure is an unknown reading with the reason.
 func (u UsageReader) Read(ctx context.Context, runner model.Runner) model.Reading {
-	found, box, reason := u.prepare(runner)
+	found, reason := u.locate(runner)
 	if reason != "" {
 		return model.Unknown(reason)
 	}
 
+	box, refused, ok := u.boxOf(found, runner)
+	if !ok {
+		return refused
+	}
+
+	return u.readIn(ctx, found, box, runner)
+}
+
+// readIn starts the CLI in the box and returns its reading. A reading with no plan limits says how to log in.
+func (u UsageReader) readIn(ctx context.Context, found string, box usageBox, runner model.Runner) model.Reading {
 	timeout := cmp.Or(u.Timeout, UsageTimeout)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errReadTimeout)
@@ -81,18 +95,6 @@ func (u UsageReader) Read(ctx context.Context, runner model.Runner) model.Readin
 	}
 
 	return reading
-}
-
-// prepare returns the path of the CLI and the box that it starts in, or the reason the runner cannot be read.
-func (u UsageReader) prepare(runner model.Runner) (string, usageBox, string) {
-	found, reason := u.locate(runner)
-	if reason != "" {
-		return "", usageBox{}, reason
-	}
-
-	box, reason := u.boxOf(found, runner)
-
-	return found, box, reason
 }
 
 // locate returns the path of the CLI, or the reason the runner cannot be read.
@@ -118,35 +120,50 @@ func (u UsageReader) locate(runner model.Runner) (string, string) {
 	return found, ""
 }
 
-// usageBox is the enforcer and the plan under which the CLI of one read starts. A nil enforcer starts the CLI as it is.
+// usageBox is the enforcer and the plan under which the CLI of one read starts.
 type usageBox struct {
 	enforcer sandbox.Enforcer
 	plan     sandbox.Plan
 }
 
-// boxOf returns the box of the read of the runner, or the reason why the read does not start: the outer layer cannot run here. A read with no outer layer has no box.
+// usageHosts returns the hosts that the CLI calls for the usage and for the refresh of its token.
+func usageHosts() []string { return []string{"api.anthropic.com", "platform.claude.com"} }
+
+// boxOf returns the box of the read of the runner. When the read cannot start, it returns the unknown reading that says why, and false: the layer is missing or cannot run here.
+// A system with no layer is a permanent refusal, so its reading carries the flag that tells the pool that waiting does not help.
 // The CLI at program may read the system folders and its own folders, and write the system devices and the login folder of the runner.
-func (u UsageReader) boxOf(program string, runner model.Runner) (usageBox, string) {
+func (u UsageReader) boxOf(program string, runner model.Runner) (usageBox, model.Reading, bool) {
 	if u.Outer == nil {
-		return usageBox{}, ""
+		return usageBox{}, model.UnknownLogin(fmt.Sprintf("usage is not read on %s: no sandbox layer confines the CLI, so claude is not started", runtime.GOOS)), false
 	}
 
 	if err := u.Outer.Check(); err != nil {
-		return usageBox{}, fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v. Install bubblewrap and allow unprivileged user namespaces. The setting sandbox = \"off\" does not skip this check", err)
+		return usageBox{}, model.Unknown(fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v. %s. The setting sandbox = \"off\" does not skip this check", err, u.remedy())), false
 	}
 
 	plan := sandbox.Plan{Read: slices.Concat(sandbox.SystemRead(), agent.ProgramFolders(program)), Write: slices.Concat(sandbox.SystemWrite(), []string{runner.ConfigDir})}
-
-	return usageBox{enforcer: u.Outer, plan: plan}, ""
-}
-
-// start starts cmd under the enforcer of the box, or as it is when the box has none. It returns the process that runs and the function to call after the wait.
-// A command that the enforcer starts never starts itself, so its own ends of the pipes close here, after the child holds its copies.
-func (b usageBox) start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, func(), error) {
-	if b.enforcer == nil {
-		return cmd, func() {}, cmd.Start()
+	if u.seatbelted() {
+		plan.Network, plan.Domains, plan.Keychain = true, usageHosts(), true
 	}
 
+	return usageBox{enforcer: u.Outer, plan: plan}, model.Reading{}, true
+}
+
+// seatbelted reports whether the layer of the read is Seatbelt, which closes the network of a plan with none and holds the login of the CLI in the Keychain.
+func (u UsageReader) seatbelted() bool { return u.Outer.Name() == seatbelt.Name }
+
+// remedy returns what a person does when the layer of the read cannot run.
+func (u UsageReader) remedy() string {
+	if u.seatbelted() {
+		return "Check that /usr/bin/sandbox-exec exists and runs"
+	}
+
+	return "Install bubblewrap and allow unprivileged user namespaces"
+}
+
+// start starts cmd under the enforcer of the box. It returns the process that runs and the function to call after the wait.
+// A command that the enforcer starts never starts itself, so its own ends of the pipes close here, after the child holds its copies.
+func (b usageBox) start(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, func(), error) {
 	child, stop, err := agent.StartConfined(ctx, b.enforcer, b.plan, cmd)
 
 	for _, end := range []any{cmd.Stdin, cmd.Stdout} {

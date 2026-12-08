@@ -7,23 +7,46 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
-// outerOS is the system on which the sandbox of Claude Code binds folders outside the plan writable while the subprocess scrub is on.
-const outerOS = "linux"
+const (
+	// outerOS is the system on which the sandbox of Claude Code binds folders outside the plan writable while the subprocess scrub is on.
+	outerOS = "linux"
+	// seatbeltOS is the system on which the usage read runs under Seatbelt.
+	seatbeltOS = "darwin"
+)
 
-// outerLayer returns the outer layer of this system for a CLI whose sandbox needs one, found on path.
-func outerLayer(path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
-	return outerFor(runtime.GOOS, path)
+// outerFor returns the layer that confines the usage read on the system goos: bubblewrap, found on path, on Linux, Seatbelt on macOS, and none on any other system.
+func outerFor(goos, path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
+	switch goos {
+	case outerOS:
+		return bubblewrap.New(path)
+	case seatbeltOS:
+		return seatbelt.New()
+	}
+
+	return nil
 }
 
-// outerFor returns the outer layer on the system goos: bubblewrap, found on path, on Linux, and none on any other system.
-func outerFor(goos, path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
+// stepOuterLayer returns the outer layer of a sandboxed step on this system.
+func stepOuterLayer(path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
+	return stepOuterFor(runtime.GOOS, path)
+}
+
+// stepOuterFor returns the outer layer of a sandboxed step on the system goos: bubblewrap on Linux, and none elsewhere. The sandbox of the CLI on macOS keeps the writes
+// in the plan and needs the network of the step, which a Seatbelt plan of the outer layer would close.
+func stepOuterFor(goos, path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
 	if goos != outerOS {
 		return nil
 	}
 
-	return bubblewrap.New(path)
+	return outerFor(goos, path)
+}
+
+// usageLayer returns the layer that confines the usage read of this system, with the PATH to find its program on.
+func usageLayer(path string) sandbox.Enforcer { //nolint:ireturn // the runner takes each enforcer by the interface
+	return outerFor(runtime.GOOS, path)
 }
 
 // outerOf returns the outer layer for the CLI of a sandboxed step, or the reason why it cannot run here. A step never runs without it on a system that has one.

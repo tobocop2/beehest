@@ -110,7 +110,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
-		enforcer: gitreads.ChooseEnforcer, outer: outerLayer(opts.Env["PATH"]),
+		enforcer: gitreads.ChooseEnforcer, outer: stepOuterLayer(opts.Env["PATH"]),
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),

@@ -3,6 +3,7 @@ package claude_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -16,6 +17,8 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 const (
@@ -175,10 +178,36 @@ func login(t *testing.T) model.Runner {
 	return model.Runner{Name: "a", Agent: claude.Name, ConfigDir: t.TempDir()}
 }
 
+// read reads the usage with no outer layer.
 func (f fakeCLI) read(t *testing.T, runner model.Runner) model.Reading {
 	t.Helper()
 
 	return claude.UsageReader{Base: f.base}.Read(t.Context(), runner)
+}
+
+// readUnder reads the usage under a layer that starts the CLI as it is, so the test sees the CLI and not the layer.
+func (f fakeCLI) readUnder(t *testing.T, runner model.Runner) model.Reading {
+	t.Helper()
+
+	return claude.UsageReader{Outer: passThrough{}, Base: f.base}.Read(t.Context(), runner)
+}
+
+// passThrough is an enforcer that can run here and starts the command as it is.
+type passThrough struct{}
+
+func (passThrough) Name() string { return "pass-through" }
+
+func (passThrough) Check() error { return nil }
+
+func (passThrough) Run(context.Context, sandbox.Plan, int, sandbox.Command) (int, error) {
+	return 0, errors.ErrUnsupported
+}
+
+func (passThrough) Start(ctx context.Context, _ sandbox.Plan, _ int, cmd sandbox.Command) (*exec.Cmd, error) {
+	child := proc.GroupCommand(ctx, cmd.Argv[0], cmd.Argv[1:], cmd.Dir)
+	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
+
+	return child, child.Start()
 }
 
 func usageOf(t *testing.T, reading model.Reading) model.Usage {
@@ -396,7 +425,7 @@ func TestUsageReader_SendsGetUsageAndReturnsTheWindows(t *testing.T) {
 
 	cli := fake(t, answer)
 
-	usage := usageOf(t, cli.read(t, login(t)))
+	usage := usageOf(t, cli.readUnder(t, login(t)))
 	if fiveHourOf(usage).Percent != 12.5 || sevenDayOf(usage).Percent != 40 {
 		t.Fatalf("usage = %+v", usage)
 	}
@@ -416,7 +445,7 @@ func TestUsageReader_ARunnerWithNoPlanLimitsGetsTheLoginFixNamingItsFolder(t *te
 	cli.set(t, "reply", fixture(t, "not-logged-in.json"))
 
 	runner := login(t)
-	reading := cli.read(t, runner)
+	reading := cli.readUnder(t, runner)
 
 	want := "runner a has no Claude plan limits, so it is not logged in or it uses an API key. Log in with `CLAUDE_CONFIG_DIR=" + runner.ConfigDir + " claude` and run /login"
 	if _, ok := reading.Usage(); ok || reading.Reason() != want || !reading.NeedsLogin() {
@@ -452,7 +481,7 @@ func TestUsageReader_UsesTheLoginOfTheRunnerOnly(t *testing.T) {
 	runner := login(t)
 	cli.base["CLAUDE_CONFIG_DIR"] = "/parent/real"
 
-	cli.read(t, runner)
+	cli.readUnder(t, runner)
 
 	seen := cli.environment(t)
 	if seen["CLAUDE_CONFIG_DIR"] != runner.ConfigDir || seen["CLAUDE_SECURESTORAGE_CONFIG_DIR"] != runner.ConfigDir {
@@ -477,7 +506,7 @@ func TestUsageReader_NoCredentialAndNoUnknownVariableReachesTheCLI(t *testing.T)
 
 	cli.base["LC_ALL"] = "C"
 
-	usageOf(t, cli.read(t, login(t)))
+	usageOf(t, cli.readUnder(t, login(t)))
 
 	seen := cli.environment(t)
 	for _, name := range leaks {
@@ -501,7 +530,7 @@ func TestUsageReader_NetworkSettingsReachTheCLIAndACredentialDoesNot(t *testing.
 			cli := fake(t, answer)
 			cli.base[name] = "seen-value"
 
-			usageOf(t, cli.read(t, login(t)))
+			usageOf(t, cli.readUnder(t, login(t)))
 
 			if got := cli.environment(t)[name]; got != "seen-value" {
 				t.Fatalf("%s = %q", name, got)
@@ -515,7 +544,7 @@ func TestUsageReader_ASlowCLIIsStoppedAtTheTimeoutAndIsUnknown(t *testing.T) {
 
 	cli := fake(t, "sleep 5\n"+answer)
 
-	reading := claude.UsageReader{Base: cli.base, Timeout: 300 * time.Millisecond}.Read(t.Context(), login(t))
+	reading := claude.UsageReader{Outer: passThrough{}, Base: cli.base, Timeout: 300 * time.Millisecond}.Read(t.Context(), login(t))
 
 	if reading.Reason() != "no answer within 0.3 seconds" {
 		t.Fatalf("reason = %q", reading.Reason())
@@ -530,7 +559,7 @@ func TestUsageReader_ACanceledContextIsUnknown(t *testing.T) {
 
 	time.AfterFunc(200*time.Millisecond, cancel)
 
-	wantUnknown(t, claude.UsageReader{Base: cli.base}.Read(ctx, login(t)), "the read was canceled")
+	wantUnknown(t, claude.UsageReader{Outer: passThrough{}, Base: cli.base}.Read(ctx, login(t)), "the read was canceled")
 }
 
 func TestUsageReader_TheDefaultTimeoutIs30Seconds(t *testing.T) {
@@ -548,12 +577,12 @@ func TestUsageReader_BytesThatAreNotTextAreReplacedNotFatal(t *testing.T) {
 	good := goodReply()
 
 	cli.set(t, "reply", "\xff\xfe junk\n"+good)
-	usageOf(t, cli.read(t, login(t)))
+	usageOf(t, cli.readUnder(t, login(t)))
 
 	cli.set(t, "reply", "{\"type\": \"control_response\", \"x\": \"\xff\xfe\"}\n"+good)
-	usageOf(t, cli.read(t, login(t)))
+	usageOf(t, cli.readUnder(t, login(t)))
 
-	wantUnknown(t, fake(t, "printf 'bad \\377\\376' >&2\nexit 2\n").read(t, login(t)), "claude exited 2: bad")
+	wantUnknown(t, fake(t, "printf 'bad \\377\\376' >&2\nexit 2\n").readUnder(t, login(t)), "claude exited 2: bad")
 }
 
 func TestUsageReader_EndlessOutputStopsAtTheSizeCap(t *testing.T) {
@@ -569,7 +598,7 @@ func TestUsageReader_EndlessOutputStopsAtTheSizeCap(t *testing.T) {
 			cli := fake(t, flood)
 
 			// A read that ran to its timeout would give a different reason, so the reason alone proves the cap ended it.
-			reading := claude.UsageReader{Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t))
+			reading := claude.UsageReader{Outer: passThrough{}, Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t))
 
 			if reading.Reason() != "the CLI printed more than 4 MB" {
 				t.Fatalf("reason = %q", reading.Reason())
@@ -584,7 +613,7 @@ func TestUsageReader_StopsAtTheAnswerAndDoesNotWaitForTheCLI(t *testing.T) {
 	cli := fake(t, "echo $$ > \"$d/pid\"\n"+answer+"exec sleep 30\n")
 	start := time.Now()
 
-	usageOf(t, claude.UsageReader{Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t)))
+	usageOf(t, claude.UsageReader{Outer: passThrough{}, Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t)))
 	cli.wantGone(t)
 
 	// An answer read at the timeout is still an answer, so only the time tells a reader that waited for the CLI apart.
@@ -599,7 +628,7 @@ func TestUsageReader_AChildThatOutlivesTheAnswerIsKilled(t *testing.T) {
 
 	cli := fake(t, "sleep 30 &\necho $! > \"$d/child\"\n"+answer+"sleep 30\n")
 
-	usageOf(t, cli.read(t, login(t)))
+	usageOf(t, cli.readUnder(t, login(t)))
 
 	var pid int
 
@@ -622,7 +651,7 @@ func TestUsageReader_AChildOfACLIThatClosedOutputAndExitedInsideTheGraceTimeIsKi
 
 	cli := fake(t, "sleep 30 >/dev/null 2>&1 &\necho $! > \"$d/child\"\nexec 1>&-\nexit 0\n")
 
-	wantUnknown(t, cli.read(t, login(t)), "ended without answering")
+	wantUnknown(t, cli.readUnder(t, login(t)), "ended without answering")
 
 	var pid int
 
@@ -645,7 +674,7 @@ func TestUsageReader_AReplyLineWithoutANewlineAtTheEndOfOutputIsRead(t *testing.
 
 	cli := fake(t, "printf '%s' \"$(cat \"$d/reply\")\"\n")
 
-	usageOf(t, cli.read(t, login(t)))
+	usageOf(t, cli.readUnder(t, login(t)))
 }
 
 func TestUsageReader_ACLIThatClosesOutputAndLingersIsKilledAtOnce(t *testing.T) {
@@ -653,7 +682,7 @@ func TestUsageReader_ACLIThatClosesOutputAndLingersIsKilledAtOnce(t *testing.T) 
 
 	cli := fake(t, "echo $$ > \"$d/pid\"\nexec 1>&-\nexec sleep 30\n")
 
-	wantUnknown(t, claude.UsageReader{Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t)), "ended without answering")
+	wantUnknown(t, claude.UsageReader{Outer: passThrough{}, Base: cli.base, Timeout: lingerTimeout}.Read(t.Context(), login(t)), "ended without answering")
 	cli.wantGone(t)
 }
 
@@ -663,7 +692,7 @@ func TestUsageReader_AnEnvironmentWithANullByteIsUnknownNotAnError(t *testing.T)
 	cli := fake(t, answer)
 	cli.base["LANG"] = "a\x00b"
 
-	wantUnknown(t, cli.read(t, login(t)), "cannot start claude")
+	wantUnknown(t, cli.readUnder(t, login(t)), "cannot start claude")
 }
 
 func TestUsageReader_ARunnerThatCannotBeReadIsUnknownAndClaudeIsNotStarted(t *testing.T) {
@@ -689,7 +718,7 @@ func TestUsageReader_ARunnerThatCannotBeReadIsUnknownAndClaudeIsNotStarted(t *te
 
 			cli := fake(t, answer)
 
-			wantUnknown(t, cli.read(t, tc.runner), tc.reason)
+			wantUnknown(t, cli.readUnder(t, tc.runner), tc.reason)
 
 			if _, err := os.Stat(filepath.Join(cli.dir, "log")); err == nil {
 				t.Fatal("claude was started")
@@ -704,7 +733,7 @@ func TestUsageReader_AnAnswerToAnotherRequestIsSkipped(t *testing.T) {
 	cli := fake(t, answer)
 	cli.set(t, "reply", replyOf("other", window(99, nil), window(99, nil))+goodReply())
 
-	if usage := usageOf(t, cli.read(t, login(t))); fiveHourOf(usage).Percent != 12.5 {
+	if usage := usageOf(t, cli.readUnder(t, login(t))); fiveHourOf(usage).Percent != 12.5 {
 		t.Fatalf("usage = %+v", usage)
 	}
 }
@@ -715,7 +744,7 @@ func TestUsageReader_ACLIThatQuitsWithoutReadingTheRequestIsUnknown(t *testing.T
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "claude"), "#!/bin/sh\necho 'no login' >&2\nexit 3\n", scriptMode)
 
-	reading := claude.UsageReader{Base: map[string]string{"PATH": dir + ":/usr/bin:/bin"}}.Read(t.Context(), login(t))
+	reading := claude.UsageReader{Outer: passThrough{}, Base: map[string]string{"PATH": dir + ":/usr/bin:/bin"}}.Read(t.Context(), login(t))
 
 	if reading.Reason() != "claude exited 3: no login" {
 		t.Fatalf("reason = %q", reading.Reason())
@@ -727,7 +756,7 @@ func TestUsageReader_ANonzeroExitNamesTheLastStderrLineEvenPastTheCap(t *testing
 
 	cli := fake(t, "head -c 200000 /dev/zero | tr '\\0' x >&2\necho >&2\necho last >&2\nexit 4\n")
 
-	if reading := cli.read(t, login(t)); reading.Reason() != "claude exited 4: last" {
+	if reading := cli.readUnder(t, login(t)); reading.Reason() != "claude exited 4: last" {
 		t.Fatalf("reason = %q", reading.Reason())
 	}
 }
@@ -737,12 +766,12 @@ func TestUsageReader_ANonzeroExitWithoutAnAnswerIsUnknownWithTheExitCode(t *test
 
 	cli := fake(t, "echo first >&2\necho last >&2\nexit 4\n")
 
-	if reading := cli.read(t, login(t)); reading.Reason() != "claude exited 4: last" {
+	if reading := cli.readUnder(t, login(t)); reading.Reason() != "claude exited 4: last" {
 		t.Fatalf("reason = %q", reading.Reason())
 	}
 
 	bare := fake(t, "exit 5\n")
-	if reading := bare.read(t, login(t)); reading.Reason() != "claude exited 5" {
+	if reading := bare.readUnder(t, login(t)); reading.Reason() != "claude exited 5" {
 		t.Fatalf("reason = %q", reading.Reason())
 	}
 }
@@ -750,19 +779,19 @@ func TestUsageReader_ANonzeroExitWithoutAnAnswerIsUnknownWithTheExitCode(t *test
 func TestUsageReader_AnAnswerWinsOverANonzeroExit(t *testing.T) {
 	t.Parallel()
 
-	usageOf(t, fake(t, answer+"exit 4\n").read(t, login(t)))
+	usageOf(t, fake(t, answer+"exit 4\n").readUnder(t, login(t)))
 }
 
 func TestUsageReader_ACleanExitWithoutAnAnswerIsUnknown(t *testing.T) {
 	t.Parallel()
 
-	wantUnknown(t, fake(t, "exit 0\n").read(t, login(t)), "the CLI ended without answering get_usage")
+	wantUnknown(t, fake(t, "exit 0\n").readUnder(t, login(t)), "the CLI ended without answering get_usage")
 }
 
 func TestUsageReader_AMissingClaudeIsUnknown(t *testing.T) {
 	t.Parallel()
 
-	reading := claude.UsageReader{Base: map[string]string{"PATH": t.TempDir()}}.Read(t.Context(), login(t))
+	reading := claude.UsageReader{Outer: passThrough{}, Base: map[string]string{"PATH": t.TempDir()}}.Read(t.Context(), login(t))
 
 	wantUnknown(t, reading, "claude is not installed")
 }
@@ -773,7 +802,7 @@ func TestUsageReader_ACLIThatCannotStartIsUnknown(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "claude"), "#!/nonexistent/interpreter\n", scriptMode)
 
-	wantUnknown(t, claude.UsageReader{Base: map[string]string{"PATH": dir}}.Read(t.Context(), login(t)), "cannot start claude")
+	wantUnknown(t, claude.UsageReader{Outer: passThrough{}, Base: map[string]string{"PATH": dir}}.Read(t.Context(), login(t)), "cannot start claude")
 }
 
 func TestAdapter_ReadUsageReadsTheRunnerThroughTheCLIOnThePathOfItsEnvironment(t *testing.T) {
@@ -781,7 +810,7 @@ func TestAdapter_ReadUsageReadsTheRunnerThroughTheCLIOnThePathOfItsEnvironment(t
 
 	cli := fake(t, answer)
 
-	usage := usageOf(t, claude.New(cli.base).ReadUsage(t.Context(), login(t)))
+	usage := usageOf(t, claude.New(cli.base).Under(passThrough{}).ReadUsage(t.Context(), login(t)))
 	if fiveHourOf(usage).Percent != 12.5 || sevenDayOf(usage).Percent != 40 {
 		t.Fatalf("usage = %+v", usage)
 	}
