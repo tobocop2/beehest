@@ -34,7 +34,7 @@ func TestMakefile_SetupInstallsGremlinsAtThePinnedVersion(t *testing.T) {
 
 	out, err := exec.CommandContext(t.Context(), "make", "-n", "-C", filepath.Dir(makefile(t)), "setup").CombinedOutput() //nolint:gosec // G204: the folder is the root of this repository
 	require.NoError(t, err, string(out))
-	assert.Contains(t, string(out), "go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0\n")
+	assert.Contains(t, string(out), "go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0\n")
 }
 
 func TestMakefile_EveryPhonyNameIsATargetAndTheVersionChecksAreAmongThem(t *testing.T) {

@@ -236,11 +236,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `authors` | #1518: new, keeps the threads whose first comment a listed login wrote | 1: `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `bots` | #1518: new, false drops the threads that a bot began | 1: `internal/workflow/lib/threads.star` |
-| `pr_feedback` | `name` | #1518: new | 1: `internal/workflow/lib/threads.star` |
-| `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `name` | #1518: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
+| `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `state` | #1518: new, `unresolved`, `resolved` or `all` | 1: `internal/workflow/lib/threads.star` |
 | `pr_history` | `-` | #700: new, the pull requests of the item in every state, with the closing comment of each closed or merged one | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `item` | #501: new, reads the pull requests of another item, such as the parent | 1: `examples/remediation/workflow.star` |

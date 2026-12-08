@@ -49,6 +49,10 @@ func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 	}{
 		{"unreadable_when_the_read_failed", host.VerdictInput{Unreadable: true, State: model.HostDraining, Load: reading(9, 2, model.DefaultClass)}, host.VerdictUnreadable},
 		{"unreadable_when_the_reading_has_no_cores", host.VerdictInput{Load: model.HostLoad{One: 1}}, host.VerdictUnreadable},
+		{"unreadable_when_the_host_is_absent_though_a_reading_says_idle", host.VerdictInput{State: model.HostAbsent, Load: reading(0.1, 0)}, host.VerdictUnreadable},
+		{"unreadable_when_the_host_is_absent_though_a_reading_says_busy", host.VerdictInput{State: model.HostAbsent, Caps: verdictCaps, Load: reading(2.04, 1, model.DefaultClass)}, host.VerdictUnreadable},
+		{"unreadable_when_the_host_is_absent_though_a_reading_says_overloaded", host.VerdictInput{State: model.HostAbsent, Load: reading(9, 0)}, host.VerdictUnreadable},
+		{"unreadable_when_the_host_is_absent_and_the_read_failed", host.VerdictInput{State: model.HostAbsent, Unreadable: true}, host.VerdictUnreadable},
 		{"draining_beats_overloaded", host.VerdictInput{State: model.HostDraining, Load: reading(9, 2, model.DefaultClass)}, host.VerdictDraining},
 		{"overloaded_over_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4.04, 0)}, host.VerdictOverloaded},
 		{"not_overloaded_exactly_at_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4, 0)}, host.VerdictIdle},

@@ -32,6 +32,11 @@ const (
 )
 
 const (
+	noMessage   = `{"id":"c1","object":"chat.completion","created":1,"model":"scripted","choices":[{"index":0,"finish_reason":"stop"}]}`
+	nullMessage = `{"id":"c1","object":"chat.completion","created":1,"model":"scripted","choices":[{"index":0,"message":null,"finish_reason":"stop"}]}`
+)
+
+const (
 	hugeUsage = `{"id":"c1","object":"chat.completion","created":1,"model":"scripted","choices":[{"index":0,"message":{"role":"assistant","content":"big"},"finish_reason":"stop"}],"usage":{"prompt_tokens":18446744073709551615,"completion_tokens":9223372036854775808,"total_tokens":0}}`
 	reasoned  = `{"id":"c1","object":"chat.completion","created":1,"model":"scripted","choices":[{"index":0,"message":{"role":"assistant","content":"think"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":9,"total_tokens":12,"completion_tokens_details":{"reasoning_tokens":5}}}`
 )
@@ -200,23 +205,59 @@ func TestCall_AnEmptyKeyWithABaseURLSendsNoAuthorizationHeader(t *testing.T) {
 	assert.Empty(t, (<-requests).Auth)
 }
 
-func TestClientOptions_PassNoBaseURLWhenItIsEmpty(t *testing.T) {
-	t.Parallel()
+func TestCall_AnEmptyBaseURLSendsTheCallToTheHostOfTheProvider(t *testing.T) {
+	connects := make(chan string, requestBuffer)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case connects <- r.Method + " " + r.Host:
+		default:
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(proxy.Close)
 
-	assert.Nil(t, clientOptions(Options{APIKey: testKey}).BaseURL)
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("https_proxy", proxy.URL)
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("http_proxy", proxy.URL)
+	t.Setenv("ALL_PROXY", proxy.URL)
+	t.Setenv("all_proxy", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
 
-	got := clientOptions(Options{APIKey: testKey, BaseURL: "http://localhost:11434/v1"})
-	require.NotNil(t, got.BaseURL)
-	assert.Equal(t, "http://localhost:11434/v1", *got.BaseURL)
-	assert.Equal(t, testKey, got.APIKey)
+	client, err := New(Options{APIKey: testKey})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err = client.Call(ctx, agent.CallRequest{Model: "gpt-4o", Prompt: "x"})
+
+	require.Error(t, err)
+	select {
+	case got := <-connects:
+		assert.Equal(t, "CONNECT api.openai.com:443", got)
+	default:
+		t.Fatal("the call did not reach the host of the provider through the proxy")
+	}
 }
 
-func TestReplyText_AChoiceWithNoMessageHasNoText(t *testing.T) {
+func TestCall_AChoiceWithNoMessageIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, ok := replyText(&liter.ChatCompletionResponse{Choices: []liter.Choice{{}}})
+	for name, body := range map[string]string{"missing": noMessage, "null": nullMessage} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.False(t, ok)
+			base, _ := endpoint(t, http.StatusOK, body)
+
+			_, err := newTestClient(t, base).Call(context.Background(), agent.CallRequest{Model: "scripted", Prompt: "x"})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "call the model scripted")
+		})
+	}
 }
 
 func TestCall_ACountAboveMaxInt64IsClamped(t *testing.T) {

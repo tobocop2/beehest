@@ -383,7 +383,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
 		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#3",
-		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1",
+		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t))
 }
@@ -409,7 +409,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdm
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#2", "command:candidate-before-review-keywords#3",
 		"command:candidate-lane-report#4", "host_job", "DBOS.getResult", "command:mutation#5", "preflight:before-review-1#3", "pr_read:before-review-1#3",
-		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1",
+		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, dryLedger))
 }
@@ -430,7 +430,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 		"agent:scoped-review-1#6/render", "agent:scoped-review-1#6/clear1", "phase", "DBOS.getResult", "agent:scoped-review-1#6/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#2", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
 		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-2#5", "pr_read:before-review-2#5",
-		"agent:candidate-review#7/render", "agent:candidate-review#7/clear1", "phase", "DBOS.getResult", "agent:candidate-review#7/read1", "pr_comment:approved#1",
+		"agent:candidate-review#7/render", "agent:candidate-review#7/clear1", "phase", "DBOS.getResult", "agent:candidate-review#7/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, WithFixture(fixtureOf(t, remediationRedGate))))
 }
