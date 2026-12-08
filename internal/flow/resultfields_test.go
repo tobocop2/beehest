@@ -61,7 +61,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"item_read":       keysOf(readOutputs(nil, false)),
 		"item_status":     keysOf(statusOutputs("", "")),
 		"host_teardown":   keysOf(teardownOutputs(true, "")),
-		"host_up":         keysOf(upOutputs(true, "")),
+		"host_up":         keysOf(deferredOutputs("")),
 		"pr_comment":      keysOf(prCommentOutputs(0, "")),
 		"pr_open":         keysOf(openOutputs(OpenResult{})),
 		"pr_review":       keysOf(prReviewOutputs(0, "")),
@@ -70,6 +70,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"pr_read":         keysOf(prReadOutputs(model.PullFacts{})),
 		"issue_assignees": keysOf(issueAssigneesOutputs(nil)),
 		"item_stop":       keysOf(itemStopOutputs(false)),
+		"push":            keysOf(pushOutputs("", "")),
 		"preflight":       keysOf(preflightOutputs(preflight.Result{})),
 		"recv":            keysOf(recvOutputs(envelope{}, false)),
 		"send":            keysOf(sendOutputs("")),
@@ -90,6 +91,13 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 
 	e := &Engine{redact: func(text string) string { return text }}
 	assert.Equal(t, tableOf(t, "command"), keysOf(e.failedOutputs(errors.New("lost"), 1)), "a command whose failure is returned has the fields of any other command")
+}
+
+func TestResultFields_OnlyTheDeferredPathOfHostUpHoldsTheFieldDeferred(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"host", "started"}, keysOf(upOutputs(true, "")))
+	assert.Equal(t, tableOf(t, "host_up"), keysOf(deferredOutputs("")))
 }
 
 func batchStruct(t *testing.T, value starlark.Value) *starlarkstruct.Struct {
