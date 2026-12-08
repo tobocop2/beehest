@@ -348,6 +348,19 @@ func TestPREdit_ALongOldBodyIsCutInTheErrorAndTheErrorSaysSo(t *testing.T) {
 	assert.NotContains(t, err.Error(), oldBody)
 	assert.Less(t, len(err.Error()), 500, "the error line does not grow with the body")
 
+	// The secret starts at character 155, so a cut before the redactor would keep its first five characters and the redactor could not match them.
+	secret := "SECRET-VALUE-XYZ"
+	h, f = prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", strings.Repeat("b", 155)+secret+strings.Repeat("c", 100)
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err = h.engineWith(t, func(e *Engine) {
+		e.redact = func(text string) string { return strings.ReplaceAll(text, secret, "REDACTED") }
+	}).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n"), modeOff())
+
+	require.ErrorContains(t, err, "cut at 160 characters")
+	assert.NotContains(t, err.Error(), "SECR", "the redactor reads the whole text before the cut, so no prefix of the secret is left")
+
 	for _, short := range []string{"old-body", "Fix the thing.\n\nSteps:\n- one\n  - two  spaced\n", strings.Repeat("é", 160)} {
 		h, f = prHarness(t)
 		f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", short
