@@ -70,6 +70,7 @@ const (
 	attemptsField        = "attempts"
 	foundField           = "found"
 	errorField           = "error"
+	changedField         = "changed"
 )
 
 // resultFields holds the fields of the struct that each builtin returns. The run builds the fields of each result in one function per builtin,
@@ -163,10 +164,10 @@ func trackerResultFields() map[string][]string {
 // threadResultFields holds the fields of the builtins that read and resolve the review threads of a pull request.
 func threadResultFields() map[string][]string {
 	return map[string][]string{
-		issueEditName:       {numberField, "changed", "labels", "milestone", "added", "removed", "old_milestone", errorField},
-		prEditName:          {numberField, "changed", "title", "body", "old_title", "old_body", errorField},
+		issueEditName:       {numberField, changedField, "labels", "milestone", "added", "removed", "old_milestone", errorField},
+		prEditName:          {numberField, changedField, "title", "body", "old_title", "old_body", errorField},
 		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
-		prThreadResolveName: {numberField, "resolved", "changed", errorField},
+		prThreadResolveName: {numberField, "resolved", changedField, errorField},
 	}
 }
 

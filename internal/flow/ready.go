@@ -92,14 +92,6 @@ type forge interface {
 	// Review posts one review on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns its number. The same key on the same pull request posts one review.
 	// A pull request that is not open, or whose head is not req.Head, is an error and posts nothing. A forge that cannot post reviews is an error that matches forge.ErrNoCapability.
 	Review(ctx context.Context, project, item string, pr int, req ReviewRequest) (number int, err error)
-	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
-	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
-	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
-	// Tag adds and removes labels and sets the milestone of the issue or pull request req.Number of the project, or of the open pull request of the item when it is 0, and returns what it wrote.
-	// It reads the labels and the milestone first and writes only the difference, so a repeat writes nothing. A label or a milestone that the repository lacks is an error that writes nothing, and no label is made.
-	// An item with no open pull request, a number of another repository, and a forge that cannot write labels (an error that matches forge.ErrNoCapability) are errors that write nothing.
-	// A write that fails after another write went through is an error, and the result still shows the write that went through. A project with no forge is an error that matches forge.ErrNoForge.
-	Tag(ctx context.Context, project, item string, req TagRequest) (TagResult, error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)
@@ -111,6 +103,19 @@ type forge interface {
 	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
 	conversation
 	reviewThreads
+	pullEdits
+}
+
+// pullEdits changes the text, the labels and the milestone of a pull request or an issue.
+type pullEdits interface {
+	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
+	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
+	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
+	// Tag adds and removes labels and sets the milestone of the issue or pull request req.Number of the project, or of the open pull request of the item when it is 0, and returns what it wrote.
+	// It reads the labels and the milestone first and writes only the difference, so a repeat writes nothing. A label or a milestone that the repository lacks is an error that writes nothing, and no label is made.
+	// An item with no open pull request, a number of another repository, and a forge that cannot write labels (an error that matches forge.ErrNoCapability) are errors that write nothing.
+	// A write that fails after another write went through is an error, and the result still shows the write that went through. A project with no forge is an error that matches forge.ErrNoForge.
+	Tag(ctx context.Context, project, item string, req TagRequest) (TagResult, error)
 }
 
 // reviewThreads reads and resolves the review threads of a pull request.

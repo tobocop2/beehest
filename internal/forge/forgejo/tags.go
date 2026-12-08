@@ -66,9 +66,14 @@ func (f *Forge) Tags(ctx context.Context, number int) (model.Tags, error) {
 // AddLabels puts the labels on the issue or the pull request. It reads every label of the repository first, and a name that has no label is refused before any write. No label is made.
 // https://codeberg.org/swagger.v1.json, operation issueAddLabel
 func (f *Forge) AddLabels(ctx context.Context, number int, names []string) error {
-	ids, err := f.labelIDs(ctx, names)
+	refs, err := f.labelIDs(ctx, names)
 	if err != nil {
 		return err
+	}
+
+	ids := make([]int64, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.id)
 	}
 
 	_, err = f.call(ctx, methodPost, f.issueRoute(number)+"/labels", nil, labelsBody{Labels: ids})
@@ -79,15 +84,15 @@ func (f *Forge) AddLabels(ctx context.Context, number int, names []string) error
 // RemoveLabels takes the labels off the issue or the pull request, one call for each label id. A failure leaves the names before it removed.
 // https://codeberg.org/swagger.v1.json, operation issueRemoveLabel
 func (f *Forge) RemoveLabels(ctx context.Context, number int, names []string) error {
-	ids, err := f.labelIDs(ctx, names)
+	refs, err := f.labelIDs(ctx, names)
 	if err != nil {
 		return err
 	}
 
-	for i, id := range ids {
-		_, err = f.call(ctx, methodDelete, f.issueRoute(number)+"/labels/"+strconv.FormatInt(id, 10), nil, nil)
+	for _, ref := range refs {
+		_, err = f.call(ctx, methodDelete, f.issueRoute(number)+"/labels/"+strconv.FormatInt(ref.id, 10), nil, nil)
 		if err != nil {
-			return forge.Refusal("cannot remove the label "+strconv.Quote(names[i])+" from #"+strconv.Itoa(number), err)
+			return forge.Refusal("cannot remove the label "+strconv.Quote(ref.name)+" from #"+strconv.Itoa(number), err)
 		}
 	}
 
@@ -124,14 +129,20 @@ func (f *Forge) Require(ctx context.Context, labels []string, milestone string) 
 	return err
 }
 
+// labelRef is the id of a label with the name that the caller gave for it.
+type labelRef struct {
+	id   int64
+	name string
+}
+
 // labelIDs returns the id of the label of each name, in the order of the names. The instance compares no case, so this does. A name that has no label is a refusal, and no label is made.
-func (f *Forge) labelIDs(ctx context.Context, names []string) ([]int64, error) {
+func (f *Forge) labelIDs(ctx context.Context, names []string) ([]labelRef, error) {
 	rows, err := getPages[labelRow](ctx, f, f.repoPath("labels"), nil, "the labels")
 	if err != nil {
 		return nil, err
 	}
 
-	ids := make([]int64, 0, len(names))
+	refs := make([]labelRef, 0, len(names))
 
 	for _, name := range names {
 		index := slices.IndexFunc(rows, func(row labelRow) bool { return strings.EqualFold(row.Name, name) })
@@ -139,10 +150,10 @@ func (f *Forge) labelIDs(ctx context.Context, names []string) ([]int64, error) {
 			return nil, forge.Refuse("the label %q does not exist in %s", name, f.repo)
 		}
 
-		ids = append(ids, rows[index].ID)
+		refs = append(refs, labelRef{id: rows[index].ID, name: name})
 	}
 
-	return ids, nil
+	return refs, nil
 }
 
 // milestoneID returns the id of the milestone with the title, in any state. A title that no milestone has is a refusal.
