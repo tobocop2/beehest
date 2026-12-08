@@ -88,7 +88,7 @@ var today = []string{
 	"pr view 7 --json number,title,author,headRefOid,isDraft,updatedAt,reviewRequests",
 	"pr view 7 --json number,state,isDraft,headRefOid,author,assignees,updatedAt,commits,comments,reviews",
 	"pr view 7 --json body --jq .body",
-	"pr checks 7 --json name,bucket,workflow,link",
+	"pr checks 7 --json name,bucket,workflow,link,state",
 	"issue list --state all --json number,title,labels,assignees --limit 100",
 	"issue list --state all --search x --json number,body",
 	"issue view 5 --json number,title,body,labels",

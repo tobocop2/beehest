@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -56,6 +56,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `item_status` | Safe. | GitHub and beads read the state and the labels first and run only the commands that change them. The `local` tracker sets the state, and the same state again changes nothing. |
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
 | `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
+| `pr_checks` | Safe. It is a read. | The call writes nothing. |
 | `pr_edit` | Safe. It reads each text first and writes only a text that differs. After a crash between the write and the record, `changed` is false. | The forge compares the text on the pull request with the text of the call. |
 | `issue_edit` | Safe. It reads the labels and the milestone first and writes only the difference. After a crash between a write and the record, `changed` is false. | The forge compares the labels and the milestone of the target with the call. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
@@ -471,6 +472,35 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A forge without the ability `resolving review threads` fails the step with `ErrNoCapability`. `pr_feedback` still works there.
 - A run with no trusted claim writes nothing, as for `pr_comment`. A dry run shows the thread as resolved and writes nothing.
 - The read is a recorded step, so a resumed run returns the first answer and writes once.
+
+#### `pr_checks`
+
+`pr_checks(name, pr, require)` reads the checks and the commit statuses of the head of the pull request `pr` of the project, or of the pull request of the item when `pr` is left out or is 0. It returns `number`, `head`, `state`, `moved`, `total`, `passed`, `failed`, `pending`, `skipped`, `missing` and `checks`. `missing` and `checks` are lists, never null.
+
+- `checks` lists every check. A check is a struct with `name`, `workflow`, `state`, `conclusion`, `link` and `engine`. `state` is `pass`, `fail`, `pending`, `skipping` or `cancel`, the same words on every forge. `conclusion` is the raw text of the forge, such as `SUCCESS` or `failure`.
+- `engine` is true for a status that the engine posts itself, `beehest/gate` and `beehest/review`. The engine posts `beehest/gate` as pending while its own gate runs, so a workflow that waited for it inside the gate would wait for itself. A listed check with `engine` true is not counted in `total`, `passed`, `failed`, `pending` or `skipped`, and it has no effect on `state`. Test `engine` to tell the engine statuses from the CI.
+- A row is a status of the engine only when the row itself is a bare commit status that the account of the writer role of the project posted. The decision is made for each row, not for each name. A check run names a workflow or a link, and the statuses of the engine name neither, so a check run is never the engine's own, whatever its name. The call reads the newest status of each engine name on the head, and a bare row is the engine's own when that status has the writer account as its creator. A row with an engine name from any other account, or a check run with that name, counts like any check, and a failing one makes `state` a failure, even when the writer also posted a status with that name. Where the project has no writer role, or the forge cannot read statuses or its own login, the call has no poster and the name alone decides. The row is then matched by name only, and a check that another account names `beehest/gate` is hidden from the count.
+- An engine row never satisfies `require`. A name that only an engine row has is in `missing`.
+- `state` of the result is `pending` when `moved` is true, else `failure` when `failed` is above 0, else `pending` when `pending` is above 0, `missing` is not empty or `total` is 0, else `success`. A failure outranks a pending check, so a fix loop starts at the first failure. `failed` counts `fail` and `cancel`.
+- `require` is a list of check names that must be present. `missing` lists each name that no counted check has. A name that is missing leaves `state` pending, because CI posts its checks a few seconds after a push.
+- `head` is the commit that the read judged. `moved` is true when the head of the pull request after the read of the checks is another commit. The checks then belong to an older head, so `state` is `pending`, and the next read judges the new head.
+- A pull request with only skipped checks is a `success` with `passed` 0. A workflow that wants a green check tests `passed`.
+- The call reads once and never waits. A workflow waits with a loop of `pr_checks` and `sleep`. Each read of one name records its own step, `pr_checks:ci#1`, `pr_checks:ci#2` and so on, and each `sleep` is durable, so a run that stops in the loop continues at the next step:
+
+```
+for i in range(40):
+    r = pr_checks(name = "ci")
+    if r.state != "pending":
+        break
+    sleep("3m", name = "ci-wait")
+if r.state == "failure":
+    failing = [c for c in r.checks if c.state == "fail" and not c.engine]
+```
+
+- `pr_checks` refuses a project with no repository and an item with no pull request, unless the call gives `pr`. A read that fails ends the run, never an empty list. A project with no forge is an error.
+- When the pull request is foreign and the run may not hold foreign text, `name`, `workflow`, `link` and `conclusion` of each check are empty (see [trust](trust.md)). `state`, `engine`, the counts and `head` stay.
+- `load("@beehest//pull.star", "pull_checks")` loads `pull_checks(name, pr, require)` from the library `lib/pull.star`. It calls `pr_checks` once and returns the result.
+- The read is a recorded step, so a resumed run replays the first answer. A dry run reads nothing and shows pull request 1 with one counted check named `ci` that passed.
 
 #### `pr_history`
 

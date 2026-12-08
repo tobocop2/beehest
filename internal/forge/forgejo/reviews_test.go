@@ -308,6 +308,27 @@ func TestPRChecks_MapsStatesAndFailsWarningClosed(t *testing.T) {
 	assert.Equal(t, "u/a", got[0].Link)
 }
 
+func TestPRChecks_KeepsTheRawStateOfEachStatus(t *testing.T) {
+	t.Parallel()
+
+	f := statusServer(t, []obj{
+		{"context": "a", "status": "success"},
+		{"context": "b", "status": "failure"},
+		{"context": "c", "status": "warning"},
+		{"context": "d", "status": "pending"},
+	})
+
+	got, err := f.PRChecks(t.Context(), 5)
+	require.NoError(t, err)
+
+	states := []string{}
+	for _, one := range got {
+		states = append(states, one.State)
+	}
+
+	assert.Equal(t, []string{"success", "failure", "warning", "pending"}, states)
+}
+
 func TestPRChecks_NoStatusIsAnEmptyList(t *testing.T) {
 	t.Parallel()
 

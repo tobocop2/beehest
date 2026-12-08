@@ -54,6 +54,11 @@ var contractUnreached = map[contractPair]string{
 	{"issue_edit", "failure"}:     labelEdit,
 	{"issue_edit", "forbid_text"}: labelEdit,
 	{"issue_edit", "name"}:        labelEdit,
+
+	{"pr_checks", noKeyword}: waitForCI,
+	{"pr_checks", "name"}:    waitForCI,
+	{"pr_checks", "pr"}:      waitForCI,
+	{"pr_checks", "require"}: waitForCI,
 }
 
 // reviewBody is the reason of the pr_edit rows of contractUnreached.
@@ -61,6 +66,9 @@ const reviewBody = "an example entry that adds review results to the body: filed
 
 // labelEdit is the reason of the issue_edit rows of contractUnreached.
 const labelEdit = "an example entry that copies the labels and the milestone of the closed issue to the pull request: filed as a follow-up, because an example edit changes the golden runs of the remediation example"
+
+// waitForCI is the reason of the pr_checks rows of contractUnreached. pull_checks of the pull library calls pr_checks, and no example entry calls the library function yet.
+const waitForCI = "an example entry that waits for the CI of its pull request with pull_checks and sleep: filed as a follow-up, because an example edit changes the golden runs of the remediation example"
 
 // contractLibrary is the label of the embedded library in a load, and the folder that holds it.
 const (

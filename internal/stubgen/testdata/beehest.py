@@ -620,6 +620,33 @@ def paths_outside(allow: list, paths: list) -> dict:
     pass
 
 
+class PrChecksResult:
+    """The fields of the result of pr_checks."""
+
+    number = None
+    head = None
+    state = None
+    moved = None
+    total = None
+    passed = None
+    failed = None
+    pending = None
+    skipped = None
+    missing = None
+    checks = None
+
+
+def pr_checks(pr: int = None, require: list = None, name: str = None) -> PrChecksResult:
+    """Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". The call reads once and never waits. A status that the engine posts has engine true and is not counted. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
+
+    Args:
+        pr: the number of the pull request. It is the pull request of the item when left out.
+        require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class PrClosingResult:
     """The fields of the result of pr_closing."""
 

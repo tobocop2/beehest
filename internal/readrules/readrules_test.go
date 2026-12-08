@@ -234,6 +234,7 @@ var rules = map[string]rule{
 	"internal/flow.pullEdits.Tag":                 {Proof: "TestIssueEdit_FailureReturnKeepsTheRedactedCauseInTheErrorField", Needle: "tagErr"},
 	"internal/forge.Tagger.Tags":                  {NotHeld: inAdapter},
 	"internal/flow.reviewThreads.Feedback":        {Proof: "TestPRFeedback_AFailedReadStopsTheStep", Needle: "feedbackErr"},
+	"internal/flow.reviewThreads.Checks":          {Proof: "TestPRChecks_AFailedReadEndsTheStep", Needle: "checksErr"},
 	"internal/flow.conversation.Comments":         {Proof: "TestWaitForge_AFailedReadOfTheCommentsWhenTheWaitOpensFailsTheWait", Needle: "talkErr"},
 	"internal/flow.conversation.Login":            {Proof: "TestWaitForge_AFailedReadOfTheLoginWhenTheWaitOpensFailsTheWait", Needle: "loginErr"},
 	"internal/flow.reviewThreads.ResolveThread":   {Proof: "TestPRThreadResolve_AFailedResolveStopsTheStep", Needle: "resolveErr"},

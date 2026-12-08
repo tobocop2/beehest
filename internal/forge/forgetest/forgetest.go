@@ -599,6 +599,11 @@ func checkLists(c check, target forge.Forge, fx Fixture) {
 
 	checks, err := target.PRChecks(ctx, fx.Pull)
 	c.noError(err, "PRChecks")
+	for i := range checks {
+		c.equal(checks[i].State != "", true, "the raw state of check "+checks[i].Name)
+		checks[i].State = ""
+	}
+
 	c.equal(checks, []model.Check{{Name: fx.Check, Bucket: model.CheckPass}}, "checks")
 }
 

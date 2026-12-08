@@ -370,6 +370,15 @@ func prFeedbackOutputs(feedback PullFeedback, filter feedbackFilter, withhold bo
 	}
 }
 
+// prChecksOutputs are the fields of pr_checks: the pull request that the read judged, the head it judged, the state, whether the head moved during the read,
+// the counts of the checks that count, the required names that no check has, and every check. Both lists are empty and never null.
+func prChecksOutputs(pull PullChecks, fold checksFold) map[string]any {
+	return map[string]any{
+		numberField: pull.Number, headField: pull.Head, stateField: fold.State, movedField: pull.Moved, totalField: fold.Total, passedField: fold.Passed, failedField: fold.Failed,
+		pendingField: fold.Pending, skippedField: fold.Skipped, missingField: fold.Missing, checksField: fold.Rows,
+	}
+}
+
 // reviewRows are the rows of the reviews, in the order that the forge gave them. The list is never null.
 func reviewRows(reviews []model.Review, withhold bool) []feedbackReview {
 	rows := make([]feedbackReview, len(reviews))

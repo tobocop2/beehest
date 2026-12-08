@@ -1037,6 +1037,10 @@ func (e2eFiles) Tag(context.Context, string, string, flow.TagRequest) (flow.TagR
 	return flow.TagResult{}, nil
 }
 
+func (e2eFiles) Checks(context.Context, string, string, int) (flow.PullChecks, error) {
+	return flow.PullChecks{}, nil
+}
+
 func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return 0, false, nil
 }
