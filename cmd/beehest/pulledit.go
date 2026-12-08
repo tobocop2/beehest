@@ -23,24 +23,40 @@ func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequ
 		return flow.EditResult{}, err
 	}
 
-	number, err := listed(ctx, built, item, "open")
+	number, err := openPull(ctx, built, item)
 	if err != nil {
 		return flow.EditResult{}, err
 	}
 
-	if number == 0 {
-		return flow.EditResult{}, fmt.Errorf("%w: item %s has no open pull request", forge.ErrNoPull, item)
-	}
-
-	body := &editPart{name: "body", want: req.Body, expect: req.ExpectBody, read: built.PRBody, write: built.SetBody}
-	title := &editPart{name: "title", want: req.Title, expect: req.ExpectTitle, read: built.Title, write: built.SetTitle}
-	parts := editParts{body: body, title: title}
+	parts := newEditParts(built, req)
 
 	if err = parts.run(ctx, number); err != nil {
 		return flow.EditResult{}, err
 	}
 
 	return parts.result(number), nil
+}
+
+// newEditParts builds the two parts of a call with the reads and the writes of the forge.
+func newEditParts(built opened, req flow.EditRequest) editParts {
+	return editParts{
+		body:  &editPart{name: "body", want: req.Body, expect: req.ExpectBody, read: built.PRBody, write: built.SetBody},
+		title: &editPart{name: "title", want: req.Title, expect: req.ExpectTitle, read: built.Title, write: built.SetTitle},
+	}
+}
+
+// openPull is the number of the open pull request of the item. An item with no open pull request is an error that matches forge.ErrNoPull.
+func openPull(ctx context.Context, built opened, item string) (int, error) {
+	number, err := listed(ctx, built, item, "open")
+	if err != nil {
+		return 0, err
+	}
+
+	if number == 0 {
+		return 0, fmt.Errorf("%w: item %s has no open pull request", forge.ErrNoPull, item)
+	}
+
+	return number, nil
 }
 
 // editParts is the two texts of a pull request that pr_edit may replace.
