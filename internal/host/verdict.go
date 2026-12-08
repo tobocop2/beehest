@@ -37,7 +37,7 @@ type VerdictInput struct {
 // Verdict returns the verdict word of a host. An absent host is unreadable, whatever reading comes with it. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
 func Verdict(in VerdictInput) VerdictWord {
 	switch {
-	case in.Unreadable || in.Load.Cores < 1:
+	case in.noReading():
 		return VerdictUnreadable
 	case in.State == model.HostAbsent:
 		return VerdictUnreadable
@@ -52,6 +52,11 @@ func Verdict(in VerdictInput) VerdictWord {
 	default:
 		return VerdictIdle
 	}
+}
+
+// noReading reports whether the read failed or its figures name no core, so no figure can rate the host.
+func (in VerdictInput) noReading() bool {
+	return in.Unreadable || in.Load.Cores < 1
 }
 
 // perCore is the load average of one minute for each core, the figure that the admission of a job compares.
