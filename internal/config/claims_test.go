@@ -251,3 +251,28 @@ func TestItemID_AProjectOfAnotherTrackerThatCarriesABlockClaimsNothing(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, model.TrackerName("beads"), tracker)
 }
+
+func TestItemID_OnlyAsciiDigitsReadAsABareNumber(t *testing.T) {
+	t.Parallel()
+
+	table := claimTableOf(t,
+		map[model.TrackerName]*config.Entry{"github": {Claim: config.NumbersClaim()}, "local": {Claim: config.RestClaim()}},
+		map[string]config.Project{"a": claimProject("github", "", "", ""), "b": claimProject("local", "", "", "")})
+
+	for name, tc := range map[string]struct {
+		id   string
+		want model.TrackerName
+	}{
+		"ascii digits":          {"12", "github"},
+		"an empty id":           {"", "local"},
+		"a minus sign":          {"-1", "local"},
+		"a plus sign":           {"+1", "local"},
+		"arabic-indic digits":   {"١٢", "local"},
+		"fullwidth digits":      {"１２", "local"},
+		"a digit then a letter": {"1a", "local"},
+	} {
+		tracker, err := table.TrackerOf(tc.id)
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, tracker, name)
+	}
+}
