@@ -635,7 +635,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-A process that leaves its agent's process group is out of reach of this kill. The agent group is the unit that dies.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, only the process group dies.
 
 #### The check in the phase
 
@@ -653,13 +653,13 @@ A write that the engine makes for an item happens only while the run that ordere
 
 #### The file `agents.pgid`
 
-Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID and the start time of its leader.
+Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the agent. The name is empty when the agent runs in no scope.
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
 #### After a crash
 
-DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` kills each recorded group whose start time still matches the live process. A reused process ID has a different start time, and the check leaves it alone.
+DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A row with no scope name gets the group kill only.
 
 #### Cancel from another process
 

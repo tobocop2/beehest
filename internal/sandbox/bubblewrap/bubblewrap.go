@@ -159,9 +159,22 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandb
 	child.Env, child.Stdin = cmd.Env, cmd.Stdin
 	child.Stdout, child.Stderr = sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
 
-	if err := child.Start(); err != nil {
-		return nil, fmt.Errorf("start %s: %w", Program, err)
+	if err := startInScope(ctx, child, cmd.Scope); err != nil {
+		return nil, err
 	}
 
 	return child, nil
+}
+
+// startInScope starts child, inside the scope when scope names one.
+func startInScope(ctx context.Context, child *exec.Cmd, scope string) error {
+	if err := proc.Scope(ctx, child, scope); err != nil {
+		return err
+	}
+
+	if err := child.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", Program, err)
+	}
+
+	return nil
 }

@@ -4,7 +4,6 @@ package proc
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -21,6 +20,9 @@ const CapMeaning = "at most %d tasks, threads included, in the tree of the comma
 // scopeStopTimeout is the longest wait for the kill of a scope.
 const scopeStopTimeout = 10 * time.Second
 
+// scopeDescription is the description of a scope. Without it, systemd-run takes the words of the command, which hold the environment of the command, so the status of the unit would show every variable.
+const scopeDescription = "a step of beehest"
+
 // envBinary starts a program with exactly the environment it is given.
 const envBinary = "/usr/bin/env"
 
@@ -36,7 +38,7 @@ func (h platformHooks) run() string { return orDefault(h.systemdRun, "systemd-ru
 
 func (h platformHooks) ctl() string { return orDefault(h.systemctl, "systemctl") }
 
-func (h platformHooks) prefix() string { return orDefault(h.unitPrefix, "beehest-") }
+func (h platformHooks) prefix() string { return orDefault(h.unitPrefix, unitPrefix) }
 
 // cgroupDir is the folder that holds the cgroups of the user scopes.
 func (h platformHooks) cgroupDir() string {
@@ -61,16 +63,14 @@ type Tree struct {
 	Env             []string
 }
 
-// scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope, and the name of that unit. A cap of tree above zero sets TasksMax to the cap plus one.
+// scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope named unit. A cap of tree above zero sets TasksMax to the cap plus one.
 // The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context stops the scope, which kills every process in it,
 // also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
-// Only the runner uses it, and only for a step that sets a cap or asks to reap. A gate command in the sandbox, an agent run and a host job take no scope.
-func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree) (*exec.Cmd, string, error) {
+// The runner uses it for a step that sets a cap or asks to reap. An agent run and the enforcers of the sandbox use Scope, and a host job takes no scope.
+func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree, unit string) (*exec.Cmd, error) {
 	if err := h.probe(ctx, tree.MaxNewProcesses > 0); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-
-	unit := newUnit(h.prefix())
 
 	cmd := GroupCommand(ctx, h.run(), scopeArgs(unit, binary, args, tree), dir)
 	if tree.Env != nil {
@@ -79,7 +79,36 @@ func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []
 
 	cmd.Cancel = h.cancelScope(ctx, cmd, unit)
 
-	return cmd, unit, nil
+	return cmd, nil
+}
+
+// Scope rewrites cmd, which is built and not started, so that it runs in the systemd user scope unit. The program becomes systemd-run, the command gets its whole
+// environment through env, and systemd-run gets the two variables of the user bus. The process group, the folder, the cancel and the streams of cmd stay.
+// It starts a test scope first and returns the error of that probe, which names the fix. A command that has no program, and an empty unit, stay as they are.
+func Scope(ctx context.Context, cmd *exec.Cmd, unit string) error {
+	return platformHooks{}.scope(ctx, cmd, unit)
+}
+
+// StopScope kills every process of the scope unit with a hard kill as the fallback. A scope that is not loaded is no failure.
+func StopScope(ctx context.Context, unit string) error {
+	return platformHooks{}.stopScope(ctx, unit)
+}
+
+// scope is Scope with the programs of h.
+func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) error {
+	if unit == "" || cmd.Err != nil {
+		return nil
+	}
+
+	if err := h.probe(ctx, false); err != nil {
+		return err
+	}
+
+	wrapped := exec.Command(h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], Tree{Env: append([]string{}, cmd.Environ()...)})...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
+	cmd.Path, cmd.Args, cmd.Err = wrapped.Path, wrapped.Args, wrapped.Err
+	cmd.Env = busEnv()
+
+	return nil
 }
 
 // cancelScope returns the cancel of a command in a scope: it kills the scope, then the process group.
@@ -104,17 +133,12 @@ func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
 	}
 
-	head := []string{userFlag, "--scope", "--collect", "--quiet", "--unit=" + unit}
+	head := []string{userFlag, "--scope", "--collect", "--quiet", "--unit=" + unit, "--description=" + scopeDescription}
 	if tree.MaxNewProcesses > 0 {
 		head = append(head, "-p", "TasksMax="+strconv.Itoa(tree.MaxNewProcesses+1))
 	}
 
 	return append(append(head, "--"), inner...)
-}
-
-// newUnit returns a unit name that no other call has: the scope of a name that exists fails to start.
-func newUnit(prefix string) string {
-	return prefix + rand.Text()
 }
 
 // busEnv is the environment that systemd-run needs to reach the user manager.

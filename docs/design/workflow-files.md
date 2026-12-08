@@ -1066,7 +1066,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 `max_new_processes` is a whole number from 1 to 100000. It caps the tasks of the program and of everything it starts at `max_new_processes` besides the program itself. A thread counts as a task, so a program with many threads reaches a small cap early.
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
-- An agent run and a gate command in the sandbox take no cap.
+- An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
 - A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step with `host` or `sandbox` takes no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.

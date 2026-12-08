@@ -26,7 +26,9 @@ func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exe
 		return nil, nil, nil //nolint:nilerr // a binary that is not found is reported by the plain command
 	}
 
-	cmd, unit, err := r.hooks.scopedCommand(ctx, found, args, r.Dir, Tree{MaxNewProcesses: r.MaxNewProcesses, Env: env})
+	unit := newUnit(r.hooks.prefix())
+
+	cmd, err := r.hooks.scopedCommand(ctx, found, args, r.Dir, Tree{MaxNewProcesses: r.MaxNewProcesses, Env: env}, unit)
 	if err != nil {
 		return nil, nil, err
 	}

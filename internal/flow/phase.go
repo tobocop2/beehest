@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // PhaseInput describes one agent phase of an item. Run is the id of the run that queued the phase.
@@ -226,9 +227,12 @@ func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Res
 
 // agentRequest is the request for the agent of a phase. Its process groups are rows of the attempt holder. data is the data file of the phase,
 // and named receives each new session id that the agent names. said receives each message text and tool call.
+// Each request gets its own scope name, which the process row records with the group.
 func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInput, data string, lost *LostRun, named func(session string), said func(agent.Said)) AgentRequest {
+	unit := proc.NewUnit()
+
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Named: named, Said: said, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in, unit), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
@@ -394,9 +398,9 @@ func (s *sessionSaver) finish() {
 
 // recordGroup returns the function that writes the process group of an agent to the process file, under the attempt whose claim the agent runs under.
 // A failed write is logged. The file serves the next start of beehest run: the next worker kills the groups that a crash left.
-func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int) {
+func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput, unit string) func(pid int) {
 	return func(pid int) {
-		if err := e.procs.add(ctx, a, pid); err != nil {
+		if err := e.procs.add(ctx, a, pid, unit); err != nil {
 			e.logger.WarnContext(ctx, "cannot record the agent process", "item", in.Item, "error", err)
 		}
 	}

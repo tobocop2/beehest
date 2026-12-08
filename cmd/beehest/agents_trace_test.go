@@ -113,3 +113,28 @@ func TestAgents_TheKeyDoesNotAddATraceVariableToTheEngineEnvironment(t *testing.
 
 	assert.Equal(t, map[string]string{"PATH": "/bin"}, specOfStep(t, true, "run-1", "agent:fix#1").Env)
 }
+
+func TestAgentSpec_ScopeIsTheUnitOfTheRequestOnlyWhenTheSettingIsOn(t *testing.T) {
+	t.Parallel()
+
+	for name, on := range map[string]bool{"on": true, "off": false} {
+		f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
+		cfg := config.Config{Runners: f.agents.runners}
+		cfg.Agents.ReapLeftovers = on
+
+		built := newAgents(cfg, flow.Options{Env: map[string]string{"PATH": "/bin"}}, treeAt("/work/tree"), newAdapters(nil, nil, nil), nil)
+		built.run, built.adapter = f.agents.run, f.agents.adapter
+
+		req := request()
+		req.Scope = "beehest-unit-of-the-request"
+
+		_, err := built.Run(t.Context(), req)
+		require.NoError(t, err, name)
+
+		if on {
+			assert.Equal(t, "beehest-unit-of-the-request", f.spec.Scope, name)
+		} else {
+			assert.Empty(t, f.spec.Scope, name+": only the process group of the agent dies")
+		}
+	}
+}

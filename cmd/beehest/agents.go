@@ -64,6 +64,8 @@ type agents struct {
 	maxWeekBudget float64
 	// traceParent is agents.trace_parent: each agent process gets a TRACEPARENT of its run and step.
 	traceParent bool
+	// reapLeftovers is agents.reap_leftovers: each agent process runs in the systemd user scope of its request, and the scope stops when the process ends.
+	reapLeftovers bool
 	// contextWindow is agents.context_window_tokens, the window that the context percent of a step counts against. 0 means unknown: no context limit fires.
 	contextWindow int64
 	// prices is the price table that estimates the cost of a CLI that reports tokens and no dollars.
@@ -112,7 +114,7 @@ func newAgents(cfg config.Config, opts flow.Options, trees treeFinder, table ada
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),
 		enforcer: gitreads.ChooseEnforcer, outer: stepOuterLayer(opts.Env["PATH"]),
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
-		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
+		traceParent: cfg.Agents.TraceParent, reapLeftovers: cfg.Agents.ReapLeftovers, contextWindow: int64(cfg.Agents.ContextWindowTokens),
 		prices: agent.DefaultPrices(),
 	}
 }
@@ -137,8 +139,17 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
 		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
-		Traceparent: a.traceparentOf(request),
+		Traceparent: a.traceparentOf(request), Scope: a.scopeOf(request),
 	}
+}
+
+// scopeOf returns the scope that the agent of the request runs in, or "" when agents.reap_leftovers is off. Then only the process group of the agent dies.
+func (a agents) scopeOf(request flow.AgentRequest) string {
+	if !a.reapLeftovers {
+		return ""
+	}
+
+	return request.Scope
 }
 
 // traceparentOf returns the W3C TRACEPARENT of the step, or "" when agents.trace_parent is off. The trace id is the first 16 bytes of the hash of the run, and the parent span id is the first 8 bytes of the hash of the run and the call, so a replay builds the same value.
