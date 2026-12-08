@@ -34,10 +34,12 @@ type VerdictInput struct {
 	Limits Admission
 }
 
-// Verdict returns the verdict word of a host. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
+// Verdict returns the verdict word of a host. An absent host is unreadable, whatever reading comes with it. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
 func Verdict(in VerdictInput) VerdictWord {
 	switch {
 	case in.Unreadable || in.Load.Cores < 1:
+		return VerdictUnreadable
+	case in.State == model.HostAbsent:
 		return VerdictUnreadable
 	case in.State == model.HostDraining:
 		return VerdictDraining
