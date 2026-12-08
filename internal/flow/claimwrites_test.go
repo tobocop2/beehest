@@ -216,11 +216,11 @@ func holdRun(t *testing.T, h *harness, engine *Engine, others func(context.Conte
 		r.done <- err
 	}()
 
-	require.Eventually(t, func() bool { return len(engine.holds.snapshot()) == 1 }, 10*time.Second, 10*time.Millisecond)
+	soon(t, func() bool { return len(engine.holds.snapshot()) == 1 }, "the engine holds the claim of the run")
 
 	select {
 	case <-r.waiting:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the command of the run never started")
 	}
 
@@ -290,7 +290,7 @@ func TestClaimWrites_ACommandStepIsCancelledWhenTheRunLosesItsClaim(t *testing.T
 
 	select {
 	case <-run.canceled:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the command kept running after the claim was lost")
 	}
 
@@ -468,7 +468,7 @@ func TestClaimWrites_ALossWhileTheMergeRunsCancelsTheContextOfTheMerge(t *testin
 
 	select {
 	case mergeCtx = <-rig.merger.hold:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the merge never started")
 	}
 
@@ -476,7 +476,7 @@ func TestClaimWrites_ALossWhileTheMergeRunsCancelsTheContextOfTheMerge(t *testin
 
 	select {
 	case <-mergeCtx.Done():
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the merge kept running after the claim was lost: it runs under a context that the claim does not own")
 	}
 
@@ -521,7 +521,7 @@ func TestClaimWrites_ALossWhileARoundWriteRunsCancelsTheContextOfTheWrite(t *tes
 	case writeCtx = <-hold.got:
 	case err := <-ended:
 		require.Fail(t, "the run ended before the cut", "%v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the cut never started")
 	}
 
@@ -529,7 +529,7 @@ func TestClaimWrites_ALossWhileARoundWriteRunsCancelsTheContextOfTheWrite(t *tes
 
 	select {
 	case <-writeCtx.Done():
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the cut kept running after the claim was lost: it runs under a context that the claim does not own")
 	}
 

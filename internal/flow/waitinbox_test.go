@@ -30,7 +30,7 @@ func sendWhenRunExists(t *testing.T, h *harness, env envelope) {
 
 	client := h.client(t, testVersion)
 
-	require.Eventually(t, func() bool { return sendEnvelope(client.flow, testRun, env) == nil }, 10*time.Second, 20*time.Millisecond, "the run exists to take a message")
+	soon(t, func() bool { return sendEnvelope(client.flow, testRun, env) == nil }, "the run exists to take a message")
 }
 
 const twoPlainWaitsFlow = `def main(item):

@@ -445,7 +445,7 @@ func TestGateHold_ARunThatAReleaseReplacedEndsWithTheJobAndTheJobRunsOnce(t *tes
 
 	select {
 	case <-old.ended:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		t.Fatal("the run that the release replaced never ended: it must end at the cancel it saw or with the result of the job")
 	}
 
@@ -466,7 +466,7 @@ func TestGateHold_ARunThatSeesTheHoldOfItsGateEndsAndLeavesTheJobCanceled(t *tes
 
 	select {
 	case <-old.ended:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		t.Fatal("the run of a held gate still waits for its canceled job: it must end and leave the wait to the run that a release starts")
 	}
 
@@ -846,7 +846,7 @@ func TestGateHold_ARunThatAReleaseReplacedNeverResumesTheJobAfterTheNewRunStarte
 
 	select {
 	case <-old.ended:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		t.Fatal("the run that the release replaced never ended")
 	}
 

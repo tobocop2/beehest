@@ -23,7 +23,7 @@ import (
 
 const (
 	sampleEvery = 5 * time.Millisecond
-	lsofTimeout = 10 * time.Second
+	lsofTimeout = soonBound
 )
 
 // errNoSocketTool means the OS offers no way to list the sockets of this process.

@@ -513,6 +513,8 @@ type fakeLifecycle struct {
 	failing  map[string]bool
 	takes    map[string]int
 	released []string
+	// deadlines is the deadline of the context of each release that had one, in order.
+	deadlines []time.Time
 	// failErr replaces errFake as the error of a failing step.
 	failErr error
 	// onClaim, when set, runs at the start of each Claim: a test uses it to move the clock during the take.
@@ -593,6 +595,11 @@ func (l *fakeLifecycle) Release(ctx context.Context, project, item, owner string
 
 	l.mu.Lock()
 	l.released = append(l.released, owner)
+
+	if deadline, ok := ctx.Deadline(); ok {
+		l.deadlines = append(l.deadlines, deadline)
+	}
+
 	l.mu.Unlock()
 
 	if l.hangs() {
@@ -611,6 +618,14 @@ func (l *fakeLifecycle) releasedBy() []string {
 	defer l.mu.Unlock()
 
 	return append([]string(nil), l.released...)
+}
+
+// releaseDeadlines lists the deadline of the context of each release, in order.
+func (l *fakeLifecycle) releaseDeadlines() []time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return append([]time.Time(nil), l.deadlines...)
 }
 
 // projectsSeen lists the project of each lifecycle call, in order.
@@ -1076,6 +1091,16 @@ func runOfClient(t *testing.T, client *Client) *runRef {
 
 // messagePending says whether a message on the inbox topic of the run waits unconsumed. DBOS wakes a receive for such a message at its next one-second poll, so the receive is not parked.
 func (r *runRef) messagePending() (bool, error) {
+	return r.inboxHolds(false)
+}
+
+// messageKept says whether a message on the inbox topic of the run is in the store, consumed or not. A run that a rewind reopened can take the message at once.
+func (r *runRef) messageKept() (bool, error) {
+	return r.inboxHolds(true)
+}
+
+// inboxHolds says whether a message on the inbox topic of the run is in the store, and, when consumed is false, not yet consumed.
+func (r *runRef) inboxHolds(consumed bool) (bool, error) {
 	db, err := sql.Open("sqlite", r.database+"?_pragma=busy_timeout(30000)")
 	if err != nil {
 		return false, err
@@ -1083,11 +1108,11 @@ func (r *runRef) messagePending() (bool, error) {
 
 	defer db.Close()
 
-	var pending bool
+	var holds bool
 
-	err = db.QueryRowContext(r.ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE destination_uuid = ? AND topic = ? AND consumed = 0)", r.id, inboxTopic).Scan(&pending)
+	err = db.QueryRowContext(r.ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE destination_uuid = ? AND topic = ? AND (consumed = 0 OR ?))", r.id, inboxTopic, consumed).Scan(&holds)
 
-	return pending, err
+	return holds, err
 }
 
 // stalled says why the run can no longer bring the awaited fact, or returns "". The run has ended, or it parks in a receive or a sleep that wakes after the bound of the wait. It reads under probe.lock and returns "" while another holder has it: a move holds it from its cancel to its rewind.

@@ -53,7 +53,7 @@ func staysTrue(t *testing.T, fact func() bool, what string) {
 }
 
 // refusalWait is how long a test waits for a start that must be refused at once. A start that is not refused waits for the run it began, so the wait ends the test as a failure.
-const refusalWait = 5 * time.Second
+const refusalWait = soonBound
 
 // refusedAtOnce returns the outcome of a start that must end at once, and fails the test when the start is still running after refusalWait.
 func refusedAtOnce(t *testing.T, done <-chan runOutcome) runOutcome {
