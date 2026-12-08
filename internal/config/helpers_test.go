@@ -18,9 +18,18 @@ func registry() config.Adapters {
 		return &config.Entry{Block: &config.Block{Name: "beads", Args: []config.Arg{{Key: "prefix"}}}, Tools: []string{"bd"}}
 	}
 	github := func() *config.Entry { return &config.Entry{Keys: []string{"repo"}, Tools: []string{"gh"}} }
+	claiming := func(entry *config.Entry, claim config.Claim) *config.Entry {
+		entry.Claim = claim
+
+		return entry
+	}
 
 	return config.Adapters{
-		Trackers: map[model.TrackerName]*config.Entry{"local": {}, "beads": beads(), "github": github()},
+		Trackers: map[model.TrackerName]*config.Entry{
+			"local":  {Claim: config.RestClaim()},
+			"beads":  claiming(beads(), config.BlockClaim("beads", "prefix")),
+			"github": claiming(github(), config.NumbersClaim()),
+		},
 		Claims:   map[model.ClaimsName]*config.Entry{"local": {}, "beads": beads()},
 		Forges:   map[model.ForgeName]*config.Entry{"github": github()},
 		Hosts: map[model.HostProvider]*config.Entry{

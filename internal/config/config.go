@@ -130,6 +130,10 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 		return Problems{err}
 	}
 
+	if err := adapters.refuseFixedClaims(); err != nil {
+		return Problems{err}
+	}
+
 	c.Pools = defaultPools(adapters)
 
 	var problems Problems
@@ -138,7 +142,13 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 		problems = append(problems, err)
 	}
 
-	return append(problems, c.loadProjects(adapters)...)
+	problems = append(problems, c.loadProjects(adapters)...)
+
+	if _, err := adapters.ClaimTable(c.Projects); err != nil {
+		problems = append(problems, err)
+	}
+
+	return problems
 }
 
 func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) error {
