@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
@@ -436,6 +438,61 @@ func TestFoldChecks_ANameRequiredTwiceIsMissingOnceAndAnUnknownBucketIsAFailure(
 	assert.Equal(t, []string{"b"}, got.Missing)
 	assert.Equal(t, 1, got.Failed, "a bucket that no case names never reads as a pass")
 	assert.Equal(t, checksFailure, got.State)
+}
+
+func TestPRChecks_ARequireThatOnlyTheRunCanTellIsWrongIsRefusedBeforeAnyRead(t *testing.T) {
+	t.Parallel()
+
+	for _, call := range []string{`pr_checks(require = str(1))`, `pr_checks(require = [len("a")])`} {
+		h, f := prHarness(t)
+
+		_, err := walkText(t, h, "def main(item):\n    "+call+"\n")
+
+		require.ErrorContains(t, err, "require", call)
+		assert.Empty(t, f.checksAsked, "%s: a refused call reads nothing", call)
+	}
+}
+
+// recordChecksField sets the checks field of the recorded pr_checks step of the run to value, as a damaged record would hold it.
+func recordChecksField(t *testing.T, h *harness, value any) {
+	t.Helper()
+
+	db := sqlOf(t, h)
+
+	var function, stored string
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT function_name, output FROM operation_outputs WHERE workflow_uuid = ? AND function_name LIKE 'pr_checks:%'", testRun).Scan(&function, &stored))
+
+	raw, err := base64.StdEncoding.DecodeString(stored)
+	require.NoError(t, err)
+
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(raw, &record))
+
+	outputs, ok := record["outputs"].(map[string]any)
+	require.True(t, ok, "the record holds the outputs of the step")
+
+	outputs[checksField] = value
+	damaged, err := json.Marshal(record)
+	require.NoError(t, err)
+
+	_, err = db.ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = ?", base64.StdEncoding.EncodeToString(damaged), testRun, function)
+	require.NoError(t, err)
+}
+
+func TestPRChecks_AReplayOfARecordWithDamagedChecksEndsTheRunAndNeverGuesses(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "def main(item):\n    r = pr_checks(name = \"ci\")\n    wait(name = \"ask\", question = \"go?\")\n    command(name = \"seen\", run = [\"seen\", r.state])\n")
+	h, f := prHarness(t)
+	f.checks = PullChecks{Number: 7, Head: "abc", Rows: []model.Check{checkOf("build", model.CheckPass, "SUCCESS")}}
+	interrupted(t, h, file)
+
+	recordChecksField(t, h, "damaged")
+
+	next := h.engine(t)
+
+	require.ErrorContains(t, receive(t, runInBackground2(next, file)).err, "the checks are a string, not a list")
+	assert.Empty(t, h.commands.ranBy(testItem), "no step after the damaged record runs on a guess")
 }
 
 func TestStructRows_RefuseAValueThatIsNoListOfDicts(t *testing.T) {
