@@ -20,7 +20,7 @@ import (
 // jiraTracker is the entry of the Jira tracker. A check reads the block and the credential and makes no call. The token is read at the start of the engine.
 func jiraTracker(roles *writers) trackerAdapter {
 	return trackerAdapter{
-		registration: registration{Entry: config.Entry{Block: blockOf(jira.Block())}},
+		registration: registration{Entry: config.Entry{Block: blockOf(jira.Block()), Claim: config.BlockClaim(jira.BlockName, jira.BlockProject)}},
 		build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			built, err := newJira(roles, project)
 			if err != nil {

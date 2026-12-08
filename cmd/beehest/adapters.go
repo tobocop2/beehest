@@ -272,18 +272,27 @@ func trackerEntries(bd proc.Runner, state func() (string, error), roles *writers
 	return map[model.TrackerName]trackerAdapter{
 		local.Tracker:  localTracker(state, database),
 		trello.Tracker: trelloTracker(env),
-		beads.Tracker:  {registration: beadsRegistration(bd), build: func(_ context.Context, project model.Project) (store.Tracker, error) { return newBeads(bd, project) }},
-		storegithub.Tracker: {registration: githubRegistration(storegithub.Tool), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
+		beads.Tracker: {registration: withClaim(beadsRegistration(bd), config.BlockClaim(beads.BlockName, beads.BlockPrefix)), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
+			return newBeads(bd, project)
+		}},
+		storegithub.Tracker: {registration: withClaim(githubRegistration(storegithub.Tool), config.NumbersClaim()), build: func(_ context.Context, project model.Project) (store.Tracker, error) {
 			return newIssues(roles, project)
 		}},
 		jira.Tracker: jiraTracker(roles),
 	}
 }
 
+// withClaim returns the registration with the item ids that its tracker owns. The forge and the claim store share a registration and claim no id.
+func withClaim(reg registration, claim config.Claim) registration {
+	reg.Claim = claim
+
+	return reg
+}
+
 // trelloTracker is the entry of the Trello tracker. It keeps its items on Trello and not on disk, a card has no parent link, and a check builds it, so the files of its key and token are read.
 func trelloTracker(env map[string]string) trackerAdapter {
 	return trackerAdapter{
-		registration: registration{Entry: config.Entry{Block: blockOf(trello.Block()), NoParents: true}},
+		registration: registration{Entry: config.Entry{Block: blockOf(trello.Block()), NoParents: true, Claim: config.PrefixClaim(trello.IDPrefix)}},
 		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
 			return newTrello(ctx, env, project)
 		},
@@ -306,6 +315,7 @@ func newTrello(ctx context.Context, env map[string]string, project model.Project
 // localTracker is the entry of the local tracker: it builds and lists over local.db, and a check opens no file.
 func localTracker(state func() (string, error), database func() (config.Database, error)) trackerAdapter {
 	return trackerAdapter{
+		registration: registration{Entry: config.Entry{Claim: config.RestClaim()}},
 		build: func(ctx context.Context, project model.Project) (store.Tracker, error) {
 			return openLocalTracker(ctx, state, database, project)
 		},

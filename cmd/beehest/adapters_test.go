@@ -875,3 +875,28 @@ func TestAdapters_TheTablesOfTheClientAndTheEngineOpenThePoolOfTheDatabaseOfTheO
 		assert.Greater(t, pool.Stat().AcquireCount(), before, "the %s table reads through the pool of the options", name)
 	}
 }
+
+func TestItemID_EveryTrackerOfTheBuildClaimsItsOwnIds(t *testing.T) {
+	t.Parallel()
+
+	registered := newAdapters(beadstest.NewBd(t), nil, nil).registry()
+	projects := map[string]config.Project{}
+
+	for name := range registered.Trackers {
+		project := model.Project{Tracker: name}
+		project.Blocks = map[string]*model.Block{
+			beads.BlockName: model.NewBlock("", []model.BlockEntry{model.TextEntry(beads.BlockPrefix, "bd")}),
+			jira.BlockName:  model.NewBlock("", []model.BlockEntry{model.TextEntry(jira.BlockProject, "PROJ")}),
+		}
+		projects[string(name)] = config.Project{Project: project}
+	}
+
+	table, err := registered.ClaimTable(projects)
+	require.NoError(t, err, "the claims of the real trackers do not collide")
+
+	for id, want := range map[string]model.TrackerName{"12": storegithub.Tracker, "tr-ab": trello.Tracker, "bd-7": beads.Tracker, "PROJ-9": jira.Tracker, "fix-login": local.Tracker} {
+		got, err := table.TrackerOf(id)
+		require.NoError(t, err, id)
+		assert.Equal(t, want, got, id)
+	}
+}

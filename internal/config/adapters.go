@@ -89,6 +89,8 @@ type Entry struct {
 	NoParents bool
 	// NoReader is true for a tracker that cannot read comments or parents. A workflow that calls item_read on a project with such a tracker is refused.
 	NoReader bool
+	// Claim is the form of the item ids that a tracker owns. A tracker with no claim owns no id.
+	Claim Claim
 }
 
 // Adapters is the registry of every adapter of a build: the names that the config accepts, by kind, with the entry of each name.
