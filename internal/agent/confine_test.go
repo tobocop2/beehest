@@ -264,6 +264,21 @@ func TestRunner_AConfinedRunWithNoLoginFileInTheRunnerFolderStartsWithoutIt(t *t
 	assert.NoFileExists(t, filepath.Join(enforcer.login, "settings.json"))
 }
 
+func TestRunner_AConfinedRunWhoseRunnerSetsNoConfigFolderGivesTheCliNoLoginFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.Runner.ConfigDir = ""
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.NotEmpty(t, enforcer.cmd.Argv, "the run started under the enforcer")
+	assert.Empty(t, enforcer.login, "the runner gave no login folder, so the CLI reads its default folder")
+
+	for _, pair := range enforcer.cmd.Env {
+		assert.False(t, strings.HasPrefix(pair, "CLAUDE_CONFIG_DIR="), "the confined CLI got %q, a login folder that the runner did not set", pair)
+	}
+}
+
 func TestRunner_AConfinedOpenCodeRunFindsTheSeededConfigUnderTheXdgConfigHomeThatTheCliGot(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.Sandbox = &agent.SandboxPlan{Work: f.work}
