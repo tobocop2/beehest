@@ -49,6 +49,9 @@ const header = `(version 1)
 (allow file-read-data (literal "/"))
 `
 
+// keychainRule is the rule that a plan with Keychain adds: the lookup of securityd, the one Mach service that a read of the login Keychain needs.
+const keychainRule = "(allow mach-lookup (global-name \"com.apple.SecurityServer\"))\n"
+
 // systemRead lists the folders of macOS that every program loads from at start, whatever the plan reads: the system frameworks, the shared cache of the
 // libraries, the time zones and the choice of /bin/sh. None of them holds data of a person. The plan names every other path, /etc and /usr included.
 func systemRead() []string {
@@ -66,15 +69,25 @@ func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 	defines = rules(&b, "R", "file-read*", reads, defines)
 	defines = rules(&b, "W", "file-read* file-write*", plan.Write, defines)
 
-	if port > 0 {
-		b.WriteString("(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))))\n")
-
-		defines = append(defines, "PORT="+strconv.Itoa(port))
+	if plan.Keychain {
+		b.WriteString(keychainRule)
 	}
 
+	defines = proxyRule(&b, port, defines)
 	defines = denials(&b, plan.DenyRead, defines)
 
 	return b.String(), defines
+}
+
+// proxyRule writes the rule that lets the command connect to the port of the allow-list proxy on localhost, and adds its -D argument. A port of 0 adds nothing.
+func proxyRule(b *strings.Builder, port int, defines []string) []string {
+	if port <= 0 {
+		return defines
+	}
+
+	b.WriteString("(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))))\n")
+
+	return append(defines, "PORT="+strconv.Itoa(port))
 }
 
 // denials writes one deny rule for each pattern, after the allow rules, and adds its -D argument. The last rule that matches a path decides, so a file that

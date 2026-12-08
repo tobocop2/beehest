@@ -60,6 +60,7 @@ func Run(t *testing.T, e sandbox.Enforcer) {
 
 	t.Run("a read under home is refused", func(t *testing.T) { readUnderHome(t, e) })
 	t.Run("a write outside the allowed paths is refused", func(t *testing.T) { writeOutside(t, e) })
+	t.Run("a plan with Keychain still refuses a write outside the plan", func(t *testing.T) { keychain(t, e) })
 	t.Run("the exit code passes through", func(t *testing.T) { exitCode(t, e) })
 	t.Run("the command reads its stdin", func(t *testing.T) { stdin(t, e) })
 	t.Run("a listed domain works and an unlisted domain is refused", func(t *testing.T) { domains(t, e) })
@@ -187,6 +188,21 @@ func writeOutside(r reporter, e sandbox.Enforcer) {
 	denied := run(r, e, plan, "echo x > "+outside)
 	expect(r, denied.code != 0, "a write outside the plan exited 0: %s", denied.out)
 	expect(r, !exists(outside), "a write outside the plan made a file")
+}
+
+// keychain runs the write check again under a plan with Keychain set: the field opens no path and no network, so a write outside the plan stays refused.
+func keychain(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	plan := base(r)
+	plan.Keychain = true
+	inside := filepath.Join(plan.Write[0], "ok")
+	outside := filepath.Join(homeFolder(r), "bad")
+
+	expect(r, run(r, e, plan, "echo x > "+inside).code == 0, "a write inside an allowed path of a Keychain plan works")
+
+	denied := run(r, e, plan, "echo x > "+outside)
+	expect(r, denied.code != 0 && !exists(outside), "a write outside a Keychain plan exited %d and made a file: %s", denied.code, denied.out)
 }
 
 func exists(path string) bool {

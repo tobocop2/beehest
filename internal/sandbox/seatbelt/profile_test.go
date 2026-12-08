@@ -34,6 +34,19 @@ func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 	assert.Contains(t, text, `(global-name "com.apple.system.opendirectoryd.libinfo")`)
 }
 
+func TestProfile_AKeychainPlanOpensTheLookupOfSecurityDAndNoOtherService(t *testing.T) {
+	t.Parallel()
+
+	plain, plainDefines := seatbelt.Profile(sandbox.Plan{}, 0)
+	text, defines := seatbelt.Profile(sandbox.Plan{Keychain: true}, 0)
+
+	assert.NotContains(t, plain, "com.apple.SecurityServer", "a plan without Keychain keeps the service closed")
+	assert.Contains(t, text, `(allow mach-lookup (global-name "com.apple.SecurityServer"))`)
+	assert.Equal(t, strings.Count(plain, "global-name")+1, strings.Count(text, "global-name"), "one more service, and no other")
+	assert.Equal(t, strings.Count(plain, "(allow file-read"), strings.Count(text, "(allow file-read"), "no Keychain file path")
+	assert.Equal(t, plainDefines, defines, "the rule holds no parameter")
+}
+
 func TestProfile_APortOpensTheProxyPortOnLocalhostOnly(t *testing.T) {
 	t.Parallel()
 
