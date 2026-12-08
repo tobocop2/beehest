@@ -24,7 +24,7 @@ const threadsCommentText = "the-text-of-a-review-comment-7f3a91"
 
 // unresolvedThreads is two open threads of one reviewer: t1 on a line and t2 on another file. Each first comment holds the text threadsCommentText.
 func unresolvedThreads() PullFeedback {
-	note := model.ThreadNote{Author: "alice", Text: threadsCommentText}
+	note := model.ThreadNote{Author: "alice", Association: model.AssociationOwner, Text: threadsCommentText} // an owner comment keeps its text in the result of pr_feedback, so only the lane keeps it out of the question
 
 	return PullFeedback{Number: threadsPull, Threads: []model.Thread{
 		{ID: "t1", Path: "a.go", Line: 3, Comments: []model.ThreadNote{note}},
@@ -164,7 +164,7 @@ func TestExample_AnAnswerWithAWordThatIsNoThreadIdResolvesNoThreadAndSaysSoInThe
 
 	require.NoError(t, got.outcome.err)
 	assert.Empty(t, rig.h.forge.resolved, "the answer is free text, so t1 is not resolved, and t2 is not resolved either")
-	assert.Contains(t, got.log, "answer_threads: the answer holds 3 words that are no thread id (all, but, t2)", "the log says why no thread is resolved")
+	assert.Contains(t, got.log, "answer_threads: the answer holds 2 words that are no thread id (all, but)", "the log says why no thread is resolved")
 }
 
 func TestExample_AnAnswerOfOnlySpacesResolvesNoThreadAndWritesNoLogLine(t *testing.T) {
@@ -207,9 +207,12 @@ func TestExample_AnOpenRunThatPassedTheApprovalCommentReplaysWithoutTheQuestionA
 	current, err := os.ReadFile(filepath.Clean(file))
 	require.NoError(t, err)
 
+	// Both files hold the wait after the guard point. The first start has no guard, so its run passes the point with no marker.
 	old := strings.Replace(string(current), threadsGuard, holdAfterApproval, 1)
 	require.NotEqual(t, string(current), old, "the example holds the guarded call")
 	require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the example copy of this test
+
+	resumed := strings.Replace(string(current), threadsGuard, threadsGuard+holdAfterApproval, 1)
 
 	stopCtx, stop := context.WithCancel(t.Context())
 	first, err := NewEngine(stopCtx, h.opts, h.deps())
@@ -230,10 +233,16 @@ func TestExample_AnOpenRunThatPassedTheApprovalCommentReplaysWithoutTheQuestionA
 	require.NoError(t, first.Shutdown())
 	expireLease(h)
 
-	require.NoError(t, os.WriteFile(file, current, 0o600)) //nolint:gosec // the example copy of this test
-	require.NoError(t, h.client(t, testVersion).ResumeOnThisFile(testItem))
+	require.NoError(t, os.WriteFile(file, []byte(resumed), 0o600)) //nolint:gosec // the example copy of this test
+
+	resumer := h.client(t, testVersion)
+	require.NoError(t, resumer.ResumeOnThisFile(testItem))
 
 	engine := h.engine(t)
+
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
+		return openQuestion(t, resumer) == "hold after the approval" && resumer.Reply(testItem, Reply{Text: "go"}) == nil
+	}))
 
 	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
 		last, found, readErr := latestRun(engine.store(), testItem)
