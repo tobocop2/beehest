@@ -1,5 +1,5 @@
 {
-  description = "Run a coding-agent workflow as a durable program: the engine runs the steps, and no agent holds a credential";
+  description = "Run your agents through a process you write as a Starlark workflow: the engine runs the steps, and no agent holds a credential";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -47,7 +47,7 @@
           '';
 
           meta = {
-            description = "Run a coding-agent workflow as a durable program";
+            description = "Run your agents through a process you write as a Starlark workflow";
             homepage = "https://github.com/tobocop2/beehest";
             license = pkgs.lib.licenses.mit;
             mainProgram = "beehest";

@@ -1,6 +1,6 @@
 version = '5.0'
 name = 'beehest'
-description = 'Go tool that takes a backlog of issues to reviewed, gated pull requests with any coding agent'
+description = 'Go engine that runs agents through a process you write as a Starlark workflow'
 gitignore = true
 presets = ["claude", "codex", "opencode"]
 # beehest ships no generic or personal skills: every builtin domain is off, so the
