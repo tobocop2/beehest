@@ -187,11 +187,7 @@ func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheShareUnderEachPairOfS
 	count := 0
 
 	for _, percent := range []string{"", "70", "85"} {
-		want := handoffDefaultPercent
-		if percent != "" {
-			_, err := fmt.Sscanf(percent, "%d", &want)
-			require.NoError(t, err)
-		}
+		want := handoffShareOf(t, percent)
 
 		for kImpl := 0; kImpl <= 3; kImpl++ {
 			for kFix := 0; kFix <= 3; kFix++ {
@@ -203,32 +199,54 @@ func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheShareUnderEachPairOfS
 
 				t.Run(fmt.Sprintf("share_%s_implement_%d_fix_%d", percent, kImpl, kFix), func(t *testing.T) {
 					t.Parallel()
-
-					calls, held, why := handoffExpected(controlCalls, kImpl, kFix)
-					got := handoffRunOf(t, percent, handoffStops(kImpl, kFix), held != "")
-
-					assert.Equal(t, calls, got.rig.calls(), "the calls: a note step and a replacement after each context stop")
-					handoffCheckRequests(t, got.rig.h.agents.seen(), want)
-
-					if held == "" {
-						require.NoError(t, got.err)
-						assert.Empty(t, got.writer.notes, "no hold note when no hand-off runs out")
-
-						return
-					}
-
-					require.Error(t, got.err)
-					assert.Contains(t, got.err.Error(), "REFUSE", "after the answer of the owner the item ends at the cap")
-					require.Len(t, got.writer.notes, 1, "one hold note")
-					assert.Contains(t, got.writer.notes[0], "The "+held+" step stopped at the context cap and "+why)
-					require.NotEmpty(t, got.writer.statuses)
-					assert.True(t, strings.HasSuffix(got.writer.statuses[0], "|hold"), "the item goes on hold: %v", got.writer.statuses)
+					handoffCheckPair(t, controlCalls, percent, want, kImpl, kFix)
 				})
 			}
 		}
 	}
 
 	assert.Equal(t, 39, count, "the generator makes 3 shares of 13 pairs")
+}
+
+// handoffShareOf is the share that a run asks of its steps: the default for the empty setting, else the number of the setting.
+func handoffShareOf(t *testing.T, percent string) int {
+	t.Helper()
+
+	if percent == "" {
+		return handoffDefaultPercent
+	}
+
+	var want int
+
+	_, err := fmt.Sscanf(percent, "%d", &want)
+	require.NoError(t, err)
+
+	return want
+}
+
+// handoffCheckPair runs the lane with kImpl stops of the implement step and kFix stops of the first fix, and checks the calls, the requests and the hold.
+func handoffCheckPair(t *testing.T, controlCalls []string, percent string, want, kImpl, kFix int) {
+	t.Helper()
+
+	calls, held, why := handoffExpected(controlCalls, kImpl, kFix)
+	got := handoffRunOf(t, percent, handoffStops(kImpl, kFix), held != "")
+
+	assert.Equal(t, calls, got.rig.calls(), "the calls: a note step and a replacement after each context stop")
+	handoffCheckRequests(t, got.rig.h.agents.seen(), want)
+
+	if held == "" {
+		require.NoError(t, got.err)
+		assert.Empty(t, got.writer.notes, "no hold note when no hand-off runs out")
+
+		return
+	}
+
+	require.Error(t, got.err)
+	assert.Contains(t, got.err.Error(), "REFUSE", "after the answer of the owner the item ends at the cap")
+	require.Len(t, got.writer.notes, 1, "one hold note")
+	assert.Contains(t, got.writer.notes[0], "The "+held+" step stopped at the context cap and "+why)
+	require.NotEmpty(t, got.writer.statuses)
+	assert.True(t, strings.HasSuffix(got.writer.statuses[0], "|hold"), "the item goes on hold: %v", got.writer.statuses)
 }
 
 // The sweep resumes the implement session, so a stop of the sweep gets a note step and a fresh replacement that shows the note.
@@ -383,7 +401,7 @@ sleep 30
 `
 
 // The share that the example asks of the implement step, with the default window of the engine, ends the recorded stream of the Claude adapter as a context cap.
-func TestExampleHandoff_TheShareOfTheExampleEndsTheRecordedStreamAsAContextCap(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestExampleHandoff_TheShareOfTheExampleEndsTheRecordedStreamAsAContextCap(t *testing.T) {
 	run := handoffRunOf(t, "", nil, false)
 	require.NoError(t, run.err)
 
@@ -402,7 +420,7 @@ func TestExampleHandoff_TheShareOfTheExampleEndsTheRecordedStreamAsAContextCap(t
 
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "claude"), handoffStreamScript))
-	require.NoError(t, os.WriteFile(filepath.Join(bin, "stream"), stream, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "stream"), stream, 0o600)) //nolint:gosec // the folder is a t.TempDir of this test
 	t.Setenv("PATH", bin+":/bin:/usr/bin")
 
 	home := t.TempDir()

@@ -371,7 +371,7 @@ func TestContractCallee_AHookWithADefaultAndHandoffAgentStartTheBuiltinThatTheyN
 	t.Parallel()
 
 	callee := func(src string) (string, bool) {
-		expr, err := syntax.ParseExpr("f.star", src, 0)
+		expr, err := model.StarlarkFileOptions().ParseExpr("f.star", src, 0)
 		require.NoError(t, err)
 
 		call, isCall := expr.(*syntax.CallExpr)
