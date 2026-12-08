@@ -97,14 +97,17 @@ func TestCancelRetry_EndsTheLatestAttemptOfARetriedChildAndItsChild(t *testing.T
 	}
 }
 
-// TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline fails the first attempt of 21 after 1.5 s, inside a gather with a deadline of 3 s, and holds the
+// TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline fails the first attempt of 21 once the gather has recorded its deadline of 10 s, and holds the
 // second attempt. The deadline step is recorded once, and the wait before the retry and the wait after it each record that same deadline.
 func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
 
-	var seen21 atomic.Int32
+	var (
+		seen21 atomic.Int32
+		engine *Engine
+	)
 
 	h.commands.before = func(ctx context.Context, request CommandRequest) error {
 		if request.Item != "21" {
@@ -112,9 +115,8 @@ func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 		}
 
 		if seen21.Add(1) == 1 {
-			time.Sleep(1500 * time.Millisecond)
-
-			return errFake
+			// The failure comes after the record of the deadline, so the retry is inside the wait.
+			return failOnceDeadlineRecorded(ctx, engine, "gather:cut#1")
 		}
 
 		<-ctx.Done()
@@ -127,13 +129,11 @@ func TestGatherDeadline_ARetryInsideTheWaitKeepsTheOneDeadline(t *testing.T) {
 
 def main(item):
     a = spawn(items = ["21"], entry = "child", retries = 1, name = "a")
-    r = gather(a, timeout = "3s", on_timeout = "cancel", name = "cut").results[0]
+    r = gather(a, timeout = "10s", on_timeout = "cancel", name = "cut").results[0]
     command(name = "after", run = ["after", r.error, str(r.attempts)])
 `
-	engine := h.engine(t)
-	began := time.Now()
+	engine = h.engine(t)
 	_, err := engine.RunFile(testItem, testProject, writeFlow(t, file), modeOff())
-	took := time.Since(began)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"after deadline 2"}, h.commands.ranBy(testItem), "the second attempt was open at the deadline")
@@ -145,9 +145,23 @@ def main(item):
 		assert.Equal(t, deadline, end, "the wait %s used the deadline that the call recorded first", name)
 	}
 
-	// A loose bound only: a deadline that started again at the retry would take about 4.5 s, and a slow host adds time to both.
-	assert.Less(t, took, 20*time.Second)
 	waitOn(t, condition(func() bool { return statusOf(t, engine, "item-21-r2") == dbos.WorkflowStatusCancelled }))
+}
+
+// failOnceDeadlineRecorded polls until the parent run has recorded the deadline of the call of the step, and then fails with errFake. It returns the error of the context when that ends first.
+func failOnceDeadlineRecorded(ctx context.Context, engine *Engine, step string) error {
+	for {
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+		if err == nil && hasStep(steps, step+deadlineSuffix) {
+			return errFake
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pollEvery):
+		}
+	}
 }
 
 // recordedDeadlines reads the steps of the parent run: the deadline that the gather step recorded first, and the deadline that each of its wait steps used.

@@ -396,11 +396,8 @@ func TestSweepCancels_DropsTheMarkOfARunWhenTheItemHasANewerRun(t *testing.T) {
 func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	t.Parallel()
 
-	const (
-		// The bound is twice the limit and a separate timeout for each marker costs three times the limit, so the limit is also the room that a busy host has for the sweep itself.
-		limit   = 5 * time.Second
-		markers = 3
-	)
+	// The limit is the input of the sweep: the hung releases of the test end when it runs out.
+	const limit = 2 * time.Second
 
 	harness := newHarness(t)
 	items := []string{"12", "13", "14"}
@@ -414,7 +411,7 @@ func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	deps.Clock.Release = limit
 	engine := engineOn(t, harness, deps)
 
-	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == markers }))
+	waitOn(t, condition(func() bool { return len(harness.life.releasedBy()) == len(items) }))
 
 	for _, item := range items {
 		require.NoError(t, markCancel(engine.ctx, runID(item, 1), cancelMark{ItemInput: ItemInput{Item: item, Project: testProject}}))
@@ -424,11 +421,17 @@ func TestSweepCancels_AllTheMarkersShareOneReleaseTimeout(t *testing.T) {
 	harness.life.hang = true
 	harness.life.mu.Unlock()
 
-	began := time.Now()
+	before := len(harness.life.releaseDeadlines())
 
 	engine.sweepCancels()
 
-	assert.Less(t, time.Since(began), 2*limit, "one hung tracker delays the start once, not once for each marker")
+	sweep := harness.life.releaseDeadlines()[before:]
+
+	require.NotEmpty(t, sweep, "the sweep gives a marker back")
+
+	for _, deadline := range sweep {
+		assert.True(t, deadline.Equal(sweep[0]), "one hung tracker delays the start once, not once for each marker: the releases share one deadline")
+	}
 }
 
 func TestForgetDeleted_KeepsTheFilesOfRunsThatCouldNotBeDeleted(t *testing.T) {

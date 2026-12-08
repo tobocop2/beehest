@@ -54,8 +54,14 @@ func hasStep(steps []dbos.StepInfo, name string) bool {
 func resumedWithDeadlineAt(t *testing.T, offset time.Duration) error {
 	t.Helper()
 
-	h := newHarness(t)
-	file := writeFlow(t, formatWaitFlow("1h"))
+	return resumedFlowWithDeadlineAt(t, newHarness(t), formatWaitFlow("1h"), offset)
+}
+
+// resumedFlowWithDeadlineAt crashes a run of the flow on the harness after its wait or sleep has recorded a deadline, moves that deadline to offset from now, starts a new engine and returns the outcome of the resumed run.
+func resumedFlowWithDeadlineAt(t *testing.T, h *harness, flow string, offset time.Duration) error {
+	t.Helper()
+
+	file := writeFlow(t, flow)
 	interruptedAfterTheDeadlineIsRecorded(t, h, file)
 
 	encoded := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(offset).UnixMilli(), 10)))
@@ -107,7 +113,7 @@ func TestWait_AResumeOfARunWhoseWaitWithChoicesGotNoAnswerWaitsAgainUntilAFreshD
 	answeredAfterAResume(t, `, choices = ["go on", "stop"]`, Reply{Text: "go on"})
 }
 
-// answeredAfterAResume runs a wait with a 3 s timeout and the keywords given, lets it time out, resumes the run and sends the replies to the reopened wait.
+// answeredAfterAResume runs a wait with a 10 s timeout and the keywords given, lets it time out, resumes the run and sends the replies to the reopened wait.
 // The run must end well: the reopened wait records a fresh deadline and does not replay the one that passed.
 func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	t.Helper()
@@ -116,7 +122,7 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	h.oldBuild()
 	// The agent step comes first, so the resume does not go back to the start mark of the run.
 	h.flowIs(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n"+
-		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"3s\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")
+		"    r = wait(name = \"ask\", question = \"What now?\", timeout = \"10s\""+keywords+")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
