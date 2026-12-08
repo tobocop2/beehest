@@ -1,10 +1,10 @@
 # One item of examples/opencode-local runs through the real composition root with a fake opencode on PATH. The workflow, its prompts, its project file and its runner file
 # are the files that the example ships. Only the source of the project differs: it names the repository of the script, so the push needs no network. Items are local here.
-# The fake opencode logs the model that it got and the folder of XDG_DATA_HOME that it read. It reads the provider block in that folder, and it refuses a model that the block does not name.
+# The fake opencode logs the model that it got and the folder of XDG_DATA_HOME that it read. It also records whether the provider block in that folder names the model.
 # The fake gh opens the pull request. The item ends in the draft pull request step.
 isolate
 env HOME=$WORK/home
-# The ambient value differs from the config_dir of the runner. A step that got this folder, and not the folder of the runner, finds no provider block and stops.
+# The ambient value differs from the config_dir of the runner. A step that got this folder, and not the folder of the runner, logs that folder and finds no provider block.
 env XDG_DATA_HOME=$WORK/ambient
 
 exec git init -q -b main origin
@@ -44,11 +44,15 @@ grep -count=1 '^review ' calls.log
 ! grep '^ ' calls.log
 
 # Every step got the model of the example, and the config_dir of the runner as XDG_DATA_HOME, and not the ambient folder.
-grep -count=3 ' model=lilbee/Gpt-Oss-20B xdg='$WORK'/home/\.local/share$' calls.log
+grep -count=3 ' model=lilbee/Gpt-Oss-20B xdg=' calls.log
+grep -count=3 ' xdg='$WORK'/home/\.local/share block=' calls.log
 ! grep 'ambient' calls.log
 
+# The provider block of the runner folder names that model, so OpenCode would find it.
+grep -count=3 ' block=found$' calls.log
+
 # OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
-grep -count=3 ' args=run --format json --model lilbee/Gpt-Oss-20B model=' calls.log
+grep -count=3 ' args=run --format json --model lilbee/Gpt-Oss-20B model=lilbee/Gpt-Oss-20B ' calls.log
 
 # The engine pushed the head that the gate and the review saw, and then opened a draft pull request into the base of the project.
 exec git -C origin show 7:greeting.txt
@@ -103,12 +107,10 @@ for argument in "$@"; do
   if [ "$previous" = "--model" ]; then model=$argument; fi
   previous=$argument
 done
-echo "$step args=$* model=$model xdg=$XDG_DATA_HOME" >> "@WORK@/calls.log"
-# The provider block of the runner folder must name the model, as the block of lilbee agent-config does. A model that it does not name is refused, as OpenCode does.
-if ! grep -q "\"${model#lilbee/}\"" "$XDG_DATA_HOME/opencode/opencode.json"; then
-  echo '{"type":"error","sessionID":"s1","error":{"name":"ModelNotFound","data":{"message":"the provider block names no such model"}}}'
-  exit 1
-fi
+# The provider block of the runner folder must name the model, as the block of lilbee agent-config does. The fake records the answer and runs on, so the checks of the script own each value.
+block=missing
+if grep -q "\"${model#lilbee/}\"" "$XDG_DATA_HOME/opencode/opencode.json" 2>/dev/null; then block=found; fi
+echo "$step args=$* model=$model xdg=$XDG_DATA_HOME block=$block" >> "@WORK@/calls.log"
 case $step in
   implement) echo hello > greeting.txt && git add greeting.txt && git -c user.name=agent -c user.email=agent@example.com commit -q -m implement ;;
   review) printf '{"verdict":"approve"}\n' > "$write" ;;
