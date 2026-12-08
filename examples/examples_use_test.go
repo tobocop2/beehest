@@ -241,20 +241,44 @@ func contractCall(call *syntax.CallExpr, file string, code map[contractPair]bool
 		}
 	}
 
-	fn, named := call.Fn.(*syntax.Ident)
-	if !named || !code[contractPair{fn.Name, noKeyword}] {
+	name, named := contractCallee(call.Fn)
+	if !named || !code[contractPair{name, noKeyword}] {
 		return
 	}
 
-	uses.add(contractPair{fn.Name, noKeyword}, file)
+	uses.add(contractPair{name, noKeyword}, file)
 
 	for i, arg := range call.Args {
-		for _, keyword := range contractKeywords(arg, i, order[fn.Name], splats) {
-			if code[contractPair{fn.Name, keyword}] {
-				uses.add(contractPair{fn.Name, keyword}, file)
+		for _, keyword := range contractKeywords(arg, i, order[name], splats) {
+			if code[contractPair{name, keyword}] {
+				uses.add(contractPair{name, keyword}, file)
 			}
 		}
 	}
+}
+
+// contractHandoffAgent is the function of the library that starts an agent step with the keywords of the agent builtin. A call of it uses the keywords of agent.
+const contractHandoffAgent = "handoff_agent"
+
+// contractCallee is the builtin that a call starts: the name of the function, or the default of a hook, as in (loop.fix_agent or agent)(...). A call of
+// handoff_agent starts agent.
+func contractCallee(fn syntax.Expr) (string, bool) {
+	if paren, isParen := fn.(*syntax.ParenExpr); isParen {
+		if hook, isOr := paren.X.(*syntax.BinaryExpr); isOr && hook.Op == syntax.OR {
+			fn = hook.Y
+		}
+	}
+
+	id, named := fn.(*syntax.Ident)
+	if !named {
+		return "", false
+	}
+
+	if id.Name == contractHandoffAgent {
+		return "agent", true
+	}
+
+	return id.Name, true
 }
 
 // contractKeywords is the keywords that the argument at position i binds: the keyword it names, the keyword at its position in the signature,
@@ -341,4 +365,36 @@ func TestContractCall_OnlyTheExactNameOfABuiltinAndTheKeywordsOfThatCallCount(t 
 	assert.Empty(t, uses(`other(quorum = 2, remind = 1)`), "a keyword of another call is no use")
 	assert.Len(t, uses("wait(\"p\", 2)\nwait(\"p\", 2)"), 2, "two calls with the same keyword count once")
 	assert.Equal(t, uses(`wait("p", remind = 1, quorum = 2)`), uses(`wait("p", quorum = 2, remind = 1)`), "the order of the keywords does not matter")
+}
+
+func TestContractCallee_AHookWithADefaultAndHandoffAgentStartTheBuiltinThatTheyName(t *testing.T) {
+	t.Parallel()
+
+	callee := func(src string) (string, bool) {
+		expr, err := syntax.ParseExpr("f.star", src, 0)
+		require.NoError(t, err)
+
+		call, isCall := expr.(*syntax.CallExpr)
+		require.True(t, isCall)
+
+		return contractCallee(call.Fn)
+	}
+
+	name, named := callee(`agent(name = "a")`)
+	assert.True(t, named)
+	assert.Equal(t, "agent", name)
+
+	name, named = callee(`handoff_agent(name = "a")`)
+	assert.True(t, named)
+	assert.Equal(t, "agent", name, "a call of handoff_agent starts agent")
+
+	name, named = callee(`(loop.hook or agent)(name = "a")`)
+	assert.True(t, named)
+	assert.Equal(t, "agent", name, "the default of a hook is the builtin that the call starts")
+
+	_, named = callee(`(loop.hook and agent)(name = "a")`)
+	assert.False(t, named, "an and expression has no default")
+
+	_, named = callee(`loop.hook(name = "a")`)
+	assert.False(t, named, "a call of an attribute starts no builtin")
 }
