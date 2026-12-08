@@ -335,8 +335,12 @@ func readNameClaim(doc string) (claim nameClaim, ok bool) {
 		return nameClaim{}, false
 	}
 
-	low, _ := strconv.Atoi(found[1])  // the pattern matched digits
-	high, _ := strconv.Atoi(found[2]) // the pattern matched digits
+	low, lowErr := strconv.Atoi(found[1])
+	high, highErr := strconv.Atoi(found[2])
+
+	if lowErr != nil || highErr != nil {
+		return nameClaim{}, false
+	}
 
 	return nameClaim{low: low, high: high, allowed: expandSet(found[3]), prefix: found[4]}, true
 }

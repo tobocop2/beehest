@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The tests of this file prove sentences of the help texts that docPins lists. Each name says the behaviour that its pin relies on.
+// The tests of this file prove sentences of the help texts that docPins lists. Each name says the behavior that its pin relies on.
 
 func TestItemStop_TheRunGoesOnAfterTheCall(t *testing.T) {
 	t.Parallel()

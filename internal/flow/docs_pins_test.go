@@ -198,21 +198,33 @@ func proofTests(t *testing.T, root string) map[string]bool {
 			return nil
 		}
 
-		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return err
+		found, err := testFuncNames(fset, path)
+		for _, name := range found {
+			names[name] = true
 		}
 
-		for _, decl := range file.Decls {
-			if fn, isFunc := decl.(*ast.FuncDecl); isFunc && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
-				names[fn.Name.Name] = true
-			}
-		}
-
-		return nil
+		return err
 	}))
 
 	return names
+}
+
+// testFuncNames lists the names of the test functions of one Go file. A method is no test.
+func testFuncNames(fset *token.FileSet, path string) ([]string, error) {
+	file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+
+	var names []string
+
+	for _, decl := range file.Decls {
+		if fn, isFunc := decl.(*ast.FuncDecl); isFunc && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
+			names = append(names, fn.Name.Name)
+		}
+	}
+
+	return names, nil
 }
 
 func TestDocPins_EachPinnedSentenceIsASentenceOfItsRowAndNamesProofTestsThatExist(t *testing.T) {
