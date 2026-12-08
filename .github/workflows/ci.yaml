@@ -188,6 +188,23 @@ jobs:
         env:
           GOTELEMETRY: "off"
 
+  # The case fold test of the temp folder check and the state folder check skips on a file system that tells case apart, and the shards run on one.
+  # This job mounts an ext4 image with casefold, runs the test there, and fails when the test does not pass.
+  casefold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Case fold test on a case-folding file system
+        run: sh scripts/casefold-test.sh
+        env:
+          GOTELEMETRY: "off"
+
   release-snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 20
