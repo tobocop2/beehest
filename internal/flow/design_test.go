@@ -136,21 +136,9 @@ func TestExample_WithoutADesignPromptAReviewThatWritesNoMechanismPassesTheLoop(t
 
 		return "approve"
 	}, noFindings, nil, "")
+	withoutDesignPrompt(t, file)
 
-	root, err := os.OpenRoot(filepath.Dir(file))
-	require.NoError(t, err)
-
-	t.Cleanup(func() { require.NoError(t, root.Close()) })
-
-	source, err := root.ReadFile("workflow.star")
-	require.NoError(t, err)
-
-	// The copy drops the one keyword that opts the example into the design round, and nothing else.
-	plain := strings.Replace(string(source), `, design_prompt = "prompts/design.md"`, "", 1)
-	require.NotEqual(t, string(source), plain, "the example opts into the design round")
-	require.NoError(t, root.WriteFile("workflow.star", []byte(plain), 0o600))
-
-	_, err = runPipeline(rig.h.engine(t), file)
+	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"opus", "sonnet", "opus", "sonnet", "opus", "opus"}, rig.models(), "plan, implement, scoped review, fix, scoped review, full review")
@@ -278,7 +266,7 @@ func TestDependencyRoute_AFindingThatBlamesADependencyRunsTheDesignStepBeforeThe
 	assert.Contains(t, rig.h.agents.requests[len(rig.h.agents.requests)-1].Prompt, "The dependency: golang.org/x/net", "the design step gets the name of the dependency on its own line, not only as the mechanism")
 }
 
-func TestDependencyRoute_AFindingThatBlamesNoDependencyRunsTheFixAsBefore(t *testing.T) {
+func TestDependencyRoute_AFindingThatBlamesNoDependencyRunsTheFix(t *testing.T) {
 	t.Parallel()
 
 	rig, file := exampleRigWithDesign(t, changesThrough(1), noFindings, fileOfReview, `{"decision":"replace","reason":"unused"}`)
@@ -319,7 +307,7 @@ func TestDependencyRoute_AKeepDecisionSendsTheNextFindingOnTheSameDependencyToTh
 func TestDependencyRoute_ADependencyFindingOnAMechanismThatTheRepeatedRuleAlsoSendsRunsTheDesignStepOnce(t *testing.T) {
 	t.Parallel()
 
-	// The repeated-mechanism rule and the dependency rule share one counter and one decided map: the design step runs once for a mechanism, whichever rule asks first.
+	// The dependency name here equals the mechanism, so both rules use one key: the design step runs once for that key, whichever rule asks first.
 	rig, file := exampleRigWithDesign(t, changesThrough(4), noFindings, func(int) string { return "go.mod" }, `{"decision":"keep","reason":"sound"}`)
 	rig.dependencies = func(review int) string {
 		if review == 4 {
@@ -333,6 +321,31 @@ func TestDependencyRoute_ADependencyFindingOnAMechanismThatTheRepeatedRuleAlsoSe
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, designSteps(rig), "one design step for the mechanism go.mod, from the repeated-mechanism rule or the dependency rule, never both")
+}
+
+func TestDependencyRoute_AKeepForADependencyThatIsNotTheFileDoesNotCoverTheFile(t *testing.T) {
+	t.Parallel()
+
+	// Reviews 1 and 2 give two fixes on a.go, and review 3 approves. Review 4 is the full review and blames golang.org/x/net, a name that is not a.go. Review 5 is a plain review of a.go.
+	rig, file := exampleRigWithDesign(t, func(review int) string {
+		if review == 3 || review > 5 {
+			return "approve"
+		}
+
+		return "changes"
+	}, noFindings, func(int) string { return "a.go" }, `{"decision":"keep","reason":"x"}`)
+	rig.dependencies = func(review int) string {
+		if review == 4 {
+			return "golang.org/x/net"
+		}
+
+		return ""
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, designSteps(rig), "the dependency gets one design step in review 4, and its keep does not cover a.go, which gets its own in review 5")
 }
 
 func TestDependencyRoute_ADependencyNamedWithAnEmptyMechanismStillRunsTheDesignStep(t *testing.T) {
@@ -360,11 +373,16 @@ func TestDependencyRoute_ADependencyFindingOfTheLastFullReviewEndsTheLoopWithNoD
 		return "approve"
 	}, noFindings, fileOfReview, `{"decision":"replace","reason":"unused"}`)
 	rig.dependencies = dependencyFor("golang.org/x/net", 2)
-	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, `, design_prompt = "prompts/design.md", rounds = 1`)), 0o600))
+	loop := libraryLoop(rig.head, `, design_prompt = "prompts/design.md", rounds = 1`)
+	loop = strings.Replace(loop, "def main(item):", "def pipeline(item):", 1)
+	loop = strings.Replace(loop, "    review_fix(item", "    loop = review_fix(item", 1)
+	loop += "    return {\"exhausted\": loop.exhausted}\n"
+	require.NoError(t, os.WriteFile(file, []byte(loop), 0o600))
 
-	_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+	result, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
+	assert.JSONEq(t, `{"exhausted":true}`, string(result.Value), "the dependency finding at the cap ends the loop exhausted")
 	assert.Equal(t, []string{"opus", "opus"}, rig.models(), "the scoped review and the full review of the one candidate")
 	assert.Zero(t, designSteps(rig), "a design step comes before a fix, and the cap leaves no fix")
 }
