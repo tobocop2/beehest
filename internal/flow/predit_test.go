@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -347,14 +348,16 @@ func TestPREdit_ALongOldBodyIsCutInTheErrorAndTheErrorSaysSo(t *testing.T) {
 	assert.NotContains(t, err.Error(), oldBody)
 	assert.Less(t, len(err.Error()), 500, "the error line does not grow with the body")
 
-	h, f = prHarness(t)
-	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
-	f.editTitleErr = errors.New("title:refused")
+	for _, short := range []string{"old-body", "Fix the thing.\n\nSteps:\n- one\n  - two  spaced\n", strings.Repeat("é", 160)} {
+		h, f = prHarness(t)
+		f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", short
+		f.editTitleErr = errors.New("title:refused")
 
-	_, err = walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+		_, err = walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
 
-	require.ErrorContains(t, err, `the old body was "old-body"`, "a short text is quoted whole")
-	assert.NotContains(t, err.Error(), "cut at", "a short text is not marked as cut")
+		require.ErrorContains(t, err, "the old body was "+strconv.Quote(short), "a text of at most 160 characters is quoted whole, with its line breaks and spaces")
+		assert.NotContains(t, err.Error(), "cut at", "a short text is not marked as cut")
+	}
 }
 
 func TestSameText_ReadsALineEndingOfCRLFAsLFAndNothingElseAsEqual(t *testing.T) {
@@ -362,6 +365,7 @@ func TestSameText_ReadsALineEndingOfCRLFAsLFAndNothingElseAsEqual(t *testing.T) 
 
 	assert.True(t, SameText("one\r\ntwo", "one\ntwo"))
 	assert.True(t, SameText("same", "same"))
+	assert.True(t, SameText("one\ntwo", "one\r\ntwo"), "each side is read with CRLF as LF")
 	assert.False(t, SameText("one\ntwo", "one two"), "a different text is not the same")
 	assert.False(t, SameText("one\rtwo", "one\ntwo"), "a lone CR is not a line ending of CRLF")
 }

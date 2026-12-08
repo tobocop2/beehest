@@ -134,7 +134,7 @@ func (s *script) prEdit(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 const oldTextLimit = dryOutLimit
 
 // partialEdit adds the old text of a write that went through to the error of a write that failed after it, because a failed step records no result. A failure with no write gives the error as it is.
-// The error quotes at most oldTextLimit characters of each old text, on one line, and says when it cut the text.
+// The error quotes at most oldTextLimit characters of each old text and says when it cut the text.
 func (s *script) partialEdit(edited EditResult, err error) error {
 	if err == nil || !edited.Changed {
 		return err
@@ -143,9 +143,15 @@ func (s *script) partialEdit(edited EditResult, err error) error {
 	return fmt.Errorf("%w (an earlier write of this call went through: the old body was %q and the old title was %q)", err, s.quotedOld(edited.OldBody), s.quotedOld(edited.OldTitle))
 }
 
-// quotedOld is an old text after the redactor, cut to oldTextLimit characters. The redactor reads the whole text, so a secret that the cut would split is still redacted.
+// quotedOld is an old text after the redactor, cut to oldTextLimit characters and left as it is when it is shorter. The redactor reads the whole text, so a secret that the cut would split is still redacted.
 func (s *script) quotedOld(text string) string {
-	return model.Clip(s.e.redact(text), oldTextLimit, fmt.Sprintf("… (cut at %d characters)", oldTextLimit))
+	text = s.e.redact(text)
+
+	if cut := model.FirstRunes(text, oldTextLimit); cut != text {
+		return fmt.Sprintf("%s… (cut at %d characters)", cut, oldTextLimit)
+	}
+
+	return text
 }
 
 // editCall is a pr_edit call after its arguments passed the checks. failure is a mode of workflow.FailureModes.
