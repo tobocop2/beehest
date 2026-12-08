@@ -1809,7 +1809,7 @@ def _lane(item, project, round_settings):
         item_status(name = "hold-regression-rise", id = item.id, status = "hold")
         return item_value(item, loop.head, False, "regression-rise", loop.host_losses)
 
-    # After two fixes on one mechanism, a design step decides whether the mechanism should exist. A replace or a delete ends the loop:
+    # After two fixes on one mechanism, or a review that blames a dependency, a design step decides whether the mechanism should exist. A replace or a delete ends the loop:
     # the item gets the decision and the reason as the comment and the hold status, and a person rules on it.
     if loop.design != None:
         item_comment(

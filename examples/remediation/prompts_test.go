@@ -547,7 +547,7 @@ func beforeReviewRules() []rule {
 	}
 }
 
-// designStepRules are the three rules of the design step. Rule 1 and rule 3 are in the plan prompt, which is the design lane. Rule 3 is also in each lane that acts on a cause.
+// designStepRules are the three rules of the design step. Rule 1 and rule 3 are in the plan prompt, which is the design lane. Rule 3 is also in each lane that acts on a cause. The two design_dependency rows pin the dependency route of the design step.
 func designStepRules() []rule {
 	hypothesis := "A diagnosis is a hypothesis until its probe runs"
 	refuted := "A probe that refutes the cause sends the item back to diagnosis"
@@ -559,6 +559,8 @@ func designStepRules() []rule {
 		{"design_hypothesis", "name the refuted probe and your evidence at the top of the plan, so that the implement lane writes the output `hold`", []string{plan}},
 		{"design_hypothesis", "write the output `hold` in the shape of the section \"When the item needs the owner\" (the refuted probe and your evidence in `question`, at least two different `options`, and your `recommendation`), and stop", []string{fix}},
 		{"design_hypothesis", "name the refuted probe in the reason, so that the fix round starts from a new diagnosis", []string{"design"}},
+		{"design_dependency", "Do not patch around a dependency before you judge it", []string{"design"}},
+		{"design_dependency", "Write the output `dependency` beside them", []string{review}},
 	}
 }
 

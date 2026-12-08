@@ -64,6 +64,8 @@ type agentRig struct {
 	project model.Project
 	// sandbox is the sandbox mode that run records. It is off unless a test sets it.
 	sandbox model.SandboxMode
+	// dependencies is the output dependency that the review of the given number writes. A nil value writes an empty text beside each mechanism.
+	dependencies func(review int) string
 
 	mu     sync.Mutex
 	failed []error

@@ -123,7 +123,7 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 				verdict = "approve"
 			}
 
-			rig.put(req.OutputFile, jsonText(map[string]string{"verdict": verdict, "findings": findings, "open": "", "mechanism": ""}))
+			rig.put(req.OutputFile, jsonText(map[string]string{"verdict": verdict, "findings": findings, "open": "", "mechanism": "", "dependency": ""}))
 
 			out.reviews, out.reviewSaw, out.reviewData = append(out.reviews, req), append(out.reviewSaw, seen), append(out.reviewData, text)
 		case strings.Contains(req.Prompt, "FIX"):
