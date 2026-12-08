@@ -17,10 +17,12 @@ import (
 
 // eachKeyword calls visit for each keyword of each builtin, with the doc that the registry gives it.
 func eachKeyword(visit func(builtin string, p Param)) {
+	docs := KeywordDocs()
+
 	for _, builtin := range Signed() {
 		params, _ := Signature(builtin)
 
-		for _, p := range Described(builtin, params) {
+		for _, p := range Described(docs, builtin, params) {
 			visit(builtin, p)
 		}
 	}

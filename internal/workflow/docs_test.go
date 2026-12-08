@@ -33,7 +33,7 @@ func TestKeywordDocs_EveryLineOfTheDocTextsIsAnEntry(t *testing.T) {
 	}
 
 	entries := 0
-	for _, keywords := range keywordDocs() {
+	for _, keywords := range KeywordDocs() {
 		entries += len(keywords)
 	}
 
@@ -43,7 +43,7 @@ func TestKeywordDocs_EveryLineOfTheDocTextsIsAnEntry(t *testing.T) {
 func TestKeywordDocs_EntryNamesABuiltinAndAKeywordOfItsSignature(t *testing.T) {
 	t.Parallel()
 
-	for builtin, keywords := range keywordDocs() {
+	for builtin, keywords := range KeywordDocs() {
 		params, signed := Signature(builtin)
 		require.True(t, signed, "the docs name %s, which has no signature", builtin)
 
@@ -62,7 +62,8 @@ func TestDescribed_GivesTheDocAndTheDefaultAndLeavesAnUndocumentedKeywordEmpty(t
 	t.Parallel()
 
 	params, _ := Signature(agentName)
-	described := Described(agentName, params)
+	docs := KeywordDocs()
+	described := Described(docs, agentName, params)
 	byName := map[string]Param{}
 
 	for _, p := range described {
@@ -74,11 +75,23 @@ func TestDescribed_GivesTheDocAndTheDefaultAndLeavesAnUndocumentedKeywordEmpty(t
 	assert.NotEmpty(t, byName["prompt"].Doc)
 	assert.Empty(t, byName["prompt"].Default)
 
-	for _, p := range Described(agentName, []Param{{Name: "no_such_keyword"}}) {
+	for _, p := range Described(docs, agentName, []Param{{Name: "no_such_keyword"}}) {
 		assert.Empty(t, p.Doc, p.Name)
 	}
 
-	for _, p := range Described("no_such_builtin", []Param{{Name: "prompt"}}) {
+	for _, p := range Described(docs, "no_such_builtin", []Param{{Name: "prompt"}}) {
 		assert.Empty(t, p.Doc, p.Name)
 	}
+}
+
+func TestDescribed_ReadsTheDocsItIsGivenAndParsesNoDocText(t *testing.T) {
+	t.Parallel()
+
+	given := Docs{agentName: {"prompt": {Doc: "the given doc", Default: "given"}}}
+
+	described := Described(given, agentName, []Param{{Name: "prompt"}, {Name: "model"}})
+
+	assert.Equal(t, "the given doc", described[0].Doc)
+	assert.Equal(t, "given", described[0].Default)
+	assert.Empty(t, described[1].Doc, "the model keyword has a doc in the doc text, but not in the docs that the call got")
 }

@@ -20,6 +20,8 @@ Write the output `parked` as a text that holds a JSON list, for example `{"parke
 - `operator`: `true` when an operator hits the finding in normal use, otherwise `false`.
 
 Do not assign the issue to anyone. An issue with no assignee stays in the queue.
+{{ with index .facts.vars "round" }}{{ with index . "issue_headings" }}The round sets `issue_headings`: write each of these headings as a whole line of the `body`, spelled as listed:{{ range . }} `{{ . }}`{{ end }}. An entry whose `body` lacks one is a bad entry.
+{{ end }}{{ end }}
 
 Write it to {{ .output_file }} as JSON.
 
