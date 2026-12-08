@@ -192,10 +192,11 @@ func TestPullsEdit_ATitleThatFailsAfterTheBodyWasWrittenWritesOnlyTheTitleOnTheR
 	f.fail["SetTitle"] = true
 	req := flow.EditRequest{Title: "new-title", Body: "new-body"}
 
-	_, err := openOver(f).Edit(t.Context(), "p", "bb-1", req)
+	first, err := openOver(f).Edit(t.Context(), "p", "bb-1", req)
 
 	require.ErrorIs(t, err, errFake)
 	assert.Equal(t, []string{"body|9|new-body"}, f.writes, "the body went before the title failed")
+	assert.Equal(t, flow.EditResult{Number: 9, Changed: true, Title: "old-title", Body: "new-body", OldBody: "old-body"}, first, "the first call shows the body write with its old text next to the error")
 
 	f.fail["SetTitle"] = false
 
@@ -289,4 +290,19 @@ func TestPullsEdit_AProjectWithNoForgeIsAnError(t *testing.T) {
 	_, err := p.Edit(t.Context(), "p", "bb-1", flow.EditRequest{Body: "b"})
 
 	require.ErrorIs(t, err, errFake)
+}
+
+func TestPullsEdit_AnExpectedTextIsAcceptedWhenThePullRequestHasTheNewTextAlready(t *testing.T) {
+	t.Parallel()
+
+	f := newEditForge()
+	f.open["bb-1"] = 9
+	f.bodies[9], f.titles[9] = "new-body", "new-title"
+
+	got, err := openOver(f).Edit(t.Context(), "p", "bb-1", flow.EditRequest{Title: "new-title", Body: "new-body", ExpectTitle: "old-title", ExpectBody: "old-body"})
+
+	require.NoError(t, err, "the repeat of a call whose write went through is no refusal")
+	assert.False(t, got.Changed)
+	assert.Equal(t, flow.EditResult{Number: 9, Title: "new-title", Body: "new-body"}, got)
+	assert.Empty(t, f.writes)
 }

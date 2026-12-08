@@ -1584,10 +1584,12 @@ type fakeForge struct {
 	resolveChanged bool
 	resolveNumber  int
 	// pullTitle and pullBody are the text on the pull request that Edit reads and writes. editNumber is its number. editErr fails Edit before it reads.
+	// editTitleErr fails Edit after it wrote the body and before it writes the title.
 	// editAsked holds each Edit request. editWrites holds each write of Edit as title|body|text.
 	pullTitle, pullBody string
 	editNumber          int
 	editErr             error
+	editTitleErr        error
 	editAsked           []EditRequest
 	editWrites          []string
 	// talk holds the conversation comments of each item number, in the order they were written. talkErr fails every read of them, and talkReads counts the reads.
@@ -1698,6 +1700,13 @@ func (f *fakeForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditR
 	before := len(f.editWrites)
 	out := EditResult{Number: f.editNumber}
 	out.OldBody = f.editWrite("body", &f.pullBody, req.Body)
+
+	if f.editTitleErr != nil {
+		out.Changed, out.Body, out.Title = len(f.editWrites) > before, f.pullBody, f.pullTitle
+
+		return out, f.editTitleErr
+	}
+
 	out.OldTitle = f.editWrite("title", &f.pullTitle, req.Title)
 	out.Changed = len(f.editWrites) > before
 

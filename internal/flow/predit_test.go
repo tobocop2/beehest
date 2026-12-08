@@ -243,3 +243,71 @@ func TestDryRun_PREditWritesNothing(t *testing.T) {
 	assert.Contains(t, out.String(), "pr_edit:ed#1")
 	assert.Contains(t, out.String(), "command:seen#1", "the run passed the check: the edit is shown as done on pull request 1")
 }
+
+func TestPREdit_ATitleThatFailsAfterTheBodyWasWrittenGivesTheBodyWriteAndTheErrorOnTheFirstCall(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
+	f.editTitleErr = errors.New("title:refused")
+
+	flow := "def main(item):\n    r = pr_edit(title = \"new-title\", body = \"new-body\", failure = \"return\", name = \"ed\")\n    command(name = \"seen\", run = [\"seen\", str(r.number), str(r.changed), \"[\" + r.title + \"]\", \"[\" + r.body + \"]\", \"[\" + r.old_title + \"]\", \"[\" + r.old_body + \"]\", \"[\" + r.error + \"]\"])\n"
+
+	_, err := walkText(t, h, flow)
+
+	require.NoError(t, err, "failure return keeps the run going")
+	assert.Equal(t, []string{"7", "True", "[old-title]", "[new-body]", "[]", "[old-body]", "[title:refused]"}, seenBy(t, h), "the body went through, so the result holds it with its old text, and the error is next to it")
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+}
+
+func TestPREdit_ATitleThatFailsAfterTheBodyWasWrittenFailsTheStepWithTheOldBodyInTheError(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
+	f.editTitleErr = errors.New("title:refused")
+
+	_, err := walkText(t, h, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n")
+
+	require.ErrorContains(t, err, "title:refused")
+	require.ErrorContains(t, err, `the old body was "old-body"`, "a failed step records no result, so the error holds the text that the write replaced")
+	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
+}
+
+func TestPREdit_APullLibraryCallPassesTheExpectedTextAndTheForbiddenTextOn(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "old-body"
+
+	flow := "load(\"@beehest//pull.star\", \"edit_pull\")\n\ndef main(item):\n    edit_pull(name = \"ep\", title = \"new-title\", body = \"new-body\", expect_title = \"old-title\", expect_body = \"old-body\", forbid_text = [\"secret\"])\n"
+
+	_, err := walkText(t, h, flow)
+
+	require.NoError(t, err)
+	assert.Equal(t, []EditRequest{{Title: "new-title", Body: "new-body", ExpectTitle: "old-title", ExpectBody: "old-body"}}, f.editAsked, "the expected text reaches the forge")
+
+	h, f = prHarness(t)
+
+	flow = "load(\"@beehest//pull.star\", \"edit_pull\")\n\ndef main(item):\n    edit_pull(name = \"ep\", body = \"a secret body\", forbid_text = [\"secret\"])\n"
+
+	_, err = walkText(t, h, flow)
+
+	require.ErrorContains(t, err, "forbid_text", "the forbidden text is refused through the library call")
+	assert.Empty(t, f.editAsked)
+}
+
+func TestPREdit_AnExpectedTextOfTheCallIsAcceptedWhenThePullRequestHasTheNewTextAlready(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullBody = 7, "new-body"
+
+	flow := "def main(item):\n    r = pr_edit(body = \"new-body\", expect_body = \"old-body\", name = \"ed\")\n    command(name = \"seen\", run = [\"seen\", str(r.changed), \"[\" + r.old_body + \"]\", r.body])\n"
+
+	_, err := walkText(t, h, flow)
+
+	require.NoError(t, err, "the text of a first run that crashed after its write is the new text, and the repeat is no refusal")
+	assert.Equal(t, []string{"False", "[]", "new-body"}, seenBy(t, h))
+	assert.Empty(t, f.editWrites)
+}

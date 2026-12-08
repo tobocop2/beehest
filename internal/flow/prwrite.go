@@ -123,11 +123,20 @@ func (s *script) prEdit(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 	return s.durable(prEditKind, call.label, func(ctx context.Context, _ string) (stepResult, error) {
 		edited, err := s.writes().Edit(ctx, s.in.Project, s.in.Item, call.req)
 		if err != nil && call.failure == string(workflow.FailureReturn) {
-			return stepResult{Outputs: prEditOutputs(EditResult{}, s.e.redact(err.Error()))}, nil
+			return stepResult{Outputs: prEditOutputs(edited, s.e.redact(err.Error()))}, nil
 		}
 
-		return stepResult{Outputs: prEditOutputs(edited, "")}, err
+		return stepResult{Outputs: prEditOutputs(edited, "")}, s.partialEdit(edited, err)
 	})
+}
+
+// partialEdit adds the old text of a write that went through to the error of a write that failed after it, because a failed step records no result. A failure with no write gives the error as it is.
+func (s *script) partialEdit(edited EditResult, err error) error {
+	if err == nil || !edited.Changed {
+		return err
+	}
+
+	return fmt.Errorf("%w (an earlier write of this call went through: the old body was %q and the old title was %q)", err, s.e.redact(edited.OldBody), s.e.redact(edited.OldTitle))
 }
 
 // editCall is a pr_edit call after its arguments passed the checks. failure is a mode of workflow.FailureModes.

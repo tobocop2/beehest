@@ -17,6 +17,7 @@ var errTextMoved = errors.New("the text changed since the workflow read it")
 // It reads each part that the call gives and refuses the whole call, before any write, when a part has a text that is neither the expected text nor the new text.
 // It then writes the body and the title, each only when its text differs. The writes refuse a pull request of another author, so the old text is in the result only after that check passed.
 // The read and the write are two calls to the forge, so a change in between is not seen.
+// When a write fails after another write went through, the result still shows the write that went through with its old text, next to the error.
 func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequest) (flow.EditResult, error) {
 	built, err := p.forgeOf(project)
 	if err != nil {
@@ -30,11 +31,12 @@ func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequ
 
 	parts := newEditParts(built, req)
 
-	if err = parts.run(ctx, number); err != nil {
+	err = parts.run(ctx, number)
+	if err != nil && !parts.wrote() {
 		return flow.EditResult{}, err
 	}
 
-	return parts.result(number), nil
+	return parts.result(number), err
 }
 
 // newEditParts builds the two parts of a call with the reads and the writes of the forge.
@@ -81,10 +83,13 @@ func (e editParts) run(ctx context.Context, number int) error {
 	return nil
 }
 
-// result is the answer of the call after run.
+// wrote is true when a part was written, so a call that failed later still changed the pull request.
+func (e editParts) wrote() bool { return e.body.wrote || e.title.wrote }
+
+// result is the answer of the call after run. After a failed write it holds the writes that went through, with their old text.
 func (e editParts) result(number int) flow.EditResult {
 	return flow.EditResult{
-		Number: number, Changed: e.body.wrote || e.title.wrote, Title: e.title.after(), Body: e.body.after(), OldTitle: e.title.before(), OldBody: e.body.before(),
+		Number: number, Changed: e.wrote(), Title: e.title.after(), Body: e.body.after(), OldTitle: e.title.before(), OldBody: e.body.before(),
 	}
 }
 
