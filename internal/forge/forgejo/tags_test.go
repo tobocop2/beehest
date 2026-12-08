@@ -30,7 +30,7 @@ func pagedLabels(w http.ResponseWriter, r *http.Request) {
 		rows[i] = fmt.Sprintf(`{"id": %d, "name": "label-%d"}`, i+1, i)
 	}
 
-	ok("[" + strings.Join(rows, ",") + "]")(w, r)
+	ok("["+strings.Join(rows, ",")+"]")(w, r)
 }
 
 func TestTags_ReadsTheLabelsAndTheMilestoneOfAnIssueAndOfAPullRequest(t *testing.T) {
@@ -74,7 +74,7 @@ func TestAddLabels_PutsTheLabelsOnByIdAndComparesNamesWithoutCase(t *testing.T) 
 	t.Parallel()
 
 	inst, f := serve(t, map[string]http.HandlerFunc{
-		"GET " + apiRoot + "labels":          ok(repoLabels),
+		"GET " + apiRoot + "labels":           ok(repoLabels),
 		"POST " + apiRoot + "issues/7/labels": ok(`[]`),
 	})
 
@@ -84,7 +84,7 @@ func TestAddLabels_PutsTheLabelsOnByIdAndComparesNamesWithoutCase(t *testing.T) 
 	assert.JSONEq(t, `{"labels": [3, 4]}`, inst.last(t).body)
 
 	_, failing := serve(t, map[string]http.HandlerFunc{
-		"GET " + apiRoot + "labels":          ok(repoLabels),
+		"GET " + apiRoot + "labels":           ok(repoLabels),
 		"POST " + apiRoot + "issues/7/labels": answer(http.StatusForbidden, `{"message": "no"}`),
 	})
 
@@ -95,7 +95,7 @@ func TestAddLabels_TheLabelsAreReadPastTheFirstPage(t *testing.T) {
 	t.Parallel()
 
 	inst, f := serve(t, map[string]http.HandlerFunc{
-		"GET " + apiRoot + "labels":          pagedLabels,
+		"GET " + apiRoot + "labels":           pagedLabels,
 		"POST " + apiRoot + "issues/7/labels": ok(`[]`),
 	})
 
