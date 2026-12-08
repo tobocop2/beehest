@@ -21,7 +21,8 @@ GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeou
 # of the package (FLOW_LIST) and scripts/flow-shards.sh gives each listed test to one shard by its recorded time (FLOW_TIMES), the longest
 # first, each to the shard with the least planned time. A test with no recorded time goes after the others, so a new test moves no other test.
 # "test" fails when a listed test has no recorded time, whatever its time, so the check gives the same answer at any load of the host;
-# "test-times" then writes FLOW_TIMES again from the reports of the last run. GO_TEST_TIMEOUT is the one limit on the time of a shard.
+# "test-times-new" runs the listed tests with no recorded time, alone, and adds a line for each to FLOW_TIMES; "test-times" writes the whole
+# file again from the reports of the last "test". GO_TEST_TIMEOUT is the one limit on the time of a shard.
 # Each shard writes its own coverage profile, and "coverage" merges them with the profile of the other packages (CI jobs hand
 # their profiles on as artifacts), so the gate still measures the whole package.
 # Each run writes its own test-*.log file and prints it when it ends. "test" fails if any run fails.
@@ -80,7 +81,7 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-times-new test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
@@ -192,6 +193,16 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 # test-times writes FLOW_TIMES from the JUnit reports of the last "make test", the only way the file changes. Run "make test" first.
 test-times:  ## Write the recorded time of each flow test to scripts/flow-test-times.txt from the reports of the last make test
 	@sh scripts/flow-shards.sh times $(FLOW_LIST) $(FLOW_TIMES) $(foreach s,$(FLOW_SHARDS),$(REPORT_DIR)/junit-flow-$(s).xml)
+
+# test-times-new runs only the listed tests that have no line in FLOW_TIMES and adds their lines, and it changes no other line. Run it on a quiet host.
+test-times-new:  ## Run the flow tests with no recorded time and add a line for each to scripts/flow-test-times.txt
+	@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test-times-new: go test listed no flow tests" >&2; exit 1; }
+	@times=$(FLOW_TIMES); [ -f $$times ] || times=/dev/null; \
+	names=$$(awk 'FILENAME == ARGV[1] { has[$$2] = 1; next } !($$1 in has) { printf "%s%s", sep, $$1; sep = "|" }' $$times $(FLOW_LIST)); \
+	[ -n "$$names" ] || { echo "make test-times-new: every flow test has a line in $(FLOW_TIMES)"; exit 0; }; \
+	mkdir -p $(REPORT_DIR); \
+	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-new.xml --jsonfile $(REPORT_DIR)/json-flow-new.json -- $(GO_TEST_FLAGS) -run "^($$names)\$$" $(FLOW_PKG) || exit $$?; \
+	sh scripts/flow-shards.sh add $(FLOW_LIST) $(FLOW_TIMES) $(REPORT_DIR)/junit-flow-new.xml
 
 # One run of go test each: the other packages, and the flow tests that FLOW_LIST assigns to the shard. "test" starts the runs of the slice
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
