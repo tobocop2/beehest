@@ -647,6 +647,8 @@ func TestExclusiveHost_TheHostOfAGateIsNamedOnlyWhenTheGateRunsThere(t *testing.
 		{"a_project_gate_on_this_machine", ExclusiveInput{Kind: kindGate, Project: "p", Request: CommandRequest{BuildHost: "local"}}, ""},
 		{"a_program_gate_on_a_host", ExclusiveInput{Kind: kindGate, Project: "p", Request: CommandRequest{Run: []string{"x"}, Host: "build", BuildHost: "box"}}, "box"},
 		{"a_program_gate_on_this_machine", ExclusiveInput{Kind: kindGate, Project: "p", Request: CommandRequest{Run: []string{"x"}, BuildHost: "box"}}, ""},
+		{"a_project_gate_ignores_the_host_keyword", ExclusiveInput{Kind: kindGate, Project: "p", Request: CommandRequest{Host: "build", BuildHost: "box"}}, "box"},
+		{"a_project_gate_ignores_the_host_keyword_and_takes_the_default", ExclusiveInput{Kind: kindGate, Project: "p", Request: CommandRequest{Host: "build"}}, "default-box"},
 		{"a_merge", ExclusiveInput{Kind: kindMerge, Project: "p", Request: CommandRequest{BuildHost: "box"}}, ""},
 	}
 
