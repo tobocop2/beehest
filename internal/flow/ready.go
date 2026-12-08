@@ -32,6 +32,22 @@ type PullFeedback struct {
 	Reviews []model.Review
 }
 
+// EditRequest is the new text of the open pull request of an item. An empty Title or Body leaves that part alone.
+// ExpectTitle and ExpectBody are the text that the workflow read: a part whose text on the forge is neither the expected text nor the new text is refused.
+type EditRequest struct {
+	Title, Body             string
+	ExpectTitle, ExpectBody string
+}
+
+// EditResult is what Edit did. Number is the pull request. Title and Body are the text on the pull request after the call, empty for a part that the request left alone.
+// OldTitle and OldBody are the text that this call replaced, empty for a part that it did not write.
+type EditResult struct {
+	Number            int
+	Changed           bool
+	Title, Body       string
+	OldTitle, OldBody string
+}
+
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
 type OpenResult struct {
 	Number  int
@@ -58,6 +74,9 @@ type forge interface {
 	// Changed is false when the thread was resolved already. A thread that is no thread of the pull request is an error and writes nothing.
 	// A forge that cannot resolve threads is an error that matches forge.ErrNoCapability.
 	ResolveThread(ctx context.Context, project, item string, pr int, thread string) (number int, changed bool, err error)
+	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
+	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
+	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)

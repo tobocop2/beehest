@@ -236,6 +236,14 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 0: no example calls it |
+| `pr_edit` | `body` | #1517: new, the new body, written as given | 0: no example calls it |
+| `pr_edit` | `expect_body` | #1517: new, the body that the workflow read, refused when the forge has another body | 0: no example calls it |
+| `pr_edit` | `expect_title` | #1517: new, the title that the workflow read, refused when the forge has another title | 0: no example calls it |
+| `pr_edit` | `failure` | #1517: new, `"return"` gives an edit that fails as the field `error` of the result | 0: no example calls it |
+| `pr_edit` | `forbid_text` | #1517: new | 0: no example calls it |
+| `pr_edit` | `name` | #1517: new | 0: no example calls it |
+| `pr_edit` | `title` | #1517: new, the new title | 0: no example calls it |
 | `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 1: `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `authors` | #1518: new, keeps the threads whose first comment a listed login wrote | 1: `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `bots` | #1518: new, false drops the threads that a bot began | 1: `internal/workflow/lib/threads.star` |

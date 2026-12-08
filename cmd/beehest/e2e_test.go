@@ -1029,6 +1029,10 @@ func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedbac
 	return flow.PullFeedback{}, nil
 }
 
+func (e2eFiles) Edit(context.Context, string, string, flow.EditRequest) (flow.EditResult, error) {
+	return flow.EditResult{}, nil
+}
+
 func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return 0, false, nil
 }

@@ -241,7 +241,7 @@ func openedTitles(run foreignWriteRun) []string {
 }
 
 // writerCalls are the builtins and the library function that write under the credential of the owner.
-var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item", "pr_thread_resolve"}
+var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item", "pr_thread_resolve", "pr_edit"}
 
 // auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
 // The site is the function that holds the call, the writer, and the start of the name of the step.

@@ -69,6 +69,21 @@ func ReviewEventWords() []string {
 	return words
 }
 
+// EditText is the rule of the text keywords of a pr_edit call: it gives a title or a body, and an expected text needs the text that it guards.
+// The check and the run pass whether each keyword has a non-empty text.
+func EditText(title, body, expectTitle, expectBody bool) error {
+	switch {
+	case !title && !body:
+		return errors.New("pr_edit: give title, body or both")
+	case expectBody && !body:
+		return errors.New("pr_edit: expect_body needs body")
+	case expectTitle && !title:
+		return errors.New("pr_edit: expect_title needs title")
+	}
+
+	return nil
+}
+
 // ThreadStates lists the values of the state argument of a pr_feedback call.
 func ThreadStates() []string { return []string{"unresolved", "resolved", "all"} }
 

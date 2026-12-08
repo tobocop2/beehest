@@ -28,6 +28,9 @@ const (
 	eventKeyword    = "event"
 	parentKeyword   = "parent"
 	threadKeyword   = "thread"
+
+	expectTitleKeyword = "expect_title"
+	expectBodyKeyword  = "expect_body"
 )
 
 var errNoWriter = errors.New("this build cannot write to a tracker. Use a build that sets a tracker writer")

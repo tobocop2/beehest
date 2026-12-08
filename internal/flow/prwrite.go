@@ -108,6 +108,53 @@ func reviewArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark
 	return call, err
 }
 
+// prEditKind is the step kind and the builtin name of pr_edit.
+const prEditKind = "pr_edit"
+
+// prEdit replaces the title and the body of the open pull request of the item. The forge reads each text before it writes, a text that is the same writes nothing, and a text that
+// is not the one that expect_title or expect_body names is refused. changed says what this call wrote, so a replay after a crash between the write and the step record reads the new text and gives changed false.
+// With failure "return" the cause is the field error.
+func (s *script) prEdit(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	call, err := editArguments(b, args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.durable(prEditKind, call.label, func(ctx context.Context, _ string) (stepResult, error) {
+		edited, err := s.writes().Edit(ctx, s.in.Project, s.in.Item, call.req)
+		if err != nil && call.failure == string(workflow.FailureReturn) {
+			return stepResult{Outputs: prEditOutputs(EditResult{}, s.e.redact(err.Error()))}, nil
+		}
+
+		return stepResult{Outputs: prEditOutputs(edited, "")}, err
+	})
+}
+
+// editCall is a pr_edit call after its arguments passed the checks. failure is a mode of workflow.FailureModes.
+type editCall struct {
+	req            EditRequest
+	label, failure string
+}
+
+// editArguments unpacks the arguments of a pr_edit call and refuses a call with no title and no body, an expected text with no new text, a text that matches forbid_text and an unknown failure mode.
+func editArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (editCall, error) {
+	call := editCall{failure: string(workflow.FailureRaise)}
+
+	rules, err := unpackPosting(b, args, kwargs, map[string]any{
+		titleKeyword: &call.req.Title, bodyKeyword: &call.req.Body, expectTitleKeyword: &call.req.ExpectTitle, expectBodyKeyword: &call.req.ExpectBody, failureKeyword: &call.failure, nameKeyword: &call.label,
+	})
+	if err != nil {
+		return editCall{}, err
+	}
+
+	return call, errors.Join(call.req.check(), rules.refuse(postedText{titleKeyword, call.req.Title}, postedText{bodyKeyword, call.req.Body}))
+}
+
+// check refuses a request that gives no text, and an expected text for a part that the request leaves alone.
+func (r EditRequest) check() error {
+	return workflow.EditText(r.Title != "", r.Body != "", r.ExpectTitle != "", r.ExpectBody != "")
+}
+
 // prThreadResolveKind is the step kind and the builtin name of pr_thread_resolve.
 const prThreadResolveKind = "pr_thread_resolve"
 

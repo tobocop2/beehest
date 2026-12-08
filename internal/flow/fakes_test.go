@@ -1583,6 +1583,13 @@ type fakeForge struct {
 	resolveErr     error
 	resolveChanged bool
 	resolveNumber  int
+	// pullTitle and pullBody are the text on the pull request that Edit reads and writes. editNumber is its number. editErr fails Edit before it reads.
+	// editAsked holds each Edit request. editWrites holds each write of Edit as title|body|text.
+	pullTitle, pullBody string
+	editNumber          int
+	editErr             error
+	editAsked           []EditRequest
+	editWrites          []string
 	// talk holds the conversation comments of each item number, in the order they were written. talkErr fails every read of them, and talkReads counts the reads.
 	talk      map[int][]model.Comment
 	talkErr   error
@@ -1650,6 +1657,59 @@ func (f *fakeForge) say(number int, login, text string) int64 {
 	f.talk[number] = append(f.talk[number], model.Comment{ID: f.nextID, User: model.Account{Login: login}, Body: text})
 
 	return f.nextID
+}
+
+// errEditMoved is the error of Edit for a text that is neither the expected text nor the new text.
+var errEditMoved = errors.New("the text changed since the workflow read it")
+
+// editMoved is true when the call expects a text and the pull request has neither that text nor the new one.
+func editMoved(current, want, expect string) bool {
+	return want != "" && expect != "" && current != want && current != expect
+}
+
+// editWrite writes want into current unless the part is left alone or has the text already. It returns the text it replaced, empty when it wrote nothing.
+func (f *fakeForge) editWrite(kind string, current *string, want string) string {
+	if want == "" || *current == want {
+		return ""
+	}
+
+	before := *current
+	*current = want
+	f.editWrites = append(f.editWrites, kind+"|"+want)
+
+	return before
+}
+
+// Edit records the request, then reads and writes pullTitle and pullBody as the forge of the commands does: a text that is the same writes nothing and a text that moved is refused.
+func (f *fakeForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.editAsked = append(f.editAsked, req)
+
+	if f.editErr != nil {
+		return EditResult{}, f.editErr
+	}
+
+	if editMoved(f.pullBody, req.Body, req.ExpectBody) || editMoved(f.pullTitle, req.Title, req.ExpectTitle) {
+		return EditResult{}, errEditMoved
+	}
+
+	before := len(f.editWrites)
+	out := EditResult{Number: f.editNumber}
+	out.OldBody = f.editWrite("body", &f.pullBody, req.Body)
+	out.OldTitle = f.editWrite("title", &f.pullTitle, req.Title)
+	out.Changed = len(f.editWrites) > before
+
+	if req.Body != "" {
+		out.Body = f.pullBody
+	}
+
+	if req.Title != "" {
+		out.Title = f.pullTitle
+	}
+
+	return out, nil
 }
 
 // Feedback records the call as project|item|pr and answers with feedback.

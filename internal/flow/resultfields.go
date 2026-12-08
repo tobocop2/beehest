@@ -103,6 +103,12 @@ func prReviewOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
 }
 
+// prEditOutputs are the fields of pr_edit: the number of the pull request, whether this call wrote a part, the text of the title and of the body after the call,
+// the text that this call replaced, and the cause of an edit that failed with failure "return". A part that the call left alone has empty text.
+func prEditOutputs(r EditResult, failure string) map[string]any {
+	return map[string]any{numberField: r.Number, "changed": r.Changed, "title": r.Title, "body": r.Body, "old_title": r.OldTitle, "old_body": r.OldBody, errorField: failure}
+}
+
 // prThreadResolveOutputs are the fields of pr_thread_resolve: the number of the pull request, whether the thread is resolved after the call,
 // whether this call resolved it, and the cause of a resolve that failed with failure "return".
 func prThreadResolveOutputs(number int, resolved, changed bool, failure string) map[string]any {
