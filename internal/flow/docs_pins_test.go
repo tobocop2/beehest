@@ -160,8 +160,8 @@ func sentencesOf(text string) []string {
 	return append(sentences, text[start:])
 }
 
-// claimWords reads the words with which a sentence says what a call does, refuses or never does.
-func claimWords() *regexp.Regexp {
+// claimWordPattern reads the words with which a sentence says what a call does, refuses or never does.
+func claimWordPattern() *regexp.Regexp {
 	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails the call|ends the (?:run|item|call|step)|again|same key|reserved|starts with)\b`)
 }
 
@@ -170,7 +170,7 @@ func unpinnedClaims(text string, pinned []string) []string {
 	var unpinned []string
 
 	for _, sentence := range sentencesOf(text) {
-		if claimWords().MatchString(sentence) && !slices.Contains(pinned, sentence) {
+		if claimWordPattern().MatchString(sentence) && !slices.Contains(pinned, sentence) {
 			unpinned = append(unpinned, sentence)
 		}
 	}
