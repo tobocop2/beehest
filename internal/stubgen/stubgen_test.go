@@ -154,6 +154,52 @@ func TestRender_RefusesTwoBuiltinsWithResultFieldsThatGiveOneClassName(t *testin
 	assert.Contains(t, err.Error(), `"a__b" and "a_b" both give the result class "ABResult"`)
 }
 
+func TestRender_RefusesAKeywordNamedTrueFalseOrNone(t *testing.T) {
+	t.Parallel()
+
+	for _, keyword := range []string{"True", "False", "None"} {
+		t.Run(keyword, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := stubgen.Render(moduleOf(step.Builtin{Name: "go", Params: []workflow.Param{{Name: "ok"}, {Name: keyword}}}))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `the builtin "go" has a keyword named "`+keyword+`", which Python reserves`)
+		})
+	}
+}
+
+func TestRender_RefusesAResultFieldNamedTrueFalseOrNone(t *testing.T) {
+	t.Parallel()
+
+	for _, field := range []string{"True", "False", "None"} {
+		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := stubgen.Render(moduleOf(step.Builtin{Name: "go", Params: []workflow.Param{}, Results: []string{"ok", field}}))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `the builtin "go" has a result field named "`+field+`", which Python reserves`)
+		})
+	}
+}
+
+func TestRender_AllowsAResultFieldWhoseNameOnlyContainsTrueFalseOrNone(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "go", Params: []workflow.Param{}, Results: []string{"true", "none", "None_of"}}))
+
+	assert.Contains(t, got, "    true = None\n    none = None\n    None_of = None\n")
+}
+
+func TestRender_AllowsAKeywordWhoseNameOnlyContainsTrueFalseOrNone(t *testing.T) {
+	t.Parallel()
+
+	got := builtinsText(t, moduleOf(step.Builtin{Name: "go", Params: []workflow.Param{{Name: "true"}, {Name: "none"}, {Name: "None_of"}}}))
+
+	assert.Contains(t, got, "def go(true=None, none=None, None_of=None) -> dict:")
+}
+
 func TestRender_AllowsTwoBuiltinsThatGiveOneClassNameWhenOnlyOneHasResultFields(t *testing.T) {
 	t.Parallel()
 
@@ -191,7 +237,7 @@ func TestRender_RefusesTwoModulesThatNameOneBuiltin(t *testing.T) {
 	_, err := stubgen.Render([]step.Module{{Name: "one", Builtins: []step.Builtin{{Name: "x"}}}, {Name: "two", Builtins: []step.Builtin{{Name: "x"}}}})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "the step modules clash")
+	assert.Contains(t, err.Error(), "the step modules are invalid")
 }
 
 func TestRender_TheJSONStubHoldsExactlyTheFunctionsOfTheStarlarkJSONModule(t *testing.T) {
@@ -419,7 +465,7 @@ func TestSync_FailsForModulesThatClash(t *testing.T) {
 	written, err := stubgen.Sync(dir, clash)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "clash")
+	assert.Contains(t, err.Error(), "the step modules are invalid")
 	assert.Empty(t, written)
 	assert.NoFileExists(t, filepath.Join(dir, stubgen.BuiltinsFile))
 }

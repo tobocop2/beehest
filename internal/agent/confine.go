@@ -41,58 +41,20 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 }
 
 // startOf returns the function that starts the command of the run: under the confinement of confinedBy when the run has one, else as it is.
-// A launch with LoginFiles gets its login folder filled before the start, unless the confined start fills it.
-func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, launch Launch) starter {
+// A run that the profile confines gets its login folder filled before the start.
+func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 	c, confined := confinedBy(spec, p, cmd.Path, runDir)
 
 	switch {
 	case confined && p.Confine:
-		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles}
+		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
 
 		return c.start
 	case confined:
-		return withLogin(launch, p, spec, runDir, c.start)
+		return c.start
 	}
 
-	return withLogin(launch, p, spec, runDir, startPlain)
-}
-
-// withLogin returns the starter that fills the login folder of the run, then starts like next. A launch with no LoginFiles has no login folder to fill, so it starts like next.
-func withLogin(launch Launch, p Profile, spec Spec, runDir string, next starter) starter {
-	if len(launch.LoginFiles) == 0 {
-		return next
-	}
-
-	fill := loginFill{folder: runLogin(runDir), shared: spec.ConfigFolder, seed: p.Seed, files: launch.LoginFiles}
-
-	return func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
-		if err := fill.fill(); err != nil {
-			return cmd, func() {}, err
-		}
-
-		return next(ctx, cmd, stdout, stderr)
-	}
-}
-
-// carriedLogin returns the launch with the LoginFiles that the profile carries from the shared login folder into the private one, or why the run does not start.
-// A launch with no LoginFiles has no private folder, so it is returned as it is.
-func carriedLogin(p Profile, shared string, launch Launch) (Launch, string) {
-	if p.CarryLogin == nil || len(launch.LoginFiles) == 0 {
-		return launch, ""
-	}
-
-	files, problem := p.CarryLogin(shared, launch.LoginFiles)
-	launch.LoginFiles = files
-
-	return launch, problem
-}
-
-// loginName is the folder in the run folder that holds the login folder of a run with LoginFiles and no confinement.
-const loginName = "login"
-
-// runLogin returns the login folder of a run that is not confined, in its run folder.
-func runLogin(runDir string) string {
-	return filepath.Join(runDir, loginName)
+	return startPlain
 }
 
 // loginFolder returns the config folder that the CLI of a confined run gets: the folder of the run in its temporary folder. A confined run cannot
@@ -101,39 +63,24 @@ func loginFolder(spec Spec) string {
 	return spec.Sandbox.LoginFolder()
 }
 
-// loginOf returns the config folder that the CLI of a run gets, or "" when the runner has none and the run needs none. A launch with LoginFiles always gets a private folder:
-// in the temporary folder of a confined run, else in the run folder. A confined run with no LoginFiles gets its folder only when the runner has a config folder.
-func loginOf(spec Spec, p Profile, launch Launch, runDir string) string {
-	confined := spec.Sandbox != nil && p.Confine
-
-	switch {
-	case confined && (len(launch.LoginFiles) > 0 || spec.Runner.ConfigDir != ""):
+// loginOf returns the config folder that the CLI of a run gets, or "" when the runner has none. A confined run with a config folder gets its own folder in the temporary folder.
+func loginOf(spec Spec, p Profile) string {
+	if spec.Sandbox != nil && p.Confine && spec.Runner.ConfigDir != "" {
 		return loginFolder(spec)
-	case len(launch.LoginFiles) > 0:
-		return runLogin(runDir)
 	}
 
 	return spec.Runner.ConfigDir
 }
 
-// loginFill is the private login folder of one run: the folder, the shared login folder of the runner, the files of the shared folder that the run copies, and the files that the launch writes after the copy.
+// loginFill is the private login folder of one run: the folder, the shared login folder of the runner and the files of the shared folder that the run copies.
 type loginFill struct {
 	folder, shared string
 	seed           []string
-	files          map[string]string
 }
 
-// fill copies the seed files that the runner holds into the folder, then writes the files of the launch, which win over a copy of the same name.
+// fill copies the seed files that the runner holds into the folder.
 func (l loginFill) fill() error {
-	if err := copyLogin(l.folder, l.shared, l.seed); err != nil {
-		return err
-	}
-
-	if problem := writeFiles(l.folder, l.files); problem != "" {
-		return errors.New(problem)
-	}
-
-	return nil
+	return copyLogin(l.folder, l.shared, l.seed)
 }
 
 // copyLogin copies each file of names that the shared login folder holds into the login folder of the run, and makes the folders on the way. A file that does not exist is skipped.
@@ -195,7 +142,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
-	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, programFolders(program))
+	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, ProgramFolders(program))
 	if box.ModuleCache != "" {
 		read = append(read, box.ModuleCache)
 	}
@@ -223,8 +170,8 @@ func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
 	return plan
 }
 
-// programFolders returns the folder of the program and the folder of the file that the program is a link to, once each. The CLI reads files next to itself.
-func programFolders(program string) []string {
+// ProgramFolders returns the folder of the program and the folder of the file that the program is a link to, once each. The CLI reads files next to itself.
+func ProgramFolders(program string) []string {
 	target, err := filepath.EvalSymlinks(program)
 	if err != nil {
 		target = program

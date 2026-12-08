@@ -632,6 +632,33 @@ def pr_comment(text: str, key: str, pr: int = None, failure: str = None, forbid_
     pass
 
 
+class PrEditResult:
+    """The fields of the result of pr_edit."""
+
+    number = None
+    changed = None
+    title = None
+    body = None
+    old_title = None
+    old_body = None
+    error = None
+
+
+def pr_edit(title: str = None, body: str = None, expect_title: str = None, expect_body: str = None, failure: str = None, forbid_text: list = None, name: str = None) -> PrEditResult:
+    """Replace the title, the body or both of the open pull request of the item, and return number, changed, title, body, old_title, old_body and error. A text that is the same on the forge writes nothing, and an expected text that the forge no longer has is refused. A pull request of another account is refused.
+
+    Args:
+        title: the new title of the open pull request of the item. An empty title leaves the title alone.
+        body: the new body of the open pull request of the item, written as given. An empty body leaves the body alone.
+        expect_title: the title that the workflow read. The call is refused when the title on the forge is neither this text nor the new title. It needs title.
+        expect_body: the body that the workflow read. The call is refused when the body on the forge is neither this text nor the new body. It needs body. A line ending of CRLF equals LF in the compare.
+        failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+        forbid_text: the list of RE2 patterns that no line of the title or the body may match.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class PrFeedbackResult:
     """The fields of the result of pr_feedback."""
 
@@ -855,7 +882,7 @@ def preflight(head: str = None, base: str = None, id: str = None, name: str = No
 
 
 def progress(runs, key: str, name: str = None) -> dict:
-    """Read the value that each spawned run published under a key, and return a list of structs with item, run, set and value. The call does not wait.
+    """Read the value that each run that spawn or round_pass returned published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 
     Args:
         runs: the runs that spawn or round_pass returned in this run. A run that neither call returned fails the call.
@@ -1036,7 +1063,7 @@ class SendResult:
 
 
 def send(to, topic: str, value, name: str = None) -> SendResult:
-    """Put a message on the inbox of the parent run, of a spawned run, or of the open run of an item. Return the id of the message.
+    """Put a message on the inbox of the parent run, of a run that spawn or round_pass returned, or of the open run of an item. Return the id of the message.
 
     Args:
         to: the receiver: "parent", "item:<id>" with the id of an item, or a run that spawn or round_pass returned.
@@ -1092,7 +1119,7 @@ class StreamResult:
 
 
 def stream(run, after: str = None, *, timeout: str, name: str = None) -> StreamResult:
-    """Return the entries of the agent stream of a spawned run after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
+    """Return the entries of the agent stream of a run that spawn or round_pass returned after a cursor, in entries, with next and ended. The call waits up to the timeout for a new entry.
 
     Args:
         run: a run that spawn or round_pass returned in this run.

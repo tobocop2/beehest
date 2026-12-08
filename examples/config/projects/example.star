@@ -65,6 +65,7 @@ project(
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
     #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
+    #     "handoff_percent": 80,            # the share of the context window at which the implement step, its sweep and each fix hand off to a fresh agent, 1 to 85
     # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, issue_headings, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
@@ -86,7 +87,7 @@ project(
     #     target_load = 1.5,       # ssh only; read, but not used at run time yet: a job will take no slot while the load average per core is over this, from 0 to 1000 (default 0: off)
     #     slot_memory = {"mutation": "4G"},  # ssh only; read, but not used at run time yet: soft memory limit of the unit of a job of a class of slots, "default" or "gate"; a whole number with K, M, G or T (default: no limit)
     #     private_remote = "git@example.com:your-org/your-repo-private.git",  # where beehest pushes unbanked work before the host goes down
-    #     setup_command = "make setup",  # runs once in a clone of the project when the cluster is created; skypilot only (default: no set-up)
+    #     setup_command = "echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/99-lock-wait >/dev/null && sh scripts/host-tools.sh system && PATH=/usr/local/go/bin:$HOME/go/bin:$PATH make setup",  # runs once in a clone of the project when the cluster is created, on the stock image, which has no make and only an old Go. This command sets up a beehest checkout, for a cluster that builds beehest: another project puts its own install steps here. The command makes apt wait up to 300 seconds for a lock that first-boot updates hold, installs make and the pinned Go with scripts/host-tools.sh, then runs make setup; skypilot only (default: no set-up)
     #     skypilot = skypilot(
     #         cloud = "gcp",       # empty leaves the choice to SkyPilot
     #         region = "us-central1",

@@ -506,7 +506,7 @@ type e2eAgents struct{ dir, path string }
 func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Result, error) {
 	adapter := newAdapters(nil, nil, nil).agent(claude.Name)
 	runner := model.Runner{Name: request.Login, Agent: claude.Name, ConfigDir: a.dir}
-	request, resumed := replayOf(ctx, map[string]string{"PATH": a.path}, request, runner.ConfigDir, a.dir, adapter)
+	request, resumed := replayOf(ctx, map[string]string{"PATH": a.path}, request, runner.ConfigDir, a.dir, adapter, agent.PlainAsker)
 	prompt := "login=" + request.Login + "\n" + request.Prompt
 	env := map[string]string{"PATH": a.path}
 	tap := newSessionTap(adapter, agent.DefaultPrices(), request.Named)
@@ -584,7 +584,7 @@ if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
 fi
 if [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
-  printf '{"verdict":"%s","mechanism":"%s","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+  printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
 if [ "$step" = plan ]; then
   if [ -e new-behavior ]; then
@@ -1027,6 +1027,10 @@ func TestScripts(t *testing.T) {
 
 func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedback, error) {
 	return flow.PullFeedback{}, nil
+}
+
+func (e2eFiles) Edit(context.Context, string, string, flow.EditRequest) (flow.EditResult, error) {
+	return flow.EditResult{}, nil
 }
 
 func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {

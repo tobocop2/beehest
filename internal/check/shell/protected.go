@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 // Protection holds the setting of the kind protected-path: the directories no command may write in, and the directory the command starts in.
@@ -68,9 +67,11 @@ func guard(p Protection, dir string) []guarded {
 	return []guarded{{dir, fold}, {RealPath(dir), fold}}
 }
 
-// FoldsCase reports whether the file system of a directory ignores case: the same path with its case swapped names the same file.
-// A directory that does not exist is judged by its nearest parent that does. The loop ends at the root, which is its own parent.
-func FoldsCase(dir string) bool {
+// FoldsCase reports whether the folder of a path may ignore case, as the operating system says: yes unless a known case-sensitive file system says no.
+func FoldsCase(dir string) bool { return foldsCase(nearestFolder(dir)) }
+
+// nearestFolder returns dir when it is a folder, the folder of a file, and the nearest parent that exists for a path that does not.
+func nearestFolder(dir string) string {
 	cur := filepath.Clean(dir)
 
 	for {
@@ -81,22 +82,12 @@ func FoldsCase(dir string) bool {
 			continue
 		}
 
-		swapped := strings.Map(swapCase, cur)
-		other, swappedErr := os.Stat(swapped)
+		if err == nil && !info.IsDir() {
+			return filepath.Dir(cur)
+		}
 
-		return err == nil && swapped != cur && swappedErr == nil && os.SameFile(info, other)
+		return cur
 	}
-}
-
-func swapCase(r rune) rune {
-	switch {
-	case unicode.IsUpper(r):
-		return unicode.ToLower(r)
-	case unicode.IsLower(r):
-		return unicode.ToUpper(r)
-	}
-
-	return r
 }
 
 // maxLinkHops bounds the dangling links that RealPath follows, so a loop of links ends.

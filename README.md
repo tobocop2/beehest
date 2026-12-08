@@ -35,6 +35,30 @@ You write the process as a workflow in [Starlark](https://github.com/bazelbuild/
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
+<details>
+<summary><strong>What beehest takes off your agent</strong>: the control of the process, and the gh, ssh, Slurm and SkyPilot work</summary>
+
+beehest hides the plumbing: the control of the agents, and the connections to issue trackers, forges and build hosts. Your tokens go to the work, not to the plumbing.
+
+Many setups give one central agent the whole process in plain English. That agent decides what runs next, drives the other agents, and learns the forge, the tracker and the build hosts as it goes. It spends tokens on control, its context grows until it drifts from the rules, and each decision depends on how the model reads the prompt that day. To do this well, it needs a strong model. In beehest, the workflow program makes the control decisions and the adapters run the tools. No agent has to direct the work, so no model has to be strong enough to do that.
+
+| The job | Without beehest, the central agent | With beehest |
+|---|---|---|
+| Next step, review loop, when to stop | Decides each time, from the prompt. | The workflow file decides. The rules of the review loop (its `rounds`, the gate, the approval check) are code, and the agents only supply inputs. See [the workflow API](docs/design/workflow-api.md) and [the gate](docs/design/gate.md). |
+| Driving the other agents | Starts, watches and messages each one. | Each `agent` call is one step with its own prompt. Config caps its turns. `max_budget_usd` caps its dollars with Claude Code and OpenCode. See [agent runs](docs/design/agent-runs.md) and [configuration](docs/design/configuration.md). |
+| The forge: pull requests, reviews, merges | Learns `gh` and its edge cases. | The forge adapter opens the pull request and reads the reviews. The merge guards refuse an unsafe merge. See [merge](docs/design/merge.md) and [forge](docs/design/forge.md). |
+| The tracker | Learns `gh issue`, `bd` or the Jira API, and claims items by hand. | Tracker adapters read the items and claim each one before work starts. See [tracker and forge](docs/design/tracker-and-forge.md). |
+| Build hosts | Learns `ssh`, `sbatch` or `sky`, and remembers to stop the machine. | Host adapters bring the host up, run the job and save its work. SkyPilot deletes an idle cluster. See [build hosts](docs/design/hosts.md). |
+| Who holds the process state, and a long session | Holds it in one growing context, which needs compaction and handoffs, and drifts from the rules. | The engine holds it in its store. Each `agent` call starts a new session with its prompt and `inputs`, unless the workflow sets `resume`. See [the durable loop](docs/design/durable-loop.md). |
+| The model for each job | One model must direct, use the tools and keep the process straight. | Each `agent` call names its own `model`, and can name a `runner`. A step that only does its own task can use a smaller model. See [the workflow API](docs/design/workflow-api.md). |
+| A crash | Loses its place in the conversation. | The run resumes at the last finished step. See [the durable loop](docs/design/durable-loop.md). |
+| Tokens | Pays for every check and every wait. | The engine routes, waits, tests and merges with no model call. The agent steps of a workflow still cost tokens. |
+| A different reading of the prompt | The process changes. | Starlark has no clock, no randomness and no I/O, so the same results lead to the same step. See [why Starlark](docs/design/why-dbos-and-starlark.md). |
+
+Each agent is left to read its own prompt, change the code and report back.
+
+</details>
+
 ## What it connects to
 
 | Role | Adapters |
@@ -133,20 +157,22 @@ beehest run fix-login             # no --workflow: run reads workflow.star in th
 
 `beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. It never replaces a file: if one of them exists, it names the file and writes nothing. Set the gate to the test command of your repository with `--gate`, or edit the project file. It also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated, and `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes. Run `beehest init --help` for the other flags.
 
+If the project file sets a `github` tracker, or a `github`, `forgejo` or `gitea` forge, also set `repo = "owner/name"`. `beehest check config` exits 2 without it.
+
 The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
 
 ## Why beehest
 
 <details><summary><strong>Deterministic by design</strong>: code picks the next step, not a model</summary>
 
-The workflow file has no clock, no randomness and no direct access to files or the network. The same results always lead to the same next step, and a run that resumes after a crash takes the same path it took before. Pass or fail comes from exit codes and test reports that the engine reads itself, not from what an agent says.
+The workflow file has no clock, no randomness and no direct access to files or the network. A run that resumes after a crash takes the same path it took before. Pass or fail comes from test reports that the engine reads itself.
 
 </details>
 <details><summary><strong>Far fewer tokens</strong>: the loop is code, so it costs nothing</summary>
 
 When a model runs the loop, every check is a model call: is the test done, did the review pass, what comes next. Each call sends the whole conversation again. In our own runs, such an orchestrator read 60 to 250 million cached tokens an hour, many times more than the agents that did the work.
 
-In beehest, the workflow file is the loop. Waiting, routing, testing and merging cost no tokens. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
+In beehest, the workflow file is the loop. Waiting, routing, testing and merging make no model call. Each agent gets the prompt of its own step, not a long manual of rules for the whole process. A finished step never runs again after a crash, so you never pay for it twice.
 
 </details>
 <details><summary><strong>Nothing is lost</strong>: a crash resumes where it stopped</summary>
@@ -162,11 +188,6 @@ You set the most time, turns and money a job may use. beehest stops the job at t
 <details><summary><strong>It runs on your own machine</strong>: no server, no account</summary>
 
 One program and the SQLite files of the state folder. No server and no account to sign up for. To keep the state in a Postgres database that you run, set `BEEHEST_DATABASE_URL`. Code workflows also use `git`, and each connection to GitHub, beads, SSH, Slurm or SkyPilot uses its own tool. The sandbox of an agent step uses `bwrap` and `socat` for Claude Code on Linux, Landlock for OpenCode on Linux, and the built-in Seatbelt on macOS.
-
-</details>
-<details><summary><strong>Works with the tools you already use</strong>: Claude Code, Codex, Gemini, OpenCode, beads, GitHub, SkyPilot, Slurm</summary>
-
-Adapters connect beehest to [beads](https://github.com/steveyegge/beads) and GitHub issues for the backlog, GitHub for pull requests, reviews and merges, and [SkyPilot](https://github.com/skypilot-org/skypilot), [Slurm](https://slurm.schedmd.com/) or plain SSH for build machines. The agent is [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai). Each adapter uses its own tool: `git`, `gh`, `bd`, `ssh`, `sbatch` or `sky`. The adapters fit coding work best, but the engine is not tied to them.
 
 </details>
 <details><summary><strong>It asks you when a decision is yours</strong>: other jobs keep going</summary>

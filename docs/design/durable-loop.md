@@ -431,8 +431,11 @@ The design round needs the argument `design_prompt` of `review_fix`. The default
 
 - Without it, the review declares only the output `verdict`, and the loop is the plain loop.
 - With it, the review also writes the output `mechanism`: the file path (it may add `:function`) that its open findings are about, or an empty text. The loop keys on the part before the first colon. A review prompt that writes no `mechanism` fails when `design_prompt` is set.
+- With it, the review also writes the output `dependency`: the name of the dependency that its open findings blame (a module path, a package, a tool, or the file that pins it), or an empty text. The agent judges it, and the loop reads the part before the first colon. A review prompt that writes no `dependency` fails when `design_prompt` is set.
 
 The loop counts the scoped fix steps of each mechanism as it runs, so no second counter exists beside the candidate. When a mechanism had two fix steps and a review still asks for changes on it, the next step is a `design` agent step with the prompt `design_prompt`, not a fix. Scoped reviews write the output `mechanism` too, so the count includes the fixes inside one candidate.
+
+A review that names a dependency sends its findings to the design step before the next fix, with no fix count needed. The dependency name is the mechanism of those findings, so the fix counts and the `keep` decisions of the loop are kept under that name: after a `keep`, a later review that blames the same dependency goes to the fix. A dependency and a file are two names. A `keep` for one does not cover the other, and each gets its own design step. A review that blames a dependency and writes an empty `mechanism` still routes. The design step spends no fix round, so a dependency finding from the last full review of the last candidate ends the loop exhausted, with no design step. A run that recorded a review before this change cannot resume under a `design_prompt`. Start the item again.
 
 The design step writes a `decision` (`keep`, `replace` or `delete`) and a `reason`.
 
@@ -460,6 +463,8 @@ The argument `lane_check` (default: none) is a function of one argument, the lan
 The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
 
 The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for the owner, and returns the fix agent that it resumed with the answer. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
+
+The argument `fix_agent` (default: none) is a function that starts each fix agent in place of the `agent` builtin, with the same keywords. None starts each fix with `agent`. The example passes a function that calls `handoff_agent`, so a fix that stops at its context cap is followed by a note step and a replacement (`fix-scoped-<n>-note-<m>`, `fix-scoped-<n>-<m>`), and all fixes of the item share one count of replacements with the implement step.
 
 A caller that passes none of these arguments gets no extra output and no extra step.
 

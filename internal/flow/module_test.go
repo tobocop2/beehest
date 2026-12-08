@@ -104,7 +104,7 @@ func TestStepModule_GuardsTheBuiltinsThatReadGitOrAForge(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]string{
-		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_feedback": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "pr_thread_resolve": "", "preflight": "", "push": "",
+		"base_tip": "", "gate": "run", "hand_off": "", "integration_pull": "", "issue_assignees": "", "issue_state": "", "landing_proof": "", "merge": "", "pr_closing": "", "pr_comment": "", "pr_edit": "", "pr_feedback": "", "pr_history": "", "pr_open": "", "pr_read": "", "pr_review": "", "pr_state": "", "pr_take": "", "pr_thread_resolve": "", "preflight": "", "push": "",
 		"round_cut": "", "round_land": "", "round_sync": "",
 	}, guarded)
 }
@@ -151,7 +151,7 @@ func TestCheckerOf_RefusesTheListsThatNewEngineRefuses(t *testing.T) {
 	require.ErrorContains(t, err, "the composition root passed no step modules")
 
 	_, err = CheckerOf([]step.Module{StepModule(), StepModule()})
-	require.ErrorContains(t, err, "the step modules clash")
+	require.ErrorContains(t, err, "the step modules are invalid")
 }
 
 func TestCheckerOf_ChecksAgainstTheBuiltinsOfTheList(t *testing.T) {
@@ -201,7 +201,19 @@ func TestNewEngine_TheSameModuleTwiceIsAClash(t *testing.T) {
 
 	_, err := NewEngine(t.Context(), h.opts, h.deps())
 
-	require.ErrorContains(t, err, "the step modules clash")
+	require.ErrorContains(t, err, "the step modules are invalid")
+	require.ErrorContains(t, err, `module "flow" and module "flow" both define the builtin`)
+}
+
+func TestNewEngine_AReservedClassIsReportedAsAnInvalidModuleList(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.opts.Modules = []step.Module{StepModule(), {Name: "intruder", Commands: []step.CommandClass{{Class: "default"}}}}
+
+	_, err := NewEngine(t.Context(), h.opts, h.deps())
+
+	require.ErrorContains(t, err, `the step modules are invalid: module "intruder" declares the command class "default", which is reserved`)
 }
 
 func TestRunStar_ABuiltinOfAnotherModuleIsCalledThroughTheRegistry(t *testing.T) {

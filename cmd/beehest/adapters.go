@@ -172,7 +172,7 @@ const stepAgent = claude.Name
 func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 	return map[model.Agent]agentAdapter{
 		claude.Name: {
-			build:        func() agent.Adapter { return claude.New(env) },
+			build:        func() agent.Adapter { return claude.New(env).Under(outerLayer(env["PATH"])) },
 			reportsUsage: true,
 			configFix:    claude.ConfigFix,
 			tokenFix:     claude.TokenFix,

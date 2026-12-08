@@ -40,8 +40,9 @@ type Profile struct {
 	SessionTotal func(transcript string) Tokens
 	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
 	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
-	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists.
-	Holds func(ctx context.Context, env map[string]string, configDir, dir, session string) bool
+	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists. Every call that Holds makes to the CLI goes through ask, which
+	// runs it under the enforcer of the step when the step has one (AskerOf).
+	Holds func(ctx context.Context, ask Asker, env map[string]string, configDir, dir, session string) bool
 	// TurnsFlag and BudgetFlag are the flags that cap the turns and the dollars of one run. An empty flag means the CLI has no such option.
 	// A set turn cap on a profile without TurnsFlag is enforced by the runner, which counts the shell calls of the run (the tool steps) as turns.
 	// A set cost cap on a profile without BudgetFlag refuses the run, because the runner learns the cost of a run too late to stop it,
@@ -64,14 +65,10 @@ type Profile struct {
 	// Outer is true for a CLI whose own sandbox does not keep the writes of a run inside the plan. When the spec of a run with a sandbox names an enforcer,
 	// the runner starts the whole CLI under it with the write paths of the plan and the config folder of the runner, and the sandbox of the CLI still runs inside.
 	Outer bool
-	// Seed lists the files of the login folder, by path inside it, that a confined run or a run with Launch.LoginFiles copies when the runner holds them. The shared login folder is read only to a confined run. The runner makes a folder
-	// for the run (loginFolder, or the login folder in the run folder), copies each file of Seed that exists into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
+	// Seed lists the files of the login folder, by path inside it, that a confined run copies when the runner holds them. The shared login folder is read only to a confined run. The runner makes a folder
+	// for the run (loginFolder), copies each file of Seed that exists into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
 	// A file the runner does not hold is skipped; a file that exists and cannot be read ends the start.
 	Seed []string
-	// CarryLogin returns the LoginFiles of a launch with the part of the settings of the shared login folder that the private login folder of the run must hold. It gets the shared folder
-	// (Spec.ConfigFolder) and the LoginFiles of the launch, and returns the files to write and a reason that the run does not start, or "". A nil CarryLogin carries nothing.
-	// It runs only for a launch with LoginFiles.
-	CarryLogin func(shared string, files map[string]string) (map[string]string, string)
 	// SupportedFrom and SupportedBefore bound the versions of the CLI that the adapter has a recording of: a run on an older version, on SupportedBefore or on a
 	// later one does not start, whatever the spec sets, and neither does a run whose version cannot be read. Both are full versions such as "1.19.5", or both are
 	// empty and the profile sets no range.
@@ -164,16 +161,13 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
-// LoginFiles maps a path inside the private login folder of the run to its content, with the same rules as Files. Any file here gives the run a private login folder
-// that the CLI gets as its config folder: the runner copies the files of Profile.Seed into it, then writes these files, with or without a sandbox.
 type Launch struct {
-	Args       []string
-	Env        map[string]string
-	Files      map[string]string
-	LoginFiles map[string]string
-	Copies     map[string]string
-	Prompt     PromptMode
-	Prefix     []string
+	Args   []string
+	Env    map[string]string
+	Files  map[string]string
+	Copies map[string]string
+	Prompt PromptMode
+	Prefix []string
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.

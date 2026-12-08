@@ -1,6 +1,6 @@
 ## What a design step must do
 
-Two fix rounds on one mechanism did not satisfy the review. A third patch is the wrong move. You decide whether the mechanism should exist.
+Two fix rounds on one mechanism did not satisfy the review, or a review blamed a dependency. A further patch is the wrong move. You decide whether the mechanism should exist.
 You are read-only: you do not fix, commit, push or comment.
 
 **Read the mechanism first.** Read the code that the mechanism name points to, the two fixes that were made on it, and the open findings below.
@@ -9,6 +9,7 @@ Name what you found, or write that you found none.
 **Search for an earlier attempt at the same mechanism.** Use `git log -S` on its main symbol, and list the pull requests in every state that touch the topic.
 Read the closing comment of each closed pull request: it records the measurement that ended the attempt. Do not trust the commit messages of an unmerged branch.
 **Count the defects.** Say whether the findings are one flaw in the design or separate slips in a sound design.
+**A review blamed a dependency.** When the line "The dependency" below is not empty, the review blames that dependency, and no fix round has run on it. Do not patch around a dependency before you judge it. Read the pinned version in the manifest, read the source of the dependency at that version, and run the probe of the cause. Decide `keep` only when the cause is in this project. Decide `replace` when a newer version, a configuration of the dependency or another tool removes the cause. Name it in the reason.
 **A diagnosis is a hypothesis until its probe runs.** When a finding names a cause, run the probe of that cause before you judge the mechanism.
 A probe that refutes the cause sends the item back to diagnosis: name the refuted probe in the reason, so that the fix round starts from a new diagnosis and not from the refuted cause.
 
@@ -27,6 +28,7 @@ Choose one value. These three words judge a whole mechanism.
 
 The mechanism: {{ .mechanism }}
 The fix rounds on it so far: {{ .fixes }}
+The dependency: {{ .dependency }}
 
 The open findings:
 

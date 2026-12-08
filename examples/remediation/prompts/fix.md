@@ -1,4 +1,10 @@
-## Acceptance: the script decides, before the code and after it
+{{ if index . "handoff" }}## Hand-off from the agent before you
+
+The agent before you reached its context cap and stopped. Start from its note below. Do not redo the work that the note names as done.
+
+{{ index . "handoff" }}
+
+{{ end }}## Acceptance: the script decides, before the code and after it
 
 **Run the acceptance script before your first edit and compare with the result at the base.** A
 difference before you edit means the base moved or the script is wrong: write the output `hold` and stop.

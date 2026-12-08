@@ -121,6 +121,34 @@ func TestRegistry_RefusesAClassWithNoName(t *testing.T) {
 	require.ErrorContains(t, err, `module "m" declares a command class with no name`)
 }
 
+func TestRegistry_RefusesAReservedClass(t *testing.T) {
+	t.Parallel()
+
+	for _, class := range []string{"default", "gate"} {
+		_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: class}}}})
+
+		require.ErrorContains(t, err, `module "m" declares the command class "`+class+`", which is reserved`)
+	}
+}
+
+func TestRegistry_RefusesAClassThatTheSlotPatternRefuses(t *testing.T) {
+	t.Parallel()
+
+	for _, class := range []string{"-lead", "has space", "a/b", ".dot"} {
+		_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: class}}}})
+
+		require.ErrorContains(t, err, `module "m" declares the command class "`+class+`". Use letters, digits`)
+	}
+}
+
+func TestRegistry_AcceptsAClassWithDotsDashesAndUnderscores(t *testing.T) {
+	t.Parallel()
+
+	_, err := step.NewRegistry([]step.Module{{Name: "m", Commands: []step.CommandClass{{Class: "a.b-c_d9"}}}})
+
+	require.NoError(t, err)
+}
+
 func TestRegistry_DryAnswerGivesTheAnswerOfTheOwnerOfAClass(t *testing.T) {
 	t.Parallel()
 

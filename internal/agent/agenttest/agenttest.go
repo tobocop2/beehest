@@ -345,13 +345,12 @@ func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	}
 }
 
-// checkLaunchFiles checks the files, the copies and the login files of a launch.
+// checkLaunchFiles checks the files and the copies of a launch.
 func checkLaunchFiles(r Reporter, source string, launch agent.Launch) {
 	r.Helper()
 
 	checkFiles(r, source, launch.Files)
 	checkFiles(r, source, launch.Copies)
-	checkFiles(r, source+" login folder", launch.LoginFiles)
 }
 
 // outputFile is the output file and skillFolder the skill folder that CheckLaunch gives to each launch.

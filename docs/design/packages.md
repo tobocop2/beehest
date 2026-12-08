@@ -192,7 +192,7 @@ File locks come from `github.com/gofrs/flock`. `flow`, `merge`, `store` and `wor
 
 The composition root builds the list of modules and passes it to `flow.NewEngine` in `flow.Options`. The engine builds its builtin map, its table of step kinds and its tables of signatures and results from that list. Two modules that name the same builtin or the same step kind are a start error.
 
-The engine names no slot class. A module declares the classes it owns in `Commands`, with the answer of each class in a dry run. The module `mutation` owns the class `mutation`. It answers a dry run with a whole mutation log, so the dry run passes the mutation step of the example. It also owns the parser of the counts line: its `Line` gives the four numbers of a whole log to the step line, and the engine reads no log. Two modules that own one class are a start error.
+The engine names no slot class. A module declares the classes it owns in `Commands`, with the answer of each class in a dry run. The module `mutation` owns the class `mutation`. It answers a dry run with a whole mutation log, so the dry run passes the mutation step of the example. It also owns the parser of the counts line: its `Line` gives the four numbers of a whole log to the step line, and the engine reads no log. Two modules that own one class are a start error. No module can own `default`, the class of a host job that names none, or `gate`, the class of the gates. A class name that does not match the pattern of a `host.slots` name is a start error too.
 
 A class can also declare a `Line`: the extra fields that the step line of a command call in the class shows. The `Line` names each field and its kind (integer, text or boolean) in print order, and gives a function that reads the recorded output of one step. The engine records the slot class of a command call in the record of the step. The step view reads the registry, finds the `Line` of the class, and checks that the fields it returns match the declaration. The check refuses a `Line` with no field, a repeated name, and a name that the core step line already prints. An output that the `Line` cannot read, or whose fields do not match, shows `output_unreadable` and no fields. A record with no class, from an older run, shows no fields.
 
@@ -236,11 +236,11 @@ A project file selects each adapter with a key. Each key is optional.
 |---|---|---|
 | `tracker` | `local`, `beads` or `github` | `local` |
 | `claims` | `local` or `beads` | `local` |
-| `forge` | `github` | The project has no forge |
+| `forge` | `github`, `forgejo` or `gitea` | The project has no forge |
 
 `beehest check config` refuses each of these cases at the position of the key:
 
-- `repo` is missing when `tracker` or `forge` is `github`.
+- `repo` is missing when `tracker` is `github`, or `forge` is `github`, `forgejo` or `gitea`. The refusal names each such adapter.
 - The `beads` block is missing when `tracker` or `claims` is `beads`.
 - A block is set for an adapter that the project does not choose.
 - `source` is set and is not a git URL or an absolute path (a leading `~` expands).

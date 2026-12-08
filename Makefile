@@ -72,7 +72,7 @@ AI_RULEZ_VERSION := v5.9.2
 # scripts/secret-scan.sh, a step of the gate of this project, runs gitleaks. The "git" subcommand exists from 8.19 on.
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
-GREMLINS_VERSION := v0.6.0
+GREMLINS_VERSION := v0.8.0
 # make goreleaser-install installs this goreleaser. make setup, the CI snapshot job and the tag workflow in .github/workflows/release.yaml all run it.
 GORELEASER_VERSION := v2.20.2
 BIN := bin/beehest
@@ -224,7 +224,7 @@ smoke: build remedy  ## Run the built binary: --version prints and exits 0, the 
 smoke-agent: build  ## Run examples/local once with the real claude CLI (costs an agent run; not part of check)
 	sh scripts/smoke-agent.sh
 
-smoke-sandbox: build  ## Run one step with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
+smoke-sandbox: build  ## Run two agent steps (three with SMOKE_EXTRA=1) with the real claude CLI and check what the sandbox denies and allows (costs an agent run, at most 0.30 USD; not part of check)
 	sh scripts/smoke-sandbox.sh
 
 check-darwin:  ## On a Mac: run the Seatbelt enforcer tests and the contract suite under the real sandbox-exec (not part of check)

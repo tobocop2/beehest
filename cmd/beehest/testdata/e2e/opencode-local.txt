@@ -1,0 +1,125 @@
+# One item of examples/opencode-local runs through the real composition root with a fake opencode on PATH. The workflow, its prompts, its project file and its runner file
+# are the files that the example ships. Only the source of the project differs: it names the repository of the script, so the push needs no network. Items are local here.
+# The fake opencode logs the model that it got and the folder of XDG_DATA_HOME that it read. It also records whether the provider block in that folder names the model.
+# The fake gh opens the pull request. The item ends in the draft pull request step.
+isolate
+env HOME=$WORK/home
+# The ambient value differs from the config_dir of the runner. A step that got this folder, and not the folder of the runner, logs that folder and finds no provider block.
+env XDG_DATA_HOME=$WORK/ambient
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example opencode-local/workflow.star
+example opencode-local/prompts/plan.md
+example opencode-local/prompts/implement.md
+example opencode-local/prompts/review.md
+example opencode-local/prompts/fix.md
+example opencode-local/project.star config/projects/local.star
+example opencode-local/config/runners.star config/runners.star
+replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+# The provider block of the runner folder is made from the MODEL line of the copied workflow, as the block of lilbee agent-config names the model that the example uses.
+exec sed -n 's/^MODEL = "lilbee\/\([^"]*\)".*/{"provider":{"lilbee":{"models":{"\1":{}}}}}/p' opencode-local/workflow.star
+stdout '"models"'
+mkdir home/.local/share/opencode
+cp stdout home/.local/share/opencode/opencode.json
+subst fake/opencode fake/gh
+chmod 755 fake/opencode
+chmod 755 fake/gh
+
+exec beehestreal check workflow opencode-local/workflow.star
+! stdout .
+! stderr .
+
+exec beehestreal item add local 7 --title 'An item' --body-file body.txt
+stdout 'added item 7 to project local'
+
+exec beehestreal run 7 local --workflow opencode-local/workflow.star
+stdout 'item 7 finished'
+
+exec beehestreal status
+stdout 'item-7-r1\tdone'
+
+# The steps ran in order: the plan, the implement step and one review that approved. The fix step did not run.
+grep -count=1 '^plan ' calls.log
+grep -count=1 '^implement ' calls.log
+grep -count=1 '^review ' calls.log
+! grep '^fix ' calls.log
+! grep '^ ' calls.log
+
+# Every step got the model of the example, and the config_dir of the runner as XDG_DATA_HOME, and not the ambient folder.
+grep -count=3 ' model=lilbee/Gpt-Oss-20B xdg=' calls.log
+grep -count=3 ' xdg='$WORK'/home/\.local/share block=' calls.log
+! grep 'ambient' calls.log
+
+# The provider block of the runner folder, made from the MODEL line of the example, names the model that the engine passed.
+grep -count=3 ' block=found$' calls.log
+
+# OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
+grep -count=3 ' args=run --format json --model lilbee/Gpt-Oss-20B model=lilbee/Gpt-Oss-20B ' calls.log
+
+# The branch of the item holds the commit that the implement step made, and the engine then opened a draft pull request.
+# The base main is the BASE default of the example workflow, which equals the base_branch of its project file.
+exec git -C origin show 7:greeting.txt
+stdout 'hello'
+exec git -C origin rev-parse 7
+cmp stdout implemented.sha
+grep -count=1 '^pr create --draft --repo your-org/your-repo --head 7 --base main --title An item ' gh.log
+
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- fake/gh --
+#!/bin/sh
+# The stand-in for gh. Every call is logged. A paged GraphQL list read gets one empty page, as gh --paginate --slurp prints.
+case "$*" in
+  "auth token"*) echo fake-token; exit 0 ;;
+esac
+echo "$*" >> "@WORK@/gh.log"
+case "$*" in
+  "pr create"*) echo https://github.example/your-org/your-repo/pull/1 ;;
+  "api graphql"*) echo '[{"data":{"list":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}]' ;;
+  *) echo '[]' ;;
+esac
+-- fake/opencode --
+#!/bin/sh
+# The fake opencode. It names the step from the first words of the shipped prompt on stdin, and a review prompt holds the file for the verdict.
+# Each call adds one line to calls.log: the step, the arguments, the model that follows --model, and the folder of XDG_DATA_HOME.
+if [ "$1" = "--version" ]; then echo 1.19.5; exit 0; fi
+step=
+write=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the last commit'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+  esac
+done
+model=
+previous=
+for argument in "$@"; do
+  if [ "$previous" = "--model" ]; then model=$argument; fi
+  previous=$argument
+done
+# The provider block of the runner folder must name the model, as the block of lilbee agent-config does. The fake records the answer and runs on, so the checks of the script own each value.
+block=missing
+if grep -q "\"${model#lilbee/}\"" "$XDG_DATA_HOME/opencode/opencode.json" 2>/dev/null; then block=found; fi
+echo "$step args=$* model=$model xdg=$XDG_DATA_HOME block=$block" >> "@WORK@/calls.log"
+case $step in
+  implement) echo hello > greeting.txt && git add greeting.txt && git -c user.name=agent -c user.email=agent@example.com commit -q -m implement && git rev-parse HEAD > "@WORK@/implemented.sha" ;;
+  review) printf '{"verdict":"approve"}\n' > "$write" ;;
+esac
+echo '{"type":"text","sessionID":"s1","part":{"type":"text","text":"done"}}'
+echo '{"type":"step_finish","sessionID":"s1","part":{"type":"step-finish","reason":"stop","tokens":{"total":2,"input":1,"output":1,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}'

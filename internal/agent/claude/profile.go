@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // Name is the name the Claude Code agent is chosen by.
@@ -19,14 +20,23 @@ const Name model.Agent = "claude"
 type Adapter struct {
 	// env is the environment of the caller, which the usage read passes to the CLI.
 	env map[string]string
+	// outer is the outer layer under which the usage read starts the CLI, or nil for none.
+	outer sandbox.Enforcer
 }
 
 // New returns the Claude Code adapter. env is the environment of the caller, which the usage read passes to the CLI.
 func New(env map[string]string) Adapter { return Adapter{env: env} }
 
+// Under returns the adapter whose usage read starts the CLI under the outer layer, which is nil on a system that has none.
+func (a Adapter) Under(outer sandbox.Enforcer) Adapter {
+	a.outer = outer
+
+	return a
+}
+
 // ReadUsage returns the usage of one runner, read through the CLI.
 func (a Adapter) ReadUsage(ctx context.Context, runner model.Runner) model.Reading {
-	return UsageReader{Base: a.env}.Read(ctx, runner)
+	return UsageReader{Base: a.env, Outer: a.outer}.Read(ctx, runner)
 }
 
 // ConfigFix is the fix of the doctor check of the config folder: how a person logs in to the CLI in dir.

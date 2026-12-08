@@ -63,7 +63,7 @@ func TestAdapters_AgentBuildsTheAdapterOfEachAgentAndNothingForAnUnknownName(t *
 
 	table := newAdapters(beadstest.NewBd(t), nil, nil)
 
-	assert.Equal(t, claude.New(nil), table.agent(claude.Name))
+	assert.Equal(t, claude.New(nil).Under(outerLayer("")), table.agent(claude.Name))
 	assert.Equal(t, opencode.New(), table.agent(opencode.Name))
 	assert.Equal(t, codex.New(), table.agent(codex.Name))
 	assert.Equal(t, gemini.New(), table.agent(gemini.Name))

@@ -130,9 +130,14 @@ def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = 
     verdict = _verdict_of(loop, review) if review != None else ""
     return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
 
-def _sent_back(findings, mechanism = "", gate = None, review = None, due = True):
-    """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix."""
-    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review)
+def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = ""):
+    """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix. blamed is the dependency that the review blames, and it is empty when none."""
+    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review, blamed = blamed)
+
+def _sent_back_by(loop, review, findings, gate):
+    """The result of a review that asks for changes: the findings, and the mechanism, which is the dependency that the review blames when it names one."""
+    blamed = _dependency_of(loop, review)
+    return _sent_back(findings, blamed or _mechanism_of(loop, review), gate, review, blamed = blamed)
 
 def is_host_void(check):
     return is_void(check) and len(check.host_loss) > 0
@@ -279,7 +284,7 @@ def _review_args(loop, head, violations, scope, outputs, since):
         model = loop.steps["review"]["model"],
         runner = loop.steps["review"]["runner"],
         pin = head,
-        outputs = (["verdict", "mechanism"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
+        outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
         edits = False,
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head},
@@ -358,6 +363,10 @@ def _mechanism_of(loop, review):
     """The file that the findings of the review are about: the text before the first colon. Without a design round it is empty."""
     return review.mechanism.split(":")[0].strip() if loop.design_prompt != "" else ""
 
+def _dependency_of(loop, review):
+    """The dependency that the open findings of the review blame: the text before the first colon. Without a design round, or when no finding blames one, it is empty."""
+    return review.dependency.split(":")[0].strip() if loop.design_prompt != "" else ""
+
 def _check_review(loop, check, inner, outer):
     """Runs the full review of the candidate that passed every other check. Returns the end of the loop, or the findings for the next fix."""
     lane = inner.lane
@@ -381,7 +390,7 @@ def _check_review(loop, check, inner, outer):
     if _verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "" and inner.breach == "":
         return struct(end = _ended(loop, check.head, gate = check, review = review))
 
-    return _sent_back(_with_violations(review.text, inner.breach, review.violations, lane.violations), _mechanism_of(loop, review), check, review)
+    return _sent_back_by(loop, review, _with_violations(review.text, inner.breach, review.violations, lane.violations), check)
 
 def _check_candidate(loop, inner, outer):
     """Runs the full checks of the candidate once, in order: the gate on the base, the checks before review, the check of the lane, each check of the caller, then the full review.
@@ -413,9 +422,9 @@ def _check_candidate(loop, inner, outer):
     return _check_review(loop, check, inner, outer)
 
 def _design_round(loop, pending, fixes, decided, outer, lane):
-    """Runs the design step when the mechanism of the findings had design_after fixes. Returns the end of the loop for a replace or a delete, or the findings for the fix."""
+    """Runs the design step when the mechanism of the findings had design_after fixes, or when the review blames a dependency. Returns the end of the loop for a replace or a delete, or the findings for the fix."""
     mechanism = pending.mechanism
-    if mechanism == "" or fixes.get(mechanism, 0) < loop.design_after or mechanism in decided:
+    if mechanism == "" or (pending.blamed == "" and fixes.get(mechanism, 0) < loop.design_after) or mechanism in decided:
         return pending
 
     if stopped_before(loop.item, "before-design-%d" % outer, lane.head_sha, loop.guard) != None:
@@ -430,7 +439,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         outputs = ["decision", "reason"],
         output_tries = 2,
         edits = False,
-        inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes[mechanism], "findings": pending.findings, "facts": loop.facts},
+        inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes.get(mechanism, 0), "dependency": pending.blamed, "findings": pending.findings, "facts": loop.facts},
     )
     capped(design, "design", loop.item)
 
@@ -470,7 +479,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
     round = max(outer - 1, 1)
     early = round <= loop.escalate_after
     chosen = loop.steps["fix"] if early else loop.steps.get("fix_late", loop.steps["fix"])
-    fix = agent(
+    fix = (loop.fix_agent or agent)(
         name = "fix-scoped-%d" % inner,
         label = _labelled(loop, "fix", loop.fix_cap),
         prompt = loop.fix_prompt,
@@ -554,12 +563,12 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
         if _verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "":
             return struct(end = None, lane = lane, open = "", breach = "")
 
-        pending = _sent_back(_with_violations(review.text, review.violations, lane.violations), _mechanism_of(loop, review), pending.gate, review)
+        pending = _sent_back_by(loop, review, _with_violations(review.text, review.violations, lane.violations), pending.gate)
 
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
@@ -570,12 +579,13 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     review_check is a function of one argument, the full review, that runs after each full review whose verdict is not reject. A reason ends the loop: held holds it.
     guard holds the settings of the checks before every agent of the loop: base for preflight, and hold, own and own_draft (the number of the draft that the run opened, which is no stop) for claim_stop. A stop ends the loop with stopped set.
     allow lists the globs that a fix may change, and None is no scope. A list that before_review refuses stops the item before the first step of the loop.
-    design_prompt turns on the design round: each review then writes the output `mechanism`. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
+    design_prompt turns on the design round: each review then writes the outputs `mechanism` and `dependency`. A review that names a dependency sends its findings to the design step before the next fix, whatever the fixes on the mechanism. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
     lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
     lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the allow_paths scope).
     It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
+    fix_agent is a function that starts each fix agent in place of the agent builtin, and takes the same keywords. None starts each fix with agent. A project hands a fix off at its context cap with it.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
     facts is the value of the facts() builtin, passed to each agent.
     data is the data keyword of each review and each fix: a dict that the engine writes to the data file that the prompt names. None gives no data file.
@@ -623,6 +633,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         lane_check = lane_check,
         lane_asks = lane_asks,
         lane_answers = lane_answers,
+        fix_agent = fix_agent,
         lanes = [],
         facts = facts,
         data = data,

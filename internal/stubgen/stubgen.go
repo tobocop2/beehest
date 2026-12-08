@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/atomicfile"
@@ -34,14 +35,18 @@ type File struct {
 	Text string
 }
 
-// Render makes the stub files of the builtins that the step modules declare, and of the json module. It fails when the modules clash.
+// Render makes the stub files of the builtins that the step modules declare, and of the json module. It fails when the modules are invalid.
 func Render(modules []step.Module) ([]File, error) {
 	registry, err := step.NewRegistry(modules)
 	if err != nil {
-		return nil, fmt.Errorf("the step modules clash: %w", err)
+		return nil, fmt.Errorf("the step modules are invalid: %w", err)
 	}
 
 	if err = checkClassNames(registry); err != nil {
+		return nil, err
+	}
+
+	if err = checkReservedNames(registry); err != nil {
 		return nil, err
 	}
 
@@ -82,6 +87,39 @@ func checkClassNames(registry step.Registry) error {
 		}
 
 		owners[class] = name
+	}
+
+	return nil
+}
+
+// checkReservedNames fails when a builtin has a keyword or a result field named True, False or None. Starlark reserves every other Python keyword, and neither the def nor the result class of the stub could hold these three.
+func checkReservedNames(registry step.Registry) error {
+	for _, name := range registry.Names() {
+		builtin, _ := registry.Builtin(name)
+
+		keywords := make([]string, 0, len(builtin.Params))
+		for _, param := range builtin.Params {
+			keywords = append(keywords, param.Name)
+		}
+
+		if err := checkNotConstants(name, "keyword", keywords); err != nil {
+			return err
+		}
+
+		if err := checkNotConstants(name, "result field", builtin.Results); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkNotConstants fails when one of the names of a builtin is True, False or None. The what is the kind of name, for the message.
+func checkNotConstants(builtin, what string, names []string) error {
+	for _, name := range names {
+		if slices.Contains([]string{"True", "False", "None"}, name) {
+			return fmt.Errorf("the builtin %q has a %s named %q, which Python reserves. Rename the %s", builtin, what, name, what)
+		}
 	}
 
 	return nil

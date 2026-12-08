@@ -24,8 +24,6 @@ cp base.go repo/internal/store/deep/e.go
 cp base.go repo/internal/gone/g.go
 cp gomod repo/go.mod
 script mutation-pr.sh repo/scripts/mutation-pr.sh
-script mutation-exec.sh repo/scripts/mutation-exec.sh
-chmod 755 repo/scripts/mutation-exec.sh
 exec git -C repo add a.go internal go.mod scripts
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m base
 
@@ -39,11 +37,10 @@ cp chg.go repo/internal/store/d.go
 exec git -C repo add internal
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m two
 env GREMLINS_CASE=two
-env GREMLINS_RECORDS='internal/store/d.go\t3\t5\t4\t0\t\n'
 ! exec sh repo/scripts/mutation-pr.sh main
 grep -count=2 '^START;' starts-two
-grep '^START;internal/config;/internal/config;-count=1 -exec=[^;]*/repo/scripts/mutation-exec\.sh -timeout=1200s;true$' starts-two
-grep '^START;internal/store;/internal/store;-count=1 -exec=[^;]*/repo/scripts/mutation-exec\.sh -timeout=1200s;true$' starts-two
+grep '^START;internal/config;/internal/config;-timeout=1200s;true$' starts-two
+grep '^START;internal/store;/internal/store;-timeout=1200s;true$' starts-two
 grep -count=2 '^[0-9]+$' limits-two
 grep '^1200$' limits-two
 stdout '^mutation-pr: applied=3 killed=2 lived=1 timed_out=0$'
@@ -59,10 +56,9 @@ cp chg.go repo/internal/config/host.go
 exec git -C repo add a.go internal
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m root
 env GREMLINS_CASE=root
-env GREMLINS_RECORDS=
 exec sh repo/scripts/mutation-pr.sh main
 grep -count=1 '^START;' starts-root
-grep '^START;\.;\.;-count=1 -exec=[^;]*mutation-exec\.sh -timeout=1200s;$' starts-root
+grep '^START;\.;\.;-timeout=1200s;$' starts-root
 stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
 
 # A change in one nested folder: a lived mutant is reported at its path from the module root.
@@ -71,7 +67,6 @@ cp chg.go repo/internal/store/deep/e.go
 exec git -C repo add internal
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m nested
 env GREMLINS_CASE=nested
-env GREMLINS_RECORDS='internal/store/deep/e.go\t3\t5\t4\t0\t\n'
 ! exec sh repo/scripts/mutation-pr.sh main
 grep -count=1 '^START;internal/store/deep;/internal/store/deep;' starts-nested
 stdout '^finding: internal/store/deep/e\.go:3: a mutant lived: CONDITIONALS_NEGATION$'
@@ -80,10 +75,9 @@ stdout '^mutation-pr: end count=1 printed=1$'
 
 # The script limit is the last -timeout of GOFLAGS, so it wins over a -timeout of the caller.
 env GREMLINS_CASE=caller
-env GREMLINS_RECORDS=
 env GOFLAGS=-timeout=5m
 exec sh repo/scripts/mutation-pr.sh main
-grep '^START;internal/store/deep;/internal/store/deep;-timeout=5m -count=1 -exec=[^;]*mutation-exec\.sh -timeout=1200s;true$' starts-caller
+grep '^START;internal/store/deep;/internal/store/deep;-timeout=5m -timeout=1200s;true$' starts-caller
 env GOFLAGS=
 
 # A folder that the diff deleted is dropped.
@@ -112,23 +106,15 @@ exec git -C repo checkout -q two
 env GREMLINS_CASE=late
 env GREMLINS_SLEEP=2
 env MUTATION_TIMEOUT=1
-# The first start leaves one record and one verdict line, with its path relative to its folder. The message of the second
-# start prints the record with the verdict, under the path from the module root.
-env GREMLINS_RECORDS='internal/config/host.go\t3\t5\t4\t1\tFAIL\n'
-env GREMLINS_VERDICTS='  KILLED CONDITIONALS_NEGATION at host.go:3:5\n'
 ! exec sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: the run exceeded MUTATION_TIMEOUT=1s before the start on internal/store$'
-stdout '^mutation-pr: test run of internal/config/host\.go:3:5 exited with 1: FAIL\. Gremlins wrote KILLED CONDITIONALS_NEGATION for this place\.$'
 ! stdout '^mutation-pr: applied='
 grep -count=1 '^START;' starts-late
-env GREMLINS_RECORDS=
-env GREMLINS_VERDICTS=
 env GREMLINS_SLEEP=
 env MUTATION_TIMEOUT=
 
 # A start with no report found no mutant in its folder. The other start still gives the result.
 env GREMLINS_CASE=half
-env GREMLINS_RECORDS=
 exec sh repo/scripts/mutation-pr.sh main
 grep -count=2 '^START;' starts-half
 stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
@@ -139,6 +125,16 @@ env GREMLINS_CASE=none
 grep -count=2 '^START;' starts-none
 stdout '^mutation-pr: gremlins wrote no report: it found no mutant in internal/config, internal/store$'
 ! stdout 'in the module'
+
+# One start ends with status 20 and the other writes no report: no candidate, as at the base.
+env GREMLINS_CASE=unwalked
+env GREMLINS_UNWALKED=internal/config
+exec sh repo/scripts/mutation-pr.sh main
+grep -count=2 '^START;' starts-unwalked
+stdout '^mutation-pr: no candidate: gremlins walked none of the changed Go files in internal/config$'
+! stdout 'wrote no report'
+stdout '^mutation-pr: end count=0 printed=0$'
+env GREMLINS_UNWALKED=
 
 # A report that is not JSON fails the run.
 env GREMLINS_CASE=bad
@@ -163,9 +159,8 @@ prefix=${prefix#/}
 for a in "$@"; do last=$a; done
 path=${last#"$WORK/repo"}
 echo "START;$prefix;$path;$GOFLAGS;$(git config --get diff.relative)" >>"$WORK/starts-$GREMLINS_CASE"
-[ -z "${GREMLINS_RECORDS:-}" ] || printf '%b' "$GREMLINS_RECORDS" >>"$MUTATION_EXIT_LOG"
-[ -z "${GREMLINS_VERDICTS:-}" ] || printf '%b' "$GREMLINS_VERDICTS"
 [ -z "${GREMLINS_SLEEP:-}" ] || sleep "$GREMLINS_SLEEP"
+[ "${GREMLINS_UNWALKED:-}" != "$prefix" ] || exit 20
 report=$WORK/r-$GREMLINS_CASE-$(printf '%s' "$prefix" | tr / _).json
 if [ -f "$report" ]; then
 	cp "$report" "$5"

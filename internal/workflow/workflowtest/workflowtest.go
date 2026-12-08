@@ -56,14 +56,30 @@ func Constant(file string, text []byte, name string) ([]string, error) {
 	return out, nil
 }
 
+// CalleeName returns the name that a call calls: an identifier, or the default of a hook in `(hook or name)(...)`. It is the one reader of that form.
+func CalleeName(fn syntax.Expr) (string, bool) {
+	switch callee := fn.(type) {
+	case *syntax.Ident:
+		return callee.Name, true
+	case *syntax.ParenExpr:
+		if either, ok := callee.X.(*syntax.BinaryExpr); ok && either.Op == syntax.OR {
+			if fallback, isName := either.Y.(*syntax.Ident); isName {
+				return fallback.Name, true
+			}
+		}
+	}
+
+	return "", false
+}
+
 // appendCall adds the call when it calls one of the functions by its name.
 func appendCall(calls []Call, call *syntax.CallExpr, functions []string) []Call {
-	fn, ok := call.Fn.(*syntax.Ident)
-	if !ok || !slices.Contains(functions, fn.Name) {
+	name, ok := CalleeName(call.Fn)
+	if !ok || !slices.Contains(functions, name) {
 		return calls
 	}
 
-	found := Call{Builtin: fn.Name, Args: map[string]syntax.Expr{}}
+	found := Call{Builtin: name, Args: map[string]syntax.Expr{}}
 
 	for _, arg := range call.Args {
 		if pair, isPair := arg.(*syntax.BinaryExpr); isPair && pair.Op == syntax.EQ {

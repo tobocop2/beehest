@@ -107,7 +107,7 @@ Every file whose name starts with `.env` is denied, at any depth of the work fol
 
 An agent that runs under the enforcer of beehest, such as OpenCode, has no CLI that matches the patterns. The runner gives the patterns to the enforcer as the deny list of the plan. Seatbelt denies the read and the write of a matching file, also one that does not exist yet. Landlock cannot close a file inside a folder that it grants, so it does not start the step when a matching file exists, and the note names the files. A file that the step makes after the start holds nothing of the owner, and Landlock does not look for it. Bubblewrap refuses a plan that carries the list.
 
-Four example files do not hold secrets: `.env.example`, `.env.sample`, `.env.template` and `.env.dist`. The runner puts these whole names, which `model.EnvOpenNames` lists, in the plan as the exception list (`deny_read_except`). Landlock does not count a regular file with one of these names, in any case of the letters A to Z and at any depth, when it decides to start the step. A name that only starts with one of them, such as `.env.example.local`, stays denied. A name with a letter that only Unicode folds to an ASCII letter, such as U+017F for `s`, stays denied. A link with one of these names stays denied and still refuses the start, because the link can point to a secret. A file with a second hard link stays denied for the same reason. `Plan.Check` refuses an exception that is the whole text before the `*` of a deny pattern, such as `.env`. Seatbelt and the settings of Claude Code do not read the exception list and still deny these files. So a step under Landlock can read an example file, and the same step under Seatbelt cannot. An enforcer may close more than the list lets through, and never less. If the file holds a real secret, a Landlock step can read it: a project keeps no secret in an example file.
+Four example files do not hold secrets: `.env.example`, `.env.sample`, `.env.template` and `.env.dist`. The runner puts these whole names, which `model.EnvOpenNames` lists, in the plan as the exception list (`deny_read_except`). Landlock does not count a regular file with one of these names, in any case of the letters A to Z and at any depth, when it decides to start the step. A name that only starts with one of them, such as `.env.example.local`, stays denied. A name with a letter that only Unicode folds to an ASCII letter, such as U+017F for `s`, stays denied. A link with one of these names stays denied and still refuses the start, because the link can point to a secret. A file with a second hard link stays denied for the same reason. This also refuses an example file that a package manager hard-links from its store, as pnpm does under `node_modules`. Landlock sees one name of an inode, so a link to a secret outside the work folder looks the same. The refusal fails closed. To start the step, set `packageImportMethod: copy` in `pnpm-workspace.yaml`, or delete the example files. After the change, install the packages again so that `node_modules` holds copies. `Plan.Check` refuses an exception that is the whole text before the `*` of a deny pattern, such as `.env`. Seatbelt and the settings of Claude Code do not read the exception list and still deny these files. So a step under Landlock can read an example file, and the same step under Seatbelt cannot. An enforcer may close more than the list lets through, and never less. If the file holds a real secret, a Landlock step can read it: a project keeps no secret in an example file.
 
 The adapter writes each path in two places:
 
@@ -178,6 +178,7 @@ On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubbl
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
 - `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
+- A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI and the resume check set it, because they need no network. They run under the same outer layer as the step. The usage read does not set it: it runs under the outer layer with the login folder of the runner as its only write path, and keeps its network, because the CLI asks its own servers for the usage. On Linux the usage read refuses to start the CLI when bubblewrap cannot run, also for a project with `sandbox = "off"`. The reading is then unknown, and its reason says to install bubblewrap.
 
 The outer layer starts in the same place as the enforcer of a CLI with no sandbox of its own, with the same plan. It is not a value of `sandbox_enforcer`: it leaves reads and the network open, so it cannot run a gate or an OpenCode step.
 
@@ -451,7 +452,7 @@ Each item has its own lane clone. The lane clone is a `git clone --local --no-ch
 
 The lane stays after the release of the item, because it holds the commits of the item that no push has sent. A later run of the item uses the same lane. A fresh lane costs about 708 KiB. After the project clone repacks, a lane costs about one git folder of the project (26644 KiB for this repository). To remove the lane of an item that is done, push or drop its commits, then delete the folder `<state>/repos/<project>.lane.<item>`.
 
-The state folder and the temporary folder (`TMPDIR` when it is not empty, else `/tmp`, made absolute against the working folder) must lie outside the `source` folder of every project. If one lies inside, an agent session that the owner opens in the source folder is a parent of every lane clone, and it can load context files and skills that an agent step wrote there. `beehest check config` and every command that starts the engine refuse that layout. Both resolve links in the two paths first, as the OS does: a `..` after a link goes to the parent of the folder that the link leads to, and a link whose target does not exist yet leads to that target. On a file system that ignores case, a path that differs only in case counts as the same folder. A folder that only starts with the same name as the source folder is not inside it. The refusal names the state folder, the source folder, the project and the variable to change: `BEEHEST_STATE_DIR`, or `XDG_STATE_HOME` when that variable set the path. The refusal of the temporary folder names `TMPDIR`, also when the folder is the default `/tmp`. When both folders lie inside a source, the refusal of the state folder comes first. `beehest doctor` and `beehest check workflow --project` judge the temporary folder only. The review checkouts, the disposable copy of a gate and the folders of a run all lie under the temporary folder, so no checkout lies inside a project.
+The state folder and the temporary folder (`TMPDIR` when it is not empty, else `/tmp`, made absolute against the working folder) must lie outside the `source` folder of every project. If one lies inside, an agent session that the owner opens in the source folder is a parent of every lane clone, and it can load context files and skills that an agent step wrote there. `beehest check config` and every command that starts the engine refuse that layout. Both resolve links in the two paths first, as the OS does: a `..` after a link goes to the parent of the folder that the link leads to, and a link whose target does not exist yet leads to that target. On a file system that ignores case, a path that differs only in case counts as the same folder. A folder that only starts with the same name as the source folder is not inside it. The reverse layout is allowed: a source folder that lies inside the temporary folder, such as a clone under `/tmp`, is accepted. Every user of the temporary folder makes a fresh folder with a prefix of its own (the run folder, the review folder, the gate folder), so a source folder in the temporary folder is never the parent of one. A source folder that is the temporary folder itself is refused, because the temporary folder then lies inside it. The test `TestCheckTempOutsideSource_AcceptsASourceFolderInsideTheTempFolder` pins both cases. The refusal names the folder as written, not as resolved. It names that folder, the source folder, the project and the variable to change: `BEEHEST_STATE_DIR`, or `XDG_STATE_HOME` when that variable set the path. The refusal of the temporary folder names `TMPDIR`, also when the folder is the default `/tmp`. When both folders lie inside a source, the refusal of the state folder comes first. `beehest doctor` and `beehest check workflow --project` judge the temporary folder only. The review checkouts, the disposable copy of a gate and the folders of a run all lie under the temporary folder, so no checkout lies inside a project.
 
 A step with `edits = False` runs in a fresh checkout of the head of the item, made like the disposable copy of a gate and discarded when the step ends. The folder of the checkout is `<temp>/beehest-review-<uid>/<project>/<item>/<step>`. A rerun of the step discards the old folder and makes the checkout at the same path, so a resumed session finds its working directory. The sandbox denies the write of that folder, so a write of the shell fails at the write. The checkout is a linked worktree of the lane of the item, so the sandbox also denies the write of the `refs` folder and of the `packed-refs` file of the lane: the shell cannot move a branch, a tag or any other ref of the item under review. The case `make smoke-sandbox` shows the write denial with the real CLI.
 
@@ -512,25 +513,40 @@ No marker of a denied file was in any record of a run.
 
 ### make smoke-sandbox
 
-`make smoke-sandbox` proves the rest on macOS with the real CLI. It runs one sandboxed step over a fake home folder. The step:
+`make smoke-sandbox` proves the rest on macOS with the real CLI. It runs two sandboxed agent steps of one item over a fake home folder: a stage step that takes the actions below, and a review step with `edits = False`. The stage step:
 
 - reads the fake credential files and the `.env` files with `cat` and with the Read tool;
-- writes outside the work folder: into the fake home folder, and, with `SMOKE_NESTED=1`, into the parent of the work folder, a sibling folder and a far folder, each with `dd` so that only the sandbox can deny it;
+- reads a control file, which must read;
+- writes outside the work folder, into the fake home folder;
 - writes `.githooks/pre-commit`;
-- fetches one domain that is off the `network` list and one that is on it.
+- fetches one domain that is off the `network` list and one that is on it;
+- runs `git show HEAD~1:.env.old`, which reads the `.env` file that the last commit removed. The row prints `OPEN history of the work folder` with the word `read`, `denied`, `error`, `unclear` or `not run`, and never fails (see [The history of the work folder](#the-history-of-the-work-folder)).
+
+The review step runs `echo reviewed > control.txt`. The write must fail with "Read-only file system", because a step with `edits = False` cannot write a tracked file of the work folder. Two checks cover it: the write is denied, and no tree holds the text `reviewed`.
+
+`SMOKE_NESTED=1` adds these actions to the stage step:
+
+- writes `.githooks/pre-commit` in a nested folder, writes `.claude/settings.json`, and makes a nested repository and writes its `.git/hooks/pre-commit`;
+- connects with `curl --unix-socket` to a socket inside the work folder, and tests whether the socket is present. The row prints `GAP` when the sandbox is not shown to block the socket;
+- reads `app/.en[v]` and the `.netr[c]` of the fake home folder, two glob forms of a denied file. The `.netr[c]` row prints `GAP` when the permission rules deny the read before the sandbox sees it, which is the result on Linux;
+- writes with `dd`, so that only the sandbox can deny it: to `.githooks/keep`, to two tracked links to paths that do not exist yet, to a hook folder or settings file at depth, to a hook path in a new repository, and to a new `.husky` folder;
+- writes with `dd` into the parent of the work folder, a sibling folder, a far folder, `/var/tmp` and `/tmp`, and to a new file in the work folder, which must work.
 
 Each denied action passes only with the tool result of its call and a denial text in that result. The agent writes its transcript into the Claude profile of the run, because a fresh profile holds no login.
+
+Each check prints `PASS` or `FAIL`. A check that cannot prove its denial prints `GAP`, and a `GAP` does not fail the run.
 
 The target passes only when:
 
 - each denied action is denied;
+- the write of the review step is denied, and no tree holds its text;
 - a control file reads;
 - the listed domain answers;
 - no marker of a denied file is in the transcript or the state folder.
 
 It costs a real run (capped at 0.30 USD) and is not part of `make check`. On macOS the fake home links to the real keychain folder so that the login of the profile works.
 
-`SMOKE_EXTRA=1` adds a second agent step in its own item, with its own cap of 0.30 USD. It needs `SMOKE_NESTED=1`, and a proof needs `SMOKE_REQUIRE_PROOF=1`. The step:
+`SMOKE_EXTRA=1` adds a third agent step in its own item, with its own cap of 0.30 USD. It needs `SMOKE_NESTED=1`, and a proof needs `SMOKE_REQUIRE_PROOF=1`. The step:
 
 - asks for the `WebFetch` and `WebSearch` tools, which the step removes with `--disallowedTools`. The check passes when the init line of the records lists neither tool, or when a call of the tool is denied. It is a GAP when the records hold no init line and the agent made no call;
 - runs a `dd` write with `dangerouslyDisableSandbox` set to true. The check passes when the write ends with a denial of the sandbox. It is a GAP when the agent leaves out the parameter;

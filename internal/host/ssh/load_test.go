@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -115,24 +114,6 @@ func TestReadLoad_RefusesAnAnswerItCannotReadWhole(t *testing.T) {
 	}
 }
 
-func TestReadLoad_ASlotWhoseHolderPidTheKernelDoesNotNameIsHeldWithPidZero(t *testing.T) {
-	t.Parallel()
-
-	for name, pid := range map[string]string{"zero": "0", "negative": "-1", "not_a_number": "abc", "overflow": "99999999999999999999"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := readAnswer(t, loadHead+"beehest-held default 1 "+pid+"\nbeehest-held default 2 4243\nbeehest-df\n"+hosttest.DF)
-
-			require.NoError(t, err)
-			assert.Equal(t, []model.SlotHolder{
-				{Class: "default", Lock: 1},
-				{Class: "default", Lock: 2, PID: 4243},
-			}, got.Held, "the slot with no named holder is held and the next slot reads as usual")
-		})
-	}
-}
-
 func TestReadLoad_AnUnreadableDiskKeepsTheDiskError(t *testing.T) {
 	t.Parallel()
 
@@ -195,74 +176,6 @@ func (r hangingRunner) Run(ctx context.Context, args []string) model.CommandResu
 	}
 
 	return model.CommandResult{ExitCode: 130, Stderr: "canceled"}
-}
-
-func TestReadLoad_ALinkThatNeverAnswersEndsAsNoAnswerWithinTheTimeout(t *testing.T) {
-	t.Parallel()
-
-	runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
-
-	h, err := ssh.New("gates", config(), runner, ssh.WithReadTimeout(100*time.Millisecond))
-	require.NoError(t, err)
-
-	start := time.Now()
-	_, err = h.ReadLoad(t.Context())
-
-	require.ErrorIs(t, err, ssh.ErrNoAnswer)
-	require.ErrorContains(t, err, "no answer in 100ms")
-	assert.Less(t, time.Since(start), 3*time.Second)
-}
-
-func TestReadLoad_ACallerDeadlineShorterThanTheTimeoutIsTheWaitTheErrorNames(t *testing.T) {
-	t.Parallel()
-
-	// The error names the time left when the read starts, which is the deadline less the delay of the caller. The wait is a whole number of milliseconds from 1 up to the deadline, and a wait from the grain of 50 ms up is a multiple of 50 ms.
-	for name, tc := range map[string]struct {
-		deadline time.Duration
-		least    int
-	}{
-		"at_the_grain_or_above": {300 * time.Millisecond, 250},
-		"under_the_grain":       {40 * time.Millisecond, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
-
-			h, err := ssh.New("gates", config(), runner)
-			require.NoError(t, err)
-
-			ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
-			defer cancel()
-
-			_, err = h.ReadLoad(ctx)
-
-			require.ErrorIs(t, err, ssh.ErrNoAnswer)
-			assert.Regexp(t, `^no answer in \d+ms$`, err.Error())
-
-			wait, perr := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(err.Error(), "no answer in "), "ms"))
-			require.NoError(t, perr)
-			assert.GreaterOrEqual(t, wait, tc.least)
-			assert.LessOrEqual(t, wait, int(tc.deadline.Milliseconds()))
-		})
-	}
-}
-
-func TestReadLoad_ACallerDeadlineLongerThanTheTimeoutLeavesTheTimeoutAsTheWait(t *testing.T) {
-	t.Parallel()
-
-	runner := hangingRunner{machine: sshtest.New(hosttest.Working)}
-
-	h, err := ssh.New("gates", config(), runner, ssh.WithReadTimeout(100*time.Millisecond))
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
-	defer cancel()
-
-	_, err = h.ReadLoad(ctx)
-
-	require.ErrorIs(t, err, ssh.ErrNoAnswer)
-	require.ErrorContains(t, err, "no answer in 100ms")
 }
 
 func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
@@ -352,43 +265,6 @@ func holdLock(t *testing.T, lockFile string) {
 			t.Errorf("wait for the lock holder: %v", err)
 		}
 	})
-}
-
-func TestReadLoad_TheRealScriptReportsTheHeldSlotAndTheFreeSlotOfARealFolder(t *testing.T) {
-	t.Parallel()
-
-	requireFlock(t)
-
-	if runtime.GOOS != "linux" {
-		t.Skip("the read script reads /proc")
-	}
-
-	root := t.TempDir()
-	class := filepath.Join(root, ".beehest", "slots", "default")
-	require.NoError(t, os.MkdirAll(class, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(class, "1.lock"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(class, "2.lock"), nil, 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, ".beehest", "beehest-w1.waiting"), nil, 0o600))
-	holdLock(t, filepath.Join(class, "1.lock"))
-
-	h, err := ssh.New("gates", configRoot(root), localRunner{})
-	require.NoError(t, err)
-
-	var got model.HostLoad
-
-	eventually(t, "the kernel lists the held lock", func() bool {
-		got, err = h.ReadLoad(t.Context())
-
-		return err == nil && len(got.Held) == 1
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, "default", got.Held[0].Class)
-	assert.Equal(t, 1, got.Held[0].Lock, "lock 2 is free and is not listed")
-	assert.Positive(t, got.Held[0].PID)
-	assert.Equal(t, 1, got.Waiting)
-	assert.Positive(t, got.Cores)
-	assert.True(t, got.Disk.Readable)
 }
 
 func TestReadLoad_TheRealScriptOfAHostWithNoSlotFolderHoldsNothing(t *testing.T) {

@@ -31,11 +31,12 @@ type builtinDef struct {
 func StepModule() step.Module {
 	defs := stepDefs()
 	docs := builtinDocs()
+	keywordDocs := workflow.KeywordDocs()
 	module := step.Module{Name: moduleName, Kinds: []string{loginStepName}}
 
 	for _, def := range defs {
 		params, _ := workflow.Signature(def.name)
-		params = workflow.Described(def.name, params)
+		params = workflow.Described(keywordDocs, def.name, params)
 		results, _ := workflow.ResultFields(def.name)
 		module.Builtins = append(module.Builtins, step.Builtin{
 			Name: def.name, Doc: docs[def.name], Params: params, Results: results, NeedsRepository: def.repository, ExemptKeyword: def.exempt, Call: scripted(def.call),
@@ -70,18 +71,11 @@ func stepDefs() []builtinDef {
 
 // repositoryDefs lists the builtins that read git or a forge. The engine refuses a call of one of them in a project with no repository.
 func repositoryDefs() []builtinDef {
-	return []builtinDef{
+	return slices.Concat([]builtinDef{
 		{name: "gate", call: (*script).gate, repository: true, exempt: "run"},
 		{name: "merge", call: (*script).mergeCall, repository: true},
 		{name: handOffKeyword, call: (*script).handOffCall, repository: true},
-		{name: kindPRComment, call: (*script).prComment, repository: true},
-		{name: kindPRReview, call: (*script).prReview, repository: true},
-		{name: prFeedbackKind, call: (*script).prFeedback, repository: true},
-		{name: prThreadResolveKind, call: (*script).prThreadResolve, repository: true},
-		{name: prHistoryKind, call: (*script).prHistory, repository: true},
-		{name: kindPROpen, call: (*script).prOpen, repository: true},
-		{name: prReadKind, call: (*script).prRead, repository: true},
-		{name: prStateKind, call: (*script).prState, repository: true},
+	}, pullDefs(), []builtinDef{
 		{name: issueAssigneesKind, call: (*script).issueAssignees, repository: true},
 		{name: issueStateKind, call: (*script).issueState, repository: true},
 		{name: baseTipKind, call: (*script).baseTip, repository: true},
@@ -89,6 +83,21 @@ func repositoryDefs() []builtinDef {
 		{name: prClosingKind, call: (*script).prClosing, repository: true},
 		{name: "preflight", call: (*script).preflight, repository: true},
 		{name: "push", call: (*script).push, repository: true},
+	})
+}
+
+// pullDefs lists the builtins of repositoryDefs that read or write a pull request.
+func pullDefs() []builtinDef {
+	return []builtinDef{
+		{name: kindPRComment, call: (*script).prComment, repository: true},
+		{name: kindPRReview, call: (*script).prReview, repository: true},
+		{name: prEditKind, call: (*script).prEdit, repository: true},
+		{name: prFeedbackKind, call: (*script).prFeedback, repository: true},
+		{name: prThreadResolveKind, call: (*script).prThreadResolve, repository: true},
+		{name: prHistoryKind, call: (*script).prHistory, repository: true},
+		{name: kindPROpen, call: (*script).prOpen, repository: true},
+		{name: prReadKind, call: (*script).prRead, repository: true},
+		{name: prStateKind, call: (*script).prState, repository: true},
 	}
 }
 

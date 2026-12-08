@@ -154,6 +154,13 @@ func (f *crashForge) ResolveThread(ctx context.Context, project, item string, pr
 	return number, changed, err
 }
 
+func (f *crashForge) Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error) {
+	edited, err := f.forge.Edit(ctx, project, item, req)
+	f.stop("edit")
+
+	return edited, err
+}
+
 func (f *crashForge) Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error) {
 	opened, err := f.forge.Open(ctx, project, item, req)
 	f.stop("open")

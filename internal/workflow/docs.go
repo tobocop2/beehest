@@ -124,6 +124,13 @@ pr_review.pr: the number of the pull request. It is the pull request of the item
 pr_review.failure: "raise" ends the run when the post fails. "return" gives the cause in the field error.
 pr_review.forbid_text: the list of RE2 patterns that no line of the text may match.
 pr_review.name: the suffix of the name of the step in the record.
+pr_edit.title: the new title of the open pull request of the item. An empty title leaves the title alone.
+pr_edit.body: the new body of the open pull request of the item, written as given. An empty body leaves the body alone.
+pr_edit.expect_title: the title that the workflow read. The call is refused when the title on the forge is neither this text nor the new title. It needs title.
+pr_edit.expect_body: the body that the workflow read. The call is refused when the body on the forge is neither this text nor the new body. It needs body. A line ending of CRLF equals LF in the compare.
+pr_edit.failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+pr_edit.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
+pr_edit.name: the suffix of the name of the step in the record.
 pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
 pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
 pr_feedback.bots: true keeps the threads that a bot started, and false drops them. It is true when left out. A list in authors replaces it.
@@ -274,9 +281,12 @@ type KeywordDoc struct {
 	Default string
 }
 
-// keywordDocs returns the docs of the builtins by builtin name and keyword.
-func keywordDocs() map[string]map[string]KeywordDoc {
-	docs := map[string]map[string]KeywordDoc{
+// Docs holds the docs of the keywords of the builtins by builtin name and keyword.
+type Docs map[string]map[string]KeywordDoc
+
+// KeywordDocs parses the doc texts into the docs of the builtins. A caller that describes many builtins calls it once and passes the value to Described.
+func KeywordDocs() Docs {
+	docs := Docs{
 		agentName: parseDocs(agentDocs), commandName: parseDocs(commandDocs), writeName: parseDocs(writeDocs), waitName: parseDocs(waitDocs),
 	}
 
@@ -312,9 +322,9 @@ func parseDocs(text string) map[string]KeywordDoc {
 	return out
 }
 
-// Described returns the params with the doc and the default of each keyword that has an entry. The registry calls it once for each builtin.
-func Described(builtin string, params []Param) []Param {
-	docs := keywordDocs()[builtin]
+// Described returns the params with the doc and the default of each keyword that has an entry in all.
+func Described(all Docs, builtin string, params []Param) []Param {
+	docs := all[builtin]
 
 	for i, p := range params {
 		entry := docs[p.Name]

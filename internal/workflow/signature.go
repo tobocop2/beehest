@@ -495,6 +495,8 @@ func itemSignatures() map[string][]Param {
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
 		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
 
+		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailModes()), forbidText(), label},
+
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 	}
 }
@@ -681,6 +683,8 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 		g.asking(call, params)
 	case gatherName:
 		g.deadlineMode(call, params)
+	case prEditName:
+		g.reportRule(call, EditText(paramArg(call, params, "title") != nil, paramArg(call, params, "body") != nil, paramArg(call, params, "expect_title") != nil, paramArg(call, params, "expect_body") != nil))
 	case firstOfName:
 		g.reportRule(call, FirstOfSources(paramArg(call, params, "runs") != nil, paramArg(call, params, topicsKeyword) != nil, paramArg(call, params, timeoutKeyword) != nil))
 	}
