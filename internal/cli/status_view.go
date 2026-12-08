@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host"
 )
 
 // runView is one run of the JSON list: the fields of the status line, and the seconds left to the deadline of an open wait.
@@ -17,6 +19,7 @@ type runView struct {
 
 // statusList is everything that the status list shows: the runs, the schedules, the newest review poll and why the poll is not scheduled.
 // The text view and the JSON view both print this one value, so they cannot show different facts.
+// It also holds the build hosts, which the status reads over the network.
 type statusList struct {
 	Runs []flow.RunInfo `json:"-"`
 	// Engine is nil when no engine holds the state folder. The lock decides; a description that an engine left is never shown.
@@ -26,6 +29,8 @@ type statusList struct {
 	Days []flow.DayFigures `json:"days,omitempty"`
 	// Agents is the limit of the agents queue. It is nil for a static config.
 	Agents *flow.AgentsCap `json:"agents_concurrency,omitempty"`
+	// Hosts is one reading for each build host that a project declares. It is empty when no project declares a host.
+	Hosts []host.HostReading `json:"hosts,omitempty"`
 	// Poll is nil when no review poll has finished.
 	Poll *flow.PollOutput `json:"poll,omitempty"`
 	// PollNotScheduled is the cause when the review poll does not run. It is empty when the poll is scheduled.
@@ -33,7 +38,7 @@ type statusList struct {
 }
 
 // readStatusList reads the recorded state that the status list shows.
-func readStatusList(client Steering, since time.Time) (statusList, error) {
+func readStatusList(ctx context.Context, client Steering, since time.Time) (statusList, error) {
 	var (
 		list statusList
 		err  error
@@ -48,6 +53,10 @@ func readStatusList(client Steering, since time.Time) (statusList, error) {
 	}
 
 	if err = readFigures(client, &list, since); err != nil {
+		return statusList{}, err
+	}
+
+	if list.Hosts, err = client.Hosts(ctx); err != nil {
 		return statusList{}, err
 	}
 

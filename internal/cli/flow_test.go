@@ -22,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -138,6 +139,9 @@ type fakeSteering struct {
 	infos        []flow.RunInfo
 	view         flow.RunSteps
 	lanes        flow.ItemLanes
+	// hosts and hostsErr are what Hosts returns.
+	hosts    []host.HostReading
+	hostsErr error
 	// published and publishedErr are what Published returns.
 	published    []flow.PublishedValue
 	publishedErr error
@@ -292,6 +296,10 @@ func (s *fakeSteering) Days(since time.Time) ([]flow.DayFigures, error) {
 	s.calls = append(s.calls, "days "+since.Format(time.RFC3339))
 
 	return s.days, s.daysErr
+}
+
+func (s *fakeSteering) Hosts(context.Context) ([]host.HostReading, error) {
+	return s.hosts, s.hostsErr
 }
 
 func (s *fakeSteering) AgentsCap() (flow.AgentsCap, bool, error) {
