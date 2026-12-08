@@ -578,6 +578,8 @@ An empty `own` checks no assignee and no author.
 - `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
 - A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
 - An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
+- The remediation example calls `handoff_agent` for the implement step, its sweep and each fix, with the cap `vars.round.handoff_percent` (default 80). The three kinds of step share one `left` for the item, so an item has 3 replacements in all. Each fix is started through the argument `fix_agent` of `review_fix`. The prompts `implement.md`, `fix.md` and `sweep.md` show the note in the input `handoff`, and show nothing when it is empty. The design, review and answer steps hand off nothing. An item that has no hand-off left goes on hold, and the answer of the owner ends the item with the REFUSE that names the cap.
+- The window is the setting `agents.context_window_tokens` (default 200000). A workflow cannot read it, so the example has no key for it. For a model with a window of 1000000 tokens, set `context_window_tokens = 500000`, so that 80 percent is 400000 tokens.
 
 #### Other orchestrators
 

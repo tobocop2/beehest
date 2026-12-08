@@ -63,6 +63,23 @@ func TestCallsTo_ListsTheCallsOfTheNamedFunctionsOnly(t *testing.T) {
 	assert.Equal(t, []string{"land"}, workflowtest.Literals(calls[0].Args["name"]))
 }
 
+func TestCallsTo_ReadsACallThroughAHookWithADefaultAsACallOfTheDefault(t *testing.T) {
+	t.Parallel()
+
+	calls, err := workflowtest.CallsTo("workflow.star", []byte(`def main(item, hook):
+    (hook or agent)(name = "by hook")
+    (hook or other)(name = "another default")
+    (hook or agent())(name = "default is a call")
+    (hook and agent)(name = "and is no default")
+    (agent)(name = "a plain parenthesis")
+`), "agent")
+
+	require.NoError(t, err)
+	require.Len(t, calls, 1)
+	assert.Equal(t, "agent", calls[0].Builtin)
+	assert.Equal(t, []string{"by hook"}, workflowtest.Literals(calls[0].Args["name"]))
+}
+
 func TestCallsTo_RefusesTextThatDoesNotParse(t *testing.T) {
 	t.Parallel()
 
