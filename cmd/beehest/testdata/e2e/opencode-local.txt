@@ -19,6 +19,11 @@ example opencode-local/prompts/fix.md
 example opencode-local/project.star config/projects/local.star
 example opencode-local/config/runners.star config/runners.star
 replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+# The provider block of the runner folder is made from the MODEL line of the copied workflow, as the block of lilbee agent-config names the model that the example uses.
+exec sed -n 's/^MODEL = "lilbee\/\([^"]*\)".*/{"provider":{"lilbee":{"models":{"\1":{}}}}}/p' opencode-local/workflow.star
+stdout '"models"'
+mkdir home/.local/share/opencode
+cp stdout home/.local/share/opencode/opencode.json
 subst fake/opencode fake/gh
 chmod 755 fake/opencode
 chmod 755 fake/gh
@@ -34,7 +39,7 @@ exec beehestreal run 7 local --workflow opencode-local/workflow.star
 stdout 'item 7 finished'
 
 exec beehestreal status
-stdout '7-r1\tdone'
+stdout 'item-7-r1\tdone'
 
 # The steps ran in order: the plan, the implement step and one review that approved. The fix step did not run.
 grep -count=1 '^plan ' calls.log
@@ -48,15 +53,18 @@ grep -count=3 ' model=lilbee/Gpt-Oss-20B xdg=' calls.log
 grep -count=3 ' xdg='$WORK'/home/\.local/share block=' calls.log
 ! grep 'ambient' calls.log
 
-# The provider block of the runner folder names that model, so OpenCode would find it.
+# The provider block of the runner folder, made from the MODEL line of the example, names the model that the engine passed.
 grep -count=3 ' block=found$' calls.log
 
 # OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
 grep -count=3 ' args=run --format json --model lilbee/Gpt-Oss-20B model=lilbee/Gpt-Oss-20B ' calls.log
 
-# The engine pushed the head that the gate and the review saw, and then opened a draft pull request into the base of the project.
+# The branch of the item holds the commit that the implement step made, and the engine then opened a draft pull request.
+# The base main is the BASE default of the example workflow, which equals the base_branch of its project file.
 exec git -C origin show 7:greeting.txt
 stdout 'hello'
+exec git -C origin rev-parse 7
+cmp stdout implemented.sha
 grep -count=1 '^pr create --draft --repo your-org/your-repo --head 7 --base main --title An item ' gh.log
 
 -- origin/readme.txt --
@@ -71,8 +79,6 @@ Add a file with a greeting.
 [user]
 	name = e2e
 	email = e2e@example.com
--- home/.local/share/opencode/opencode.json --
-{"provider":{"lilbee":{"models":{"Gpt-Oss-20B":{}}}}}
 -- fake/gh --
 #!/bin/sh
 # The stand-in for gh. Every call is logged. A paged GraphQL list read gets one empty page, as gh --paginate --slurp prints.
@@ -112,7 +118,7 @@ block=missing
 if grep -q "\"${model#lilbee/}\"" "$XDG_DATA_HOME/opencode/opencode.json" 2>/dev/null; then block=found; fi
 echo "$step args=$* model=$model xdg=$XDG_DATA_HOME block=$block" >> "@WORK@/calls.log"
 case $step in
-  implement) echo hello > greeting.txt && git add greeting.txt && git -c user.name=agent -c user.email=agent@example.com commit -q -m implement ;;
+  implement) echo hello > greeting.txt && git add greeting.txt && git -c user.name=agent -c user.email=agent@example.com commit -q -m implement && git rev-parse HEAD > "@WORK@/implemented.sha" ;;
   review) printf '{"verdict":"approve"}\n' > "$write" ;;
 esac
 echo '{"type":"text","sessionID":"s1","part":{"type":"text","text":"done"}}'
