@@ -312,18 +312,21 @@ func TestPREdit_AnExpectedTextOfTheCallIsAcceptedWhenThePullRequestHasTheNewText
 	assert.Empty(t, f.editWrites)
 }
 
-func TestPREdit_ASecretInTheOldTextIsRedactedInTheErrorOfAFailedStep(t *testing.T) {
+func TestPREdit_ASecretWithNewlinesAndQuotesInTheOldBodyIsRedactedBeforeItIsQuotedInTheErrorOfAFailedStep(t *testing.T) {
 	t.Parallel()
 
+	// The quoted text of the old body escapes the newline and the quote, so the raw value of the secret no longer matches the redactor in the quoted text.
+	secret := "key-line-one\nkey-\"line-two\""
 	h, f := prHarness(t)
-	f.editNumber, f.pullTitle, f.pullBody = 7, "title-with-SECRET-VALUE", "body-with-SECRET-VALUE"
+	f.editNumber, f.pullBody = 7, secret
 	f.editTitleErr = errors.New("title:refused")
 
 	_, err := h.engineWith(t, func(e *Engine) {
-		e.redact = func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "REDACTED") }
+		e.redact = func(text string) string { return strings.ReplaceAll(text, secret, "REDACTED") }
 	}).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pr_edit(title = \"new-title\", body = \"new-body\", name = \"ed\")\n"), modeOff())
 
-	require.ErrorContains(t, err, `the old body was "body-with-REDACTED"`, "the old body is in the error, after the redactor ran")
-	assert.NotContains(t, err.Error(), "SECRET-VALUE", "neither the old body nor the old title shows the secret")
+	require.ErrorContains(t, err, `the old body was "REDACTED"`, "the old body is in the error, after the redactor ran on the raw text")
+	assert.NotContains(t, err.Error(), secret, "the error has no raw secret")
+	assert.NotContains(t, err.Error(), `key-line-one\nkey-\"line-two\"`, "the error has no quoted secret")
 	assert.Equal(t, []string{"body|new-body"}, f.editWrites)
 }
