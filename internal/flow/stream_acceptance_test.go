@@ -72,7 +72,7 @@ func TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEnd
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"log 0 True True True"}, rig.h.commands.ranBy(testItem), "no new entry, the child ended, the cursor stays")
-	assert.Less(t, time.Since(started), 30*time.Second, "an ended child ends the wait at once, not at the timeout")
+	assert.Less(t, time.Since(started), soonBound, "an ended child ends the wait at once, not at the timeout")
 }
 
 func TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhileTheChildWorks(t *testing.T) {
@@ -85,8 +85,8 @@ func TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhil
 	engine := rig.h.engine(t)
 	done := runInBackground2(engine, flowFile(t, a853Parent("s = stream(w, after = \"\", timeout = \"1s\", name = \"peek\")\n"+a853Log+"\ngather(runs, name = \"w\")"), "Work.\n"))
 
-	// The read waits the timeout of 1 s. A parent that ends before it logs, or a log that is late, fails the test within 30 s and not at the guard of the harness.
-	deadline := time.After(30 * time.Second)
+	// The read waits the timeout of 1 s. A parent that ends before it logs, or a log that is late, fails the test within the hang bound of 20 s and not at the guard of the harness.
+	deadline := time.After(soonBound)
 	logged := time.NewTicker(pollEvery)
 
 	defer logged.Stop()
@@ -98,7 +98,7 @@ func TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhil
 		case ended := <-done:
 			parent = &ended
 		case <-deadline:
-			t.Fatal("the parent did not log the empty read within 30 s")
+			t.Fatal("the parent did not log the empty read within 20 s")
 		case <-logged.C:
 		}
 	}

@@ -16,7 +16,7 @@ import (
 )
 
 // elapsedRead names the place of a read of elapsed time in a flow test: the file, the function that holds the call, and the call.
-// The call is time.Since, time.Until, Sub or Eventually. A function that has a receiver is named Type.Method.
+// The call is time.Since, time.Until, Sub, Before or After on time.Now, or Eventually, Eventuallyf or EventuallyWithT. A function that has a receiver is named Type.Method.
 type elapsedRead struct {
 	file, function, call string
 }
@@ -29,6 +29,8 @@ const (
 	classHang readClass = "HANG"
 	// classLower is a lower bound on a real wait: a slow host only makes the wait longer.
 	classLower readClass = "LOWER"
+	// classAbsence is a window in which something must not happen: a slow host only makes the window show less, so load cannot fail the test.
+	classAbsence readClass = "ABSENCE"
 	// classFake reads a fake clock or builds one, so the time is the time of the test.
 	classFake readClass = "FAKE"
 )
@@ -57,25 +59,36 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "Sub"}, 5, classLower, "the run starts at or after the cap or the window; one call bounds the start under eventTimeout"},
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},
 		{elapsedRead{"example_planner_test.go", "TestExamplePlanner_TheDeadlineCancelsANewWorkerThatIsStillOpen", "time.Since"}, 1, classFake, "builds a fake clock reading"},
+		{elapsedRead{"example_hold_test.go", "answerHoldsWhileRunning", "After"}, 1, classHang, "eventTimeout, 3 minutes"},
+		{elapsedRead{"example_sync_test.go", "awaitMemberTwo", "Before"}, 1, classHang, "parkWait, 20 s"},
+		{elapsedRead{"failedstepcost_test.go", "checkStopCostResume", "Before"}, 1, classHang, "90 s"},
 		{elapsedRead{"fakes_test.go", "stallLook.confirmed", "time.Since"}, 1, classFake, "the stall look interval of the wait harness"},
 		{elapsedRead{"fakes_test.go", "waiting.readsOnTick", "time.Since"}, 1, classFake, "the read interval of the wait harness"},
 		{elapsedRead{"fork_test.go", "forkWorld.settled", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"fork_test.go", "forkWorld.recorded", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"fork_test.go", "TestFork_AnOpenRunOfTheItemRefusesTheForkOfItselfAndOfAnEarlierRun", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"forktree_test.go", "forkWorld.failed", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
+		{elapsedRead{"freelogin_test.go", "overlap.act", "Before"}, 1, classAbsence, "the window is the event timeout when two steps must overlap, and 1 s when none may: a slow host only shows less of the window"},
 		{elapsedRead{"handoff_test.go", "TestHandOff_AWatchSleepsForTheTimeOfTheClockBetweenTwoReads", "Sub"}, 1, classHang, "the recorded wake time is within 30 s of the time of the clock"},
+		{elapsedRead{"hold_test.go", "runHoldItemWith", "After"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"ledgerspend_rewind_test.go", "TestSpend_AForkFromBeforeTheAgentStepWritesARowAndAForkFromAfterWritesNone", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
+		{elapsedRead{"queueloop_test.go", "holdsItem21", "Before"}, 1, classHang, "30 s"},
+		{elapsedRead{"queueloop_test.go", "TestQueueLoop_AnEngineStoppedInTheSleepAfterAFailureWakesTheResumedRunAtTheFirstWakeTimeAndStartsEachItemOnce", "Before"}, 1, classLower, "no engine runs before half the pause is left: a slow host reaches that time later"},
 		{elapsedRead{"ratelimit_test.go", "TestRateLimit_TheSleepLastsUntilTheRecordedReset", "Sub"}, 1, classHang, "the recorded sleep is within 1 minute of 1 hour"},
 		{elapsedRead{"release_test.go", "TestRemoveTree_KeepsTheTreeWhenTheRemoteDoesNotAnswerInTime", "time.Since"}, 1, classHang, "the limit plus 20 s of slack"},
 		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitEndsAtTheReleaseTimeWhenTheMarkOfTheEarlierAttemptStays", "time.Since"}, 1, classLower, "the wait lasts until the release time"},
-		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun", "time.Since"}, 1, classHang, "under 30 s"},
-		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel", "time.Since"}, 1, classHang, "under 30 s"},
+		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun", "time.Since"}, 1, classHang, "soonBound, 20 s"},
+		{elapsedRead{"replace_claim_test.go", "TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel", "time.Since"}, 1, classHang, "soonBound, 20 s"},
+		{elapsedRead{"replace_test.go", "staysTrue", "Before"}, 1, classAbsence, "reads a fact for 500 ms and fails on a false read: a slow host only makes the window cover fewer reads"},
+		{elapsedRead{"requeue_test.go", "requeueUntil", "Before"}, 1, classHang, "requeueHang, 2 minutes"},
+		{elapsedRead{"requeue_test.go", "requeueRound.finish", "Before"}, 1, classHang, "requeueHang, 2 minutes"},
 		{elapsedRead{"requeue_test.go", "TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart", "Sub"}, 1, classFake, "the exact value of the fake clock"},
 		{elapsedRead{"retry_test.go", "TestCommandRetries_TheWaitDoublesPastFiveSeconds", "Sub"}, 1, classLower, "the third wait is at least 5.5 s"},
 		{elapsedRead{"retry_test.go", "TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce", "Sub"}, 1, classLower, "the resume waits at least the time left"},
 		{elapsedRead{"sleepstep_test.go", "TestSleep_ReturnsAfterTheDurationWithTheSecondsSlept", "time.Since"}, 1, classLower, "the run slept at least the duration"},
 		{elapsedRead{"sleepstep_test.go", "TestSleep_AResumeSleepsOnlyTheTimeLeft", "time.Since"}, 1, classLower, "the run does not wake before its recorded time"},
-		{elapsedRead{"stream_acceptance_test.go", "TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEndedChild", "time.Since"}, 1, classHang, "under 30 s"},
+		{elapsedRead{"stream_acceptance_test.go", "TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEndedChild", "time.Since"}, 1, classHang, "soonBound, 20 s"},
+		{elapsedRead{"swarm_test.go", "waitUntil", "Before"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"swarmcancel_test.go", "TestGatherDeadline_ARecoveredGatherKeepsTheDeadlineThatItRecordedFirst", "time.Since"}, 1, classFake, "builds a fake clock reading"},
 		{elapsedRead{"takeheld_test.go", "forkOpen", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"waitforge_test.go", "TestWaitForge_PollsOnTheScheduleOfTheDesign", "Sub"}, 1, classLower, "each gap is at least its gap of the schedule"},
@@ -91,14 +104,37 @@ func elapsedCall(call *ast.CallExpr) string {
 
 	switch sel.Sel.Name {
 	case "Since", "Until":
-		if pkg, isName := sel.X.(*ast.Ident); isName && pkg.Name == "time" {
+		if isPackageTime(sel.X) {
 			return "time." + sel.Sel.Name
 		}
-	case "Sub", "Eventually":
+	case "Before", "After":
+		if slices.ContainsFunc(append([]ast.Expr{sel.X}, call.Args...), isTimeNow) {
+			return sel.Sel.Name
+		}
+	case "Sub", "Eventually", "Eventuallyf", "EventuallyWithT":
 		return sel.Sel.Name
 	}
 
 	return ""
+}
+
+// isPackageTime reports whether the expression is the name of the time package.
+func isPackageTime(expr ast.Expr) bool {
+	pkg, ok := expr.(*ast.Ident)
+
+	return ok && pkg.Name == "time"
+}
+
+// isTimeNow reports whether the expression is a call of time.Now.
+func isTimeNow(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+
+	return ok && sel.Sel.Name == "Now" && isPackageTime(sel.X)
 }
 
 // functionName is the name of the function of a declaration. A method is named Type.Method, and the receiver may be a pointer or a generic type.
@@ -237,7 +273,7 @@ func TestReviewedElapsedReads_EachPlaceIsListedOnceWithACountAClassThatLoadCanno
 	for _, row := range reviewedElapsedReads() {
 		assert.False(t, seen[row.place], "%v is listed twice", row.place)
 		assert.Positive(t, row.count, row.place)
-		assert.Contains(t, []readClass{classHang, classLower, classFake}, row.class, "%v: a read that load can fail is converted, not listed", row.place)
+		assert.Contains(t, []readClass{classHang, classLower, classAbsence, classFake}, row.class, "%v: a read that load can fail is converted, not listed", row.place)
 		assert.NotEmpty(t, row.reason, row.place)
 
 		seen[row.place] = true
@@ -256,6 +292,11 @@ func TestA(t *testing.T) {
 	_ = end.Sub(start)
 	_ = end.Sub(start)
 	require.Eventually(t, check, bound, tick)
+	assert.Eventuallyf(t, check, bound, tick, "x")
+	require.EventuallyWithT(t, collect, bound, tick)
+	_ = time.Now().Before(end)
+	_ = time.Now().After(end)
+	_ = end.Before(time.Now())
 	go func() { _ = time.Since(began) }()
 }
 
@@ -277,7 +318,11 @@ var later = func() time.Duration { return time.Since(began) }
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		`a_test.go "" time.Since x1`,
+		`a_test.go "TestA" After x1`,
+		`a_test.go "TestA" Before x2`,
 		`a_test.go "TestA" Eventually x1`,
+		`a_test.go "TestA" EventuallyWithT x1`,
+		`a_test.go "TestA" Eventuallyf x1`,
 		`a_test.go "TestA" Sub x2`,
 		`a_test.go "TestA" time.Since x2`,
 		`a_test.go "TestA" time.Until x1`,
@@ -293,7 +338,7 @@ func TestElapsedReads_SkipsACallThatIsNoElapsedReadAndAFileThatIsNoTestFile(t *t
 	t.Parallel()
 
 	tree := fstest.MapFS{
-		"a_test.go":          {Data: []byte("package flow\n\nfunc TestA(t *testing.T) {\n\t_ = clock.Since(began)\n\t_ = other.Until(x)\n\t_ = run()\n\t_ = funcs[0]()\n\t_ = time.Now()\n}\n")},
+		"a_test.go":          {Data: []byte("package flow\n\nfunc TestA(t *testing.T) {\n\t_ = clock.Since(began)\n\t_ = other.Until(x)\n\t_ = run()\n\t_ = funcs[0]()\n\t_ = time.Now()\n\t_ = time.After(wait)\n\t_ = a.Before(b)\n\t_ = run().After(b)\n\t_ = a.Before(run())\n\t_ = clock.Now().Before(b)\n\t_ = time.Date().After(b)\n}\n")},
 		"plain.go":           {Data: []byte("package flow\n\nfunc A() { _ = time.Since(began) }\n")},
 		"testdata/x_test.go": {Data: []byte("package flow\n\nfunc A() { _ = time.Since(began) }\n")},
 	}
