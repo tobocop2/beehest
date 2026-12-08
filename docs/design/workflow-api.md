@@ -159,6 +159,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `issue_assignees` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `number` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `repo` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `issue_edit` | `-` | #1516: new, adds and removes labels and sets the milestone of an issue or a pull request by its forge number | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `add` | #1516: new, the label names to put on | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `copy_from` | #1516: new, the number of an issue whose labels are added and whose milestone is set | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `failure` | #1516: new, `"return"` gives an edit that fails as the field `error` of the result | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `forbid_text` | #1516: new | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `milestone` | #1516: new, the title of the milestone to set | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `name` | #1516: new | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `number` | #1516: new, the forge number of the target, the open pull request of the item when left out | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `remove` | #1516: new, the label names to take off | 1: `internal/workflow/lib/pull.star` |
 | `issue_state` | `-` | #503: new, reads the state of an issue, OPEN or CLOSED | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `name` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `number` | #503: new | 1: `internal/workflow/lib/batch.star` |
@@ -406,7 +415,7 @@ The first table lists the prose of each library. The cell `-` means that the lib
 | `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
 | `handoff.star` | [`handoff_agent`](workflow-files.md#handoff_agent) |
 | `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
-| `pull.star` | [`pr_edit`](workflow-files.md#pr_edit) |
+| `pull.star` | [`pr_edit`](workflow-files.md#pr_edit), [`issue_edit`](workflow-files.md#issue_edit) |
 | `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
 | `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
 | `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
@@ -425,6 +434,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for the owner, and `left["held"]` holds the result of `hold_item`: the note and the answer. | `agent`, `json` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | A struct with `note` (the text of the note that the call put on the item) and `answer` (the option that the owner chose). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
+| `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |

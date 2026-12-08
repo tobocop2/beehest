@@ -1592,6 +1592,15 @@ type fakeForge struct {
 	editTitleErr        error
 	editAsked           []EditRequest
 	editWrites          []string
+	// tagLabels and tagMilestone are the labels and the milestone that Tag reads and writes. tagNumber is the number that it answers with. tagErr fails Tag before it reads.
+	// tagLateErr fails Tag after it wrote the labels to add and before it removes any. tagAsked holds each Tag request. tagWrites holds each write of Tag as add|names, remove|names or milestone|title.
+	tagLabels    []string
+	tagMilestone string
+	tagNumber    int
+	tagErr       error
+	tagLateErr   error
+	tagAsked     []TagRequest
+	tagWrites    []string
 	// talk holds the conversation comments of each item number, in the order they were written. talkErr fails every read of them, and talkReads counts the reads.
 	talk      map[int][]model.Comment
 	talkErr   error
@@ -1719,6 +1728,65 @@ func (f *fakeForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditR
 	}
 
 	return out, nil
+}
+
+// Tag records the request, then reads and writes tagLabels and tagMilestone as the forge of the commands does: a label that is on, or a milestone that is set, writes nothing.
+func (f *fakeForge) Tag(_ context.Context, _, _ string, req TagRequest) (TagResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.tagAsked = append(f.tagAsked, req)
+
+	if f.tagErr != nil {
+		return TagResult{}, f.tagErr
+	}
+
+	out := TagResult{Number: f.tagNumber, OldMilestone: ""}
+
+	for _, name := range req.Add {
+		if !slices.Contains(f.tagLabels, name) {
+			out.Added = append(out.Added, name)
+		}
+	}
+
+	if len(out.Added) > 0 {
+		f.tagLabels = append(f.tagLabels, out.Added...)
+		f.tagWrites = append(f.tagWrites, "add|"+strings.Join(out.Added, ","))
+		out.Changed = true
+	}
+
+	out.Labels, out.Milestone = slices.Clone(f.tagLabels), f.tagMilestone
+
+	if f.tagLateErr != nil {
+		return out, f.tagLateErr
+	}
+
+	return f.tagRest(req, out), nil
+}
+
+// tagRest removes the labels of the request that are on and sets the milestone when it differs, and returns the result with those writes.
+func (f *fakeForge) tagRest(req TagRequest, out TagResult) TagResult {
+	for _, name := range req.Remove {
+		if slices.Contains(f.tagLabels, name) {
+			out.Removed = append(out.Removed, name)
+		}
+	}
+
+	if len(out.Removed) > 0 {
+		f.tagLabels = slices.DeleteFunc(f.tagLabels, func(name string) bool { return slices.Contains(out.Removed, name) })
+		f.tagWrites = append(f.tagWrites, "remove|"+strings.Join(out.Removed, ","))
+		out.Changed = true
+	}
+
+	if req.Milestone != "" && req.Milestone != f.tagMilestone {
+		out.OldMilestone, f.tagMilestone = f.tagMilestone, req.Milestone
+		f.tagWrites = append(f.tagWrites, "milestone|"+req.Milestone)
+		out.Changed = true
+	}
+
+	out.Labels, out.Milestone = slices.Clone(f.tagLabels), f.tagMilestone
+
+	return out
 }
 
 // Feedback records the call as project|item|pr and answers with feedback.

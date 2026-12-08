@@ -859,6 +859,11 @@ func (dryForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditResul
 	return EditResult{Number: dryPull, Changed: true, Title: req.Title, Body: req.Body}, nil
 }
 
+// Tag shows the labels and the milestone of the call as written on the dry-run pull request and writes nothing.
+func (dryForge) Tag(_ context.Context, _, _ string, req TagRequest) (TagResult, error) {
+	return TagResult{Number: dryPull, Changed: true, Labels: slices.Clone(req.Add), Milestone: req.Milestone, Added: slices.Clone(req.Add), Removed: slices.Clone(req.Remove)}, nil
+}
+
 // ResolveThread shows a thread as resolved by this call on the dry-run pull request and writes nothing.
 func (dryForge) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return dryPull, true, nil

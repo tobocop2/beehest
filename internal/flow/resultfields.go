@@ -106,13 +106,31 @@ func prReviewOutputs(number int, failure string) map[string]any {
 // prEditOutputs are the fields of pr_edit: the number of the pull request, whether this call wrote a part, the text of the title and of the body after the call,
 // the text that this call replaced, and the cause of an edit that failed with failure "return". A part that the call left alone has empty text.
 func prEditOutputs(r EditResult, failure string) map[string]any {
-	return map[string]any{numberField: r.Number, "changed": r.Changed, titleKeyword: r.Title, bodyKeyword: r.Body, "old_title": r.OldTitle, "old_body": r.OldBody, errorField: failure}
+	return map[string]any{numberField: r.Number, changedField: r.Changed, titleKeyword: r.Title, bodyKeyword: r.Body, "old_title": r.OldTitle, "old_body": r.OldBody, errorField: failure}
+}
+
+// issueEditOutputs are the fields of issue_edit: the number that it changed, whether this call wrote a part, the labels and the milestone after the call,
+// the labels that this call put on and took off, the milestone that it replaced, and the cause of an edit that failed with failure "return". A list with nothing in it is empty, never missing.
+func issueEditOutputs(r TagResult, failure string) map[string]any {
+	return map[string]any{
+		numberField: r.Number, changedField: r.Changed, "labels": listOrEmpty(r.Labels), "milestone": r.Milestone,
+		"added": listOrEmpty(r.Added), "removed": listOrEmpty(r.Removed), "old_milestone": r.OldMilestone, errorField: failure,
+	}
+}
+
+// listOrEmpty is the list as it is, or an empty list for a nil one, so a record never holds null for a list field.
+func listOrEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+
+	return names
 }
 
 // prThreadResolveOutputs are the fields of pr_thread_resolve: the number of the pull request, whether the thread is resolved after the call,
 // whether this call resolved it, and the cause of a resolve that failed with failure "return".
 func prThreadResolveOutputs(number int, resolved, changed bool, failure string) map[string]any {
-	return map[string]any{numberField: number, "resolved": resolved, "changed": changed, errorField: failure}
+	return map[string]any{numberField: number, "resolved": resolved, changedField: changed, errorField: failure}
 }
 
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).

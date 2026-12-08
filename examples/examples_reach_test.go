@@ -44,10 +44,23 @@ var contractUnreached = map[contractPair]string{
 	{"pr_edit", "forbid_text"}:  reviewBody,
 	{"pr_edit", "name"}:         reviewBody,
 	{"pr_edit", "title"}:        reviewBody,
+
+	{"issue_edit", noKeyword}:     labelEdit,
+	{"issue_edit", "number"}:      labelEdit,
+	{"issue_edit", "add"}:         labelEdit,
+	{"issue_edit", "remove"}:      labelEdit,
+	{"issue_edit", "milestone"}:   labelEdit,
+	{"issue_edit", "copy_from"}:   labelEdit,
+	{"issue_edit", "failure"}:     labelEdit,
+	{"issue_edit", "forbid_text"}: labelEdit,
+	{"issue_edit", "name"}:        labelEdit,
 }
 
 // reviewBody is the reason of the pr_edit rows of contractUnreached.
 const reviewBody = "an example entry that adds review results to the body: filed as a follow-up"
+
+// labelEdit is the reason of the issue_edit rows of contractUnreached.
+const labelEdit = "an example entry that copies the labels and the milestone of the closed issue to the pull request: filed as a follow-up, because an example edit changes the golden runs of the remediation example"
 
 // contractLibrary is the label of the embedded library in a load, and the folder that holds it.
 const (

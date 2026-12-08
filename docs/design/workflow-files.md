@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -57,6 +57,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
 | `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
 | `pr_edit` | Safe. It reads each text first and writes only a text that differs. After a crash between the write and the record, `changed` is false. | The forge compares the text on the pull request with the text of the call. |
+| `issue_edit` | Safe. It reads the labels and the milestone first and writes only the difference. After a crash between a write and the record, `changed` is false. | The forge compares the labels and the milestone of the target with the call. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
@@ -279,6 +280,24 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 - `forbid_text` tests each line of the title and of the body, as for `pr_open`. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
 - `load("@beehest//pull.star", "edit_pull")` loads `edit_pull(name, title, body, expect_title, expect_body, forbid_text)` from the library `lib/pull.star`. It calls `pr_edit` with `failure = "return"`, so a refused edit is the field `error` of the result.
 - A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request and writes nothing. The step writes under the credential of the runner, and a token that cannot read its own login refuses the write.
+
+#### `issue_edit`
+
+`issue_edit(number, add, remove, milestone, copy_from, failure, forbid_text, name)` adds and removes labels and sets the milestone of an issue or a pull request of the repository of the project. It returns `number`, `changed`, `labels`, `milestone`, `added`, `removed`, `old_milestone` and `error`. The step writes through the forge of the project with the credential of the engine. It needs no `write(["gh", ...])` step. A project with no repository fails with `issue_edit needs a repository, and project <name> has no repository`.
+
+- The call gives `add`, `remove`, `milestone` or `copy_from`. `number` alone changes nothing, so the check refuses it. `number` is the forge number of the target, and the target is the open pull request of the item when `number` is left out. The step takes a number of this repository only. A number of another repository is refused.
+- `add` and `remove` are lists of label names. A name is compared without case. A label that is on the target already is not added. A label that is not on the target is not removed. A label in `add` and in `remove` is refused, and so is an empty name.
+- `milestone` is the title of a milestone, open or closed. A title that equals the milestone of the target writes nothing. An empty title leaves the milestone alone, so a workflow cannot clear a milestone.
+- `copy_from` is the number of an issue or a pull request of the repository. The step adds the labels of the source that the target lacks and sets the milestone of the source, unless `milestone` is given. It never removes a label. `copy_from` below 0 is refused, and 0 copies nothing.
+- A label or a milestone that the repository lacks is refused, and the step makes no label. The step asks the forge to confirm every label to add and the milestone before the first write, so a refused call writes nothing.
+- The step reads the labels and the milestone of the target first, and of the source when it has one. It writes the labels to add, then the labels to remove, then the milestone. A part with nothing to write makes no call.
+- `labels` and `milestone` are the state of the target after the call. `added` and `removed` are the labels that this call wrote, in the spelling of the forge. `old_milestone` is the title that this call replaced. `changed` is true when this call wrote a part.
+- After a crash between a write and the record of the step, the repeat reads the new state, gives `changed` false and records nothing in `added`, `removed` and `old_milestone`. Use `labels` and `milestone` as the truth.
+- If a write fails after an earlier write went through, the error names the writes that went through. With `failure = "return"` the result keeps `added`, `removed` and `changed` next to the error. Otherwise the step fails and the error holds the same text, because a failed step records no result. The repeat writes the missing part only. The forge removes labels one at a time, so a failed removal can leave the labels before it removed.
+- `forbid_text` tests each label to add and the title of the milestone. A label to remove writes no text and is not tested. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- A forge that cannot write labels and milestones fails the step with `ErrNoCapability` before any read. A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request, with `number` 1, and writes nothing.
+- `load("@beehest//pull.star", "tag_pull")` loads `tag_pull(name, number, add, remove, milestone, copy_from, forbid_text)` from the library `lib/pull.star`. It calls `issue_edit` with `failure = "return"`, so a refused name is the field `error` of the result.
+- The step does not check who wrote the target: a label and a milestone are triage, not text of the author. `pr_open` has no option for labels. A workflow calls `issue_edit(copy_from = N)` after `pr_open`, where `N` is a number that `pr_closing` returned.
 
 #### `pr_read`
 

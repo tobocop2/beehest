@@ -258,3 +258,167 @@ func unpackOpen(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tupl
 func (r OpenRequest) check() error {
 	return errors.Join(workflow.NotEmpty("title", r.Title), workflow.NotEmpty(baseKeyword, r.Base))
 }
+
+// issueEditKind is the step kind and the builtin name of issue_edit.
+const issueEditKind = "issue_edit"
+
+// The keywords of issue_edit that no other builtin takes.
+const (
+	numberKeyword    = "number"
+	addKeyword       = "add"
+	removeKeyword    = "remove"
+	milestoneKeyword = "milestone"
+	copyFromKeyword  = "copy_from"
+)
+
+// issueEdit adds and removes labels and sets the milestone of an issue or a pull request by its forge number, or of the open pull request of the item when number is left out.
+// The forge reads the labels and the milestone before it writes and writes only the difference, so a repeat writes nothing. A label or a milestone that the repository lacks is refused, and no label is made.
+// changed says what this call wrote, so a replay after a crash between the write and the step record reads the new state and gives changed false. With failure "return" the cause is the field error.
+func (s *script) issueEdit(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	call, err := tagArguments(b, args, kwargs)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.durable(issueEditKind, call.label, func(ctx context.Context, _ string) (stepResult, error) {
+		tagged, err := s.writes().Tag(ctx, s.in.Project, s.in.Item, call.req)
+		if err != nil && call.failure == string(workflow.FailureReturn) {
+			return stepResult{Outputs: issueEditOutputs(tagged, s.e.redact(err.Error()))}, nil
+		}
+
+		return stepResult{Outputs: issueEditOutputs(tagged, "")}, s.partialTag(tagged, err)
+	})
+}
+
+// partialTag adds the labels that a write put on or took off to the error of a write that failed after it, because a failed step records no result. A failure with no write gives the error as it is.
+func (s *script) partialTag(tagged TagResult, err error) error {
+	if err == nil || !tagged.Changed {
+		return err
+	}
+
+	return fmt.Errorf("%w (an earlier write of this call went through: %s)", err, s.e.redact(tagged.wrote()))
+}
+
+// wrote says which labels the call put on and took off.
+func (r TagResult) wrote() string {
+	var parts []string
+
+	if len(r.Added) > 0 {
+		parts = append(parts, "added "+quotedList(r.Added))
+	}
+
+	if len(r.Removed) > 0 {
+		parts = append(parts, "removed "+quotedList(r.Removed))
+	}
+
+	return strings.Join(parts, ", ")
+}
+
+// quotedList writes each name between quotes, separated by commas.
+func quotedList(names []string) string {
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = fmt.Sprintf("%q", name)
+	}
+
+	return strings.Join(quoted, ", ")
+}
+
+// tagCall is an issue_edit call after its arguments passed the checks. failure is a mode of workflow.FailureModes.
+// add and remove are the lists as the script gave them, until words reads them into req.
+type tagCall struct {
+	req            TagRequest
+	add, remove    starlark.Value
+	label, failure string
+}
+
+// tagArguments unpacks the arguments of an issue_edit call and refuses a call that changes nothing, an empty label name, a label in both add and remove, a number or a source below 0,
+// a label name or a milestone title that matches forbid_text, and an unknown failure mode.
+func tagArguments(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (tagCall, error) {
+	call := tagCall{failure: string(workflow.FailureRaise)}
+
+	rules, err := unpackPosting(b, args, kwargs, map[string]any{
+		numberKeyword: &call.req.Number, addKeyword: &call.add, removeKeyword: &call.remove, milestoneKeyword: &call.req.Milestone,
+		copyFromKeyword: &call.req.CopyFrom, failureKeyword: &call.failure, nameKeyword: &call.label,
+	})
+	if err != nil {
+		return tagCall{}, err
+	}
+
+	if err = call.words(); err != nil {
+		return tagCall{}, err
+	}
+
+	return call, errors.Join(call.req.check(), rules.refuse(call.req.posted()...))
+}
+
+// words reads the add and remove lists of the call into the request.
+func (c *tagCall) words() (err error) {
+	if c.req.Add, err = workflow.Words(addKeyword, c.add); err != nil {
+		return err
+	}
+
+	c.req.Remove, err = workflow.Words(removeKeyword, c.remove)
+
+	return err
+}
+
+// check refuses a request that changes nothing, a number or a source below 0, an empty label name, and a label that is in both lists.
+func (r TagRequest) check() error {
+	if err := workflow.TagKeywords(len(r.Add) > 0, len(r.Remove) > 0, r.Milestone != "", r.CopyFrom != 0); err != nil {
+		return err
+	}
+
+	return errors.Join(r.checkNumbers(), r.checkNames())
+}
+
+// checkNumbers refuses a number or a source below 0.
+func (r TagRequest) checkNumbers() error {
+	switch {
+	case r.Number < 0:
+		return fmt.Errorf("issue_edit: number is %d. Give the number of an issue or a pull request, or leave number out to change the pull request of the item", r.Number)
+	case r.CopyFrom < 0:
+		return fmt.Errorf("issue_edit: copy_from is %d. Give the number of an issue or a pull request, or leave copy_from out", r.CopyFrom)
+	}
+
+	return nil
+}
+
+// checkNames refuses an empty label name, and a label that is in add and in remove. The compare ignores case, as the forges do.
+func (r TagRequest) checkNames() error {
+	if err := errors.Join(emptyLabel(addKeyword, r.Add), emptyLabel(removeKeyword, r.Remove)); err != nil {
+		return err
+	}
+
+	for _, name := range r.Add {
+		if slices.ContainsFunc(r.Remove, func(other string) bool { return strings.EqualFold(name, other) }) {
+			return fmt.Errorf("issue_edit: label %q is in add and in remove", name)
+		}
+	}
+
+	return nil
+}
+
+// emptyLabel refuses a list that holds an empty label name.
+func emptyLabel(keyword string, names []string) error {
+	if slices.Contains(names, "") {
+		return fmt.Errorf("issue_edit: %s holds an empty label", keyword)
+	}
+
+	return nil
+}
+
+// posted lists the text that the call writes: the milestone title, and each label to add. A label to remove writes no text.
+func (r TagRequest) posted() []postedText {
+	posted := make([]postedText, 0, len(r.Add)+1)
+
+	if r.Milestone != "" {
+		posted = append(posted, postedText{milestoneKeyword, r.Milestone})
+	}
+
+	for _, name := range r.Add {
+		posted = append(posted, postedText{addKeyword, name})
+	}
+
+	return posted
+}

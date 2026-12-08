@@ -81,6 +81,17 @@ func (w runWrites) Edit(ctx context.Context, project, item string, req EditReque
 	return edited, err
 }
 
+// Tag changes the labels and the milestone of an issue or a pull request, or of the open pull request of an item.
+func (w runWrites) Tag(ctx context.Context, project, item string, req TagRequest) (tagged TagResult, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		tagged, err = w.e.deps.Forge.Tag(c, project, item, req)
+
+		return err
+	})
+
+	return tagged, err
+}
+
 // Open opens the pull request of an item.
 func (w runWrites) Open(ctx context.Context, project, item string, req OpenRequest) (opened OpenResult, err error) {
 	err = claimedCall(ctx, w.trusted, func(c context.Context) error {

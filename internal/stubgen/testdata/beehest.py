@@ -356,6 +356,35 @@ def issue_assignees(repo: str = None, *, number: int, name: str = None) -> Issue
     pass
 
 
+class IssueEditResult:
+    """The fields of the result of issue_edit."""
+
+    number = None
+    changed = None
+    labels = None
+    milestone = None
+    added = None
+    removed = None
+    old_milestone = None
+    error = None
+
+
+def issue_edit(number: int = None, add: list = None, remove: list = None, milestone: str = None, copy_from: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> IssueEditResult:
+    """Add labels, remove labels and set the milestone of an issue or a pull request by its forge number, or of the open pull request of the item, and return number, changed, labels, milestone, added, removed, old_milestone and error. A label or a milestone that is set already writes nothing. A label or a milestone that the repository lacks is refused, and no label is made.
+
+    Args:
+        number: the number of the issue or the pull request in the repository of the project. It is the open pull request of the item when left out.
+        add: the list of label names to put on. A label that is on already writes nothing. A name is compared without case. A name that the repository has no label of is refused.
+        remove: the list of label names to take off. A label that is not on writes nothing. A name is compared without case. A label may not be in add and in remove.
+        milestone: the title of the milestone to set, open or closed. A title that no milestone of the repository has is refused. An empty title leaves the milestone alone.
+        copy_from: the number of an issue or a pull request in the repository of the project. Its labels are added and its milestone is set, unless milestone is given. No label is removed.
+        failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+        forbid_text: the list of RE2 patterns that no label to add and no milestone title may match.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class IssueStateResult:
     """The fields of the result of issue_state."""
 

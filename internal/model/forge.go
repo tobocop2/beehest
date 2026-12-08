@@ -29,6 +29,12 @@ type NewPull struct {
 	Label string
 }
 
+// Tags is the labels and the milestone of an issue or a pull request. Milestone is the title, empty when the issue has none.
+type Tags struct {
+	Labels    []string
+	Milestone string
+}
+
 // changedFile is one file a pull request changes.
 type changedFile struct {
 	Path string `json:"path"`

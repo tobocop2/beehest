@@ -26,9 +26,12 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
 | resolving review threads | `ThreadResolver` | The step `pr_thread_resolve` refuses with `ErrNoCapability`. `pr_feedback` still reads the threads. |
+| labels and milestones | `Tagger` | The step `issue_edit` refuses with `ErrNoCapability` before any read. |
 | merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
 
 `pr_edit` adds no ability. Every forge has `SetBody` and `SetTitle`, and each refuses a pull request that the token account did not write. No forge has a write that tests the old text, so `pr_edit` reads the text first and the race between the read and the write stays open.
+
+`issue_edit` uses the ability `labels and milestones`. `Tags` reads the labels and the milestone of an issue or a pull request by its number, and `Require` refuses a label or a milestone title that the repository lacks. `AddLabels`, `RemoveLabels` and `SetMilestone` write one part each. A label name is compared without case, and a milestone title is compared as it is, in any state of the milestone. No method makes a label or a milestone: the route of GitHub that adds labels makes an unknown label, so the adapter lists the labels first, past the first page, and refuses an unknown name before the post. A label name with a slash is one path segment of the route and is escaped.
 
 `ReviewThreads` reads the review threads of a pull request with every comment. `UnresolvedThreads` is the open part of that read, so the merge check and `pr_feedback` count the same threads. Each backend reads at most 100 threads. A pull request with more than 100 threads is refused, never cut: the read fails, and so does `pr_thread_resolve` on that pull request, because it checks the id against the same read. A thread of more than 100 comments holds the first 100 and has `More` true. The read is not refused for it. A thread that the forge gives no path has an empty path. A thread that the forge gives no line, such as an outdated thread, has line 0.
 
@@ -59,6 +62,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
 | resolving review threads | `resolveReviewThread` mutation | not built | `POST pulls/comments/{id}/resolve` |
+| labels and milestones | issues API: `POST` and `DELETE` of `labels`, `PATCH` of `milestone` | not built | issues API: `POST` of label ids, `DELETE` of one label id, `PATCH` of `milestone` |
 | merged pull requests | GraphQL list of the merged pull requests of a base | not built | not built |
 
 The GitHub and the Forgejo backends exist. The GitLab column records the intended mapping.
@@ -75,7 +79,7 @@ forgejo(url = "https://git.example")
 
 The address is an `https` address with no path. The token is the `writer` credential of the project. The backend follows a redirect only to `https` on the same host and port, so the token never goes to another address. A redirect to another address is an error. A project with this forge and no `writer` refuses at the start, because every call of the backend carries that token. The backend sends it as `Authorization: token <t>`. The backend makes its own HTTP calls, so the depguard rule `no-http-client` excepts `internal/forge/forgejo/**`.
 
-The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees, posting reviews and resolving review threads. It lacks security alerts, native stacks, syncing a branch, queued merges, check logs and merged pull requests. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
+The backend holds the abilities statuses, opening pull requests, assignees, association, ready marks, ancestry, trees, posting reviews, resolving review threads, and labels and milestones. It lacks security alerts, native stacks, syncing a branch, queued merges, check logs and merged pull requests. A project that needs a missing ability refuses at the start with `ErrNoCapability`.
 
 How the backend fills the gaps of the instance:
 
