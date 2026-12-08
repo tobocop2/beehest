@@ -46,22 +46,12 @@ func newClient(create creator, opts Options) (*Client, error) {
 		return nil, ErrNoKey
 	}
 
-	native, err := create(clientOptions(opts))
+	native, err := create(liter.ClientOptions{APIKey: opts.APIKey, BaseURL: &opts.BaseURL})
 	if err != nil {
 		return nil, fmt.Errorf("create the liter-llm client: %w", err)
 	}
 
 	return &Client{native: native}, nil
-}
-
-// clientOptions passes no base URL when the URL is empty, so that the binding uses the host of the provider.
-func clientOptions(opts Options) liter.ClientOptions {
-	got := liter.ClientOptions{APIKey: opts.APIKey}
-	if opts.BaseURL != "" {
-		got.BaseURL = &opts.BaseURL
-	}
-
-	return got
 }
 
 // Close frees the native client. The client makes no call after Close.
@@ -84,9 +74,9 @@ func (c *Client) Call(ctx context.Context, req agent.CallRequest) (agent.CallRes
 	return agent.CallResult{Text: text, Tokens: tokens(resp.Usage)}, nil
 }
 
-// replyText returns the text of the first choice. The wire format needs a message in every choice, but the binding types the message as a pointer, so a nil message is a reply with no text.
+// replyText returns the text of the first choice. The native library refuses a choice with no message, so every choice here has one.
 func replyText(resp *liter.ChatCompletionResponse) (string, bool) {
-	if len(resp.Choices) == 0 || resp.Choices[0].Message == nil || resp.Choices[0].Message.Content == nil {
+	if len(resp.Choices) == 0 || resp.Choices[0].Message.Content == nil {
 		return "", false
 	}
 
