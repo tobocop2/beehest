@@ -19,7 +19,7 @@ Apply these four rules before you write, not after.
 
 ## Project
 
-beehest takes a backlog of issues to reviewed, gated pull requests with any coding agent. Implementer lanes build and prove, reviewer lanes verify at pinned SHAs, and the loop merges pinned. The engine is DBOS Transact Go on SQLite. The TUI is Bubble Tea. Go 1.27, module `github.com/tobocop2/beehest`.
+beehest runs agents through a process you write as a workflow in Starlark. The agents do the work, and the workflow decides what runs next, what gets reviewed, and when to stop and ask. The remediation workflow is the main example, not the definition. In it, implementer lanes build and prove, reviewer lanes verify at pinned SHAs, and the loop merges pinned. The engine is DBOS Transact Go on SQLite. The TUI is Bubble Tea. Go 1.27, module `github.com/tobocop2/beehest`.
 
 ## Commands
 
