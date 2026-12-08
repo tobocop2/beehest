@@ -53,7 +53,7 @@ const (
 	severityField  = "severity"
 	numberField    = "number"
 	changedField   = "changed"
-	holdKeyword   = "hold"
+	holdKeyword    = "hold"
 	authorField    = "author"
 	stepField      = "step"
 	codeField      = "code"
