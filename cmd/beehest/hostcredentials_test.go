@@ -98,7 +98,7 @@ func TestAdapters_CheckRefusesAHostDeclaredNoneWhoseProviderHasNoCredentialCheck
 func TestAdapters_EachHostProviderOfTheTableHasACredentialCheckOrRefusesTheKeyAtLoad(t *testing.T) {
 	t.Parallel()
 
-	for name, entry := range hostEntries(nil, &runLog{out: io.Discard}, proc.NewExecRunner("ssh", "")) {
+	for name, entry := range hostEntries(nil, nil, &runLog{out: io.Discard}, proc.NewExecRunner("ssh", "")) {
 		project := projectOnTwoClusters(model.HostCredentialsNone)
 		project.Host.Provider, project.Host.IdleMinutes, project.Host.MaxRun = name, 60, time.Hour
 

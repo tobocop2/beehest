@@ -229,7 +229,7 @@ func newAdaptersFor(bd proc.Runner, state func() (string, error), env map[string
 	}
 
 	// A host that creates its machine clones the project for its set-up, so it asks the forge table for the clone URL.
-	table.hosts = hostEntries(table.forge, table.runLog, proc.NewExecRunner("ssh", ""))
+	table.hosts = hostEntries(table.forge, state, table.runLog, proc.NewExecRunner("ssh", ""))
 	// The start check asks the forge of each project with a writer whether its token can change CI.
 	roles.forges = table.forge
 
@@ -367,8 +367,9 @@ func claimsEntries(bd proc.Runner, state func() (string, error), database func()
 	}
 }
 
-// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up. The ssh host runs over remote, with the logger of log and the extra options.
-func hostEntries(forges func(model.Project) (forge.Forge, error), log *runLog, remote proc.Runner, extra ...ssh.Option) map[model.HostProvider]hostAdapter {
+// hostEntries returns the host provider entries. forges finds the forge of a project, for the clone URL of a set-up. state returns the state folder, which holds the sockets of the shared ssh connections.
+// The ssh host runs over remote, with the logger of log and the extra options.
+func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (string, error), log *runLog, remote proc.Runner, extra ...ssh.Option) map[model.HostProvider]hostAdapter {
 	return map[model.HostProvider]hostAdapter{
 		skypilot.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(skypilot.Block()), Idle: true, StartsWithOwnerCredentials: true}},
@@ -378,13 +379,13 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), log *runLog, r
 		ssh.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
 			build: func(project model.Project) (host.Host, error) {
-				return sshHostOn(project, remote, log.logger(), extra...)
+				return sshHostOn(project, state, remote, log.logger(), extra...)
 			},
 			sentinels: []error{link.ErrConfig, ssh.ErrLinger, ssh.ErrSystemd, ssh.ErrDraining},
 		},
 		slurm.Name: {
 			registration: registration{Entry: config.Entry{Block: blockOf(slurm.Block())}},
-			build:        newSlurmHost,
+			build:        func(project model.Project) (host.Host, error) { return newSlurmHost(project, state, remote) },
 			sentinels:    []error{link.ErrConfig},
 		},
 	}
@@ -518,8 +519,8 @@ func (a adapters) bindRunLog(engine *flow.Engine, err error) (*flow.Engine, erro
 }
 
 // sshHostOn builds the host of a machine that the owner provides, over a runner of the ssh command line, with the log and the extra options. It runs no ssh: the first call to the machine is Up.
-func sshHostOn(project model.Project, runner proc.Runner, log *slog.Logger, extra ...ssh.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := ssh.New(project.BuildHost, *project.Host, runner, append([]ssh.Option{ssh.WithLogger(log)}, extra...)...)
+func sshHostOn(project model.Project, state func() (string, error), runner proc.Runner, log *slog.Logger, extra ...ssh.Option) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	h, err := ssh.New(project.BuildHost, *project.Host, runner, append([]ssh.Option{ssh.WithLogger(log), ssh.WithControlFolder(folderOf(state))}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -527,14 +528,33 @@ func sshHostOn(project model.Project, runner proc.Runner, log *slog.Logger, extr
 	return h, nil
 }
 
-// newSlurmHost builds the host of a Slurm cluster that the owner provides, reached at its head node over ssh. It runs no ssh: the first call is Up.
-func newSlurmHost(project model.Project) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	h, err := slurm.NewHost(project.BuildHost, *project.Host, proc.NewExecRunner("ssh", ""))
+// newSlurmHost builds the host of a Slurm cluster that the owner provides, reached at its head node over a runner of the ssh command line. It runs no ssh: the first call is Up.
+func newSlurmHost(project model.Project, state func() (string, error), runner proc.Runner) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	h, err := slurm.NewHost(project.BuildHost, *project.Host, runner, slurm.WithControlFolder(folderOf(state)))
 	if err != nil {
 		return nil, err
 	}
 
 	return h, nil
+}
+
+// folderOf returns the function that makes the folder of the shared connections. A host calls it only when it shares a connection, so the build and the check of any other host leave the state folder alone.
+func folderOf(state func() (string, error)) func() (string, error) {
+	return func() (string, error) { return controlFolder(state) }
+}
+
+// controlFolder makes the folder in the state folder that holds the sockets of the shared ssh connections. A table with no state folder gives none, and the hosts open one connection for each call.
+func controlFolder(state func() (string, error)) (string, error) {
+	if state == nil {
+		return "", nil
+	}
+
+	dir, err := state()
+	if err != nil {
+		return "", err
+	}
+
+	return link.ControlFolder(dir)
 }
 
 func newBeads(bd proc.Runner, project model.Project) (store.Tracker, error) { //nolint:ireturn // the table stores constructors of the contract
