@@ -65,6 +65,7 @@ var rules = map[string]rule{
 	"internal/merge.Reads.BranchRef":          {Proof: mergeProof, Needle: "BranchRef"},
 	"internal/merge.Closings.ClosingRefs":     {Proof: mergeProof, Needle: "closing references"},
 	"internal/merge.Approvals.Reviews":        {Proof: mergeProof, Needle: "Reviews"},
+	"cmd/beehest.claimResolver.TrackerOf":     {Proof: "TestClaims_AnOwnerReadThatFailsGivesNoIssueNumber", Needle: "failing"},
 	"cmd/beehest.approvalReads.PRView":        {Proof: landProof, Needle: "PRView"},
 	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
 	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},

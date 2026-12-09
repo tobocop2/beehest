@@ -156,6 +156,15 @@ func longer(one, other string) string {
 	return one
 }
 
+// NumbersTracker returns the tracker that claims the ids that are bare numbers, and false when no tracker of the table claims them.
+func (t ClaimTable) NumbersTracker() (model.TrackerName, bool) {
+	if i := slices.IndexFunc(t.claims, func(c claimed) bool { return c.form == numbersForm }); i >= 0 {
+		return t.claims[i].tracker, true
+	}
+
+	return "", false
+}
+
 // TrackerOf returns the tracker that owns the item id: the numbers claim for a bare number, else the claimed prefix that starts the id, else the claim of the rest.
 func (t ClaimTable) TrackerOf(id string) (model.TrackerName, error) {
 	// The caller passes an id that passed the item id check: the claim of the rest takes any other text unchecked.

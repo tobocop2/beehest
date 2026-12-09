@@ -165,6 +165,8 @@ type pulls struct {
 	issues func(model.Project) (forge.Forge, error)
 	// tracker builds the tracker of a project, for the read of who created an item of a tracker other than GitHub. Nil reads none.
 	tracker trackerBuilder
+	// claims maps an item id to its tracker, for the issue number of an item. The zero table claims no id.
+	claims  config.ClaimTable
 	runners []string
 	trees   worktrees
 	// writers gives the push of a project the writer role of that project. A project with none pushes with the login of the owner.
@@ -591,15 +593,12 @@ func mergedOn(ctx context.Context, built forge.Forge, item, base string) (int, e
 	return listed(ctx, built, item, "merged", "--base", base)
 }
 
-// mentionRun is one run of the characters an item id or a #N reference is made of. The text of a pull request is cut into such runs.
-var mentionRun = regexp.MustCompile(`[\w#.-]+`)
-
 // namedBy returns the number of an open pull request that names the item in its title or body, or 0 when none does.
 // It finds work on a branch that is not the item: a person or another run opened it under its own branch name.
 // Any mention counts, as in "Closes #7", "see #7" or "follow-up to #7": a passing mention makes the item not free. This is the safe direction.
 // The search is loose, so the text of each pull request is matched again on the whole item id.
 func namedBy(ctx context.Context, built forge.Forge, item string) (int, error) {
-	term := mention(item)
+	term := forge.Mention(item)
 
 	rows, err := built.PRList(ctx, namedListLimit, "--state", "open", "--search", term+" in:title,body", "--json", "number,title,body")
 	if err != nil {
@@ -607,32 +606,12 @@ func namedBy(ctx context.Context, built forge.Forge, item string) (int, error) {
 	}
 
 	for _, row := range rows {
-		if names(row.Title, term) || names(row.Body, term) {
+		if forge.NamedIn(row.Title, term) || forge.NamedIn(row.Body, term) {
 			return row.Number, nil
 		}
 	}
 
 	return 0, nil
-}
-
-// names reports whether the text holds the term as a whole run. One full stop that ends a sentence after the term does not count as part of it.
-func names(text, term string) bool {
-	for _, run := range mentionRun.FindAllString(text, -1) {
-		if run == term || run == term+"." {
-			return true
-		}
-	}
-
-	return false
-}
-
-// mention is the text a pull request holds when it names the item: #N for a number of the forge, the id for any other.
-func mention(item string) string {
-	if model.ItemKind(item) == model.KindForge {
-		return "#" + item
-	}
-
-	return item
 }
 
 // newestListed returns the number of the newest pull request in the state on the branch of the item, or 0 when there is none.
