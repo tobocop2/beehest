@@ -141,7 +141,7 @@ func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "config")); err == nil {
-		return GitExit("rev-parse", dir, git.Run(ctx, []string{"--git-dir=" + dir, "rev-parse", "--git-dir"}))
+		return GitExit(gitRevParse, dir, git.Run(ctx, []string{"--git-dir=" + dir, gitRevParse, "--git-dir"}))
 	}
 
 	return GitExit("init", dir, git.Run(ctx, []string{"init", "-q", "--bare", "--template=", dir}))

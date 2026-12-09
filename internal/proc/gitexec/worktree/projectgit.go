@@ -38,7 +38,7 @@ func (g ProjectGit) CopyRecord(ctx context.Context, work string) (gitexec.Reposi
 		return g.Clones.Of(work)
 	}
 
-	result := g.Runner(work, 0).Run(ctx, []string{"rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"})
+	result := g.Runner(work, 0).Run(ctx, []string{gitRevParse, "--path-format=absolute", "--git-dir", "--git-common-dir"})
 	if result.ExitCode != 0 {
 		return gitexec.Repository{}, fmt.Errorf("git rev-parse in %s: %s", work, strings.TrimSpace(result.Stderr))
 	}
