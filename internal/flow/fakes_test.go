@@ -1196,7 +1196,7 @@ func (r *runRef) parked(bound time.Time) string {
 		return ""
 	}
 
-	return fmt.Sprintf("the run %s waits in step %d until %s, which is after the bound of the wait", r.id, last.StepID, wake.Format(time.RFC3339))
+	return fmt.Sprintf("the run %s waits in step %d until %s, which is after the bound %s of the wait", r.id, last.StepID, wake.Format(time.RFC3339), bound.Format(time.RFC3339))
 }
 
 // windowEnd reads the end of a receive window from the output of its DBOS.sleep step: Unix milliseconds.
