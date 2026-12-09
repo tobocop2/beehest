@@ -15,14 +15,14 @@ import (
 func stopsTheEngine(t *testing.T, engine func() *Engine, ran *atomic.Int32) func(context.Context, CommandRequest) error {
 	t.Helper()
 
-	return func(context.Context, CommandRequest) error {
+	return func(ctx context.Context, _ CommandRequest) error {
 		if ran.Add(1) > 1 {
 			return nil
 		}
 
 		running := engine()
 
-		go func() { assert.NoError(t, running.Shutdown(t.Context())) }()
+		go func(stopCtx context.Context) { assert.NoError(t, running.Shutdown(stopCtx)) }(ctx)
 
 		hang(running.ctx.Done())
 

@@ -1096,7 +1096,7 @@ func (e *Engine) killAgents(ctx context.Context) error {
 
 	done, err := e.procs.killAll(stopCtx)
 	if done.failed != nil {
-		e.logger.Warn("cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
+		e.logger.WarnContext(ctx, "cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
 	}
 
 	return err
