@@ -2,10 +2,14 @@ dist/
 .DS_Store
 
 # BEGIN ai-rulez (DO NOT EDIT - managed by ai-rulez)
+.agents/skills/
+.ai-rulez/.config.local.*
 .ai-rulez/.generated-manifest.json
 .ai-rulez/.generated-manifest.local.json
+.ai-rulez/config.local.*
 .ai-rulez/local/
 .claude/agents/
+.claude/settings.json
 .claude/skills/
 .codex/agents/
 .codex/config.toml
