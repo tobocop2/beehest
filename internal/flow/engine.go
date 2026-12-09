@@ -307,7 +307,7 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
-	return engine.registered(engine.register(opts))
+	return engine.registered(ctx, engine.register(opts))
 }
 
 // buildRegistry builds the registry of the step modules. It refuses an empty list, because an engine with no builtins fails every workflow.
@@ -408,12 +408,12 @@ func (e *Engine) skillLine(runner, skill string) string {
 }
 
 // registered returns the engine when the registration worked. When it failed, it shuts the engine down, so the folder lock and the store do not stay open.
-func (e *Engine) registered(err error) (*Engine, error) {
+func (e *Engine) registered(ctx context.Context, err error) (*Engine, error) {
 	if err == nil {
 		return e, nil
 	}
 
-	return nil, errors.Join(err, e.Shutdown())
+	return nil, errors.Join(err, e.Shutdown(ctx))
 }
 
 // openStores takes the lock of the database and opens the ledger. It returns the ledger and the call that releases the lock. A failure leaves nothing open.
