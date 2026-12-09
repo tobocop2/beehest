@@ -110,15 +110,23 @@ type forge interface {
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)
-	// Push pushes the commit head of the clone of the project to the branch on the remote that the engine read, with no setting from the git config of the
-	// clone. expect is the lease: the head the branch must hold, or empty for a new branch or a fast forward only. A branch already at head is no error, so a
-	// replay passes. A branch that moved is an error that names it. A project with no forge or no clone is an error.
-	Push(ctx context.Context, project, item, branch, head, expect string) error
 	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
 	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
 	conversation
 	reviewThreads
 	pullEdits
+	pushes
+}
+
+// pushes pushes a head of the clone of a project to a branch or to a tag of the remote that the engine read.
+type pushes interface {
+	// Push pushes the commit head of the clone of the project to the branch on the remote that the engine read, with no setting from the git config of the
+	// clone. expect is the lease: the head the branch must hold, or empty for a new branch or a fast forward only. A branch already at head is no error, so a
+	// replay passes. A branch that moved is an error that names it. A project with no forge or no clone is an error.
+	Push(ctx context.Context, project, item, branch, head, expect string) error
+	// PushTag pushes the commit head of the clone of the project to the lightweight tag on the remote that the engine read, with no force and no lease. A tag that
+	// is at head already is no error, so a replay passes. A tag at another commit is an error that names it, and the tag stays. A project with no forge or no clone is an error.
+	PushTag(ctx context.Context, project, item, tag, head string) error
 }
 
 // pullEdits changes the text, the labels and the milestone of a pull request or an issue.

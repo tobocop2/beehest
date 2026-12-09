@@ -492,3 +492,30 @@ func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongK
 
 	assert.Empty(t, checkText(t, "def main(item):\n    pr_edit(title = \"t\", body = \"b\", expect_title = \"o\", expect_body = \"p\", failure = \"return\", forbid_text = [\"x\"], name = \"n\")\n"))
 }
+
+func TestCheck_PushTagNeedsATagAndAHeadAndTakesNoBranch(t *testing.T) {
+	t.Parallel()
+
+	const head = "0123456789012345678901234567890123456789"
+
+	cases := []struct{ call, want string }{
+		{`push_tag(head = "` + head + `")`, "push_tag needs the `tag` keyword"},
+		{`push_tag(tag = "v1")`, "push_tag needs the `head` keyword"},
+		{`push_tag(tag = "", head = "` + head + `")`, "push_tag: tag must not be empty."},
+		{`push_tag(tag = "v1", head = "")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "refs/heads/side")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "0123abc")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "` + head + `", branch = "b")`, "push_tag takes no argument branch. Use one of: tag, head, name."},
+		{`push_tag(tag = "v1", head = "` + head + `", expect = "e")`, "push_tag takes no argument expect. Use one of: tag, head, name."},
+		{`push_tag(tag = 3, head = "` + head + `")`, "tag must be a text, not an int."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = push_tag(tag = \"v1\", head = \""+head+"\", name = \"n\")\n    x = r.tag + r.head\n"))
+}
