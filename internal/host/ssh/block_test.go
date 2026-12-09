@@ -116,6 +116,14 @@ func TestDecodeBlock_RefusesAValueThatTheLinkCouldReadWrongAndNamesTheKeyAndTheP
 		"identity with control":  {model.TextEntry(BlockIdentity, "/a\nb"), "`host.ssh.identity` must hold no control character"},
 		"work root relative":     {model.TextEntry(BlockWorkRoot, "work"), "`host.ssh.work_root` must be an absolute path or start with ~/"},
 		"work root with control": {model.TextEntry(BlockWorkRoot, "/a\x00b"), "`host.ssh.work_root` must hold no control character"},
+		"work root with dotdot":  {model.TextEntry(BlockWorkRoot, "/a/../work"), "`host.ssh.work_root` must be in clean form"},
+		"work root with dot":     {model.TextEntry(BlockWorkRoot, "/a/./work"), "`host.ssh.work_root` must be in clean form"},
+		"work root doubled":      {model.TextEntry(BlockWorkRoot, "/a//work"), "`host.ssh.work_root` must be in clean form"},
+		"work root trailing":     {model.TextEntry(BlockWorkRoot, "/a/work/"), "`host.ssh.work_root` must be in clean form, with no `..`, no `.`, no doubled slash and no trailing slash; got `/a/work/`"},
+		"tilde root with dotdot": {model.TextEntry(BlockWorkRoot, "~/gone/../work"), "`host.ssh.work_root` must be in clean form"},
+		"tilde root with dot":    {model.TextEntry(BlockWorkRoot, "~/./work"), "`host.ssh.work_root` must be in clean form"},
+		"tilde root doubled":     {model.TextEntry(BlockWorkRoot, "~//work"), "`host.ssh.work_root` must be in clean form"},
+		"tilde root trailing":    {model.TextEntry(BlockWorkRoot, "~/work/"), "`host.ssh.work_root` must be in clean form"},
 	} {
 		_, err := decodeBlock(model.NewBlock("p.star:3:4", []model.BlockEntry{tc.entry}))
 

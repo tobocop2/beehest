@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -65,7 +66,20 @@ func decodeBlock(from *model.Block) (block, error) {
 		return block{}, err
 	}
 
-	return settings, errors.Join(checkPath(from.At(), BlockIdentity, settings.identity), checkPath(from.At(), BlockWorkRoot, settings.workRoot))
+	return settings, errors.Join(checkPath(from.At(), BlockIdentity, settings.identity), checkWorkRoot(from.At(), settings.workRoot))
+}
+
+// checkWorkRoot checks the work root as a path key, then refuses a root that is not in clean form, so that status and jobs name one folder.
+func checkWorkRoot(at, value string) error {
+	if err := checkPath(at, BlockWorkRoot, value); err != nil {
+		return err
+	}
+
+	if !host.CleanWorkRoot(value) {
+		return link.Refusal(at, "`host.ssh.%s` must be in clean form, with no `..`, no `.`, no doubled slash and no trailing slash; got `%s`. Write the path without them", BlockWorkRoot, value)
+	}
+
+	return nil
 }
 
 // decodeConnection reads known_hosts, port and control_persist, the keys that need a check of their value.
