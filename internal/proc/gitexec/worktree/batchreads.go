@@ -35,7 +35,7 @@ func (b BatchReads) Folder(ctx context.Context, project, item string) (string, e
 
 // Tree reads the tree id of a commit in dir of the project.
 func (b BatchReads) Tree(ctx context.Context, project, dir, commit string) (string, error) {
-	return b.Git(ctx, project, dir, b.Timeout, "git rev-parse of "+commit, "rev-parse", commit+"^{tree}")
+	return b.Git(ctx, project, dir, b.Timeout, "git rev-parse of "+commit, gitRevParse, commit+"^{tree}")
 }
 
 // Fetched fetches the branches of the remote into the clone of the project and returns the folder of the worktree of the item.
