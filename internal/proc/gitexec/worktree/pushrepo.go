@@ -130,7 +130,7 @@ func PushRepository(repos, project string) (root, dir string) {
 	return root, filepath.Join(root, model.SafeName(project)+".git")
 }
 
-// OpenPushRepository makes the push repository dir in the owner-only folder root with git when it is missing, with no template and so no hooks. A repository that has its config file is left as it is: git init of an existing repository rewrites that config under config.lock, and fails when another git call holds the lock.
+// OpenPushRepository makes the push repository dir in the owner-only folder root with git when it is missing, with no template and so no hooks. A repository that has its config file is not made again, because git init of an existing repository rewrites that config under config.lock and fails when another git call holds the lock. The open then runs a read of the repository through git, so the check of the runner still reads the config.
 func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) error {
 	if err := os.MkdirAll(dir, ownerOnly); err != nil {
 		return fmt.Errorf("make the push repository: %w", err)
@@ -141,7 +141,7 @@ func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "config")); err == nil {
-		return nil
+		return GitExit("rev-parse", dir, git.Run(ctx, []string{"--git-dir=" + dir, "rev-parse", "--git-dir"}))
 	}
 
 	return GitExit("init", dir, git.Run(ctx, []string{"init", "-q", "--bare", "--template=", dir}))
