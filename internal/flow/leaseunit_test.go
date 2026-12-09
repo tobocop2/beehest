@@ -238,6 +238,67 @@ func TestLease_AHolderThatTheStoreRefusesToQueueFailsTheTake(t *testing.T) {
 	require.ErrorContains(t, err, `queue the lease "L"`)
 }
 
+func TestLease_AResumeReopensAHolderThatAnEndOfTheRunCanceled(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]dbos.WorkflowStatus{
+		"a failed child":              {Status: dbos.WorkflowStatusError, Name: phaseName},
+		"a canceled holder":           {Status: dbos.WorkflowStatusCancelled, Name: leaseHoldName},
+		"an item run of a gather":     {Status: dbos.WorkflowStatusCancelled, Name: itemName, ID: "a"},
+		"a holder that still runs":    {Status: dbos.WorkflowStatusPending, Name: leaseHoldName},
+		"a canceled phase by hand":    {Status: dbos.WorkflowStatusCancelled, Name: phaseName},
+		"a canceled item by hand":     {Status: dbos.WorkflowStatusCancelled, Name: itemName, ID: "b"},
+		"a holder that was released":  {Status: dbos.WorkflowStatusSuccess, Name: leaseHoldName},
+		"an item run that is waiting": {Status: dbos.WorkflowStatusEnqueued, Name: itemName, ID: "a"},
+	} {
+		want := name == "a failed child" || name == "a canceled holder" || name == "an item run of a gather"
+		assert.Equal(t, want, reopensOnResume(row, map[string]bool{"a": true}, false), name)
+	}
+
+	assert.True(t, reopensOnResume(dbos.WorkflowStatus{Status: dbos.WorkflowStatusCancelled, Name: itemName, ID: "b"}, nil, true), "a move reopens every canceled item run")
+}
+
+func TestLease_ATakeThatTimedOutIsNotReopenedAndATakeThatWaitsIs(t *testing.T) {
+	t.Parallel()
+
+	wait := dbos.StepInfo{StepName: leaseTakeKind + ":t#1" + leaseWaitMark, Output: false}
+	held := dbos.StepInfo{StepName: leaseTakeKind + ":t#1" + leaseWaitMark, Output: true}
+	other := dbos.StepInfo{StepName: "command:x#1"}
+	child := dbos.StepInfo{StepName: leaseHoldName, ChildWorkflowID: "h2"}
+
+	assert.True(t, leaseDropped([]dbos.StepInfo{other, wait}), "the wait recorded false")
+	assert.False(t, leaseDropped([]dbos.StepInfo{held}), "the wait recorded true")
+	assert.False(t, leaseDropped(nil), "a take that waits has no wait step yet")
+	assert.False(t, leaseDropped([]dbos.StepInfo{child, wait}), "the read stops at the next child")
+}
+
+func TestLease_TheReadOfARunThatMayHaveLostItsLeaseReportsAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	engine, owner, _ := releasedLease(t)
+
+	cut, err := (&Client{flow: engine.ctx}).leaseCut(owner)
+	require.NoError(t, err)
+	assert.False(t, cut, "a released holder is a lease that the run does not need")
+
+	_, err = (&Client{flow: &failingRead{Context: engine.ctx, at: 1}}).leaseCut(owner)
+	require.ErrorContains(t, err, "read the steps of "+owner)
+
+	_, err = (&Client{flow: &failingRead{Context: engine.ctx, at: 2}}).leaseCut(owner)
+	require.Error(t, err)
+}
+
+func TestLease_ACanceledItemRunGoesBackToTheItemsQueueOfItsDepth(t *testing.T) {
+	t.Parallel()
+
+	options, err := rewindQueue(dbos.WorkflowStatus{Name: itemName, Status: dbos.WorkflowStatusCancelled, Input: `{"depth":1}`})
+	require.NoError(t, err)
+	assert.Len(t, options, 1)
+
+	_, err = rewindQueue(dbos.WorkflowStatus{Name: itemName, Status: dbos.WorkflowStatusCancelled, Input: `not json`})
+	require.Error(t, err)
+}
+
 func TestLease_ADryRunTakesAndFreesTheLeaseWithNoHolder(t *testing.T) {
 	t.Parallel()
 

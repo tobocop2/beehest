@@ -270,6 +270,38 @@ func TestLease_TakenAgainOnResumeOfFailedRun(t *testing.T) {
 	close(r.free["1"])
 }
 
+// A cancel ends the run and then its holder. A resume of the canceled run goes back to the take and holds the lease again before the next step.
+func TestLease_TakenAgainOnResumeOfCanceledRun(t *testing.T) {
+	t.Parallel()
+
+	r := newLeaseRig("1")
+	h, engine := leaseEngine(t, r)
+	client := h.client(t, testVersion)
+
+	r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
+	receive(t, r.entered["1"])
+
+	holder := leaseHolderID(runID("1", 1), "L", 1)
+
+	require.NoError(t, client.Cancel("1"))
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(holder))
+
+		return err == nil && len(rows) == 1 && rows[0].Status != dbos.WorkflowStatusPending
+	}))
+
+	require.NoError(t, client.Resume("1"))
+	receive(t, r.entered["1"])
+
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(holder))
+
+		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusPending
+	}))
+
+	close(r.free["1"])
+}
+
 func TestLease_TimedOutTakeNotReopenedOnResume(t *testing.T) {
 	t.Parallel()
 
