@@ -15,7 +15,7 @@
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
       # The newest release tag without its "v". The release commit of each release sets it. scripts/check-flake-tag.sh checks it in two modes. A tag push needs the exact newest tag. A pull request accepts the newest tag or a version above it.
-      tag = "0.1.0-alpha.8";
+      tag = "0.1.0-alpha.9";
       version = "${tag}-${self.shortRev or self.dirtyShortRev or "dirty"}";
 
       mkBeehest =
