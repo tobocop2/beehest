@@ -530,7 +530,17 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	_, err := dbos.ResumeWorkflow[ItemResult](c.flow, last.Status.ID)
+	cut, err := c.leaseCut(last.Status.ID)
+	if err != nil {
+		return err
+	}
+
+	// A run that lost a lease goes back to its take by a rewind: a plain resume would run its next step with no lease.
+	if cut {
+		return c.reopen(last.Status.ID)
+	}
+
+	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, last.Status.ID)
 
 	return err
 }

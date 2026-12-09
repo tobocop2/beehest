@@ -109,8 +109,8 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 	first := len(steps)
 	replaced := superseded(steps)
 
-	for _, step := range steps {
-		child, err := c.reopenChild(reopenable(step, replaced), canceled, opts...)
+	for i, step := range steps {
+		child, err := c.reopenChild(reopenable(step, replaced, steps[i+1:]), canceled, opts...)
 		if err != nil {
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
@@ -148,8 +148,9 @@ func superseded(steps []dbos.StepInfo) map[string]bool {
 }
 
 // reopenable returns the child of the step that a resume may reopen. An attempt that a later attempt of its item replaced gives none.
-func reopenable(step dbos.StepInfo, replaced map[string]bool) string {
-	if replaced[step.ChildWorkflowID] {
+// A holder of a take that timed out gives none: its cancel was the end of the wait, and the run took no lease. later holds the steps after the step.
+func reopenable(step dbos.StepInfo, replaced map[string]bool, later []dbos.StepInfo) string {
+	if replaced[step.ChildWorkflowID] || (step.ChildWorkflowID != "" && leaseDropped(later)) {
 		return ""
 	}
 
@@ -237,12 +238,67 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 		return false, err
 	}
 
-	state := stateOf(row.Status)
-	if state != runFailed && (state != runCancelled || row.Name != itemName || (!canceled[id] && len(opts) == 0)) {
+	if !reopensOnResume(row, canceled, len(opts) > 0) {
 		return false, nil
 	}
 
 	return true, c.reopenClaimed(row, opts...)
+}
+
+// reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.
+func reopensOnResume(row dbos.WorkflowStatus, canceled map[string]bool, move bool) bool {
+	switch state := stateOf(row.Status); {
+	case state == runFailed:
+		return true
+	case state != runCancelled:
+		return false
+	case row.Name == leaseHoldName:
+		return true
+	}
+
+	return row.Name == itemName && (canceled[row.ID] || move)
+}
+
+// leaseCut reports whether the run lost a lease that it still needs: the holder of one of its takes ended in error or was canceled, and the take had not timed out.
+// A resume of a canceled run then goes back to the take, as a resume of a failed run does, so the run waits for the lease again before its next step.
+func (c *Client) leaseCut(id string) (bool, error) {
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
+	if err != nil {
+		return false, fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	for i, step := range steps {
+		if step.ChildWorkflowID == "" || leaseDropped(steps[i+1:]) {
+			continue
+		}
+
+		row, err := c.row(step.ChildWorkflowID)
+		if err != nil {
+			return false, err
+		}
+
+		if state := stateOf(row.Status); row.Name == leaseHoldName && (state == runFailed || state == runCancelled) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+// leaseDropped reports whether the take that queued its holder just before the given steps timed out: the next wait step recorded false.
+// A take that is still waiting has no wait step yet and is not dropped. The read stops at the next step that started a child.
+func leaseDropped(after []dbos.StepInfo) bool {
+	for _, step := range after {
+		if step.ChildWorkflowID != "" {
+			return false
+		}
+
+		if strings.HasPrefix(step.StepName, leaseTakeKind+":") && strings.HasSuffix(step.StepName, leaseWaitMark) {
+			return fmt.Sprint(step.Output) == "false"
+		}
+	}
+
+	return false
 }
 
 // reopenClaimed reopens a failed or canceled child with a fresh claim. The claim goes back when the child does not reopen.
@@ -263,7 +319,7 @@ func (c *Client) reopenClaimed(row dbos.WorkflowStatus, opts ...dbos.RewindWorkf
 // reopenAgain puts one child back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
-	if row.Status != dbos.WorkflowStatusCancelled {
+	if row.Status != dbos.WorkflowStatusCancelled || row.Name == leaseHoldName {
 		return c.reopen(row.ID, opts...)
 	}
 
@@ -276,7 +332,21 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
 	}
 
-	_, err := dbos.ResumeWorkflow[ItemResult](c.flow, row.ID, dbos.WithResumeQueue(queue))
+	return c.resumeCanceled(row.ID, queue)
+}
+
+// resumeCanceled resumes a canceled run on queue. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
+func (c *Client) resumeCanceled(id, queue string) error {
+	cut, err := c.leaseCut(id)
+	if err != nil {
+		return err
+	}
+
+	if cut {
+		return c.reopen(id)
+	}
+
+	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, id, dbos.WithResumeQueue(queue))
 
 	return err
 }
@@ -361,26 +431,45 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 // rewindQueue names the queue that a rewound run goes back to. A phase goes to the queue of its kind, in the partition of its login.
 // A run that spawn started goes back to the items queue it ran on, the queue of its depth: the parent starts it again by the same id, and the library refuses an id that moved to another queue.
 func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
-	switch {
-	case row.Name == phaseName:
-		queue, partition, err := phaseRewindTarget(row)
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
-	case row.Name == exclusiveName || row.Name == hostJobName:
-		queue, partition, err := gateRewindTarget(row)
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
-	case row.Name == itemName && row.QueueName != "":
+	if row.Name == itemName && row.QueueName != "" {
 		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(row.QueueName)}, nil
 	}
 
-	return nil, nil
+	// A canceled item run has lost its queue name: it goes back to the items queue of its depth.
+	if row.Name == itemName && row.Status == dbos.WorkflowStatusCancelled {
+		in, err := run{Status: row}.input()
+		if err != nil {
+			return nil, err
+		}
+
+		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(itemsQueueOf(in.Depth))}, nil
+	}
+
+	target := rewindTargetOf(row.Name)
+	if target == nil {
+		return nil, nil
+	}
+
+	queue, partition, err := target(row)
+	if err != nil {
+		return nil, err
+	}
+
+	return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+}
+
+// rewindTargetOf returns the function that reads the queue and the partition of a rewound run of the named workflow, or nil for a workflow that has no queue of its own to go back to.
+func rewindTargetOf(name string) func(dbos.WorkflowStatus) (string, string, error) {
+	switch name {
+	case phaseName:
+		return phaseRewindTarget
+	case exclusiveName, hostJobName:
+		return gateRewindTarget
+	case leaseHoldName:
+		return leaseRewindTarget
+	}
+
+	return nil
 }
 
 // gateRewindTarget returns the queue and the partition that a rewound gate, merge or build job goes back to. A gate or a merge goes to the exclusive queue,

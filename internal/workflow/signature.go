@@ -408,7 +408,14 @@ func stepSignatures() map[string][]Param {
 		earlierReadsName: earlierReadsParams(),
 		hostTeardownName: {opt("host", KindText), label},
 		hostUpName:       {opt("host", KindText), label},
+		leaseReleaseName: {leaseParam(), label},
+		leaseTakeName:    {leaseParam(), ruled(timeoutKeyword, KindText, deadlineRule(timeoutKeyword)), label},
 	}
+}
+
+// leaseParam is the required lease keyword of lease_take and lease_release.
+func leaseParam() Param {
+	return Param{Name: leaseKeyword, Kind: KindText, Required: true, Rule: leaseNameRule, Why: "The lease is the name of the lease, such as \"staging\". Two runs of one project that name the same lease never hold it at once."}
 }
 
 // earlierReadsParams are the parameters of earlier_reads. The name is required, because it selects the steps to read.

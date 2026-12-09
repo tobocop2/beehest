@@ -69,7 +69,8 @@ const (
 // Version 21 records each try of a command call with retries as the step <call>/try<n>, with a DBOS.sleep record of the wait between two tries,
 // before the step of the call. The job key of a host job is <run>:<step> with no try number, also for a call with no retries.
 // Version 22 records the step <name>/begin before the program of a write with no read_back, and records the host job of a command call as its own step (command:job) before the wait.
-const coreVersion = 22
+// Version 23 adds the lease_take step with its marks lease_take:<name>#<n>/start and lease_take:<name>#<n>/wait, and the lease_release step with its mark lease_release:<name>#<n>/free.
+const coreVersion = 23
 
 // agentVersion is the version of the agent module. Version 2 added the limit field to the phase output, and the limit step and the later looks at the caps
 // that an agent call records when a provider limit stops its run. Version 3 added the start_head field to the phase input, the session and diff_stat fields
@@ -189,7 +190,7 @@ func coreModule() stepModule {
 	return stepModule{
 		name:    moduleCore,
 		version: coreVersion,
-		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
+		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, leaseReleaseKind, leaseTakeKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
 		engine:  []string{kindUndo},
 		retired: []string{retiredWatchKind},
 		steps:   []string{receiveStepName},
@@ -384,7 +385,7 @@ const dbosStepPrefix = "DBOS."
 func engineStep(name string) bool {
 	engine := []string{
 		itemName, string(model.StepClaim), string(model.StepReady), string(model.StepRelease), treeStepName, treeMakeStepName, othersStep, originStepName,
-		phaseName, exclusiveName, hostJobName,
+		phaseName, exclusiveName, hostJobName, leaseHoldName,
 	}
 
 	return strings.HasPrefix(name, dbosStepPrefix) || slices.Contains(engine, name)

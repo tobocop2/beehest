@@ -550,6 +550,39 @@ def landing_proof(base: str, start, end, landed: list, name: str = None) -> Land
     pass
 
 
+class LeaseReleaseResult:
+    """The fields of the result of lease_release."""
+
+    released = None
+
+
+def lease_release(lease: str, name: str = None) -> LeaseReleaseResult:
+    """Free a lease that this run holds and return released. A lease that the run does not hold is refused.
+
+    Args:
+        lease: the name of the lease that this run holds.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+class LeaseTakeResult:
+    """The fields of the result of lease_take."""
+
+    acquired = None
+
+
+def lease_take(lease: str, timeout: str = None, name: str = None) -> LeaseTakeResult:
+    """Take a named lease of the project and hold it across the steps that follow, until lease_release or the end of the run. Return acquired, false when the lease stayed with another run for the whole timeout.
+
+    Args:
+        lease: the name of the lease. Two runs of one project that name the same lease never hold it at once. It holds letters, digits, dots, dashes and underscores.
+        timeout: how long the call waits for the lease, as a duration text such as "10m". It is above zero. The default is 30m. A call that waits this long returns acquired false.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class MergeResult:
     """The fields of the result of merge."""
 

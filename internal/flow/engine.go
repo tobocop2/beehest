@@ -225,6 +225,8 @@ type Engine struct {
 	itemQueues []dbos.Queue
 	// exclusiveQueue is the queue of the gates and the merges: one run for each repository.
 	exclusiveQueue dbos.Queue
+	// leaseQueue is the queue of the holders of the named leases: one holder for each lease of a project.
+	leaseQueue dbos.Queue
 	// placement is held by a gate from the read of the free gate slots of its hosts until its job is queued.
 	placement sync.Mutex
 	deps      Deps
@@ -503,6 +505,7 @@ func (e *Engine) register(opts Options) error {
 	dbos.RegisterWorkflow(e.ctx, e.exclusive, dbos.WithWorkflowName(exclusiveName))
 	dbos.RegisterWorkflow(e.ctx, e.hostJob, dbos.WithWorkflowName(hostJobName))
 	dbos.RegisterWorkflow(e.ctx, e.poll, dbos.WithWorkflowName(pollName))
+	dbos.RegisterWorkflow(e.ctx, e.leaseHold, dbos.WithWorkflowName(leaseHoldName))
 
 	// An adaptive engine registers the agents queue at the floor, so no burst runs before the controller writes the floor at Launch.
 	agentsLimit := maxConcurrent
@@ -512,7 +515,7 @@ func (e *Engine) register(opts Options) error {
 
 	return errors.Join(
 		e.registerQueue(queueName, agentsLimit, &e.queue), e.registerQueue(reviewsQueueName, opts.MaxReviewConcurrent, &e.reviewQueue),
-		e.registerItemQueues(maxConcurrent, cmp.Or(opts.MaxSpawnDepth, config.DefaultMaxSpawnDepth)), e.registerExclusiveQueue(),
+		e.registerItemQueues(maxConcurrent, cmp.Or(opts.MaxSpawnDepth, config.DefaultMaxSpawnDepth)), e.registerExclusiveQueue(), e.registerLeaseQueue(),
 	)
 }
 

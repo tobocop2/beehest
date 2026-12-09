@@ -66,7 +66,7 @@ func recordsCountedStep(builtin string) bool {
 
 // stepDefs lists the builtins of this package.
 func stepDefs() []builtinDef {
-	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs(), passDefs())
+	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), leaseDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs(), passDefs())
 }
 
 // repositoryDefs lists the builtins that read git or a forge. The engine refuses a call of one of them in a project with no repository.
@@ -144,6 +144,14 @@ func runDefs() []builtinDef {
 		{name: "struct", call: structCall},
 		{name: waitStepKind, call: (*script).wait},
 		{name: builtinWrite, call: (*script).writeOutside},
+	}
+}
+
+// leaseDefs lists the builtins that take and free a named lease of the project.
+func leaseDefs() []builtinDef {
+	return []builtinDef{
+		{name: leaseReleaseKind, call: (*script).leaseRelease},
+		{name: leaseTakeKind, call: (*script).leaseTake},
 	}
 }
 

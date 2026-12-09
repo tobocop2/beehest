@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -65,6 +65,8 @@ Three cases are not safe today, and a later change fixes each of them.
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
 | `integration_pull` | Safe. | The step finds the open integration pull request first, and writes a body that it builds again from the merged pull requests, so a repeat writes the same body. With the `title` keyword it then writes the title with the count of merged pull requests, and a repeat writes it only when it differs. |
+| `lease_take` | Safe. | The holder is a child run with a fixed id, so a replay finds the row that the first run queued. The wait and its deadline are recorded steps. Test: `TestLease_KeptOnResumeOfOpenRun`. |
+| `lease_release` | Safe. | The mark `lease_release:<name>#<n>/free` is a recorded step that the holder reads from the steps of the run. Test: `TestLease_ReleaseIsARecordedStep`. |
 | `pr_take` | Safe. | The notice step reads the comments first and posts no second notice. The take step claims a pull request that it already holds without a change. |
 | `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. |
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
@@ -124,6 +126,21 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 - A cancel of the run ends the sleep, as it ends a wait.
 - A dry run sleeps no time. The call records its marker step `sleep:<name>#<n>/start` and returns `slept` 0, and the record `DBOS.sleep` does not appear. A dry run ends `wait` and `recv` at once in the same way (see `beehest check workflow`).
 - `sleep` records `slept` once, so a replay returns the first value. After a stop in the middle of the sleep, `slept` is the time that the second execution slept.
+
+### `lease_take` and `lease_release`
+
+`lease_take(lease, timeout="30m", name="")` takes a named lease and returns a struct with one field, `acquired`. `lease_release(lease, name="")` frees a lease that the run holds and returns a struct with one field, `released`.
+
+- A lease holds one run at a time. The name is scoped to the project of the run: two projects can use one name with no wait.
+- `lease` is required text. It holds letters, digits, dots, dashes and underscores. `timeout` is a duration above zero. The default is 30 minutes.
+- A call that finds the lease held waits in the order of arrival. After `timeout` it returns `acquired` false. The call does not fail the run. The script decides what follows.
+- The run holds the lease across all the steps until `lease_release`, or until the run ends. A run that ends, fails or is canceled frees its lease within one poll.
+- `lease_take` of a lease that the run holds is refused, and so is `lease_release` of a lease that the run does not hold, including one with `acquired` false.
+- A child run does not inherit the lease of its parent. A run that holds a lease and gathers a child that takes the same lease ends the wait when the timeout of the child ends.
+- The lease is a holder run on the queue `lease`, with the partition key `<project>/<lease>` and a limit of one. The holder starts when no other holder of the same key runs. Its start is the hold.
+- The call queues the holder run, then records `lease_take:<name>#<n>/deadline`, `lease_take:<name>#<n>/wait` and `lease_take:<name>#<n>`. `lease_release` records `lease_release:<name>#<n>/free` and `lease_release:<name>#<n>`.
+- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A holder that was released or canceled is never reopened.
+- A dry run takes the lease at once and queues no holder. The refusals above hold in a dry run.
 
 ### `facts`
 

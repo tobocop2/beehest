@@ -70,6 +70,9 @@ type script struct {
 	// kinds is the table of step kinds that name accepts. It is nil, and so the table of the registry of the engine, unless a test sets it.
 	kinds []string
 
+	// leases holds the leases that this run holds now, each with the id of its holder. A take of a lease in it is refused, and so is a release of a lease not in it.
+	leases map[string]string
+
 	// batches holds the names of the merge calls of this run, so that a name is never used twice.
 	batches map[string]bool
 

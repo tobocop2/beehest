@@ -124,6 +124,14 @@ The queue holds only phases. Phases run on the queue `agents`, or on the queue `
 
 The wait for the owner is outside the queue and holds no slot.
 
+#### The lease queue
+
+A lease that a run holds across steps (`lease_take`) is a child run of the run, a holder, on the queue `lease`. The partition key is the project and the lease name, and the limit is 1, so one holder of a lease runs at a time. The start of the holder is the hold.
+
+The holder reads the run that took the lease once each poll. It ends in success when the steps of that run have the mark `lease_release:<name>#<n>/free` of its id. It ends in error when the run is terminal in two polls in a row with no mark. So the end, the failure and the cancel of the run free the lease with one mechanism, at most two polls late. A cancel of the run reaches the holder through its children.
+
+A take that waits the whole timeout cancels its queued holder and returns `acquired` false. A canceled holder is not reopened by a resume. A resume of a failed run reopens the holder, which ended in error, and rewinds the run to the take step, so the run takes the lease again before it replays the steps inside. A resume of a canceled run does not reopen a canceled holder.
+
 #### The order in the queue
 
 A phase waits in the order of its priority. Phases of one priority wait in the order they were queued.
