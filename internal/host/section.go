@@ -117,15 +117,20 @@ func readHost(ctx context.Context, declared Declared, at time.Time, timeout time
 		return reading
 	}
 
+	return reading.loaded(readCtx, declared, status.State, timeout)
+}
+
+// loaded adds the load of a host that is there. A read of the load that fails gives the verdict unreadable.
+func (r Reading) loaded(readCtx context.Context, declared Declared, state model.HostState, timeout time.Duration) Reading {
 	load, err := declared.Reader.ReadLoad(readCtx)
 	if err != nil {
-		return reading.failed(readCtx, err, timeout)
+		return r.failed(readCtx, err, timeout)
 	}
 
-	reading.Figures = figuresOf(load, declared.Caps)
-	reading.Verdict = Verdict(VerdictInput{State: status.State, Load: load, Caps: declared.Caps, Limits: declared.Limits})
+	r.Figures = figuresOf(load, declared.Caps)
+	r.Verdict = Verdict(VerdictInput{State: state, Load: load, Caps: declared.Caps, Limits: declared.Limits})
 
-	return reading
+	return r
 }
 
 // failed marks the reading unreadable. A read that ran out of time says how long it waited, and any other failure says that the read failed.

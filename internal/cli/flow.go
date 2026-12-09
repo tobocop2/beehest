@@ -78,6 +78,14 @@ type Hosting interface {
 	Hosts(ctx context.Context) ([]host.Reading, error)
 }
 
+// Holding asks whether an engine holds the state folder.
+type Holding interface {
+	// EngineRuns reports whether an engine holds the state folder.
+	EngineRuns() (bool, error)
+	// Engine reports whether an engine holds the state folder, and what that engine says about itself.
+	Engine() (flow.EngineInfo, bool, error)
+}
+
 // Steering reads and steers runs without running any.
 type Steering interface {
 	Reading
@@ -85,12 +93,9 @@ type Steering interface {
 	Messaging
 	Resuming
 	Forking
+	Holding
 	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
 	OpenRun(item string) (flow.OpenRun, error)
-	// EngineRuns reports whether an engine holds the state folder.
-	EngineRuns() (bool, error)
-	// Engine reports whether an engine holds the state folder, and what that engine says about itself.
-	Engine() (flow.EngineInfo, bool, error)
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Canceling

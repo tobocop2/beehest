@@ -10,6 +10,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // hostsClient is the client of the status commands. It adds the read of the build hosts, which the flow client does not hold.
@@ -50,22 +51,36 @@ func (a adapters) declaredHosts(cfg config.Config) ([]host.Declared, error) {
 				continue
 			}
 
-			project.BuildHost = cluster
-
-			built, err := a.buildHost(project)
+			declared, err := a.declare(project, cluster)
 			if err != nil {
 				return nil, err
 			}
 
-			// Only a provider that reads its load implements host.Reader; the others show n/a.
-			reader, _ := built.(host.Reader)
-
-			byName[cluster] = host.Declared{
-				Name: cluster, Provider: project.Host.Provider, Reader: reader, Caps: config.SlotCaps(project.Host),
-				Limits: host.Admission{MaxPressure: project.Host.MaxMemoryPressure, TargetLoad: project.Host.TargetLoad},
-			}
+			byName[cluster] = declared
 		}
 	}
 
 	return slices.SortedFunc(maps.Values(byName), func(a, b host.Declared) int { return cmp.Compare(a.Name, b.Name) }), nil
+}
+
+// declare builds the host of the cluster for the project and describes it.
+func (a adapters) declare(project model.Project, cluster string) (host.Declared, error) {
+	project.BuildHost = cluster
+
+	built, err := a.buildHost(project)
+	if err != nil {
+		return host.Declared{}, err
+	}
+
+	declared := host.Declared{
+		Name: cluster, Provider: project.Host.Provider, Caps: config.SlotCaps(project.Host),
+		Limits: host.Admission{MaxPressure: project.Host.MaxMemoryPressure, TargetLoad: project.Host.TargetLoad},
+	}
+
+	// Only a provider that reads its load implements host.Reader; the others show n/a.
+	if reader, ok := built.(host.Reader); ok {
+		declared.Reader = reader
+	}
+
+	return declared, nil
 }

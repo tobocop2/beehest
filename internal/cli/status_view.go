@@ -56,13 +56,18 @@ func readStatusList(ctx context.Context, client Steering, since time.Time) (stat
 		return statusList{}, err
 	}
 
-	if list.Hosts, err = client.Hosts(ctx); err != nil {
-		return statusList{}, err
-	}
-
-	err = readPollSection(client, &list)
+	err = readHostsAndPoll(ctx, client, &list)
 
 	return list, err
+}
+
+// readHostsAndPoll reads the build hosts and then the review poll.
+func readHostsAndPoll(ctx context.Context, client Steering, list *statusList) (err error) {
+	if list.Hosts, err = client.Hosts(ctx); err != nil {
+		return err
+	}
+
+	return readPollSection(client, list)
 }
 
 // readEngineSection reads what holds the state folder and the schedules, which both depend on the engine lock.
