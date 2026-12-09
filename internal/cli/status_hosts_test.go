@@ -100,6 +100,24 @@ func TestStatus_HostsInJSONAreTheValueThatTheTextPrints(t *testing.T) {
 	assert.Contains(t, stdout, `"verdict":"unreadable"`)
 }
 
+func TestStatus_HostsInJSONHaveTheFieldNamesOfTheRuling(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{answeredHost("acc1209", host.VerdictBusy)}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+
+	for _, field := range []string{
+		`"name":"acc1209"`, `"provider":"ssh"`, `"state":"up"`, `"verdict":"busy"`, `"read_at":"2026-12-08T09:30:00Z"`,
+		`"load":{"one":0.42,"five":0.3,"fifteen":0.25}`, `"cores":4`, `"disk_free_bytes":44023414784`, `"waiting":1`,
+		`"slots":[{"class":"default","cap":3,"taken":2,"jobs":["beehest-job-a"]},{"class":"gate","cap":1,"taken":0,"jobs":[]}]`,
+	} {
+		assert.Contains(t, stdout, field)
+	}
+}
+
 func TestStatus_NoDeclaredHostShowsNoHostsSection(t *testing.T) {
 	t.Parallel()
 

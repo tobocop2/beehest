@@ -21,21 +21,18 @@ var (
 	readAt      = time.Date(2026, time.December, 8, 9, 30, 0, 0, time.UTC)
 )
 
-// fakeReader answers Status and ReadLoad with the values it holds, and counts the calls of ReadLoad.
+// fakeReader answers ReadHost with the values it holds, and counts the calls.
 type fakeReader struct {
-	status     model.HostStatus
-	statusErr  error
-	load       model.HostLoad
-	loadErr    error
-	loadCalled atomic.Int32
+	status  model.HostStatus
+	load    model.HostLoad
+	readErr error
+	called  atomic.Int32
 }
 
-func (f *fakeReader) Status(context.Context) (model.HostStatus, error) { return f.status, f.statusErr }
+func (f *fakeReader) ReadHost(context.Context) (model.HostStatus, model.HostLoad, error) {
+	f.called.Add(1)
 
-func (f *fakeReader) ReadLoad(context.Context) (model.HostLoad, error) {
-	f.loadCalled.Add(1)
-
-	return f.load, f.loadErr
+	return f.status, f.load, f.readErr
 }
 
 // gauge counts the readers that wait at once and keeps the highest count.
@@ -69,17 +66,13 @@ func (g *gauge) highest() int {
 // hangingReader blocks until its context ends, and tells the gauge that it waits.
 type hangingReader struct{ in *gauge }
 
-func (h hangingReader) Status(ctx context.Context) (model.HostStatus, error) {
+func (h hangingReader) ReadHost(ctx context.Context) (model.HostStatus, model.HostLoad, error) {
 	h.in.enter()
 	defer h.in.leave()
 
 	<-ctx.Done()
 
-	return model.HostStatus{}, ctx.Err()
-}
-
-func (hangingReader) ReadLoad(context.Context) (model.HostLoad, error) {
-	return model.HostLoad{}, nil
+	return model.HostStatus{}, model.HostLoad{}, ctx.Err()
 }
 
 func declared(name string, reader host.Reader) host.Declared {
@@ -156,24 +149,31 @@ func TestReadHosts_AnAbsentHostIsUnreadableAndIsNotReadForItsLoad(t *testing.T) 
 
 	assert.Equal(t, host.VerdictUnreadable, got.Verdict, "an absent host that has a reading never reads as idle")
 	assert.Equal(t, "absent", got.State)
-	assert.Nil(t, got.Figures)
-	assert.Zero(t, reader.loadCalled.Load())
+	assert.Nil(t, got.Figures, "an absent host shows no figure, even when its reader gives a load")
 }
 
 func TestReadHosts_AFailedCallIsUnreadableWithTheReasonOfTheCall(t *testing.T) {
 	t.Parallel()
 
-	for name, reader := range map[string]*fakeReader{
-		"status": {statusErr: errLinkDown},
-		"load":   {status: model.HostStatus{State: model.HostUp}, loadErr: errLinkDown},
-	} {
-		got := readOne(t, declared("h", reader))
+	got := readOne(t, declared("h", &fakeReader{readErr: errLinkDown}))
 
-		assert.Equal(t, host.VerdictUnreadable, got.Verdict, name)
-		assert.Equal(t, host.StateUnreadable, got.State, name)
-		assert.Equal(t, "the read failed: ssh: connection refused", got.Error, name)
-		assert.Nil(t, got.Figures, name)
-	}
+	assert.Equal(t, host.VerdictUnreadable, got.Verdict)
+	assert.Equal(t, host.StateUnreadable, got.State)
+	assert.Equal(t, "the read failed: ssh: connection refused", got.Error)
+	assert.Nil(t, got.Figures)
+}
+
+func TestReadHosts_ReadsEachHostWithOneCall(t *testing.T) {
+	t.Parallel()
+
+	first := &fakeReader{status: model.HostStatus{State: model.HostUp}, load: reading(0.1, 0)}
+	second := &fakeReader{status: model.HostStatus{State: model.HostDraining}, load: reading(0.1, 0)}
+
+	got := host.ReadHosts(t.Context(), []host.Declared{declared("a", first), declared("b", second)}, time.Now, time.Second)
+
+	require.Len(t, got, 2)
+	assert.Equal(t, int32(1), first.called.Load())
+	assert.Equal(t, int32(1), second.called.Load())
 }
 
 func TestReadHosts_AHostWithNoReaderIsNotApplicable(t *testing.T) {
@@ -235,7 +235,7 @@ func TestHostReading_JSONNamesTheFieldsOfTheRuling(t *testing.T) {
 		"load":{"one":0.5,"five":0,"fifteen":0},"cores":4,"memory_pressure":1,"disk_free_bytes":0,"waiting":0,
 		"slots":[{"class":"default","cap":3,"taken":0,"jobs":[]},{"class":"gate","cap":1,"taken":0,"jobs":[]}]}`, string(answered))
 
-	silent, err := json.Marshal(readOne(t, declared("h", &fakeReader{statusErr: errLinkDown})))
+	silent, err := json.Marshal(readOne(t, declared("h", &fakeReader{readErr: errLinkDown})))
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"name":"h","provider":"ssh","state":"unreadable","verdict":"unreadable","read_at":"2026-12-08T09:30:00Z",

@@ -188,6 +188,8 @@ type HostLoad struct {
 	// Waiting is the number of jobs that wait for a slot or for admission.
 	Waiting int
 	Held    []SlotHolder
+	// Draining says that the drain marker is on the host, so the host takes no new job.
+	Draining bool
 }
 
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any

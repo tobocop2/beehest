@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,18 +18,21 @@ import (
 
 var errNoSuchHost = errors.New("no such host")
 
-// readerHost is a build host that reports its load.
+// readerHost is a build host that reports its load. It keeps the time that the read has left, when left is set.
 type readerHost struct {
 	host.Host
 
 	load model.HostLoad
+	left *atomic.Int64
 }
 
-func (readerHost) Status(context.Context) (model.HostStatus, error) {
-	return model.HostStatus{State: model.HostUp}, nil
-}
+func (r readerHost) ReadHost(ctx context.Context) (model.HostStatus, model.HostLoad, error) {
+	if deadline, ok := ctx.Deadline(); ok && r.left != nil {
+		r.left.Store(int64(time.Until(deadline)))
+	}
 
-func (r readerHost) ReadLoad(context.Context) (model.HostLoad, error) { return r.load, nil }
+	return model.HostStatus{State: model.HostUp}, r.load, nil
+}
 
 func statusProject(name string, provider model.HostProvider, hosts ...string) config.Project {
 	return config.Project{Project: model.Project{
@@ -37,14 +42,17 @@ func statusProject(name string, provider model.HostProvider, hosts ...string) co
 }
 
 // statusTable builds a reader host for the ssh provider and a plain host for any other.
-func statusTable(load model.HostLoad) adapters {
+func statusTable(load model.HostLoad) adapters { return statusTableTimed(load, nil) }
+
+// statusTableTimed is statusTable with readers that keep the time that their read has left in left.
+func statusTableTimed(load model.HostLoad, left *atomic.Int64) adapters {
 	build := func(project model.Project) (host.Host, error) {
 		if project.BuildHost == "missing" {
 			return nil, errNoSuchHost
 		}
 
 		if project.Host.Provider == ssh.Name {
-			return readerHost{load: load}, nil
+			return readerHost{load: load, left: left}, nil
 		}
 
 		return plainHost{}, nil
@@ -93,6 +101,22 @@ func TestDeclaredHosts_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
 	_, err := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "missing")}})
 
 	require.ErrorIs(t, err, errNoSuchHost)
+}
+
+func TestHostsClient_GivesTheReadOfAHostTheReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	var left atomic.Int64
+
+	cfg := config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "acc1209")}}
+	client := hostsClient{read: statusTableTimed(model.HostLoad{}, &left).hostsReader(cfg)}
+
+	_, err := client.Hosts(t.Context())
+	require.NoError(t, err)
+
+	got := time.Duration(left.Load())
+	assert.LessOrEqual(t, got, host.ReadTimeout, "the status call ends a dead host at the read timeout, not later")
+	assert.Greater(t, got, host.ReadTimeout-5*time.Second, "the read gets the whole timeout, and the timeout is set")
 }
 
 func TestHostsClient_ReadsTheDeclaredHostsThroughTheTable(t *testing.T) {

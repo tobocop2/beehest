@@ -40,6 +40,62 @@ func readAnswer(t *testing.T, text string) (model.HostLoad, error) {
 	return h.ReadLoad(t.Context())
 }
 
+func TestReadHost_ReadsTheStateTheDiskAndTheLoadInOneCallForEveryWorkRoot(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		root, answer string
+		want         model.HostState
+	}{
+		"absolute_root_up":            {sshtest.Root + "/work", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
+		"absolute_root_draining":      {sshtest.Root + "/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
+		"login_folder_root":           {"", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
+		"folder_under_login_draining": {"~/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			m := sshtest.New(hosttest.Working)
+			m.Say = map[string]string{loadCall: tc.answer}
+			h, _, _ := newHost(t, m, configRoot(tc.root))
+
+			status, load, err := h.ReadHost(t.Context())
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, status.State)
+			assert.Equal(t, load.Disk, status.Disk)
+			assert.Equal(t, 4, load.Cores)
+			assert.Len(t, m.Calls, 1, "the state, the disk and the load come from one call of ssh")
+		})
+	}
+}
+
+func TestReadHost_AHostThatTheLinkCannotReachIsAbsentWithNoLoad(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	m.Offline = true
+	h, _, _ := newHost(t, m, config())
+
+	status, load, err := h.ReadHost(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, model.HostAbsent, status.State)
+	assert.Equal(t, model.HostLoad{}, load)
+}
+
+func TestReadLoad_ADrainingLineHasNoFigure(t *testing.T) {
+	t.Parallel()
+
+	_, err := readAnswer(t, loadHead+"beehest-draining yes\nbeehest-df\n"+hosttest.DF)
+	require.ErrorIs(t, err, ssh.ErrLoadText)
+
+	_, err = readAnswer(t, loadHead+"beehest-draining\nbeehest-draining\nbeehest-df\n"+hosttest.DF)
+	require.ErrorIs(t, err, ssh.ErrLoadText)
+}
+
 func TestReadLoad_ReadsEveryFigureOfAFullAnswer(t *testing.T) {
 	t.Parallel()
 

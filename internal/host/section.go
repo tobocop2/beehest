@@ -23,8 +23,8 @@ const StateUnreadable = "unreadable"
 
 // Reader is a build host that reports its state and its load.
 type Reader interface {
-	Status(ctx context.Context) (model.HostStatus, error)
-	ReadLoad(ctx context.Context) (model.HostLoad, error)
+	// ReadHost reads the state, the disk and the load of the host in one call, so a host costs one call for each status.
+	ReadHost(ctx context.Context) (model.HostStatus, model.HostLoad, error)
 }
 
 // Declared is one build host that the projects declare, with the figures that rate a reading of it.
@@ -107,9 +107,9 @@ func readHost(ctx context.Context, declared Declared, at time.Time, timeout time
 	return reading.answered(readCtx, declared, timeout)
 }
 
-// answered asks the host for its state, and for its load when the host is there.
+// answered reads the state and the load of the host in one call. An absent host has no figures, and its verdict is unreadable.
 func (r Reading) answered(readCtx context.Context, declared Declared, timeout time.Duration) Reading {
-	status, err := declared.Reader.Status(readCtx)
+	status, load, err := declared.Reader.ReadHost(readCtx)
 	if err != nil {
 		return r.failed(readCtx, err, timeout)
 	}
@@ -122,18 +122,8 @@ func (r Reading) answered(readCtx context.Context, declared Declared, timeout ti
 		return r
 	}
 
-	return r.loaded(readCtx, declared, status.State, timeout)
-}
-
-// loaded adds the load of a host that is there. A read of the load that fails gives the verdict unreadable.
-func (r Reading) loaded(readCtx context.Context, declared Declared, state model.HostState, timeout time.Duration) Reading {
-	load, err := declared.Reader.ReadLoad(readCtx)
-	if err != nil {
-		return r.failed(readCtx, err, timeout)
-	}
-
 	r.Figures = figuresOf(load, declared.Caps)
-	r.Verdict = Verdict(VerdictInput{State: state, Load: load, Caps: declared.Caps, Limits: declared.Limits})
+	r.Verdict = Verdict(VerdictInput{State: status.State, Load: load, Caps: declared.Caps, Limits: declared.Limits})
 
 	return r
 }

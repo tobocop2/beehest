@@ -93,7 +93,7 @@ Every process of the job is killed before the bank, also a process that left the
 
 #### The hosts section of `beehest status`
 
-`beehest status` lists each build host that a project declares, once, even when several projects declare it. The ssh provider is the only one with a reading. Each ssh host answers one read-only script: the load averages, the core count, the memory pressure, the disk, the jobs that wait for a slot and the slots that jobs hold. A slurm or skypilot host shows the verdict `n/a`, because the scheduler of that provider owns the slots.
+`beehest status` lists each build host that a project declares, once, even when several projects declare it. The ssh provider is the only one with a reading. Each ssh host answers one read-only script in one call of ssh: the work root, the drain marker, the load averages, the core count, the memory pressure, the disk, the jobs that wait for a slot and the slots that jobs hold. A slurm or skypilot host shows the verdict `n/a`, because the scheduler of that provider owns the slots.
 
 All hosts are read at the same time. A host that does not answer in 10 seconds shows the verdict `unreadable` and the reason, so N dead hosts cost one timeout. The text and the JSON print one value.
 
