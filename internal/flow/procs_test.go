@@ -611,6 +611,24 @@ func TestReapLeft_AScopeThatCannotStopIsLoggedAndTheStartGoesOn(t *testing.T) {
 	requireDies(t, pid)
 }
 
+func TestNewEngine_AnAgentRequestHasAScopeOnlyWhenTheOptionIsOn(t *testing.T) {
+	t.Parallel()
+
+	for name, on := range map[string]bool{"on": true, "off": false} {
+		harness := newHarness(t)
+		harness.opts.ReapLeftovers = on
+		engine := idleEngine(t, harness)
+
+		request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
+
+		if on {
+			assert.True(t, strings.HasPrefix(request.Scope, "beehest-"), "%s: the request names a scope: %q", name, request.Scope)
+		} else {
+			assert.Empty(t, request.Scope, "%s: the request has no scope", name)
+		}
+	}
+}
+
 func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoStop(t *testing.T) {
 	t.Parallel()
 
