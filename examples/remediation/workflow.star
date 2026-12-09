@@ -612,7 +612,7 @@ def wait_for_ci(item, pr, wait):
 
         if n + 1 == wait["rounds"]:
             pending = [row.name for row in got.checks if row.state == "pending" and not row.engine]
-            fail("REFUSE: the CI of pull request %d is still pending after %d reads, %s apart.%s%s %s" % (pr, wait["rounds"], wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
+            fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
 
         sleep(wait["every"], name = "ci-wait")
 

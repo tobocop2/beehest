@@ -287,7 +287,8 @@ func TestCIWaitAccept_R2_OneRoundThatReadsPendingStopsWithoutASecondRead(t *test
 	_, names, err := ciwRun(t, rig, file)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "still pending after 1 reads")
+	assert.Contains(t, err.Error(), "still pending after 1 read, 1s apart")
+	assert.NotContains(t, err.Error(), "1 reads", "one read is written in the singular")
 	assert.Equal(t, 1, ciwReads(names), "one read and no second")
 	assert.Zero(t, ciwSleeps(names), "one round never sleeps")
 	assert.Empty(t, fixPrompts(rig), "a pending CI is no finding for the fix step")
@@ -305,7 +306,7 @@ func TestCIWaitAccept_C1_TheCapStopsTheWaitWithAClearMessage(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "REFUSE")
 	assert.Contains(t, err.Error(), "still pending")
-	assert.Contains(t, err.Error(), "3 reads")
+	assert.Contains(t, err.Error(), "still pending after 3 reads, 1s apart")
 	assert.Contains(t, err.Error(), "Pending: build.", "the message names the pending check and no other")
 	assert.NotContains(t, err.Error(), model.ContextGate, "a pending status of the engine is no pending check")
 	assert.Contains(t, err.Error(), "beehest resume", "a resume replays this stop, so the message tells how to start the item again")
