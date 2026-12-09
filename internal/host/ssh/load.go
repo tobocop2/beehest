@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -47,14 +48,22 @@ const (
 	waitingTag  = "beehest-waiting-count"
 	heldTag     = "beehest-held"
 	diskTag     = "beehest-df"
+	// drainingTag is printed only when the drain marker is there.
+	drainingTag = "beehest-draining"
 )
 
-// loadScript reads the load, the waiting jobs and the held slots of the host with the state folder and the work root as arguments, and changes nothing.
+// loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
 // A slot file that cannot be probed stops the read with a line that names flock.
-const loadScript = `d=$1
-proc=/proc
+const loadScript = `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
+root=$1
+case $root in /*) ;; *)
+login=$(pwd -P) || die login "exit $?"
+case $root in '') root=$login ;; *) root=$login/${root#\~/} ;; esac ;;
+esac
+test -d "$root" || die root "$root is not a folder"
+d=$root/` + stateFolder + `
 refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
@@ -78,6 +87,7 @@ done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
+if test -e "$d/` + drainMarker + `"; then echo "` + drainingTag + `"; fi
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -94,7 +104,7 @@ echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0}"
 done
 done
 echo ` + diskTag + `
-df -P -k "$2"
+df -P -k "$root"
 `
 
 // ReadLoad reads the load, the cores, the memory pressure, the disk, the waiting jobs and the held slots in one read-only call that ends within the read timeout.
@@ -128,13 +138,42 @@ func readWait(readCtx context.Context) time.Duration {
 	return left.Round(time.Millisecond)
 }
 
+// readLoadText runs the read script once. The script resolves the work root on the host, so the read needs no other call.
 func (h *Host) readLoadText(ctx context.Context) (string, error) {
-	root, err := h.WorkRoot(ctx)
-	if err != nil {
-		return "", err
+	return h.run(ctx, "load read", "timeout", hostReadSeconds, "sh", "-c", loadScript, "sh", cleanRoot(h.values.workRoot))
+}
+
+// cleanRoot cleans the work root as WorkRoot does, which joins the login folder and the folder with path.Join, so that the script and WorkRoot name one folder.
+func cleanRoot(root string) string {
+	if rest, found := strings.CutPrefix(root, "~/"); found {
+		return "~/" + path.Clean(rest)
 	}
 
-	return h.run(ctx, "load read", "timeout", hostReadSeconds, "sh", "-c", loadScript, "sh", path.Join(root, stateFolder), root)
+	if root == "" {
+		return root
+	}
+
+	return path.Clean(root)
+}
+
+// ReadHost reads the state, the disk and the load of the host in one call of ssh. A host that the link cannot reach is absent, with no load.
+// The state is draining when the drain marker is there, and up otherwise. It is the whole read of beehest status, so each host costs one call.
+func (h *Host) ReadHost(ctx context.Context) (model.HostStatus, model.HostLoad, error) {
+	load, err := h.ReadLoad(ctx)
+	if errors.Is(err, link.ErrDropped) {
+		return model.HostStatus{State: model.HostAbsent}, model.HostLoad{}, nil
+	}
+
+	if err != nil {
+		return model.HostStatus{}, model.HostLoad{}, err
+	}
+
+	state := model.HostUp
+	if load.Draining {
+		state = model.HostDraining
+	}
+
+	return model.HostStatus{State: state, Disk: load.Disk}, load, nil
 }
 
 // parseLoad reads the text of loadScript. The load, cores, waiting and df parts must be there once, and every line must parse.
@@ -201,9 +240,22 @@ func parseLine(load *model.HostLoad, tag string, fields []string) error {
 		return parseCount(&load.Waiting, 0, fields)
 	case heldTag:
 		return parseHeld(load, fields)
+	case drainingTag:
+		return parseDraining(load, fields)
 	}
 
 	return ErrLoadText
+}
+
+// parseDraining reads the line that says the drain marker is there. The line has no figure.
+func parseDraining(load *model.HostLoad, fields []string) error {
+	if len(fields) != 0 {
+		return ErrLoadText
+	}
+
+	load.Draining = true
+
+	return nil
 }
 
 func parseAverages(load *model.HostLoad, fields []string) error {

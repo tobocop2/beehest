@@ -96,8 +96,8 @@ func SlotCount(projects map[string]Project, cluster, class string) (int, bool) {
 			continue
 		}
 
-		if _, err := project.HostFor(cluster); err == nil && withGate(project.Host)[class] > 0 {
-			return withGate(project.Host)[class], true
+		if _, err := project.HostFor(cluster); err == nil && SlotCaps(project.Host)[class] > 0 {
+			return SlotCaps(project.Host)[class], true
 		}
 	}
 
@@ -117,17 +117,17 @@ func (c Config) slotProblems() Problems {
 			continue
 		}
 
-		for _, host := range declaredOrDefault(project) {
-			problems = append(problems, claimSlots(seen, name, host, withGate(project.Host))...)
+		for _, host := range project.DeclaredHosts() {
+			problems = append(problems, claimSlots(seen, name, host, SlotCaps(project.Host))...)
 		}
 	}
 
 	return problems
 }
 
-// withGate is the slot counts of a host block with the gate slots added under the reserved class, and the default class added when the block does not name it.
+// SlotCaps is the slot counts of a host block with the gate slots added under the reserved class, and the default class added when the block does not name it.
 // A block with no gate slots adds none.
-func withGate(host *model.HostConfig) map[string]int {
+func SlotCaps(host *model.HostConfig) map[string]int {
 	counts := maps.Clone(host.Slots)
 
 	if counts == nil {
@@ -143,15 +143,6 @@ func withGate(host *model.HostConfig) map[string]int {
 	}
 
 	return counts
-}
-
-// declaredOrDefault is every build host that a project declares: its list, or its one host.
-func declaredOrDefault(project Project) []string {
-	if len(project.BuildHosts) == 0 {
-		return []string{project.BuildHost}
-	}
-
-	return project.BuildHosts
 }
 
 // hostClass is one slot class on one build host.

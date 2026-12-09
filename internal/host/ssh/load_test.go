@@ -40,6 +40,62 @@ func readAnswer(t *testing.T, text string) (model.HostLoad, error) {
 	return h.ReadLoad(t.Context())
 }
 
+func TestReadHost_ReadsTheStateTheDiskAndTheLoadInOneCallForEveryWorkRoot(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		root, answer string
+		want         model.HostState
+	}{
+		"absolute_root_up":            {sshtest.Root + "/work", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
+		"absolute_root_draining":      {sshtest.Root + "/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
+		"login_folder_root":           {"", loadHead + "beehest-df\n" + hosttest.DF, model.HostUp},
+		"folder_under_login_draining": {"~/work", loadHead + "beehest-draining\nbeehest-df\n" + hosttest.DF, model.HostDraining},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			m := sshtest.New(hosttest.Working)
+			m.Say = map[string]string{loadCall: tc.answer}
+			h, _, _ := newHost(t, m, configRoot(tc.root))
+
+			status, load, err := h.ReadHost(t.Context())
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, status.State)
+			assert.Equal(t, load.Disk, status.Disk)
+			assert.Equal(t, 4, load.Cores)
+			assert.Len(t, m.Calls, 1, "the state, the disk and the load come from one call of ssh")
+		})
+	}
+}
+
+func TestReadHost_AHostThatTheLinkCannotReachIsAbsentWithNoLoad(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	m.Offline = true
+	h, _, _ := newHost(t, m, config())
+
+	status, load, err := h.ReadHost(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, model.HostAbsent, status.State)
+	assert.Equal(t, model.HostLoad{}, load)
+}
+
+func TestReadLoad_ADrainingLineHasNoFigure(t *testing.T) {
+	t.Parallel()
+
+	_, err := readAnswer(t, loadHead+"beehest-draining yes\nbeehest-df\n"+hosttest.DF)
+	require.ErrorIs(t, err, ssh.ErrLoadText)
+
+	_, err = readAnswer(t, loadHead+"beehest-draining\nbeehest-draining\nbeehest-df\n"+hosttest.DF)
+	require.ErrorIs(t, err, ssh.ErrLoadText)
+}
+
 func TestReadLoad_ReadsEveryFigureOfAFullAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -199,7 +255,8 @@ func TestReadLoad_ACancelledCallIsNotANoAnswer(t *testing.T) {
 // A locks file that is not empty replaces /proc/locks in the words, so a test can plan what the kernel lists.
 // A first folder goes at the head of PATH in the words, so a test can put a fake tool first.
 // A proc folder replaces the /proc of the holders, the fd tables and the cgroup files, so a test can plan them.
-type localRunner struct{ locks, first, proc string }
+// A dir is the working folder of the shell, which the script reads as the login folder of the host.
+type localRunner struct{ locks, first, proc, dir string }
 
 func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult {
 	at := 0
@@ -229,6 +286,7 @@ func (r localRunner) Run(ctx context.Context, args []string) model.CommandResult
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the test runs the words that the adapter sent, under a real shell
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Dir = r.dir
 
 	result := model.CommandResult{}
 
@@ -265,6 +323,98 @@ func holdLock(t *testing.T, lockFile string) {
 			t.Errorf("wait for the lock holder: %v", err)
 		}
 	})
+}
+
+// markDrain puts the drain marker in the state folder of the root.
+func markDrain(t *testing.T, root string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".beehest"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".beehest", "drain"), nil, 0o600))
+}
+
+func TestReadHost_TheRealScriptReadsTheDrainMarker(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc")
+	}
+
+	drained, free := t.TempDir(), t.TempDir()
+	markDrain(t, drained)
+
+	for root, want := range map[string]model.HostState{drained: model.HostDraining, free: model.HostUp} {
+		h, err := ssh.New("gates", configRoot(root), localRunner{})
+		require.NoError(t, err)
+
+		status, _, err := h.ReadHost(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, want, status.State, root)
+	}
+}
+
+func TestReadHost_TheRealScriptRefusesAWorkRootThatIsNotAFolder(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc")
+	}
+
+	login := t.TempDir()
+
+	for name, root := range map[string]string{
+		"absolute_root_that_is_not_there": filepath.Join(login, "missing"),
+		"folder_under_login_not_there":    "~/missing",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, err := ssh.New("gates", configRoot(root), localRunner{dir: login})
+			require.NoError(t, err)
+
+			status, load, err := h.ReadHost(t.Context())
+
+			require.ErrorIs(t, err, link.ErrCommand)
+			require.ErrorContains(t, err, "is not a folder")
+			assert.Equal(t, model.HostStatus{}, status)
+			assert.Equal(t, model.HostLoad{}, load)
+		})
+	}
+}
+
+func TestReadHost_TheRealScriptResolvesTheWorkRootAsTheAdapterDoes(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("the read script reads /proc")
+	}
+
+	cases := map[string]struct{ root, folder string }{
+		"empty_root_is_the_login_folder":          {"", ""},
+		"tilde_slash_is_the_login_folder":         {"~/", ""},
+		"folder_under_the_login_folder":           {"~/work", "work"},
+		"path_that_goes_up_through_a_gone_folder": {"~/gone/../work", "work"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			login := t.TempDir()
+			target := filepath.Join(login, tc.folder)
+			require.NoError(t, os.MkdirAll(target, 0o750))
+			markDrain(t, target)
+
+			h, err := ssh.New("gates", configRoot(tc.root), localRunner{dir: login})
+			require.NoError(t, err)
+
+			status, _, err := h.ReadHost(t.Context())
+
+			require.NoError(t, err)
+			assert.Equal(t, model.HostDraining, status.State, "the marker is in the folder that the root names")
+		})
+	}
 }
 
 func TestReadLoad_TheRealScriptOfAHostWithNoSlotFolderHoldsNothing(t *testing.T) {
