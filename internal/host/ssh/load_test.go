@@ -365,7 +365,7 @@ func TestReadHost_TheRealScriptRefusesAWorkRootThatIsNotAFolder(t *testing.T) {
 
 	for name, root := range map[string]string{
 		"absolute_root_that_is_not_there": filepath.Join(login, "missing"),
-		"folder_under_login_not_there":   "~/missing",
+		"folder_under_login_not_there":    "~/missing",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
