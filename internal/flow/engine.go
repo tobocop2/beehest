@@ -1059,14 +1059,14 @@ func heldLogin(row dbos.WorkflowStatus) (string, error) {
 }
 
 // Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
-// A second call returns the result of the first.
-func (e *Engine) Shutdown() error {
-	e.down.Do(func() { e.downErr = e.shutdown() })
+// The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
+func (e *Engine) Shutdown(ctx context.Context) error {
+	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
 
 	return e.downErr
 }
 
-func (e *Engine) shutdown() error {
+func (e *Engine) shutdown(ctx context.Context) error {
 	e.refuseStarts()
 	close(e.tickEnd)
 	e.tickRun.Wait()
@@ -1079,7 +1079,7 @@ func (e *Engine) shutdown() error {
 	// an agent that dies before it would end its phase as failed, and the run would not stay open.
 	<-e.ctx.Done()
 
-	killed := e.killAgents()
+	killed := e.killAgents(ctx)
 	waited := <-stopped
 
 	e.callers.Wait()
@@ -1088,13 +1088,13 @@ func (e *Engine) shutdown() error {
 	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
-// killAgents stops the scope and kills the group of each recorded agent. The engine context is canceled by now, so the stops run under its values without the cancel, bounded by the timeout of the shutdown wait.
+// killAgents stops the scope and kills the group of each recorded agent. The stops run under ctx without its cancel, bounded by the timeout of the shutdown wait, so a canceled ctx still lets them run.
 // A scope that cannot stop is logged.
-func (e *Engine) killAgents() error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.ctx), shutdownTimeout)
+func (e *Engine) killAgents(ctx context.Context) error {
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 
-	done, err := e.procs.killAll(ctx)
+	done, err := e.procs.killAll(stopCtx)
 	if done.failed != nil {
 		e.logger.Warn("cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
 	}

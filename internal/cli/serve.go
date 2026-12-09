@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -62,7 +63,7 @@ func (f flowCommands) serve(cmd *cobra.Command, flag string) error {
 
 	<-signals
 
-	return stopEngine(engine, signals)
+	return stopEngine(f.ctx, engine, signals)
 }
 
 // launchServing opens the engine in serve mode and launches it. A failed launch shuts the engine down.
@@ -100,17 +101,17 @@ func (f flowCommands) startEngine(stderr io.Writer, cfg config.Config, opts flow
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
-		return nil, errors.Join(err, engine.Shutdown())
+		return nil, errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
 	return engine, nil
 }
 
 // stopEngine shuts the engine down once. A signal that arrives before the shutdown ends makes the command exit at once with code 130.
-func stopEngine(engine Runner, signals <-chan os.Signal) error {
+func stopEngine(ctx context.Context, engine Runner, signals <-chan os.Signal) error {
 	done := make(chan error, 1)
 
-	go func() { done <- engine.Shutdown() }()
+	go func() { done <- engine.Shutdown(ctx) }()
 
 	select {
 	case err := <-done:
