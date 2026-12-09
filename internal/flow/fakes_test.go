@@ -951,7 +951,7 @@ var migratedDatabase = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 
-	if err = engine.Shutdown(t.Context()); err != nil {
+	if err = engine.Shutdown(context.Background()); err != nil {
 		return nil, err
 	}
 
