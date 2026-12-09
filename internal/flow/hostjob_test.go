@@ -73,7 +73,7 @@ func TestHostJob_ACommandWithAHostRecordsTheJobBeforeItWaits(t *testing.T) {
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(hostCommand)), modeOff())
 
@@ -114,7 +114,7 @@ func TestHostJob_ASubmitThatFailsFailsTheCommandAndNothingWaits(t *testing.T) {
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(hostCommand)), modeOff())
 

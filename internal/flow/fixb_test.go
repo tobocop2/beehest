@@ -524,7 +524,7 @@ func launchOn(t *testing.T, harness *harness, deps Deps) func() {
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
 
-	stop := sync.OnceFunc(func() { require.NoError(t, engine.Shutdown()) })
+	stop := sync.OnceFunc(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 	t.Cleanup(stop)
 
 	return stop
@@ -552,7 +552,7 @@ func TestLaunch_DeletesFinishedRunsPastTheRetentionAndKeepsTheOthers(t *testing.
 
 	_, err = first.Run(testItem, testProject)
 	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	client := harness.client(t, testVersion)
 

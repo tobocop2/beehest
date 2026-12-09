@@ -385,7 +385,7 @@ func TestExamplePlanner_AnEngineStoppedInFirstOfTakesTheStallMessageOfTheDownTim
 		return stepErr == nil && receiving(steps, watchOne)
 	}))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ran), "the stopped engine ends the call of the first engine")
 
 	client := h.client(t, testVersion)

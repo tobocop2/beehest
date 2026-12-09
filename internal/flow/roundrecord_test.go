@@ -180,7 +180,7 @@ func TestRound_AStepsVersionUpdateInTheMiddleOfARoundContinuesFromTheRecord(t *t
 	h := roundOfNoRepository(t)
 	file := writeFlow(t, updateFlow)
 	stranded := passID(testRoundBase, 1, 1)
-	require.NoError(t, openPassOne(t, h, file).Shutdown(), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
+	require.NoError(t, openPassOne(t, h, file).Shutdown(t.Context()), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
 
 	h.opts.Version = otherVersion
 	client := h.client(t, otherVersion)
@@ -319,7 +319,7 @@ func TestRoundRun_AStartOnANewBuildWhileAPassOfTheOldBuildIsOpenIsRefusedAndName
 
 	h := roundOfNoRepository(t)
 	file := writeFlow(t, updateFlow)
-	require.NoError(t, openPassOne(t, h, file).Shutdown(), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
+	require.NoError(t, openPassOne(t, h, file).Shutdown(t.Context()), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
 
 	h.opts.Version = otherVersion
 	updated := h.engine(t)
@@ -335,7 +335,7 @@ func TestRoundClose_ARefusedCloseMarksNoPassCanceled(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-	require.NoError(t, openPassOne(t, h, writeFlow(t, updateFlow)).Shutdown(), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
+	require.NoError(t, openPassOne(t, h, writeFlow(t, updateFlow)).Shutdown(t.Context()), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
 
 	_, err := h.client(t, otherVersion).CloseRound(t.Context(), testRoundBase)
 	require.ErrorContains(t, err, passID(testRoundBase, 1, 1), "close refuses the open pass of another build")
@@ -346,7 +346,7 @@ func TestRoundRestart_MarksTheCanceledPassAndAPassThatNoRunStartedCanceled(t *te
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-	require.NoError(t, openPassOne(t, h, writeFlow(t, updateFlow)).Shutdown(), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
+	require.NoError(t, openPassOne(t, h, writeFlow(t, updateFlow)).Shutdown(t.Context()), "the stop of the old build leaves pass 1 open, as a SIGTERM does")
 
 	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)

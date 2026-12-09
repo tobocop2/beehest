@@ -130,7 +130,7 @@ func TestCancel_AStoreThatCannotBeReadIsReported(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	ref := spawnedRun{Item: "21", Run: "item-21-r1"}
 
@@ -298,7 +298,7 @@ func TestGatherDeadline_ARecoveredGatherKeepsTheDeadlineThatItRecordedFirst(t *t
 
 	waitOn(t, condition(func() bool { return deadlineRecorded(first) }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	// The clock moves past the recorded deadline. A deadline recorded again at the recovery would lie one hour ahead, and the run would not end.
 	ahead.Store(int64(61 * time.Minute))

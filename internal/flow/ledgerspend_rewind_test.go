@@ -79,7 +79,7 @@ func TestSpend_AWipeOfDbosDbThenTheSameRunIdWritesTheRowOfTheNewRun(t *testing.T
 
 	_, err = first.RunFile(testItem, testProject, file, RunSandbox(rig.sandbox))
 	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	for _, name := range []string{databaseFile, databaseFile + "-wal", databaseFile + "-shm"} {
 		if err = os.Remove(filepath.Join(rig.h.opts.StateDir, name)); err != nil {

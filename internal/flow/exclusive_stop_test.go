@@ -22,7 +22,7 @@ func stopsTheEngine(t *testing.T, engine func() *Engine, ran *atomic.Int32) func
 
 		running := engine()
 
-		go func() { assert.NoError(t, running.Shutdown()) }()
+		go func() { assert.NoError(t, running.Shutdown(t.Context())) }()
 
 		hang(running.ctx.Done())
 
@@ -70,7 +70,7 @@ func TestExclusiveStop_ARunWhoseCallFailsWhileTheEngineStopsStaysOpenAndRunsTheC
 
 			// The call fails while the engine stops. Shutdown returns once the run has unwound.
 			require.Error(t, receive(t, held.done), "the run of the item ends its wait with the stop of the engine")
-			require.NoError(t, engine.Shutdown())
+			require.NoError(t, engine.Shutdown(t.Context()))
 
 			next := h.engine(t)
 			t.Cleanup(func() { held.once.Do(func() { close(held.release) }) })
@@ -113,7 +113,7 @@ func TestExclusiveStop_ACallThatFailsEndsAsTheStopOnlyWhenTheEngineStopped(t *te
 			require.NotNil(t, out.Failure)
 			assert.Contains(t, out.Failure.Text, "no kind")
 
-			require.NoError(t, engine.Shutdown())
+			require.NoError(t, engine.Shutdown(t.Context()))
 
 			out, err = run(engine)
 
@@ -143,7 +143,7 @@ func TestExclusiveStop_ACallThatSucceedsIsSavedAsASuccessAfterTheEngineStopped(t
 	t.Parallel()
 
 	engine := newHarness(t).opened(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	require.Error(t, engine.ctx.Err(), "the engine has stopped")
 
 	out := ExclusiveOutput{Command: CommandOutput{Stdout: "done"}}

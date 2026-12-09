@@ -49,7 +49,7 @@ func (r *batchRig) engine(t *testing.T) *Engine {
 	engine, err := NewEngine(t.Context(), r.h.opts, r.deps())
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -187,7 +187,7 @@ func TestMerge_AnOwnMemberWithNoApprovalIsRefusedAsOwnWork(t *testing.T) {
 	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	own := `own = {"logins": ["` + shipOwner + `"], "emails": ["` + shipMail + `"]}, `
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(rig.call("1", own))), modeOff())
@@ -312,7 +312,7 @@ func TestMerge_ACallThatTheBuildOrTheArgumentsCannotServeFailsWithAFix(t *testin
 			engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 			require.NoError(t, err)
 			require.NoError(t, engine.Launch())
-			t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+			t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 			_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(c.body(rig))), modeOff())
 

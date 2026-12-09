@@ -41,11 +41,11 @@ func TestRelease_ARunWhoseWorktreeRemovalFailedAndWhoseReleaseWasCutFinishesOnTh
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	// The removal of the worktree fails and records its error, then the stop cuts the release that follows it.
 	h.life.onRelease = sync.OnceFunc(func() {
-		go func() { assert.NoError(t, first.Shutdown()) }()
+		go func() { assert.NoError(t, first.Shutdown(t.Context())) }()
 
 		<-first.ctx.Done()
 	})
@@ -53,7 +53,7 @@ func TestRelease_ARunWhoseWorktreeRemovalFailedAndWhoseReleaseWasCutFinishesOnTh
 	done := runInBackground(first, testItem)
 
 	require.Error(t, receive(t, done).err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	second := engineOn(t, h, deps)
 	handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, testRun)
@@ -70,7 +70,7 @@ func TestRelease_AStoreThatCannotBeReadEndsTheRunAndSkipsNoRenewal(t *testing.T)
 
 	h := newHarness(t)
 	engine := h.engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	a := &attempt{id: "item-12-r1", in: ItemInput{Item: testItem, Project: testProject}}
 
@@ -114,11 +114,11 @@ func TestRelease_ARunWhoseReleaseWasCutByAnEngineStopFinishesOnTheNextEngine(t *
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	// The engine stops inside the release: the claim is freed, and the library records no result for the cut step.
 	h.life.onRelease = sync.OnceFunc(func() {
-		go func() { assert.NoError(t, first.Shutdown()) }()
+		go func() { assert.NoError(t, first.Shutdown(t.Context())) }()
 
 		<-first.ctx.Done()
 	})
@@ -126,7 +126,7 @@ func TestRelease_ARunWhoseReleaseWasCutByAnEngineStopFinishesOnTheNextEngine(t *
 	done := runInBackground(first, testItem)
 
 	require.Error(t, receive(t, done).err, "the stopped engine ends the call and leaves the run open")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	second := engineOn(t, h, deps)
 	handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, testRun)

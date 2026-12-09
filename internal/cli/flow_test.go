@@ -93,7 +93,7 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 }
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
-func (r *fakeRunner) Shutdown() error {
+func (r *fakeRunner) Shutdown(_ context.Context) error {
 	r.mu.Lock()
 
 	r.shutdowns++

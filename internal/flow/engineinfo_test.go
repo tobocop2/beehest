@@ -28,7 +28,7 @@ func TestClientEngine_NamesTheModeThePidAndTheStartOfTheEngineThatHoldsTheFolder
 	assert.True(t, info.Since.After(before), "the start time is the time of this engine")
 	assert.Equal(t, time.UTC, info.Since.Location())
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, running, err = client.Engine()
 	require.NoError(t, err)

@@ -230,7 +230,7 @@ func TestExample_AnOpenRunThatPassedTheApprovalCommentReplaysWithoutTheQuestionA
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return openQuestion(t, client) == "hold after the approval" }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
 	require.NoError(t, os.WriteFile(file, []byte(resumed), 0o600)) //nolint:gosec // the example copy of this test

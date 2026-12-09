@@ -225,7 +225,7 @@ func raiseAtDepthTwo(t *testing.T, h *harness) {
 	engine := h.engine(t)
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	healed.Store(true)
 }
 
@@ -363,7 +363,7 @@ func failAt(t *testing.T, h *harness, flow, fails string) {
 	engine := h.engine(t)
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	healed.Store(true)
 }
 
@@ -435,7 +435,7 @@ func TestNestedSpawn_ARootThatAnOlderBuildQueuedOnItemsRunsAndResumesOnThisBuild
 		t.Parallel()
 
 		h := newHarness(t)
-		require.NoError(t, h.engine(t).Shutdown())
+		require.NoError(t, h.engine(t).Shutdown(t.Context()))
 
 		client := h.client(t, testVersion)
 		queueOldRoot(t, client)
@@ -469,7 +469,7 @@ func TestNestedSpawn_ARootThatAnOlderBuildQueuedOnItemsRunsAndResumesOnThisBuild
 		client := h.client(t, testVersion)
 		queueOldRoot(t, client)
 		waitOn(t, condition(func() bool { return childStatus(t, engine, testItem) == dbos.WorkflowStatusError }))
-		require.NoError(t, engine.Shutdown())
+		require.NoError(t, engine.Shutdown(t.Context()))
 		healed.Store(true)
 
 		require.NoError(t, client.Resume(testItem))

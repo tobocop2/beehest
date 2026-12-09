@@ -132,7 +132,7 @@ func TestNotify_AResumedWaitRunsTheCommandZeroMoreTimes(t *testing.T) {
 	waitOn(t, notified(t, h, first))
 	waitOn(t, inASleep(t, first))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 	require.Len(t, notifyRequests(h), 1, "the first run notified once")
 
@@ -297,7 +297,7 @@ func resumedAfterTheConfigChanges(t *testing.T, opened, resumed func(string) mod
 
 	waitOn(t, inASleep(t, first))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 
 	before := len(notifyRequests(h))

@@ -467,7 +467,7 @@ func TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTak
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	client := h.client(t, testVersion)
 	began := time.Now()
@@ -480,7 +480,7 @@ func TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTak
 	}
 
 	// The engine stops while the window is open. Its starts end, and the delayed run stays in the store.
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	for _, start := range starts {
 		require.Error(t, receive(t, start).err)

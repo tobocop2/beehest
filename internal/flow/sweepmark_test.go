@@ -20,7 +20,7 @@ func TestSweepOne_AnUnreadableStoreIsLoggedAndTheMarkStays(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	engine.logger = newLogger(&logged, runRedactor(nil))
 	engine.sweepOne(t.Context(), &attempt{id: testRun, in: ItemInput{Item: testItem, Project: testProject}}, true)

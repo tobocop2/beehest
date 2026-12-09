@@ -130,7 +130,7 @@ func TestRateLimit_ARestartDuringTheWaitSleepsTheRestAndStartsTheAgentOnceMore(t
 	done := runInBackground(first, testItem)
 
 	waitOn(t, inASleep(t, first))
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	receive(t, done)
 	require.Len(t, h.agents.seen(), 1, "the engine stopped in the wait")
 
@@ -687,7 +687,7 @@ func TestRateLimit_TheSleepLastsUntilTheRecordedReset(t *testing.T) {
 	// The library records the end of the sleep as the end of its step.
 	assert.InDelta(t, time.Hour.Seconds(), sleep.CompletedAt.Sub(sleep.StartedAt).Seconds(), time.Minute.Seconds(), "the sleep ends at the reset, one hour after the wall clock")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 }
 
@@ -786,7 +786,7 @@ func TestRateLimit_TheStatusOfAWaitingRunNamesTheLoginAndTheReset(t *testing.T) 
 	require.Len(t, infos, 1)
 	assert.Contains(t, infos[0].Notes(), note, "the list of runs shows the wait too")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 }
 
@@ -926,7 +926,7 @@ func TestRateLimit_ARestartDuringTheWaitResumesTheSameSessionWithTheRecordedNote
 	done := runInBackground(first, testItem)
 
 	waitOn(t, inASleep(t, first))
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	receive(t, done)
 	require.Len(t, h.agents.seen(), 1, "the engine stopped in the wait")
 
@@ -960,7 +960,7 @@ func TestRateLimit_ACommitDuringTheWaitStaysOutOfTheRecordedNoteOfTheRerun(t *te
 	done := runInBackground(first, testItem)
 
 	waitOn(t, inASleep(t, first))
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	receive(t, done)
 	require.Len(t, h.agents.seen(), 1, "the engine stopped in the wait")
 

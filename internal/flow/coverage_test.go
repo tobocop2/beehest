@@ -36,7 +36,7 @@ func idleEngine(t *testing.T, harness *harness) *Engine {
 
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -51,7 +51,7 @@ func launchedWith(t *testing.T, harness *harness, change func(*Deps)) *Engine {
 	engine, err := NewEngine(t.Context(), harness.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -335,7 +335,7 @@ func TestTick_TheRealTickerRenewsAHeldClaim(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), harness.opts, Deps{Beats: harness.beats})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	holdClaim(engine, "run-1", claimHold{project: testProject, owner: testOwner + testItem, renewed: time.Now()})
 
@@ -375,7 +375,7 @@ func TestShutdown_StopsTheTrustTimerOfAClaimThatIsStillHeld(t *testing.T) {
 
 	engine.trust(holdClaim(engine, "run-1", claimHold{renewed: time.Now()}), time.Now(), time.Now())
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	assert.True(t, stopped.Load(), "a timer must not outlive the engine")
 	assert.NotPanics(t, fire, "a timer that fires after the shutdown finds no claim")
@@ -386,7 +386,7 @@ func TestEngine_AStoreThatIsShutDownRefusesEachRead(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	engine.cancels.add(&attempt{id: "item-12-r1", ended: make(chan struct{})})
 	engine.cancelCancelled(nil)
@@ -466,7 +466,7 @@ func TestMarkStarts_ReportsAStartThatIsNotInAWorkflow(t *testing.T) {
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { assert.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { assert.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, _, err = engine.markStarts(engine.ctx, PhaseInput{Item: testItem})
 	require.Error(t, err, "outside a workflow the start mark is not a step")
@@ -517,7 +517,7 @@ func TestLaunch_ReportsAnAgentProcessFileItCannotRead(t *testing.T) {
 	require.NoError(t, os.Mkdir(groupsFile(harness.opts.StateDir), 0o700))
 
 	// The folder in the place of the file also stops the shutdown from writing it.
-	t.Cleanup(func() { require.ErrorContains(t, engine.Shutdown(), "write the agent process file") })
+	t.Cleanup(func() { require.ErrorContains(t, engine.Shutdown(t.Context()), "write the agent process file") })
 
 	require.ErrorContains(t, engine.Launch(), "read the agent process file")
 }

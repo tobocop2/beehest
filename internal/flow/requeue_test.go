@@ -571,7 +571,7 @@ func TestRound_ARestartDuringTheGatherWaitKeepsTheDeadlineOfTheTimer(t *testing.
 		return found
 	}))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	close(release)
 

@@ -250,7 +250,7 @@ func TestGatherPriced_ASpendThatCannotBeReadFailsTheStep(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.priced("12", []look{{ref: spawnedRun{Item: "21", Run: "item-21-r1"}}}, raiseResult{trigger: -1})
 
@@ -261,7 +261,7 @@ func TestReadProgress_AStoreThatCannotBeReadFailsTheStep(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.readProgress([]spawnedRun{{Item: "21", Run: "item-21-r1"}}, "stage")
 

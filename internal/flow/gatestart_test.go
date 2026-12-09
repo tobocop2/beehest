@@ -184,7 +184,7 @@ func TestGateStart_ARestartedGateReadsTheRecordOfItsStartAndStartsNoSecondHost(t
 
 	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
 	require.Equal(t, []int{0}, first.launched())
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	second := &sizedHosts{upHosts: &upHosts{}, absent: true}
 	h.hosts = second
@@ -287,7 +287,7 @@ func oldRunResumes(t *testing.T, hosts hostKeeper) <-chan gateEnd {
 	ended := queueHostGate(engine, "project-one", "1", "A", "A")
 
 	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	h.hosts = hosts
 	regated := newPlaceGate("A")

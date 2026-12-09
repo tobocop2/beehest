@@ -75,7 +75,7 @@ func runOnPostgres(t *testing.T, want string, build func(context.Context, config
 	require.NoError(t, err)
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(dir+"/prompts", 0o700))

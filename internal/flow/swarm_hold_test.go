@@ -156,7 +156,7 @@ func interruptedAtTheQuestion(t *testing.T, h *harness, file string, release cha
 	waitOn(t, condition(func() bool { return itemEnded(engine, "21") && itemEnded(engine, "23") }))
 
 	stop()
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
 func TestFirstOf_AResumeOfTheParentReturnsTheRecordedWinnerNotAFreshRead(t *testing.T) {
@@ -345,7 +345,7 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	// The shutdown cancels the context of the run. The test releases the hold only after that, so the look step ends with a canceled context and records nothing.
 	shutdown := make(chan error, 1)
 
-	go func() { shutdown <- firstEngine.Shutdown() }()
+	go func() { shutdown <- firstEngine.Shutdown(t.Context()) }()
 
 	waitOn(t, waiting[struct{}]{what: "the shutdown to cancel the first run", ch: firstEngine.ctx.Done()})
 	letGo()
@@ -651,7 +651,7 @@ func TestFirstOf_AResumeAfterTheReadReturnsTheRunsThatThatReadRecordedNotAFreshR
 	close(release)
 	waitOn(t, condition(func() bool { return itemEnded(first, "23") }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	next := h.engine(t)
 	current.Store(next)

@@ -41,7 +41,7 @@ func stoppedTree(t *testing.T) *Engine {
 
 	rig := newAgentRig(t)
 	engine := deepTree(t, rig)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	return engine
 }
@@ -207,7 +207,7 @@ func TestCapStop_AStepHeldForTwoLooksRecordsEachLookUnderItsOwnNumber(t *testing
 		return struct{}{}, len(looks) >= 4, nil
 	}})
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 
 	assert.Equal(t, []string{

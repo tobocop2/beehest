@@ -403,7 +403,7 @@ func TestShutdown_LogsAScopeThatCannotStop(t *testing.T) {
 
 	engine.logger = newLogger(&logged, runRedactor(nil))
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	assert.Contains(t, logged.String(), "cannot stop the systemd scope of an agent at shutdown")
 	assert.Contains(t, logged.String(), "Access denied")

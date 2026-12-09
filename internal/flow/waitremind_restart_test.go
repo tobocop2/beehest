@@ -35,7 +35,7 @@ func TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne(t *test
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	client := h.client(t, testVersion)
 	done := runInBackground(first, testItem)
@@ -48,7 +48,7 @@ func TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne(t *test
 	clk.advance(35 * time.Minute)
 	waitOn(t, waiting[struct{}]{what: "the run to send one reminder", run: runOfEngine(t, first), read: func() (struct{}, bool, error) { return struct{}{}, remindedIs(t, client, 1), nil }})
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, done).err, "the stopped engine ends the run and leaves it open")
 
 	// The second reminder falls due while no engine runs.

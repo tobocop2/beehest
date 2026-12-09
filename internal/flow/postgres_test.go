@@ -20,7 +20,7 @@ func TestNewEngine_APostgresAddressHoldsTheLedgerInThePostgresDatabaseAndMakesNo
 
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = os.Stat(filepath.Join(harness.opts.StateDir, "ledger.db"))
 	require.ErrorIs(t, err, os.ErrNotExist, "the ledger is in Postgres")
