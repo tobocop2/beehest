@@ -232,7 +232,7 @@ var rules = map[string]rule{
 	"internal/flow.forge.Review":                  {Proof: "TestPRReview_FailureReturnRecordsTheCause", Needle: "reviewErr"},
 	"internal/flow.forge.History":                 {Proof: "TestPRHistory_AFailedReadStopsTheStep", Needle: "historyErr"},
 	"internal/flow.pullEdits.Edit":                {Proof: "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText", Needle: "editErr"},
-	"internal/flow.pullEdits.Tag":                 {Proof: "TestIssueEdit_FailureReturnKeepsTheRedactedCauseInTheErrorField", Needle: "tagErr"},
+	"internal/flow.pullEdits.Tag":                 {Proof: "TestIssueEdit_FailureReturnKeepsTheRedactedCauseAndFailureRaiseEndsTheRun", Needle: "tagErr"},
 	"internal/forge.Tagger.Tags":                  {NotHeld: inAdapter},
 	"internal/flow.reviewThreads.Feedback":        {Proof: "TestPRFeedback_AFailedReadStopsTheStep", Needle: "feedbackErr"},
 	"internal/flow.reviewThreads.Checks":          {Proof: "TestPRChecks_AFailedReadEndsTheStep", Needle: "checksErr"},
