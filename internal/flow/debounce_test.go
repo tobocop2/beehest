@@ -308,7 +308,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 	in.Debounce = window
 	began := time.Now()
-	last := began
+	last, prior := began, began
 	sent := ""
 
 	var (
@@ -336,7 +336,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 		sent = files[pass%len(files)]
 		in.File = sent
-		last = time.Now()
+		prior, last = last, time.Now()
 
 		_, err := client.debounce(in, 1)
 		call = bracket{before: last, after: time.Now()}
@@ -352,10 +352,50 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	require.Len(t, runs, 1, replaceStates(runs))
 	assert.False(t, runs[0].delayed(), "the stream of starts held the run back past the cap")
 
-	// The run started before the read that found it. It started by its window only if the window of the last start had ended by that read, and by its cap only if the cap had.
+	// A pass that stalls between its read and its start can send the start after the window of the previous start ended. The run has then left its window, the start bounces nothing, and the stored input is still the one of the previous start.
+	// The window that started the run is the window of the latest start that took, and the stored input tells which start that is. The start before it took: the pass that sent it read its bounce back.
+	took := last
+	if debounceFileOf(t, runs[0]) != sent {
+		took = prior
+	}
+
+	// The run started before the read that found it. It started by its window only if the window of the latest start that took had ended by that read, and by its cap only if the cap had.
 	byCap := seen.Sub(began)+storeResolution >= debounceHold*window
-	byWindow := seen.Sub(last)+storeResolution >= window
-	assert.True(t, byCap || byWindow, "the run started %s after the last start and %s after the first: before its window and before its cap, so the bounces did not push it back", seen.Sub(last), seen.Sub(began))
+	byWindow := seen.Sub(took)+storeResolution >= window
+	assert.True(t, byCap || byWindow, "the run started %s after the latest start that took and %s after the first: before its window and before its cap, so the bounces did not push it back", seen.Sub(took), seen.Sub(began))
+
+	require.NoError(t, client.Cancel(testItem))
+}
+
+func TestDebounce_AStartThatLandsAfterTheWindowEndedLeavesTheStoredInputOfTheRunThatStarted(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.engine(t)
+	client := h.client(t, testVersion)
+	files := debounceFiles(t, "in-window", "after-window")
+
+	in, err := pinnedInput(moduleChecker(t), testItem, testProject, files[0], modeOff())
+	require.NoError(t, err)
+
+	in.Debounce = 100 * time.Millisecond
+	_, err = client.debounce(in, 1)
+	require.NoError(t, err)
+
+	soon(t, func() bool {
+		runs := replaceRuns(t, client, testItem)
+
+		return len(runs) == 1 && !runs[0].delayed()
+	}, "the run leaves its window")
+
+	in.File = files[1]
+	_, err = client.debounce(in, 1)
+	require.NoError(t, err)
+
+	runs := replaceRuns(t, client, testItem)
+	require.Len(t, runs, 1, replaceStates(runs))
+	assert.False(t, runs[0].delayed(), "a start after the window does not put the run back in a window")
+	assert.Equal(t, files[0], debounceFileOf(t, runs[0]), "a start after the window does not replace the input of the run that started")
 
 	require.NoError(t, client.Cancel(testItem))
 }
