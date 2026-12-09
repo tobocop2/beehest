@@ -104,20 +104,25 @@ func readHost(ctx context.Context, declared Declared, at time.Time, timeout time
 	readCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	return reading.answered(readCtx, declared, timeout)
+}
+
+// answered asks the host for its state, and for its load when the host is there.
+func (r Reading) answered(readCtx context.Context, declared Declared, timeout time.Duration) Reading {
 	status, err := declared.Reader.Status(readCtx)
 	if err != nil {
-		return reading.failed(readCtx, err, timeout)
+		return r.failed(readCtx, err, timeout)
 	}
 
-	reading.State = string(status.State)
+	r.State = string(status.State)
 
 	if status.State == model.HostAbsent {
-		reading.Verdict = Verdict(VerdictInput{State: status.State})
+		r.Verdict = Verdict(VerdictInput{State: status.State})
 
-		return reading
+		return r
 	}
 
-	return reading.loaded(readCtx, declared, status.State, timeout)
+	return r.loaded(readCtx, declared, status.State, timeout)
 }
 
 // loaded adds the load of a host that is there. A read of the load that fails gives the verdict unreadable.

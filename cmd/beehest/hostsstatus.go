@@ -46,21 +46,30 @@ func (a adapters) declaredHosts(cfg config.Config) ([]host.Declared, error) {
 			continue
 		}
 
-		for _, cluster := range project.DeclaredHosts() {
-			if _, seen := byName[cluster]; seen {
-				continue
-			}
-
-			declared, err := a.declare(project, cluster)
-			if err != nil {
-				return nil, err
-			}
-
-			byName[cluster] = declared
+		if err := a.declareClusters(project, byName); err != nil {
+			return nil, err
 		}
 	}
 
 	return slices.SortedFunc(maps.Values(byName), func(a, b host.Declared) int { return cmp.Compare(a.Name, b.Name) }), nil
+}
+
+// declareClusters adds each cluster of the project that byName does not hold yet.
+func (a adapters) declareClusters(project model.Project, byName map[string]host.Declared) error {
+	for _, cluster := range project.DeclaredHosts() {
+		if _, seen := byName[cluster]; seen {
+			continue
+		}
+
+		declared, err := a.declare(project, cluster)
+		if err != nil {
+			return err
+		}
+
+		byName[cluster] = declared
+	}
+
+	return nil
 }
 
 // declare builds the host of the cluster for the project and describes it.
