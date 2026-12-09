@@ -1079,17 +1079,27 @@ func (e *Engine) shutdown() error {
 	// an agent that dies before it would end its phase as failed, and the run would not stay open.
 	<-e.ctx.Done()
 
-	done, killed := e.procs.killAll(e.ctx)
+	killed := e.killAgents()
 	waited := <-stopped
-
-	if done.failed != nil {
-		e.logger.Warn("cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
-	}
 
 	e.callers.Wait()
 	e.holds.clear()
 
 	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+}
+
+// killAgents stops the scope and kills the group of each recorded agent. The engine context is canceled by now, so the stops run under a fresh context with the timeout of the shutdown wait.
+// A scope that cannot stop is logged.
+func (e *Engine) killAgents() error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	done, err := e.procs.killAll(ctx)
+	if done.failed != nil {
+		e.logger.Warn("cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
+	}
+
+	return err
 }
 
 // refuseStarts waits for each start in flight to hand its run to the library, and makes every later start fail.
