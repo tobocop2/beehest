@@ -268,21 +268,28 @@ func (c *Client) leaseCut(id string) (bool, error) {
 	}
 
 	for i, step := range steps {
-		if step.ChildWorkflowID == "" || leaseDropped(steps[i+1:]) {
-			continue
-		}
-
-		row, err := c.row(step.ChildWorkflowID)
-		if err != nil {
-			return false, err
-		}
-
-		if state := stateOf(row.Status); row.Name == leaseHoldName && (state == runFailed || state == runCancelled) {
-			return true, nil
+		if lost, err := c.holderLost(step, steps[i+1:]); lost || err != nil {
+			return lost, err
 		}
 	}
 
 	return false, nil
+}
+
+// holderLost reports whether the child of the step is a holder that ended in error or was canceled, for a take that did not time out. later holds the steps after the step.
+func (c *Client) holderLost(step dbos.StepInfo, later []dbos.StepInfo) (bool, error) {
+	if step.ChildWorkflowID == "" || leaseDropped(later) {
+		return false, nil
+	}
+
+	row, err := c.row(step.ChildWorkflowID)
+	if err != nil {
+		return false, err
+	}
+
+	state := stateOf(row.Status)
+
+	return row.Name == leaseHoldName && (state == runFailed || state == runCancelled), nil
 }
 
 // leaseDropped reports whether the take that queued its holder just before the given steps timed out: the next wait step recorded false.
@@ -431,18 +438,13 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 // rewindQueue names the queue that a rewound run goes back to. A phase goes to the queue of its kind, in the partition of its login.
 // A run that spawn started goes back to the items queue it ran on, the queue of its depth: the parent starts it again by the same id, and the library refuses an id that moved to another queue.
 func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
-	if row.Name == itemName && row.QueueName != "" {
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(row.QueueName)}, nil
+	itemQueue, err := itemRewindQueue(row)
+	if err != nil {
+		return nil, err
 	}
 
-	// A canceled item run has lost its queue name: it goes back to the items queue of its depth.
-	if row.Name == itemName && row.Status == dbos.WorkflowStatusCancelled {
-		in, err := run{Status: row}.input()
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(itemsQueueOf(in.Depth))}, nil
+	if itemQueue != "" {
+		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(itemQueue)}, nil
 	}
 
 	target := rewindTargetOf(row.Name)
@@ -456,6 +458,23 @@ func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
 	}
 
 	return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+}
+
+// itemRewindQueue returns the items queue that a rewound item run goes back to, or "" for a row that is not an item run with a queue.
+// A canceled item run has lost its queue name: it goes back to the items queue of its depth.
+func itemRewindQueue(row dbos.WorkflowStatus) (string, error) {
+	switch {
+	case row.Name != itemName:
+		return "", nil
+	case row.QueueName != "":
+		return row.QueueName, nil
+	case row.Status != dbos.WorkflowStatusCancelled:
+		return "", nil
+	}
+
+	in, err := run{Status: row}.input()
+
+	return itemsQueueOf(in.Depth), err
 }
 
 // rewindTargetOf returns the function that reads the queue and the partition of a rewound run of the named workflow, or nil for a workflow that has no queue of its own to go back to.

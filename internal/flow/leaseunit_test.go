@@ -297,6 +297,10 @@ func TestLease_ACanceledItemRunGoesBackToTheItemsQueueOfItsDepth(t *testing.T) {
 
 	_, err = rewindQueue(dbos.WorkflowStatus{Name: itemName, Status: dbos.WorkflowStatusCancelled, Input: `not json`})
 	require.Error(t, err)
+
+	options, err = rewindQueue(dbos.WorkflowStatus{Name: itemName, Status: dbos.WorkflowStatusError, Input: `{}`})
+	require.NoError(t, err)
+	assert.Empty(t, options, "an item run with no queue that did not cancel names none")
 }
 
 func TestLease_ADryRunTakesAndFreesTheLeaseWithNoHolder(t *testing.T) {
