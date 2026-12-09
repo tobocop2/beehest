@@ -135,7 +135,6 @@ func TestHostsClient_ReadsTheDeclaredHostsThroughTheTable(t *testing.T) {
 	assert.Equal(t, "acc1209", got[0].Name)
 	assert.Equal(t, host.VerdictIdle, got[0].Verdict)
 	assert.Equal(t, uint64(1<<30), got[0].DiskFreeBytes)
-
 }
 
 func TestHostsClient_AHostThatCannotBeBuiltIsUnreadableAndDoesNotFailTheCall(t *testing.T) {
