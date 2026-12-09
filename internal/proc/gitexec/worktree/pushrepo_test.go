@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -626,4 +627,63 @@ func TestPusher_CopySourceIsTheLaneFolderWithItsLinksResolvedAndTheProgramThatRe
 	assert.Equal(t, resolved, folder, "the read folder is the lane folder with its links resolved")
 	assert.Equal(t, "enforcer-of-p reads "+resolved, program)
 	assert.Equal(t, []string{r.clone, "fix-7"}, asked, "the lane is looked up in the clone of the project")
+}
+
+// holdConfig makes the repository dir look as if another git call writes its config: it plants config.lock, which git init of that repository cannot take.
+func holdConfig(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.lock"), nil, 0o600))
+}
+
+func TestOpenPushRepository_LeavesAnExistingRepositoryAloneWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+
+	holdConfig(t, dir)
+
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+}
+
+func TestClones_OpenFindsTheRepositoryWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	_, err := r.clones.Open(t.Context(), "p", r.remote)
+	require.NoError(t, err)
+
+	holdConfig(t, r.push)
+
+	repo, err := r.clones.Open(t.Context(), "p", r.remote)
+	require.NoError(t, err)
+	assert.Equal(t, r.push, repo.Dir)
+}
+
+func TestOpenPushRepository_ManyCallsAtOnceOnOneRepositoryAllSucceed(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+
+	const callers = 16
+
+	failed := make(chan error, callers)
+
+	var group sync.WaitGroup
+
+	for range callers {
+		group.Go(func() { failed <- worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir) })
+	}
+
+	group.Wait()
+	close(failed)
+
+	for err := range failed {
+		require.NoError(t, err)
+	}
 }
