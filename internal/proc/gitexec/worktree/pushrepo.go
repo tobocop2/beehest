@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,7 +131,7 @@ func PushRepository(repos, project string) (root, dir string) {
 	return root, filepath.Join(root, model.SafeName(project)+".git")
 }
 
-// OpenPushRepository makes the push repository dir in the owner-only folder root with git when it is missing, with no template and so no hooks. A repository that has its config file is not made again, because git init of an existing repository rewrites that config under config.lock and fails when another git call holds the lock. The open then runs a read of the repository through git, so the check of the runner still reads the config.
+// OpenPushRepository makes the push repository dir in the owner-only folder root with git when it has no config file, with no template and so no hooks. A repository that has a config file is read through git and refused when it is damaged.
 func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) error {
 	if err := os.MkdirAll(dir, ownerOnly); err != nil {
 		return fmt.Errorf("make the push repository: %w", err)
@@ -140,11 +141,27 @@ func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 		return fmt.Errorf("the folder of the push repositories: %w", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(dir, "config")); err == nil {
-		return GitExit(gitRevParse, dir, git.Run(ctx, []string{"--git-dir=" + dir, gitRevParse, "--git-dir"}))
+	_, err := os.Stat(filepath.Join(dir, "config"))
+	if err == nil {
+		return readPushRepository(ctx, git, dir)
+	}
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read the config of the push repository %s: %w", dir, err)
 	}
 
 	return GitExit("init", dir, git.Run(ctx, []string{"init", "-q", "--bare", "--template=", dir}))
+}
+
+// readPushRepository reads the existing push repository dir through git, which refuses a folder with no HEAD or no objects, and returns that refusal as a damaged repository.
+func readPushRepository(ctx context.Context, git proc.Runner, dir string) error {
+	out := git.Run(ctx, []string{"--git-dir=" + dir, gitRevParse, "--git-dir"})
+	if out.SetupErr == nil && out.ExitCode != 0 {
+		return fmt.Errorf("the push repository %s is damaged: git %s exited with code %d: %s. Remove the folder %s, and the next open creates it again",
+			dir, gitRevParse, out.ExitCode, strings.TrimSpace(out.Stderr), dir)
+	}
+
+	return GitExit(gitRevParse, dir, out)
 }
 
 // FetchHead opens the push repository dir in root and fetches head from the clone folder onto refs/heads/branch with program as git upload-pack.
