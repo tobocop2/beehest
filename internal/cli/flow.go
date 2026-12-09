@@ -280,6 +280,7 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 		ReviewLookbackDays: cfg.Agents.ReviewLookbackDays,
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
 		KeepRuns:           cfg.Agents.RetentionDays == 0,
+		ReapLeftovers:      cfg.Agents.ReapLeftovers,
 	}
 }
 

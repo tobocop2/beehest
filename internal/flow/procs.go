@@ -17,27 +17,32 @@ import (
 const (
 	pgidFileName = "agents.pgid"
 	pgidFileMode = 0o600
-	rowFields    = 2
+	rowFields    = 3
 	rowSeparator = "\t"
+	// minRowFields is the count of fields of a row that has no unit.
+	minRowFields = 2
 )
 
-// groupRow is one agent process group: its id, the start time of its leader and the attempt that owns it.
+// groupRow is one agent process group: its id, the start time of its leader, the systemd scope that holds the agent and the attempt that owns it.
+// The unit is empty for an agent that runs in no scope.
 type groupRow struct {
 	pgid    int
 	started string
+	unit    string
 	attempt *attempt
 }
 
 // groups records the process group of each running agent in a file in the state folder.
-// The file lets the next worker kill the groups that a crashed worker left.
+// The file lets the next worker stop the scopes and kill the groups that a crashed worker left. stop stops a scope by its unit name.
 type groups struct {
 	mu   sync.Mutex
 	path string
 	rows []groupRow
+	stop func(ctx context.Context, unit string) error
 }
 
-// add records the group of an agent of an attempt that started with the given pid. An agent that already ended leaves no row.
-func (g *groups) add(ctx context.Context, a *attempt, pid int) error {
+// add records the group of an agent of an attempt that started with the given pid, and the unit of the scope that holds it. An agent that already ended leaves no row.
+func (g *groups) add(ctx context.Context, a *attempt, pid int, unit string) error {
 	started, err := proc.StartTime(ctx, pid)
 	if err != nil {
 		return fmt.Errorf("read the start time of agent process %d: %w", pid, err)
@@ -46,7 +51,7 @@ func (g *groups) add(ctx context.Context, a *attempt, pid int) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	g.rows = append(g.rows, groupRow{pgid: pid, started: started, attempt: a})
+	g.rows = append(g.rows, groupRow{pgid: pid, started: started, unit: unit, attempt: a})
 
 	return g.write()
 }
@@ -90,7 +95,7 @@ func (g *groups) write() error {
 	var text strings.Builder
 
 	for _, row := range g.rows {
-		text.WriteString(strconv.Itoa(row.pgid) + rowSeparator + row.started + "\n")
+		text.WriteString(strconv.Itoa(row.pgid) + rowSeparator + row.started + rowSeparator + row.unit + "\n")
 	}
 
 	if err := atomicfile.Write(g.path, []byte(text.String()), pgidFileMode); err != nil {
@@ -100,56 +105,88 @@ func (g *groups) write() error {
 	return nil
 }
 
-// reap kills the groups that an earlier worker left in the file, then empties the file.
-// A group whose leader runs with another start time belongs to an unrelated process that reused the id: it stays.
-func (g *groups) reap(ctx context.Context) (int, error) {
+// reaped is what reap did: the count of groups it killed, and the failure of each scope that it could not stop.
+type reaped struct {
+	killed int
+	failed error
+}
+
+// reap stops the scopes and kills the groups that an earlier worker left in the file, then empties the file.
+// A group whose leader runs with another start time belongs to an unrelated process that reused the id: it stays. A scope has a name that no other process has, so its stop needs no such check.
+// An error is the file that cannot be read or written. A scope that cannot stop is in reaped.failed, and does not stop the start.
+func (g *groups) reap(ctx context.Context) (reaped, error) {
 	data, err := os.ReadFile(g.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		return reaped{}, nil
 	}
 
 	if err != nil {
-		return 0, fmt.Errorf("read the agent process file: %w", err)
+		return reaped{}, fmt.Errorf("read the agent process file: %w", err)
 	}
 
-	killed := reapRows(ctx, string(data))
+	done := g.reapRows(ctx, string(data))
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	return killed, g.write()
+	return done, g.write()
 }
 
-// reapRows kills the group of each line of the file text and counts the groups it killed.
-func reapRows(ctx context.Context, text string) int {
-	killed := 0
+// reapRows stops the scope and kills the group of each line of the file text, and counts the groups it killed.
+func (g *groups) reapRows(ctx context.Context, text string) reaped {
+	var done reaped
 
 	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
-		if reapRow(ctx, line) {
-			killed++
+		killed, stopErr := g.reapRow(ctx, line)
+		if killed {
+			done.killed++
 		}
+
+		done.failed = errors.Join(done.failed, stopErr)
 	}
 
-	return killed
+	return done
 }
 
-// reapRow kills the group that one file line names and reports whether it did. A line that does not parse is skipped.
-func reapRow(ctx context.Context, line string) bool {
+// reapRow stops the scope that one file line names, then kills the group that it names. It reports whether it killed the group, and the error of a scope that did not stop.
+// A line that does not parse is skipped.
+func (g *groups) reapRow(ctx context.Context, line string) (bool, error) {
+	row, ok := parseRow(line)
+	if !ok {
+		return false, nil
+	}
+
+	stopErr := g.stopUnit(ctx, row.unit)
+
+	if started, err := proc.StartTime(ctx, row.pgid); err == nil && started != row.started {
+		return false, stopErr
+	}
+
+	return proc.KillGroupID(row.pgid) == nil, stopErr
+}
+
+// stopUnit stops the scope unit. A row with no unit has no scope to stop.
+func (g *groups) stopUnit(ctx context.Context, unit string) error {
+	if unit == "" {
+		return nil
+	}
+
+	return g.stop(ctx, unit)
+}
+
+// parseRow reads one line of the file. It reports false for a line that has no group id. A line of two fields has no unit.
+func parseRow(line string) (groupRow, bool) {
 	fields := strings.SplitN(line, rowSeparator, rowFields)
-	if len(fields) != rowFields {
-		return false
+	if len(fields) < minRowFields {
+		return groupRow{}, false
 	}
 
 	pgid, err := strconv.Atoi(fields[0])
 	if err != nil || pgid <= 0 {
-		return false
+		return groupRow{}, false
 	}
 
-	if started, err := proc.StartTime(ctx, pgid); err == nil && started != fields[1] {
-		return false
-	}
-
-	return proc.KillGroupID(pgid) == nil
+	return groupRow{pgid: pgid, started: fields[1], unit: strings.Join(fields[minRowFields:], "")}, true
 }
 
 // groupsFile returns the path of the process file in a state folder.
