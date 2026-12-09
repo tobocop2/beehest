@@ -3,6 +3,7 @@ package ssh
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,8 @@ func every(t *testing.T) *model.Block {
 			entries = append(entries, model.TextEntry(arg.Key, "/home/ci/"+arg.Key))
 		case arg.Key == BlockKnownHosts:
 			entries = append(entries, model.TextEntry(arg.Key, model.KnownHostsAcceptNew))
+		case arg.Key == BlockControlPersist:
+			entries = append(entries, model.TextEntry(arg.Key, "90s"))
 		default:
 			entries = append(entries, model.TextEntry(arg.Key, arg.Key+"-value"))
 		}
@@ -48,7 +51,7 @@ func TestBlock_DeclaresTheKeysOfTheLinkAndOnlyOptionalOnes(t *testing.T) {
 		assert.True(t, arg.Optional, arg.Key)
 	}
 
-	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts"}, keys)
+	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts", "control_persist"}, keys)
 }
 
 func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
@@ -59,18 +62,42 @@ func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, block{
 		at: "p.star:3:4", address: "address-value", user: "user-value", port: 2222, identity: "/home/ci/identity",
-		workRoot: "/home/ci/work_root", knownHosts: model.KnownHostsAcceptNew,
+		workRoot: "/home/ci/work_root", knownHosts: model.KnownHostsAcceptNew, controlPersist: 90 * time.Second,
 	}, got)
 }
 
-func TestDecodeBlock_ANilBlockAndAnEmptyBlockGiveEveryKeyEmpty(t *testing.T) {
+func TestDecodeBlock_ANilBlockAndAnEmptyBlockGiveEveryKeyEmptyAndTheDefaultControlPersist(t *testing.T) {
 	t.Parallel()
 
 	for name, from := range map[string]*model.Block{"nil": nil, "empty": model.NewBlock("p.star:1:1", nil)} {
 		got, err := decodeBlock(from)
 
 		require.NoError(t, err, name)
-		assert.Equal(t, block{at: from.At()}, got, name)
+		assert.Equal(t, block{at: from.At(), controlPersist: link.DefaultControlPersist}, got, name)
+		assert.Equal(t, time.Minute, got.controlPersist, name)
+	}
+}
+
+func TestDecodeBlock_ControlPersistZeroTurnsTheSharingOffAndAWholeSecondValueIsKept(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]time.Duration{"0": 0, "0s": 0, "1s": time.Second, "10m": 10 * time.Minute} {
+		got, err := decodeBlock(model.NewBlock("t", []model.BlockEntry{model.TextEntry(BlockControlPersist, text)}))
+
+		require.NoError(t, err, text)
+		assert.Equal(t, want, got.controlPersist, text)
+	}
+}
+
+func TestDecodeBlock_ControlPersistRefusesWhatSshCouldNotReadAndNamesTheKey(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"-5s", "soon", "", "500ms", "1.5s"} {
+		_, err := decodeBlock(model.NewBlock("p.star:3:4", []model.BlockEntry{model.TextEntry(BlockControlPersist, text)}))
+
+		require.ErrorIs(t, err, link.ErrConfig, text)
+		assert.Contains(t, err.Error(), "`host.ssh.control_persist` must be a whole number of seconds", text)
+		assert.Contains(t, err.Error(), "p.star:3:4", text)
 	}
 }
 
