@@ -163,6 +163,22 @@ func TestReadHosts_AFailedCallIsUnreadableWithTheReasonOfTheCall(t *testing.T) {
 	assert.Nil(t, got.Figures)
 }
 
+func TestReadHosts_AHostThatCannotBeBuiltIsUnreadableWithTheReasonAndIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	reader := &fakeReader{}
+	one := declared("h", reader)
+	one.BuildErr = errLinkDown
+
+	got := readOne(t, one)
+
+	assert.Equal(t, host.VerdictUnreadable, got.Verdict)
+	assert.Equal(t, host.StateUnreadable, got.State)
+	assert.Equal(t, "the host cannot be built: ssh: connection refused", got.Error)
+	assert.Nil(t, got.Figures)
+	assert.Zero(t, reader.called.Load(), "a host that cannot be built is not read")
+}
+
 func TestReadHosts_ReadsEachHostWithOneCall(t *testing.T) {
 	t.Parallel()
 

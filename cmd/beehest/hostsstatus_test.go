@@ -72,8 +72,7 @@ func TestDeclaredHosts_ListsEachHostOnceInNameOrderWithTheKeysOfTheFirstProject(
 
 	local := config.Project{Project: model.Project{Name: "c", BuildHost: "laptop"}}
 
-	got, err := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"b": second, "a": first, "c": local}})
-	require.NoError(t, err)
+	got := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"b": second, "a": first, "c": local}})
 
 	require.Len(t, got, 2, "a host that two projects declare is listed once, and a project with no host block adds none")
 	assert.Equal(t, "alpha", got[0].Name)
@@ -87,20 +86,22 @@ func TestDeclaredHosts_ListsEachHostOnceInNameOrderWithTheKeysOfTheFirstProject(
 func TestDeclaredHosts_AProviderWithNoReadingHasNoReader(t *testing.T) {
 	t.Parallel()
 
-	got, err := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"a": statusProject("a", "slurm", "cluster")}})
-	require.NoError(t, err)
+	got := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"a": statusProject("a", "slurm", "cluster")}})
 
 	require.Len(t, got, 1)
 	assert.Nil(t, got[0].Reader)
 	assert.Equal(t, model.HostProvider("slurm"), got[0].Provider)
 }
 
-func TestDeclaredHosts_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
+func TestDeclaredHosts_AHostThatCannotBeBuiltKeepsTheReason(t *testing.T) {
 	t.Parallel()
 
-	_, err := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "missing")}})
+	got := statusTable(model.HostLoad{}).declaredHosts(config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "missing")}})
 
-	require.ErrorIs(t, err, errNoSuchHost)
+	require.Len(t, got, 1)
+	require.ErrorIs(t, got[0].BuildErr, errNoSuchHost)
+	assert.Nil(t, got[0].Reader)
+	assert.Equal(t, map[string]int{"default": 3, "gate": 1}, got[0].Caps)
 }
 
 func TestHostsClient_GivesTheReadOfAHostTheReadTimeout(t *testing.T) {
@@ -135,8 +136,21 @@ func TestHostsClient_ReadsTheDeclaredHostsThroughTheTable(t *testing.T) {
 	assert.Equal(t, host.VerdictIdle, got[0].Verdict)
 	assert.Equal(t, uint64(1<<30), got[0].DiskFreeBytes)
 
-	failing := hostsClient{read: statusTable(load).hostsReader(config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "missing")}})}
+}
 
-	_, err = failing.Hosts(t.Context())
-	require.ErrorIs(t, err, errNoSuchHost)
+func TestHostsClient_AHostThatCannotBeBuiltIsUnreadableAndDoesNotFailTheCall(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{Projects: map[string]config.Project{"a": statusProject("a", ssh.Name, "missing", "acc1209")}}
+	client := hostsClient{read: statusTable(model.HostLoad{Cores: 4}).hostsReader(cfg)}
+
+	got, err := client.Hosts(t.Context())
+	require.NoError(t, err, "one host that cannot be built never fails the status call")
+
+	require.Len(t, got, 2)
+	assert.Equal(t, "acc1209", got[0].Name)
+	assert.Equal(t, host.VerdictIdle, got[0].Verdict, "the other host is still read")
+	assert.Equal(t, "missing", got[1].Name)
+	assert.Equal(t, host.VerdictUnreadable, got[1].Verdict)
+	assert.Equal(t, "the host cannot be built: no such host", got[1].Error)
 }

@@ -101,7 +101,7 @@ The verdict is the first row that matches:
 
 | Verdict | Rule |
 |---|---|
-| `unreadable` | The read did not answer, its output did not parse, or the host is absent. |
+| `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
 | `draining` | The drain marker exists. |
 | `overloaded` | The load per core is over `target_load` (1.0 when the key is not set), or the memory pressure is over `max_memory_pressure`. |
 | `underused` | Jobs wait for a slot and the load per core is at most 0.5. The slot caps hold the jobs back: raise `slots` or `gate_slots`. |

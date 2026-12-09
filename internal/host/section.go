@@ -36,6 +36,8 @@ type Declared struct {
 	// Caps is the slot count of each class on the host.
 	Caps   map[string]int
 	Limits Admission
+	// BuildErr is why beehest could not build the host. The host is unreadable, and the status call still ends.
+	BuildErr error
 }
 
 // LoadAverages are the load averages of one, five and fifteen minutes.
@@ -95,6 +97,10 @@ func ReadHosts(ctx context.Context, hosts []Declared, clock func() time.Time, ti
 func readHost(ctx context.Context, declared Declared, at time.Time, timeout time.Duration) Reading {
 	reading := Reading{Name: declared.Name, Provider: declared.Provider, ReadAt: at}
 
+	if declared.BuildErr != nil {
+		return reading.unbuilt(declared.BuildErr)
+	}
+
 	if declared.Reader == nil {
 		reading.Verdict = VerdictNotApplicable
 
@@ -124,6 +130,15 @@ func (r Reading) answered(readCtx context.Context, declared Declared, timeout ti
 
 	r.Figures = figuresOf(load, declared.Caps)
 	r.Verdict = Verdict(VerdictInput{State: status.State, Load: load, Caps: declared.Caps, Limits: declared.Limits})
+
+	return r
+}
+
+// unbuilt marks the reading of a host that beehest could not build as unreadable, with the reason.
+func (r Reading) unbuilt(err error) Reading {
+	r.State = StateUnreadable
+	r.Verdict = Verdict(VerdictInput{Unreadable: true})
+	r.Error = fmt.Sprintf("the host cannot be built: %s", err)
 
 	return r
 }
