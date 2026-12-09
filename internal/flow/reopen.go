@@ -361,33 +361,27 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 // rewindQueue names the queue that a rewound run goes back to. A phase goes to the queue of its kind, in the partition of its login.
 // A run that spawn started goes back to the items queue it ran on, the queue of its depth: the parent starts it again by the same id, and the library refuses an id that moved to another queue.
 func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
+	var target func(dbos.WorkflowStatus) (string, string, error)
+
 	switch {
 	case row.Name == phaseName:
-		queue, partition, err := phaseRewindTarget(row)
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+		target = phaseRewindTarget
 	case row.Name == exclusiveName || row.Name == hostJobName:
-		queue, partition, err := gateRewindTarget(row)
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+		target = gateRewindTarget
 	case row.Name == leaseHoldName:
-		queue, partition, err := leaseRewindTarget(row)
-		if err != nil {
-			return nil, err
-		}
-
-		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
+		target = leaseRewindTarget
 	case row.Name == itemName && row.QueueName != "":
 		return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(row.QueueName)}, nil
+	default:
+		return nil, nil
 	}
 
-	return nil, nil
+	queue, partition, err := target(row)
+	if err != nil {
+		return nil, err
+	}
+
+	return []dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue), dbos.WithRewindQueuePartitionKey(partition)}, nil
 }
 
 // gateRewindTarget returns the queue and the partition that a rewound gate, merge or build job goes back to. A gate or a merge goes to the exclusive queue,

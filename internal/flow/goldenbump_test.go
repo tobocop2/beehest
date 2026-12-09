@@ -61,6 +61,7 @@ var goldenRecorded = map[string]string{
 	// The shape list gained `deferred` for host_up and `branch` for push. The steps already recorded both fields, and only the list of the result fields left them out,
 	// so no old run changes and the entry is rewritten, not bumped.
 	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "358e0c556cebccb32811be33c4cf191b3048ce90dcea7a57f7cdae700e2e3cec",
+	"core23.agent19.tracker6.forge21.land16.gate10.host1.round10": "f76e654ad2dede8d398572b6e6d333bced0bad22ede31ac98f5ed6805d737e43",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

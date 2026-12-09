@@ -100,16 +100,12 @@ func (e *Engine) holdLease(ctx context.Context, in LeaseInput, holder string) (L
 	poll := time.NewTicker(cmp.Or(e.deps.Clock.Poll, leasePoll))
 	defer poll.Stop()
 
-	endedBefore := false
+	view := e.store()
 
-	for {
-		freed, ended, err := e.leaseState(in, holder)
-		if err != nil || freed {
-			return LeaseOutput{Released: freed}, err
-		}
-
-		if ended && endedBefore {
-			return LeaseOutput{}, fmt.Errorf("the run %s ended inside the lease section of %q. Free a lease with lease_release before the run ends", in.Run, in.Lease)
+	for endedBefore := false; ; {
+		out, done, ended, err := view.pollLease(in, holder, endedBefore)
+		if done {
+			return out, err
 		}
 
 		endedBefore = ended
@@ -122,11 +118,25 @@ func (e *Engine) holdLease(ctx context.Context, in LeaseInput, holder string) (L
 	}
 }
 
-// leaseState reads the run that took the lease: whether it freed the lease of holder, and whether it ended. A run that moves to another build reads as open.
-func (e *Engine) leaseState(in LeaseInput, holder string) (freed, ended bool, err error) {
-	view := e.store()
+// pollLease is one read of the run of the lease. done is true when the hold ends: the run freed the lease, a read failed, or the run read as ended twice.
+func (v storeView) pollLease(in LeaseInput, holder string, endedBefore bool) (out LeaseOutput, done, ended bool, err error) {
+	freed, ended, err := v.leaseState(in, holder)
 
-	rows, err := view.List(dbos.WithFilterWorkflowIDs(in.Run))
+	switch {
+	case err != nil:
+		return LeaseOutput{}, true, false, err
+	case freed:
+		return LeaseOutput{Released: true}, true, ended, nil
+	case ended && endedBefore:
+		return LeaseOutput{}, true, ended, fmt.Errorf("the run %s ended inside the lease section of %q. Free a lease with lease_release before the run ends", in.Run, in.Lease)
+	}
+
+	return LeaseOutput{}, false, ended, nil
+}
+
+// leaseState reads the run that took the lease: whether it freed the lease of holder, and whether it ended. A run that moves to another build reads as open.
+func (v storeView) leaseState(in LeaseInput, holder string) (freed, ended bool, err error) {
+	rows, err := v.List(dbos.WithFilterWorkflowIDs(in.Run))
 	if err != nil {
 		return false, false, fmt.Errorf("read the run %s of the lease %q: %w", in.Run, in.Lease, err)
 	}
@@ -135,7 +145,7 @@ func (e *Engine) leaseState(in LeaseInput, holder string) (freed, ended bool, er
 		return false, false, fmt.Errorf("%w: %s", errLeaseOwnerGone, in.Run)
 	}
 
-	freed, err = view.leaseFreed(in.Run, holder)
+	freed, err = v.leaseFreed(in.Run, holder)
 	if err != nil {
 		return false, false, err
 	}
@@ -186,6 +196,10 @@ func leaseTakeArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 		return leaseCall{}, err
 	}
 
+	if err := workflow.CheckLeaseName(call.lease); err != nil {
+		return leaseCall{}, err
+	}
+
 	if timeout == "" {
 		return call, nil
 	}
@@ -201,9 +215,11 @@ func leaseTakeArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 func leaseReleaseArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (leaseCall, error) {
 	var call leaseCall
 
-	err := unpack(b, args, kwargs, map[string]any{leaseKeyword: &call.lease, nameKeyword: &call.label})
+	if err := unpack(b, args, kwargs, map[string]any{leaseKeyword: &call.lease, nameKeyword: &call.label}); err != nil {
+		return leaseCall{}, err
+	}
 
-	return call, err
+	return call, workflow.CheckLeaseName(call.lease)
 }
 
 // leaseTakeOutputs are the result fields of a lease_take: whether the run holds the lease.
@@ -229,6 +245,16 @@ func (s *script) leaseTake(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return nil, fmt.Errorf("lease_take of %q: this run already holds the lease. Call lease_release before the run takes it again", call.lease)
 	}
 
+	outputs, err := s.takeLease(call)
+	if err != nil {
+		return nil, err
+	}
+
+	return result(outputs)
+}
+
+// takeLease waits for the lease, records the result of the call and notes the lease when the run holds it.
+func (s *script) takeLease(call leaseCall) (map[string]any, error) {
 	acquired, holder, err := s.acquireLease(call)
 	if err != nil {
 		return nil, err
@@ -241,20 +267,20 @@ func (s *script) leaseTake(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 		return nil, err
 	}
 
-	if held, _ := outputs["acquired"].(bool); held {
-		s.keepLease(call.lease, holder)
-	}
+	s.keepLease(call.lease, holder, outputs)
 
-	return result(outputs)
+	return outputs, nil
 }
 
-// keepLease notes that this execution of the run holds the lease. The script of a replay makes the same calls, so the note is the same.
-func (s *script) keepLease(lease, holder string) {
-	if s.leases == nil {
-		s.leases = map[string]string{}
-	}
+// keepLease notes that this execution of the run holds the lease, when the recorded result says so. The script of a replay makes the same calls, so the note is the same.
+func (s *script) keepLease(lease, holder string, outputs map[string]any) {
+	if held, ok := outputs["acquired"].(bool); ok && held {
+		if s.leases == nil {
+			s.leases = map[string]string{}
+		}
 
-	s.leases[lease] = holder
+		s.leases[lease] = holder
+	}
 }
 
 // acquireLease queues the holder of the lease and waits for its start. The holder is a child of this run with a fixed id, so a replay finds the row that the first run queued.
@@ -265,25 +291,41 @@ func (s *script) acquireLease(call leaseCall) (acquired bool, holder string, err
 	}
 
 	base := s.nextName(leaseTakeKind, call.label)
-	holder = leaseHolderID(workflowID(s.ctx), call.lease, s.counts[leaseTakeKind]+1)
 
-	in := LeaseInput{Run: workflowID(s.ctx), Project: s.in.Project, Lease: call.lease}
-	if _, err = dbos.RunWorkflow(s.ctx, s.e.leaseHold, in, dbos.WithQueue(s.e.leaseQueue), dbos.WithQueuePartitionKey(leaseKey(in.Project, in.Lease)), dbos.WithWorkflowID(holder)); err != nil {
-		return false, "", fmt.Errorf("queue the lease %q of item %s: %w", call.lease, s.in.Item, err)
-	}
-
-	millis, err := runStep(s.e, s.ctx, base+leaseDeadlineMark, func(context.Context) (int64, error) {
-		return s.e.deps.Clock.reading().Add(call.timeout).UnixMilli(), nil
-	})
+	holder, err = s.queueHolder(call)
 	if err != nil {
 		return false, "", err
 	}
 
-	acquired, err = runStep(s.e, s.ctx, base+leaseWaitMark, func(c context.Context) (bool, error) {
-		return s.e.awaitLease(c, holder, time.UnixMilli(millis))
-	})
+	acquired, err = s.waitForHolder(base, holder, call.timeout)
 
 	return acquired, holder, err
+}
+
+// waitForHolder records the deadline of the take, then waits for the start of the holder until that deadline. A replay reads both from the record.
+func (s *script) waitForHolder(base, holder string, timeout time.Duration) (bool, error) {
+	millis, err := runStep(s.e, s.ctx, base+leaseDeadlineMark, func(context.Context) (int64, error) {
+		return s.e.deps.Clock.reading().Add(timeout).UnixMilli(), nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return runStep(s.e, s.ctx, base+leaseWaitMark, func(c context.Context) (bool, error) {
+		return s.e.awaitLease(c, holder, time.UnixMilli(millis))
+	})
+}
+
+// queueHolder queues the holder of the take on the lease queue, in the partition of its project and lease, and returns its id.
+func (s *script) queueHolder(call leaseCall) (string, error) {
+	holder := leaseHolderID(workflowID(s.ctx), call.lease, s.counts[leaseTakeKind]+1)
+	in := LeaseInput{Run: workflowID(s.ctx), Project: s.in.Project, Lease: call.lease}
+
+	if _, err := dbos.RunWorkflow(s.ctx, s.e.leaseHold, in, dbos.WithQueue(s.e.leaseQueue), dbos.WithQueuePartitionKey(leaseKey(in.Project, in.Lease)), dbos.WithWorkflowID(holder)); err != nil {
+		return "", fmt.Errorf("queue the lease %q of item %s: %w", call.lease, s.in.Item, err)
+	}
+
+	return holder, nil
 }
 
 // awaitLease waits until the queue starts the holder, which is the moment the run holds the lease. At the deadline it cancels the holder that still waits, so the lease
@@ -292,26 +334,12 @@ func (e *Engine) awaitLease(ctx context.Context, holder string, deadline time.Ti
 	poll := time.NewTicker(cmp.Or(e.deps.Clock.Poll, leasePoll))
 	defer poll.Stop()
 
+	view := e.store()
+
 	for {
-		rows, err := e.store().Exact(dbos.WithFilterWorkflowIDs(holder))
-		if err != nil {
-			return false, fmt.Errorf("read the holder %s of the lease: %w", holder, err)
-		}
-
-		if len(rows) == 0 {
-			return false, fmt.Errorf("%w: %s", errNoRow, holder)
-		}
-
-		switch rows[0].Status {
-		case dbos.WorkflowStatusPending:
-			return true, nil
-		case dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusDelayed:
-		default:
-			return false, nil
-		}
-
-		if !e.deps.Clock.reading().Before(deadline) {
-			return false, e.dropHolder(holder)
+		done, acquired, err := e.holderGate(view, holder, deadline)
+		if done {
+			return acquired, err
 		}
 
 		select {
@@ -320,6 +348,29 @@ func (e *Engine) awaitLease(ctx context.Context, holder string, deadline time.Ti
 		case <-poll.C:
 		}
 	}
+}
+
+// holderGate reads the holder once. done is true when the wait ends: the holder started (acquired), it is no longer queued, the deadline passed or a read failed.
+func (e *Engine) holderGate(view storeView, holder string, deadline time.Time) (done, acquired bool, err error) {
+	rows, err := view.Exact(dbos.WithFilterWorkflowIDs(holder))
+	if err != nil {
+		return true, false, fmt.Errorf("read the holder %s of the lease: %w", holder, err)
+	}
+
+	if len(rows) == 0 {
+		return true, false, fmt.Errorf("%w: %s", errNoRow, holder)
+	}
+
+	switch status := rows[0].Status; {
+	case status == dbos.WorkflowStatusPending:
+		return true, true, nil
+	case status != dbos.WorkflowStatusEnqueued && status != dbos.WorkflowStatusDelayed:
+		return true, false, nil
+	case !e.deps.Clock.reading().Before(deadline):
+		return true, false, e.dropHolder(holder)
+	}
+
+	return false, false, nil
 }
 
 // dropHolder cancels the holder of a take that timed out, so the queue never starts it.
@@ -344,10 +395,20 @@ func (s *script) leaseRelease(b *starlark.Builtin, args starlark.Tuple, kwargs [
 		return nil, fmt.Errorf("lease_release of %q: this run does not hold the lease. Take it with lease_take first, and free it once", call.lease)
 	}
 
+	outputs, err := s.freeLease(call, holder)
+	if err != nil {
+		return nil, err
+	}
+
+	return result(outputs)
+}
+
+// freeLease records the mark that names the holder, which a dry run does not write, then records the result of the call and forgets the lease.
+func (s *script) freeLease(call leaseCall, holder string) (map[string]any, error) {
 	if s.e.deps.Waits == nil {
 		mark := s.nextName(leaseReleaseKind, call.label) + leaseFreeMark
 
-		if _, err = runStep(s.e, s.ctx, mark, func(context.Context) (string, error) { return holder, nil }); err != nil {
+		if _, err := runStep(s.e, s.ctx, mark, func(context.Context) (string, error) { return holder, nil }); err != nil {
 			return nil, err
 		}
 	}
@@ -361,7 +422,7 @@ func (s *script) leaseRelease(b *starlark.Builtin, args starlark.Tuple, kwargs [
 
 	delete(s.leases, call.lease)
 
-	return result(outputs)
+	return outputs, nil
 }
 
 // leaseRewindTarget returns the queue and the partition that a rewound holder goes back to: the lease queue, in the partition of its project and lease.

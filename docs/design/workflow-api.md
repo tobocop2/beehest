@@ -93,15 +93,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `cancel` | `run` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 1: `internal/workflow/lib/review_fix.star` |
 | `closing_references` | `text` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
-| `command` | `-` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 19 more |
+| `command` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
 | `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 1: `examples/research-desk/workflow.star` |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
 | `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
-| `command` | `name` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 19 more |
+| `command` | `name` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
 | `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 1: `examples/research-desk/workflow.star` |
-| `command` | `run` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 19 more |
+| `command` | `run` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
 | `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
 | `command` | `stdin` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 7 more |

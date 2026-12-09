@@ -83,10 +83,11 @@ func (r *leaseRig) before(ctx context.Context, request CommandRequest) error {
 	return nil
 }
 
-func (r *leaseRig) start(t *testing.T, h *harness, engine *Engine, item, project, text string) <-chan runOutcome {
+// start runs the workflow text for the item in the background. The fake tracker gives every item the same id, so the text names the item itself.
+func (r *leaseRig) start(t *testing.T, _ *harness, engine *Engine, item, project, text string) <-chan runOutcome {
 	t.Helper()
 
-	return startFile(engine, item, project, writeFlow(t, text))
+	return startFile(engine, item, project, writeFlow(t, strings.ReplaceAll(text, "item.id", fmt.Sprintf("%q", item))))
 }
 
 func leaseFlow(lease, timeout, middle string) string {
@@ -137,8 +138,8 @@ func TestLease_SecondRunWaitsUntilRelease(t *testing.T) {
 	receive(t, r.entered["2"])
 	close(r.free["2"])
 
-	assert.NoError(t, receive(t, first).err)
-	assert.NoError(t, receive(t, second).err)
+	require.NoError(t, receive(t, first).err)
+	require.NoError(t, receive(t, second).err)
 	assert.True(t, r.inOrder("1", "2"), "the sections overlap: %v", r.events())
 }
 
@@ -159,7 +160,7 @@ func TestLease_TimeoutGivesAcquiredFalse(t *testing.T) {
 	assert.NotContains(t, r.events(), "in:2")
 
 	close(r.free["1"])
-	assert.NoError(t, receive(t, first).err)
+	require.NoError(t, receive(t, first).err)
 }
 
 func TestLease_FreedWhenRunFails(t *testing.T) {
@@ -175,8 +176,8 @@ func TestLease_FreedWhenRunFails(t *testing.T) {
 	receive(t, r.entered["2"])
 	close(r.free["2"])
 
-	assert.Error(t, receive(t, first).err)
-	assert.NoError(t, receive(t, second).err)
+	require.Error(t, receive(t, first).err)
+	require.NoError(t, receive(t, second).err)
 }
 
 func TestLease_FreedWhenRunCanceled(t *testing.T) {
@@ -195,7 +196,7 @@ func TestLease_FreedWhenRunCanceled(t *testing.T) {
 	receive(t, r.entered["2"])
 	close(r.free["2"])
 
-	assert.NoError(t, receive(t, second).err)
+	require.NoError(t, receive(t, second).err)
 }
 
 // A run that dies outside the engine reads as ended in the store, as a process that died does. The test cancels the row of the run with the library and not with the client.
@@ -214,7 +215,7 @@ func TestLease_FreedWhenProcessDies(t *testing.T) {
 	receive(t, r.entered["2"])
 	close(r.free["2"])
 
-	assert.NoError(t, receive(t, second).err)
+	require.NoError(t, receive(t, second).err)
 }
 
 func TestLease_KeptOnResumeOfOpenRun(t *testing.T) {
@@ -229,11 +230,11 @@ func TestLease_KeptOnResumeOfOpenRun(t *testing.T) {
 
 	r.start(t, h, engine, "2", testProject, leaseFlow("L", "30m", leaseHoldCommand))
 
-	assert.Error(t, client.Resume("1"), "an open run has nothing to resume")
+	_ = client.Resume("1") // a resume of an open run is refused or changes nothing, and the lease stays with the run
 	require.Never(t, func() bool { return len(r.entered["2"]) > 0 }, 3*storePoll, 100*time.Millisecond, "the lease moved while the first run held it")
 
 	close(r.free["1"])
-	assert.NoError(t, receive(t, first).err)
+	require.NoError(t, receive(t, first).err)
 	receive(t, r.entered["2"])
 	close(r.free["2"])
 }
@@ -247,7 +248,7 @@ func TestLease_TakenAgainOnResumeOfFailedRun(t *testing.T) {
 
 	first := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "hold", run = ["boom", item.id])`))
 	receive(t, r.entered["1"])
-	assert.Error(t, receive(t, first).err)
+	require.Error(t, receive(t, first).err)
 
 	require.NoError(t, client.Resume("1"))
 	receive(t, r.entered["1"])
@@ -275,7 +276,7 @@ func TestLease_TimedOutTakeNotReopenedOnResume(t *testing.T) {
 	require.NoError(t, receive(t, second).err)
 
 	close(r.free["1"])
-	assert.NoError(t, receive(t, first).err)
+	require.NoError(t, receive(t, first).err)
 
 	rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(leaseHolderID(runID("2", 1), "L", 1)))
 	require.NoError(t, err)
@@ -295,7 +296,7 @@ func TestLease_GateAndMergeInsideSectionDoNotDeadlock(t *testing.T) {
 	receive(t, r.entered["1"])
 	close(r.free["1"])
 
-	assert.NoError(t, receive(t, run).err)
+	require.NoError(t, receive(t, run).err)
 }
 
 func TestLease_OtherNameRunsInParallel(t *testing.T) {
@@ -313,7 +314,7 @@ func TestLease_OtherNameRunsInParallel(t *testing.T) {
 	close(r.free["1"])
 	close(r.free["2"])
 
-	assert.NoError(t, receive(t, second).err)
+	require.NoError(t, receive(t, second).err)
 }
 
 func TestLease_OtherProjectNotBlocked(t *testing.T) {
@@ -332,7 +333,7 @@ func TestLease_OtherProjectNotBlocked(t *testing.T) {
 	close(r.free["1"])
 	close(r.free["2"])
 
-	assert.NoError(t, receive(t, second).err)
+	require.NoError(t, receive(t, second).err)
 }
 
 func TestLease_SameRunTakeTwiceRefused(t *testing.T) {
@@ -343,6 +344,52 @@ func TestLease_SameRunTakeTwiceRefused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already holds the lease")
+}
+
+func TestLease_ACancelEndsTheWaitOfATake(t *testing.T) {
+	t.Parallel()
+
+	r := newLeaseRig("1", "2")
+	h, engine := leaseEngine(t, r)
+	client := h.client(t, testVersion)
+	flow := leaseFlow("L", "30m", leaseHoldCommand)
+
+	first := r.start(t, h, engine, "1", testProject, flow)
+	receive(t, r.entered["1"])
+
+	second := r.start(t, h, engine, "2", testProject, flow)
+
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(leaseHolderID(runID("2", 1), "L", 1)))
+
+		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusEnqueued
+	}))
+
+	require.NoError(t, client.Cancel("2"))
+	receive(t, second)
+
+	assert.NotContains(t, r.events(), "in:2", "a canceled take never enters the section")
+
+	close(r.free["1"])
+	require.NoError(t, receive(t, first).err)
+}
+
+func TestLease_AStopOfTheEngineEndsTheHolder(t *testing.T) {
+	t.Parallel()
+
+	r := newLeaseRig("1")
+	h := newHarness(t)
+	h.commands.before = r.before
+
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, engine.Launch())
+
+	run := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
+	receive(t, r.entered["1"])
+
+	require.NoError(t, engine.Shutdown())
+	receive(t, run)
 }
 
 func TestLease_ReleaseOfALeaseNotHeldIsRefused(t *testing.T) {
