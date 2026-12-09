@@ -25,6 +25,8 @@ const (
 
 	hostTeardownName     = "host_teardown"
 	hostUpName           = "host_up"
+	leaseReleaseName     = "lease_release"
+	leaseTakeName        = "lease_take"
 	reasonField          = "reason"
 	stateField           = "state"
 	headField            = "head"
@@ -88,6 +90,8 @@ func resultFields() map[string][]string {
 		earlierCallsName: {"count"},
 		hostTeardownName: {"down", reasonField},
 		hostUpName:       {"started", "host", deferredField},
+		leaseReleaseName: {"released"},
+		leaseTakeName:    {"acquired"},
 		preflightName:    {"ok", "stop", "code", reasonField},
 		itemListName:     {ItemsKeyword},
 		prListName:       {pullsResult},

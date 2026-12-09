@@ -362,7 +362,7 @@ func endsCall(builtins []string, name string) bool {
 // partOfCall reports whether the record belongs to a builtin call that ends in a later record: a sub-step, the child workflow of a phase or a gate,
 // or a record of the library.
 func partOfCall(name string) bool {
-	return strings.ContainsAny(name, "/:#") || name == phaseName || name == exclusiveName || strings.HasPrefix(name, "DBOS.")
+	return strings.ContainsAny(name, "/:#") || name == phaseName || name == exclusiveName || name == leaseHoldName || strings.HasPrefix(name, "DBOS.")
 }
 
 // callLine makes the line of one call from its records. The name of an agent call has no sub-step.

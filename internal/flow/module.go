@@ -136,6 +136,8 @@ func runDefs() []builtinDef {
 		{name: kindFacts, call: (*script).facts},
 		{name: kindHostTeardown, call: (*script).hostTeardown},
 		{name: kindHostUp, call: (*script).hostUp},
+		{name: leaseReleaseKind, call: (*script).leaseRelease},
+		{name: leaseTakeKind, call: (*script).leaseTake},
 		{name: kindNow, call: (*script).now},
 		{name: "paths_outside", call: pathsOutside},
 		{name: "patched", call: (*script).patched},

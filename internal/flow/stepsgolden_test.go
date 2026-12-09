@@ -74,6 +74,8 @@ var goldenShapes = map[string][]string{
 		"item_status: id,status",
 		"item_stop: recorded",
 		"landing_proof: unproven",
+		"lease_release: released",
+		"lease_take: acquired",
 		"merge: deferred,merged,moved,reason,rejected,rest,tip",
 		"next_pass: id",
 		"pr_checks: checks,failed,head,missing,moved,number,passed,pending,skipped,state,total",
@@ -121,7 +123,7 @@ func TestStepsVersion_TheShapeOfTheRecordedResultsIsTheGoldenShapeOfTheVersion(t
 var goldenKinds = map[string][]string{
 	"star30": {
 		"agent", "base_tip", "cancel", "command", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gate", "gather", "host_teardown", "host_up", "integration_pull",
-		"issue_assignees", "issue_edit", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "login", "next_pass", "now",
+		"issue_assignees", "issue_edit", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "lease_release", "lease_take", "login", "next_pass", "now",
 		"pr_checks", "pr_closing", "pr_comment", "pr_edit", "pr_feedback", "pr_history", "pr_list", "pr_merged", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "pr_thread_resolve", "preflight", "progress", "publish", "push", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write",
 	},
 }

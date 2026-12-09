@@ -31,6 +31,8 @@ item_status: Set the status of an item to open, closed or hold, and return its i
 item_stop: Record a stop of an item with a step, an exit code and a reason, and return recorded. The run goes on after the call. A stop of the item of the run shows in the result of the run. A stop of another item changes nothing in the result, and recorded is false.
 keep_issues: Return the issues of an owner line in the form keep #N, each as #N or owner/repo#N.
 landing_proof: Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.
+lease_release: Free a lease that this run holds and return released. A lease that the run does not hold is refused.
+lease_take: Take a named lease of the project and hold it across the steps that follow, until lease_release or the end of the run. Return acquired, false when the lease stayed with another run for the whole timeout.
 merge: Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 next_pass: Queue the next pass of the round with the loop state that it carries, and return its id. The pass starts when this run ends with no error. Call it once in a run.
 now: Return the wall clock as RFC 3339 text in UTC, with whole seconds.

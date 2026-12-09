@@ -213,6 +213,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `landing_proof` | `landed` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `landing_proof` | `name` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `landing_proof` | `start` | #503: new | 1: `internal/workflow/lib/batch.star` |
+| `lease_release` | `-` | #1523: new, frees a named lease that the run holds | 1: `examples/lease/workflow.star` |
+| `lease_release` | `lease` | #1523: new | 1: `examples/lease/workflow.star` |
+| `lease_release` | `name` | #1523: new | 1: `examples/lease/workflow.star` |
+| `lease_take` | `-` | #1523: new, takes a named lease of the project and holds it across steps | 1: `examples/lease/workflow.star` |
+| `lease_take` | `lease` | #1523: new | 1: `examples/lease/workflow.star` |
+| `lease_take` | `name` | #1523: new | 1: `examples/lease/workflow.star` |
+| `lease_take` | `timeout` | #1523: new | 1: `examples/lease/workflow.star` |
 | `merge` | `-` | #503: merges one gated union; the batch is `batch_merge` of `lib/batch.star` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `base` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
 | `merge` | `forbid_text` | #585: from `batch_merge` | 1: `internal/workflow/lib/batch.star` |
