@@ -391,10 +391,9 @@ func TestReadHost_TheRealScriptResolvesTheWorkRootAsTheAdapterDoes(t *testing.T)
 	}
 
 	cases := map[string]struct{ root, folder string }{
-		"empty_root_is_the_login_folder":          {"", ""},
-		"tilde_slash_is_the_login_folder":         {"~/", ""},
-		"folder_under_the_login_folder":           {"~/work", "work"},
-		"path_that_goes_up_through_a_gone_folder": {"~/gone/../work", "work"},
+		"empty_root_is_the_login_folder":  {"", ""},
+		"tilde_slash_is_the_login_folder": {"~/", ""},
+		"folder_under_the_login_folder":   {"~/work", "work"},
 	}
 
 	for name, tc := range cases {

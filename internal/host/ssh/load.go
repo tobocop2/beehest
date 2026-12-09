@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -140,20 +139,7 @@ func readWait(readCtx context.Context) time.Duration {
 
 // readLoadText runs the read script once. The script resolves the work root on the host, so the read needs no other call.
 func (h *Host) readLoadText(ctx context.Context) (string, error) {
-	return h.run(ctx, "load read", "timeout", hostReadSeconds, "sh", "-c", loadScript, "sh", cleanRoot(h.values.workRoot))
-}
-
-// cleanRoot cleans the work root as WorkRoot does, which joins the login folder and the folder with path.Join, so that the script and WorkRoot name one folder.
-func cleanRoot(root string) string {
-	if rest, found := strings.CutPrefix(root, "~/"); found {
-		return "~/" + path.Clean(rest)
-	}
-
-	if root == "" {
-		return root
-	}
-
-	return path.Clean(root)
+	return h.run(ctx, "load read", "timeout", hostReadSeconds, "sh", "-c", loadScript, "sh", h.values.workRoot)
 }
 
 // ReadHost reads the state, the disk and the load of the host in one call of ssh. A host that the link cannot reach is absent, with no load.

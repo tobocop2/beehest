@@ -344,7 +344,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 |---|---|
 | `skypilot` | `cloud`, `region` (needs `cloud`), `instance_type`, `instance_sizes`, `disk_size_gb` (a whole number from 10 to 65536; the default is the disk size that SkyPilot picks), `spot` (`True` or `False`; the default is `False`; any other value is refused). The cluster name is `build_host`. |
 | `slurm` | The keys of the `ssh` block, including `control_persist`, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
-| `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused), `control_persist` (see below). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
+| `ssh` | `address`, `user`, `port`, `identity`, `work_root` (empty, `~/` and a clean relative path, or a clean absolute path; a root with `..`, `.`, a doubled slash or a trailing slash is refused at load), `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused), `control_persist` (see below). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
 
 #### One ssh connection for many calls
 
