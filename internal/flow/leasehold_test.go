@@ -230,7 +230,8 @@ func TestLease_KeptOnResumeOfOpenRun(t *testing.T) {
 
 	r.start(t, h, engine, "2", testProject, leaseFlow("L", "30m", leaseHoldCommand))
 
-	_ = client.Resume("1") // a resume of an open run is refused or changes nothing, and the lease stays with the run
+	// A resume of an open run is refused or changes nothing, and the lease stays with the run.
+	t.Logf("resume of the open run: %v", client.Resume("1"))
 	require.Never(t, func() bool { return len(r.entered["2"]) > 0 }, 3*storePoll, 100*time.Millisecond, "the lease moved while the first run held it")
 
 	close(r.free["1"])
@@ -250,10 +251,16 @@ func TestLease_TakenAgainOnResumeOfFailedRun(t *testing.T) {
 	receive(t, r.entered["1"])
 	require.Error(t, receive(t, first).err)
 
+	holder := leaseHolderID(runID("1", 1), "L", 1)
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(holder))
+
+		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusError
+	}))
+
 	require.NoError(t, client.Resume("1"))
 	receive(t, r.entered["1"])
 
-	holder := leaseHolderID(runID("1", 1), "L", 1)
 	waitOn(t, condition(func() bool {
 		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(holder))
 
@@ -377,7 +384,7 @@ func TestLease_ACancelEndsTheWaitOfATake(t *testing.T) {
 func TestLease_AStopOfTheEngineEndsTheHolder(t *testing.T) {
 	t.Parallel()
 
-	r := newLeaseRig("1")
+	r := newLeaseRig("1", "2")
 	h := newHarness(t)
 	h.commands.before = r.before
 
@@ -385,11 +392,21 @@ func TestLease_AStopOfTheEngineEndsTheHolder(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
 
-	run := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
+	flow := leaseFlow("L", "30m", leaseHoldCommand)
+	first := r.start(t, h, engine, "1", testProject, flow)
 	receive(t, r.entered["1"])
 
+	second := r.start(t, h, engine, "2", testProject, flow)
+
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(leaseHolderID(runID("2", 1), "L", 1)))
+
+		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusEnqueued
+	}))
+
 	require.NoError(t, engine.Shutdown())
-	receive(t, run)
+	receive(t, first)
+	receive(t, second)
 }
 
 func TestLease_ReleaseOfALeaseNotHeldIsRefused(t *testing.T) {

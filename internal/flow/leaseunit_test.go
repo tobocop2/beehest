@@ -145,6 +145,13 @@ func TestLease_TheWaitForTheHolderReadsEachStateOfTheHolder(t *testing.T) {
 
 	engine, _, holder := releasedLease(t)
 
+	// The holder ends within a poll of the release.
+	waitOn(t, condition(func() bool {
+		rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(holder))
+
+		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusSuccess
+	}))
+
 	done, acquired, err := engine.holderGate(engine.store(), holder, time.Now().Add(time.Hour))
 	require.NoError(t, err)
 	assert.True(t, done, "a holder that ended is no hold")
@@ -188,6 +195,47 @@ func TestLease_ARunRefusesALeaseNameOrATimeoutThatIsComputed(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestLease_ACallOutsideAWorkflowRunFailsAtItsFirstRecordedStep(t *testing.T) {
+	t.Parallel()
+
+	call := leaseCall{lease: "L", timeout: time.Minute}
+	dry := newHarness(t).engineWith(t, func(e *Engine) { e.deps.Waits = &parkAnswers{answer: answerRerun} })
+
+	take := &script{e: dry, ctx: dry.ctx, counts: map[string]int{}}
+	_, err := take.takeLease(call)
+	require.Error(t, err, "the result of a take is a recorded step")
+
+	free := &script{e: dry, ctx: dry.ctx, counts: map[string]int{}, leases: map[string]string{"L": "h"}}
+	_, err = free.freeLease(call, "h")
+	require.Error(t, err, "the result of a release is a recorded step")
+
+	live := newHarness(t).engine(t)
+	wait := &script{e: live, ctx: live.ctx, counts: map[string]int{}}
+	_, err = wait.waitForHolder("lease_take#1", "holder", time.Minute)
+	require.Error(t, err, "the deadline of a take is a recorded step")
+
+	release := &script{e: live, ctx: live.ctx, counts: map[string]int{}, leases: map[string]string{"L": "h"}}
+	_, err = release.freeLease(call, "h")
+	require.Error(t, err, "the mark of a release is a recorded step")
+}
+
+func TestLease_AHolderThatTheStoreRefusesToQueueFailsTheTake(t *testing.T) {
+	t.Parallel()
+
+	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown())
+
+	s := &script{e: engine, ctx: engine.ctx, counts: map[string]int{}}
+	call := leaseCall{lease: "L", timeout: time.Minute}
+
+	_, err = s.queueHolder(call)
+	require.ErrorContains(t, err, `queue the lease "L"`)
+
+	_, _, err = s.acquireLease(call)
+	require.ErrorContains(t, err, `queue the lease "L"`)
 }
 
 func TestLease_ADryRunTakesAndFreesTheLeaseWithNoHolder(t *testing.T) {

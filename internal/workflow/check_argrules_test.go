@@ -67,6 +67,8 @@ func TestCheck_AcceptsTheArgumentsThatTheRunAccepts(t *testing.T) {
 		"    command(run = [\"x\"], env = None)\n"+
 		"    command(run = [\"x\"], env = x)\n"+
 		"    sandbox(network = [str(item), \"api.example.org\"])\n"+
+		"    lease_take(lease = \"stage.a-b_C1\")\n"+
+		"    lease_release(lease = \"stage.a-b_C1\")\n"+
 		"    item_create(title = \"t\", key = \"k\", body = \"\")\n"+
 		"    item_create(title = str(item), key = str(item))\n"+
 		"    item_status(id = \"i\", status = \"open\")\n"+

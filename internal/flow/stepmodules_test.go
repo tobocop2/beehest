@@ -82,7 +82,7 @@ func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "core23","the facts step records ten fields: the method and board fields moved under vars at core5 and runners came at core6, so a run recorded at core5 replays no facts step, "+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "core23", "the facts step records ten fields: the method and board fields moved under vars at core5 and runners came at core6, so a run recorded at core5 replays no facts step, "+
 		"the host job of a command call with a slot class names its run at core7, the sleep step records its marker at core8, the publish and progress steps and the cost_usd of a gather outcome come at core9, "+
 		"the recv and send steps of the inbox come at core10, the result of command and write records attempts at core11, "+
 		"the cancel step and the deadline steps of a gather come at core12, the runners entry of the facts holds loads_skills in place of reports_skills at core13, "+

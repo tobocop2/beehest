@@ -192,19 +192,14 @@ func leaseTakeArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 
 	var timeout string
 
-	if err := unpack(b, args, kwargs, map[string]any{leaseKeyword: &call.lease, timeoutKeyword: &timeout, nameKeyword: &call.label}); err != nil {
-		return leaseCall{}, err
+	err := unpack(b, args, kwargs, map[string]any{leaseKeyword: &call.lease, timeoutKeyword: &timeout, nameKeyword: &call.label})
+	if err == nil {
+		err = workflow.CheckLeaseName(call.lease)
 	}
 
-	if err := workflow.CheckLeaseName(call.lease); err != nil {
-		return leaseCall{}, err
+	if err != nil || timeout == "" {
+		return call, err
 	}
-
-	if timeout == "" {
-		return call, nil
-	}
-
-	var err error
 
 	call.timeout, err = workflow.Deadline(timeoutKeyword, timeout)
 
