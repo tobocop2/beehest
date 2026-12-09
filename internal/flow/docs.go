@@ -54,6 +54,7 @@ preflight: Read the pull request of the item and return ok, stop, code and reaso
 progress: Read the value that each run that spawn or round_pass returned published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 publish: Set the value of a key of this run and return None. A parent run reads the value with progress. A new value replaces the last one.
 push: Push a head of the clone of the project to a branch from the engine, and return head and branch. A branch that is at the head already is no error.
+push_tag: Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
 recv: Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 round_cut: Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 round_land: Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.

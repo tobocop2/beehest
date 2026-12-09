@@ -114,6 +114,11 @@ func (w runWrites) Push(ctx context.Context, project, item, branch, head, expect
 	})
 }
 
+// PushTag pushes a head of the clone of the project to a lightweight tag. A pin of a pending merge is about a branch, so it does not refuse a tag.
+func (w runWrites) PushTag(ctx context.Context, project, item, tag, head string) error {
+	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Forge.PushTag(c, project, item, tag, head) })
+}
+
 // MarkReady marks the pull request of an item ready for review.
 func (w runWrites) MarkReady(ctx context.Context, project, item, repo string) error {
 	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Batch.SetDraft(c, project, item, repo, false) })
