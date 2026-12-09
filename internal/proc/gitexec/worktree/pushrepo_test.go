@@ -687,3 +687,52 @@ func TestOpenPushRepository_ManyCallsAtOnceOnOneRepositoryAllSucceed(t *testing.
 		require.NoError(t, err)
 	}
 }
+
+func TestClones_OpenRefusesAnExistingPushRepositoryThatIsDamaged(t *testing.T) {
+	t.Parallel()
+
+	for name, damage := range map[string]func(t *testing.T, dir string){
+		"it has no HEAD": func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Remove(filepath.Join(dir, "HEAD")))
+		},
+		"it has no objects": func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.RemoveAll(filepath.Join(dir, "objects")))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newCloneRig(t)
+			_, err := r.clones.Open(t.Context(), "p", r.remote)
+			require.NoError(t, err)
+
+			damage(t, r.push)
+
+			_, err = r.clones.Open(t.Context(), "p", r.remote)
+			require.ErrorContains(t, err, "the push repository "+r.push+" is damaged")
+			require.ErrorContains(t, err, "Remove the folder "+r.push+", and the next open creates it again")
+		})
+	}
+}
+
+func TestOpenPushRepository_RefusesAConfigThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+	require.NoError(t, exectest.ChmodFolder(dir, 0o000))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(dir, 0o700)) })
+
+	err := worktree.OpenPushRepository(t.Context(), failing{dir: dir}, root, dir)
+
+	require.ErrorContains(t, err, "read the config of the push repository "+dir)
+	require.NotContains(t, err.Error(), "git init", "a config that cannot be read is not a missing config, so git init does not run")
+}
