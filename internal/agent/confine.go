@@ -33,7 +33,7 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 	switch {
 	case spec.Sandbox != nil && p.Confine:
 		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, program, runDir)}, true
-	case spec.Sandbox != nil && p.Outer && spec.Enforcer != nil:
+	case spec.Sandbox != nil && p.OuterOS != "" && spec.Enforcer != nil:
 		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, program, runDir)}, true
 	}
 
