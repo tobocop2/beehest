@@ -24,10 +24,16 @@ func TestEngineOptions_TheReapLeftoversSettingOfTheConfigReachesTheOptions(t *te
 	t.Parallel()
 
 	cfg := config.DefaultConfig()
-	assert.True(t, flowCommands{}.engineOptions(cfg, "/state").ReapLeftovers, "the setting is on by default")
+
+	opts, err := flowCommands{}.digestedOptions(cfg, "/state")
+	require.NoError(t, err)
+	assert.True(t, opts.ReapLeftovers, "the default config reaches the engine with the setting on")
 
 	cfg.Agents.ReapLeftovers = false
-	assert.False(t, flowCommands{}.engineOptions(cfg, "/state").ReapLeftovers)
+
+	opts, err = flowCommands{}.digestedOptions(cfg, "/state")
+	require.NoError(t, err)
+	assert.False(t, opts.ReapLeftovers)
 }
 
 func TestDigestedOptions_TheDigestOfTheConfigReachesTheOptions(t *testing.T) {

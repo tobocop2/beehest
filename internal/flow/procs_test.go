@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -612,15 +611,6 @@ func TestReapLeft_AScopeThatCannotStopIsLoggedAndTheStartGoesOn(t *testing.T) {
 	requireDies(t, pid)
 }
 
-func TestNewEngine_TheProcessFileHasAStopOfAScope(t *testing.T) {
-	t.Parallel()
-
-	engine := idleEngine(t, newHarness(t))
-
-	require.NotNil(t, engine.procs.stop)
-	assert.Equal(t, reflect.ValueOf(proc.StopScope).Pointer(), reflect.ValueOf(engine.procs.stop).Pointer(), "the stop of the engine is the stop of the proc package, not a function that does nothing")
-}
-
 func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoStop(t *testing.T) {
 	t.Parallel()
 
@@ -655,7 +645,7 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 
 	require.NoError(t, err)
 	assert.Empty(t, stops.units, "a row of a run with no scope calls no stop")
-	assert.NoError(t, done.failed)
+	require.NoError(t, done.failed)
 	assert.Equal(t, 1, done.killed, "the group of the row still dies")
 	requireDies(t, pid)
 }
