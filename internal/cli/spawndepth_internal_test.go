@@ -20,6 +20,16 @@ func TestEngineOptions_TheConcurrencyModeOfTheConfigReachesTheOptions(t *testing
 	assert.Equal(t, config.ConcurrencyAdaptive, flowCommands{}.engineOptions(cfg, "/state").Concurrency)
 }
 
+func TestEngineOptions_TheReapLeftoversSettingOfTheConfigReachesTheOptions(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	assert.True(t, flowCommands{}.engineOptions(cfg, "/state").ReapLeftovers, "the setting is on by default")
+
+	cfg.Agents.ReapLeftovers = false
+	assert.False(t, flowCommands{}.engineOptions(cfg, "/state").ReapLeftovers)
+}
+
 func TestDigestedOptions_TheDigestOfTheConfigReachesTheOptions(t *testing.T) {
 	t.Parallel()
 

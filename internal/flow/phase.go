@@ -227,9 +227,12 @@ func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Res
 
 // agentRequest is the request for the agent of a phase. Its process groups are rows of the attempt holder. data is the data file of the phase,
 // and named receives each new session id that the agent names. said receives each message text and tool call.
-// Each request gets its own scope name, which the process row records with the group.
+// Each request gets its own scope name, which the process row records with the group, when agents.reap_leftovers is on. Otherwise the name and the unit of the row stay empty.
 func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInput, data string, lost *LostRun, named func(session string), said func(agent.Said)) AgentRequest {
-	unit := proc.NewUnit()
+	unit := ""
+	if e.scoped {
+		unit = proc.NewUnit()
+	}
 
 	return AgentRequest{
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in, unit), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,

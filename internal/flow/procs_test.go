@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -555,6 +556,7 @@ func TestRunAgent_TheRowOfTheAgentHoldsTheScopeNameOfItsRequest(t *testing.T) {
 	var scope, row string
 
 	engine := newProcEngine(t, nil)
+	engine.scoped = true
 	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
 		request.Started(pid)
@@ -578,6 +580,7 @@ func TestRunAgent_EachRequestGetsAScopeNameOfItsOwn(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, nil)
+	engine.scoped = true
 
 	first := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
 	second := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
@@ -614,5 +617,45 @@ func TestNewEngine_TheProcessFileHasAStopOfAScope(t *testing.T) {
 
 	engine := idleEngine(t, newHarness(t))
 
-	assert.NotNil(t, engine.procs.stop, "without it, the next start could not stop the scope of a row")
+	require.NotNil(t, engine.procs.stop)
+	assert.Equal(t, reflect.ValueOf(proc.StopScope).Pointer(), reflect.ValueOf(engine.procs.stop).Pointer(), "the stop of the engine is the stop of the proc package, not a function that does nothing")
+}
+
+func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoStop(t *testing.T) {
+	t.Parallel()
+
+	var scope string
+
+	var row []byte
+
+	engine := newProcEngine(t, nil)
+	pid := startSleeper(t)
+	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
+		request.Started(pid)
+
+		data, err := os.ReadFile(engine.procs.path)
+		require.NoError(t, err)
+
+		scope, row = request.Scope, data
+
+		return agent.Result{Outcome: agent.OutcomeExited}, nil
+	})
+
+	_, err := runAgentOf(t.Context(), engine, PhaseInput{Run: procRun, Item: testItem})
+	require.NoError(t, err)
+	require.Empty(t, scope, "the request has no scope when the setting is off")
+	require.NotEmpty(t, row, "the row of the agent was written")
+
+	stops := &stopping{}
+	engine.procs.stop = stops.stop
+
+	require.NoError(t, os.WriteFile(engine.procs.path, row, pgidFileMode))
+
+	done, err := engine.procs.reap(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, stops.units, "a row of a run with no scope calls no stop")
+	assert.NoError(t, done.failed)
+	assert.Equal(t, 1, done.killed, "the group of the row still dies")
+	requireDies(t, pid)
 }
