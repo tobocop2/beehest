@@ -121,7 +121,7 @@ func TestAgentSpec_ScopeIsTheScopeOfTheRequestAndEmptyWhenTheRequestHasNone(t *t
 		f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
 		cfg := config.Config{Runners: f.agents.runners}
 
-		built := newAgents(cfg, flow.Options{Env: map[string]string{"PATH": "/bin"}}, treeAt("/work/tree"), newAdapters(nil, nil, nil), nil)
+		built := newAgents(cfg, flow.Options{Env: map[string]string{"PATH": "/bin"}}, outerSystem, treeAt("/work/tree"), newAdapters(nil, nil, nil), nil)
 		built.run, built.adapter = f.agents.run, f.agents.adapter
 
 		req := request()
