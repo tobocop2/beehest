@@ -1088,10 +1088,10 @@ func (e *Engine) shutdown() error {
 	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
-// killAgents stops the scope and kills the group of each recorded agent. The engine context is canceled by now, so the stops run under a fresh context with the timeout of the shutdown wait.
+// killAgents stops the scope and kills the group of each recorded agent. The engine context is canceled by now, so the stops run under its values without the cancel, bounded by the timeout of the shutdown wait.
 // A scope that cannot stop is logged.
 func (e *Engine) killAgents() error {
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.ctx), shutdownTimeout)
 	defer cancel()
 
 	done, err := e.procs.killAll(ctx)
