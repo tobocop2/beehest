@@ -39,11 +39,7 @@ func historyRows(ctx context.Context, built forge.Forge, item string) ([]model.P
 		return nil, fmt.Errorf("list the pull requests on the branch of item %s: %w", item, err)
 	}
 
-	if model.ItemKind(item) != model.KindForge {
-		return rows, nil
-	}
-
-	named, err := namingRows(ctx, built, item)
+	named, err := forge.NamingPulls(ctx, built, item)
 	if err != nil {
 		return nil, err
 	}
@@ -52,18 +48,6 @@ func historyRows(ctx context.Context, built forge.Forge, item string) ([]model.P
 	slices.SortStableFunc(rows, func(a, b model.PullRequest) int { return cmp.Compare(a.Number, b.Number) })
 
 	return slices.CompactFunc(rows, func(a, b model.PullRequest) bool { return a.Number == b.Number }), nil
-}
-
-// namingRows lists the pull requests whose title or body names the issue item as a whole run. The search of the forge also matches a longer number, so the rows are filtered again.
-func namingRows(ctx context.Context, built forge.Forge, item string) ([]model.PullRequest, error) {
-	term := mention(item)
-
-	found, err := built.SearchPulls(ctx, term+" in:title,body")
-	if err != nil {
-		return nil, fmt.Errorf("search the pull requests that name item %s: %w", item, err)
-	}
-
-	return slices.DeleteFunc(found, func(row model.PullRequest) bool { return !names(row.Title, term) && !names(row.Body, term) }), nil
 }
 
 // priorPulls makes the history from the listed rows, with the closing comment of each pull request that is not open.

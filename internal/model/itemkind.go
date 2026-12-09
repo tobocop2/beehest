@@ -5,43 +5,25 @@ import (
 	"strings"
 )
 
-// The kinds of work item an id can name.
-const (
-	KindForge = "gh"
-	KindBeads = "bd"
-	// KindRound is the kind of the item that a round starts as: round/<base>. The base is a branch name and holds "/".
-	KindRound = "round"
-)
+// KindRound is the first segment of the id of the item that a round starts as: round/<base>. The base is a branch name and holds "/".
+const KindRound = "round"
 
 const (
 	idSeparator = '-'
 	underscore  = '_'
 )
 
-// ItemKind returns KindForge for a forge number, KindBeads for a beads id, KindRound for a round id and "" for none of them.
-func ItemKind(item string) string {
-	if IsDigits(item) {
-		return KindForge
-	}
-
-	if kind, base, found := strings.Cut(item, "/"); found && kind == KindRound {
-		if ValidBase(base) {
-			return KindRound
-		}
-
-		return ""
-	}
-
-	prefix, rest, found := strings.Cut(item, string(idSeparator))
-	if !found || !validPrefix(prefix) || rest == "" || strings.IndexFunc(rest, notIDRune) >= 0 {
-		return ""
-	}
-
-	return KindBeads
-}
-
 // ValidItemID reports whether text has the shape of an item id: the one check that every entry point makes before it takes an id.
-func ValidItemID(text string) bool { return ItemKind(text) != "" }
+// An id is a bare number, a round id, or a prefix and a rest joined by a dash.
+func ValidItemID(text string) bool {
+	if IsDigits(text) || IsRoundItem(text) {
+		return true
+	}
+
+	prefix, rest, found := strings.Cut(text, string(idSeparator))
+
+	return found && validPrefix(prefix) && rest != "" && strings.IndexFunc(rest, notIDRune) < 0
+}
 
 // BadItemSentence is the one sentence that every entry point gives for a text that is not an item id.
 func BadItemSentence(text string) string {
@@ -50,13 +32,19 @@ func BadItemSentence(text string) string {
 
 // RoundBase returns the base branch of a round item and true. It returns an empty string and false for any other item.
 func RoundBase(item string) (string, bool) {
-	if ItemKind(item) != KindRound {
+	kind, base, found := strings.Cut(item, "/")
+	if !found || kind != KindRound || !ValidBase(base) {
 		return "", false
 	}
 
-	_, base, _ := strings.Cut(item, "/")
-
 	return base, true
+}
+
+// IsRoundItem reports whether item is the id of a round item.
+func IsRoundItem(item string) bool {
+	_, round := RoundBase(item)
+
+	return round
 }
 
 // RoundItem returns the id of the round item of a base branch: round/<base>.

@@ -70,7 +70,7 @@ func TestItem_ReadsACardByItsShortLinkAndGivesItsSeverity(t *testing.T) {
 	assert.Equal(t, "P?", fields["severity"], "a card with no severity label has P?")
 
 	assert.Equal(t, model.ItemFields(), got.ItemFields())
-	assert.Equal(t, model.KindBeads, model.ItemKind(first), "the id of a card has the form that the engine accepts")
+	assert.True(t, model.ValidItemID(first), "the id of a card has the form that the engine accepts")
 }
 
 func TestItem_RefusesAnIdThatIsNotACardAndACardThatIsNotThere(t *testing.T) {

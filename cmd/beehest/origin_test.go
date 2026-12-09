@@ -44,7 +44,22 @@ func (f *authorForge) on(tracker model.TrackerName) pulls {
 	project := config.Project{Project: model.Project{Name: "p", Tracker: tracker}}
 	reads := func(model.Project) (forge.Forge, error) { return f, nil }
 
-	return pulls{projects: map[string]config.Project{"p": project}, forge: reads, issues: reads}
+	return pulls{projects: map[string]config.Project{"p": project}, claims: claimsOf(tracker), forge: reads, issues: reads}
+}
+
+// claimsOf is the claim table of one project of the tracker. GitHub claims the bare numbers and any other tracker claims the rest, as the build registers them.
+func claimsOf(tracker model.TrackerName) config.ClaimTable {
+	claim := config.RestClaim()
+	if tracker == storegithub.Tracker {
+		claim = config.NumbersClaim()
+	}
+
+	table, err := config.Adapters{Trackers: map[model.TrackerName]*config.Entry{tracker: {Claim: claim}}}.ClaimTable(map[string]config.Project{"p": {Project: model.Project{Tracker: tracker}}})
+	if err != nil {
+		panic(err)
+	}
+
+	return table
 }
 
 func TestIssueAuthor_ReadsWhoWroteTheIssueOfAGitHubItem(t *testing.T) {
@@ -65,6 +80,7 @@ func TestIssueAuthor_AGitHubTrackerWithNoForgeKeyReadsTheIssueThroughItsOwnAcces
 	f := &authorForge{authors: map[int]model.Association{7: model.AssociationNone}}
 	over := pulls{
 		projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", Tracker: storegithub.Tracker}}},
+		claims:   claimsOf(storegithub.Tracker),
 		forge:    func(model.Project) (forge.Forge, error) { return nil, forge.ErrNoForge },
 		issues:   func(model.Project) (forge.Forge, error) { return f, nil },
 	}
@@ -286,9 +302,9 @@ func TestIssueAuthor_AFailedReadIsAnError(t *testing.T) {
 	}{
 		"an unknown project":                  {over: (&authorForge{}).on(storegithub.Tracker), project: "zzz", want: errUnknownProject},
 		"the read of the issue":               {over: (&authorForge{failing: 7}).on(storegithub.Tracker), project: "p", want: errFake},
-		"a forge that cannot read it":         {over: pulls{projects: github, issues: func(model.Project) (forge.Forge, error) { return &pullForge{}, nil }}, project: "p", want: forge.ErrNoCapability},
-		"a build with no access to the issue": {over: pulls{projects: github}, project: "p", want: errNoIssueReads},
-		"an access that cannot be built":      {over: pulls{projects: github, issues: func(model.Project) (forge.Forge, error) { return nil, errFake }}, project: "p", want: errFake},
+		"a forge that cannot read it":         {over: pulls{projects: github, claims: claimsOf(storegithub.Tracker), issues: func(model.Project) (forge.Forge, error) { return &pullForge{}, nil }}, project: "p", want: forge.ErrNoCapability},
+		"a build with no access to the issue": {over: pulls{projects: github, claims: claimsOf(storegithub.Tracker)}, project: "p", want: errNoIssueReads},
+		"an access that cannot be built":      {over: pulls{projects: github, claims: claimsOf(storegithub.Tracker), issues: func(model.Project) (forge.Forge, error) { return nil, errFake }}, project: "p", want: errFake},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -472,4 +488,106 @@ func TestHostStop_CheckCredentialsAsksTheCheckOfTheBuild(t *testing.T) {
 
 	require.ErrorIs(t, stop.CheckCredentials(t.Context(), "p"), errFake)
 	assert.Equal(t, "p", asked)
+}
+
+// askedResolver is a claim resolver that records each id it is asked about.
+type askedResolver struct {
+	numbers model.TrackerName
+	owner   model.TrackerName
+	failing error
+	asked   []string
+}
+
+func (a *askedResolver) NumbersTracker() (model.TrackerName, bool) { return a.numbers, a.numbers != "" }
+
+func (a *askedResolver) TrackerOf(id string) (model.TrackerName, error) {
+	a.asked = append(a.asked, id)
+
+	return a.owner, a.failing
+}
+
+func TestClaims_AnOwnerReadThatFailsGivesNoIssueNumber(t *testing.T) {
+	t.Parallel()
+
+	resolver := &askedResolver{numbers: storegithub.Tracker, owner: storegithub.Tracker, failing: errFake}
+
+	number, err := issueNumber(resolver, storegithub.Tracker, "412")
+
+	require.NoError(t, err)
+	assert.Zero(t, number, "an item that the table cannot place is no issue")
+	assert.Equal(t, []string{"412"}, resolver.asked)
+}
+
+func TestClaims_TheIssueNumberOfAnItemAsksTheNumbersClaimOfTheTracker(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		item string
+		want int
+	}{"a number": {"412", 412}, "a number with a leading zero": {"0412", 412}} {
+		resolver := &askedResolver{numbers: storegithub.Tracker, owner: storegithub.Tracker}
+
+		number, err := issueNumber(resolver, storegithub.Tracker, test.item)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, test.want, number, name)
+		assert.Equal(t, []string{test.item}, resolver.asked, name)
+	}
+
+	number, err := issueNumber(claimsOf(storegithub.Tracker), storegithub.Tracker, "412")
+	require.NoError(t, err)
+	assert.Equal(t, 412, number, "the table of the build claims the numbers for GitHub")
+}
+
+func TestClaims_AnItemOfAnotherClaimIsNoIssueNumber(t *testing.T) {
+	t.Parallel()
+
+	for name, resolver := range map[string]*askedResolver{
+		"a table with no numbers claim":          {owner: local.Tracker},
+		"a table whose rest claim is this one":   {owner: storegithub.Tracker},
+		"a numbers claim of another tracker":     {numbers: trello.Tracker, owner: trello.Tracker},
+		"an item that another tracker owns":      {numbers: storegithub.Tracker, owner: local.Tracker},
+		"an item that no tracker owns":           {numbers: storegithub.Tracker},
+		"a number of a tracker with its own ids": {numbers: local.Tracker, owner: local.Tracker},
+	} {
+		number, err := issueNumber(resolver, storegithub.Tracker, "412")
+
+		require.NoError(t, err, name)
+		assert.Zero(t, number, name)
+	}
+
+	number, err := issueNumber(claimsOf(local.Tracker), local.Tracker, "412")
+	require.NoError(t, err)
+	assert.Zero(t, number, "a number in a local project is no issue")
+}
+
+func TestClaims_AnInvalidItemIdIsRefusedBeforeItReachesTheResolver(t *testing.T) {
+	t.Parallel()
+
+	for _, item := range []string{"a b", "../x", "#412", "+412", "", "x/y"} {
+		resolver := &askedResolver{numbers: storegithub.Tracker, owner: storegithub.Tracker}
+
+		number, err := issueNumber(resolver, storegithub.Tracker, item)
+
+		require.NoError(t, err, item)
+		assert.Zero(t, number, item)
+		assert.Empty(t, resolver.asked, "the resolver is not asked about %q", item)
+	}
+}
+
+func TestClaims_TheLifeOfTheEngineReadsTheClaimTableOfTheConfig(t *testing.T) {
+	t.Parallel()
+
+	project := config.Project{Project: model.Project{Name: "p", Tracker: storegithub.Tracker}}
+	cfg := config.Config{Projects: map[string]config.Project{"p": project}, Claims: claimsOf(storegithub.Tracker)}
+
+	same, err := newLife(cfg, newAdapters(nil, nil, nil), worktrees{}).SameItem("p", "0412", "412")
+
+	require.NoError(t, err)
+	assert.True(t, same, "two numbers of one issue name one item when the config claims the numbers for GitHub")
+
+	same, err = newLife(config.Config{Projects: cfg.Projects}, newAdapters(nil, nil, nil), worktrees{}).SameItem("p", "0412", "412")
+
+	require.NoError(t, err)
+	assert.False(t, same, "a config that holds no claim table names no issue number")
 }

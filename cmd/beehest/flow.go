@@ -339,7 +339,7 @@ func newLife(cfg config.Config, table adapters, trees worktrees) itemLife {
 
 	return itemLife{
 		leases: leases{projects: cfg.Projects, rows: table.leases, owner: ownerToken},
-		pulls:  pushing(pulls{projects: cfg.Projects, forge: table.forge, ci: table.ciOf, issues: table.issueReads, tracker: table.tracker, runners: runners, trees: trees, writers: table.writers}),
+		pulls:  pushing(pulls{projects: cfg.Projects, claims: cfg.Claims, forge: table.forge, ci: table.ciOf, issues: table.issueReads, tracker: table.tracker, runners: runners, trees: trees, writers: table.writers}),
 	}
 }
 
