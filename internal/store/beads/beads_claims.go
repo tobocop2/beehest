@@ -102,22 +102,36 @@ func leaseEnd(r bdRow) (time.Time, error) {
 	return ends, nil
 }
 
-// claimedItem returns the item a claim row title names, or false when the title is not a claim row of a known kind.
-func claimedItem(title string) (string, bool) {
-	known := false
+// The tokens that a lock row carries for the form of its item. They are the stored format of the rows, so a row that an older engine wrote still reads.
+const (
+	tokenNumber = "gh"
+	tokenBeads  = "bd"
+	tokenRound  = "round"
+)
 
-	for _, kind := range []string{model.KindForge, model.KindBeads, model.KindRound} {
-		known = known || strings.HasPrefix(title, lockPrefix+kind+"-")
+// rowToken returns the token of the lock row of an item: the form of its id.
+func rowToken(item string) string {
+	switch {
+	case model.IsDigits(item):
+		return tokenNumber
+	case model.IsRoundItem(item):
+		return tokenRound
+	default:
+		return tokenBeads
 	}
+}
 
-	if !known {
+// claimedItem returns the item a claim row title names, or false when the title is not a claim row whose token fits its item.
+func claimedItem(title string) (string, bool) {
+	rest, found := strings.CutPrefix(title, lockPrefix)
+	if !found {
 		return "", false
 	}
 
-	word, _, _ := strings.Cut(strings.TrimPrefix(title, lockPrefix), " ")
-	kind, item, _ := strings.Cut(word, "-")
+	word, _, _ := strings.Cut(rest, " ")
+	token, item, dashed := strings.Cut(word, "-")
 
-	return item, model.ItemKind(item) == kind
+	return item, dashed && model.ValidItemID(item) && rowToken(item) == token
 }
 
 // Beat renews the lease of every claim row the holder holds with bd heartbeat. A holder with no row has lost its claim.
@@ -166,12 +180,12 @@ func (s *Store) heartbeat(ctx context.Context, rowID, holder string) error {
 
 // rowID names the lock row of an item. The id of a round holds "/", which a beads id does not, so the row id carries the safe form of it.
 func (s *Store) rowID(item string) string {
-	kind := model.ItemKind(item)
-	if kind == model.KindRound {
+	token := rowToken(item)
+	if token == tokenRound {
 		item = model.SafeName(item)
 	}
 
-	return fmt.Sprintf("%s-lock-%s-%s", s.prefix, kind, item)
+	return fmt.Sprintf("%s-lock-%s-%s", s.prefix, token, item)
 }
 
 // showRow returns the row with exactly this id, or nil when it does not exist.
@@ -289,7 +303,7 @@ func (s *Store) updateIf(ctx context.Context, rowID string, guard []string, args
 
 func (s *Store) createRow(ctx context.Context, rowID string, row model.ClaimRow) (*bdRow, error) {
 	title := s.itemTitle(ctx, row.Item)
-	rowTitle := strings.TrimRight(fmt.Sprintf("%s%s-%s %s", lockPrefix, model.ItemKind(row.Item), row.Item, model.FirstRunes(title, maxTitleRunes)), " \t\r\n")
+	rowTitle := strings.TrimRight(fmt.Sprintf("%s%s-%s %s", lockPrefix, rowToken(row.Item), row.Item, model.FirstRunes(title, maxTitleRunes)), " \t\r\n")
 
 	s.run.Run(ctx, []string{argCreate, argID, rowID, argTitle, rowTitle, argType, "task", "--priority", "3", "--silent", argDescription, claimNote})
 
@@ -303,7 +317,7 @@ func (s *Store) createRow(ctx context.Context, rowID string, row model.ClaimRow)
 
 // itemTitle returns the title of a beads item. A forge number has no beads title, and the row title stays bare.
 func (s *Store) itemTitle(ctx context.Context, item string) string {
-	if model.ItemKind(item) != model.KindBeads {
+	if rowToken(item) != tokenBeads {
 		return ""
 	}
 

@@ -230,7 +230,7 @@ func (e *Engine) firstTrust(ctx context.Context, a *attempt, taken claimTake) er
 // It returns the commit of the worktree, which every later step of the run makes a removed worktree again at. The step is recorded, so a resumed run
 // reads the same commit and does not run it again. Any other item, and a round item of a project with no repository, gets no step and an empty commit.
 func (e *Engine) makeTree(ctx dbos.Context, in ItemInput) (string, error) {
-	if model.ItemKind(in.Item) != model.KindRound || !e.hasRepository(in.Project) {
+	if !model.IsRoundItem(in.Item) || !e.hasRepository(in.Project) {
 		return "", nil
 	}
 

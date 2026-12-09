@@ -233,6 +233,67 @@ func TestCIWaitAccept_F4_AFailureWithWithheldTextStillGoesToTheFixStep(t *testin
 	assert.Contains(t, fixes[0], "CI failed")
 }
 
+// Row F5: a check in a bucket that the example does not know is a failure for the tally of the engine, so the list that the fix step gets names it too.
+func TestCIWaitAccept_F5_ACheckInAnUnknownBucketIsNamedForTheFixStep(t *testing.T) {
+	t.Parallel()
+
+	for name, bucket := range map[string]model.CheckBucket{"a bucket the forge adds later": "surprise", "no bucket": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := ciwRig(t, ciwWait([]any{}, "1s", 3))
+			rig.h.forge.checksSeq = []PullChecks{ciwAnswer(rig, checkOf("odd", bucket, "WEIRD"), checkOf("lint", model.CheckPass, "SUCCESS"), checkOf("docs", model.CheckSkipping, "SKIPPED"))}
+			rig.h.forge.checks = ciwAnswer(rig, checkOf("odd", model.CheckPass, "SUCCESS"))
+
+			_, _, err := ciwRun(t, rig, file)
+
+			require.NoError(t, err)
+
+			fixes := fixPrompts(rig)
+			require.Len(t, fixes, 1, "the unknown bucket sends the lane back once")
+			assert.Contains(t, fixes[0], "- odd (WEIRD): https://ci.example/odd", "the check in the unknown bucket is named")
+			assert.NotContains(t, fixes[0], "lint", "a check that passed is no finding")
+			assert.NotContains(t, fixes[0], "docs", "a skipped check is no finding")
+		})
+	}
+}
+
+// Row R1: one round. A failure at the first read goes to the fix step with no sleep, and each candidate gets one read.
+func TestCIWaitAccept_R1_OneRoundReadsOnceAndAFailureGoesToTheFixStep(t *testing.T) {
+	t.Parallel()
+
+	rig, file := ciwRig(t, ciwWait([]any{}, "1s", 1))
+	rig.h.forge.checksSeq = []PullChecks{ciwAnswer(rig, checkOf("build", model.CheckFail, "FAILURE"))}
+	rig.h.forge.checks = ciwAnswer(rig, checkOf("build", model.CheckPass, "SUCCESS"))
+
+	_, names, err := ciwRun(t, rig, file)
+
+	require.NoError(t, err)
+
+	fixes := fixPrompts(rig)
+	require.Len(t, fixes, 1, "the failure at the one read sends the lane back")
+	assert.Contains(t, fixes[0], "- build (FAILURE)")
+	assert.Equal(t, 2, ciwReads(names), "one read for each candidate and no second read of the first")
+	assert.Zero(t, ciwSleeps(names), "one round never sleeps")
+}
+
+// Row R2: one round with a pending read ends the run at once: one read, no sleep, and the message names one read.
+func TestCIWaitAccept_R2_OneRoundThatReadsPendingStopsWithoutASecondRead(t *testing.T) {
+	t.Parallel()
+
+	rig, file := ciwRig(t, ciwWait([]any{}, "1s", 1))
+	rig.h.forge.checks = ciwAnswer(rig, checkOf("build", model.CheckPending, "IN_PROGRESS"))
+
+	_, names, err := ciwRun(t, rig, file)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "still pending after 1 read, 1s apart")
+	assert.NotContains(t, err.Error(), "1 reads", "one read is written in the singular")
+	assert.Equal(t, 1, ciwReads(names), "one read and no second")
+	assert.Zero(t, ciwSleeps(names), "one round never sleeps")
+	assert.Empty(t, fixPrompts(rig), "a pending CI is no finding for the fix step")
+}
+
 // Row C1: the cap. Pending on every read ends the run with a message that names the pending state and the number of reads. The run sleeps one time fewer than it reads.
 func TestCIWaitAccept_C1_TheCapStopsTheWaitWithAClearMessage(t *testing.T) {
 	t.Parallel()
@@ -245,7 +306,7 @@ func TestCIWaitAccept_C1_TheCapStopsTheWaitWithAClearMessage(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "REFUSE")
 	assert.Contains(t, err.Error(), "still pending")
-	assert.Contains(t, err.Error(), "3 reads")
+	assert.Contains(t, err.Error(), "still pending after 3 reads, 1s apart")
 	assert.Contains(t, err.Error(), "Pending: build.", "the message names the pending check and no other")
 	assert.NotContains(t, err.Error(), model.ContextGate, "a pending status of the engine is no pending check")
 	assert.Contains(t, err.Error(), "beehest resume", "a resume replays this stop, so the message tells how to start the item again")

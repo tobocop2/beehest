@@ -111,8 +111,8 @@ type Spec struct {
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.
 	Sandbox *SandboxPlan
-	// Enforcer is the enforcer that runs the whole CLI of a run with a Sandbox when the profile sets Confine or Outer. A run of a profile with Confine that has none
-	// does not start; a run of a profile with Outer that has none runs under the sandbox of the CLI alone.
+	// Enforcer is the enforcer that runs the whole CLI of a run with a Sandbox when the profile sets Confine or OuterOS. A run of a profile with Confine that has none
+	// does not start; a run of a profile with OuterOS that has none runs under the sandbox of the CLI alone.
 	Enforcer sandbox.Enforcer
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
 	// Every launch opens them, with or without a sandbox. In a sandbox the shell may write them too.

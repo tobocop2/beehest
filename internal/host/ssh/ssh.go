@@ -78,9 +78,16 @@ type settings struct {
 	log   *slog.Logger
 	// readTimeout bounds one ReadLoad call.
 	readTimeout time.Duration
+	// controlFolder makes the folder of the socket of the shared ssh connection. Nil turns the sharing off.
+	controlFolder func() (string, error)
 }
 
 type Option func(*settings)
+
+// WithControlFolder sets the function that makes the folder of the socket that the calls of the host share one ssh connection through. The host calls it only when it shares a connection: without it each call opens its own connection.
+func WithControlFolder(folder func() (string, error)) Option {
+	return func(s *settings) { s.controlFolder = folder }
+}
 
 // WithLogger sets the log that gets a warning when the kill of a job's processes fails and the bank works.
 func WithLogger(log *slog.Logger) Option { return func(s *settings) { s.log = log } }
@@ -101,13 +108,13 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 		return nil, err
 	}
 
-	l, err := link.ForMachine(target, linkOptions(values), ssh)
+	h := &Host{config: config, values: values}
+	set := h.settingsOf(opts)
+
+	h.link, err = machineLink(target, values, config.Credentials, ssh, set.controlFolder)
 	if err != nil {
 		return nil, err
 	}
-
-	h := &Host{config: config, values: values, link: l.WithCredentials(config.Credentials)}
-	set := h.settingsOf(opts)
 
 	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
@@ -126,8 +133,22 @@ func (h *Host) settingsOf(opts []Option) settings {
 	return set
 }
 
-func linkOptions(s block) link.Options {
-	return link.Options{Block: string(Name), At: s.at, Address: s.address, User: s.user, Identity: s.identity, KnownHosts: s.knownHosts, Port: s.port}
+// machineLink returns the link to the machine. The folder of the shared connection is made only when the host shares one.
+func machineLink(target string, s block, credentials model.HostCredentials, ssh proc.Runner, folder func() (string, error)) (*link.Link, error) {
+	shared, err := link.Options{
+		Block: string(Name), At: s.at, Address: s.address, User: s.user, Identity: s.identity, KnownHosts: s.knownHosts, Port: s.port,
+		ControlPersist: s.controlPersist,
+	}.Share(credentials, folder)
+	if err != nil {
+		return nil, err
+	}
+
+	l, err := link.ForMachine(target, shared, ssh)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.WithCredentials(credentials), nil
 }
 
 // checkConfig reads the block of the config and returns it. It refuses a work root that systemd or the shell would change: systemd expands a percent sign in a path, and a dollar sign is no path.

@@ -326,8 +326,19 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 | Block | Keys |
 |---|---|
 | `skypilot` | `cloud`, `region` (needs `cloud`), `instance_type`, `instance_sizes`, `disk_size_gb` (a whole number from 10 to 65536; the default is the disk size that SkyPilot picks), `spot` (`True` or `False`; the default is `False`; any other value is refused). The cluster name is `build_host`. |
-| `slurm` | The keys of the `ssh` block, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
-| `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
+| `slurm` | The keys of the `ssh` block, including `control_persist`, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
+| `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused), `control_persist` (see below). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
+
+#### One ssh connection for many calls
+
+The `ssh` and `slurm` providers share one ssh connection between the calls to a host. ssh does the sharing (`ControlMaster=auto`, `ControlPersist` and `ControlPath`), so the first call opens the connection and the next calls join it. A read of the host, such as `Status`, makes several calls, and each call used to open its own connection.
+
+- `control_persist` is the idle time after which the connection ends, as a whole number of seconds such as `"60s"`. The default is `"60s"`. The value `"0"` turns the sharing off, so each call opens its own connection. A negative value, text that is not a duration, and a value that is not a whole number of seconds are refused, and the refusal names the key.
+- The connection ends by itself after the idle time, also when the engine stops. beehest runs no cleanup at exit.
+- The socket lives in the folder `ssh-control` in the state folder. beehest makes it with mode 0700 and refuses a folder that is a link, that another user owns, or that has another mode. The refusal names `control_persist`. An owner connection in another folder, for example one with agent forwarding, is never joined.
+- beehest makes the folder only for a host that shares a connection: `control_persist` above zero, and no `credentials = "none"`. A host that shares nothing, and `beehest check config` of such a host, never touch the state folder, so `"0"` always gets a host past a bad folder.
+- A socket path has a length limit. ssh adds 17 bytes to the path while it connects, and the path must be shorter than the 104 bytes of `sun_path` on macOS: 103 bytes bind, and 104 bytes fail. If the state folder makes the total path 104 bytes or more, the host is refused at load. Set `control_persist` to `"0"`, or set `BEEHEST_STATE_DIR` to a shorter folder.
+- A host declared `credentials = "none"` gets no sharing, whatever `control_persist` says. The `skypilot` provider has no ssh block and is unchanged.
 
 #### Size by queue length
 
