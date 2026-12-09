@@ -83,6 +83,7 @@ func repositoryDefs() []builtinDef {
 		{name: prClosingKind, call: (*script).prClosing, repository: true},
 		{name: "preflight", call: (*script).preflight, repository: true},
 		{name: "push", call: (*script).push, repository: true},
+		{name: pushTagKind, call: (*script).pushTag, repository: true},
 	})
 }
 

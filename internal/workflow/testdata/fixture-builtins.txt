@@ -49,6 +49,7 @@ preflight repository
 progress
 publish
 push repository
+push_tag repository
 recv
 round_cut repository
 round_land repository

@@ -162,6 +162,11 @@ func pushOutputs(branch, head string) map[string]any {
 	return map[string]any{headKeyword: head, branchKeyword: branch}
 }
 
+// pushTagOutputs are the fields of push_tag: the tag, and the head that it holds after the push.
+func pushTagOutputs(tag, head string) map[string]any {
+	return map[string]any{tagKeyword: tag, headKeyword: head}
+}
+
 // prHistoryOutputs are the fields of pr_history: the pull requests of the item, an empty list and never null for an item with none.
 // When withhold is true, a foreign pull request has no title and no branch, and a closing comment that another account wrote is empty.
 func prHistoryOutputs(pulls []model.PriorPull, withhold bool) map[string]any {
