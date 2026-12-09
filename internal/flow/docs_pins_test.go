@@ -100,7 +100,7 @@ func swarmPins() []docPin {
 		{"keyword spawn.on_open", `"join" fails the call.`, []string{refuses}},
 		{"keyword spawn.on_open", `"replace" cancels the open run with its children and starts the next attempt.`, []string{"TestReplace_ASpawnWithOnOpenReplaceCancelsTheOpenChildAndTellsItsParent"}},
 		{"keyword spawn.on_open", `The call uses "join" when left out.`, []string{refuses}},
-		{"keyword spawn.retries", "the number of times that gather or first_of starts a run again after it fails, from 0 to 10.", []string{"TestSpawnRetries_AChildThatFailsOnceStartsAgainAsItsNextAttemptAndTheRaiseDoesNotFire", retried}},
+		{"keyword spawn.retries", "the number of times that gather or first_of starts a run again after it fails, from 0 to 10.", []string{"TestSpawnRetries_AChildThatFailsOnceStartsAgainAsItsNextAttemptAndTheRaiseDoesNotFire", retried, "TestRetry_TenRetriesAreAcceptedAndElevenAreRefused"}},
 		{"keyword spawn.retries", "A run that was canceled by hand is not started again.", []string{retried}},
 		{"builtin item_stop", "The run goes on after the call.", []string{"TestItemStop_TheRunGoesOnAfterTheCall"}},
 		{"builtin item_stop", "A stop of the item of the run shows in the result of the run.", []string{"TestItemStop_RecordsTheStopOfTheRun"}},
@@ -125,8 +125,10 @@ func docPins() []docPin {
 	pins = append(pins, namePins("key", "publish.key", "progress.key")...)
 	pins = append(pins, keyScopePins()...)
 	pins = append(pins, hostPins()...)
+	pins = append(pins, swarmPins()...)
+	pins = append(pins, runSetPins()...)
 
-	return append(pins, swarmPins()...)
+	return append(pins, readPins()...)
 }
 
 // docRows holds the text of each help text row by its row name.
@@ -160,9 +162,9 @@ func sentencesOf(text string) []string {
 	return append(sentences, text[start:])
 }
 
-// claimWordPattern reads the words with which a sentence says what a call does, refuses or never does.
+// claimWordPattern reads the words with which a sentence says what a call does, refuses, requires or never does.
 func claimWordPattern() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails the call|ends the (?:run|item|call|step)|again|same key|reserved|starts with)\b`)
+	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails the call|ends the (?:run|item|call|step)|again|same key|reserved|starts with|must|cannot|stops|waits)\b`)
 }
 
 // unpinnedClaims lists the sentences of a text that hold a claim word and that the pinned sentences do not list.
@@ -178,33 +180,40 @@ func unpinnedClaims(text string, pinned []string) []string {
 	return unpinned
 }
 
-// proofTests lists the names of the test functions of the test files under root.
-func proofTests(t *testing.T, root string) map[string]bool {
+// proofRoots are the folders that hold the proof tests: the packages of the module and the command.
+func proofRoots() []string {
+	return []string{"..", filepath.Join("..", "..", "cmd")}
+}
+
+// proofTests lists the folders of the test functions of the test files under the roots, by name of the function.
+func proofTests(t *testing.T, roots ...string) map[string][]string {
 	t.Helper()
 
-	names := map[string]bool{}
+	names := map[string][]string{}
 	fset := token.NewFileSet()
 
-	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
+	for _, root := range roots {
+		require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+
+			if entry.IsDir() && entry.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+
+			if entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+
+			found, err := testFuncNames(fset, path)
+			for _, name := range found {
+				names[name] = append(names[name], filepath.Dir(path))
+			}
+
 			return err
-		}
-
-		if entry.IsDir() && entry.Name() == "testdata" {
-			return filepath.SkipDir
-		}
-
-		if entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-
-		found, err := testFuncNames(fset, path)
-		for _, name := range found {
-			names[name] = true
-		}
-
-		return err
-	}))
+		}))
+	}
 
 	return names
 }
@@ -231,7 +240,7 @@ func TestDocPins_EachPinnedSentenceIsASentenceOfItsRowAndNamesProofTestsThatExis
 	t.Parallel()
 
 	rows := docRows()
-	proofs := proofTests(t, "..")
+	proofs := proofTests(t, proofRoots()...)
 
 	for _, pin := range docPins() {
 		text, found := rows[pin.row]
@@ -240,26 +249,28 @@ func TestDocPins_EachPinnedSentenceIsASentenceOfItsRowAndNamesProofTestsThatExis
 		assert.NotEmpty(t, pin.proofs, "the pin of %s names no proof test", pin.row)
 
 		for _, proof := range pin.proofs {
-			assert.True(t, proofs[proof], "the proof test %s of the row %s does not exist", proof, pin.row)
+			assert.NotEmpty(t, proofs[proof], "the proof test %s of the row %s does not exist", proof, pin.row)
 		}
 	}
 }
 
-func TestDocPins_ASentenceWithAClaimWordInAPinnedRowIsPinned(t *testing.T) {
+func TestDocPins_ASentenceWithAClaimWordInAnyRowIsPinned(t *testing.T) {
 	t.Parallel()
 
-	rows := docRows()
 	pinned := map[string][]string{}
 
 	for _, pin := range docPins() {
 		pinned[pin.row] = append(pinned[pin.row], pin.sentence)
 	}
 
-	for row, sentences := range pinned {
-		assert.Empty(t, unpinnedClaims(rows[row], sentences), "the row %s has a sentence with a claim word that no pin lists. Pin it to a proof test, or read it with a reader", row)
+	rows := docRows()
+
+	for row, text := range rows {
+		assert.Empty(t, unpinnedClaims(text, pinned[row]), "the row %s has a sentence with a claim word that no pin lists. Pin it to a proof test, or read it with a reader", row)
 	}
 
-	assert.Greater(t, len(pinned), 20)
+	assert.Greater(t, len(rows), 300)
+	assert.Greater(t, len(pinned), 60)
 }
 
 func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsAGrammarSentenceWhole(t *testing.T) {
@@ -270,5 +281,21 @@ func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsA
 	assert.Equal(t, []string{"the key to set.", "It never stops the run.", nameGrammar, `A key that starts with "beehest." is reserved.`}, sentencesOf(text))
 	assert.Equal(t, []string{"It never stops the run."}, unpinnedClaims("A neutral sentence. It never stops the run.", []string{"A neutral sentence."}))
 	assert.Empty(t, unpinnedClaims("A neutral sentence. It never stops the run.", []string{"It never stops the run."}))
-	assert.Empty(t, unpinnedClaims("A neutral sentence. It stops the run.", nil), "a sentence with no claim word needs no pin")
+	assert.Empty(t, unpinnedClaims("A neutral sentence. It halts the run.", nil), "a sentence with no claim word needs no pin")
+
+	for _, word := range []string{"must", "cannot", "stops", "waits"} {
+		assert.Equal(t, []string{"It " + word + " here."}, unpinnedClaims("It "+word+" here.", nil), "the word %s is a claim word", word)
+	}
+}
+
+func TestDocPins_AClaimWordInsideALongerWordIsNoClaimAndACapitalLetterIsOne(t *testing.T) {
+	t.Parallel()
+
+	for _, sentence := range []string{"The stopsign is red.", "It waitsfor a reply.", "It cannots go.", "Its onlyness is plain.", "The mustard is hot."} {
+		assert.Empty(t, unpinnedClaims(sentence, nil), "%q holds no claim word", sentence)
+	}
+
+	for _, sentence := range []string{"Cannot be empty.", "It MUST be set."} {
+		assert.Equal(t, []string{sentence}, unpinnedClaims(sentence, nil), "%q holds a claim word", sentence)
+	}
 }

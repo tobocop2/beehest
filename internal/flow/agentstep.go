@@ -142,8 +142,12 @@ func (a *agentArgs) values(raw agentRaw) (err error) {
 	return err
 }
 
-// limits reads the timeout, the idle timeout and the dollar cap of an agent call.
+// limits reads the timeout, the idle timeout, the dollar cap and the context limit of an agent call.
 func (a *agentArgs) limits(raw agentRaw) (err error) {
+	if err = workflow.ContextPercent(a.maxContext); err != nil {
+		return err
+	}
+
 	if a.timeout, err = workflow.Duration("timeout", raw.timeout); err != nil {
 		return err
 	}
