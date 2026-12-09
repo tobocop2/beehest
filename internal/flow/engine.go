@@ -1079,7 +1079,12 @@ func (e *Engine) shutdown() error {
 	// an agent that dies before it would end its phase as failed, and the run would not stay open.
 	<-e.ctx.Done()
 
-	killed, waited := e.procs.killAll(), <-stopped
+	done, killed := e.procs.killAll(e.ctx)
+	waited := <-stopped
+
+	if done.failed != nil {
+		e.logger.Warn("cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
+	}
 
 	e.callers.Wait()
 	e.holds.clear()
