@@ -339,11 +339,11 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
 	}
 
-	return c.resumeCanceled(row.ID, queue)
+	return c.resumeCanceled(row.ID, dbos.WithResumeQueue(queue))
 }
 
-// resumeCanceled resumes a canceled run on queue. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
-func (c *Client) resumeCanceled(id, queue string) error {
+// resumeCanceled resumes a canceled run. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
+func (c *Client) resumeCanceled(id string, opts ...dbos.ResumeWorkflowOption) error {
 	cut, err := c.leaseCut(id)
 	if err != nil {
 		return err
@@ -353,7 +353,7 @@ func (c *Client) resumeCanceled(id, queue string) error {
 		return c.reopen(id)
 	}
 
-	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, id, dbos.WithResumeQueue(queue))
+	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, id, opts...)
 
 	return err
 }

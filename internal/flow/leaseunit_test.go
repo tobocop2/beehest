@@ -286,6 +286,9 @@ func TestLease_TheReadOfARunThatMayHaveLostItsLeaseReportsAFailedRead(t *testing
 
 	_, err = (&Client{flow: &failingRead{Context: engine.ctx, at: 2}}).leaseCut(owner)
 	require.Error(t, err)
+
+	err = (&Client{flow: &failingRead{Context: engine.ctx, at: 1}}).resumeCanceled(owner)
+	require.ErrorContains(t, err, "read the steps of "+owner, "a resume that cannot read the lease of the run does not resume it")
 }
 
 func TestLease_ACanceledItemRunGoesBackToTheItemsQueueOfItsDepth(t *testing.T) {

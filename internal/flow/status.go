@@ -530,19 +530,7 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	cut, err := c.leaseCut(last.Status.ID)
-	if err != nil {
-		return err
-	}
-
-	// A run that lost a lease goes back to its take by a rewind: a plain resume would run its next step with no lease.
-	if cut {
-		return c.reopen(last.Status.ID)
-	}
-
-	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, last.Status.ID)
-
-	return err
+	return c.resumeCanceled(last.Status.ID)
 }
 
 // takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
