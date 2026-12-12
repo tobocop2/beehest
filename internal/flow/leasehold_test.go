@@ -19,6 +19,7 @@ func leasePins() []docPin {
 	return []docPin{
 		{"builtin lease_release", "A lease that the run does not hold is refused.", []string{"TestLease_ReleaseOfALeaseNotHeldIsRefused"}},
 		{"keyword lease_take.lease", "Two runs of one project that name the same lease never hold it at once.", []string{"TestLease_SecondRunWaitsUntilRelease", "TestLease_OtherNameRunsInParallel"}},
+		{"keyword lease_take.timeout", `how long the call waits for the lease, as a duration text such as "10m".`, []string{"TestLease_TimeoutGivesAcquiredFalse"}},
 		{"keyword lease_take.timeout", "A call that waits this long returns acquired false.", []string{"TestLease_TimeoutGivesAcquiredFalse"}},
 	}
 }
