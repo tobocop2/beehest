@@ -178,6 +178,18 @@ func TestKey_ATreeGivesOneKeyOnEveryHostThatTheProjectDeclares(t *testing.T) {
 	assert.NotEqual(t, keyOf(t, state, &fakeShell{}, project("a")).ID, keyOf(t, state, &fakeShell{}, project("b")).ID, "two projects with one host each keep the host in the key")
 }
 
+func TestKey_ClustersWithTheirOwnBlocksKeepTheClusterInTheKey(t *testing.T) {
+	t.Parallel()
+
+	state := gate.State{Head: headA, Tree: "t1", Clean: true}
+	onA, onB := project("a"), project("b")
+	blocks := map[string]*model.HostConfig{"a": onA.Host, "b": onB.Host}
+	onA.BuildHosts, onB.BuildHosts = []string{"a", "b"}, []string{"a", "b"}
+	onA.ClusterHosts, onB.ClusterHosts = blocks, blocks
+
+	assert.NotEqual(t, keyOf(t, state, &fakeShell{}, onA).ID, keyOf(t, state, &fakeShell{}, onB).ID, "no gate is placed across clusters with their own blocks, so a pass on b does not stand for a")
+}
+
 func TestKey_TheHostBlockIsPartOfTheKeyByItsKeysAndNotByItsPosition(t *testing.T) {
 	t.Parallel()
 

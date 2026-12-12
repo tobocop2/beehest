@@ -120,13 +120,26 @@ func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]
 	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found.Project)
 }
 
-// admissionText lists the admission keys of the host block of the project. It is empty for a project with no host block or no key.
+// admissionText lists the admission keys of the host block of the project. A project with a block per cluster lists the keys of each cluster
+// after its name, also when the default is "local". It is empty for a project with no host block or no key.
 func admissionText(project model.Project) string {
-	if project.Host == nil {
-		return ""
+	if project.ClusterHosts == nil {
+		if project.Host == nil {
+			return ""
+		}
+
+		return project.Host.AdmissionText()
 	}
 
-	return project.Host.AdmissionText()
+	var clusters []string
+
+	for _, cluster := range project.HostedClusters() {
+		if keys := project.HostOf(cluster).AdmissionText(); keys != "" {
+			clusters = append(clusters, cluster+": "+keys)
+		}
+	}
+
+	return strings.Join(clusters, "; ")
 }
 
 // printAdmissionNote prints a note that lists the admission keys of the host of the project. A project with no key gets no note. A dry run prints the keys itself, so it prints no note.

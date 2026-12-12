@@ -28,6 +28,21 @@ func TestCheckWorkflow_ListsTheAdmissionKeys(t *testing.T) {
 	require.Equal(t, "note: project far sets these admission keys on its host: max_memory_pressure = 20, target_load = 1.5, slot_memory = {\"default\": \"2G\"}\n", stderr)
 }
 
+func TestCheckWorkflow_ListsTheAdmissionKeysOfEachClusterWhenTheDefaultIsLocal(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "workflow.star", "def main(item):\n    pass\n")
+	writeConfig(t, dir, "projects/far.star", "project(repo = \"o/n\", tracker = \"github\", forge = \"github\", claims = \"beads\", beads = beads(prefix = \"p\"), base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\", sandbox = \"off\", "+
+		"build_host = [\"local\", \"gpu\", \"box\"], host = {\"gpu\": host(provider = \"ssh\", disk_floor_gb = 50, target_load = 1.5), \"box\": host(provider = \"ssh\", disk_floor_gb = 50)})\n")
+
+	code, stdout, stderr := runCheckWorkflow(t, "--config", dir, "--project", "far", filepath.Join(dir, "workflow.star"))
+
+	require.Equal(t, 0, code, "a note changes no exit code")
+	require.Empty(t, stdout)
+	require.Equal(t, "note: project far sets these admission keys on its host: gpu: target_load = 1.5\n", stderr, "the cluster with keys is named, and box has none")
+}
+
 func TestCheckWorkflow_AHostWithNoAdmissionKeyPrintsNoNote(t *testing.T) {
 	t.Parallel()
 

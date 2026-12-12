@@ -59,6 +59,8 @@ type made struct {
 	// usage is the argument that holds the block, as the refusal of a block that nothing holds writes it.
 	usage string
 	held  bool
+	// twice marks a second call of a block that may appear once.
+	twice bool
 }
 
 // loader evaluates one config file. The file calls one constructor for each block, and a constructor that may appear once refuses a second call.
@@ -100,10 +102,12 @@ func (l *loader) record(at syntax.Position, name string) *made {
 }
 
 // blocks makes the builtin of a block that another block holds as an argument. The call gives the block.
+// A second call of a block with once set is marked as a repeat, and checkHeld refuses it unless an argument holds it.
 func blocks[T any](l *loader, s spec, once bool, fn func(at syntax.Position, kwargs []starlark.Tuple) (*T, error)) *starlark.Builtin {
-	return l.builtin(s.name, once, func(at syntax.Position, kwargs []starlark.Tuple) (starlark.Value, error) {
+	return l.builtin(s.name, false, func(at syntax.Position, kwargs []starlark.Tuple) (starlark.Value, error) {
 		block, err := fn(at, kwargs)
 		record := l.record(at, s.name)
+		record.twice = once && l.called[s.name]
 		l.made = append(l.made, record)
 
 		return &value[T]{block: block, made: record}, err
@@ -182,7 +186,14 @@ func refusePrint(thread *starlark.Thread, _ string) {
 }
 
 // checkHeld refuses the first block that no argument holds, such as a host(...) call that is not passed to project.
+// A second call of a block that may appear once is refused first, as a repeat, unless an argument holds it: a host dict holds one block for each cluster.
 func (l *loader) checkHeld() error {
+	for _, block := range l.made {
+		if block.twice && !block.held {
+			return refuseAt(block.at, "block `%s` appears twice. Keep one.", block.name)
+		}
+	}
+
 	for _, block := range l.made {
 		if !block.held {
 			return refuseAt(block.at, "`%s(...)` builds a block that no `%s` argument holds. Write %s(%s).", block.name, block.owner, block.owner, block.usage)

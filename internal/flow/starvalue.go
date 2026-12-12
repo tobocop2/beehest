@@ -29,6 +29,9 @@ type stepResult struct {
 
 	// Class is the slot class of a command call that names one. The step view finds the module that reads the fields of the line by it.
 	Class string `json:"class,omitempty"`
+
+	// ForeignHost is the cluster that a read which found the item foreign pinned the run to. The run builds only there and on other credential-free clusters.
+	ForeignHost string `json:"foreign_host,omitempty"`
 }
 
 // UnmarshalJSON reads a recorded step with each number kept as a json.Number, so that a replay holds the digits and the int or float kind
@@ -123,6 +126,10 @@ type script struct {
 	// hostChosen is the cluster that host_up recorded. host_teardown stops that cluster when the call names none.
 	hostChosen string
 
+	// foreignHost is the credential-free cluster that a run holding a foreign item is pinned to, and empty for an own item.
+	// The origin step and the reads that found the item foreign record it, so a replay rebuilds it.
+	foreignHost string
+
 	// nextRun is the id of the pass that next_pass recorded. The engine starts it when the run ends with no error.
 	nextRun string
 }
@@ -213,6 +220,8 @@ func (s *script) durableOutputs(builtin, label string, zeros map[string]any, fn 
 	if err != nil {
 		return nil, err
 	}
+
+	s.pinTo(done.ForeignHost)
 
 	if done.Stopped != nil {
 		s.stopped = done.Stopped

@@ -99,29 +99,44 @@ func LocalRunner(repository func(project string) bool, found gitexec.Repositorie
 	}
 }
 
-// BuildHostOf builds the host of the cluster that a run chose for the project. The adapter gets the project with that cluster as its build host.
+// BuildHostOf builds the host of the cluster that a run chose for the project. The adapter gets the project with that cluster as its build host
+// and the block of that cluster as its host block. A project with no block, and a run on "local", have no host.
 func BuildHostOf(cfg config.Config, build func(model.Project) (host.Host, error), project, cluster string) (host.Host, error) { //nolint:ireturn // the host contract
 	found, ok := cfg.Projects[project]
 	if !ok {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownProject, project)
 	}
 
-	if found.Host == nil {
-		return nil, ErrNoHost
-	}
-
-	chosen, err := found.HostFor(cluster)
+	on, err := OnCluster(found.Project, cluster)
 	if err != nil {
 		return nil, err
 	}
 
-	found.BuildHost = chosen
-
-	return build(found.Project)
+	return build(on)
 }
 
-// NoneHostsOf checks that a project declares its build host credentials = "none" and that every cluster of the project passes the credential check.
-// A project with no host block, or with a host that does not declare the key, is refused without a check.
+// OnCluster is the project as a run on the cluster sees it (see model.Project.On). An empty cluster gives the default of the project.
+// A project with no host block, and a run on "local", give ErrNoHost. A cluster that the project does not declare is refused.
+func OnCluster(project model.Project, cluster string) (model.Project, error) {
+	if len(project.HostedClusters()) == 0 {
+		return model.Project{}, ErrNoHost
+	}
+
+	chosen, err := project.HostFor(cluster)
+	if err != nil {
+		return model.Project{}, err
+	}
+
+	on := project.On(chosen)
+	if on.Host == nil {
+		return model.Project{}, ErrNoHost
+	}
+
+	return on, nil
+}
+
+// NoneHostsOf checks that a project declares a cluster whose host block is credentials = "none" and that the clusters of the project pass the credential check.
+// A project with no such cluster is refused without a check.
 func NoneHostsOf(cfg config.Config, check func(ctx context.Context, project model.Project) error) func(ctx context.Context, project string) error {
 	return func(ctx context.Context, project string) error {
 		found, ok := cfg.Projects[project]
@@ -129,7 +144,7 @@ func NoneHostsOf(cfg config.Config, check func(ctx context.Context, project mode
 			return fmt.Errorf("%w: %q", ErrUnknownProject, project)
 		}
 
-		if found.Host == nil || found.Host.Credentials != model.HostCredentialsNone {
+		if found.FreeHost() == "" {
 			return ErrNoNoneHost
 		}
 

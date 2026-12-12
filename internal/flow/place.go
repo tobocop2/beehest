@@ -21,9 +21,10 @@ type placement struct {
 }
 
 // placeCandidates are the declared build hosts that a gate may go to, or nil when the gate keeps its host.
-// A gate is placed when its project declares more than one host, the run recorded none in host_up, the gate is no program gate and the build has a host keeper.
+// A gate is placed when its project declares more than one host on one shared host block, the run recorded none in host_up, the gate is no program gate
+// and the build has a host keeper. A project that gives each cluster its own block keeps every gate on the cluster of its run.
 func (e *Engine) placeCandidates(in ExclusiveInput, recorded string) []string {
-	hosts := e.facts(in.Project).BuildHosts
+	hosts := e.facts(in.Project).PlacedHosts()
 	if e.deps.Hosts == nil || recorded != "" || len(hosts) < 2 || (in.Kind == kindGate && len(in.Request.Run) > 0) {
 		return nil
 	}

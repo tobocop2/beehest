@@ -37,34 +37,27 @@ func (a adapters) declaredHosts(cfg config.Config) []host.Declared {
 	byName := map[string]host.Declared{}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
-		project := cfg.Projects[name].Project
-		if project.Host == nil {
-			continue
-		}
-
-		a.declareClusters(project, byName)
+		a.declareClusters(cfg.Projects[name].Project, byName)
 	}
 
 	return slices.SortedFunc(maps.Values(byName), func(a, b host.Declared) int { return cmp.Compare(a.Name, b.Name) })
 }
 
-// declareClusters adds each cluster of the project that byName does not hold yet.
+// declareClusters adds each cluster of the project with a host block that byName does not hold yet.
 func (a adapters) declareClusters(project model.Project, byName map[string]host.Declared) {
-	for _, cluster := range project.DeclaredHosts() {
+	for _, cluster := range project.HostedClusters() {
 		if _, seen := byName[cluster]; !seen {
-			byName[cluster] = a.declare(project, cluster)
+			byName[cluster] = a.declare(project.On(cluster))
 		}
 	}
 }
 
-// declare describes the host of the cluster for the project. A host that cannot be built keeps the reason in BuildErr.
-func (a adapters) declare(project model.Project, cluster string) host.Declared {
+// declare describes the build host of the project, which carries the block of its cluster. A host that cannot be built keeps the reason in BuildErr.
+func (a adapters) declare(project model.Project) host.Declared {
 	declared := host.Declared{
-		Name: cluster, Provider: project.Host.Provider, Caps: config.SlotCaps(project.Host),
+		Name: project.BuildHost, Provider: project.Host.Provider, Caps: config.SlotCaps(project.Host),
 		Limits: host.Admission{MaxPressure: project.Host.MaxMemoryPressure, TargetLoad: project.Host.TargetLoad},
 	}
-
-	project.BuildHost = cluster
 
 	built, err := a.buildHost(project)
 	if err != nil {

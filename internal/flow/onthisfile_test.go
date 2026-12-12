@@ -276,7 +276,7 @@ func TestEngine_ARunStartedOutsideTheStoreIsRefusedBeforeItOpensAFile(t *testing
 
 	engine := newHarness(t).engine(t)
 
-	_, err := engine.runStar(engine.ctx, ItemInput{Item: testItem}, "", "")
+	_, err := engine.runStar(engine.ctx, ItemInput{Item: testItem}, opening{}, "")
 
 	require.ErrorIs(t, err, errNoRow)
 }
