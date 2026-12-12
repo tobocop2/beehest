@@ -186,6 +186,9 @@ push.branch: the name of the branch to push to. It is not empty.
 push.head: the commit of the clone to push. It is not empty.
 push.expect: the commit that the branch must hold now. The push then carries a lease on it. No value allows a new branch or a fast forward only.
 push.name: the suffix of the name of the step in the record.
+push_tag.tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
+push_tag.head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
+push_tag.name: the suffix of the name of the step in the record.
 item_comment.id: the id of the item to comment on. It is not empty.
 item_comment.text: the text of the comment. It is not empty.
 item_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.

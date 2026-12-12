@@ -140,7 +140,7 @@ func flowFactoryFrom(build func(context.Context, config.Config, flow.Options) (*
 				return nil, err
 			}
 
-			return client, nil
+			return hostsClient{Client: client, read: clientAdapters(opts).hostsReader(cfg)}, nil
 		},
 	}
 }

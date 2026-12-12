@@ -312,6 +312,7 @@ func signatures() map[string][]Param {
 	maps.Copy(all, swarmSignatures())
 	maps.Copy(all, eventSignatures())
 	maps.Copy(all, itemSignatures())
+	maps.Copy(all, pushSignatures())
 	maps.Copy(all, readSignatures())
 	maps.Copy(all, inboxSignatures())
 	maps.Copy(all, streamSignatures())
@@ -494,13 +495,22 @@ func itemSignatures() map[string][]Param {
 		prReviewName:   reviewParams(),
 		prOpenName:     {filled("title"), filled("base"), opt("body", KindText), opt("parent", KindText), forbidText(), label},
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
-		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
 
 		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailureModes()), forbidText(), label},
 
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
 
 		issueEditName: {opt("number", KindInt), words("add"), words("remove"), opt("milestone", KindText), opt("copy_from", KindInt), one(failureKeyword, FailureModes()), forbidText(), label},
+	}
+}
+
+// pushSignatures holds the builtins that push a branch or a tag.
+func pushSignatures() map[string][]Param {
+	label := opt(nameKeyword, KindText)
+
+	return map[string][]Param{
+		pushName:    {filled("branch"), filled("head"), opt("expect", KindText), label},
+		pushTagName: {filled("tag"), fullCommit("head"), label},
 	}
 }
 

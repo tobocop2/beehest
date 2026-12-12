@@ -676,12 +676,7 @@ type credentialCheck interface {
 
 // checkHosts builds the host of each cluster that the project declares, and runs the credential check of each one for a host declared credentials = "none".
 func (a adapters) checkHosts(ctx context.Context, project model.Project) error {
-	clusters := project.BuildHosts
-	if len(clusters) == 0 {
-		clusters = []string{project.BuildHost}
-	}
-
-	for _, cluster := range clusters {
+	for _, cluster := range project.DeclaredHosts() {
 		project.BuildHost = cluster
 
 		built, err := a.buildHost(project)

@@ -47,6 +47,7 @@ func TestAskerOf_ACallOfAStepWithAnEnforcerRunsUnderItWithAClosedPlanNoWiderThan
 	require.Len(t, enforcer.calls, 1, "the enforcer started the call")
 	assert.Equal(t, []string{filepath.Join(f.records, "claude"), "--version"}, enforcer.calls[0].Argv)
 	assert.Equal(t, f.work, enforcer.calls[0].Dir)
+	assert.Empty(t, enforcer.calls[0].Scope, "a short call of a step starts no scope")
 
 	plan := enforcer.plans[0]
 	assert.False(t, plan.Network)

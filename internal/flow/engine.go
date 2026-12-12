@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -88,6 +89,8 @@ type Options struct {
 	Retention time.Duration
 	// KeepRuns turns the deletion off, so every finished run stays: agents.retention_days set to 0.
 	KeepRuns bool
+	// ReapLeftovers is agents.reap_leftovers: each agent request names its own systemd user scope, and the process row records the name. False means no request has a scope and no row has a unit.
+	ReapLeftovers bool
 	// OverCap lets the first agent step of a run take a runner that is over its usage cap when no runner has room. The step records that it did.
 	OverCap bool
 	// OnOpen is what the start of the command line does with an open run of its item. The command reads it for its own start and takes the policy of its first start only: a takeover continues the run that the first start made.
@@ -268,6 +271,7 @@ type Engine struct {
 	cancels cancels
 	holds   holds
 	procs   *groups
+	scoped  bool
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
 	// progress writes the lines of the terminal: the start of a run and the start and end of each of its steps.
@@ -378,7 +382,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 
 	engine := &Engine{
 		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
-		procs: &groups{path: groupsFile(state.dir)}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
+		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, scoped: opts.ReapLeftovers, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
 
@@ -647,13 +651,17 @@ func (e *Engine) launchAndSchedule() error {
 
 // reapLeft stops the agent processes that a crashed worker left.
 func (e *Engine) reapLeft() error {
-	killed, err := e.procs.reap(e.ctx)
+	done, err := e.procs.reap(e.ctx)
 	if err != nil {
 		return err
 	}
 
-	if killed > 0 {
-		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", killed)
+	if done.failed != nil {
+		e.logger.Warn("cannot stop the systemd scope of an agent that a crashed worker left", "error", done.failed)
+	}
+
+	if done.killed > 0 {
+		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", done.killed)
 	}
 
 	return nil

@@ -1222,6 +1222,8 @@ type waiting[T any] struct {
 	wake *wakeups
 	// settling, when set, says whether the fact is known to be on its way. The tick then reads only while it says true, and a firing of wake reads at any time.
 	settling func() bool
+	// steps, when set, is the count of the steps of the run under test, in place of the steps that run records.
+	steps func() (int, error)
 }
 
 // wakeups is the one broadcast of a harness. A fake fires it when a fact of a wait may have come, and each wait that holds it reads once after each firing.
@@ -1272,7 +1274,7 @@ func (w *wakeups) next() <-chan struct{} {
 }
 
 // found reads the fact once without blocking.
-func (w waiting[T]) found(t *testing.T) (T, bool) {
+func (w waiting[T]) found(t waitT) (T, bool) {
 	t.Helper()
 
 	select {
@@ -1327,8 +1329,86 @@ func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
 }
 
 // waitOn is the one wait of the flow tests. It returns when the fact is recorded. When the run under test ends, or parks until after the bound, while the fact is still absent, it fails at once and names the run.
-// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling. The bound of eventTimeout stays only as a guard against a real hang.
+// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling.
+// The bound of eventTimeout is a guard against a real hang. A run that records no step in one window fails the wait, so a run that works slowly on a loaded host is not a hang. A run that records steps without end fails it after waitCapWindows windows.
 func waitOn[T any](t *testing.T, w waiting[T]) T {
+	t.Helper()
+
+	return waitOnFor(t, w, eventTimeout)
+}
+
+// stepsDone is the count of the steps that the run has recorded.
+func (r *runRef) stepsDone() (int, error) {
+	steps, err := dbos.GetWorkflowSteps(r.flow, r.id)
+
+	return len(steps), err
+}
+
+// advanced reads the count of steps of the run under test and says whether it is above seen. A wait with no run and no count never advances.
+func (w waiting[T]) advanced(seen int) (int, bool, error) {
+	count := w.steps
+	if count == nil && w.run != nil {
+		count = w.run.stepsDone
+	}
+
+	if count == nil {
+		return seen, false, nil
+	}
+
+	now, err := count()
+
+	return max(now, seen), now > seen, err
+}
+
+// waitT is what a wait needs of a test: a *testing.T, or a recorder that a test of the wait reads the failure from.
+type waitT interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}
+
+// waitCapWindows is the most windows of the hang guard that a wait lasts, whatever the run records. A run that records a step in each window keeps the wait open, and this cap ends it.
+const waitCapWindows = 3
+
+// hangGuard is the state of the hang guard of a wait: the window, the count of steps that the run had when the last window began, and the windows that have ended.
+type hangGuard struct {
+	window  time.Duration
+	steps   int
+	windows int
+}
+
+// startHangGuard reads the count of steps of the run when the wait begins. A count that cannot be read is 0, and the end of the first window reads it again and fails the wait if the read still fails.
+func (w waiting[T]) startHangGuard(window time.Duration) hangGuard {
+	steps := 0
+	if count, _, err := w.advanced(0); err == nil {
+		steps = count
+	}
+
+	return hangGuard{window: window, steps: steps}
+}
+
+// guardFired ends the wait when the run recorded no new step in the window that ended, or when the cap of windows is reached. Otherwise it keeps the count for the next window.
+func (w waiting[T]) guardFired(t waitT, g *hangGuard) {
+	t.Helper()
+
+	count, moved, err := w.advanced(g.steps)
+	if err != nil {
+		t.Fatalf("waited %s for %s, and the steps of the run cannot be read: %v%s", time.Duration(g.windows+1)*g.window, w.what, err, w.lastText())
+	}
+
+	if !moved {
+		t.Fatalf("waited %s for %s, and the run recorded no new step in the last %s; it has %d%s", time.Duration(g.windows+1)*g.window, w.what, g.window, count, w.lastText())
+	}
+
+	if g.windows++; g.windows >= waitCapWindows {
+		t.Fatalf("waited %s for %s, and the run still records steps (%d): the wait ends after %d windows%s", time.Duration(g.windows)*g.window, w.what, count, waitCapWindows, w.lastText())
+	}
+
+	g.steps = count
+}
+
+// waitOnFor is waitOn with the hang guard of the given window. The wait ends at the guard in the first window in which the run records no step after the count that it had when the wait began,
+// and ends at the guard after waitCapWindows windows whatever the run records.
+func waitOnFor[T any](t waitT, w waiting[T], window time.Duration) T {
 	t.Helper()
 
 	look := stallLook{checked: time.Now()}
@@ -1336,11 +1416,12 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 
 	defer stop()
 
-	bound := time.Now().Add(eventTimeout)
-	guard := time.NewTimer(eventTimeout)
+	bound := time.Now().Add(window)
+	guard := time.NewTimer(window)
 
 	defer guard.Stop()
 
+	hang := w.startHangGuard(window)
 	reading := true
 
 	for {
@@ -1359,7 +1440,9 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 		case <-tick:
 			reading = w.readsOnTick(&look)
 		case <-guard.C:
-			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
+			w.guardFired(t, &hang)
+			bound = time.Now().Add(window)
+			guard.Reset(window)
 		}
 	}
 }
@@ -1381,7 +1464,7 @@ func (w waiting[T]) readsOnTick(look *stallLook) bool {
 }
 
 // foundOrFailed reads the fact once when reading is true. When the fact is absent and the run is stalled, it fails the wait and names the run.
-func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time, reading bool) (T, bool) {
+func (w waiting[T]) foundOrFailed(t waitT, look *stallLook, bound time.Time, reading bool) (T, bool) {
 	t.Helper()
 
 	if reading {
@@ -1601,6 +1684,9 @@ type fakeForge struct {
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
+	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
+	pushedTags []string
+	pushTagErr error
 	// history is what History answers; historyErr fails it. historyAsked holds each History call as project|item.
 	history      []model.PriorPull
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
@@ -1877,6 +1963,16 @@ func (f *fakeForge) Push(_ context.Context, project, item, branch, head, expect 
 	f.pushed = append(f.pushed, strings.Join([]string{project, item, branch, head, expect}, "|"))
 
 	return f.pushErr
+}
+
+// PushTag records the call.
+func (f *fakeForge) PushTag(_ context.Context, project, item, tag, head string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pushedTags = append(f.pushedTags, strings.Join([]string{project, item, tag, head}, "|"))
+
+	return f.pushTagErr
 }
 
 // History records the call and answers with history.

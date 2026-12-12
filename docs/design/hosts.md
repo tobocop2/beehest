@@ -91,6 +91,23 @@ The job id, job state, disk reading and host status types live in `model`, so la
 
 Every process of the job is killed before the bank, also a process that left the process group of the unit. A kill that fails does not fail the wait. If the bank also fails, the kill error is part of the bank error. If the bank works, the wait logs a warning that names the job. Then the unit is stopped and reset after the bank. So the poll that first reads a final state writes it as an empty file beside the log. A second `Wait` for the same job reads that file, as a second read of a Slurm job reads `sacct`.
 
+#### The hosts section of `beehest status`
+
+`beehest status` lists each build host that a project declares, once, even when several projects declare it. The ssh provider is the only one with a reading. Each ssh host answers one read-only script in one call of ssh: the work root, the drain marker, the load averages, the core count, the memory pressure, the disk, the jobs that wait for a slot and the slots that jobs hold. A slurm or skypilot host shows the verdict `n/a`, because the scheduler of that provider owns the slots.
+
+All hosts are read at the same time. A host that does not answer in 10 seconds shows the verdict `unreadable` and the reason, so N dead hosts cost one timeout. The text and the JSON print one value.
+
+The verdict is the first row that matches:
+
+| Verdict | Rule |
+|---|---|
+| `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
+| `draining` | The drain marker exists. |
+| `overloaded` | The load per core is over `target_load` (1.0 when the key is not set), or the memory pressure is over `max_memory_pressure`. |
+| `underused` | Jobs wait for a slot and the load per core is at most 0.5. The slot caps hold the jobs back: raise `slots` or `gate_slots`. |
+| `busy` | A slot is taken, or a job waits. |
+| `idle` | No slot is taken and no job waits. |
+
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
 #### Make a build host
@@ -327,7 +344,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 |---|---|
 | `skypilot` | `cloud`, `region` (needs `cloud`), `instance_type`, `instance_sizes`, `disk_size_gb` (a whole number from 10 to 65536; the default is the disk size that SkyPilot picks), `spot` (`True` or `False`; the default is `False`; any other value is refused). The cluster name is `build_host`. |
 | `slurm` | The keys of the `ssh` block, including `control_persist`, and `cpus`, `memory` and `scratch` (the job asks Slurm for cores, memory and scratch disk). `work_root` is refused, because jobs run in the login folder. `build_host` is the ssh alias of the head node. |
-| `ssh` | `address`, `user`, `port`, `identity`, `work_root`, `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused), `control_persist` (see below). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
+| `ssh` | `address`, `user`, `port`, `identity`, `work_root` (empty, `~/` and a clean relative path, or a clean absolute path; a root with `..`, `.`, a doubled slash or a trailing slash is refused at load), `known_hosts` (`strict`, the default, or `accept-new`; a host key that changes is always refused), `control_persist` (see below). `build_host` is the ssh alias, so the ssh config of the user applies. The alias holds a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`, so a gcloud alias such as `rig.us-central1-a.bench` is allowed. |
 
 #### One ssh connection for many calls
 

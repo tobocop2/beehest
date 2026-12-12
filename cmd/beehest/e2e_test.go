@@ -88,7 +88,7 @@ func e2eBeehest() {
 // e2eFlow keeps the real client and gives the engine the fake collaborators.
 func e2eFlow(dir, path string) cli.Flow {
 	return cli.Flow{
-		Client: func(ctx context.Context, _ config.Config, opts flow.Options) (cli.Steering, error) {
+		Client: func(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Steering, error) {
 			files := e2eFiles{dir: dir}
 
 			client, err := flow.OpenClient(ctx, withModules(opts), flow.ReleaseDeps{Lifecycle: files, Trees: files})
@@ -96,7 +96,7 @@ func e2eFlow(dir, path string) cli.Flow {
 				return nil, err
 			}
 
-			return client, nil
+			return hostsClient{Client: client, read: clientAdapters(opts).hostsReader(cfg)}, nil
 		},
 		Engine: func(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
 			files := e2eFiles{dir: dir}
@@ -266,6 +266,8 @@ func (e2eFiles) Open(context.Context, string, string, flow.OpenRequest) (flow.Op
 }
 
 func (e2eFiles) Push(context.Context, string, string, string, string, string) error { return nil }
+
+func (e2eFiles) PushTag(context.Context, string, string, string, string) error { return nil }
 
 func (e2eFiles) History(context.Context, string, string) ([]model.PriorPull, error) { return nil, nil }
 

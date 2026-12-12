@@ -650,6 +650,9 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 		{"push", func(ctx context.Context, w runWrites) error {
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
+		{"push_tag", func(ctx context.Context, w runWrites) error {
+			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
+		}, forgeCount(&h.forge.pushedTags)},
 		{"ready", func(ctx context.Context, w runWrites) error { return w.MarkReady(ctx, testProject, testItem, "") }, count(&marks.mu, &marks.marks)},
 		{"item_create", func(ctx context.Context, w runWrites) error {
 			_, _, err := w.Create(ctx, testProject, "k", trackerstore.NewItem{Title: "t"})
