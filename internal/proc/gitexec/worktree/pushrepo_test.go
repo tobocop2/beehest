@@ -296,6 +296,7 @@ func TestClones_OpenRefusesARepositoryWhoseConfigHoldsASettingOutsideTheAllowLis
 
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
+	require.NotContains(t, err.Error(), "is damaged", "a refused setting is not a damaged repository, so the advice to remove the folder is wrong")
 
 	r.clones.PushCheck = func(context.Context, string) error { return nil }
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
@@ -304,6 +305,7 @@ func TestClones_OpenRefusesARepositoryWhoseConfigHoldsASettingOutsideTheAllowLis
 	r.clones.PushCheck = func(context.Context, string) error { return errNoLane }
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
 	require.ErrorContains(t, err, errNoLane.Error())
+	require.NotContains(t, err.Error(), "is damaged", "a check of the caller that refuses is not a damaged repository")
 }
 
 func TestClones_OpenIsAnErrorWhenTheRepositoryCannotBeMade(t *testing.T) {
@@ -586,6 +588,7 @@ func TestPusher_PushRefusesAPushRepositoryWhoseConfigHoldsASettingOutsideTheAllo
 	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)
 
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
+	require.NotContains(t, err.Error(), "is damaged")
 	assert.Equal(t, r.head, out(t, r.remote, "rev-parse", "refs/heads/fix-7"), "the push of a refused repository never reaches the remote")
 }
 
@@ -646,6 +649,26 @@ func TestOpenPushRepository_LeavesAnExistingRepositoryAloneWhileAnotherCallHolds
 	holdConfig(t, dir)
 
 	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+}
+
+func TestFetchHead_CopiesOntoAnExistingRepositoryWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+	git(t, source, "init", "-q", "-b", "main")
+	git(t, source, "commit", "-q", "--allow-empty", "-m", "one")
+	first := out(t, source, "rev-parse", "HEAD")
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.FetchHead(t.Context(), root, dir, source, uploadPack, "fix-7", first))
+
+	holdConfig(t, dir)
+	git(t, source, "commit", "-q", "--allow-empty", "-m", "two")
+	second := out(t, source, "rev-parse", "HEAD")
+
+	require.NoError(t, worktree.FetchHead(t.Context(), root, dir, source, uploadPack, "fix-7", second))
+	assert.Equal(t, second, out(t, dir, "rev-parse", "refs/heads/fix-7"))
 }
 
 func TestClones_OpenFindsTheRepositoryWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
