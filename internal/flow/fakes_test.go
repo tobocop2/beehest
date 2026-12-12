@@ -513,6 +513,8 @@ type fakeLifecycle struct {
 	failing  map[string]bool
 	takes    map[string]int
 	released []string
+	// deadlines is the deadline of the context of each release that had one, in order.
+	deadlines []time.Time
 	// failErr replaces errFake as the error of a failing step.
 	failErr error
 	// onClaim, when set, runs at the start of each Claim: a test uses it to move the clock during the take.
@@ -593,6 +595,11 @@ func (l *fakeLifecycle) Release(ctx context.Context, project, item, owner string
 
 	l.mu.Lock()
 	l.released = append(l.released, owner)
+
+	if deadline, ok := ctx.Deadline(); ok {
+		l.deadlines = append(l.deadlines, deadline)
+	}
+
 	l.mu.Unlock()
 
 	if l.hangs() {
@@ -611,6 +618,14 @@ func (l *fakeLifecycle) releasedBy() []string {
 	defer l.mu.Unlock()
 
 	return append([]string(nil), l.released...)
+}
+
+// releaseDeadlines lists the deadline of the context of each release, in order.
+func (l *fakeLifecycle) releaseDeadlines() []time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return append([]time.Time(nil), l.deadlines...)
 }
 
 // projectsSeen lists the project of each lifecycle call, in order.
@@ -1076,6 +1091,16 @@ func runOfClient(t *testing.T, client *Client) *runRef {
 
 // messagePending says whether a message on the inbox topic of the run waits unconsumed. DBOS wakes a receive for such a message at its next one-second poll, so the receive is not parked.
 func (r *runRef) messagePending() (bool, error) {
+	return r.inboxHolds(false)
+}
+
+// messageKept says whether a message on the inbox topic of the run is in the store, consumed or not. A run that a rewind reopened can take the message at once.
+func (r *runRef) messageKept() (bool, error) {
+	return r.inboxHolds(true)
+}
+
+// inboxHolds says whether a message on the inbox topic of the run is in the store, and, when consumed is false, not yet consumed.
+func (r *runRef) inboxHolds(consumed bool) (bool, error) {
 	db, err := sql.Open("sqlite", r.database+"?_pragma=busy_timeout(30000)")
 	if err != nil {
 		return false, err
@@ -1083,11 +1108,11 @@ func (r *runRef) messagePending() (bool, error) {
 
 	defer db.Close()
 
-	var pending bool
+	var holds bool
 
-	err = db.QueryRowContext(r.ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE destination_uuid = ? AND topic = ? AND consumed = 0)", r.id, inboxTopic).Scan(&pending)
+	err = db.QueryRowContext(r.ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE destination_uuid = ? AND topic = ? AND (consumed = 0 OR ?))", r.id, inboxTopic, consumed).Scan(&holds)
 
-	return pending, err
+	return holds, err
 }
 
 // stalled says why the run can no longer bring the awaited fact, or returns "". The run has ended, or it parks in a receive or a sleep that wakes after the bound of the wait. It reads under probe.lock and returns "" while another holder has it: a move holds it from its cancel to its rewind.
@@ -1171,7 +1196,7 @@ func (r *runRef) parked(bound time.Time) string {
 		return ""
 	}
 
-	return fmt.Sprintf("the run %s waits in step %d until %s, which is after the bound of the wait", r.id, last.StepID, wake.Format(time.RFC3339))
+	return fmt.Sprintf("the run %s waits in step %d until %s, which is after the bound %s of the wait", r.id, last.StepID, wake.Format(time.RFC3339), bound.Format(time.RFC3339))
 }
 
 // windowEnd reads the end of a receive window from the output of its DBOS.sleep step: Unix milliseconds.
@@ -1197,6 +1222,8 @@ type waiting[T any] struct {
 	wake *wakeups
 	// settling, when set, says whether the fact is known to be on its way. The tick then reads only while it says true, and a firing of wake reads at any time.
 	settling func() bool
+	// steps, when set, is the count of the steps of the run under test, in place of the steps that run records.
+	steps func() (int, error)
 }
 
 // wakeups is the one broadcast of a harness. A fake fires it when a fact of a wait may have come, and each wait that holds it reads once after each firing.
@@ -1247,7 +1274,7 @@ func (w *wakeups) next() <-chan struct{} {
 }
 
 // found reads the fact once without blocking.
-func (w waiting[T]) found(t *testing.T) (T, bool) {
+func (w waiting[T]) found(t waitT) (T, bool) {
 	t.Helper()
 
 	select {
@@ -1302,8 +1329,86 @@ func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
 }
 
 // waitOn is the one wait of the flow tests. It returns when the fact is recorded. When the run under test ends, or parks until after the bound, while the fact is still absent, it fails at once and names the run.
-// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling. The bound of eventTimeout stays only as a guard against a real hang.
+// The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling.
+// The bound of eventTimeout is a guard against a real hang. A run that records no step in one window fails the wait, so a run that works slowly on a loaded host is not a hang. A run that records steps without end fails it after waitCapWindows windows.
 func waitOn[T any](t *testing.T, w waiting[T]) T {
+	t.Helper()
+
+	return waitOnFor(t, w, eventTimeout)
+}
+
+// stepsDone is the count of the steps that the run has recorded.
+func (r *runRef) stepsDone() (int, error) {
+	steps, err := dbos.GetWorkflowSteps(r.flow, r.id)
+
+	return len(steps), err
+}
+
+// advanced reads the count of steps of the run under test and says whether it is above seen. A wait with no run and no count never advances.
+func (w waiting[T]) advanced(seen int) (int, bool, error) {
+	count := w.steps
+	if count == nil && w.run != nil {
+		count = w.run.stepsDone
+	}
+
+	if count == nil {
+		return seen, false, nil
+	}
+
+	now, err := count()
+
+	return max(now, seen), now > seen, err
+}
+
+// waitT is what a wait needs of a test: a *testing.T, or a recorder that a test of the wait reads the failure from.
+type waitT interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}
+
+// waitCapWindows is the most windows of the hang guard that a wait lasts, whatever the run records. A run that records a step in each window keeps the wait open, and this cap ends it.
+const waitCapWindows = 3
+
+// hangGuard is the state of the hang guard of a wait: the window, the count of steps that the run had when the last window began, and the windows that have ended.
+type hangGuard struct {
+	window  time.Duration
+	steps   int
+	windows int
+}
+
+// startHangGuard reads the count of steps of the run when the wait begins. A count that cannot be read is 0, and the end of the first window reads it again and fails the wait if the read still fails.
+func (w waiting[T]) startHangGuard(window time.Duration) hangGuard {
+	steps := 0
+	if count, _, err := w.advanced(0); err == nil {
+		steps = count
+	}
+
+	return hangGuard{window: window, steps: steps}
+}
+
+// guardFired ends the wait when the run recorded no new step in the window that ended, or when the cap of windows is reached. Otherwise it keeps the count for the next window.
+func (w waiting[T]) guardFired(t waitT, g *hangGuard) {
+	t.Helper()
+
+	count, moved, err := w.advanced(g.steps)
+	if err != nil {
+		t.Fatalf("waited %s for %s, and the steps of the run cannot be read: %v%s", time.Duration(g.windows+1)*g.window, w.what, err, w.lastText())
+	}
+
+	if !moved {
+		t.Fatalf("waited %s for %s, and the run recorded no new step in the last %s; it has %d%s", time.Duration(g.windows+1)*g.window, w.what, g.window, count, w.lastText())
+	}
+
+	if g.windows++; g.windows >= waitCapWindows {
+		t.Fatalf("waited %s for %s, and the run still records steps (%d): the wait ends after %d windows%s", time.Duration(g.windows)*g.window, w.what, count, waitCapWindows, w.lastText())
+	}
+
+	g.steps = count
+}
+
+// waitOnFor is waitOn with the hang guard of the given window. The wait ends at the guard in the first window in which the run records no step after the count that it had when the wait began,
+// and ends at the guard after waitCapWindows windows whatever the run records.
+func waitOnFor[T any](t waitT, w waiting[T], window time.Duration) T {
 	t.Helper()
 
 	look := stallLook{checked: time.Now()}
@@ -1311,11 +1416,12 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 
 	defer stop()
 
-	bound := time.Now().Add(eventTimeout)
-	guard := time.NewTimer(eventTimeout)
+	bound := time.Now().Add(window)
+	guard := time.NewTimer(window)
 
 	defer guard.Stop()
 
+	hang := w.startHangGuard(window)
 	reading := true
 
 	for {
@@ -1334,7 +1440,9 @@ func waitOn[T any](t *testing.T, w waiting[T]) T {
 		case <-tick:
 			reading = w.readsOnTick(&look)
 		case <-guard.C:
-			t.Fatalf("waited %s for %s%s", eventTimeout, w.what, w.lastText())
+			w.guardFired(t, &hang)
+			bound = time.Now().Add(window)
+			guard.Reset(window)
 		}
 	}
 }
@@ -1356,7 +1464,7 @@ func (w waiting[T]) readsOnTick(look *stallLook) bool {
 }
 
 // foundOrFailed reads the fact once when reading is true. When the fact is absent and the run is stalled, it fails the wait and names the run.
-func (w waiting[T]) foundOrFailed(t *testing.T, look *stallLook, bound time.Time, reading bool) (T, bool) {
+func (w waiting[T]) foundOrFailed(t waitT, look *stallLook, bound time.Time, reading bool) (T, bool) {
 	t.Helper()
 
 	if reading {
@@ -1400,6 +1508,13 @@ func hang[T any](release <-chan T) {
 func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, error) {
 	t.Helper()
 
+	return resultOfWatchedHandle(t, handle, nil)
+}
+
+// resultOfWatchedHandle is resultOfHandle for a test that has a run under test. The wait fails at once when the run ends or parks without a result.
+func resultOfWatchedHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R], run *runRef) (R, error) {
+	t.Helper()
+
 	type outcome struct {
 		result R
 		err    error
@@ -1412,7 +1527,7 @@ func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, erro
 		done <- outcome{result: result, err: err}
 	}()
 
-	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), ch: done})
+	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), run: run, ch: done})
 
 	return got.result, got.err
 }
@@ -1569,6 +1684,9 @@ type fakeForge struct {
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
+	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
+	pushedTags []string
+	pushTagErr error
 	// history is what History answers; historyErr fails it. historyAsked holds each History call as project|item.
 	history      []model.PriorPull
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
@@ -1578,6 +1696,11 @@ type fakeForge struct {
 	feedback      PullFeedback
 	feedbackErr   error
 	feedbackAsked []string
+	// checks is what Checks answers; checksErr fails it. checksAsked holds each Checks call as project|item|pr.
+	checks      PullChecks
+	checksSeq   []PullChecks // the answers of the next calls, in order, before checks answers
+	checksErr   error
+	checksAsked []string
 	// resolved holds each ResolveThread call as project|item|pr|thread. resolveErr fails it. resolveChanged is what it answers as changed, and resolveNumber as the number.
 	resolved       []string
 	resolveErr     error
@@ -1592,6 +1715,15 @@ type fakeForge struct {
 	editTitleErr        error
 	editAsked           []EditRequest
 	editWrites          []string
+	// tagLabels and tagMilestone are the labels and the milestone that Tag reads and writes. tagNumber is the number that it answers with. tagErr fails Tag before it reads.
+	// tagLateErr fails Tag after it wrote the labels to add and before it removes any. tagAsked holds each Tag request. tagWrites holds each write of Tag as add|names, remove|names or milestone|title.
+	tagLabels    []string
+	tagMilestone string
+	tagNumber    int
+	tagErr       error
+	tagLateErr   error
+	tagAsked     []TagRequest
+	tagWrites    []string
 	// talk holds the conversation comments of each item number, in the order they were written. talkErr fails every read of them, and talkReads counts the reads.
 	talk      map[int][]model.Comment
 	talkErr   error
@@ -1666,12 +1798,12 @@ var errEditMoved = errors.New("the text changed since the workflow read it")
 
 // editMoved is true when the call expects a text and the pull request has neither that text nor the new one.
 func editMoved(current, want, expect string) bool {
-	return want != "" && expect != "" && current != want && current != expect
+	return want != "" && expect != "" && !SameText(current, want) && !SameText(current, expect)
 }
 
 // editWrite writes want into current unless the part is left alone or has the text already. It returns the text it replaced, empty when it wrote nothing.
 func (f *fakeForge) editWrite(kind string, current *string, want string) string {
-	if want == "" || *current == want {
+	if want == "" || SameText(*current, want) {
 		return ""
 	}
 
@@ -1721,6 +1853,65 @@ func (f *fakeForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditR
 	return out, nil
 }
 
+// Tag records the request, then reads and writes tagLabels and tagMilestone as the forge of the commands does: a label that is on, or a milestone that is set, writes nothing.
+func (f *fakeForge) Tag(_ context.Context, _, _ string, req TagRequest) (TagResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.tagAsked = append(f.tagAsked, req)
+
+	if f.tagErr != nil {
+		return TagResult{}, f.tagErr
+	}
+
+	out := TagResult{Number: f.tagNumber, OldMilestone: ""}
+
+	for _, name := range req.Add {
+		if !slices.Contains(f.tagLabels, name) {
+			out.Added = append(out.Added, name)
+		}
+	}
+
+	if len(out.Added) > 0 {
+		f.tagLabels = append(f.tagLabels, out.Added...)
+		f.tagWrites = append(f.tagWrites, "add|"+strings.Join(out.Added, ","))
+		out.Changed = true
+	}
+
+	out.Labels, out.Milestone = slices.Clone(f.tagLabels), f.tagMilestone
+
+	if f.tagLateErr != nil {
+		return out, f.tagLateErr
+	}
+
+	return f.tagRest(req, out), nil
+}
+
+// tagRest removes the labels of the request that are on and sets the milestone when it differs, and returns the result with those writes.
+func (f *fakeForge) tagRest(req TagRequest, out TagResult) TagResult {
+	for _, name := range req.Remove {
+		if slices.Contains(f.tagLabels, name) {
+			out.Removed = append(out.Removed, name)
+		}
+	}
+
+	if len(out.Removed) > 0 {
+		f.tagLabels = slices.DeleteFunc(f.tagLabels, func(name string) bool { return slices.Contains(out.Removed, name) })
+		f.tagWrites = append(f.tagWrites, "remove|"+strings.Join(out.Removed, ","))
+		out.Changed = true
+	}
+
+	if req.Milestone != "" && req.Milestone != f.tagMilestone {
+		out.OldMilestone, f.tagMilestone = f.tagMilestone, req.Milestone
+		f.tagWrites = append(f.tagWrites, "milestone|"+req.Milestone)
+		out.Changed = true
+	}
+
+	out.Labels, out.Milestone = slices.Clone(f.tagLabels), f.tagMilestone
+
+	return out
+}
+
 // Feedback records the call as project|item|pr and answers with feedback.
 func (f *fakeForge) Feedback(_ context.Context, project, item string, pr int) (PullFeedback, error) {
 	f.mu.Lock()
@@ -1729,6 +1920,23 @@ func (f *fakeForge) Feedback(_ context.Context, project, item string, pr int) (P
 	f.feedbackAsked = append(f.feedbackAsked, fmt.Sprintf("%s|%s|%d", project, item, pr))
 
 	return f.feedback, f.feedbackErr
+}
+
+// Checks records the call as project|item|pr and answers with checks.
+func (f *fakeForge) Checks(_ context.Context, project, item string, pr int) (PullChecks, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.checksAsked = append(f.checksAsked, fmt.Sprintf("%s|%s|%d", project, item, pr))
+
+	if len(f.checksSeq) > 0 {
+		next := f.checksSeq[0]
+		f.checksSeq = f.checksSeq[1:]
+
+		return next, f.checksErr
+	}
+
+	return f.checks, f.checksErr
 }
 
 // ResolveThread records the call as project|item|pr|thread and answers with resolveNumber and resolveChanged.
@@ -1755,6 +1963,16 @@ func (f *fakeForge) Push(_ context.Context, project, item, branch, head, expect 
 	f.pushed = append(f.pushed, strings.Join([]string{project, item, branch, head, expect}, "|"))
 
 	return f.pushErr
+}
+
+// PushTag records the call.
+func (f *fakeForge) PushTag(_ context.Context, project, item, tag, head string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pushedTags = append(f.pushedTags, strings.Join([]string{project, item, tag, head}, "|"))
+
+	return f.pushTagErr
 }
 
 // History records the call and answers with history.

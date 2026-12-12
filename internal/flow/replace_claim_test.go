@@ -332,7 +332,7 @@ func TestReplace_TheClaimWaitIgnoresTheMarkOfAnotherItemAndTheMarkOfItsOwnRun(t 
 	start := time.Now()
 
 	require.NoError(t, engine.awaitRelease(t.Context(), testItem, runID(testItem, 1)))
-	assert.Less(t, time.Since(start), 30*time.Second, "a mark on another item and a mark on the run itself do not hold the claim")
+	assert.Less(t, time.Since(start), soonBound, "a mark on another item and a mark on the run itself do not hold the claim")
 }
 
 func TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel(t *testing.T) {
@@ -348,7 +348,7 @@ func TestReplace_TheClaimWaitIgnoresTheMarkOfARunThatEndedWithoutACancel(t *test
 	start := time.Now()
 
 	require.NoError(t, engine.awaitRelease(t.Context(), testItem, runID(testItem, 2)))
-	assert.Less(t, time.Since(start), 30*time.Second, "a mark on a run that ended does not hold the claim")
+	assert.Less(t, time.Since(start), soonBound, "a mark on a run that ended does not hold the claim")
 }
 
 func TestReplace_TheClaimWaitReportsAStoreThatCannotBeRead(t *testing.T) {

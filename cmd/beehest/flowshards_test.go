@@ -45,7 +45,7 @@ func putText(t *testing.T, path, text string) string {
 	return path
 }
 
-// junitReport writes a JUnit report in the layout of gotestsum: one testcase element on each line. A case is "name seconds".
+// junitReport writes a JUnit report in the layout of gotestsum. A case is "name seconds", or "name seconds skipped" for a test that the run skipped.
 func junitReport(t *testing.T, path string, cases ...string) string {
 	t.Helper()
 
@@ -55,6 +55,14 @@ func junitReport(t *testing.T, path string, cases ...string) string {
 
 	for _, c := range cases {
 		name, seconds, _ := strings.Cut(c, " ")
+		seconds, skipped := strings.CutSuffix(seconds, " skipped")
+
+		if skipped {
+			fmt.Fprintf(&report, "    <testcase classname=\"pkg\" name=\"%s\" time=\"%s\">\n      <skipped message=\"needs Postgres\"></skipped>\n    </testcase>\n", name, seconds)
+
+			continue
+		}
+
 		fmt.Fprintf(&report, "    <testcase classname=\"pkg\" name=\"%s\" time=\"%s\"></testcase>\n", name, seconds)
 	}
 
@@ -226,8 +234,277 @@ func TestFlowShards_TimesRefusesAReportItCannotRead(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "times"))
 }
 
-// flowTimesFix is the sentence that the check prints last: run make test to the end first, then make test-times.
-const flowTimesFix = "Run make test to the end, then run make test-times, and commit scripts/flow-test-times.txt. See docs/testing.md"
+func TestFlowShards_AddWritesOnlyTheLinesOfTheListedTestsWithNoLineKeepsTheOtherLinesAndSortsByName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\nTestD\n")
+	times := putText(t, filepath.Join(dir, "times"), "7.00 TestA\n9.00 TestC\n")
+	one := junitReport(t, filepath.Join(dir, "one.xml"), "TestD 2.00", "TestB 1.00", "TestB/sub 3.00", "TestA 99.00", "TestGone 5.00")
+	two := junitReport(t, filepath.Join(dir, "two.xml"), "TestB 0.50")
+
+	out, err := runFlowShards(t, "add", list, times, one, two)
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "7.00 TestA\n3.00 TestB\n9.00 TestC\n2.00 TestD\n", mustReadFlow(t, times), "the lines of TestA and TestC stay, TestB takes the larger of its time and its subtest, and TestGone is not listed")
+}
+
+func TestFlowShards_AddWritesNoLineForASkippedTestAndNamesItOnStderr(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestSkipped\nTestPassed\n")
+	times := putText(t, filepath.Join(dir, "times"), "7.00 TestA\n")
+	report := junitReport(t, filepath.Join(dir, "r.xml"), "TestPassed 2.00", "TestSkipped 0.00 skipped")
+
+	out, err := runFlowShards(t, "add", list, times, report)
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "7.00 TestA\n2.00 TestPassed\n", mustReadFlow(t, times), "the skipped test did not run, so it gets no 0.00 line")
+	assert.Contains(t, out, "  TestSkipped\n")
+	assert.NotContains(t, out, "TestPassed", "a test with a line is not named")
+}
+
+func TestFlowShards_AddTakesTheLineOfASkippedTestFromAReportWhereItRan(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\n")
+	times := filepath.Join(dir, "times")
+	skipped := junitReport(t, filepath.Join(dir, "one.xml"), "TestA 0.00 skipped")
+	ran := junitReport(t, filepath.Join(dir, "two.xml"), "TestA 4.00")
+
+	out, err := runFlowShards(t, "add", list, times, skipped, ran)
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "4.00 TestA\n", mustReadFlow(t, times))
+	assert.NotContains(t, out, "TestA", "a test that ran in one report is not named as skipped")
+}
+
+func TestFlowShards_AddLeavesTheFileAloneWhenEveryTestWithNoLineWasSkipped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "7.00 TestA\n")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestB 0.00 skipped"))
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "7.00 TestA\n", mustReadFlow(t, times), "no blank line and no 0.00 line")
+	assert.Contains(t, out, "  TestB\n")
+}
+
+func TestFlowShards_AddStillRefusesATestWithNoTimeWhenAnotherTestWasSkipped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestSkipped\nTestMissing\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestOld\n")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestSkipped 0.00 skipped"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "  TestMissing\n")
+	assert.Equal(t, "1.00 TestOld\n", mustReadFlow(t, times))
+}
+
+func TestFlowShards_AddKeepsTheLineOfATestWhoseSubtestWasSkippedAndReadsASkipOnTheTestcaseLine(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestParent\nTestInline\n")
+	times := filepath.Join(dir, "times")
+	report := putText(t, filepath.Join(dir, "r.xml"), `<testsuites>
+  <testsuite name="pkg">
+    <testcase classname="pkg" name="TestParent" time="3.00"></testcase>
+    <testcase classname="pkg" name="TestParent/sub" time="0.00"><skipped message="x"></skipped></testcase>
+    <testcase classname="pkg" name="TestInline" time="0.00"><skipped message="x"></skipped></testcase>
+    <testcase classname="pkg" name="TestEmpty" time="0.00"/>
+  </testsuite>
+</testsuites>
+`)
+
+	out, err := runFlowShards(t, "add", list, times, report)
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "3.00 TestParent\n", mustReadFlow(t, times), "a skipped subtest does not skip its parent, and a skip on the testcase line counts")
+	assert.Contains(t, out, "  TestInline\n")
+}
+
+func TestFlowShards_AddKeepsTheTimeOfATestThatPassedAndWasSkippedInOneReportInEitherOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestPassFirst\nTestSkipFirst\n")
+	times := filepath.Join(dir, "times")
+	report := junitReport(t, filepath.Join(dir, "r.xml"), "TestPassFirst 5.00", "TestPassFirst 0.00 skipped", "TestSkipFirst 0.00 skipped", "TestSkipFirst 3.00")
+
+	out, err := runFlowShards(t, "add", list, times, report)
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "5.00 TestPassFirst\n3.00 TestSkipFirst\n", mustReadFlow(t, times), "a test with a pass result keeps the time of that result")
+	assert.NotContains(t, out, "TestPassFirst")
+	assert.NotContains(t, out, "TestSkipFirst")
+}
+
+func TestFlowShards_AddNamesAtMostFiveSkippedTestsInNameOrderAndCountsTheRest(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	// The list holds the names in reverse order, and the script keeps the list order up to its sort.
+	var names, cases []string
+
+	for i := 40; i >= 1; i-- {
+		name := fmt.Sprintf("TestS%02d", i)
+		names = append(names, name)
+		cases = append(cases, name+" 0.00 skipped")
+	}
+
+	list := putText(t, filepath.Join(dir, "list"), strings.Join(names, "\n")+"\n")
+	times := filepath.Join(dir, "times")
+	report := junitReport(t, filepath.Join(dir, "r.xml"), cases...)
+
+	out, err := runFlowShards(t, "add", list, times, report)
+
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "  TestS01\n  TestS02\n  TestS03\n  TestS04\n  TestS05\n  and 35 more\n", "the five first names in name order, then the count of the rest")
+	assert.NotContains(t, out, "TestS06")
+}
+
+func TestFlowShards_AddWritesTheLineOfTheLastTestOfAReportThatEndsBeforeItsClosingTag(t *testing.T) {
+	t.Parallel()
+
+	for name, cutFirst := range map[string]bool{
+		"the_next_report_does_not_take_over_the_open_case": true,
+		"the_open_case_of_the_last_report_gets_its_line":   false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\n")
+			times := filepath.Join(dir, "times")
+			cut := putText(t, filepath.Join(dir, "cut.xml"), `<testsuites>
+  <testsuite name="pkg">
+    <testcase classname="pkg" name="TestA" time="1.00"></testcase>
+    <testcase classname="pkg" name="TestB" time="2.00">
+`)
+			other := junitReport(t, filepath.Join(dir, "other.xml"), "TestC 3.00")
+			reports := []string{other, cut}
+
+			if cutFirst {
+				reports = []string{cut, other}
+			}
+
+			out, err := runFlowShards(t, append([]string{"add", list, times}, reports...)...)
+
+			require.NoError(t, err, out)
+			assert.Equal(t, "1.00 TestA\n2.00 TestB\n3.00 TestC\n", mustReadFlow(t, times), "the open case at the end of a cut report gets its line, as before")
+		})
+	}
+}
+
+func TestFlowShards_AddCreatesTheTimesFileWhenThereIsNone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestB\nTestA\n")
+	times := filepath.Join(dir, "times")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestB 2.00", "TestA 1.00"))
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "1.00 TestA\n2.00 TestB\n", mustReadFlow(t, times))
+}
+
+func TestFlowShards_AddLeavesTheFileByteForByteWhenEveryListedTestHasALine(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "5.00 TestB\n1.00 TestA\n")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestA 77.00", "TestB 88.00"))
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "5.00 TestB\n1.00 TestA\n", mustReadFlow(t, times), "a line that exists keeps its time and its place, and no sort touches the file")
+}
+
+func TestFlowShards_AddRefusesAReportWithNoTimeForATestWithNoLineAndLeavesTheFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestNew1\nTestNew2\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA\n")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestNew1 4.00"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "  TestNew2\n")
+	assert.NotContains(t, out, "TestNew1", "a test with a time in the report is not named")
+	assert.Equal(t, "1.00 TestA\n", mustReadFlow(t, times), "a report that lacks one test adds no line of the other")
+}
+
+func TestFlowShards_AddRefusesAReportItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\n")
+	times := putText(t, filepath.Join(dir, "times"), "")
+
+	out, err := runFlowShards(t, "add", list, times, filepath.Join(dir, "nothing.xml"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "cannot read")
+}
+
+func TestFlowShards_AddWithTooFewArgumentsPrintsTheUsage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	out, err := runFlowShards(t, "add", putText(t, filepath.Join(dir, "list"), "TestA\n"), filepath.Join(dir, "times"))
+
+	var exit *exec.ExitError
+
+	require.ErrorAs(t, err, &exit)
+	assert.Equal(t, 2, exit.ExitCode())
+	assert.Contains(t, out, "usage:")
+	assert.NoFileExists(t, filepath.Join(dir, "times"))
+}
+
+func TestFlowShards_AddRefusesAFileThatIsNotSortedByNameAndNamesTheFirstRowOutOfOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\nTestC\nTestD\nTestE\n")
+	text := "1.00 TestA\n5.00 TestC\n2.00 TestB\n9.00 TestD\n"
+	times := putText(t, filepath.Join(dir, "times"), text)
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestE 3.00"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "TestB")
+	assert.NotContains(t, out, "TestD", "only the first row out of order is named")
+	assert.Equal(t, text, mustReadFlow(t, times), "a file that is not sorted is not rewritten")
+}
+
+func TestFlowShards_AddEndsTheFileWithOneNewlineWhenTheFileHadNone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	list := putText(t, filepath.Join(dir, "list"), "TestA\nTestB\n")
+	times := putText(t, filepath.Join(dir, "times"), "1.00 TestA")
+
+	out, err := runFlowShards(t, "add", list, times, junitReport(t, filepath.Join(dir, "r.xml"), "TestB 2.00"))
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "1.00 TestA\n2.00 TestB\n", mustReadFlow(t, times), "the last old row and the first new row stay on two lines")
+}
+
+// flowTimesFix is the sentence that the check prints last: run make test-times-new, then commit the file.
+const flowTimesFix = "Run make test-times-new, and commit scripts/flow-test-times.txt. See docs/testing.md"
 
 func TestFlowShards_CheckNamesEachListedTestWithNoLineAndPrintsTheStepsOfTheFixInOrder(t *testing.T) {
 	t.Parallel()
@@ -532,4 +809,152 @@ func mustReadFlow(t *testing.T, path string) string {
 	require.NoError(t, err)
 
 	return string(raw)
+}
+
+// flowNewRun runs "make test-times-new" over four listed tests with the fake go and the fake gotestsum. See flowNewRunList.
+func flowNewRun(t *testing.T, timesFile, exit string, extra ...string) (string, string, error) {
+	t.Helper()
+
+	return flowNewRunList(t, timesFile, exit, "printf 'TestA\\nTestB\\nTestC\\nTestD\\n'", extra...)
+}
+
+// flowNewRunList runs "make test-times-new" with a fake go that runs <listCommand> to list the tests and a fake gotestsum. Each run of the
+// fake gotestsum appends its -run argument as a line to <run>, fails when the argument holds 131072 bytes or more (the limit of one argument
+// on Linux), writes a report with 2.50 seconds for each name, and exits with <exit>. It returns the text of the run file, the output and the error.
+func flowNewRunList(t *testing.T, timesFile, exit, listCommand string, extra ...string) (string, string, error) {
+	t.Helper()
+
+	dir, tools := t.TempDir(), t.TempDir()
+	run := filepath.Join(tools, "run")
+	writeTool(t, tools, "go", "#!/bin/sh\n"+listCommand+"\n")
+	writeTool(t, tools, "gotestsum", `#!/bin/sh
+prev=
+for a in "$@"; do
+	case $prev in
+	--junitfile) file=$a ;;
+	-run) names=$a ;;
+	esac
+	prev=$a
+done
+if [ "${#names}" -ge 131072 ]; then echo "fake gotestsum: argument list too long" >&2; exit 126; fi
+echo "$names" >> `+run+`
+names=${names#^(}
+names=${names%)$}
+{
+	echo '<testsuites>'
+	echo "$names" | tr '|' '\n' | while read -r n; do
+		if [ -n "$n" ]; then echo "<testcase classname=\"p\" name=\"$n\" time=\"2.50\"></testcase>"; fi
+	done
+	echo '</testsuites>'
+} > "$file"
+exit `+exit+"\n")
+
+	out, err := flowMake(t, dir, tools, nil, append([]string{"test-times-new", "GO_TEST_PROCS=1", "FLOW_TIMES=" + timesFile}, extra...)...)
+
+	ran, readErr := os.ReadFile(run) //nolint:gosec // G304: the path is in the temporary folder of this test
+	if readErr != nil {
+		ran = nil
+	}
+
+	return string(ran), out, err
+}
+
+func TestMakefile_TestTimesNewRunsOnlyTheTestsWithNoLineAndAddsTheirLines(t *testing.T) {
+	t.Parallel()
+
+	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), "7.00 TestA\n9.00 TestC\n")
+
+	ran, out, err := flowNewRun(t, timesFile, "0")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "^(TestB|TestD)$\n", ran, "the run holds the two tests with no line and no other test")
+	assert.Equal(t, "7.00 TestA\n2.50 TestB\n9.00 TestC\n2.50 TestD\n", mustReadFlow(t, timesFile))
+}
+
+func TestMakefile_TestTimesNewRunsNoTestWhenEveryTestHasALine(t *testing.T) {
+	t.Parallel()
+
+	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), "1.00 TestA\n1.00 TestB\n1.00 TestC\n1.00 TestD\n")
+
+	ran, out, err := flowNewRun(t, timesFile, "0")
+
+	require.NoError(t, err, out)
+	assert.Empty(t, ran, "no test runs")
+	assert.Contains(t, out, "every flow test has a line")
+	assert.Equal(t, "1.00 TestA\n1.00 TestB\n1.00 TestC\n1.00 TestD\n", mustReadFlow(t, timesFile))
+}
+
+func TestMakefile_TestTimesNewAddsNoLineWhenTheRunOfTheNewTestsFails(t *testing.T) {
+	t.Parallel()
+
+	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), "7.00 TestA\n")
+
+	_, out, err := flowNewRun(t, timesFile, "1")
+
+	require.Error(t, err, out)
+	assert.Equal(t, "7.00 TestA\n", mustReadFlow(t, timesFile), "a failed run is not a time")
+}
+
+func TestMakefile_TestTimesNewCreatesTheTimesFileWhenThereIsNone(t *testing.T) {
+	t.Parallel()
+
+	timesFile := filepath.Join(t.TempDir(), "times")
+
+	ran, out, err := flowNewRun(t, timesFile, "0")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "^(TestA|TestB|TestC|TestD)$\n", ran)
+	assert.Equal(t, "2.50 TestA\n2.50 TestB\n2.50 TestC\n2.50 TestD\n", mustReadFlow(t, timesFile))
+}
+
+func TestMakefile_TestTimesNewStopsWhenGoListsNoTest(t *testing.T) {
+	t.Parallel()
+
+	dir, tools := t.TempDir(), t.TempDir()
+	writeTool(t, tools, "go", "#!/bin/sh\nexit 0\n")
+
+	out, err := flowMake(t, dir, tools, nil, "test-times-new", "FLOW_TIMES="+filepath.Join(t.TempDir(), "times"))
+
+	require.Error(t, err)
+	assert.Contains(t, out, "go test listed no flow tests")
+}
+
+func TestMakefile_TestTimesNewGivesEachRunAtMostFlowRunBytesOfNames(t *testing.T) {
+	t.Parallel()
+
+	timesFile := filepath.Join(t.TempDir(), "times")
+
+	ran, out, err := flowNewRun(t, timesFile, "0", "FLOW_RUN_BYTES=20")
+
+	require.NoError(t, err, out)
+	assert.Equal(t, "^(TestA|TestB|TestC)$\n^(TestD)$\n", ran, "three names fill 18 of the 20 bytes, and the fourth starts a new run")
+	assert.Equal(t, "2.50 TestA\n2.50 TestB\n2.50 TestC\n2.50 TestD\n", mustReadFlow(t, timesFile), "the reports of both runs are added")
+}
+
+func TestMakefile_TestTimesNewRunsAListOverTheLimitOfOneArgumentInBatches(t *testing.T) {
+	t.Parallel()
+
+	timesFile := putText(t, filepath.Join(t.TempDir(), "times"), "")
+	list := `awk 'BEGIN { for (i = 1; i <= 4000; i++) printf "TestBatchNameWithALongSuffix%05d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", i }'`
+
+	ran, out, err := flowNewRunList(t, timesFile, "0", list)
+
+	require.NoError(t, err, out)
+	assert.Greater(t, strings.Count(ran, "\n"), 1, "the list is over 131072 bytes, so it takes more than one run")
+	assert.Equal(t, 4000, strings.Count(mustReadFlow(t, timesFile), "\n"), "every new test gets a line")
+}
+
+func TestMakefile_TestTimesNewDependsOnNoStepOfTheGate(t *testing.T) {
+	t.Parallel()
+
+	out, err := flowMake(t, t.TempDir(), t.TempDir(), nil, "-pn", "test-times-new")
+
+	require.NoError(t, err, out)
+	assert.Regexp(t, `(?m)^test-times-new:[ \t]*$`, out, "the target has no prerequisite, so no gate step runs before it")
+}
+
+func TestMakefile_NoCommentNamesTestTimesAsTheOnlyWriterOfTheTimesFile(t *testing.T) {
+	t.Parallel()
+
+	assert.NotContains(t, mustReadFlow(t, flowRepoPath(t, "Makefile")), "the only way the file changes")
 }

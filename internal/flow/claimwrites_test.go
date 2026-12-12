@@ -57,6 +57,7 @@ func stepWrites() []stepWrite {
 		{"pr_open", `pr_open(title = "t", base = "main", name = "o")`, func(h *harness, _ *fakeWriter) []string { return h.forge.opened }},
 		{"pr_thread_resolve", `pr_thread_resolve(thread = "t1", name = "tr")`, func(h *harness, _ *fakeWriter) []string { return h.forge.resolved }},
 		{"pr_edit", `pr_edit(body = "new", name = "ed")`, func(h *harness, _ *fakeWriter) []string { return h.forge.editWrites }},
+		{"issue_edit", `issue_edit(add = ["bug"], name = "ie")`, func(h *harness, _ *fakeWriter) []string { return h.forge.tagWrites }},
 		{"item_create", `item_create(title = "t", key = "k", name = "i")`, func(_ *harness, w *fakeWriter) []string { return w.created }},
 		{"item_status", `item_status(id = "n-1", status = "closed", name = "s")`, func(_ *harness, w *fakeWriter) []string { return w.statuses }},
 		{"item_comment", `item_comment(id = "n-1", text = "hello", key = "k", name = "c")`, func(_ *harness, w *fakeWriter) []string { return w.notes }},
@@ -215,11 +216,11 @@ func holdRun(t *testing.T, h *harness, engine *Engine, others func(context.Conte
 		r.done <- err
 	}()
 
-	require.Eventually(t, func() bool { return len(engine.holds.snapshot()) == 1 }, 10*time.Second, 10*time.Millisecond)
+	soon(t, func() bool { return len(engine.holds.snapshot()) == 1 }, "the engine holds the claim of the run")
 
 	select {
 	case <-r.waiting:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the command of the run never started")
 	}
 
@@ -289,7 +290,7 @@ func TestClaimWrites_ACommandStepIsCancelledWhenTheRunLosesItsClaim(t *testing.T
 
 	select {
 	case <-run.canceled:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the command kept running after the claim was lost")
 	}
 
@@ -467,7 +468,7 @@ func TestClaimWrites_ALossWhileTheMergeRunsCancelsTheContextOfTheMerge(t *testin
 
 	select {
 	case mergeCtx = <-rig.merger.hold:
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the merge never started")
 	}
 
@@ -475,7 +476,7 @@ func TestClaimWrites_ALossWhileTheMergeRunsCancelsTheContextOfTheMerge(t *testin
 
 	select {
 	case <-mergeCtx.Done():
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the merge kept running after the claim was lost: it runs under a context that the claim does not own")
 	}
 
@@ -520,7 +521,7 @@ func TestClaimWrites_ALossWhileARoundWriteRunsCancelsTheContextOfTheWrite(t *tes
 	case writeCtx = <-hold.got:
 	case err := <-ended:
 		require.Fail(t, "the run ended before the cut", "%v", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the cut never started")
 	}
 
@@ -528,7 +529,7 @@ func TestClaimWrites_ALossWhileARoundWriteRunsCancelsTheContextOfTheWrite(t *tes
 
 	select {
 	case <-writeCtx.Done():
-	case <-time.After(10 * time.Second):
+	case <-time.After(soonBound):
 		require.Fail(t, "the cut kept running after the claim was lost: it runs under a context that the claim does not own")
 	}
 
@@ -641,9 +642,17 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 
 			return err
 		}, forgeCount(&h.forge.editWrites)},
+		{"issue_edit", func(ctx context.Context, w runWrites) error {
+			_, err := w.Tag(ctx, testProject, testItem, TagRequest{Add: []string{"bug"}})
+
+			return err
+		}, forgeCount(&h.forge.tagWrites)},
 		{"push", func(ctx context.Context, w runWrites) error {
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
+		{"push_tag", func(ctx context.Context, w runWrites) error {
+			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
+		}, forgeCount(&h.forge.pushedTags)},
 		{"ready", func(ctx context.Context, w runWrites) error { return w.MarkReady(ctx, testProject, testItem, "") }, count(&marks.mu, &marks.marks)},
 		{"item_create", func(ctx context.Context, w runWrites) error {
 			_, _, err := w.Create(ctx, testProject, "k", trackerstore.NewItem{Title: "t"})

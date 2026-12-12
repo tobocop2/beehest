@@ -408,6 +408,67 @@ func TestCheck_PRFeedbackAndPRThreadResolveRefuseAnUnknownKeywordAndAStateThatIs
 	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_feedback(pr = 3, authors = [\"a\"], bots = False, state = \"all\", name = \"n\")\n    pr_thread_resolve(thread = r.threads[0][\"id\"], pr = r.number, failure = \"return\", name = \"m\")\n"))
 }
 
+func TestCheck_PREditListsTheFailureModesInTheOrderOfTheOtherBuiltins(t *testing.T) {
+	t.Parallel()
+
+	edit := checkText(t, "def main(item):\n    pr_edit(body = \"b\", failure = \"ignore\")\n")
+	comment := checkText(t, "def main(item):\n    pr_comment(text = \"t\", key = \"k\", failure = \"ignore\")\n")
+
+	require.NotEmpty(t, edit)
+	require.NotEmpty(t, comment)
+
+	_, editModes, _ := strings.Cut(edit[0], "Use one of:")
+	_, commentModes, _ := strings.Cut(comment[0], "Use one of:")
+
+	assert.NotEmpty(t, commentModes, "the other builtin lists its modes")
+	assert.Equal(t, commentModes, editModes, "pr_edit lists the modes of failure in the order of pr_comment")
+}
+
+func TestCheck_IssueEditRefusesACallThatChangesNothingAndAWrongKeyword(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`issue_edit()`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(name = "n")`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(number = 4)`, "issue_edit: give add, remove, milestone or copy_from."},
+		{`issue_edit(add = ["a"], base = "x")`, "issue_edit takes no argument base. Use one of: number, add, remove, milestone, copy_from, failure, forbid_text, name."},
+		{`issue_edit(add = ["a"], failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
+		{`issue_edit(milestone = 3)`, "milestone must be a text, not an int."},
+		{`issue_edit(add = "bug")`, "add must be a list, not a text."},
+		{`issue_edit(copy_from = "5")`, "copy_from must be an int, not a text."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    issue_edit(number = 9, add = [\"a\"], remove = [\"b\"], milestone = \"v1\", copy_from = 5, failure = \"return\", forbid_text = [\"x\"], name = \"n\")\n"))
+}
+
+func TestCheck_PRChecksRefusesAnUnknownKeywordAWaitKeywordAndAWrongType(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`pr_checks(item = "7")`, "pr_checks takes no argument item. Use one of: pr, require, name."},
+		{`pr_checks(timeout = "1h")`, "pr_checks takes no argument timeout. Use one of: pr, require, name."},
+		{`pr_checks(pr = "3")`, "pr must be an int, not a text."},
+		{`pr_checks(require = "build")`, "require must be a list, not a text."},
+		{`pr_checks(require = [1])`, "require must hold strings only"},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_checks(pr = 3, require = [\"build\"], name = \"n\")\n    if r.checks and r.state == \"failure\":\n        pass\n"))
+}
+
 func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongKeyword(t *testing.T) {
 	t.Parallel()
 
@@ -417,7 +478,7 @@ func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongK
 		{`pr_edit(title = "t", expect_body = "b")`, "pr_edit: expect_body needs body."},
 		{`pr_edit(body = "b", expect_title = "t")`, "pr_edit: expect_title needs title."},
 		{`pr_edit(body = "b", pr = 3)`, "pr_edit takes no argument pr. Use one of: title, body, expect_title, expect_body, failure, forbid_text, name."},
-		{`pr_edit(body = "b", failure = "ignore")`, `failure is "ignore". Use one of: return, raise.`},
+		{`pr_edit(body = "b", failure = "ignore")`, `failure is "ignore". Use one of: raise, return.`},
 		{`pr_edit(title = 3)`, "title must be a text, not an int."},
 		{`pr_edit(body = "b", expect_body = ["a"])`, "expect_body must be a text, not a list."},
 	}
@@ -430,4 +491,31 @@ func TestCheck_PREditRefusesACallWithNoTextAnExpectedTextWithNoNewTextAndAWrongK
 	}
 
 	assert.Empty(t, checkText(t, "def main(item):\n    pr_edit(title = \"t\", body = \"b\", expect_title = \"o\", expect_body = \"p\", failure = \"return\", forbid_text = [\"x\"], name = \"n\")\n"))
+}
+
+func TestCheck_PushTagNeedsATagAndAHeadAndTakesNoBranch(t *testing.T) {
+	t.Parallel()
+
+	const head = "0123456789012345678901234567890123456789"
+
+	cases := []struct{ call, want string }{
+		{`push_tag(head = "` + head + `")`, "push_tag needs the `tag` keyword"},
+		{`push_tag(tag = "v1")`, "push_tag needs the `head` keyword"},
+		{`push_tag(tag = "", head = "` + head + `")`, "push_tag: tag must not be empty."},
+		{`push_tag(tag = "v1", head = "")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "refs/heads/side")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "0123abc")`, "push_tag: head must be a full 40-character commit id"},
+		{`push_tag(tag = "v1", head = "` + head + `", branch = "b")`, "push_tag takes no argument branch. Use one of: tag, head, name."},
+		{`push_tag(tag = "v1", head = "` + head + `", expect = "e")`, "push_tag takes no argument expect. Use one of: tag, head, name."},
+		{`push_tag(tag = 3, head = "` + head + `")`, "tag must be a text, not an int."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = push_tag(tag = \"v1\", head = \""+head+"\", name = \"n\")\n    x = r.tag + r.head\n"))
 }

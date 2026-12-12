@@ -83,6 +83,7 @@ func repositoryDefs() []builtinDef {
 		{name: prClosingKind, call: (*script).prClosing, repository: true},
 		{name: "preflight", call: (*script).preflight, repository: true},
 		{name: "push", call: (*script).push, repository: true},
+		{name: pushTagKind, call: (*script).pushTag, repository: true},
 	})
 }
 
@@ -91,7 +92,9 @@ func pullDefs() []builtinDef {
 	return []builtinDef{
 		{name: kindPRComment, call: (*script).prComment, repository: true},
 		{name: kindPRReview, call: (*script).prReview, repository: true},
+		{name: prChecksKind, call: (*script).prChecks, repository: true},
 		{name: prEditKind, call: (*script).prEdit, repository: true},
+		{name: issueEditKind, call: (*script).issueEdit, repository: true},
 		{name: prFeedbackKind, call: (*script).prFeedback, repository: true},
 		{name: prThreadResolveKind, call: (*script).prThreadResolve, repository: true},
 		{name: prHistoryKind, call: (*script).prHistory, repository: true},

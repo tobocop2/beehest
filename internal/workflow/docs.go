@@ -131,6 +131,9 @@ pr_edit.expect_body: the body that the workflow read. The call is refused when t
 pr_edit.failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
 pr_edit.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
 pr_edit.name: the suffix of the name of the step in the record.
+pr_checks.pr: the number of the pull request. It is the pull request of the item when left out.
+pr_checks.require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+pr_checks.name: the suffix of the name of the step in the record.
 pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
 pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
 pr_feedback.bots: true keeps the threads that a bot started, and false drops them. It is true when left out. A list in authors replaces it.
@@ -155,6 +158,14 @@ pr_state.name: the suffix of the name of the step in the record.
 issue_assignees.repo: the repository that holds the issue. It is the repository of the project when left out.
 issue_assignees.number: the number of the issue. It is 1 or more.
 issue_assignees.name: the suffix of the name of the step in the record.
+issue_edit.number: the number of the issue or the pull request in the repository of the project. It is the open pull request of the item when left out.
+issue_edit.add: the list of label names to put on. A label that is on already writes nothing. A name is compared without case. A name that the repository has no label of is refused.
+issue_edit.remove: the list of label names to take off. A label that is not on writes nothing. A name is compared without case. A label may not be in add and in remove.
+issue_edit.milestone: the title of the milestone to set, open or closed. A title that no milestone of the repository has is refused. An empty title leaves the milestone alone.
+issue_edit.copy_from: the number of an issue or a pull request in the repository of the project. Its labels are added and its milestone is set, unless milestone is given. No label is removed.
+issue_edit.failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+issue_edit.forbid_text: the list of RE2 patterns that no label to add and no milestone title may match.
+issue_edit.name: the suffix of the name of the step in the record.
 issue_state.number: the number of the issue. It is 1 or more.
 issue_state.name: the suffix of the name of the step in the record.
 base_tip.base: the name of the base branch to read.
@@ -175,6 +186,9 @@ push.branch: the name of the branch to push to. It is not empty.
 push.head: the commit of the clone to push. It is not empty.
 push.expect: the commit that the branch must hold now. The push then carries a lease on it. No value allows a new branch or a fast forward only.
 push.name: the suffix of the name of the step in the record.
+push_tag.tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
+push_tag.head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
+push_tag.name: the suffix of the name of the step in the record.
 item_comment.id: the id of the item to comment on. It is not empty.
 item_comment.text: the text of the comment. It is not empty.
 item_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.

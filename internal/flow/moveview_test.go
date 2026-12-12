@@ -100,10 +100,10 @@ func TestStoreView_ASendInTheGapLandsInTheInboxAndSurvivesTheRewind(t *testing.T
 		require.NoError(t, err, "send is refused as to a run with no open run")
 	})
 
-	pending, err := runOfClient(t, g.client).messagePending()
+	kept, err := runOfClient(t, g.client).messageKept()
 
 	require.NoError(t, err)
-	assert.True(t, pending, "the message that arrived in the gap waits in the inbox after the rewind")
+	assert.True(t, kept, "the message that arrived in the gap is in the inbox after the rewind: the reopened run may have taken it already")
 }
 
 func TestStoreView_ASecondJoinPlanJoinsTheRunUnderAMove(t *testing.T) {
@@ -247,8 +247,8 @@ func TestStoreView_AReallyCanceledRunReadsAsEndedAtOnceWhileProbeLockIsHeld(t *t
 		select {
 		case err := <-done:
 			require.NoError(t, err, what)
-		case <-time.After(2 * time.Second):
-			t.Fatalf("%s: no answer within 2 s while probe.lock is held", what)
+		case <-time.After(soonBound):
+			t.Fatalf("%s: no answer while probe.lock is held", what)
 		}
 	}
 

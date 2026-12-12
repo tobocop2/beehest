@@ -363,7 +363,7 @@ func requireReplayableSteps(item string, last run, names []string) error {
 // requireSameRoundModule refuses a run of a round item when the round module changed. Every round run uses the module, because its version covers the step
 // that makes the worktree at the start of the run, so the refusal does not wait for a recorded step: a run of an older build has none.
 func requireSameRoundModule(item string, last run, was, current map[string]int) error {
-	if model.ItemKind(item) != model.KindRound {
+	if !model.IsRoundItem(item) {
 		return nil
 	}
 

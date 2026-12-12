@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,6 +164,100 @@ func TestDocs_EveryTextThatNamesTheRunsOfSpawnNamesTheRunsOfRoundPassToo(t *test
 	}
 
 	assert.Positive(t, checked)
+}
+
+// returnedFields reads the names that a builtin text lists after "return", joined by commas and "and". An article or a word with no joint ends the list.
+func returnedFields(doc string) []string {
+	item := regexp.MustCompile(`^([a-z][a-z0-9_]*)(, and | and |, |)`)
+
+	start := regexp.MustCompile(`\b[Rr]eturn `).FindStringIndex(doc)
+	if start == nil {
+		return nil
+	}
+
+	var listed []string
+
+	for rest := doc[start[1]:]; ; {
+		found := item.FindStringSubmatch(rest)
+		if found == nil || slices.Contains([]string{"a", "an", "the"}, found[1]) {
+			return listed
+		}
+
+		rest = rest[len(found[0]):]
+
+		if found[2] == "" && rest != "" && !strings.ContainsAny(rest[:1], ".:") {
+			return listed
+		}
+
+		listed = append(listed, found[1])
+
+		if found[2] == "" {
+			return listed
+		}
+	}
+}
+
+// returnProblems compares the fields that a builtin text returns with the result fields of the table. Each name in the list is a field of the table,
+// and each field of the table is a word of the text, so a list that leaves a field out must say it elsewhere in the text.
+func returnProblems(doc string, fields []string) []string {
+	listed := returnedFields(doc)
+	if len(listed) == 0 {
+		return nil
+	}
+
+	var problems []string
+
+	for _, name := range listed {
+		if !slices.Contains(fields, name) {
+			problems = append(problems, "the text returns "+name+", which is no result field")
+		}
+	}
+
+	for _, field := range fields {
+		if !regexp.MustCompile(`\b` + regexp.QuoteMeta(field) + `\b`).MatchString(doc) {
+			problems = append(problems, "the text never names the result field "+field)
+		}
+	}
+
+	return problems
+}
+
+func TestDocs_TheFieldsThatABuiltinTextReturnsAreTheResultFieldsOfTheTable(t *testing.T) {
+	t.Parallel()
+
+	docs := builtinDocs()
+	checked := 0
+
+	for _, name := range workflow.Results() {
+		fields, _ := workflow.ResultFields(name)
+		if len(returnedFields(docs[name])) > 0 {
+			checked++
+		}
+
+		assert.Empty(t, returnProblems(docs[name], fields), "the text of %s: %s", name, docs[name])
+	}
+
+	assert.Greater(t, checked, 30)
+}
+
+func TestDocs_ATextThatReturnsOtherFieldsThanTheTableIsRefused(t *testing.T) {
+	t.Parallel()
+
+	fields := []string{"passed", "head", "host_loss", "step"}
+
+	assert.Equal(t, []string{"passed", "head", "step"}, returnedFields("Run it and return passed, head and step. The gate passes."))
+	assert.Equal(t, []string{"value", "timed_out"}, returnedFields("Return value and timed_out, which is true at the deadline."))
+	assert.Equal(t, []string{"lines"}, returnedFields("Return lines, and a refusal ends the item."))
+	assert.Equal(t, []string{"recorded"}, returnedFields("Record it and return recorded. The run goes on."))
+	assert.Equal(t, []string{"state"}, returnedFields("Read it and return state: OPEN or CLOSED."))
+	assert.Empty(t, returnedFields("Return the issues that the text closes."))
+	assert.Empty(t, returnedFields("It has no list."))
+
+	assert.Empty(t, returnProblems("Run it and return passed, head, host_loss and step.", fields))
+	assert.Empty(t, returnProblems("It has no list.", fields), "a text with no list makes no claim")
+	assert.Equal(t, []string{"the text never names the result field host_loss"}, returnProblems("Run it and return passed, head and step.", fields))
+	assert.Equal(t, []string{"the text returns cost, which is no result field"}, returnProblems("Run it and return passed, head, cost, host_loss and step.", fields))
+	assert.Empty(t, returnProblems("Return passed, head and step. A lost host sets host_loss.", fields), "a field that the text names after the list is named")
 }
 
 func runStruct(r spawnedRun) starlark.Value {

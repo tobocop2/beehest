@@ -106,13 +106,31 @@ func prReviewOutputs(number int, failure string) map[string]any {
 // prEditOutputs are the fields of pr_edit: the number of the pull request, whether this call wrote a part, the text of the title and of the body after the call,
 // the text that this call replaced, and the cause of an edit that failed with failure "return". A part that the call left alone has empty text.
 func prEditOutputs(r EditResult, failure string) map[string]any {
-	return map[string]any{numberField: r.Number, "changed": r.Changed, titleKeyword: r.Title, bodyKeyword: r.Body, "old_title": r.OldTitle, "old_body": r.OldBody, errorField: failure}
+	return map[string]any{numberField: r.Number, changedField: r.Changed, titleKeyword: r.Title, bodyKeyword: r.Body, "old_title": r.OldTitle, "old_body": r.OldBody, errorField: failure}
+}
+
+// issueEditOutputs are the fields of issue_edit: the number that it changed, whether this call wrote a part, the labels and the milestone after the call,
+// the labels that this call put on and took off, the milestone that it replaced, and the cause of an edit that failed with failure "return". A list with nothing in it is empty, never missing.
+func issueEditOutputs(r TagResult, failure string) map[string]any {
+	return map[string]any{
+		numberField: r.Number, changedField: r.Changed, "labels": listOrEmpty(r.Labels), "milestone": r.Milestone,
+		"added": listOrEmpty(r.Added), "removed": listOrEmpty(r.Removed), "old_milestone": r.OldMilestone, errorField: failure,
+	}
+}
+
+// listOrEmpty is the list as it is, or an empty list for a nil one, so a record never holds null for a list field.
+func listOrEmpty(names []string) []string {
+	if names == nil {
+		return []string{}
+	}
+
+	return names
 }
 
 // prThreadResolveOutputs are the fields of pr_thread_resolve: the number of the pull request, whether the thread is resolved after the call,
 // whether this call resolved it, and the cause of a resolve that failed with failure "return".
 func prThreadResolveOutputs(number int, resolved, changed bool, failure string) map[string]any {
-	return map[string]any{numberField: number, "resolved": resolved, "changed": changed, errorField: failure}
+	return map[string]any{numberField: number, "resolved": resolved, changedField: changed, errorField: failure}
 }
 
 // openOutputs are the fields of pr_open: the number of the pull request, whether this call opened it, and the id of its native stack (empty for a pull request in none).
@@ -142,6 +160,11 @@ func issueStateOutputs(state string, found bool, failure string) map[string]any 
 // pushOutputs are the fields of push: the head that the branch holds after the push, and the branch. A fork reads the branch to keep out of it.
 func pushOutputs(branch, head string) map[string]any {
 	return map[string]any{headKeyword: head, branchKeyword: branch}
+}
+
+// pushTagOutputs are the fields of push_tag: the tag, and the head that it holds after the push.
+func pushTagOutputs(tag, head string) map[string]any {
+	return map[string]any{tagKeyword: tag, headKeyword: head}
 }
 
 // prHistoryOutputs are the fields of pr_history: the pull requests of the item, an empty list and never null for an item with none.
@@ -349,6 +372,15 @@ func prFeedbackOutputs(feedback PullFeedback, filter feedbackFilter, withhold bo
 	return map[string]any{
 		foundField: feedback.Number != 0, numberField: feedback.Number, threadsField: threads, reviewsField: reviewRows(feedback.Reviews, withhold),
 		omittedField: len(feedback.Threads) - len(threads), unresolvedField: open,
+	}
+}
+
+// prChecksOutputs are the fields of pr_checks: the pull request that the read judged, the head it judged, the state, whether the head moved during the read,
+// the counts of the checks that count, the required names that no check has, and every check. Both lists are empty and never null.
+func prChecksOutputs(pull PullChecks, fold checksFold) map[string]any {
+	return map[string]any{
+		numberField: pull.Number, headField: pull.Head, stateField: fold.State, movedField: pull.Moved, totalField: fold.Total, passedField: fold.Passed, failedField: fold.Failed,
+		pendingField: fold.Pending, skippedField: fold.Skipped, missingField: fold.Missing, checksField: fold.Rows,
 	}
 }
 

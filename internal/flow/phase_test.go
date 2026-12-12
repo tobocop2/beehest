@@ -73,7 +73,7 @@ func TestAwaitPhase_ACanceledRunEndsTheWaitAtOnceWhileTheEngineKeepsRunning(t *t
 	case err := <-ended:
 		require.ErrorIs(t, err, context.Canceled, "the library records a stopped run, not a failed one")
 		require.ErrorIs(t, err, canceled)
-	case <-time.After(time.Second):
+	case <-time.After(soonBound):
 		require.FailNow(t, "the wait did not end at the cancel of the waiting run: it watches the engine instead")
 	}
 }

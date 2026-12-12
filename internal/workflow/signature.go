@@ -312,6 +312,7 @@ func signatures() map[string][]Param {
 	maps.Copy(all, swarmSignatures())
 	maps.Copy(all, eventSignatures())
 	maps.Copy(all, itemSignatures())
+	maps.Copy(all, pushSignatures())
 	maps.Copy(all, readSignatures())
 	maps.Copy(all, inboxSignatures())
 	maps.Copy(all, streamSignatures())
@@ -475,6 +476,7 @@ func readSignatures() map[string][]Param {
 		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
 
+		prChecksName:   {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
 		prFeedbackName: {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
 	}
 }
@@ -493,11 +495,22 @@ func itemSignatures() map[string][]Param {
 		prReviewName:   reviewParams(),
 		prOpenName:     {filled("title"), filled("base"), opt("body", KindText), opt("parent", KindText), forbidText(), label},
 		preflightName:  {opt("head", KindText), opt("base", KindText), opt("id", KindText), label},
-		pushName:       {filled("branch"), filled("head"), opt("expect", KindText), label},
 
-		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailModes()), forbidText(), label},
+		prEditName: {opt("title", KindText), opt("body", KindText), opt("expect_title", KindText), opt("expect_body", KindText), one(failureKeyword, FailureModes()), forbidText(), label},
 
 		prThreadResolveName: {filled("thread"), opt("pr", KindInt), one(failureKeyword, FailureModes()), label},
+
+		issueEditName: {opt("number", KindInt), words("add"), words("remove"), opt("milestone", KindText), opt("copy_from", KindInt), one(failureKeyword, FailureModes()), forbidText(), label},
+	}
+}
+
+// pushSignatures holds the builtins that push a branch or a tag.
+func pushSignatures() map[string][]Param {
+	label := opt(nameKeyword, KindText)
+
+	return map[string][]Param{
+		pushName:    {filled("branch"), filled("head"), opt("expect", KindText), label},
+		pushTagName: {filled("tag"), fullCommit("head"), label},
 	}
 }
 
@@ -685,6 +698,8 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 		g.deadlineMode(call, params)
 	case prEditName:
 		g.reportRule(call, EditText(paramArg(call, params, "title") != nil, paramArg(call, params, "body") != nil, paramArg(call, params, "expect_title") != nil, paramArg(call, params, "expect_body") != nil))
+	case issueEditName:
+		g.reportRule(call, TagKeywords(paramArg(call, params, "add") != nil, paramArg(call, params, "remove") != nil, paramArg(call, params, "milestone") != nil, paramArg(call, params, "copy_from") != nil))
 	case firstOfName:
 		g.reportRule(call, FirstOfSources(paramArg(call, params, "runs") != nil, paramArg(call, params, topicsKeyword) != nil, paramArg(call, params, timeoutKeyword) != nil))
 	}

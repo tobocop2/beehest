@@ -111,8 +111,8 @@ type Spec struct {
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.
 	Sandbox *SandboxPlan
-	// Enforcer is the enforcer that runs the whole CLI of a run with a Sandbox when the profile sets Confine or Outer. A run of a profile with Confine that has none
-	// does not start; a run of a profile with Outer that has none runs under the sandbox of the CLI alone.
+	// Enforcer is the enforcer that runs the whole CLI of a run with a Sandbox when the profile sets Confine or OuterOS. A run of a profile with Confine that has none
+	// does not start; a run of a profile with OuterOS that has none runs under the sandbox of the CLI alone.
 	Enforcer sandbox.Enforcer
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
 	// Every launch opens them, with or without a sandbox. In a sandbox the shell may write them too.
@@ -123,6 +123,9 @@ type Spec struct {
 	// ConfigFolder is the config folder that the CLI reads: the config_dir of the runner, else the default folder of the CLI. The caller resolves it.
 	// The run does not start when it is not a folder.
 	ConfigFolder string
+	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
+	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
+	Scope string
 }
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
@@ -455,9 +458,24 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	}
 
 	killLeftovers(child)
+	stopNote := stopScope(ctx, child, spec.Scope)
 	stop()
 
-	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)
+	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend).AddNote(stopNote)
+}
+
+// stopScope stops the scope of a command that started and returns the note for a stop that failed, or "". A scope that is not loaded is no failure.
+// The stop outlives the cancel of ctx, so a canceled run still ends every process of its scope.
+func stopScope(ctx context.Context, cmd *exec.Cmd, scope string) string {
+	if scope == "" || cmd.Process == nil {
+		return ""
+	}
+
+	if err := proc.StopScope(ctx, scope); err != nil {
+		return "the scope of the run did not stop, so a process of the run may still run: " + err.Error()
+	}
+
+	return ""
 }
 
 // withSpend adds the dollars that the spend counter read to the result. A run that exited, with a cost cap that the counter enforces, ends as a budget cap

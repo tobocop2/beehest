@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -304,7 +305,7 @@ func (m memForge) Committers(context.Context, int) ([]model.Committer, error) {
 }
 
 func (m memForge) PRChecks(context.Context, int) ([]model.Check, error) {
-	return []model.Check{{Name: forgetest.SevenCheck, Bucket: model.CheckPass}}, m.fail()
+	return []model.Check{{Name: forgetest.SevenCheck, Bucket: model.CheckPass, State: "SUCCESS"}}, m.fail()
 }
 
 func (m memForge) OpenChangeRequests(context.Context, int) ([]model.ChangeRequest, error) {
@@ -1103,4 +1104,95 @@ func TestForge_ResolveThreadOnAPullRequestWithMoreThanOneHundredThreadsIsRefused
 	forgetest.CheckThreadsMany(r, newThreads("acceptsMany"))
 	assert.Contains(t, r.failures, "ReviewThreads of a pull request with more than 100 threads: want an error from a failed command, got none")
 	assert.Contains(t, r.failures, "ResolveThread on a pull request with more than 100 threads: want an error from a failed command, got none")
+}
+
+// memTags is a repository with the labels bug and Docs and the milestone v1, and issue seven that has all three. mode makes it wrong:
+// dropsMilestone reads no milestone, acceptsUnknown takes a name that the repository lacks, and down fails every call.
+type memTags struct{ mode string }
+
+func (m memTags) Tags(context.Context, int) (model.Tags, error) {
+	switch m.mode {
+	case "down":
+		return model.Tags{}, errDown
+	case "dropsMilestone":
+		return model.Tags{Labels: []string{"bug", "Docs"}}, nil
+	}
+
+	return model.Tags{Labels: []string{"bug", "Docs"}, Milestone: "v1"}, nil
+}
+
+func (m memTags) Require(_ context.Context, labels []string, milestone string) error {
+	if m.mode == "down" {
+		return errDown
+	}
+
+	if m.mode == "acceptsUnknown" {
+		return nil
+	}
+
+	for _, name := range labels {
+		if !strings.EqualFold(name, "bug") && !strings.EqualFold(name, "Docs") {
+			return errors.New("no such label")
+		}
+	}
+
+	if milestone != "" && milestone != "v1" {
+		return errors.New("no such milestone")
+	}
+
+	return nil
+}
+
+func (m memTags) AddLabels(ctx context.Context, _ int, names []string) error {
+	return m.Require(ctx, names, "")
+}
+
+func (m memTags) RemoveLabels(context.Context, int, []string) error {
+	if m.mode == "down" {
+		return errDown
+	}
+
+	return nil
+}
+
+func (m memTags) SetMilestone(ctx context.Context, _ int, title string) error {
+	return m.Require(ctx, nil, title)
+}
+
+func TestTagger_BothAdaptersAnswerTheSameWayToTheSameCalls(t *testing.T) {
+	t.Parallel()
+
+	// The adapters cannot be imported here, so this test proves the suite on a right fake and on wrong ones.
+	// Each adapter runs the same checks against its own server in its own tests.
+	for name, check := range map[string]func(forgetest.Reporter, forge.Tagger){
+		"read": forgetest.CheckTagsRead, "refuse": forgetest.CheckTagsRefuse, "write": forgetest.CheckTagsWrite,
+	} {
+		r := &recorder{}
+		check(r, memTags{})
+		assert.Empty(t, r.failures, name)
+	}
+
+	r := &recorder{}
+	forgetest.CheckTagsRead(r, memTags{mode: "dropsMilestone"})
+	assert.Contains(t, r.failures[0], "the tags of issue seven: got")
+
+	r = &recorder{}
+	forgetest.CheckTagsRead(r, memTags{mode: "down"})
+	assert.Contains(t, r.failures, "Tags: unexpected error: down")
+
+	r = &recorder{}
+	forgetest.CheckTagsRefuse(r, memTags{mode: "acceptsUnknown"})
+	assert.Len(t, r.failures, 4, "a repository that takes a name that it lacks fails each refusal check")
+
+	r = &recorder{}
+	forgetest.CheckTagsWrite(r, memTags{mode: "down"})
+	assert.Len(t, r.failures, 3)
+
+	r = &recorder{}
+	forgetest.CheckTagsFail(r, memTags{})
+	assert.Len(t, r.failures, 5, "a forge that answers each call is no failing forge")
+
+	r = &recorder{}
+	forgetest.CheckTagsFail(r, memTags{mode: "down"})
+	assert.Empty(t, r.failures, "a forge whose every call fails is the forge that the check wants")
 }

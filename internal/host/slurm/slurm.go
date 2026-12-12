@@ -72,9 +72,16 @@ type settings struct {
 	nonce func() string
 	limit time.Duration
 	asks  Resources
+	// controlFolder makes the folder of the socket of the shared ssh connection. Nil turns the sharing off.
+	controlFolder func() (string, error)
 }
 
 type Option func(*settings)
+
+// WithControlFolder sets the function that makes the folder of the socket that the calls of the host share one ssh connection through. The host calls it only when it shares a connection: without it each call opens its own connection.
+func WithControlFolder(folder func() (string, error)) Option {
+	return func(s *settings) { s.controlFolder = folder }
+}
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
@@ -87,6 +94,17 @@ func WithLimit(limit time.Duration) Option { return func(s *settings) { s.limit 
 
 // WithResources makes sbatch ask for the cores, the memory and the scratch disk, each as its own argument. An empty field sends no flag.
 func WithResources(asks Resources) Option { return func(s *settings) { s.asks = asks } }
+
+// controlFolderOf returns the function that the options set for the folder of the socket of the shared connection, which the link needs before the queue exists.
+func controlFolderOf(opts []Option) func() (string, error) {
+	var s settings
+
+	for _, opt := range opts {
+		opt(&s)
+	}
+
+	return s.controlFolder
+}
 
 // New returns the queue of the cluster that the link reaches.
 func New(l *link.Link, config model.HostConfig, slot Slot, opts ...Option) *Queue {

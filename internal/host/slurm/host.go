@@ -35,17 +35,32 @@ func NewHost(target string, config model.HostConfig, ssh proc.Runner, opts ...Op
 		return nil, err
 	}
 
-	l, err := link.ForMachine(target, link.Options{
-		Block: string(Name), At: values.at, Address: values.address, User: values.user, Identity: values.identity, KnownHosts: values.knownHosts, Port: values.port,
-	}, ssh)
+	l, err := machineLink(target, values, config.Credentials, ssh, controlFolderOf(opts))
 	if err != nil {
 		return nil, err
 	}
 
-	l = l.WithCredentials(config.Credentials)
 	opts = append([]Option{WithLimit(config.MaxRun), WithResources(values.resources)}, opts...)
 
 	return &Host{Queue: New(l, config, noSlot{}, opts...), link: l}, nil
+}
+
+// machineLink returns the link to the head node. The folder of the shared connection is made only when the host shares one.
+func machineLink(target string, values block, credentials model.HostCredentials, ssh proc.Runner, folder func() (string, error)) (*link.Link, error) {
+	shared, err := link.Options{
+		Block: string(Name), At: values.at, Address: values.address, User: values.user, Identity: values.identity, KnownHosts: values.knownHosts, Port: values.port,
+		ControlPersist: values.controlPersist,
+	}.Share(credentials, folder)
+	if err != nil {
+		return nil, err
+	}
+
+	l, err := link.ForMachine(target, shared, ssh)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.WithCredentials(credentials), nil
 }
 
 // checkConfig reads the block of the config and returns it. It refuses a run limit under a second and a work root.

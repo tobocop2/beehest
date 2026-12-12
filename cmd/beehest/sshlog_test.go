@@ -71,7 +71,7 @@ func TestSSHHostOn_AFailedKillIsWrittenToTheLoggerThatTheCallerGives(t *testing.
 
 	var out bytes.Buffer
 
-	built, err := sshHostOn(sshProject(), killMachine().SSH(), slog.New(slog.NewTextHandler(&out, nil)), killOptions()...)
+	built, err := sshHostOn(sshProject(), nil, killMachine().SSH(), slog.New(slog.NewTextHandler(&out, nil)), killOptions()...)
 	require.NoError(t, err)
 
 	waitForAnEndedJob(t, built)
@@ -88,7 +88,7 @@ func TestHostEntries_TheSSHHostWritesAFailedKillToTheLoggerBoundToTheTable(t *te
 	log := &runLog{out: &unbound}
 	log.use(slog.New(slog.NewTextHandler(&bound, nil)))
 
-	built, err := hostEntries(nil, log, killMachine().SSH(), killOptions()...)[ssh.Name].build(sshProject())
+	built, err := hostEntries(nil, nil, log, killMachine().SSH(), killOptions()...)[ssh.Name].build(sshProject())
 	require.NoError(t, err)
 
 	waitForAnEndedJob(t, built)
@@ -157,7 +157,7 @@ func TestEngineBuilders_TheFailedKillOfTheSSHHostIsInTheRunLogWithTheValueRemove
 
 			require.Same(t, engine.Logger(), table.runLog.logger(), "the engine start binds its logger to the table")
 
-			built, err := hostEntries(nil, table.runLog, killMachine().SSH(), killOptions()...)[ssh.Name].build(sshProject())
+			built, err := hostEntries(nil, nil, table.runLog, killMachine().SSH(), killOptions()...)[ssh.Name].build(sshProject())
 			require.NoError(t, err)
 
 			waitForAnEndedJob(t, built)

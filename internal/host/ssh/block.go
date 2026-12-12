@@ -3,9 +3,11 @@ package ssh
 import (
 	"errors"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -18,6 +20,8 @@ const (
 	BlockIdentity   = "identity"
 	BlockWorkRoot   = "work_root"
 	BlockKnownHosts = "known_hosts"
+	// BlockControlPersist is how long an idle ssh connection stays open for the next call. "0" opens one connection for each call.
+	BlockControlPersist = "control_persist"
 )
 
 // maxPort is the largest port number.
@@ -32,19 +36,21 @@ func Block() config.Block {
 		{Key: BlockIdentity, Optional: true},
 		{Key: BlockWorkRoot, Optional: true},
 		{Key: BlockKnownHosts, Optional: true},
+		{Key: BlockControlPersist, Optional: true},
 	}}
 }
 
 // block is the ssh block of the machine, as the project file wrote it. A key that the file leaves out stays empty.
-// The link reads an empty port as the default port and an empty known_hosts as strict.
+// The link reads an empty port as the default port and an empty known_hosts as strict. A block that leaves out control_persist gets the default.
 type block struct {
-	at         string // the position of the block in the project file, for a refusal
-	address    string
-	user       string
-	port       int
-	identity   string
-	workRoot   string
-	knownHosts string
+	at             string // the position of the block in the project file, for a refusal
+	address        string
+	user           string
+	port           int
+	identity       string
+	workRoot       string
+	knownHosts     string
+	controlPersist time.Duration
 }
 
 // decodeBlock reads the ssh block once. A nil block gives every key empty. The link refuses an address, a user or a known_hosts value that ssh could read as an option.
@@ -56,17 +62,41 @@ func decodeBlock(from *model.Block) (block, error) {
 	settings.identity, _ = from.Text(BlockIdentity)
 	settings.workRoot, _ = from.Text(BlockWorkRoot)
 
+	if err := settings.decodeConnection(from); err != nil {
+		return block{}, err
+	}
+
+	return settings, errors.Join(checkPath(from.At(), BlockIdentity, settings.identity), checkWorkRoot(from.At(), settings.workRoot))
+}
+
+// checkWorkRoot checks the work root as a path key, then refuses a root that is not in clean form, so that status and jobs name one folder.
+func checkWorkRoot(at, value string) error {
+	if err := checkPath(at, BlockWorkRoot, value); err != nil {
+		return err
+	}
+
+	if !host.CleanWorkRoot(value) {
+		return link.Refusal(at, "`host.ssh.%s` must be in clean form, with no `..`, no `.`, no doubled slash and no trailing slash; got `%s`. Write the path without them", BlockWorkRoot, value)
+	}
+
+	return nil
+}
+
+// decodeConnection reads known_hosts, port and control_persist, the keys that need a check of their value.
+func (b *block) decodeConnection(from *model.Block) error {
 	var err error
 
-	if settings.knownHosts, err = decodeKnownHosts(from); err != nil {
-		return block{}, err
+	if b.knownHosts, err = decodeKnownHosts(from); err != nil {
+		return err
 	}
 
-	if settings.port, err = decodePort(from); err != nil {
-		return block{}, err
+	if b.port, err = decodePort(from); err != nil {
+		return err
 	}
 
-	return settings, errors.Join(checkPath(from.At(), BlockIdentity, settings.identity), checkPath(from.At(), BlockWorkRoot, settings.workRoot))
+	b.controlPersist, err = link.DecodeControlPersist(from, string(Name))
+
+	return err
 }
 
 // decodeKnownHosts reads known_hosts. A block that leaves it out gives empty, which the link reads as strict. A key that is written empty is refused.

@@ -136,7 +136,8 @@ func TestPlaceOnHost_TwoGatesPlacedAtOnceTakeTwoDifferentHosts(t *testing.T) {
 		first := queueHostGate(engine, fmt.Sprintf("project-one-%d", round), "1", "A", "")
 		second := queueHostGate(engine, fmt.Sprintf("project-two-%d", round), "2", "A", "")
 
-		require.Eventually(t, func() bool { return len(gated.where()) == 2 }, 8*time.Second, 50*time.Millisecond, "round %d: both gates run only when they took different hosts; ran %v", round, gated.where())
+		// Each host has one slot, so both gates start only when they took different hosts.
+		waitOn(t, startsReach(t, engine, gated.supersedeGate, 2))
 
 		ran := gated.where()
 		assert.NotEqual(t, ran[0][len(ran[0])-1:], ran[1][len(ran[1])-1:], "round %d: both gates took one host: %v", round, ran)

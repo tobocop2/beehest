@@ -394,7 +394,23 @@ func TestPRChecks_ReturnsRows(t *testing.T) {
 	rows, err := f.PRChecks(context.Background(), 4)
 	require.NoError(t, err)
 	assert.Equal(t, []model.Check{{Name: "ci", Bucket: model.CheckPass, Workflow: "w", Link: "l"}}, rows)
-	assert.Equal(t, [][]string{{"pr", "checks", "4", "--repo", repo, "--json", "name,bucket,workflow,link"}}, run.Calls)
+	assert.Equal(t, [][]string{{"pr", "checks", "4", "--repo", repo, "--json", "name,bucket,workflow,link,state"}}, run.Calls)
+}
+
+func TestPRChecks_ReturnsTheRawStateOfEachCheck(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, `[{"name":"a","bucket":"pass","workflow":"w","link":"l","state":"SUCCESS"},{"name":"b","bucket":"fail","workflow":"w","link":"l","state":"FAILURE"},{"name":"c","bucket":"pending","workflow":"w","link":"l","state":"IN_PROGRESS"},{"name":"d","bucket":"skipping","workflow":"w","link":"l","state":"SKIPPED"}]`)
+
+	rows, err := f.PRChecks(context.Background(), 4)
+	require.NoError(t, err)
+
+	states := []string{}
+	for _, row := range rows {
+		states = append(states, row.State)
+	}
+
+	assert.Equal(t, []string{"SUCCESS", "FAILURE", "IN_PROGRESS", "SKIPPED"}, states)
 }
 
 func TestPRChecks_AFailureReadsAsNoChecksOnlyForTheNoChecksLine(t *testing.T) {

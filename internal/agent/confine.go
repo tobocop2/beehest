@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -19,11 +20,17 @@ import (
 // error, and a function that does nothing.
 type starter func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error)
 
-// startPlain starts the command as it is.
-func startPlain(_ context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
-	cmd.Stdout, cmd.Stderr = stdout, stderr
+// startPlain returns the starter of a command that no enforcer confines. It starts the command in the scope when scope names one, else as it is.
+func startPlain(scope string) starter {
+	return func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
+		cmd.Stdout, cmd.Stderr = stdout, stderr
 
-	return cmd, func() {}, cmd.Start()
+		if err := proc.Scope(ctx, cmd, scope); err != nil {
+			return cmd, func() {}, err
+		}
+
+		return cmd, func() {}, cmd.Start()
+	}
 }
 
 // confinedBy returns the confinement under which the whole CLI of the run starts, and false when the CLI starts as it is. The CLI runs under the enforcer of the spec
@@ -33,7 +40,7 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 	switch {
 	case spec.Sandbox != nil && p.Confine:
 		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, program, runDir)}, true
-	case spec.Sandbox != nil && p.Outer && spec.Enforcer != nil:
+	case spec.Sandbox != nil && p.OuterOS != "" && spec.Enforcer != nil:
 		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, program, runDir)}, true
 	}
 
@@ -45,6 +52,8 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 	c, confined := confinedBy(spec, p, cmd.Path, runDir)
 
+	c.scope = spec.Scope
+
 	switch {
 	case confined && p.Confine:
 		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
@@ -54,7 +63,7 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 		return c.start
 	}
 
-	return startPlain
+	return startPlain(spec.Scope)
 }
 
 // loginFolder returns the config folder that the CLI of a confined run gets: the folder of the run in its temporary folder. A confined run cannot
@@ -116,6 +125,8 @@ type confinement struct {
 	plan     sandbox.Plan
 	// login is the private login folder that the run fills before the start. The zero value fills nothing.
 	login loginFill
+	// scope is the systemd user scope that the enforcer and the command run in. The zero value means none.
+	scope string
 }
 
 // start starts the command under the enforcer, with the allow-list proxy of the plan when the plan has network.
@@ -126,7 +137,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 		return cmd, func() {}, err
 	}
 
-	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: cmd.Env, Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr})
+	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: cmd.Env, Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr, Scope: c.scope})
 	if err != nil {
 		return cmd, func() {}, err
 	}

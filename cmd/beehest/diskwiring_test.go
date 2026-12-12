@@ -32,7 +32,7 @@ func lowDf(t *testing.T) {
 func TestLaneStartWiring_NewAgentsRefusesAStepOnALowDisk(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH of the process
 	lowDf(t)
 
-	built := newAgents(config.Config{Projects: floorProjects()}, flow.Options{StateDir: t.TempDir()}, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
+	built := newAgents(config.Config{Projects: floorProjects()}, flow.Options{StateDir: t.TempDir()}, outerSystem, treeAt(t.TempDir()), newAdapters(nil, nil, nil), nil)
 
 	assert.Contains(t, built.diskNote(t.Context(), "p"), "free-space floor")
 }

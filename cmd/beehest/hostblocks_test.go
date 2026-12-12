@@ -78,7 +78,7 @@ func everyKey(declared config.Block, values map[string]string) string {
 func TestHostBlocks_EachHostAdapterBlockRoundTripsEveryKeyItDeclaresAndTheTableBuildsTheHost(t *testing.T) {
 	t.Parallel()
 
-	machine := map[string]string{"address": "box.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new"}
+	machine := map[string]string{"address": "box.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new", "control_persist": "90s"}
 
 	for name, tc := range map[string]struct {
 		provider model.HostProvider
@@ -152,7 +152,7 @@ func TestHostBlocks_AProviderThatCannotSizeAHostRefusesTheSizeTableAtLoad(t *tes
 func TestHostBlocks_TheSlurmBlockRoundTripsItsKeysAndTheHostRefusesTheWorkRootWithAReason(t *testing.T) {
 	t.Parallel()
 
-	values := map[string]string{"address": "head.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new", "cpus": "8", "memory": "16G", "scratch": "100G"}
+	values := map[string]string{"address": "head.example", "user": "ci", "port": "2222", "identity": "/keys/ci", "work_root": "/home/ci/work", "known_hosts": "accept-new", "cpus": "8", "memory": "16G", "scratch": "100G", "control_persist": "90s"}
 
 	project, problems := loadHostProject(t, hostProjectTail+fmt.Sprintf(`, host = host(provider = "slurm", disk_floor_gb = 50, slurm = slurm(%s))`, everyKey(slurm.Block(), values)))
 

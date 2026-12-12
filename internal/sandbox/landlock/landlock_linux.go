@@ -175,11 +175,24 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, c
 		return nil, err
 	}
 
-	if err := e.startHelper(child, raw); err != nil {
-		return nil, fmt.Errorf("start the sandbox helper: %w", err)
+	if err := e.startInScope(ctx, child, raw, cmd.Scope); err != nil {
+		return nil, err
 	}
 
 	return child, nil
+}
+
+// startInScope starts child as startHelper does, inside the scope when scope names one.
+func (e Enforcer) startInScope(ctx context.Context, child *exec.Cmd, raw []byte, scope string) error {
+	if err := proc.Scope(ctx, child, scope); err != nil {
+		return err
+	}
+
+	if err := e.startHelper(child, raw); err != nil {
+		return fmt.Errorf("start the sandbox helper: %w", err)
+	}
+
+	return nil
 }
 
 // helperCommand makes the process that runs this program as the helper, in its own process group, and the spec text that it reads. The helper gets the

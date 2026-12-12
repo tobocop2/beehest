@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -56,9 +56,12 @@ Three cases are not safe today, and a later change fixes each of them.
 | `item_status` | Safe. | GitHub and beads read the state and the labels first and run only the commands that change them. The `local` tracker sets the state, and the same state again changes nothing. |
 | `pr_comment` | Safe. | The forge reads the comments of the pull request first and finds the key. |
 | `pr_review` | Safe. | The forge reads the reviews of the pull request first and finds the key. |
+| `pr_checks` | Safe. It is a read. | The call writes nothing. |
 | `pr_edit` | Safe. It reads each text first and writes only a text that differs. After a crash between the write and the record, `changed` is false. | The forge compares the text on the pull request with the text of the call. |
+| `issue_edit` | Safe. It reads the labels and the milestone first and writes only the difference. After a crash between a write and the record, `changed` is false. | The forge compares the labels and the milestone of the target with the call. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
+| `push_tag` | Safe. | Git exits 0 when the tag is already at the head, and never moves a tag. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
@@ -280,6 +283,24 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 - `load("@beehest//pull.star", "edit_pull")` loads `edit_pull(name, title, body, expect_title, expect_body, forbid_text)` from the library `lib/pull.star`. It calls `pr_edit` with `failure = "return"`, so a refused edit is the field `error` of the result.
 - A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request and writes nothing. The step writes under the credential of the runner, and a token that cannot read its own login refuses the write.
 
+#### `issue_edit`
+
+`issue_edit(number, add, remove, milestone, copy_from, failure, forbid_text, name)` adds and removes labels and sets the milestone of an issue or a pull request of the repository of the project. It returns `number`, `changed`, `labels`, `milestone`, `added`, `removed`, `old_milestone` and `error`. The step writes through the forge of the project with the credential of the engine. It needs no `write(["gh", ...])` step. A project with no repository fails with `issue_edit needs a repository, and project <name> has no repository`.
+
+- The call gives `add`, `remove`, `milestone` or `copy_from`. `number` alone changes nothing, so the check refuses it. `number` is the forge number of the target, and the target is the open pull request of the item when `number` is left out. The step takes a number of this repository only. A number of another repository is refused.
+- `add` and `remove` are lists of label names. A name is compared without case. A label that is on the target already is not added. A label that is not on the target is not removed. A label in `add` and in `remove` is refused, and so is an empty name.
+- `milestone` is the title of a milestone, open or closed. A title that equals the milestone of the target writes nothing. An empty title leaves the milestone alone, so a workflow cannot clear a milestone.
+- `copy_from` is the number of an issue or a pull request of the repository. The step adds the labels of the source that the target lacks and sets the milestone of the source, unless `milestone` is given. It never removes a label. `copy_from` below 0 is refused, and 0 copies nothing.
+- A label or a milestone that the repository lacks is refused, and the step makes no label. The step asks the forge to confirm every label to add and the milestone before the first write, so a refused call writes nothing.
+- The step reads the labels and the milestone of the target first, and of the source when it has one. It writes the labels to add, then the labels to remove, then the milestone. A part with nothing to write makes no call.
+- `labels` and `milestone` are the state of the target after the call. `added` and `removed` are the labels that this call wrote, in the spelling of the forge. `old_milestone` is the title that this call replaced. `changed` is true when this call wrote a part.
+- After a crash between a write and the record of the step, the repeat reads the new state, gives `changed` false and records nothing in `added`, `removed` and `old_milestone`. Use `labels` and `milestone` as the truth.
+- If a write fails after an earlier write went through, the error names the writes that went through. With `failure = "return"` the result keeps `added`, `removed` and `changed` next to the error. Otherwise the step fails and the error holds the same text, because a failed step records no result. The repeat writes the missing part only. The forge removes labels one at a time, so a failed removal can leave the labels before it removed.
+- `forbid_text` tests each label to add and the title of the milestone. A label to remove writes no text and is not tested. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- A forge that cannot write labels and milestones fails the step with `ErrNoCapability` before any read. A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request, with `number` 1, and writes nothing.
+- `load("@beehest//pull.star", "tag_pull")` loads `tag_pull(name, number, add, remove, milestone, copy_from, forbid_text)` from the library `lib/pull.star`. It calls `issue_edit` with `failure = "return"`, so a refused name is the field `error` of the result.
+- The step does not check who wrote the target: a label and a milestone are triage, not text of the author. `pr_open` has no option for labels. A workflow calls `issue_edit(copy_from = N)` after `pr_open`, where `N` is a number that `pr_closing` returned.
+
 #### `pr_read`
 
 `pr_read(id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `found`, `number`, `state`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links` and `unread`.
@@ -393,7 +414,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `push`
 
-`push(branch, head, expect, name)` pushes the commit `head` of the clone of the project to `branch` on the remote and returns `head`. The engine process runs the push, so an agent step in a sandbox needs no credential: the workflow calls `push` after each agent step that commits.
+`push(branch, head, expect, name)` pushes the commit `head` of the clone of the project to `branch` on the remote and returns `head` and `branch`. The engine process runs the push, so an agent step in a sandbox needs no credential: the workflow calls `push` after each agent step that commits.
 
 - The push runs no setting that an agent can write. An agent whose worktree shares the clone can write the git config of the clone, so the push never runs in the clone. It runs in the push repository of the project, a bare repository that the engine makes on the first push and keeps, at `push/<project>.git` in an owner-only folder of the state folder. That repository has no template and no hooks.
 - The push carries only objects of the clone folder. The engine copies `head` into the push repository with `git fetch --upload-pack`, and git runs `beehest` as upload-pack. That program runs `git upload-pack` under the sandbox enforcer of the project (`sandbox_enforcer`). It reads the clone folder and what git needs to start, and nothing else: the git program, its exec path (`git --exec-path`) and the libraries that it loads, each with its links resolved. On macOS the libraries come from the load commands of the program, and the frameworks and the shared cache of the system are read too. On Linux the dynamic linker that git names lists them (`--list`, what `ldd` runs), by its path, so no search path plays a part; the file in which the linker finds its library folders (`/etc/ld.so.cache` for glibc, `/etc/ld-musl-<arch>.path` for musl) is read too. A linker named by a link is read as its file, and one named by a relative path is refused. A static git reads no library. No system folder such as `/usr`, `/etc` or `/opt` is read whole. The copy writes the null device only, reads no system git config, and opens no network. A head that needs an object from outside the clone folder, through a list of other object stores, a link, or a git folder that the agent replaced, fails the copy, and nothing is pushed. The copy runs under the lock of the clone, and a later push fetches only the new objects.
@@ -408,7 +429,20 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A branch already at `head` is no error. A replay after a crash between the push and its step record therefore passes, whatever its lease. A resume after the step record reads the record and pushes nothing.
 - A branch that moved since the lease is refused with an error that names the branch, and the item stops.
 - An empty `branch` or `head` is refused before the push. So is a project with no clone, and a project with no `source` and no forge, which pushes nothing. A project with a `source` and no forge pushes to its `source`.
-- In a dry run the push writes nothing and returns `head`.
+- In a dry run the push writes nothing and returns `head` and `branch`.
+
+#### `push_tag`
+
+`push_tag(tag, head, name)` pushes a lightweight tag `tag` at the commit `head` of the clone of the project to the remote and returns `tag` and `head`. The tag is a name with no `refs/tags/` prefix. The engine process runs the push by the same path as `push`: the copy of `head` into the push repository, the allow list of that repository, and the credential of the project.
+
+- The push runs `git push --no-verify <remote> <head>:refs/tags/<tag>`. It carries no `--force`, no `--force-with-lease` and no leading `+`, so git refuses to move a tag. Git is the lease: there is no read of the remote and no compare in the engine.
+- A tag that is at `head` already is no error. A replay after a crash between the push and its step record therefore passes. A resume after the step record reads the record and pushes nothing.
+- A tag at another commit is refused with an error that names the tag, and the tag on the remote stays. Push another tag.
+- The tag is lightweight. An annotated tag object holds a time, so a replay would make another object and git would refuse it. A remote tag that is annotated is refused, as git refuses it.
+- Git refuses a tag name that is not valid, such as an empty name or a name with two dots, a colon or a space. The push then writes no ref. No name reaches a branch.
+- The run must hold a trusted claim on the item, as for `push`. A pin of a pending merge is about a branch and does not refuse a tag. A fork run has no rule for tags.
+- An empty `tag` is refused before the push. So is a `head` that is not a full 40-character commit id of lower-case hexadecimal digits: a branch name, a ref name and a short id are refused, as for `pr_review`. The check runs in `beehest check workflow` for a literal and again at run time for a computed value. So is a project with no clone, and a project with no `source` and no forge. The writer credential needs the right to create tags, and a tag rule of the forge refuses the push with the text of the forge.
+- In a dry run the push writes nothing and returns `tag` and `head`.
 
 #### Forge writes of a round
 
@@ -453,6 +487,35 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A run with no trusted claim writes nothing, as for `pr_comment`. A dry run shows the thread as resolved and writes nothing.
 - The read is a recorded step, so a resumed run returns the first answer and writes once.
 
+#### `pr_checks`
+
+`pr_checks(name, pr, require)` reads the checks and the commit statuses of the head of the pull request `pr` of the project, or of the pull request of the item when `pr` is left out or is 0. It returns `number`, `head`, `state`, `moved`, `total`, `passed`, `failed`, `pending`, `skipped`, `missing` and `checks`. `missing` and `checks` are lists, never null.
+
+- `checks` lists every check. A check is a struct with `name`, `workflow`, `state`, `conclusion`, `link` and `engine`. `state` is `pass`, `fail`, `pending`, `skipping` or `cancel`, the same words on every forge. `conclusion` is the raw text of the forge, such as `SUCCESS` or `failure`.
+- `engine` is true for a status that the engine posts itself, `beehest/gate` and `beehest/review`. The engine posts `beehest/gate` as pending while its own gate runs, so a workflow that waited for it inside the gate would wait for itself. A listed check with `engine` true is not counted in `total`, `passed`, `failed`, `pending` or `skipped`, and it has no effect on `state`. Test `engine` to tell the engine statuses from the CI.
+- A row is a status of the engine only when the row itself is a bare commit status that the account of the writer role of the project posted. The decision is made for each row, not for each name. A check run names a workflow or a link, and the statuses of the engine name neither, so a check run is never the engine's own, whatever its name. The call reads the newest status of each engine name on the head, and a bare row is the engine's own when that status has the writer account as its creator. A row with an engine name from any other account, or a check run with that name, counts like any check, and a failing one makes `state` a failure, even when the writer also posted a status with that name. Where the project has no writer role, or the forge cannot read statuses or its own login, the call has no poster and the name alone decides. The row is then matched by name only, and a check that another account names `beehest/gate` is hidden from the count.
+- An engine row never satisfies `require`. A name that only an engine row has is in `missing`.
+- `state` of the result is `pending` when `moved` is true, else `failure` when `failed` is above 0, else `pending` when `pending` is above 0, `missing` is not empty or `total` is 0, else `success`. A failure outranks a pending check, so a fix loop starts at the first failure. `failed` counts `fail` and `cancel`.
+- `require` is a list of check names that must be present. `missing` lists each name that no counted check has. A name that is missing leaves `state` pending, because CI posts its checks a few seconds after a push.
+- `head` is the commit that the read judged. `moved` is true when the head of the pull request after the read of the checks is another commit. The checks then belong to an older head, so `state` is `pending`, and the next read judges the new head.
+- A pull request with only skipped checks is a `success` with `passed` 0. A workflow that wants a green check tests `passed`.
+- The call reads once and never waits. A workflow waits with a loop of `pr_checks` and `sleep`. Each read of one name records its own step, `pr_checks:ci#1`, `pr_checks:ci#2` and so on, and each `sleep` is durable, so a run that stops in the loop continues at the next step:
+
+```
+for i in range(40):
+    r = pr_checks(name = "ci")
+    if r.state != "pending":
+        break
+    sleep("3m", name = "ci-wait")
+if r.state == "failure":
+    failing = [c for c in r.checks if c.state not in ["pass", "pending", "skipping"] and not c.engine]
+```
+
+- `pr_checks` refuses a project with no repository and an item with no pull request, unless the call gives `pr`. A read that fails ends the run, never an empty list. A project with no forge is an error.
+- When the pull request is foreign and the run may not hold foreign text, `name`, `workflow`, `link` and `conclusion` of each check are empty (see [trust](trust.md)). `state`, `engine`, the counts and `head` stay.
+- `load("@beehest//pull.star", "pull_checks")` loads `pull_checks(name, pr, require)` from the library `lib/pull.star`. It calls `pr_checks` once and returns the result.
+- The read is a recorded step, so a resumed run replays the first answer. A dry run reads nothing and shows pull request 1 with one counted check named `ci` that passed.
+
 #### `pr_history`
 
 `pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` and the `branch` of a foreign pull request are empty, and so is a `closing_comment` that another account wrote, unless the run may hold foreign text (see [trust](trust.md)).
@@ -488,7 +551,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 #### `host_up`
 
-`host_up(name, host)` launches the build host of the project when it is absent. It returns `started`, true only when this call launched it, and `host`, the cluster that the call used.
+`host_up(name, host)` launches the build host of the project when it is absent. It returns `started`, true only when this call launched it, and `host`, the cluster that the call used. A project with a table of host sizes leaves the launch to the first gate, and the result then has `started` false and `deferred` true.
 
 - The optional `host` names one of the hosts that `build_host` of the project declares. Any other name is refused before a host is built. An empty `host` gives the first declared host.
 - The step records the cluster, so a replay returns the first choice.
@@ -1017,7 +1080,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 `max_new_processes` is a whole number from 1 to 100000. It caps the tasks of the program and of everything it starts at `max_new_processes` besides the program itself. A thread counts as a task, so a program with many threads reaches a small cap early.
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
-- An agent run and a gate command in the sandbox take no cap.
+- An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
 - A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step with `host` or `sandbox` takes no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
@@ -1285,6 +1348,17 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 - A failed run prints one finding per line on its standard output, as `finding: path:line: text`, for example `finding: internal/cli/check.go:112: a mutant lived: CONDITIONALS_NEGATION`. The output of a failed host job is the end of its log, so it can hold other lines of the tool, such as the `KILLED <TYPE> at file:line:col` lines of gremlins. Only a line that starts with the literal prefix `finding: ` is a finding, and the finding is the text after the prefix. A failed run with no such line gives each non-blank line, the last 20 at most.
 - A failed run that prints no line, or a failed job whose log cannot be read, gives one finding with its exit code.
 - A job that succeeded and whose log cannot be read gives one finding that says the log could not be read. It does not say that the log is cut, because the fault is the host, not the command.
+
+#### The CI wait of `examples/remediation/`
+
+The wait is off unless the project file sets `vars.ci_wait`. A project with no CI would stop at the cap on every item if the wait were on by default.
+
+- `vars.ci_wait` is a dict with three keys: `require`, a list of the check names that CI must post (it can be empty); `every`, the time between two reads, a whole number and one unit such as `"90s"`, `"3m"` or `"1h"`; and `rounds`, the most reads, from 1 to 100. A value of another form is refused before the first agent starts, and the message names `vars.ci_wait`.
+- With the key set, each candidate runs the wait after the gate and before the mutation run. The head is pushed before the gate, so the CI runs while the gate runs.
+- The wait reads the CI of the pull request of the run with `pull_checks`, and sleeps `every` between two reads. It never sleeps after the last read. The judgement is the `state` that `pr_checks` returns: the example counts no check itself.
+- A `success` goes on to the mutation run. A `failure` goes to the fix step as a finding that lists each failing check with its conclusion and link. A check fails when its bucket is not `pass`, `pending` or `skipping`, so a bucket that the forge adds later is in the list. A status of the engine is never in the list.
+- A state that is still `pending` at the last read ends the run with a `REFUSE` that names the pending and the missing checks. The count of reads is for each candidate.
+- A failed read ends the run with the error of the read.
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
 - With exit code 0 the step reads the output for two things: whether the log is whole, and whether it reports a lived mutant. A log is whole when its last line that starts with `mutation-pr: ` is the end marker, the `printed` number of the marker equals the number of lines that start with `mutation-pr: lived `, and a result line comes before the marker. A cut log is not a pass, whatever the exit code: the fix lane gets one finding that names the end marker. A command that prints no result line, such as a bare run of a mutation tool with no target, prints a cut log. A whole log with a lived mutant is not a pass either: a counts line with `lived` above 0, or a line that starts with `mutation-pr: lived `, at exit code 0 gives one finding that says a lived mutant must give another exit code than 0. A number in a result line is made of the ten ASCII digits and has at most 9 digits, so any other number makes the log cut. A run with another exit code than 0 gives its findings as above, and its log may be whole or cut.
 - The step never decides "not applicable" or "no candidate". The command decides them and prints the result line. A whole log with one of them and exit code 0 passes.

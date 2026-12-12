@@ -311,13 +311,14 @@ func TestCommandRetries_ACrashDuringTry2RunsTry2AgainAndKeepsTheCount(t *testing
 func TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce(t *testing.T) {
 	t.Parallel()
 
+	const left = 2 * time.Second
+
 	var (
 		mu     sync.Mutex
 		starts []time.Time
 	)
 
 	h := newHarness(t)
-	crash := newCrash(t, h)
 	fetch := codes(1, 0)
 	h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
 		out, err := fetch(request)
@@ -329,21 +330,17 @@ func TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce(t
 		starts = append(starts, time.Now())
 		mu.Unlock()
 
-		if out.Stdout == "try 1" {
-			// The record of try 1 is written well within the second; the crash then comes in the wait of 4 s.
-			time.AfterFunc(time.Second, crash.after)
-		}
-
 		return out, err
 	}
 
-	crashAndResume(t, h, h.deps(), "c = command(run = [\"fetch\"], retries = 1, backoff = \"4s\", name = \"fetch\")\ncommand(run = [\"log\", str(c.rc), str(c.attempts)], name = \"log\")\n")
+	// The wait after try 1 is ten minutes, and the recorded end of it moves to two seconds from now. A resume that waited the whole wait again hits the bound of the wait.
+	err := resumedFlowWithDeadlineAt(t, h, bodyFlow("c = command(run = [\"fetch\"], retries = 1, backoff = \"10m\", name = \"fetch\")\ncommand(run = [\"log\", str(c.rc), str(c.attempts)], name = \"log\")\n"), left)
 
+	require.NoError(t, err)
 	assert.Equal(t, 2, timesRun(h, "fetch"), "the crash comes in the wait after try 1, so the resume runs try 2 only")
 	assert.Equal(t, "log 0 2", logged(h))
 	require.Len(t, starts, 2)
-	assert.GreaterOrEqual(t, starts[1].Sub(starts[0]), 4*time.Second, "the resume waits the rest of the wait before try 2")
-	assert.Less(t, starts[1].Sub(starts[0]), 5*time.Second, "the crash comes 1 s into the wait, and a resume that waited the whole wait again would start try 2 after 5 s")
+	assert.GreaterOrEqual(t, starts[1].Sub(starts[0]), left, "the resume waits the rest of the wait before try 2")
 }
 
 func TestCommandFailure_ReturnGivesTheErrorAndRCMinusOneAndTheRunGoesOn(t *testing.T) {

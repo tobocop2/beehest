@@ -42,9 +42,10 @@ const (
 
 // The methods of the calls. Only this file imports net/http, so a change of transport touches this file alone.
 const (
-	methodGet   = "GET"
-	methodPost  = "POST"
-	methodPatch = "PATCH"
+	methodGet    = "GET"
+	methodPost   = "POST"
+	methodPatch  = "PATCH"
+	methodDelete = "DELETE"
 )
 
 // Forge is the REST API of one repository on one Forgejo or Gitea instance.

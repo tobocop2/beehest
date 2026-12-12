@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +33,46 @@ func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 
 	assert.NotRegexp(t, `\(allow mach-lookup\s*\)`, text, "a bare mach-lookup rule reaches every service, launchd included")
 	assert.Contains(t, text, `(global-name "com.apple.system.opendirectoryd.libinfo")`)
+}
+
+// The profile of a Keychain plan is the plain profile plus two lines and one -D argument: the lookup of securityd and the read of the login keychain. A rule
+// that opens more (the network, a folder) is a third line, and this test fails on it.
+func TestProfile_AKeychainPlanIsThePlainPlanPlusTheLookupOfSecurityDAndTheReadOfTheLoginKeychain(t *testing.T) {
+	t.Setenv("HOME", "/beehest-no-such-home")
+
+	plan := sandbox.Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, DenyRead: []string{"/d/*"}}
+	plain, plainDefines := seatbelt.Profile(plan, 4321)
+
+	plan.Keychain = true
+	text, defines := seatbelt.Profile(plan, 4321)
+
+	lookup := `(allow mach-lookup (global-name "com.apple.SecurityServer"))` + "\n"
+	file := `(allow file-read* (literal (param "KEYCHAIN")))` + "\n"
+
+	assert.NotContains(t, plain, "com.apple.SecurityServer", "a plan without Keychain keeps the service closed")
+	assert.NotContains(t, plain, "KEYCHAIN")
+	assert.Equal(t, plain, strings.Replace(strings.Replace(text, lookup, "", 1), file, "", 1), "no line but the two")
+	assert.Equal(t, 1, strings.Count(text, lookup))
+	assert.Equal(t, 1, strings.Count(text, file))
+	key := slices.Index(defines, "KEYCHAIN=/beehest-no-such-home/Library/Keychains/login.keychain-db")
+	require.GreaterOrEqual(t, key, 0, "the file of the login keychain is one argument")
+	assert.Equal(t, plainDefines, slices.Delete(slices.Clone(defines), key, key+1), "the other arguments keep their order")
+	assert.Less(t, key, slices.Index(defines, "PORT=4321"), "the allow rule comes before the proxy rule and the denials, as its argument does")
+	assert.Less(t, key, slices.IndexFunc(defines, func(d string) bool { return strings.HasPrefix(d, "D0=") }), "an allow rule never follows a denial, so a deny pattern still closes the file")
+	assert.Less(t, strings.Index(text, file), strings.Index(text, "(deny file-read*"), "the deny rules come last, so a pattern still closes the file")
+	assert.NotContains(t, text, "Keychains", "the path stays out of the text")
+}
+
+func TestProfile_AKeychainPlanWithNoHomeFolderOpensTheLookupOnly(t *testing.T) {
+	t.Setenv("HOME", "")
+
+	plain, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+	text, defines := seatbelt.Profile(sandbox.Plan{Keychain: true}, 0)
+
+	assert.NotContains(t, plain, "SecurityServer")
+	assert.NotContains(t, text, "KEYCHAIN", "with no home folder the file stays closed")
+	assert.Equal(t, 1, strings.Count(text, "com.apple.SecurityServer"))
+	assert.NotContains(t, strings.Join(defines, " "), "KEYCHAIN")
 }
 
 func TestProfile_APortOpensTheProxyPortOnLocalhostOnly(t *testing.T) {

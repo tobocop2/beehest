@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
@@ -32,6 +33,21 @@ type PullFeedback struct {
 	Reviews []model.Review
 }
 
+// PullChecks is what a pull request shows of its CI: the checks and the commit statuses of its head. Number is 0 when the item has no pull request.
+// Head is the commit that the read judged, and Moved is true when the head of the pull request after the read is another commit.
+// Foreign is true when another account than the owner wrote the pull request.
+// PosterKnown is true when the forge told who posted the status of each engine name that a row carries. Posted then lists the engine names that the engine's own account posted.
+// When PosterKnown is false, a row is the engine's own by its name alone.
+type PullChecks struct {
+	Number      int
+	Head        string
+	Moved       bool
+	Foreign     bool
+	PosterKnown bool
+	Posted      []string
+	Rows        []model.Check
+}
+
 // EditRequest is the new text of the open pull request of an item. An empty Title or Body leaves that part alone.
 // ExpectTitle and ExpectBody are the text that the workflow read: a part whose text on the forge is neither the expected text nor the new text is refused.
 type EditRequest struct {
@@ -46,6 +62,30 @@ type EditResult struct {
 	Changed           bool
 	Title, Body       string
 	OldTitle, OldBody string
+}
+
+// SameText compares two texts of a pull request with a line ending of CRLF read as LF, because the web editor of a forge can give a body with CRLF.
+func SameText(a, b string) bool {
+	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
+}
+
+// TagRequest is the change of the labels and the milestone of an issue or a pull request. Number 0 is the open pull request of the item.
+// Add and Remove are label names. An empty Milestone leaves the milestone alone. CopyFrom is the number of an issue or a pull request whose labels are added and whose milestone is set unless Milestone is given. 0 copies nothing.
+type TagRequest struct {
+	Number, CopyFrom int
+	Add, Remove      []string
+	Milestone        string
+}
+
+// TagResult is what Tag did. Number is the issue or pull request that it changed. Labels and Milestone are its state after the call.
+// Added and Removed are the label names that this call wrote. OldMilestone is the title that this call replaced, empty when it wrote no milestone or the target had none.
+type TagResult struct {
+	Number         int
+	Changed        bool
+	Labels         []string
+	Milestone      string
+	Added, Removed []string
+	OldMilestone   string
 }
 
 // OpenResult is the pull request that Open found or made. Stack is the id of its native stack, or empty when it is in none.
@@ -67,20 +107,38 @@ type forge interface {
 	// Review posts one review on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns its number. The same key on the same pull request posts one review.
 	// A pull request that is not open, or whose head is not req.Head, is an error and posts nothing. A forge that cannot post reviews is an error that matches forge.ErrNoCapability.
 	Review(ctx context.Context, project, item string, pr int, req ReviewRequest) (number int, err error)
-	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
-	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
-	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)
-	// Push pushes the commit head of the clone of the project to the branch on the remote that the engine read, with no setting from the git config of the
-	// clone. expect is the lease: the head the branch must hold, or empty for a new branch or a fast forward only. A branch already at head is no error, so a
-	// replay passes. A branch that moved is an error that names it. A project with no forge or no clone is an error.
-	Push(ctx context.Context, project, item, branch, head, expect string) error
 	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
 	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
 	conversation
 	reviewThreads
+	pullEdits
+	pushes
+}
+
+// pushes pushes a head of the clone of a project to a branch or to a tag of the remote that the engine read.
+type pushes interface {
+	// Push pushes the commit head of the clone of the project to the branch on the remote that the engine read, with no setting from the git config of the
+	// clone. expect is the lease: the head the branch must hold, or empty for a new branch or a fast forward only. A branch already at head is no error, so a
+	// replay passes. A branch that moved is an error that names it. A project with no forge or no clone is an error.
+	Push(ctx context.Context, project, item, branch, head, expect string) error
+	// PushTag pushes the commit head of the clone of the project to the lightweight tag on the remote that the engine read, with no force and no lease. A tag that
+	// is at head already is no error, so a replay passes. A tag at another commit is an error that names it, and the tag stays. A project with no forge or no clone is an error.
+	PushTag(ctx context.Context, project, item, tag, head string) error
+}
+
+// pullEdits changes the text, the labels and the milestone of a pull request or an issue.
+type pullEdits interface {
+	// Edit replaces the title and the body of the open pull request of the item with the text of req, and returns what it wrote. It reads each part before it writes, and a part that already has the new text is not written.
+	// An item with no open pull request, a text that changed since req expected it, and a pull request of another author are errors that write nothing. A project with no forge is an error that matches forge.ErrNoForge.
+	Edit(ctx context.Context, project, item string, req EditRequest) (EditResult, error)
+	// Tag adds and removes labels and sets the milestone of the issue or pull request req.Number of the project, or of the open pull request of the item when it is 0, and returns what it wrote.
+	// It reads the labels and the milestone first and writes only the difference, so a repeat writes nothing. A label or a milestone that the repository lacks is an error that writes nothing, and no label is made.
+	// An item with no open pull request, a number of another repository, and a forge that cannot write labels (an error that matches forge.ErrNoCapability) are errors that write nothing.
+	// A write that fails after another write went through is an error, and the result still shows the write that went through. A project with no forge is an error that matches forge.ErrNoForge.
+	Tag(ctx context.Context, project, item string, req TagRequest) (TagResult, error)
 }
 
 // reviewThreads reads and resolves the review threads of a pull request.
@@ -88,6 +146,10 @@ type reviewThreads interface {
 	// Feedback reads the review threads and the reviews of the pull request pr of the project, or of the pull request of the item when pr is 0. An item with no pull request gives Number 0.
 	// A failed read is an error, never an empty answer. A project with no forge is an error that matches forge.ErrNoForge.
 	Feedback(ctx context.Context, project, item string, pr int) (PullFeedback, error)
+	// Checks reads the checks and the commit statuses of the head of the pull request pr of the project, or of the pull request of the item when pr is 0. An item with no pull request gives Number 0.
+	// It reads the head, then the checks, then the head again, and Moved is true when the two heads differ. A failed read is an error, never an empty list.
+	// A forge that cannot tell who wrote the pull request is an error. A project with no forge is an error that matches forge.ErrNoForge.
+	Checks(ctx context.Context, project, item string, pr int) (PullChecks, error)
 	// ResolveThread resolves the review thread with the id on the pull request pr of the project, or on the pull request of the item when pr is 0, and returns the number of the pull request.
 	// Changed is false when the thread was resolved already. A thread that is no thread of the pull request is an error and writes nothing.
 	// A forge that cannot resolve threads is an error that matches forge.ErrNoCapability.

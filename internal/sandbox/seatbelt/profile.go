@@ -49,6 +49,23 @@ const header = `(version 1)
 (allow file-read-data (literal "/"))
 `
 
+// keychainRule is the rule that a plan with Keychain adds: the lookup of securityd, the one Mach service that a read of the login Keychain needs.
+const keychainRule = "(allow mach-lookup (global-name \"com.apple.SecurityServer\"))\n"
+
+// keychainFileRule is the second rule of a plan with Keychain: the read of one file, the login keychain. The client reads the file itself, so the service alone does
+// not give it the login. The path comes as a -D parameter, like each path of the profile.
+const keychainFileRule = "(allow file-read* (literal (param \"KEYCHAIN\")))\n"
+
+// loginKeychain returns the login keychain of the user who runs beehest, and false when the home folder is unknown.
+func loginKeychain() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false
+	}
+
+	return filepath.Join(home, "Library", "Keychains", "login.keychain-db"), true
+}
+
 // systemRead lists the folders of macOS that every program loads from at start, whatever the plan reads: the system frameworks, the shared cache of the
 // libraries, the time zones and the choice of /bin/sh. None of them holds data of a person. The plan names every other path, /etc and /usr included.
 func systemRead() []string {
@@ -66,15 +83,39 @@ func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 	defines = rules(&b, "R", "file-read*", reads, defines)
 	defines = rules(&b, "W", "file-read* file-write*", plan.Write, defines)
 
-	if port > 0 {
-		b.WriteString("(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))))\n")
-
-		defines = append(defines, "PORT="+strconv.Itoa(port))
+	if plan.Keychain {
+		defines = keychainRules(&b, defines)
 	}
 
+	defines = proxyRule(&b, port, defines)
 	defines = denials(&b, plan.DenyRead, defines)
 
 	return b.String(), defines
+}
+
+// keychainRules writes the two rules of a plan with Keychain and adds the -D argument of the file. With no home folder it writes the lookup only: the file stays closed.
+func keychainRules(b *strings.Builder, defines []string) []string {
+	b.WriteString(keychainRule)
+
+	path, ok := loginKeychain()
+	if !ok {
+		return defines
+	}
+
+	b.WriteString(keychainFileRule)
+
+	return append(defines, "KEYCHAIN="+resolve(path))
+}
+
+// proxyRule writes the rule that lets the command connect to the port of the allow-list proxy on localhost, and adds its -D argument. A port of 0 adds nothing.
+func proxyRule(b *strings.Builder, port int, defines []string) []string {
+	if port <= 0 {
+		return defines
+	}
+
+	b.WriteString("(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))))\n")
+
+	return append(defines, "PORT="+strconv.Itoa(port))
 }
 
 // denials writes one deny rule for each pattern, after the allow rules, and adds its -D argument. The last rule that matches a path decides, so a file that
