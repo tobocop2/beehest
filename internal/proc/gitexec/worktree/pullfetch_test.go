@@ -12,11 +12,12 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
-// pullRig is the push rig with the commit of the lane on refs/pull/7/head of the remote, as a forge keeps the head of a pull request, and a later commit in the lane.
+// newPullRig is the push rig with the clone of the project, the commit of the lane on refs/pull/7/head of the remote, as a forge keeps the head of a pull request, and a later commit in the lane.
 func newPullRig(t *testing.T) *pushRig {
 	t.Helper()
 
 	r := newPushRig(t)
+	r.cloned(t)
 	git(t, r.lane, "push", "-q", r.remote, "HEAD:refs/pull/7/head")
 	git(t, r.lane, "commit", "-q", "--allow-empty", "-m", "later")
 
