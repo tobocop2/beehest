@@ -75,7 +75,7 @@ func (g GateReads) State(ctx context.Context, project, item string) (string, Tre
 // Tree reads the head of the worktree in dir of the project, the tree of that head and whether it has no uncommitted change.
 func (g GateReads) Tree(ctx context.Context, project, dir string) (TreeState, error) {
 	// One call reads both, so the tree always belongs to the head.
-	ids, err := g.Git(ctx, project, dir, g.Timeout, "git rev-parse", "rev-parse", "HEAD", "HEAD^{tree}")
+	ids, err := g.Git(ctx, project, dir, g.Timeout, "git rev-parse", gitRevParse, "HEAD", "HEAD^{tree}")
 	if err != nil {
 		return TreeState{}, err
 	}

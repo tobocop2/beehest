@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -295,6 +296,7 @@ func TestClones_OpenRefusesARepositoryWhoseConfigHoldsASettingOutsideTheAllowLis
 
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
+	require.NotContains(t, err.Error(), "is damaged", "a refused setting is not a damaged repository, so the advice to remove the folder is wrong")
 
 	r.clones.PushCheck = func(context.Context, string) error { return nil }
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
@@ -303,6 +305,7 @@ func TestClones_OpenRefusesARepositoryWhoseConfigHoldsASettingOutsideTheAllowLis
 	r.clones.PushCheck = func(context.Context, string) error { return errNoLane }
 	_, err = r.clones.Open(t.Context(), "p", r.remote)
 	require.ErrorContains(t, err, errNoLane.Error())
+	require.NotContains(t, err.Error(), "is damaged", "a check of the caller that refuses is not a damaged repository")
 }
 
 func TestClones_OpenIsAnErrorWhenTheRepositoryCannotBeMade(t *testing.T) {
@@ -585,6 +588,7 @@ func TestPusher_PushRefusesAPushRepositoryWhoseConfigHoldsASettingOutsideTheAllo
 	err := r.pusher.Push(t.Context(), "p", "fix-7", "fix-7", out(t, r.lane, "rev-parse", "HEAD"), r.head)
 
 	require.ErrorContains(t, err, "core.sshcommand, which beehest does not allow")
+	require.NotContains(t, err.Error(), "is damaged")
 	assert.Equal(t, r.head, out(t, r.remote, "rev-parse", "refs/heads/fix-7"), "the push of a refused repository never reaches the remote")
 }
 
@@ -626,4 +630,132 @@ func TestPusher_CopySourceIsTheLaneFolderWithItsLinksResolvedAndTheProgramThatRe
 	assert.Equal(t, resolved, folder, "the read folder is the lane folder with its links resolved")
 	assert.Equal(t, "enforcer-of-p reads "+resolved, program)
 	assert.Equal(t, []string{r.clone, "fix-7"}, asked, "the lane is looked up in the clone of the project")
+}
+
+// holdConfig makes the repository dir look as if another git call writes its config: it plants config.lock, which git init of that repository cannot take.
+func holdConfig(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.lock"), nil, 0o600))
+}
+
+func TestOpenPushRepository_LeavesAnExistingRepositoryAloneWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+
+	holdConfig(t, dir)
+
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+}
+
+func TestFetchHead_CopiesOntoAnExistingRepositoryWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+	git(t, source, "init", "-q", "-b", "main")
+	git(t, source, "commit", "-q", "--allow-empty", "-m", "one")
+	first := out(t, source, "rev-parse", "HEAD")
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.FetchHead(t.Context(), root, dir, source, uploadPack, "fix-7", first))
+
+	holdConfig(t, dir)
+	git(t, source, "commit", "-q", "--allow-empty", "-m", "two")
+	second := out(t, source, "rev-parse", "HEAD")
+
+	require.NoError(t, worktree.FetchHead(t.Context(), root, dir, source, uploadPack, "fix-7", second))
+	assert.Equal(t, second, out(t, dir, "rev-parse", "refs/heads/fix-7"))
+}
+
+func TestClones_OpenFindsTheRepositoryWhileAnotherCallHoldsItsConfigLock(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	_, err := r.clones.Open(t.Context(), "p", r.remote)
+	require.NoError(t, err)
+
+	holdConfig(t, r.push)
+
+	repo, err := r.clones.Open(t.Context(), "p", r.remote)
+	require.NoError(t, err)
+	assert.Equal(t, r.push, repo.Dir)
+}
+
+func TestOpenPushRepository_ManyCallsAtOnceOnOneRepositoryAllSucceed(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+
+	const callers = 16
+
+	failed := make(chan error, callers)
+
+	var group sync.WaitGroup
+
+	for range callers {
+		group.Go(func() { failed <- worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir) })
+	}
+
+	group.Wait()
+	close(failed)
+
+	for err := range failed {
+		require.NoError(t, err)
+	}
+}
+
+func TestClones_OpenRefusesAnExistingPushRepositoryThatIsDamaged(t *testing.T) {
+	t.Parallel()
+
+	for name, damage := range map[string]func(t *testing.T, dir string){
+		"it has no HEAD": func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Remove(filepath.Join(dir, "HEAD")))
+		},
+		"it has no objects": func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.RemoveAll(filepath.Join(dir, "objects")))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newCloneRig(t)
+			_, err := r.clones.Open(t.Context(), "p", r.remote)
+			require.NoError(t, err)
+
+			damage(t, r.push)
+
+			_, err = r.clones.Open(t.Context(), "p", r.remote)
+			require.ErrorContains(t, err, "the push repository "+r.push+" is damaged")
+			require.ErrorContains(t, err, "Remove the folder "+r.push+", and the next open creates it again")
+		})
+	}
+}
+
+func TestOpenPushRepository_RefusesAConfigThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+
+	root := filepath.Join(t.TempDir(), "push")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	dir := filepath.Join(root, "p.git")
+	require.NoError(t, worktree.OpenPushRepository(t.Context(), worktree.PushLocal(dir), root, dir))
+	require.NoError(t, exectest.ChmodFolder(dir, 0o000))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(dir, 0o700)) })
+
+	err := worktree.OpenPushRepository(t.Context(), failing{dir: dir}, root, dir)
+
+	require.ErrorContains(t, err, "read the config of the push repository "+dir)
+	require.NotContains(t, err.Error(), "git init", "a config that cannot be read is not a missing config, so git init does not run")
 }
