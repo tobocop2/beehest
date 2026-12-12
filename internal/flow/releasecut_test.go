@@ -6,10 +6,14 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // freedBeats answers a renewal of a claim that the lifecycle already released as the claim store does: the holder holds no claim.
@@ -136,4 +140,139 @@ func TestRelease_ARunWhoseReleaseWasCutByAnEngineStopFinishesOnTheNextEngine(t *
 
 	require.NoError(t, err, "the run does not renew a claim that its own release freed")
 	assert.Len(t, h.life.released, 2, "the second engine releases again: the first release has no record")
+}
+
+// removeHook runs before the git calls that remove a worktree.
+type removeHook struct {
+	proc.Runner
+	before func(ctx context.Context)
+}
+
+func (h removeHook) Run(ctx context.Context, args []string) model.CommandResult {
+	if len(args) > 1 && args[0] == "worktree" && args[1] == "remove" {
+		h.before(ctx)
+	}
+
+	return h.Runner.Run(ctx, args)
+}
+
+// hookedTrees runs before as the git call that removes the worktree starts.
+type hookedTrees struct {
+	fakeTrees
+	before func(ctx context.Context)
+}
+
+func (h hookedTrees) Git(dir string) proc.Runner {
+	return removeHook{Runner: h.fakeTrees.Git(dir), before: h.before}
+}
+
+// waitingTrees holds the clone lock of the worktree for a caller that waits until its context ends.
+type waitingTrees struct {
+	*fakeTrees
+	waiting chan struct{}
+}
+
+func (w waitingTrees) WithTree(ctx context.Context, _, _ string, _ func(dir string)) error {
+	close(w.waiting)
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(releaseSlack):
+		return errFake
+	}
+}
+
+func TestRelease_AStopOfTheEngineAsTheWorktreeGoesDoesNotCutTheRemoval(t *testing.T) {
+	t.Parallel()
+
+	r := newRepos(t)
+	h := newHarness(t)
+	h.trees.dir = r.tree
+
+	var first *Engine
+
+	deps := h.deps()
+	deps.Trees = hookedTrees{fakeTrees: *h.trees, before: func(context.Context) {
+		go func() { assert.NoError(t, first.Shutdown()) }()
+
+		<-first.ctx.Done()
+	}}
+
+	first, err := NewEngine(t.Context(), h.opts, deps)
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+
+	_ = receive(t, runInBackground(first, testItem))
+
+	assert.NoDirExists(t, r.tree, "the stop reached the engine before git worktree remove ran, and the removal still went through")
+}
+
+func TestRelease_AStopOfTheEngineWhileTheCloneLockIsWaitedForEndsTheWaitAndShutdownSucceeds(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	waiting := make(chan struct{})
+	deps := h.deps()
+	deps.Trees = waitingTrees{fakeTrees: h.trees, waiting: waiting}
+
+	engine := engineOn(t, h, deps)
+	done := runInBackground(engine, testItem)
+
+	receive(t, waiting)
+
+	assert.NoError(t, engine.Shutdown(), "the wait for the clone lock ends at the stop, and the engine stops with no open workflow")
+	require.Error(t, receive(t, done).err)
+}
+
+func TestRemoveTree_TheRemovalOutlivesTheCancelAndEndsAtTheReleaseLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = 2 * time.Second
+
+	r := newRepos(t)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	var (
+		seen        error
+		hasDeadline bool
+		remaining   time.Duration
+	)
+
+	trees := hookedTrees{fakeTrees: fakeTrees{dir: r.tree}, before: func(c context.Context) {
+		cancel()
+
+		seen = c.Err()
+
+		var deadline time.Time
+
+		deadline, hasDeadline = c.Deadline()
+		remaining = time.Until(deadline)
+	}}
+
+	kept, err := ReleaseDeps{Trees: trees, Clock: clock{Release: limit}}.removeTree(ctx, testProject, testItem)
+
+	require.NoError(t, err)
+	assert.Empty(t, kept)
+	assert.NoDirExists(t, r.tree)
+	require.NoError(t, seen, "the cancel reached the git call that removes the worktree")
+	require.True(t, hasDeadline, "the git call that removes the worktree has no limit")
+	assert.LessOrEqual(t, remaining, limit, "the limit of the removal is not the limit of the clock")
+}
+
+func TestWithoutCancel_KeepsNoDeadlineWhenTheContextHasNone(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	detached, stop := withoutCancel(ctx)
+
+	defer stop()
+
+	cancel()
+
+	_, has := detached.Deadline()
+
+	require.NoError(t, detached.Err())
+	assert.False(t, has)
 }

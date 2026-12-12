@@ -156,11 +156,25 @@ func tryRemove(ctx context.Context, found trees, dir string, heads func(context.
 		return reason
 	}
 
-	if _, err := git(ctx, found.Git(filepath.Dir(common)), "worktree", "remove", dir); err != nil {
-		return explain(ctx, "remove the worktree", err)
+	removal, cancel := withoutCancel(ctx)
+	defer cancel()
+
+	if _, err := git(removal, found.Git(filepath.Dir(common)), "worktree", "remove", dir); err != nil {
+		return explain(removal, "remove the worktree", err)
 	}
 
 	return ""
+}
+
+// withoutCancel returns a context that ignores the cancel of ctx and ends at the deadline of ctx. A cut git worktree remove leaves a half-removed tree.
+func withoutCancel(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached := context.WithoutCancel(ctx)
+
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(detached, deadline)
+	}
+
+	return detached, func() {}
 }
 
 // keepReason returns why the tree must stay. When the tree is clean and its HEAD is the tip of a remote branch,
